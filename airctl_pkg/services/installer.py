@@ -1,24 +1,16 @@
-"""安装器：Template Method（模板方法）+ Strategy（策略）+ Factory（工厂）。
-
-三种安装方式共用同一套流程骨架（模板方法），各自定义分析与执行（策略）：
-    分析 → 汇报 → 确认 → （system 才提权） → 执行 → 登记
-
-加新安装方式：写一个 BaseInstaller 子类，在 INSTALLERS 里注册一行即可，
-流程、确认、登记都不用重写。
-
-用到的设计模式：
-- Template Method：BaseInstaller.install() 定流程，子类填 analyze/execute。
-- Strategy：Compose/Apt/Binary 三种策略可互换。
-- Factory：create_installer(type) 按类型造策略。
-- Registry：INSTALLERS 注册表。
-"""
+"""安装策略：argv-only 执行；server 目录由配方/探测和用户确认配置。"""
 import os
 import re
+import shutil
+import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-from ..domain import kinds, manifest as manifest_mod
-from ..platform import privileges, shell
+from ..domain import compose, kinds, manifest as manifest_mod
+from ..domain.errors import UnsafePathError, ValidationError
+from ..domain.validation import validate_apt_package, validate_instance_name, validate_url
+from ..platform import fs, privileges, shell
 from . import scaffolder
 
 
@@ -27,69 +19,112 @@ def confirm(prompt):
 
 
 class BaseInstaller(ABC):
-    """模板方法：流程固定，步骤由子类实现。"""
     type_name = ""
     kind = "server"
-    needs_escalation = False
 
-    def install(self, ctx, name, **kw):
+    def install(self, ctx, name, *, yes=False, **kw):
+        name = validate_instance_name(name)
         info = self.analyze(ctx, name, **kw)
         if info is None:
             return 1
         self.report(info)
-        if self.needs_escalation:
-            print("这是系统模式安装，需要确认并提权。")
-        if not privileges.is_escalated():
-            if not confirm(self.confirm_prompt()):
-                print("已取消。")
-                return 1
-            if self.needs_escalation:
-                # 提权后重跑：带上原来的参数 + --escalated，不再问第二遍
-                privileges.escalate(ctx, self.escalate_argv(name, **kw))
-                return 0
-        rc = self.execute(ctx, name, info, **kw)
-        if rc != 0:
-            return rc
+        if not yes and not confirm("确认继续?"):
+            print("已取消。")
+            return 1
+        result = self.execute(ctx, name, info, **kw)
+        if result != 0:
+            return result
         self.record(ctx, name, info)
-        print(f"已安装并记入 {ctx.manifest_path}")
+        print(f"已完成并登记：{ctx.manifest_path}")
         return 0
-
-    def confirm_prompt(self):
-        return "确认安装?"
-
-    def escalate_argv(self, name, **kw):
-        return ["install", "--type", self.type_name, "--name", name]
 
     @abstractmethod
     def analyze(self, ctx, name, **kw):
-        """分析：返回 info dict，失败返回 None（拒绝安装）。"""
+        raise NotImplementedError
 
     def report(self, info):
-        pass
+        print(f"目标：{info.get('target')}")
 
     @abstractmethod
     def execute(self, ctx, name, info, **kw):
-        """执行：返回 0 成功。"""
+        raise NotImplementedError
 
     def record(self, ctx, name, info):
-        manifest_mod.record(ctx, name, self.kind, self.type_name,
-                            info.get("target", ""), ports=info.get("ports", ""),
-                            paths=info.get("paths", ""),
+        manifest_mod.record(ctx, name, self.kind, self.type_name, info["target"],
+                            ports=info.get("ports", []), paths=info.get("paths", []),
+                            directories=info.get("directories", []),
                             note=info.get("note", ""))
 
 
-# ---------------- 纯函数：compose 分析（可单测，不碰系统） ----------------
+class AptInstaller(BaseInstaller):
+    type_name = "apt"
+    kind = "system"
 
+    def analyze(self, ctx, name, **kw):
+        package = validate_apt_package(kw.get("package", name))
+        policy = shell.run(["apt-cache", "policy", package])
+        print(policy.stdout.strip() or policy.stderr.strip())
+        dry_run = shell.run(["apt-get", "install", "--dry-run", package])
+        if dry_run.returncode:
+            print(dry_run.stderr.strip() or "apt dry-run 失败。")
+            return None
+        packages = sorted(set(re.findall(r"Inst (\S+)", dry_run.stdout + dry_run.stderr)))
+        print(f"将安装/升级：{', '.join(packages) or package}")
+        print("注意：apt 是系统级例外，会写入 /usr、/etc、/var 等系统目录。")
+        return {"target": "系统包管理器", "package": package,
+                "note": "apt 系统级安装"}
+
+    def execute(self, ctx, name, info, **kw):
+        privileges.request_privileged(ctx, "apt.install", {"package": info["package"]})
+        return 0
+
+
+class BinaryInstaller(BaseInstaller):
+    type_name = "binary"
+
+    def analyze(self, ctx, name, **kw):
+        url = validate_url(kw.get("url", ""))
+        target = kinds.target_dir(ctx, self.kind, name)
+        filename = Path(unquote(urlsplit(url).path)).name
+        if not filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,159}", filename):
+            raise ValidationError("下载 URL 必须包含简单、安全的文件名。")
+        return {"target": str(target), "url": url, "filename": filename,
+                "note": "程序文件直接放在服务根目录；未假设固定子目录"}
+
+    def report(self, info):
+        print(f"来源：{info['url']}\n目标：{info['target']}/{info['filename']}")
+        print("不会自动创建 app/config/data/logs 等目录。")
+
+    def execute(self, ctx, name, info, **kw):
+        target = Path(info["target"])
+        scaffolder.create_skeleton(ctx, self.kind, name, directories=())
+        destination = fs.safe_path(ctx.root, target / info["filename"])
+        if destination.parent != target or destination.exists() or destination.is_symlink():
+            print(f"目标文件已存在或不安全，拒绝覆盖：{destination}")
+            return 1
+        temporary = destination.with_name(f".{destination.name}.download")
+        try:
+            request = urllib.request.Request(info["url"], headers={"User-Agent": "airctl/1"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                validate_url(response.geturl())
+                with temporary.open("xb") as output:
+                    shutil.copyfileobj(response, output)
+            fs.safe_path(ctx.root, destination)
+            os.replace(temporary, destination)
+            os.chmod(destination, 0o770)
+        except Exception as exc:
+            if temporary.exists() and not temporary.is_symlink():
+                temporary.unlink()
+            print(f"下载失败：{exc}")
+            return 1
+        print(f"下载完成：{destination}（{destination.stat().st_size} 字节）。")
+        print("如需运行服务，请先通过 airctl add/服务配方探测确认目录与 ExecStart，再交由 systemd adapter 管理。")
+        return 0
+
+
+# 兼容现有调用接口；实际规则集中在 domain/compose.py。
 def analyze_compose_text(text, root):
-    """解析 compose 文本：镜像、端口、挂载卷；挂到 root 外面的进 bad。
-    只有绝对路径才可能是外面：相对路径（./data、data）是相对 compose 文件的，
-    而 compose 文件在 /aircreach/container/<name>/ 里，所以是安全的。"""
-    images = sorted(set(re.findall(r"image:\s*(\S+)", text)))
-    ports = sorted(set(re.findall(r'"?(\d+:\d+)"?', text)))
-    vols = re.findall(r"-\s+([^:\s][^:]*):(/[^:\s]*)", text)
-    bad = [hp.strip() for hp, _ in vols
-           if hp.strip().startswith("/") and not hp.strip().startswith(str(root))]
-    return {"images": images, "ports": ports, "vols": vols, "bad": bad}
+    return compose.analyze_compose_text(text, root)
 
 
 class ComposeInstaller(BaseInstaller):
@@ -99,129 +134,64 @@ class ComposeInstaller(BaseInstaller):
     def analyze(self, ctx, name, **kw):
         compose_file = kw.get("file")
         if not compose_file:
-            print("compose 安装需要 --file 指定 compose 文件。")
-            return None
-        info = analyze_compose_text(Path(compose_file).read_text(), ctx.root)
-        info["compose_file"] = compose_file
-        info["target"] = kinds.target_dir(ctx, "container", name)
+            raise ValidationError("Compose 安装需要指定 --file。")
+        compose_file = Path(compose_file).expanduser().absolute()
+        if compose_file.is_symlink() or not compose_file.is_file():
+            raise UnsafePathError(f"Compose 文件必须是普通文件：{compose_file}")
+        target = kinds.target_dir(ctx, "container", name)
+        info = compose.analyze_compose_text(compose_file.read_text(encoding="utf-8"), target)
+        info.update({"target": str(target), "compose_file": str(compose_file),
+                     "note": "仅接受根目录内 bind mount；拒绝外部和 named volume"})
         if info["bad"]:
-            print("拒绝安装：有挂载在 /aircreach 外面，请先改 compose。")
-            return None
+            raise ValidationError("拒绝 Compose 风险配置：" + ", ".join(info["bad"]))
+        if target.exists() and any(target.iterdir()):
+            raise ValidationError(f"目标目录已存在且非空，拒绝覆盖：{target}")
         return info
 
     def report(self, info):
-        print(f"镜像: {', '.join(info['images']) or '无'}")
-        print(f"端口映射: {', '.join(info['ports']) or '无'}")
-        for hp, cp in info["vols"]:
-            flag = "  <-- 写到 /aircreach 外面!" if hp.strip() in info["bad"] else ""
-            print(f"挂载: {hp} -> {cp}{flag}")
-        print(f"目标目录: {info['target']}/")
-
-    def escalate_argv(self, name, **kw):
-        return ["install", "--type", "compose", "--name", name,
-                "--file", kw.get("file", "")]
+        print(f"镜像：{', '.join(info['images']) or '未声明'}")
+        print(f"端口：{', '.join(info['ports']) or '无'}")
+        print(f"目标：{info['target']}")
+        print("确认的容器内目录：" + (", ".join(info["directories"]) or "无"))
+        for host, container_path in info["vols"]:
+            print(f"  bind：{host} -> {container_path}")
 
     def execute(self, ctx, name, info, **kw):
-        target = info["target"]
-        if target.exists() and any(target.iterdir()):
-            print(f"{target} 已存在且非空，请先检查。")
+        target = Path(info["target"])
+        scaffolder.create_skeleton(ctx, "container", name,
+                                   directories=info.get("directories", []))
+        compose_target = fs.safe_path(ctx.root, target / "docker-compose.yml")
+        if compose_target.exists() or compose_target.is_symlink():
+            raise UnsafePathError(f"Compose 目标文件已存在：{compose_target}")
+        shutil.copyfile(info["compose_file"], compose_target)
+        os.chmod(compose_target, 0o660)
+        try:
+            privileges.request_privileged(ctx, "compose.up", {"name": name})
+        except Exception as exc:
+            print(f"容器启动失败；Compose 文件保留在 {compose_target} 供检查：{exc}")
             return 1
-        scaffolder.create_skeleton(ctx, "container", name)
-        shell.run(f"cp {info['compose_file']} {target}/docker-compose.yml")
-        # docker 本身要 root：ops 不能直接 docker，只把 up 这一步提权
-        #（走 sudo airctl _docker_up，在 sudo 白名单内）
-        if privileges.is_root():
-            r = shell.run(f"cd {target} && docker compose up -d")
-        else:
-            r = shell.run(f"sudo {ctx.entry_path()} _docker_up {target}")
-        print(r.stdout[-2000:] + r.stderr[-2000:])
-        if r.returncode != 0:
-            print("启动失败，compose 文件已留在目标目录，请检查。")
-            return 1
+        print(f"Compose 项目已启动：{name}")
         return 0
 
     def record(self, ctx, name, info):
         manifest_mod.record(ctx, name, "container", "compose", info["target"],
-                            ports=",".join(info["ports"]),
-                            paths=",".join(h for h, _ in info["vols"]))
-
-
-class AptInstaller(BaseInstaller):
-    type_name = "apt"
-    kind = "system"
-    needs_escalation = True
-
-    def confirm_prompt(self):
-        return "确认用 apt 安装?"
-
-    def analyze(self, ctx, name, **kw):
-        r = shell.run(f"apt-cache policy {name}")
-        print(r.stdout.strip() or r.stderr.strip())
-        r = shell.run(f"apt-get install --dry-run {name}")
-        pkgs = sorted(set(re.findall(r"Inst (\S+)", r.stdout + r.stderr)))
-        print(f"将安装/升级的包: {', '.join(pkgs) or '无'}")
-        print("注意：apt 包天生写 /usr、/etc、/var 等系统目录，不进 /aircreach。")
-        return {"target": "/usr (系统目录)", "note": "apt 包，系统级"}
-
-    def execute(self, ctx, name, info, **kw):
-        r = shell.run(f"apt-get install -y {name}")
-        print(r.stdout[-2000:] + r.stderr[-2000:])
-        if r.returncode != 0:
-            print("安装失败。")
-            return 1
-        return 0
-
-
-class BinaryInstaller(BaseInstaller):
-    type_name = "binary"
-
-    def __init__(self, kind="server"):
-        self.kind = kind
-        self.needs_escalation = kind in ("system", "env")
-
-    def confirm_prompt(self):
-        return "确认来源可信并安装?"
-
-    def analyze(self, ctx, name, **kw):
-        url = kw.get("url")
-        if not url:
-            print("binary 安装需要 --url 指定下载地址。")
-            return None
-        target = kinds.target_dir(ctx, self.kind, name)
-        print(f"来源: {url}")
-        print(f"目标目录: {target}/ (app / data / logs)")
-        return {"target": target, "url": url,
-                "note": f"来源 {url}，待人工解压到 app/"}
-
-    def escalate_argv(self, name, **kw):
-        return ["install", "--type", "binary", "--name", name,
-                "--kind", self.kind, "--url", kw.get("url", "")]
-
-    def execute(self, ctx, name, info, **kw):
-        scaffolder.create_skeleton(ctx, self.kind, name)
-        tmp = f"/tmp/airctl-{name}.pkg"
-        r = shell.run(f"curl -fSL -o {tmp} {info['url']}")
-        if r.returncode != 0:
-            print(f"下载失败: {r.stderr[-500:]}")
-            return 1
-        print(f"已下载到 {tmp} ({os.path.getsize(tmp)} 字节)，"
-              f"请人工解压到 {info['target']}/app 后再登记。")
-        print("二进制安装分两步走：本命令只负责建目录 + 下载 + 登记，解压和配置由你确认。")
-        return 0
-
-
-# ---------------- Factory + Registry ----------------
-
-INSTALLERS = {
-    "compose": ComposeInstaller,
-    "apt": AptInstaller,
-    "binary": BinaryInstaller,
-}
+                            ports=info.get("ports", []),
+                            paths=[host for host, _ in info.get("vols", [])],
+                            directories=[{"path": path, "purpose": "Compose bind source"}
+                                         for path in info.get("directories", [])],
+                            note=info.get("note", ""))
 
 
 def create_installer(type_, **kw):
-    """工厂：按类型造策略。binary 要带 kind 参数。"""
-    cls = INSTALLERS[type_]
+    if type_ == "apt":
+        return AptInstaller()
     if type_ == "binary":
-        return cls(kind=kw.get("kind", "server"))
-    return cls()
+        kind = kw.get("kind", "server")
+        if kind not in kinds.KINDS:
+            raise ValidationError(f"未知安装类别：{kind}")
+        installer = BinaryInstaller()
+        installer.kind = kind
+        return installer
+    if type_ == "compose":
+        return ComposeInstaller()
+    raise ValidationError(f"未知安装类型：{type_}")

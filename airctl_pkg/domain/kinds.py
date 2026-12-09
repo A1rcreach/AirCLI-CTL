@@ -1,29 +1,28 @@
-"""类别声明：每个类别是一条声明，不是代码分支。
-加新类别 = 在这里加一行，不用改安装逻辑。"""
+"""类别声明仅描述归属位置；服务目录由配方探测和用户确认决定。"""
 from dataclasses import dataclass
+
+from .errors import ValidationError
+from .validation import validate_instance_name
 
 
 @dataclass(frozen=True)
 class KindSpec:
-    dir: str            # 在根目录下的位置
-    subdirs: tuple      # 每个实例默认要的子目录
-    sudo: bool          # 是否系统级（要提权）
+    dir: str
+    sudo: bool
     desc: str
 
 
 KINDS = {
-    "server": KindSpec("server", ("app", "data", "logs"), False,
-                       "宿主机服务 (ops 权限跑), 如 komari-agent"),
-    "container": KindSpec("container", ("data", "logs"), False,
-                          "Docker 容器, 每个一个文件夹, 内含 compose 文件"),
-    "env": KindSpec(".system/env", (), True,
-                    "运行环境, 如 nvm / python / git"),
-    "system": KindSpec(".system", ("app", "data", "logs"), True,
-                       "系统级服务 (须 root), 如 1panel"),
-    "workspace": KindSpec("workspace", ("data",), False,
-                          "工作项目, 如 telegram-bot"),
+    "server": KindSpec("server", False, "宿主机服务（以配置的管理用户运行）"),
+    "container": KindSpec("container", False, "Compose 容器（本轮不作为重点）"),
+    "env": KindSpec(".system/env", True, "系统级运行环境"),
+    "system": KindSpec(".system", True, "系统级软件"),
+    "workspace": KindSpec("workspace", False, "工作项目"),
 }
 
 
 def target_dir(ctx, kind, name):
+    if kind not in KINDS:
+        raise ValidationError(f"未知类别：{kind}")
+    name = validate_instance_name(name)
     return ctx.root / KINDS[kind].dir / name

@@ -1,15 +1,46 @@
-"""用户原语：查用户、建用户。"""
+"""用户原语：无 shell 地创建账户，并返回系统分配的 UID/GID。"""
+import grp
+import pwd
+
+from ..domain.errors import ConfigurationError
+from ..domain.validation import validate_user_name
 from . import shell
 
 
 def user_exists(name):
-    return shell.run(f"id {name}").returncode == 0
-
-
-def ensure_user(name, home, comment=""):
-    """用户不存在就创建：无密码锁定、家目录指向 root、不进 docker 组。"""
-    if user_exists(name):
+    try:
+        pwd.getpwnam(validate_user_name(name))
+        return True
+    except KeyError:
         return False
-    shell.run(f"useradd -d {home} -s /bin/bash -c '{comment}' {name}", check=True)
-    shell.run(f"passwd -l {name}", check=True)
-    return True
+
+
+def group_exists(name):
+    try:
+        grp.getgrnam(validate_user_name(name, "组名"))
+        return True
+    except KeyError:
+        return False
+
+
+def ensure_user(name, group, home, comment="AirCLI service account"):
+    name = validate_user_name(name)
+    group = validate_user_name(group, "组名")
+    if name == "root" or group == "root":
+        raise ConfigurationError("AirCLI 管理用户和组不能是 root。")
+    if not group_exists(group):
+        shell.run(["groupadd", "--system", group], check=True)
+    if not user_exists(name):
+        shell.run([
+            "useradd", "--system", "--gid", group, "--home-dir", str(home),
+            "--shell", "/bin/bash", "--no-create-home", "--comment", comment, name,
+        ], check=True)
+        shell.run(["passwd", "--lock", name], check=True)
+    account = pwd.getpwnam(name)
+    grp.getgrgid(account.pw_gid)
+    if account.pw_gid != grp.getgrnam(group).gr_gid:
+        raise ConfigurationError(
+            f"用户 {name} 的主组与配置组 {group} 不一致；拒绝静默修改已有账户。"
+        )
+    return {"created": True, "user": name, "group": group,
+            "uid": account.pw_uid, "gid": account.pw_gid}

@@ -110,6 +110,19 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpServiceStart, func(t *testing.T) { svcInstalled(); q("service", "stop", "cr") }, []string{"service", "start", "cr"}, nil},
 		{api.OpServiceRestart, func(t *testing.T) { svcInstalled() }, []string{"service", "restart", "cr"}, nil},
 		{api.OpServiceDisable, func(t *testing.T) { svcInstalled() }, []string{"service", "disable", "cr"}, nil},
+		{api.OpServiceSetDesired, func(t *testing.T) { svcInstalled(); q("service", "set-desired", "cr", "--policy", "report") },
+			[]string{"service", "set-desired", "cr", "--policy", "apply"}, nil},
+		{api.OpReconcileApply, func(t *testing.T) {
+			svcInstalled()
+			q("service", "set-desired", "cr", "--policy", "apply")
+			if _, err := units(t).Stop(context.Background(), "cr.service"); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"reconcile", "apply", "%plan"}, func(t *testing.T, committed bool) {
+			if want := map[bool]string{true: "active", false: "inactive"}[committed]; active() != want {
+				t.Fatalf("committed=%v but unit is %s", committed, active())
+			}
+		}},
 		{api.OpServiceBackup, func(t *testing.T) { svcCreated() }, []string{"service", "backup", "cr"},
 			func(t *testing.T, c bool) {
 				if left, _ := filepath.Glob(root + "/backups/cr/.*"); len(left) != 0 {
@@ -276,6 +289,8 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				args := make([]string, 0, len(c.run)+1)
 				for _, a := range c.run {
 					switch {
+					case a == "%plan":
+						a = decode[api.PlanResult](t, ok(t, "adm1", "reconcile", "plan", "cr")).ID
 					case a == "%n":
 						a = fmt.Sprint(3 + i%5 + len(state))
 					case strings.HasPrefix(a, "@"):

@@ -253,7 +253,7 @@ daemon.handleConn
 | `domain/service.HasSecret`、`SecretValues`、按正则把 unit 写成 0600 | **删除** | 秘密不再进 spec/unit；改为校验时**拒绝**疑似秘密的明文环境变量与参数，强制走 `Credentials` |
 | `domain/service.Redact` | **保留但移到 `domain/logredact`** | 服务自己打印到日志的秘密仍需尽力脱敏；不再依赖"已知秘密值"（守护进程不持有明文） |
 | `app/effects` | **并入 `app/journal/undo`** | 撤销步骤执行属于 journal，不是一个独立"模块" |
-| `internal/release` | **重写为 `app/install`（L4 本地用例）** | 现在直接 import platform/store，绕过端口；改为只用端口，由 `cmd/airctl admin` 调用 |
+| `internal/release` | **重写为 `app/install`（L4 本地用例）**（P8 已完成） | 现在直接 import platform/store，绕过端口；改为只用端口，由 `cmd/airctl admin` 调用 |
 | `app/system/events.go` 的事件发布 | **保留，接口移到 `kit.Publisher`** | 事件流仍需要；与通知明确分开 |
 | `api` 旧的 `ServiceInfo.Privileged`、`ServiceRegisterParams`（paths/ports/containers 平铺） | **重写** | 改为 `ServiceInfo.Facts` 与 spec 的 `Monitor` 组 |
 | `cli` 命令树 | **重写** | 跟随新 API；新增 `monitor`、`secret`、`notify`、`policy grant` |

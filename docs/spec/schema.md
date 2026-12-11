@@ -60,7 +60,7 @@ CREATE TABLE secret_bindings(
   PRIMARY KEY(secret, service, credential));
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
-CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE monitor_items(
@@ -146,7 +146,7 @@ planned ──▶ prepared ──▶ applied ──▶ committed
 - `planned`：意图与计划入库（同一事务里预占对象，防并发）。
 - `prepared`：外部副作用的"撤销材料"已就位（旧 unit 原文、旧 authorized_keys、旧 drop-in 存进 `state/backups/<op_id>/`，`undo` 记路径与 sha256）。
 - `applied`：外部副作用已执行。
-- `committed`：live 已核对，库内对象（services/ssh_keys/…）与 `committed` 在**同一事务**提交。
+- `committed`：live 已核对，库内对象（services/sshkeys/…）与 `committed` 在**同一事务**提交。
 - 守护进程启动时扫描非终态的操作，交给该操作类型的 Recoverer：
   - `planned`：没有副作用 → `rolled_back`；
   - `prepared` / `applied`：核对 live；live 已等于目标 → 补提交；否则按 `undo` 还原 → `rolled_back`。

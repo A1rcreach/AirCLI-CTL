@@ -85,7 +85,7 @@ CREATE TABLE secret_bindings(
   PRIMARY KEY(secret, service, credential));
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
-CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE monitor_items(
@@ -663,7 +663,7 @@ func scanKey(sc interface{ Scan(...any) error }) (sshkey.Record, error) {
 }
 
 func (t *txn) ListKeys(user string) ([]sshkey.Record, error) {
-	q := `SELECT ` + keyCols + ` FROM ssh_keys`
+	q := `SELECT ` + keyCols + ` FROM sshkeys`
 	args := []any{}
 	if user != "" {
 		q += ` WHERE user=?`
@@ -686,23 +686,23 @@ func (t *txn) ListKeys(user string) ([]sshkey.Record, error) {
 }
 
 func (t *txn) GetKey(user, fp string) (sshkey.Record, error) {
-	return scanKey(t.tx.QueryRow(`SELECT `+keyCols+` FROM ssh_keys WHERE user=? AND fingerprint=?`, user, fp))
+	return scanKey(t.tx.QueryRow(`SELECT `+keyCols+` FROM sshkeys WHERE user=? AND fingerprint=?`, user, fp))
 }
 
 func (t *txn) PutKey(r sshkey.Record) error {
-	_, err := t.exec(`INSERT INTO ssh_keys(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?)
+	_, err := t.exec(`INSERT INTO sshkeys(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?)
 ON CONFLICT(user,fingerprint) DO UPDATE SET name=excluded.name,public_key=excluded.public_key,status=excluded.status,added_by=excluded.added_by,updated_at=excluded.updated_at`,
 		r.User, r.Fingerprint, r.Name, r.PublicKey, r.Status, r.AddedBy, r.CreatedAt, r.UpdatedAt)
 	return err
 }
 
 func (t *txn) DeleteKey(user, fp string) error {
-	_, err := t.exec(`DELETE FROM ssh_keys WHERE user=? AND fingerprint=?`, user, fp)
+	_, err := t.exec(`DELETE FROM sshkeys WHERE user=? AND fingerprint=?`, user, fp)
 	return err
 }
 
 func (t *txn) DeleteKeys(user string) error {
-	_, err := t.exec(`DELETE FROM ssh_keys WHERE user=?`, user)
+	_, err := t.exec(`DELETE FROM sshkeys WHERE user=?`, user)
 	return err
 }
 

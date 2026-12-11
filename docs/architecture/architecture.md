@@ -180,7 +180,7 @@ daemon.handleConn
 | `app/secret` | `secret.*` | secrets、secret_versions、secret_bindings |
 | `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
 | `app/account` | `user.*`、`group.*` | users、groups |
-| `app/sshkey` | `sshkey.*` | ssh_keys |
+| `app/sshkey` | `sshkey.*` | sshkeys |
 | `app/sshd` | `sshd.*` | — |
 | `app/system` | `system.health`、`system.events`、`apt.install` | — |
 | `app/audit` | `audit.*` | audit |
@@ -323,7 +323,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
 
-重命名表（旧 → 新）见 `review.md` 末尾。待改名：表 `ssh_keys` → `sshkeys`（见 `schema.md` §4，代码任务另行完成）。
+重命名表（旧 → 新）见 `review.md` 末尾。表 `ssh_keys` 已改名 `sshkeys`（`schema.md` §4.1；已有库的手动 SQL 见 `manual-migration.md` §7.2）。
 
 ---
 

@@ -17,7 +17,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
 | `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `sshkey generate` 重新生成 |
 | `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`、`events`（新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
-| `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `sshkey add`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT），见 §4 |
+| `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `sshkeys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `sshkey add`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT），见 §4 |
 | `/etc/sudoers.d/airctl-<user>` | 用户 sudo 授权 drop-in | 同名文件（新版沿用 `airctl-<user>` 命名） | 无需改文件；`user sudo revoke/grant` 可直接管理 |
 | `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
 | `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
@@ -123,4 +123,12 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
+```
+
+### 7.2 表 `ssh_keys` 改名 `sshkeys`
+
+列、主键和数据都不变，只改表名（索引随表一起改名）：
+
+```sql
+ALTER TABLE ssh_keys RENAME TO sshkeys;
 ```

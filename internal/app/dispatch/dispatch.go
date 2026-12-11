@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -33,8 +33,9 @@ type Session struct{ subject access.Subject }
 // Subject returns who the session is.
 func (s *Session) Subject() access.Subject { return s.subject }
 
-// Identity resolves kernel credentials and user names into subjects.
-type Identity interface {
+// Resolver resolves kernel credentials and user names into subjects
+// (app/policy provides it as policy.resolver).
+type Resolver interface {
 	Resolve(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)
 	Lookup(ctx context.Context, name string) (access.Subject, error)
 }
@@ -45,19 +46,19 @@ type Recorder interface {
 }
 
 // Dispatcher is the single path from a request to a handler (decode →
-// load resource → policy.Evaluate once → handler) and the single audit
+// load resource → authz.Evaluate once → handler) and the single audit
 // exit point.
 type Dispatcher struct {
 	// Policy is a read-only view of the admin lists and group grants
-	// (owned by app/identity) for the evaluator.
+	// (owned by app/policy) for the evaluator.
 	Policy   port.Reader[port.PolicyRepo]
-	Identity Identity
+	Resolver Resolver
 	Audit    Recorder
 	Now      func() time.Time
 	Log      *slog.Logger
 	// Evaluator builds the evaluator over one read of the policy (nil:
-	// policy.New). Tests substitute it to count evaluations.
-	Evaluator func(port.PolicyRepo) policy.Evaluator
+	// authz.New). Tests substitute it to count evaluations.
+	Evaluator func(port.PolicyRepo) authz.Evaluator
 
 	defs    map[api.Op]module.OpDef
 	writeMu sync.Mutex // serializes journaled use cases
@@ -70,7 +71,7 @@ func (d *Dispatcher) SetOps(defs map[api.Op]module.OpDef) { d.defs = defs }
 // Open resolves a connection's peer into a session. A peer without an
 // account is rejected and audited.
 func (d *Dispatcher) Open(ctx context.Context, p Peer) (*Session, error) {
-	s, err := d.Identity.Resolve(ctx, p.UID, p.GID, p.PID)
+	s, err := d.Resolver.Resolve(ctx, p.UID, p.GID, p.PID)
 	if err != nil {
 		d.Log.Error("resolve peer", "uid", p.UID, "err", err)
 		d.audit(ctx, access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}, "", nil,
@@ -181,11 +182,11 @@ func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.Op
 	return r, dec, err
 }
 
-func (d *Dispatcher) evaluator(p port.PolicyRepo) policy.Evaluator {
+func (d *Dispatcher) evaluator(p port.PolicyRepo) authz.Evaluator {
 	if d.Evaluator != nil {
 		return d.Evaluator(p)
 	}
-	return policy.New(p)
+	return authz.New(p)
 }
 
 func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error) (any, error) {

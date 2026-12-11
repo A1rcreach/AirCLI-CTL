@@ -27,7 +27,7 @@ const Retention = 90 * 24 * time.Hour
 var Contract = module.Contract{
 	Module:   "notify",
 	Owns:     []string{"NotificationRepo"},
-	Requires: []module.Name{"identity.admins"},
+	Requires: []module.Name{"policy.admins"},
 	Provides: []module.Name{"notify.notifier"},
 	Emits:    []string{"notify"},
 }

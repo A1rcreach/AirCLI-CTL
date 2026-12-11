@@ -1008,7 +1008,7 @@ func Build(d Deps) (*Core, error)
 |---|---|---|
 | `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/restore/register/approve_run_as/revoke_run_as/approve_sandbox/revoke_sandbox/backup | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
-| `app/keys` | key.* | `key generate` 的私钥改写入 staging（见开放风险） |
+| `app/keys` | key.* | `sshkey generate` 的私钥改写入 staging（见开放风险） |
 | `app/sshd` | sshd.show/set | 不变 |
 | `app/system` | system.health、events.list、status.get、apt.install | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
 | `app/auditlog` | audit.list/verify/anchor | 不变；审计字段新增 `rule` |

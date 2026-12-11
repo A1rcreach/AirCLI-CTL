@@ -1,4 +1,4 @@
-package policy
+package authz
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func (r *repo) DeleteGrant(int64) error                     { return nil }
 // classes is the slice of the op table the cases below use.
 var classes = map[string]access.Class{
 	"user.create": access.AdminOnly, "system.whoami": access.PublicRead,
-	"user.show": access.PublicRead, "key.add": access.SelfOrAdmin, "key.list": access.SelfOrAdmin,
+	"user.show": access.PublicRead, "sshkey.add": access.SelfOrAdmin, "sshkey.list": access.SelfOrAdmin,
 	"service.stop": access.ServiceOp, "service.start": access.ServiceOp, "service.delete": access.ServiceOp,
 	"reconcile.correct": access.InternalOnly, "policy.grant": access.AdminOnly,
 }
@@ -68,9 +68,9 @@ func TestEvaluateMatrix(t *testing.T) {
 		{bob, "user.create", access.Resource{}, false, "default-deny", ""},
 		{bob, "system.whoami", access.Resource{}, true, "builtin:public-read", access.ScopePublic},
 		{bob, "user.show", access.Resource{Kind: access.User, Owner: "bob"}, true, "builtin:public-read", access.ScopeOwn},
-		{bob, "key.add", access.Resource{Kind: access.Key, Owner: "bob"}, true, "builtin:self", access.ScopeOwn},
-		{bob, "key.add", access.Resource{Kind: access.Key, Owner: "alice"}, false, "default-deny", ""},
-		{bob, "key.list", access.Resource{Kind: access.Key, Owner: "alice"}, false, "default-deny", ""},
+		{bob, "sshkey.add", access.Resource{Kind: access.SSHKey, Owner: "bob"}, true, "builtin:self", access.ScopeOwn},
+		{bob, "sshkey.add", access.Resource{Kind: access.SSHKey, Owner: "alice"}, false, "default-deny", ""},
+		{bob, "sshkey.list", access.Resource{Kind: access.SSHKey, Owner: "alice"}, false, "default-deny", ""},
 		{ops, "service.stop", svc(plain), true, "grant:7", access.ScopeOwn},
 		{ops, "service.stop", svc(priv), false, "default-deny", ""},
 		{ops, "service.delete", svc(plain), false, "default-deny", ""},

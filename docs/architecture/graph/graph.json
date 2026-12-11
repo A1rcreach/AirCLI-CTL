@@ -60,14 +60,14 @@
       "label": "L4 应用 app",
       "names": [
         "L4.0 底座",
-        "L4.1 策略",
+        "L4.1 授权",
         "L4.2 用例模块",
         "L4.3 分派",
         "L4.4 装配"
       ],
       "z": 360,
       "packages": 19,
-      "loc": 9419
+      "loc": 9420
     },
     {
       "level": 5,
@@ -716,18 +716,44 @@
       "z": 384
     },
     {
+      "id": "internal/app/authz",
+      "layer": "L4.1 授权",
+      "level": 4,
+      "sub": 1,
+      "group": "app",
+      "module": "app/authz",
+      "doc": "Package authz is the single authorization point (L4.1).",
+      "loc": 182,
+      "testLoc": 93,
+      "files": [
+        {
+          "name": "authz.go",
+          "loc": 159
+        },
+        {
+          "name": "builtin.go",
+          "loc": 23
+        }
+      ],
+      "imports": 3,
+      "importedBy": 2,
+      "x": 70,
+      "y": 29.6,
+      "z": 372
+    },
+    {
       "id": "internal/app/dispatch",
       "layer": "L4.3 分派",
       "level": 4,
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 352,
+      "loc": 353,
       "testLoc": 211,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 285
+          "loc": 286
         },
         {
           "name": "explain.go",
@@ -767,28 +793,6 @@
       "z": 360
     },
     {
-      "id": "internal/app/identity",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/identity",
-      "doc": "Package identity resolves kernel credentials into subjects and owns the admin lists and group grants (system.whoami, policy.show, policy.set_admin_*, policy.grant, policy.revoke).",
-      "loc": 305,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "identity.go",
-          "loc": 305
-        }
-      ],
-      "imports": 8,
-      "importedBy": 1,
-      "x": -36,
-      "y": 127,
-      "z": 384
-    },
-    {
       "id": "internal/app/install",
       "layer": "L4.2 用例模块",
       "level": 4,
@@ -818,8 +822,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": -94.7,
-      "y": 92,
+      "x": -36,
+      "y": 127,
       "z": 384
     },
     {
@@ -916,8 +920,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -128,
-      "y": 32.3,
+      "x": -94.7,
+      "y": 92,
       "z": 384
     },
     {
@@ -938,35 +942,31 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -127,
-      "y": -36,
+      "x": -128,
+      "y": 32.3,
       "z": 384
     },
     {
       "id": "internal/app/policy",
-      "layer": "L4.1 策略",
+      "layer": "L4.2 用例模块",
       "level": 4,
-      "sub": 1,
+      "sub": 2,
       "group": "app",
       "module": "app/policy",
-      "doc": "Package policy is the single authorization point (L4.1).",
-      "loc": 182,
-      "testLoc": 93,
+      "doc": "Package policy owns the access policy: the admin lists and group grants (policy.show, policy.set_admin_*, policy.grant, policy.revoke), and resolves kernel credentials into subjects carrying their admin standing (system.whoami).",
+      "loc": 305,
+      "testLoc": 0,
       "files": [
         {
-          "name": "builtin.go",
-          "loc": 23
-        },
-        {
           "name": "policy.go",
-          "loc": 159
+          "loc": 305
         }
       ],
-      "imports": 3,
-      "importedBy": 2,
-      "x": 70,
-      "y": 29.6,
-      "z": 372
+      "imports": 8,
+      "importedBy": 1,
+      "x": -127,
+      "y": -36,
+      "z": 384
     },
     {
       "id": "internal/app/reconcile",
@@ -2505,16 +2505,28 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/authz",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/authz",
+      "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/app/authz",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/dispatch",
       "to": "internal/api"
     },
     {
       "from": "internal/app/dispatch",
-      "to": "internal/app/module"
+      "to": "internal/app/authz"
     },
     {
       "from": "internal/app/dispatch",
-      "to": "internal/app/policy"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/dispatch",
@@ -2534,38 +2546,6 @@
     },
     {
       "from": "internal/app/event",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/identity",
       "to": "internal/port"
     },
     {
@@ -2698,11 +2678,31 @@
     },
     {
       "from": "internal/app/policy",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/policy",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/policy",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/policy",
       "to": "internal/domain/access"
     },
     {
       "from": "internal/app/policy",
-      "to": "internal/domain/service"
+      "to": "internal/domain/account"
+    },
+    {
+      "from": "internal/app/policy",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/policy",
+      "to": "internal/fault"
     },
     {
       "from": "internal/app/policy",
@@ -3002,15 +3002,15 @@
     },
     {
       "from": "internal/app/wiring",
+      "to": "internal/app/authz"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/app/dispatch"
     },
     {
       "from": "internal/app/wiring",
       "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/identity"
     },
     {
       "from": "internal/app/wiring",
@@ -3291,7 +3291,7 @@
   ],
   "stats": {
     "packages": 73,
-    "loc": 24703,
+    "loc": 24704,
     "testLoc": 4919,
     "edges": 313,
     "violations": 0,

@@ -239,7 +239,7 @@ daemon.handleConn
 | 风险 | 说明 | 缓解 / 下一步 |
 |---|---|---|
 | **服务器 systemd 255 未实测** | 本机 harness 是 systemd 257；只对照过 255 的 D-Bus 接口清单。新依赖：`LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 属性 | S7 前只读预检：`systemd --version`、`busctl introspect`、`systemd-creds has-tpm2`、`systemd-creds encrypt` 一个测试值再 `decrypt`；把 255 的结果写进 `docs/spec/systemd-dbus.md` |
-| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件** | 旧的 `key generate` 先生成后登记 | 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
+| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件** | 旧的 `sshkey generate` 先生成后登记 | 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
 | komari-agent token 经命令行参数传入 | 若 komari-agent 只支持 `-t <token>` 参数，`__credexec` 注入后 token 仍出现在 `/proc/<pid>/cmdline` | 部署前确认 komari-agent 是否支持环境变量/文件读取 token；不支持则在 `/proc` 以 `hidepid=invisible` 挂载并记录为已知限制 |
 | 主机密钥加密的保护范围 | `--with-key=host`（服务器多半无 TPM2）防的是数据库/备份/磁盘副本泄露，防不了已拿到 root 的人 | 文档明确写出；有 TPM2 时用 `--with-key=host+tpm2` |
 | inotify watch 数量 | 只监视浅层（深度 ≤ 2），数量与服务个数同级 | 超过上限时降级为仅定时全量扫描并发一条通知 |

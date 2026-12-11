@@ -188,7 +188,7 @@ func (e *env) groupCmd() *cobra.Command {
 		list)
 }
 
-func (e *env) renderKeys(ks []api.KeyInfo) {
+func (e *env) renderKeys(ks []api.SSHKeyInfo) {
 	var rows [][]string
 	for _, k := range ks {
 		rows = append(rows, []string{k.Fingerprint, k.Type, k.Name, k.Status, strconv.FormatBool(k.Live), k.Comment})
@@ -200,17 +200,17 @@ func (e *env) keyCmd() *cobra.Command {
 	ref := func(op api.Op, use, short string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " USER FINGERPRINT", Short: short, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.KeyRefParams{User: a[0], Fingerprint: a[1]}, fmt.Sprintf("%s key %s of %s?", use, a[1], a[0]))
+				return e.write(op, api.SSHKeyRefParams{User: a[0], Fingerprint: a[1]}, fmt.Sprintf("%s key %s of %s?", use, a[1], a[0]))
 			}})
 	}
 	list := &cobra.Command{Use: "list [USER]", Short: "list keys (live file + airctl state)", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			p := api.KeyListParams{}
+			p := api.SSHKeyListParams{}
 			if len(a) == 1 {
 				p.User = a[0]
 			}
-			var ks []api.KeyInfo
-			return e.call(api.OpKeyList, p, &ks, func() { e.renderKeys(ks) })
+			var ks []api.SSHKeyInfo
+			return e.call(api.OpSSHKeyList, p, &ks, func() { e.renderKeys(ks) })
 		}}
 	var key, keyFile, kname string
 	add := e.yesFlag(&cobra.Command{Use: "add USER", Short: "add one public key (self or admin)", Args: cobra.ExactArgs(1),
@@ -219,7 +219,7 @@ func (e *env) keyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return e.write(api.OpKeyAdd, api.KeyAddParams{User: a[0], PublicKey: k, Name: kname}, fmt.Sprintf("add key to %s?", a[0]))
+			return e.write(api.OpSSHKeyAdd, api.SSHKeyAddParams{User: a[0], PublicKey: k, Name: kname}, fmt.Sprintf("add key to %s?", a[0]))
 		}})
 	add.Flags().StringVar(&key, "key", "", "public key line")
 	add.Flags().StringVar(&keyFile, "key-file", "", "file with one public key")
@@ -231,7 +231,7 @@ func (e *env) keyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return e.write(api.OpKeyRotate, api.KeyRotateParams{User: a[0], OldFingerprint: old, PublicKey: k}, fmt.Sprintf("rotate key %s of %s?", old, a[0]))
+			return e.write(api.OpSSHKeyRotate, api.SSHKeyRotateParams{User: a[0], OldFingerprint: old, PublicKey: k}, fmt.Sprintf("rotate key %s of %s?", old, a[0]))
 		}})
 	rotate.Flags().StringVar(&old, "old", "", "fingerprint to replace")
 	rotate.Flags().StringVar(&rkey, "key", "", "new public key line")
@@ -239,24 +239,24 @@ func (e *env) keyCmd() *cobra.Command {
 	var gname string
 	generate := e.yesFlag(&cobra.Command{Use: "generate USER", Short: "generate a key pair; the private key stays in root's state dir (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var r api.KeyGenerateResult
+			var r api.SSHKeyGenerateResult
 			if !e.yes {
-				return usagef("key generate requires --yes")
+				return usagef("sshkey generate requires --yes")
 			}
-			return e.call(api.OpKeyGenerate, api.KeyGenerateParams{User: a[0], Name: gname}, &r, func() {
+			return e.call(api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: a[0], Name: gname}, &r, func() {
 				fmt.Fprintf(e.out, "fingerprint: %s\npublic key: %s\nprivate key (root only): %s\nop: %s\n", r.Fingerprint, r.PublicKey, r.PrivatePath, r.OpID)
 			})
 		}})
 	generate.Flags().StringVar(&gname, "name", "", "label")
 	cleanup := e.yesFlag(&cobra.Command{Use: "cleanup USER", Short: "delete staged private keys (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpKeyCleanup, api.UserParams{User: a[0]}, fmt.Sprintf("delete staged private keys of %s?", a[0]))
+			return e.write(api.OpSSHKeyCleanup, api.UserParams{User: a[0]}, fmt.Sprintf("delete staged private keys of %s?", a[0]))
 		}})
-	return group("key", "SSH keys",
+	return group("sshkey", "SSH keys",
 		list, add,
-		ref(api.OpKeyDisable, "disable", "disable a key"),
-		ref(api.OpKeyEnable, "enable", "enable a key"),
-		ref(api.OpKeyRevoke, "revoke", "revoke a key"),
+		ref(api.OpSSHKeyDisable, "disable", "disable a key"),
+		ref(api.OpSSHKeyEnable, "enable", "enable a key"),
+		ref(api.OpSSHKeyRevoke, "revoke", "revoke a key"),
 		rotate, generate, cleanup)
 }
 

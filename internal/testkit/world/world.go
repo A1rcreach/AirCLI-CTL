@@ -146,7 +146,7 @@ func (w *World) start() {
 	}
 	w.App = app
 	if !w.Opts.RealPeer {
-		app.Dispatcher.Identity = asUID{app.Dispatcher.Identity, w}
+		app.Dispatcher.Resolver = asUID{app.Dispatcher.Resolver, w}
 	}
 	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, MaxPerUID: w.Opts.MaxPerUID}
 	l, err := daemon.Listen(w.sock, 0o600)
@@ -168,12 +168,12 @@ func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Pass(ctx) }
 // asUID resolves every connection as the world's current user, standing
 // in for the kernel peer credentials of a real client.
 type asUID struct {
-	dispatch.Identity
+	dispatch.Resolver
 	w *World
 }
 
 func (a asUID) Resolve(ctx context.Context, _, gid uint32, pid int32) (access.Subject, error) {
-	return a.Identity.Resolve(ctx, a.w.uid.Load(), gid, pid)
+	return a.Resolver.Resolve(ctx, a.w.uid.Load(), gid, pid)
 }
 
 // Stop stops the daemon (idempotent).

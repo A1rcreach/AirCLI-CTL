@@ -34,7 +34,7 @@ func (m explainModule) explain(c *module.Call) (any, error) {
 		if !c.Grant.Full() {
 			return nil, fault.New(fault.Denied, "explaining another user's decisions requires admin")
 		}
-		s, err := m.d.Identity.Lookup(c.Ctx, p.As)
+		s, err := m.d.Resolver.Lookup(c.Ctx, p.As)
 		if err != nil {
 			return nil, err
 		}

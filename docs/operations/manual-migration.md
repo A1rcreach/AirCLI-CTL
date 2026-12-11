@@ -15,9 +15,9 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
-| `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `key generate` 重新生成 |
+| `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `sshkey generate` 重新生成 |
 | `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`、`events`（新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
-| `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `key add`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT），见 §4 |
+| `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `sshkey add`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT），见 §4 |
 | `/etc/sudoers.d/airctl-<user>` | 用户 sudo 授权 drop-in | 同名文件（新版沿用 `airctl-<user>` 命名） | 无需改文件；`user sudo revoke/grant` 可直接管理 |
 | `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
 | `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
@@ -96,7 +96,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 4. `chmod 600 airctl.db; chown root:root airctl.db`，`systemctl start airctl.socket`
 5. `airctl audit anchor`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
 
-托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl key add USER --key "<原行>" --name <名>`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT，不会重复写）。
+托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl sshkey add USER --key "<原行>" --name <名>`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT，不会重复写）。
 
 ## 5. 回滚
 

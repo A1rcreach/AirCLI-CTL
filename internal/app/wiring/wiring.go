@@ -16,9 +16,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
@@ -111,14 +111,14 @@ func Build(d Deps) (*App, error) {
 		{notify.InboxContract, func(*registry) any {
 			return &notify.Inbox{Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx })}
 		}},
-		{identity.Contract, func(r *registry) any {
-			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) identity.Repo { return tx }), Directory: d.Accounts,
-				Inbox: need[identity.Inbox](r, "notify.inbox"), Delegable: func(op string) bool { return delegable(op) }}
+		{policy.Contract, func(r *registry) any {
+			return &policy.Module{Env: env(policy.Contract, r), Store: scope(d.Store, func(tx port.Tx) policy.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) policy.Repo { return tx }), Directory: d.Accounts,
+				Inbox: need[policy.Inbox](r, "notify.inbox"), Delegable: func(op string) bool { return delegable(op) }}
 		}},
 		{notify.Contract, func(r *registry) any {
 			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
-				Admins: need[notify.Admins](r, "identity.admins"), Groups: d.Accounts, Channels: d.Channels, Log: d.Log}
+				Admins: need[notify.Admins](r, "policy.admins"), Groups: d.Accounts, Channels: d.Channels, Log: d.Log}
 		}},
 		{secret.ResolverContract, func(*registry) any {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
@@ -191,9 +191,9 @@ func Build(d Deps) (*App, error) {
 	if err := checkContracts(parts); err != nil {
 		return nil, err
 	}
-	ident := built["identity"].(*identity.Module)
+	pol := built["policy"].(*policy.Module)
 	disp := &dispatch.Dispatcher{Policy: scope(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
-		Identity: ident, Audit: built["audit"].(*audit.Module), Now: d.Now, Log: d.Log}
+		Resolver: pol, Audit: built["audit"].(*audit.Module), Now: d.Now, Log: d.Log}
 	defs, err := tables(append(opTables(parts, built), disp.Explain())...)
 	if err != nil {
 		return nil, err
@@ -206,7 +206,7 @@ func Build(d Deps) (*App, error) {
 			j.Recoverer(string(op), def.Recover)
 		}
 	}
-	delegable = func(op string) bool { return policy.Delegable(classes, op) }
+	delegable = func(op string) bool { return authz.Delegable(classes, op) }
 	for _, p := range parts {
 		v := built[p.contract.Module]
 		if c, ok := v.(compensating); ok {

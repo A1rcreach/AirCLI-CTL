@@ -28,14 +28,14 @@
 | `airctl group list [flags]` |  | list groups |
 | `airctl group remove-member GROUP USER [flags]` | --yes | remove a member (admin) |
 | `airctl health [flags]` |  | structured health counters (JSON) |
-| `airctl key add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
-| `airctl key cleanup USER [flags]` | --yes | delete staged private keys (admin) |
-| `airctl key disable USER FINGERPRINT [flags]` | --yes | disable a key |
-| `airctl key enable USER FINGERPRINT [flags]` | --yes | enable a key |
-| `airctl key generate USER [flags]` | --name --yes | generate a key pair; the private key stays in root's state dir (admin) |
-| `airctl key list [USER] [flags]` |  | list keys (live file + airctl state) |
-| `airctl key revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
-| `airctl key rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
+| `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
+| `airctl sshkey cleanup USER [flags]` | --yes | delete staged private keys (admin) |
+| `airctl sshkey disable USER FINGERPRINT [flags]` | --yes | disable a key |
+| `airctl sshkey enable USER FINGERPRINT [flags]` | --yes | enable a key |
+| `airctl sshkey generate USER [flags]` | --name --yes | generate a key pair; the private key stays in root's state dir (admin) |
+| `airctl sshkey list [USER] [flags]` |  | list keys (live file + airctl state) |
+| `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
+| `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
 | `airctl monitor check NAME [flags]` | --window | post-deploy health check (exit 0 pass, 1 warn, 2 fail) |
 | `airctl monitor findings [flags]` | --open | what the monitor reported (admin) |
 | `airctl monitor items [flags]` | --registered --unregistered | what lives under the root, registered and unregistered (admin) |
@@ -109,8 +109,8 @@
 | `bot add/list/show/remove/rotate/key-cleanup` | `user … --kind bot`、`key …` |
 | `service list`、`service-list`、`systemd list`、`list` | `service list [--all]` |
 | `user grant-sudo/revoke-sudo` | `user sudo grant/revoke` |
-| `user rotate`、`ssh rotate` | `key rotate` |
-| `ssh add/verify/disable/enable/revoke/list` | `key …`（verify 并入 `key list` 的 live 对照） |
+| `user rotate`、`ssh rotate` | `sshkey rotate` |
+| `ssh add/verify/disable/enable/revoke/list` | `key …`（verify 并入 `sshkey list` 的 live 对照） |
 | `ssh config` | `sshd show/set` |
 | `audit`（未登记 unit 检查） | `monitor items/findings` 与 `status`（漂移） |
 | `audit-log`、`events`、`alerts` | `audit list/verify`、`events`、`notify …` |

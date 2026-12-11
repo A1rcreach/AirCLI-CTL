@@ -43,7 +43,7 @@ const crashSpec = "/tmp/airctl-crash-spec.json"
 const crsDir = root + "/.system/state/secrets/crs"
 
 func fpOf(t *testing.T, user, comment string) string {
-	for _, k := range decode[[]api.KeyInfo](t, ok(t, "adm1", "key", "list", user)) {
+	for _, k := range decode[[]api.SSHKeyInfo](t, ok(t, "adm1", "sshkey", "list", user)) {
 		if k.Comment == comment {
 			return k.Fingerprint
 		}
@@ -99,7 +99,7 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "delete", "crsvc")
 		q("secret", "delete", "crs")
 	}
-	keysBase := func() { user(); q("key", "add", "cru", "--key", keyB, "--name", "b") }
+	keysBase := func() { user(); q("sshkey", "add", "cru", "--key", keyB, "--name", "b") }
 	shell := func() string { return strings.TrimSpace(must("getent", "passwd", "cru")) }
 	sudoFile := "/etc/sudoers.d/airctl-cru"
 	return []crashCase{
@@ -265,41 +265,41 @@ func crashCases(t *testing.T) []crashCase {
 			}},
 		{api.OpGroupRemoveMember, func(t *testing.T) { user(); q("group", "create", "crg"); q("group", "add-member", "crg", "cru") },
 			[]string{"group", "remove-member", "crg", "cru"}, nil},
-		{api.OpKeyAdd, func(t *testing.T) {
+		{api.OpSSHKeyAdd, func(t *testing.T) {
 			keysBase()
 			if fp := fpOf(t, "cru", "a@x"); fp != "" {
-				q("key", "revoke", "cru", fp)
+				q("sshkey", "revoke", "cru", fp)
 			}
-		}, []string{"key", "add", "cru", "--key", keyA, "--name", "a"},
+		}, []string{"sshkey", "add", "cru", "--key", keyA, "--name", "a"},
 			func(t *testing.T, c bool) {
 				ak := readFile(t, "/home/cru/.ssh/authorized_keys")
 				if strings.Contains(ak, "AAAAIOMqq") != c || !strings.Contains(ak, "AAAAIEzQ3") {
 					t.Errorf("authorized_keys (committed=%v):\n%s", c, ak)
 				}
 			}},
-		{api.OpKeyDisable, func(t *testing.T) {
+		{api.OpSSHKeyDisable, func(t *testing.T) {
 			keysBase()
-			q("key", "add", "cru", "--key", keyA, "--name", "a")
-			q("key", "enable", "cru", fpOf(t, "cru", "a@x"))
+			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
+			q("sshkey", "enable", "cru", fpOf(t, "cru", "a@x"))
 		},
-			[]string{"key", "disable", "cru", "@a@x"}, nil},
-		{api.OpKeyEnable, func(t *testing.T) {
+			[]string{"sshkey", "disable", "cru", "@a@x"}, nil},
+		{api.OpSSHKeyEnable, func(t *testing.T) {
 			keysBase()
-			q("key", "add", "cru", "--key", keyA, "--name", "a")
-			q("key", "disable", "cru", fpOf(t, "cru", "a@x"))
+			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
+			q("sshkey", "disable", "cru", fpOf(t, "cru", "a@x"))
 		},
-			[]string{"key", "enable", "cru", "@a@x"}, nil},
-		{api.OpKeyRevoke, func(t *testing.T) { keysBase(); q("key", "add", "cru", "--key", keyA, "--name", "a") },
-			[]string{"key", "revoke", "cru", "@a@x"}, nil},
-		{api.OpKeyRotate, func(t *testing.T) {
+			[]string{"sshkey", "enable", "cru", "@a@x"}, nil},
+		{api.OpSSHKeyRevoke, func(t *testing.T) { keysBase(); q("sshkey", "add", "cru", "--key", keyA, "--name", "a") },
+			[]string{"sshkey", "revoke", "cru", "@a@x"}, nil},
+		{api.OpSSHKeyRotate, func(t *testing.T) {
 			keysBase()
 			if fp := fpOf(t, "cru", "c@x"); fp != "" {
-				q("key", "revoke", "cru", fp)
+				q("sshkey", "revoke", "cru", fp)
 			}
-			q("key", "add", "cru", "--key", keyA, "--name", "a")
-		}, []string{"key", "rotate", "cru", "--old", "@a@x", "--key", keyC}, nil},
-		{api.OpKeyGenerate, func(t *testing.T) { user() }, []string{"key", "generate", "cru", "--name", "g"}, nil},
-		{api.OpKeyCleanup, func(t *testing.T) { user(); q("key", "generate", "cru", "--name", "g") }, []string{"key", "cleanup", "cru"},
+			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
+		}, []string{"sshkey", "rotate", "cru", "--old", "@a@x", "--key", keyC}, nil},
+		{api.OpSSHKeyGenerate, func(t *testing.T) { user() }, []string{"sshkey", "generate", "cru", "--name", "g"}, nil},
+		{api.OpSSHKeyCleanup, func(t *testing.T) { user(); q("sshkey", "generate", "cru", "--name", "g") }, []string{"sshkey", "cleanup", "cru"},
 			func(t *testing.T, c bool) {
 				left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/*")
 				if c && len(left) != 0 {
@@ -475,30 +475,30 @@ func TestCR_KeygenOrphan(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
 	waitDaemon(t)
 	q("user", "create", "cru")
-	q("key", "cleanup", "cru")
-	before := lastOpCount(t, api.OpKeyGenerate)
-	if err := os.WriteFile(crashFile, []byte(string(api.OpKeyGenerate)+":staged"), 0o644); err != nil {
+	q("sshkey", "cleanup", "cru")
+	before := lastOpCount(t, api.OpSSHKeyGenerate)
+	if err := os.WriteFile(crashFile, []byte(string(api.OpSSHKeyGenerate)+":staged"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := asIn("adm1", "", "key", "generate", "cru", "--name", "orph", "--yes")
+	r := asIn("adm1", "", "sshkey", "generate", "cru", "--name", "orph", "--yes")
 	crashed := !exists(crashFile)
 	_ = os.Remove(crashFile)
 	if !crashed || r.Code == 0 {
-		t.Fatalf("daemon did not crash at key.generate:staged: %s", r)
+		t.Fatalf("daemon did not crash at sshkey.generate:staged: %s", r)
 	}
 	waitDaemon(t)
 	left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/orph-*")
 	if len(left) != 0 {
 		t.Fatalf("orphan key files survived restart: %v", left)
 	}
-	if n := lastOpCount(t, api.OpKeyGenerate); n != before {
+	if n := lastOpCount(t, api.OpSSHKeyGenerate); n != before {
 		t.Fatalf("an operation was journaled (%d -> %d)", before, n)
 	}
-	if out := ok(t, "adm1", "key", "list", "cru"); strings.Contains(out.Out, "orph") {
+	if out := ok(t, "adm1", "sshkey", "list", "cru"); strings.Contains(out.Out, "orph") {
 		t.Fatalf("orphan key listed: %s", out)
 	}
 	var n int
-	if err := db(t).QueryRow(`SELECT count(*) FROM events WHERE kind='key.orphan_removed' AND subject='cru'`).Scan(&n); err != nil || n < 2 {
+	if err := db(t).QueryRow(`SELECT count(*) FROM events WHERE kind='sshkey.orphan_removed' AND subject='cru'`).Scan(&n); err != nil || n < 2 {
 		t.Fatalf("orphan events %d %v", n, err)
 	}
 }

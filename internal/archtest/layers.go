@@ -45,13 +45,13 @@ var Layers = []Layer{
 	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/domain", "internal/primitive", "internal/fault"}},
 
 	// L4 application. L4.0 is the base every module stands on; modules see
-	// neither policy, dispatch, wiring nor each other.
+	// neither authz, dispatch, wiring nor each other.
 	{"internal/app/module", 4, 0, "L4.0 底座", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app/event", "internal/app/journal"}},
 	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
 	{"internal/app/event", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
-	{"internal/app/policy", 4, 1, "L4.1 策略", []string{"internal/domain", "internal/port", "internal/fault"}},
+	{"internal/app/authz", 4, 1, "L4.1 授权", []string{"internal/domain", "internal/port", "internal/fault"}},
 	{"internal/app", 4, 2, "L4.2 用例模块", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app/module", "internal/app/journal", "internal/app/event"}},
-	{"internal/app/dispatch", 4, 3, "L4.3 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app/module", "internal/app/policy"}},
+	{"internal/app/dispatch", 4, 3, "L4.3 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app/module", "internal/app/authz"}},
 	{"internal/app/wiring", 4, 4, "L4.4 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app"}},
 
 	// L5 entry

@@ -225,17 +225,17 @@ func TestF_GRP_1_Groups(t *testing.T) {
 
 func TestF_KEY_1_2_Keys(t *testing.T) {
 	ok(t, "adm1", "user", "create", "kuser", "--yes")
-	ok(t, "adm1", "key", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
-	keys := decode[[]api.KeyInfo](t, ok(t, "kuser", "key", "list", "kuser"))
+	ok(t, "adm1", "sshkey", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
+	keys := decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser"))
 	if len(keys) != 1 {
 		t.Fatalf("%+v", keys)
 	}
 	fp := keys[0].Fingerprint
-	deny(t, api.CodeConflict, "kuser", "key", "disable", "kuser", fp, "--yes") // last active key
-	ok(t, "kuser", "key", "add", "kuser", "--key", keyB, "--name", "b", "--yes")
-	ok(t, "kuser", "key", "disable", "kuser", fp, "--yes")
-	ok(t, "kuser", "key", "enable", "kuser", fp, "--yes")
-	ok(t, "kuser", "key", "rotate", "kuser", "--old", fp,
+	deny(t, api.CodeConflict, "kuser", "sshkey", "disable", "kuser", fp, "--yes") // last active key
+	ok(t, "kuser", "sshkey", "add", "kuser", "--key", keyB, "--name", "b", "--yes")
+	ok(t, "kuser", "sshkey", "disable", "kuser", fp, "--yes")
+	ok(t, "kuser", "sshkey", "enable", "kuser", fp, "--yes")
+	ok(t, "kuser", "sshkey", "rotate", "kuser", "--old", fp,
 		"--key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x", "--yes")
 	ak := readFile(t, "/home/kuser/.ssh/authorized_keys")
 	if strings.Contains(ak, "AAAAIOMqq") || !strings.Contains(ak, "AAAAIA3Rd") {
@@ -245,20 +245,20 @@ func TestF_KEY_1_2_Keys(t *testing.T) {
 	f, _ := os.OpenFile("/home/kuser/.ssh/authorized_keys", os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl5qbcsU8lG9M5KZp6Eo5cZ4pR2I2pXx3Yxw0hE2qZr ext@x\n")
 	f.Close()
-	for _, k := range decode[[]api.KeyInfo](t, ok(t, "kuser", "key", "list", "kuser")) {
+	for _, k := range decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser")) {
 		if k.Comment == "ext@x" {
 			if k.Managed {
 				t.Fatal("external key marked managed")
 			}
-			deny(t, api.CodeDenied, "kuser", "key", "revoke", "kuser", k.Fingerprint, "--yes")
+			deny(t, api.CodeDenied, "kuser", "sshkey", "revoke", "kuser", k.Fingerprint, "--yes")
 		}
 	}
 	// F-KEY-2
-	g := decode[api.KeyGenerateResult](t, ok(t, "adm1", "key", "generate", "kuser", "--name", "gen", "--yes"))
+	g := decode[api.SSHKeyGenerateResult](t, ok(t, "adm1", "sshkey", "generate", "kuser", "--name", "gen", "--yes"))
 	if m, o := stat(t, g.PrivatePath); m != 0o600 || o != "root:root" {
 		t.Fatalf("private key %o %s", m, o)
 	}
-	ok(t, "adm1", "key", "cleanup", "kuser", "--yes")
+	ok(t, "adm1", "sshkey", "cleanup", "kuser", "--yes")
 	if _, err := os.Stat(g.PrivatePath); err == nil {
 		t.Fatal("private key kept after cleanup")
 	}

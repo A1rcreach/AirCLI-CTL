@@ -10,8 +10,8 @@ import (
 // between) is removed at startup; a recorded pair stays.
 func TestGeneratedKeyOrphansSweptAtStartup(t *testing.T) {
 	w := New(t)
-	var res api.KeyGenerateResult
-	w.Must("alice", api.OpKeyGenerate, api.KeyGenerateParams{User: "bob", Name: "kept"}, &res)
+	var res api.SSHKeyGenerateResult
+	w.Must("alice", api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: "bob", Name: "kept"}, &res)
 	dir := "/aircreach/.system/state/generated-keys/bob/"
 	orphan := dir + "lost-20260101T000000"
 	_ = w.Files.WriteFile(orphan, []byte("PRIVATE"), 0o600, 0, 0)
@@ -26,7 +26,7 @@ func TestGeneratedKeyOrphansSweptAtStartup(t *testing.T) {
 	if w.Files.M[res.PrivatePath] == nil || w.Files.M[res.PrivatePath+".pub"] == nil {
 		t.Fatal("recorded pair swept")
 	}
-	if n := countEvents(t, w, "key.orphan_removed", "bob"); n != 3 {
+	if n := countEvents(t, w, "sshkey.orphan_removed", "bob"); n != 3 {
 		t.Fatalf("orphan events %d", n)
 	}
 }

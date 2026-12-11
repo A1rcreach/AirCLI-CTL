@@ -52,14 +52,14 @@
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
-| `key.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
-| `key.cleanup` | admin-only | 写（journal） | `{user}` |
-| `key.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `key.enable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `key.generate` | admin-only | 写（journal） | `{user, name}` |
-| `key.list` | self-or-admin |  | `{user}` |
-| `key.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `key.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `sshkey.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
+| `sshkey.cleanup` | admin-only | 写（journal） | `{user}` |
+| `sshkey.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.enable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.generate` | admin-only | 写（journal） | `{user, name}` |
+| `sshkey.list` | self-or-admin |  | `{user}` |
+| `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |

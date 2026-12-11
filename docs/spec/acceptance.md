@@ -14,7 +14,7 @@
 | SEC-C2 | C2 | `service restore` 只用库里登记的备份；把备份文件改一字节 → AIR-UNSAFE，unit 不变 |
 | SEC-C3 | C3 | 备份目录树里预置指向 /etc 的符号链接 → 备份不跟随，/etc 未被改属主 |
 | SEC-C4 | C4 | bob 把 `~/.ssh` 链到 `/etc/sudoers.d`，管理员给 bob 加密钥 → AIR-UNSAFE，目标目录不变；alice 给自己加密钥 → 文件属主 alice、0600 |
-| SEC-C5 | C5 | `key add` 只写入请求那一把：新文件 = live − remove + add；请求里塞第二把 → AIR-INVALID |
+| SEC-C5 | C5 | `sshkey add` 只写入请求那一把：新文件 = live − remove + add；请求里塞第二把 → AIR-INVALID |
 | SEC-C6a | C6 | 根目录去掉 sticky → 守护进程拒绝服务（启动自检失败），恢复后正常 |
 | SEC-C6b | C6 | ops 不能改名/替换 `<root>/.system` |
 | SEC-H1a | H1 | 非管理员 `service run-as approve` → AIR-DENIED |
@@ -43,8 +43,8 @@
 | F-USR-1 | 管理员 create/disable/enable/delete 用户；`--kind bot` 进 bots 组 |
 | F-USR-2 | 管理员 sudo grant/revoke：sudo 组 + sudoers drop-in（visudo 校验） |
 | F-GRP-1 | 管理员建组、加减成员、删组 |
-| F-KEY-1 | key add/disable/enable/revoke/rotate；最后一把 active 保护；外部密钥只读 |
-| F-KEY-2 | key generate/cleanup |
+| F-KEY-1 | sshkey add/disable/enable/revoke/rotate；最后一把 active 保护；外部密钥只读 |
+| F-KEY-2 | sshkey generate/cleanup |
 | F-SSHD-1 | sshd set 白名单键；非法值 sshd -t 失败自动还原 |
 | F-APT-1 | 管理员 apt install 以临时单元运行（harness 用假 apt-get 包装验证调用路径） |
 | F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive（另有 `unit.job`、`unit.files`、`reconcile.*` 事件） |
@@ -65,7 +65,7 @@
 | ID | 场景 |
 |---|---|
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
-| CR-KEYGEN | `key generate` 在生成密钥对之后、写 journal 之前（`key.generate:staged` 崩溃点）`kill -9`：重启后启动清扫删掉这对孤儿文件（`key.orphan_removed` 事件），没有对应的操作记录，`key list` 里没有它（`TestCR_KeygenOrphan`） |
+| CR-KEYGEN | `sshkey generate` 在生成密钥对之后、写 journal 之前（`sshkey.generate:staged` 崩溃点）`kill -9`：重启后启动清扫删掉这对孤儿文件（`key.orphan_removed` 事件），没有对应的操作记录，`sshkey list` 里没有它（`TestCR_KeygenOrphan`） |
 
 ## 服务契约、密钥材料、监控、通知（P3–P7）
 

@@ -74,14 +74,14 @@ const (
 	OpGroupRemoveMember Op = "group.remove_member"
 	OpGroupList         Op = "group.list"
 
-	OpKeyList     Op = "key.list"
-	OpKeyAdd      Op = "key.add"
-	OpKeyDisable  Op = "key.disable"
-	OpKeyEnable   Op = "key.enable"
-	OpKeyRevoke   Op = "key.revoke"
-	OpKeyRotate   Op = "key.rotate"
-	OpKeyGenerate Op = "key.generate"
-	OpKeyCleanup  Op = "key.cleanup"
+	OpSSHKeyList     Op = "sshkey.list"
+	OpSSHKeyAdd      Op = "sshkey.add"
+	OpSSHKeyDisable  Op = "sshkey.disable"
+	OpSSHKeyEnable   Op = "sshkey.enable"
+	OpSSHKeyRevoke   Op = "sshkey.revoke"
+	OpSSHKeyRotate   Op = "sshkey.rotate"
+	OpSSHKeyGenerate Op = "sshkey.generate"
+	OpSSHKeyCleanup  Op = "sshkey.cleanup"
 
 	OpSshdShow Op = "sshd.show"
 	OpSshdSet  Op = "sshd.set"
@@ -183,14 +183,14 @@ var Ops = map[Op]Spec{
 	OpGroupRemoveMember: {New: p[GroupMemberParams]()},
 	OpGroupList:         {New: p[Empty]()},
 
-	OpKeyList:     {New: p[KeyListParams]()},
-	OpKeyAdd:      {New: p[KeyAddParams]()},
-	OpKeyDisable:  {New: p[KeyRefParams]()},
-	OpKeyEnable:   {New: p[KeyRefParams]()},
-	OpKeyRevoke:   {New: p[KeyRefParams]()},
-	OpKeyRotate:   {New: p[KeyRotateParams]()},
-	OpKeyGenerate: {New: p[KeyGenerateParams]()},
-	OpKeyCleanup:  {New: p[UserParams]()},
+	OpSSHKeyList:     {New: p[SSHKeyListParams]()},
+	OpSSHKeyAdd:      {New: p[SSHKeyAddParams]()},
+	OpSSHKeyDisable:  {New: p[SSHKeyRefParams]()},
+	OpSSHKeyEnable:   {New: p[SSHKeyRefParams]()},
+	OpSSHKeyRevoke:   {New: p[SSHKeyRefParams]()},
+	OpSSHKeyRotate:   {New: p[SSHKeyRotateParams]()},
+	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
+	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
 	OpSshdShow: {New: p[Empty]()},
 	OpSshdSet:  {New: p[SshdSetParams]()},
@@ -364,28 +364,28 @@ type GroupMemberParams struct {
 	User  string `json:"user"`
 }
 
-type KeyListParams struct {
+type SSHKeyListParams struct {
 	User string `json:"user"`
 }
 
-type KeyAddParams struct {
+type SSHKeyAddParams struct {
 	User      string `json:"user"`
 	PublicKey string `json:"public_key"`
 	Name      string `json:"name"`
 }
 
-type KeyRefParams struct {
+type SSHKeyRefParams struct {
 	User        string `json:"user"`
 	Fingerprint string `json:"fingerprint"`
 }
 
-type KeyRotateParams struct {
+type SSHKeyRotateParams struct {
 	User           string `json:"user"`
 	OldFingerprint string `json:"old_fingerprint"`
 	PublicKey      string `json:"public_key"`
 }
 
-type KeyGenerateParams struct {
+type SSHKeyGenerateParams struct {
 	User string `json:"user"`
 	Name string `json:"name"`
 }
@@ -650,14 +650,14 @@ type Event struct {
 }
 
 type UserInfo struct {
-	Name     string    `json:"name"`
-	UID      uint32    `json:"uid"`
-	Kind     string    `json:"kind"`
-	Managed  bool      `json:"managed"`
-	Shell    string    `json:"shell"`
-	Disabled bool      `json:"disabled"`
-	Groups   []string  `json:"groups"`
-	Keys     []KeyInfo `json:"keys,omitempty"`
+	Name     string       `json:"name"`
+	UID      uint32       `json:"uid"`
+	Kind     string       `json:"kind"`
+	Managed  bool         `json:"managed"`
+	Shell    string       `json:"shell"`
+	Disabled bool         `json:"disabled"`
+	Groups   []string     `json:"groups"`
+	Keys     []SSHKeyInfo `json:"keys,omitempty"`
 }
 
 type GroupInfo struct {
@@ -667,7 +667,7 @@ type GroupInfo struct {
 	Members []string `json:"members"`
 }
 
-type KeyInfo struct {
+type SSHKeyInfo struct {
 	Fingerprint string `json:"fingerprint"`
 	Type        string `json:"type"`
 	Comment     string `json:"comment"`
@@ -677,7 +677,7 @@ type KeyInfo struct {
 	Managed     bool   `json:"managed"`
 }
 
-type KeyGenerateResult struct {
+type SSHKeyGenerateResult struct {
 	OpID        string `json:"op_id"`
 	Fingerprint string `json:"fingerprint"`
 	PublicKey   string `json:"public_key"`

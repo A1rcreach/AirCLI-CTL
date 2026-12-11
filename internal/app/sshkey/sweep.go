@@ -93,7 +93,7 @@ func (m *Module) orphan(ctx context.Context, user, p string) error {
 		return err
 	}
 	if m.Env.Events != nil {
-		m.Env.Events.Publish(ctx, "key.orphan_removed", user, path.Base(p))
+		m.Env.Events.Publish(ctx, "sshkey.orphan_removed", user, path.Base(p))
 	}
 	return nil
 }

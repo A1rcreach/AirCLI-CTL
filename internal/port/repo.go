@@ -202,7 +202,7 @@ type KeyRepo interface {
 }
 
 // PolicyRepo stores the admin lists and the group grants. Owned by
-// app/policy (read) and the policy operations (write).
+// app/authz (read) and app/policy (write).
 type PolicyRepo interface {
 	GetPolicy() (Policy, error)
 	SetPolicy(p Policy) error

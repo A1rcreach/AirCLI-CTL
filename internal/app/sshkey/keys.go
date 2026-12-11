@@ -31,7 +31,7 @@ var Contract = module.Contract{
 	Module:     "sshkey",
 	Owns:       []string{"KeyRepo"},
 	Provides:   []module.Name{"sshkey.describer"},
-	Emits:      []string{"key"},
+	Emits:      []string{"sshkey"},
 	Subscribes: []string{"user"},
 }
 
@@ -57,15 +57,15 @@ func (m *Module) Ops() []module.OpDef {
 	owner := func(_ context.Context, subj access.Subject, params any) (access.Resource, error) {
 		var name string
 		switch p := params.(type) {
-		case *api.KeyListParams:
+		case *api.SSHKeyListParams:
 			name = p.User
-		case *api.KeyAddParams:
+		case *api.SSHKeyAddParams:
 			name = p.User
-		case *api.KeyRefParams:
+		case *api.SSHKeyRefParams:
 			name = p.User
-		case *api.KeyRotateParams:
+		case *api.SSHKeyRotateParams:
 			name = p.User
-		case *api.KeyGenerateParams:
+		case *api.SSHKeyGenerateParams:
 			name = p.User
 		case *api.UserParams:
 			name = p.User
@@ -73,18 +73,18 @@ func (m *Module) Ops() []module.OpDef {
 		if name == "" {
 			name = subj.User
 		}
-		return access.Resource{Kind: access.Key, Name: name, Owner: name}, nil
+		return access.Resource{Kind: access.SSHKey, Name: name, Owner: name}, nil
 	}
 	self, admin, j := access.SelfOrAdmin, access.AdminOnly, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpKeyAdd, Class: self, Effect: j, Resource: owner, Handler: m.add},
-		{Op: api.OpKeyDisable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyDisable)},
-		{Op: api.OpKeyEnable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyEnable)},
-		{Op: api.OpKeyRevoke, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyRevoke)},
-		{Op: api.OpKeyRotate, Class: self, Effect: j, Resource: owner, Handler: m.rotate},
-		{Op: api.OpKeyGenerate, Class: admin, Effect: j, Resource: owner, Handler: m.generate},
-		{Op: api.OpKeyCleanup, Class: admin, Effect: j, Resource: owner, Handler: m.cleanup,
+		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpSSHKeyAdd, Class: self, Effect: j, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Class: self, Effect: j, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: j, Resource: owner, Handler: m.generate},
+		{Op: api.OpSSHKeyCleanup, Class: admin, Effect: j, Resource: owner, Handler: m.cleanup,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
 				return err == nil && !ok, journal.Change{}, err
@@ -144,7 +144,7 @@ func (m *Module) records(ctx context.Context, user string) (map[string]sshkey.Re
 }
 
 // Describe lists a user's keys: live file entries joined with airctl records.
-func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.KeyInfo, error) {
+func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.SSHKeyInfo, error) {
 	f, _, err := m.live(ctx, u)
 	if err != nil {
 		return nil, err
@@ -153,11 +153,11 @@ func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.KeyInfo, erro
 	if err != nil {
 		return nil, err
 	}
-	out := []api.KeyInfo{}
+	out := []api.SSHKeyInfo{}
 	seen := map[string]bool{}
 	for _, e := range f.Entries() {
 		seen[e.Key.Fingerprint] = true
-		ki := api.KeyInfo{Fingerprint: e.Key.Fingerprint, Type: e.Key.Type, Comment: e.Key.Comment, Live: !e.Disabled, Status: "external"}
+		ki := api.SSHKeyInfo{Fingerprint: e.Key.Fingerprint, Type: e.Key.Type, Comment: e.Key.Comment, Live: !e.Disabled, Status: "external"}
 		if r, ok := recs[e.Key.Fingerprint]; ok {
 			ki.Name, ki.Status, ki.Managed = r.Name, r.Status, true
 		} else if e.Disabled {
@@ -168,7 +168,7 @@ func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.KeyInfo, erro
 	for fp, r := range recs {
 		if !seen[fp] {
 			k, _ := sshkey.Parse(r.PublicKey)
-			out = append(out, api.KeyInfo{Fingerprint: fp, Type: k.Type, Comment: k.Comment, Name: r.Name, Status: r.Status, Managed: true})
+			out = append(out, api.SSHKeyInfo{Fingerprint: fp, Type: k.Type, Comment: k.Comment, Name: r.Name, Status: r.Status, Managed: true})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Live && !out[j].Live })
@@ -176,7 +176,7 @@ func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.KeyInfo, erro
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	p := c.Params.(*api.KeyListParams)
+	p := c.Params.(*api.SSHKeyListParams)
 	name := p.User
 	if name == "" {
 		name = c.Subject.User
@@ -248,7 +248,7 @@ func (m *Module) edit(c *module.Call, op api.Op, u acct.User, plan any,
 }
 
 func (m *Module) add(c *module.Call) (any, error) {
-	p := c.Params.(*api.KeyAddParams)
+	p := c.Params.(*api.SSHKeyAddParams)
 	u, err := m.target(p.User)
 	if err != nil {
 		return nil, err
@@ -262,7 +262,7 @@ func (m *Module) add(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	id, err := m.edit(c, api.OpKeyAdd, u, map[string]string{"fingerprint": k.Fingerprint},
+	id, err := m.edit(c, api.OpSSHKeyAdd, u, map[string]string{"fingerprint": k.Fingerprint},
 		func(f *sshkey.File) ([]string, []string, error) {
 			if f.Has(k.Fingerprint) {
 				return nil, nil, fault.New(fault.Conflict, "key %s is already in %s's authorized_keys", k.Fingerprint, u.Name)
@@ -293,7 +293,7 @@ func (m *Module) managedKey(ctx context.Context, user, fp string) (sshkey.Record
 
 func (m *Module) toggle(which api.Op) module.Handler {
 	return func(c *module.Call) (any, error) {
-		p := c.Params.(*api.KeyRefParams)
+		p := c.Params.(*api.SSHKeyRefParams)
 		u, err := m.target(p.User)
 		if err != nil {
 			return nil, err
@@ -302,14 +302,14 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		status := map[api.Op]string{api.OpKeyDisable: sshkey.StatusDisabled, api.OpKeyEnable: sshkey.StatusActive, api.OpKeyRevoke: sshkey.StatusRevoked}[which]
+		status := map[api.Op]string{api.OpSSHKeyDisable: sshkey.StatusDisabled, api.OpSSHKeyEnable: sshkey.StatusActive, api.OpSSHKeyRevoke: sshkey.StatusRevoked}[which]
 		id, err := m.edit(c, which, u, p, func(f *sshkey.File) ([]string, []string, error) {
 			fp := p.Fingerprint
 			active := contains(f.Active(), fp)
 			switch which {
-			case api.OpKeyEnable:
+			case api.OpSSHKeyEnable:
 				return []string{fp}, nil, f.Enable(fp)
-			case api.OpKeyDisable:
+			case api.OpSSHKeyDisable:
 				if !active {
 					return nil, nil, fault.New(fault.Conflict, "key %s is not active", fp)
 				}
@@ -347,7 +347,7 @@ func contains(list []string, s string) bool {
 }
 
 func (m *Module) rotate(c *module.Call) (any, error) {
-	p := c.Params.(*api.KeyRotateParams)
+	p := c.Params.(*api.SSHKeyRotateParams)
 	u, err := m.target(p.User)
 	if err != nil {
 		return nil, err
@@ -360,7 +360,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := m.edit(c, api.OpKeyRotate, u, map[string]string{"old": old.Fingerprint, "new": k.Fingerprint},
+	id, err := m.edit(c, api.OpSSHKeyRotate, u, map[string]string{"old": old.Fingerprint, "new": k.Fingerprint},
 		func(f *sshkey.File) ([]string, []string, error) {
 			if f.Has(k.Fingerprint) {
 				return nil, nil, fault.New(fault.Conflict, "new key is already present")
@@ -390,7 +390,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 // generate creates a key pair whose private half stays in root's state
 // directory and installs the public half for the user.
 func (m *Module) generate(c *module.Call) (any, error) {
-	p := c.Params.(*api.KeyGenerateParams)
+	p := c.Params.(*api.SSHKeyGenerateParams)
 	u, err := m.target(p.User)
 	if err != nil {
 		return nil, err
@@ -419,12 +419,12 @@ func (m *Module) generate(c *module.Call) (any, error) {
 		_ = m.Files.Remove(priv + ".pub")
 		return nil, err
 	}
-	journal.Crashpoint(string(api.OpKeyGenerate), journal.Staged)
+	journal.Crashpoint(string(api.OpSSHKeyGenerate), journal.Staged)
 	k, err := sshkey.ParseSingle(pub)
 	if err != nil {
 		return nil, err
 	}
-	id, err := m.edit(c, api.OpKeyGenerate, u, map[string]string{"fingerprint": k.Fingerprint, "private": priv},
+	id, err := m.edit(c, api.OpSSHKeyGenerate, u, map[string]string{"fingerprint": k.Fingerprint, "private": priv},
 		func(f *sshkey.File) ([]string, []string, error) { return []string{k.Fingerprint}, nil, f.Add(k) },
 		func(tx Repo, now int64) error {
 			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: label, PublicKey: k.Line(),
@@ -436,7 +436,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 		_ = m.Files.Remove(priv + ".pub")
 		return nil, err
 	}
-	return api.KeyGenerateResult{OpID: id, Fingerprint: k.Fingerprint, PublicKey: k.Line(), PrivatePath: priv}, nil
+	return api.SSHKeyGenerateResult{OpID: id, Fingerprint: k.Fingerprint, PublicKey: k.Line(), PrivatePath: priv}, nil
 }
 
 func (m *Module) cleanup(c *module.Call) (any, error) {
@@ -448,7 +448,7 @@ func (m *Module) cleanup(c *module.Call) (any, error) {
 	if ok, err := m.Files.Exists(dir); err != nil || !ok {
 		return api.OpResult{Message: "no staged keys for " + p.User}, err
 	}
-	o, err := m.Journal.Begin(c.Ctx, string(api.OpKeyCleanup), p.User, c.Subject.UID, nil, nil)
+	o, err := m.Journal.Begin(c.Ctx, string(api.OpSSHKeyCleanup), p.User, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ type Repo = port.AccountRepo
 
 // Keys describes a user's keys for user.show.
 type Keys interface {
-	Describe(ctx context.Context, user acct.User) ([]api.KeyInfo, error)
+	Describe(ctx context.Context, user acct.User) ([]api.SSHKeyInfo, error)
 }
 
 // Module is the account use-case module.
@@ -276,7 +276,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	if kind == acct.KindSystem {
 		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("service account %s created (uid %d, group %s, no login)", p.Name, u.UID, p.Name)}, nil
 	}
-	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s user %s created (uid %d, password locked; add a key with key add)", kind, p.Name, u.UID)}, nil
+	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s user %s created (uid %d, password locked; add a key with sshkey add)", kind, p.Name, u.UID)}, nil
 }
 
 func (m *Module) userDelete(c *module.Call) (any, error) {

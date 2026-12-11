@@ -251,7 +251,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/dispatch" && pkg != "internal/app/policy" && !isTest {
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/dispatch" && pkg != "internal/app/authz" && !isTest {
 				add("policy-entry", "only app/dispatch may call Evaluate (single policy entry)")
 			}
 		case *ast.FuncDecl:

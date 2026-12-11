@@ -107,12 +107,12 @@ func TestSEC_C4_KeysWrittenAsTheUser(t *testing.T) {
 	must("rm", "-rf", "/home/bob/.ssh")
 	must("runuser", "-u", "bob", "--", "ln", "-s", "/etc/sudoers.d", "/home/bob/.ssh")
 	before := must("ls", "-la", "/etc/sudoers.d")
-	deny(t, api.CodeUnsafe, "adm1", "key", "add", "bob", "--key", keyA, "--yes")
+	deny(t, api.CodeUnsafe, "adm1", "sshkey", "add", "bob", "--key", keyA, "--yes")
 	if after := must("ls", "-la", "/etc/sudoers.d"); after != before {
 		t.Fatalf("/etc/sudoers.d changed:\n%s", after)
 	}
 	must("rm", "/home/bob/.ssh")
-	ok(t, "alice", "key", "add", "alice", "--key", keyA, "--name", "laptop", "--yes")
+	ok(t, "alice", "sshkey", "add", "alice", "--key", keyA, "--name", "laptop", "--yes")
 	if m, o := stat(t, "/home/alice/.ssh/authorized_keys"); m != 0o600 || o != "alice:alice" {
 		t.Fatalf("authorized_keys %o %s", m, o)
 	}
@@ -120,13 +120,13 @@ func TestSEC_C4_KeysWrittenAsTheUser(t *testing.T) {
 
 func TestSEC_C5_KeyAddWritesExactlyOneKey(t *testing.T) {
 	ak := "/home/alice/.ssh/authorized_keys"
-	_ = as("alice", "key", "add", "alice", "--key", keyA, "--yes") // CONFLICT if already present
+	_ = as("alice", "sshkey", "add", "alice", "--key", keyA, "--yes") // CONFLICT if already present
 	extra := "# my own line\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI own@x\n"
 	f, _ := os.OpenFile(ak, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(extra)
 	f.Close()
 	live := readFile(t, ak)
-	ok(t, "alice", "key", "add", "alice", "--key", keyB, "--name", "b", "--yes")
+	ok(t, "alice", "sshkey", "add", "alice", "--key", keyB, "--name", "b", "--yes")
 	after := readFile(t, ak)
 	if !strings.HasPrefix(after, strings.TrimRight(live, "\n")) && !strings.Contains(after, "own@x") {
 		t.Fatalf("live content lost:\n%s", after)
@@ -134,7 +134,7 @@ func TestSEC_C5_KeyAddWritesExactlyOneKey(t *testing.T) {
 	if strings.Count(after, "AAAAIEzQ3") != 1 {
 		t.Fatalf("key b not added exactly once:\n%s", after)
 	}
-	deny(t, api.CodeInvalid, "alice", "key", "add", "alice", "--key", keyA+"\n"+keyB, "--yes")
+	deny(t, api.CodeInvalid, "alice", "sshkey", "add", "alice", "--key", keyA+"\n"+keyB, "--yes")
 }
 
 func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {

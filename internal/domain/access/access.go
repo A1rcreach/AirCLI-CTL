@@ -1,7 +1,7 @@
 // Package access is the pure access model: who asks (Subject), about what
 // (Resource), the question (Request), the answer (Decision) and the proof
 // handed to a use case (Grant). Group grants extend the built-in rules.
-// The only evaluator is app/policy, called once per request by app/dispatch.
+// The only evaluator is app/authz, called once per request by app/dispatch.
 package access
 
 import (
@@ -38,7 +38,7 @@ const (
 	Service      ResourceKind = "service"
 	User         ResourceKind = "user"
 	Group        ResourceKind = "group"
-	Key          ResourceKind = "key"
+	SSHKey       ResourceKind = "sshkey"
 	Notification ResourceKind = "notification"
 	Secret       ResourceKind = "secret"
 	System       ResourceKind = "system"

@@ -29,7 +29,7 @@ airctl whoami
 airctl service create web --kind server --exec /aircreach/server/web/run --rw-path data --yes
 airctl service install web --yes
 airctl status
-airctl key add "$USER" --key-file ~/.ssh/id_ed25519.pub --yes
+airctl sshkey add "$USER" --key-file ~/.ssh/id_ed25519.pub --yes
 airctl monitor check web            # 0 通过、1 警告、2 失败
 airctl notify list --unread
 sudo airctl audit verify

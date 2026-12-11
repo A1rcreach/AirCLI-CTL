@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -18,7 +18,7 @@ import (
 )
 
 type counting struct {
-	inner policy.Evaluator
+	inner authz.Evaluator
 	n     *int
 }
 
@@ -38,13 +38,13 @@ type fixture struct {
 	calls int
 }
 
-type identity struct{}
+type resolver struct{}
 
-func (identity) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
+func (resolver) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
 	return access.Subject{UID: uid, GID: gid, PID: pid, User: "tester"}, nil
 }
 
-func (identity) Lookup(context.Context, string) (access.Subject, error) { return access.Subject{}, nil }
+func (resolver) Lookup(context.Context, string) (access.Subject, error) { return access.Subject{}, nil }
 
 // store adapts the test store to the narrow views the dispatcher holds.
 type store struct{ s port.Store }
@@ -61,8 +61,8 @@ func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
 	st := store{f.store}
-	f.d = &Dispatcher{Policy: st, Audit: st, Identity: identity{}, Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Evaluator: func(r port.PolicyRepo) policy.Evaluator { return counting{policy.New(r), &f.evals} },
+	f.d = &Dispatcher{Policy: st, Audit: st, Resolver: resolver{}, Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Evaluator: func(r port.PolicyRepo) authz.Evaluator { return counting{authz.New(r), &f.evals} },
 	}
 	pub, r := access.PublicRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{

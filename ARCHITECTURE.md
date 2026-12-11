@@ -53,8 +53,9 @@ L1 plugins/ + platform/
   platform/fs.py          根内安全路径、拒绝链接、目录权限和原子操作
   platform/shell.py       argv-only 子进程执行器，永远不启用 shell
   platform/privileges.py  固定控制入口的权限路由
-  platform/privileged_ops.py  root helper 的有限 JSON action allowlist
-                          （新增只读 sshd.pins、systemd.remove_external / show_unit）
+  broker/                 特权 broker（唯一的 root 路径，见 docs/architecture/privileged-broker.md）：
+                          identity / policy / schema / protocol / safefs / privdrop /
+                          state / audit / accounts / deploy / server / client + actions/*
   platform/probes/        只读采集器，一个数据源一个文件（fs、net、docker、systemd、ssh）
   platform/config.py, users.py  唯一配置读取与系统账户操作
 
@@ -104,9 +105,9 @@ group: ops
 
 `platform/shell.py` 只接受参数数组并明确 `shell=False`。预期错误拥有稳定 `AIR-*` code、短安全消息和结构化 context；`CommandError` 内部保留退出码及原始输出供受控调用者诊断，但 CLI 不打印完整 argv/stdout/stderr。apt 包名、服务名、相对路径、用户/组和 systemd unit 名都在进入 root 操作前验证，root 端仍重新校验。
 
-sudoers 有两行（Phase 18）：`ops` 调固定的无参数 `_privileged` 控制入口（`/aircreach/.system/airctl/airctl _privileged`），以及任何人以 `ops` 跑固定的 `airctl` 入口（调用开放、内部执行默认 ops）。调用方通过 stdin 传递 JSON `{ "action": ..., "payload": ... }`；`privileged_ops.py` 只分发有限 action（安全目录操作、迁移暂存归一化、apt、systemd、`net.listen`，以及 SSH 的 `ssh.read_keys` / `ssh.read_authorized_keys` / `ssh.authorized_keys` / `sshd.test` / `sshd.read_config` / `sshd.config` / `sshd.reload`；systemd 的 `logs` 动作额外带 `lines`（1..200）与 `since`（只接受如 '10 minutes ago'）），不执行任意命令或用户 shell。
+特权模型（2026-12-11 重构，取代 `_privileged` helper、`domain/rbac.py` 与 payload 里的 `confirm_*`/自报 `run_as`/`sandbox`，不保留兼容）：sudoers 只有一条规则 `ALL ALL=(ops) NOPASSWD: <entry>`（外加对该入口的 `closefrom_override`），没有任何到 root 的规则。root 只存在于 systemd socket 激活的 broker（`airctl-broker.socket`，`/run/airctl/broker.sock`，Accept=yes，每连接一个 `python3 -I -B <entry> _broker` 进程）。调用方身份来自内核 SO_PEERCRED：CLI 先以原始身份连上 broker，再经 `sudo -C 4 -u ops` 把连接作为 fd 3 交给 ops 子进程（仅当 yama ptrace_scope≥1）。授权只看身份推出的角色（admin = uid 0 / policy.json 的管理组或管理用户；self；anyone），默认拒绝；授权依据、批准记录、备份、审计链都在 root 0700 的 `.system/state`。详见 `docs/architecture/privileged-broker.md`。
 
-**特权协议：显式 root（Phase 8，2026-12-10；设计文档 `docs/architecture/history/phase-08-privileged-root.md`）。**每个特权请求 payload 必须显式带 `root`（调用方声明的根目录）；客户端唯一拼请求的地方是 `platform/privileges.py::request_privileged`，总从 `Context.root` 取值写入（调用方拼入的 root 会被覆盖）。root 侧 `dispatch()` 在分发任何 action 之前调 `validate_privileged_root()` 校验：缺失、非字符串、相对路径、含控制字符、本身或任一组件是符号链接、不是真实目录、与 helper 自身配置的根（生产上即 helper 读到的 `config.yaml` 的 root）不一致，一律在任何写操作之前拒绝；旧请求（不带 `root`）直接断掉，不留兼容层、不静默默认。校验通过后全部路径解析（目录创建/归一化目标、密钥与 sshd 配置的备份目录、systemd 安装目标与收编备份目录）都以校验过的 root 为准，没有隐式根、没有硬编码根。systemd 的内层请求同样带一份 `root`，由 `dispatch_as_root` 再校验一次。测试专用入口 `dispatch_in_process()` 与 `dispatch()` 是同一套分发与校验逻辑，只不要求 euid==0，供单元测试用临时配置根调用（不走 sudo、不碰真实树）；它永不接 CLI，生产代码禁止调用。`settings.DEFAULT_ROOT` 只是无配置文件时的默认值，不参与特权路径解析；`CONTROL_DIR`、`/etc/systemd/system`、sshd drop-in 是固定系统路径（设计如此），不是数据根。`net.listen` 固定跑 `ss -tlnp`，不接受任何参数，只返回解析后的端口/PID/进程名，不返回完整命令行。`ssh.read_keys` 只返回指纹列表与权限位，不返回公钥全文；`sshd.test` 只返回 `sshd -t` 校验结果与 `sshd -T` 生效配置；`sshd.config` 只写 airctl 自己的 drop-in（`/etc/ssh/sshd_config.d/99-airctl.conf`），`sshd.reload` 只做 `systemctl reload ssh`，不提供 restart。托管 unit（`server` / `agents`）固定以配置的非 root 管理用户/组运行，并使用 `ProtectSystem=strict`；唯一可写树是配置的 AirCLI 根目录，不配置外部 `BindPaths`。
+请求里没有 `root` 字段：broker 的根来自它自己的配置（root 独占控制目录），每个 action 的 schema 精确匹配字段，多一个字段即拒绝。
 
 apt 是明确的系统级例外，软件包管理器可在 AirCLI 根目录外安装文件。Binary 下载目标位于选定类别的服务根目录，不自动执行下载内容。
 

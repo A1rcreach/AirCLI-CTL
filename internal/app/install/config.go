@@ -1,4 +1,4 @@
-package release
+package install
 
 import (
 	"bytes"
@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // ConfigPath is the daemon configuration (root:root, sealed).
@@ -64,12 +64,12 @@ func (c Config) Validate() error {
 }
 
 // LoadConfig reads and strictly decodes the configuration.
-func LoadConfig(path string) (Config, error) {
-	b, _, err := fsx.ReadFileAt(path, 64<<10)
+func LoadConfig(fs port.Files, path string) (Config, error) {
+	b, _, err := fs.ReadFile(path, 64<<10)
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
-	c, err := parseConfig(b)
+	c, err := ParseConfig(b)
 	if err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
@@ -86,4 +86,13 @@ func decodeStrict(b []byte, v any) error {
 		return fmt.Errorf("trailing data")
 	}
 	return nil
+}
+
+// ParseConfig strictly decodes a configuration over the defaults.
+func ParseConfig(b []byte) (Config, error) {
+	c := DefaultConfig()
+	if err := decodeStrict(b, &c); err != nil {
+		return c, err
+	}
+	return c, c.Validate()
 }

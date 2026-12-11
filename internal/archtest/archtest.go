@@ -66,9 +66,7 @@ var allow = map[string][]string{
 // transitional lists the packages still awaiting their phase of the
 // redesign, with the extra imports they keep until then. Every entry is
 // deleted by the phase named in its comment; the list must end empty.
-var transitional = map[string][]string{
-	"internal/release": {"internal/port", "internal/domain", "internal/adapter/sys/fsx"}, // P8: becomes app/install
-}
+var transitional = map[string][]string{}
 
 // backendOnly are the service use cases: they reach runtimes only
 // through port.Backend, never through units or unit files directly.
@@ -83,7 +81,7 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 var thirdParty = map[string][]string{
 	"github.com/godbus/dbus": {"internal/adapter/sys/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":     {"internal/adapter/sqlite", "test"},
-	"golang.org/x/sys/unix":  {"internal/adapter/sys", "internal/daemon", "internal/cli" /* terminal echo */, "internal/release" /* P8 */},
+	"golang.org/x/sys/unix":  {"internal/adapter/sys", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra": {"internal/cli", "cmd"},
 }
 

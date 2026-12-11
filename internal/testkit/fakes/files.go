@@ -233,3 +233,14 @@ func (f *Files) AssertSealedChain(abs string) error {
 
 // AssertSealedTree fails for paths in Unsealed.
 func (f *Files) AssertSealedTree(abs string) error { return f.AssertSealedChain(abs) }
+
+// Symlink records a link as a file whose content names the target.
+func (f *Files) Symlink(target, link string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.parentOK(link); err != nil {
+		return err
+	}
+	f.M[link] = &entry{data: []byte("symlink:" + target), info: port.FileInfo{Mode: 0o777}}
+	return nil
+}

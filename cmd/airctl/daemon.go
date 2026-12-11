@@ -33,11 +33,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfiles"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/backendsel"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/release"
 )
 
 func daemonCmd() *cobra.Command {
@@ -45,7 +45,7 @@ func daemonCmd() *cobra.Command {
 	c := &cobra.Command{Use: "daemon", Short: "run airctld (started by systemd)", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runDaemon(config, listen) }}
 	c.Flags().StringVar(&listen, "listen", "", "listen on this socket path instead of socket activation")
-	c.Flags().StringVar(&config, "config", release.ConfigPath, "configuration file")
+	c.Flags().StringVar(&config, "config", install.ConfigPath, "configuration file")
 	_ = c.Flags().MarkHidden("config")
 	return c
 }
@@ -58,7 +58,7 @@ type app struct {
 	db     *sqlite.DB
 }
 
-func wire(cfg release.Config, log *slog.Logger) (*app, error) {
+func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
 	fs := &files.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
 	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
@@ -108,7 +108,7 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		Sshd:       &sshdcfg.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds:    &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
-		CredExec: release.BinLink,
+		CredExec: install.BinLink,
 		Channels: chans,
 	})
 	if err != nil {
@@ -126,7 +126,7 @@ func runDaemon(configPath, listen string) error {
 		return fmt.Errorf("airctl daemon must run as root")
 	}
 	syscall.Umask(0o077)
-	cfg, err := release.LoadConfig(configPath)
+	cfg, err := install.LoadConfig(&files.Root{}, configPath)
 	if err != nil {
 		return err
 	}

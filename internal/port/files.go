@@ -45,6 +45,8 @@ type Files interface {
 	// List returns the entry names of a directory (sorted; a missing
 	// directory is empty).
 	List(abs string) ([]string, error)
+	// Symlink atomically points link at target (never followed).
+	Symlink(target, link string) error
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
 }

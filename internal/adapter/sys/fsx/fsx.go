@@ -543,3 +543,14 @@ const (
 	TypeLink = unix.S_IFLNK
 	TypeReg  = unix.S_IFREG
 )
+
+// Lchown sets the owner of a child entry without following a symlink.
+func (d *Dir) Lchown(name string, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if err := unix.Fchownat(d.fd, name, uid, gid, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}

@@ -208,3 +208,16 @@ func (r *Root) SetOwnerMode(abs string, mode uint32, uid, gid int) error {
 	defer d.Close()
 	return d.SetEntryOwnerMode(name, mode, uid, gid)
 }
+
+// Symlink atomically points link at target.
+func (r *Root) Symlink(target, link string) error {
+	if err := r.check(link); err != nil {
+		return err
+	}
+	d, name, err := fsx.OpenParent(link)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Symlink(target, name)
+}

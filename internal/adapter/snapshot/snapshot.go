@@ -1,4 +1,7 @@
-package release
+// Package snapshot implements port.Snapshots on the host filesystem: a
+// manifest per snapshot plus content blobs, captured and restored fd by fd
+// without following symlinks.
+package snapshot
 
 import (
 	"bytes"
@@ -12,53 +15,17 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
-
-// Entry kinds in a snapshot manifest.
-const (
-	KindAbsent  = "absent"
-	KindFile    = "file"
-	KindDir     = "dir"
-	KindSymlink = "symlink"
-)
-
-// Entry is the pre-install state of one path.
-type Entry struct {
-	Path   string `json:"path"`
-	Kind   string `json:"kind"`
-	Mode   uint32 `json:"mode,omitempty"`
-	UID    uint32 `json:"uid"`
-	GID    uint32 `json:"gid"`
-	Target string `json:"target,omitempty"` // symlink
-	SHA256 string `json:"sha256,omitempty"` // file; content in blobs/<sha256>
-}
-
-// UnitState is the pre-install state of a unit airctl replaces.
-type UnitState struct {
-	Unit    string `json:"unit"`
-	Enabled bool   `json:"enabled"`
-	Active  bool   `json:"active"`
-}
-
-// Manifest describes one snapshot.
-type Manifest struct {
-	ID        string      `json:"id"`
-	CreatedAt time.Time   `json:"created_at"`
-	Version   string      `json:"version"` // version being installed
-	Entries   []Entry     `json:"entries"`
-	Units     []UnitState `json:"units"`
-}
 
 // metaOf stats p (never following it) and captures its content.
-func capture(p string) (Entry, []byte, error) {
-	e := Entry{Path: p}
+func capture(p string) (port.SnapshotEntry, []byte, error) {
+	e := port.SnapshotEntry{Path: p}
 	d, name, err := fsx.OpenParent(p)
 	if err != nil {
 		if fsx.IsNotExist(err) {
-			e.Kind = KindAbsent
+			e.Kind = port.SnapAbsent
 			return e, nil, nil
 		}
 		return e, nil, err
@@ -67,7 +34,7 @@ func capture(p string) (Entry, []byte, error) {
 	st, err := d.Lstat(name)
 	if err != nil {
 		if fsx.IsNotExist(err) {
-			e.Kind = KindAbsent
+			e.Kind = port.SnapAbsent
 			return e, nil, nil
 		}
 		return e, nil, err
@@ -75,14 +42,14 @@ func capture(p string) (Entry, []byte, error) {
 	e.Mode, e.UID, e.GID = st.Mode&0o7777, st.Uid, st.Gid
 	switch st.Mode & fsx.TypeMask {
 	case fsx.TypeDir:
-		e.Kind = KindDir
+		e.Kind = port.SnapDir
 		return e, nil, nil
 	case fsx.TypeLink:
-		e.Kind = KindSymlink
+		e.Kind = port.SnapSymlink
 		e.Target, err = d.Readlink(name)
 		return e, nil, err
 	case fsx.TypeReg:
-		e.Kind = KindFile
+		e.Kind = port.SnapFile
 		b, _, err := d.ReadFile(name, 256<<20)
 		if err != nil {
 			return e, nil, err
@@ -95,15 +62,18 @@ func capture(p string) (Entry, []byte, error) {
 }
 
 // Snapshots stores manifests below dir (root 0700).
-type Snapshots struct{ Dir string }
+// Store keeps snapshots in Dir (root-only).
+type Store struct{ Dir string }
 
-func (s *Snapshots) dir(id string) string { return path.Join(s.Dir, id) }
+var _ port.Snapshots = (*Store)(nil)
+
+func (s *Store) dir(id string) string { return path.Join(s.Dir, id) }
 
 // Take captures paths and units into a new snapshot. dirs are recorded
 // only when they exist (their owner/mode is restored; a directory that did
 // not exist is left in place on rollback, never removed with its content).
-func (s *Snapshots) Take(version string, now time.Time, paths, dirs []string, units []UnitState) (*Manifest, error) {
-	m := &Manifest{ID: now.UTC().Format("20060102T150405Z") + "-" + version, CreatedAt: now.UTC(), Version: version, Units: units}
+func (s *Store) Take(version string, now time.Time, paths, dirs []string, units []port.UnitState) (*port.Manifest, error) {
+	m := &port.Manifest{ID: now.UTC().Format("20060102T150405Z") + "-" + version, CreatedAt: now.UTC(), Version: version, Units: units}
 	root, err := ensure(s.Dir, 0o700)
 	if err != nil {
 		return nil, err
@@ -124,7 +94,7 @@ func (s *Snapshots) Take(version string, now time.Time, paths, dirs []string, un
 		if err != nil {
 			return nil, err
 		}
-		if e.Kind == KindFile {
+		if e.Kind == port.SnapFile {
 			if err := blobs.WriteFile(e.SHA256, data, 0o600, 0, 0); err != nil {
 				return nil, err
 			}
@@ -136,9 +106,9 @@ func (s *Snapshots) Take(version string, now time.Time, paths, dirs []string, un
 		if err != nil {
 			return nil, err
 		}
-		if e.Kind == KindDir {
+		if e.Kind == port.SnapDir {
 			m.Entries = append(m.Entries, e)
-		} else if e.Kind != KindAbsent {
+		} else if e.Kind != port.SnapAbsent {
 			return nil, fmt.Errorf("%s: expected a directory, found %s", p, e.Kind)
 		}
 	}
@@ -160,7 +130,7 @@ func ensure(abs string, mode uint32) (*fsx.Dir, error) {
 }
 
 // List returns snapshot ids, oldest first.
-func (s *Snapshots) List() ([]string, error) {
+func (s *Store) List() ([]string, error) {
 	d, err := fsx.OpenDir(s.Dir)
 	if err != nil {
 		if fsx.IsNotExist(err) {
@@ -184,7 +154,7 @@ func (s *Snapshots) List() ([]string, error) {
 }
 
 // Load reads a manifest; id "" selects the newest.
-func (s *Snapshots) Load(id string) (*Manifest, error) {
+func (s *Store) Load(id string) (*port.Manifest, error) {
 	if id == "" {
 		ids, err := s.List()
 		if err != nil {
@@ -202,7 +172,7 @@ func (s *Snapshots) Load(id string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	var m Manifest
+	var m port.Manifest
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&m); err != nil {
@@ -211,7 +181,7 @@ func (s *Snapshots) Load(id string) (*Manifest, error) {
 	return &m, nil
 }
 
-func (s *Snapshots) blob(m *Manifest, sum string) ([]byte, error) {
+func (s *Store) blob(m *port.Manifest, sum string) ([]byte, error) {
 	b, _, err := fsx.ReadFileAt(path.Join(s.dir(m.ID), "blobs", sum), 256<<20)
 	if err != nil {
 		return nil, err
@@ -225,7 +195,7 @@ func (s *Snapshots) blob(m *Manifest, sum string) ([]byte, error) {
 
 // Retire marks a snapshot used (renamed to .used-<id>) so the next
 // rollback goes one step further back.
-func (s *Snapshots) Retire(id string) error {
+func (s *Store) Retire(id string) error {
 	d, err := fsx.OpenDir(s.Dir)
 	if err != nil {
 		return err
@@ -234,11 +204,11 @@ func (s *Snapshots) Retire(id string) error {
 	return d.Rename(id, ".used-"+id)
 }
 
-// restore puts one entry back exactly (content, mode, owner).
-func (s *Snapshots) restore(m *Manifest, e Entry) error {
+// Restore puts one entry back exactly (content, mode, owner).
+func (s *Store) Restore(m *port.Manifest, e port.SnapshotEntry) error {
 	d, name, err := fsx.OpenParent(e.Path)
 	if err != nil {
-		if fsx.IsNotExist(err) && e.Kind == KindAbsent {
+		if fsx.IsNotExist(err) && e.Kind == port.SnapAbsent {
 			return nil
 		}
 		return err
@@ -248,7 +218,7 @@ func (s *Snapshots) restore(m *Manifest, e Entry) error {
 	exists := curErr == nil
 	isDir := exists && cur.Mode&fsx.TypeMask == fsx.TypeDir
 	switch e.Kind {
-	case KindAbsent:
+	case port.SnapAbsent:
 		if !exists {
 			return nil
 		}
@@ -256,7 +226,7 @@ func (s *Snapshots) restore(m *Manifest, e Entry) error {
 			return d.RemoveTree(name)
 		}
 		return d.Remove(name)
-	case KindDir:
+	case port.SnapDir:
 		if !exists {
 			sub, _, err := d.EnsureDir(name, e.Mode, int(e.UID), int(e.GID))
 			if err != nil {
@@ -268,15 +238,15 @@ func (s *Snapshots) restore(m *Manifest, e Entry) error {
 			return fmt.Errorf("%s: expected a directory", e.Path)
 		}
 		return d.SetEntryOwnerMode(name, e.Mode, int(e.UID), int(e.GID))
-	case KindSymlink:
+	case port.SnapSymlink:
 		if isDir {
 			return fmt.Errorf("%s: directory where a symlink was", e.Path)
 		}
 		if err := d.Symlink(e.Target, name); err != nil {
 			return err
 		}
-		return unix.Fchownat(d.FD(), name, int(e.UID), int(e.GID), unix.AT_SYMLINK_NOFOLLOW)
-	case KindFile:
+		return d.Lchown(name, int(e.UID), int(e.GID))
+	case port.SnapFile:
 		if isDir {
 			return fmt.Errorf("%s: directory where a file was", e.Path)
 		}

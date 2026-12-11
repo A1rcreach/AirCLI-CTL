@@ -1,0 +1,85 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// M-*: the monitor against the real tree, inotify and a real service.
+
+func monitorItems(t *testing.T) api.MonitorItemsResult {
+	t.Helper()
+	return decode[api.MonitorItemsResult](t, ok(t, "adm1", "monitor", "items"))
+}
+
+func hasItem(col []api.MonitorItem, p string) bool {
+	for _, it := range col {
+		if it.Path == p {
+			return true
+		}
+	}
+	return false
+}
+
+func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
+	ok(t, "alice", "service", "create", "m1", "--kind", "server", "--exec", helper, "--exec", "accept-listen",
+		"--exec", "18091", "--port", "18091", "--yes")
+	removeSvc(t, "m1")
+	stray := root + "/workspace/m1stray"
+	link := root + "/server/m1/escape"
+	t.Cleanup(func() { _ = os.RemoveAll(stray); _ = os.Remove(link) })
+
+	// inotify: a new entry is listed within 2 seconds (no scan asked for)
+	if err := os.Mkdir(stray, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for !hasItem(monitorItems(t).Unregistered, stray) {
+		if time.Since(start) > 2*time.Second {
+			t.Fatalf("%s not listed within 2s", stray)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := os.Symlink("/etc/shadow", link); err != nil {
+		t.Fatal(err)
+	}
+	ok(t, "adm1", "monitor", "scan")
+	it := monitorItems(t)
+	if !hasItem(it.Registered, root+"/server/m1") || !hasItem(it.System, root+"/.system") {
+		t.Fatalf("columns: %+v", it)
+	}
+	fs := decode[api.MonitorFindingsResult](t, ok(t, "adm1", "monitor", "findings", "--open"))
+	found := false
+	for _, f := range fs.Findings {
+		found = found || (f.Kind == "symlink_escape" && f.Subject == link)
+	}
+	if !found {
+		t.Fatalf("no symlink_escape for %s: %+v", link, fs)
+	}
+	deny(t, api.CodeDenied, "bob", "monitor", "items")
+
+	// health check: pass when running and listening (exit 0), fail when
+	// stopped (exit 2)
+	ok(t, "alice", "service", "install", "m1", "--yes")
+	ok(t, "alice", "service", "start", "m1", "--yes")
+	var last result
+	waitOr(t, "m1 healthy", func() bool { last = as("adm1", "monitor", "check", "m1", "--window", "2"); return last.Code == 0 },
+		func() string { return last.String() })
+	if r := decode[api.MonitorCheckResult](t, last); r.Status != "pass" {
+		t.Fatalf("check: %+v", r)
+	}
+	if _, err := units(t).Stop(context.Background(), "m1.service"); err != nil {
+		t.Fatal(err)
+	}
+	r := as("adm1", "monitor", "check", "m1", "--window", "1")
+	if r.Code != 2 || !strings.Contains(r.Out, `"fail"`) {
+		t.Fatalf("stopped service: %s", r)
+	}
+}

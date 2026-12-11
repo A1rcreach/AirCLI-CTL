@@ -48,7 +48,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 ### 3.1 服务操作授权（策略收紧）
 
-旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（uid 0、管理组、管理用户）和被授权的组能操作服务。安装时自动种一条授权：`ops` 组可对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup`。
+旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（uid 0、管理组、管理用户）和被授权的组能操作服务。安装时自动种一条授权：`ops` 组可对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup` 与 `monitor.check`（部署后健康检查）。
 
 1. 列出旧版实际在用服务操作的人/组（旧审计 `audit.jsonl` 中 `op` 以 `service.` 开头的记录）。
 2. 为每个需要的组授权，例如：`airctl policy grant devs --ops service.* --kinds server,workspace --note "旧版普通服务操作"`；只给特定服务：`--services a,b`；需要覆盖非普通服务时才加 `--allow-privileged`（慎用）。
@@ -65,7 +65,16 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 4. 旧登记/旧 unit：`airctl service register` 过的 komari-agent 先 `airctl service delete komari-agent`；旧 unit 停用：`systemctl disable --now komari-agent.service`。
 5. 重建：`airctl service create komari-agent --kind agents --run-user komari-agent --run-group komari-agent --exec /aircreach/agents/komari-agent/komari-agent --exec=-e --exec https://<面板地址> --credential token=<komari-agent/token 的引用>,deliver=env:AGENT_TOKEN --note "komari 监控 agent"`；把 `/aircreach/agents/komari-agent` 改为 root 所有、组/他人不可写；`airctl service run-as approve komari-agent --user komari-agent --group komari-agent --reason "komari agent 专用账号"`；`airctl service install komari-agent`。
 6. 销毁旧材料：旧 unit 文件与旧收编原文备份（含旧 token 明文）用 `shred -u` 删除；确认 `rg -F '<旧 token 前 8 位>' /etc/systemd /aircreach/.system/state` 与 `journalctl | rg -F …` 都找不到。
-7. `airctl service status komari-agent` active、`airctl reconcile plan komari-agent` 无偏差、面板上节点在线。
+7. `airctl service status komari-agent` active、`airctl reconcile plan komari-agent` 无偏差、`airctl monitor check komari-agent` 通过、面板上节点在线。
+
+### 3.3 监控基线（只读，无迁移数据）
+
+监控没有旧数据可迁。新版启动后立即做一次全量扫描，之后每 10 分钟一次，`/aircreach` 两层内的变化由 inotify 实时触发增量扫描。
+
+1. 全部服务重建完成后：`airctl monitor scan`，再 `airctl monitor items --unregistered` 与 `airctl monitor findings --open`。
+2. 对每个未登记条目二选一：属于某个服务 → 在该服务的 `--monitor-path` 里声明（或用 `service register` 登记）；确属遗留 → 由人工处理（监控只报告，从不删除或修改）。
+3. 对 `external_dep` 发现：服务确实需要的外部路径用 `--external-dep` 声明（之后标 declared、不再 warn）；不该有的依赖交给服务负责人。
+4. 每个服务部署后跑 `airctl monitor check NAME`：退出码 0 通过、1 警告、2 失败。
 
 ## 4. 没有命令的登记动作（直接写库）
 

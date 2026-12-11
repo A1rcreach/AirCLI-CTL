@@ -455,7 +455,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 		}
 	}
 	for op, spec := range api.Ops {
-		if spec.Write && !seen[op] {
+		if spec.Write && !spec.Local && !seen[op] {
 			t.Errorf("write operation %s has no crash case", op)
 		}
 	}

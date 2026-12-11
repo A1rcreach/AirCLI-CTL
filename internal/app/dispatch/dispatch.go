@@ -73,7 +73,8 @@ func (d *Dispatcher) SetOps(defs map[api.Op]module.OpDef) { d.defs = defs }
 func (d *Dispatcher) Open(ctx context.Context, p Peer) (*Session, error) {
 	s, err := d.Resolver.Resolve(ctx, p.UID, p.GID, p.PID)
 	if err != nil {
-		d.Log.Error("resolve peer", "uid", p.UID, "err", err)
+		ctx = d.request(ctx)
+		d.Log.ErrorContext(ctx, "resolve peer", "uid", p.UID, "err", err)
 		d.audit(ctx, access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}, "", nil,
 			access.Decision{Rule: "default-deny", Reason: err.Error()}, "invalid", api.AsError(err), "")
 		return nil, api.Errorf(api.CodeDenied, "unknown caller")
@@ -83,6 +84,7 @@ func (d *Dispatcher) Open(ctx context.Context, p Peer) (*Session, error) {
 
 // Reject audits a frame that could not be read.
 func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err error) {
+	ctx = d.request(ctx)
 	d.audit(ctx, s.subject, "", nil, access.Decision{Rule: "default-deny", Reason: reason}, "invalid", api.AsError(err), "")
 }
 
@@ -90,15 +92,18 @@ func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err 
 // sets its ID) and reports whether the client is still there. Handle
 // returns false when the connection must close.
 func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply func(api.Response) bool) bool {
+	ctx = d.request(ctx)
+	rid := module.RequestID(ctx)
 	var req api.Request
 	if err := api.DecodeStrict(raw, &req); err != nil {
 		// an unreadable frame is not hashed: it might hold a secret value
 		d.audit(ctx, s.subject, "", nil, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
-		_ = reply(api.Response{Error: api.AsError(err)})
+		_ = reply(api.Response{Error: api.AsError(err), RequestID: rid})
 		return false
 	}
 	send := func(r api.Response) bool {
 		r.ID = req.ID
+		r.RequestID = rid
 		return reply(r)
 	}
 	if _, ok := d.defs[req.Op]; !ok {
@@ -163,7 +168,13 @@ func (d *Dispatcher) Internal(ctx context.Context, s access.Subject, op api.Op, 
 		return nil, fmt.Errorf("internal dispatch needs an internal subject")
 	}
 	raw, _ := json.Marshal(map[string]any{"op": op, "params": params})
-	return d.run(ctx, s, op, params, raw, nil)
+	return d.run(d.request(ctx), s, op, params, raw, nil)
+}
+
+// request gives ctx a fresh request id (port.IDs): logs written with ctx,
+// the audit record and the response all carry it.
+func (d *Dispatcher) request(ctx context.Context) context.Context {
+	return module.WithRequestID(ctx, d.IDs.New())
 }
 
 // decide loads the resource and evaluates policy once.
@@ -236,7 +247,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 func (d *Dispatcher) safeCall(h module.Handler, c *module.Call) (res any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			d.Log.Error("handler panic", "panic", r)
+			d.Log.ErrorContext(c.Ctx, "handler panic", "panic", r)
 			err = api.Errorf(api.CodeInternal, "internal error")
 		}
 	}()
@@ -248,7 +259,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 	entry := audit.Entry{
 		TS: d.Clock.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
 		Request: hex.EncodeToString(sum[:]), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
-		Outcome: "ok", OpID: opID,
+		Outcome: "ok", OpID: opID, RequestID: module.RequestID(ctx),
 	}
 	if e != nil {
 		entry.Outcome = "error"
@@ -260,7 +271,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 		entry.Reason = dec.Reason + ": " + msg
 	}
 	if err := d.Audit.Record(context.WithoutCancel(ctx), entry); err != nil {
-		d.Log.Error("AUDIT WRITE FAILED", "err", err, "op", op, "uid", s.UID)
+		d.Log.ErrorContext(ctx, "AUDIT WRITE FAILED", "err", err, "op", op, "uid", s.UID)
 	}
 }
 

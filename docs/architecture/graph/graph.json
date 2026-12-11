@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2847
+      "loc": 2849
     },
     {
       "level": 0,
@@ -21,7 +21,7 @@
       ],
       "z": 0,
       "packages": 2,
-      "loc": 1089
+      "loc": 1092
     },
     {
       "level": 1,
@@ -32,7 +32,7 @@
       ],
       "z": 90,
       "packages": 13,
-      "loc": 2871
+      "loc": 2874
     },
     {
       "level": 2,
@@ -53,7 +53,7 @@
       ],
       "z": 270,
       "packages": 28,
-      "loc": 5381
+      "loc": 5382
     },
     {
       "level": 4,
@@ -67,7 +67,7 @@
       ],
       "z": 360,
       "packages": 19,
-      "loc": 9408
+      "loc": 9477
     },
     {
       "level": 5,
@@ -87,7 +87,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 1670
+      "loc": 1674
     },
     {
       "level": 7,
@@ -97,7 +97,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 537
+      "loc": 546
     }
   ],
   "nodes": [
@@ -109,7 +109,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 392,
+      "loc": 401,
       "testLoc": 18,
       "files": [
         {
@@ -122,7 +122,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 193
+          "loc": 202
         },
         {
           "name": "local.go",
@@ -140,7 +140,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 34,
+      "imports": 35,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -484,7 +484,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1244,
+      "loc": 1245,
       "testLoc": 190,
       "files": [
         {
@@ -497,7 +497,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 914
+          "loc": 915
         }
       ],
       "external": [
@@ -671,7 +671,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1029,
+      "loc": 1032,
       "testLoc": 79,
       "files": [
         {
@@ -680,7 +680,7 @@
         },
         {
           "name": "wire.go",
-          "loc": 144
+          "loc": 147
         }
       ],
       "imports": 0,
@@ -697,12 +697,12 @@
       "group": "apiclient",
       "module": "apiclient",
       "doc": "Package apiclient connects to airctld and performs API calls.",
-      "loc": 103,
+      "loc": 107,
       "testLoc": 0,
       "files": [
         {
           "name": "client.go",
-          "loc": 103
+          "loc": 107
         }
       ],
       "imports": 1,
@@ -792,12 +792,12 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 353,
+      "loc": 364,
       "testLoc": 211,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 286
+          "loc": 297
         },
         {
           "name": "explain.go",
@@ -844,12 +844,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 517,
+      "loc": 533,
       "testLoc": 111,
       "files": [
         {
           "name": "config.go",
-          "loc": 103
+          "loc": 119
         },
         {
           "name": "errors.go",
@@ -912,8 +912,8 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 172,
-      "testLoc": 0,
+      "loc": 214,
+      "testLoc": 22,
       "files": [
         {
           "name": "contract.go",
@@ -926,10 +926,14 @@
         {
           "name": "op.go",
           "loc": 52
+        },
+        {
+          "name": "request.go",
+          "loc": 42
         }
       ],
       "imports": 9,
-      "importedBy": 14,
+      "importedBy": 15,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1425,12 +1429,12 @@
       "group": "domain",
       "module": "domain/audit",
       "doc": "Package audit defines the tamper-evident audit chain.",
-      "loc": 51,
+      "loc": 54,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 51
+          "loc": 54
         }
       ],
       "imports": 0,
@@ -2024,12 +2028,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 254,
+      "loc": 256,
       "testLoc": 1795,
       "files": [
         {
           "name": "world.go",
-          "loc": 254
+          "loc": 256
         }
       ],
       "imports": 17,
@@ -2191,6 +2195,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/app/install"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/app/module"
     },
     {
       "from": "cmd/airctl",
@@ -3375,9 +3383,9 @@
   ],
   "stats": {
     "packages": 75,
-    "loc": 24840,
-    "testLoc": 5042,
-    "edges": 321,
+    "loc": 24931,
+    "testLoc": 5064,
+    "edges": 322,
     "violations": 0,
     "unassigned": 0
   }

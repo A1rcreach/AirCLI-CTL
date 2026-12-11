@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -36,7 +37,19 @@ type Config struct {
 	// NotifyChannels enables notification channels beyond the inbox.
 	// None is implemented yet: naming one ("email") stops the daemon.
 	NotifyChannels []string `json:"notify_channels,omitempty"`
+	// Log configures the daemon's structured log (JSON on stderr, which
+	// journald stores with the unit's fields).
+	Log LogConfig `json:"log"`
 }
+
+// LogConfig is the log section.
+type LogConfig struct {
+	// Level is debug, info, warn or error.
+	Level string `json:"level"`
+}
+
+// LogLevels are the accepted log levels.
+var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
 // ReconcileEvery returns the reconcile period.
 func (c Config) ReconcileEvery() time.Duration {
@@ -50,7 +63,7 @@ func (c Config) ReconcileEvery() time.Duration {
 func DefaultConfig() Config {
 	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
 		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock"}
+		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"}}
 }
 
 func (c Config) Validate() error {
@@ -58,6 +71,9 @@ func (c Config) Validate() error {
 		if err := validate.AbsPath(p); err != nil {
 			return err
 		}
+	}
+	if _, ok := LogLevels[c.Log.Level]; !ok {
+		return fmt.Errorf("log.level %q: want debug, info, warn or error", c.Log.Level)
 	}
 	if c.ReconcileInterval < 0 || c.ReconcileInterval > 86400 {
 		return fmt.Errorf("reconcile_interval_seconds must be 0..86400")

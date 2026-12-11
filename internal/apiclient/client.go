@@ -77,6 +77,10 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 			if resp.Error == nil {
 				return api.Errorf(api.CodeInternal, "malformed error response")
 			}
+			if resp.RequestID != "" {
+				// the id finds the request in the audit chain and the journal log
+				return fmt.Errorf("%w (request %s)", resp.Error, resp.RequestID)
+			}
 			return resp.Error
 		}
 		if err := fn(resp.Result, resp.More); err != nil {

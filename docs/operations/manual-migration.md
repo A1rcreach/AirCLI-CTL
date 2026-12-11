@@ -106,3 +106,21 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 ## 6. 观察期结束后的清理
 
 删除 `/aircreach/.system/airctl/`、旧 state 下的 `*.json`、`backups/`、`keys/`、`audit.jsonl`（已归档），`/aircreach/inventory/` 中旧版文件（已归档）。
+
+## 7. 开发期 schema 变更（只针对已经存在的 Go 版数据库）
+
+守护进程不做迁移，也不认识旧表结构。若某台机器上已有 Go 版数据库（测试机、预演环境），升级到包含下列变更的二进制前，先停守护进程、备份 `state/airctl.db`，再用 `sqlite3` 手动执行对应 SQL。生产服务器若还没装过 Go 版，跳过本节。
+
+### 7.1 审计记录增加 `request_id`
+
+审计哈希覆盖全部字段，新增字段后旧记录的哈希无法再校验，所以旧链归档、新链从 seq 1 重新开始（与 §1 对旧审计链的处理一致）：
+
+```sql
+-- 先导出归档：sqlite3 -json airctl.db 'SELECT * FROM audit ORDER BY seq' > /aircreach/backups/audit-<日期>.json
+DROP TABLE audit;
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  op_id TEXT NOT NULL, request_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id);
+```

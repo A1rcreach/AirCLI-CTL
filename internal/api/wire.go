@@ -30,6 +30,9 @@ type Response struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
 	More   bool            `json:"more,omitempty"`
+	// RequestID is the daemon's id of the request: the same id is in the
+	// journal log and the audit record (airctl prints it on errors).
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // Code is a stable machine-readable error code.

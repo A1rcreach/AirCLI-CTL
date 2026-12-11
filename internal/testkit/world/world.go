@@ -5,6 +5,7 @@ package world
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -239,7 +240,8 @@ func Code(err error) api.Code {
 	if err == nil {
 		return ""
 	}
-	if e, ok := err.(*api.Error); ok {
+	var e *api.Error
+	if errors.As(err, &e) {
 		return e.Code
 	}
 	return "?" + api.Code(err.Error())

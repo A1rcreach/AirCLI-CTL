@@ -26,8 +26,11 @@ type Entry struct {
 	Outcome  string `json:"outcome"` // ok|error
 	Code     string `json:"code"`
 	OpID     string `json:"op_id"`
-	PrevHash string `json:"prev_hash"`
-	Hash     string `json:"-"`
+	// RequestID is the id the dispatcher generated for the request; the
+	// same id is in the journal log and the response.
+	RequestID string `json:"request_id"`
+	PrevHash  string `json:"prev_hash"`
+	Hash      string `json:"-"`
 }
 
 // ComputeHash returns sha256(prev_hash || canonical JSON of the entry

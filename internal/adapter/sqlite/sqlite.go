@@ -140,7 +140,8 @@ CREATE INDEX operations_state ON operations(state);
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
   pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
-  op_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+  op_id TEXT NOT NULL, request_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
@@ -819,11 +820,11 @@ func (t *txn) CountOps() (port.OpCounts, error) {
 
 // ---- audit ----
 
-const auditCols = `seq,ts,uid,pid,user,op,request_sha256,decision,rule,reason,outcome,code,op_id,prev_hash,hash`
+const auditCols = `seq,ts,uid,pid,user,op,request_sha256,decision,rule,reason,outcome,code,op_id,request_id,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Entry, error) {
 	var e audit.Entry
-	err := sc.Scan(&e.Seq, &e.TS, &e.UID, &e.PID, &e.User, &e.Op, &e.Request, &e.Decision, &e.Rule, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.PrevHash, &e.Hash)
+	err := sc.Scan(&e.Seq, &e.TS, &e.UID, &e.PID, &e.User, &e.Op, &e.Request, &e.Decision, &e.Rule, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.RequestID, &e.PrevHash, &e.Hash)
 	return e, err
 }
 
@@ -845,8 +846,8 @@ func (t *txn) AppendAudit(e audit.Entry) (audit.Entry, error) {
 	e.Seq = seq + 1
 	e.PrevHash = prev
 	e.Hash = audit.ComputeHash(e)
-	_, err = t.exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.Seq, e.TS, e.UID, e.PID, e.User, e.Op, e.Request, e.Decision, e.Rule, e.Reason, e.Outcome, e.Code, e.OpID, e.PrevHash, e.Hash)
+	_, err = t.exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.Seq, e.TS, e.UID, e.PID, e.User, e.Op, e.Request, e.Decision, e.Rule, e.Reason, e.Outcome, e.Code, e.OpID, e.RequestID, e.PrevHash, e.Hash)
 	return e, err
 }
 

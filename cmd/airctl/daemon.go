@@ -34,6 +34,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
@@ -124,7 +125,6 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 }
 
 func runDaemon(configPath, listen string) error {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("airctl daemon must run as root")
 	}
@@ -133,6 +133,7 @@ func runDaemon(configPath, listen string) error {
 	if err != nil {
 		return err
 	}
+	log := newLogger(cfg.Log)
 	exe, err := os.Readlink("/proc/self/exe")
 	if err != nil {
 		return err
@@ -168,6 +169,14 @@ func runDaemon(configPath, listen string) error {
 	err = a.server.Serve(ctx, ln)
 	_ = daemon.Notify("STOPPING=1")
 	return err
+}
+
+// newLogger is the daemon's structured log: JSON records on stderr
+// (journald keeps them per unit), at the configured level, each carrying
+// the request id of the context it was logged with.
+func newLogger(c install.LogConfig) *slog.Logger {
+	h := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: install.LogLevels[c.Level]})
+	return slog.New(module.LogHandler(h))
 }
 
 func privdropCmd() *cobra.Command {

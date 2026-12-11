@@ -10,17 +10,18 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2757
+      "loc": 2753
     },
     {
       "level": 0,
       "label": "L0 契约 api",
       "names": [
-        "L0 契约"
+        "L0 契约",
+        "L0 错误种类"
       ],
       "z": 0,
-      "packages": 1,
-      "loc": 1031
+      "packages": 2,
+      "loc": 1091
     },
     {
       "level": 1,
@@ -31,7 +32,7 @@
       ],
       "z": 90,
       "packages": 13,
-      "loc": 2758
+      "loc": 2765
     },
     {
       "level": 2,
@@ -41,18 +42,18 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 777
+      "loc": 763
     },
     {
       "level": 3,
       "label": "L3 适配器 adapter",
       "names": [
-        "L3a 系统原语",
+        "L3a 原语",
         "L3b 适配器"
       ],
       "z": 270,
       "packages": 26,
-      "loc": 5449
+      "loc": 5331
     },
     {
       "level": 4,
@@ -61,11 +62,12 @@
         "L4.0 底座",
         "L4.1 策略",
         "L4.2 用例模块",
-        "L4.3 聚合"
+        "L4.3 分派",
+        "L4.4 装配"
       ],
       "z": 360,
       "packages": 17,
-      "loc": 8523
+      "loc": 8689
     },
     {
       "level": 5,
@@ -94,8 +96,8 @@
         "组合根"
       ],
       "z": 630,
-      "packages": 1,
-      "loc": 384
+      "packages": 2,
+      "loc": 530
     }
   ],
   "nodes": [
@@ -107,7 +109,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 384,
+      "loc": 385,
       "testLoc": 18,
       "files": [
         {
@@ -116,7 +118,7 @@
         },
         {
           "name": "credexec.go",
-          "loc": 18
+          "loc": 19
         },
         {
           "name": "daemon.go",
@@ -138,32 +140,54 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 31,
+      "imports": 32,
       "importedBy": 0,
-      "x": 0,
+      "x": 18,
       "y": 0,
       "z": 630
     },
     {
-      "id": "internal/adapter/accounts",
+      "id": "cmd/airctl/credexec",
+      "layer": "组合根",
+      "level": 7,
+      "sub": 0,
+      "group": "cmd",
+      "module": "cmd/airctl",
+      "doc": "Package credexec is the process entry (role `airctl __credexec`) and launcher for services that need a credential in an environment variable or an argument: systemd delivers credentials only as files in $CREDENTIALS_DIRECTORY, so the unit runs `airctl __credexec --env KEY=cred --arg N=cred -- argv...`, which reads the files and replaces itself with argv (execve, never a shell).",
+      "loc": 145,
+      "testLoc": 45,
+      "files": [
+        {
+          "name": "credexec.go",
+          "loc": 145
+        }
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": -18,
+      "y": 0,
+      "z": 630
+    },
+    {
+      "id": "internal/adapter/backend",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/accounts",
-      "doc": "Package accounts implements port.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
-      "loc": 286,
-      "testLoc": 32,
+      "module": "adapter/backend",
+      "doc": "Package backend is the registry of service backends (strategy pattern): each backend (systemd, nohup, …) implements port.Backend in its own sub-package, and the registry selects one by the kind a contract names.",
+      "loc": 35,
+      "testLoc": 27,
       "files": [
         {
-          "name": "accounts.go",
-          "loc": 286
+          "name": "registry.go",
+          "loc": 35
         }
       ],
-      "imports": 5,
-      "importedBy": 1,
-      "x": 133.4,
-      "y": 56.4,
+      "imports": 3,
+      "importedBy": 2,
+      "x": 149.8,
+      "y": 54,
       "z": 282
     },
     {
@@ -174,18 +198,18 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 97,
-      "testLoc": 53,
+      "loc": 98,
+      "testLoc": 54,
       "files": [
         {
           "name": "nohup.go",
-          "loc": 97
+          "loc": 98
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 2,
-      "x": 125.9,
-      "y": 96.7,
+      "x": 116.8,
+      "y": 73.1,
       "z": 282
     },
     {
@@ -196,18 +220,18 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package systemd is the systemd service backend: it renders the contract with domain/unit and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 160,
+      "loc": 161,
       "testLoc": 0,
       "files": [
         {
           "name": "systemd.go",
-          "loc": 160
+          "loc": 161
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 2,
-      "x": 89.9,
-      "y": 96.7,
+      "x": 116.8,
+      "y": 35,
       "z": 282
     },
     {
@@ -218,62 +242,18 @@
       "group": "adapter",
       "module": "adapter/channel",
       "doc": "Package email is the reserved email notification channel.",
-      "loc": 24,
+      "loc": 25,
       "testLoc": 0,
       "files": [
         {
           "name": "email.go",
-          "loc": 24
+          "loc": 25
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 1,
-      "x": 70.6,
-      "y": 126.4,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/credexec",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/credexec",
-      "doc": "Package credexec is the launcher for services that need a credential in an environment variable or an argument: systemd delivers credentials only as files in $CREDENTIALS_DIRECTORY, so the unit runs `airctl __credexec --env KEY=cred --arg N=cred -- argv...`, which reads the files and replaces itself with argv (execve, never a shell).",
-      "loc": 148,
-      "testLoc": 45,
-      "files": [
-        {
-          "name": "credexec.go",
-          "loc": 148
-        }
-      ],
-      "imports": 1,
-      "importedBy": 1,
-      "x": 25.7,
-      "y": 142.5,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/creds",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/creds",
-      "doc": "Package creds encrypts secrets with systemd-creds.",
-      "loc": 57,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "creds.go",
-          "loc": 57
-        }
-      ],
-      "imports": 2,
-      "importedBy": 1,
-      "x": -21.9,
-      "y": 143.2,
+      "x": 101.6,
+      "y": 94.5,
       "z": 282
     },
     {
@@ -294,8 +274,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -67.2,
-      "y": 128.3,
+      "x": 63.2,
+      "y": 123.6,
       "z": 282
     },
     {
@@ -316,17 +296,17 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -105.2,
-      "y": 99.5,
+      "x": 17.1,
+      "y": 137.7,
       "z": 282
     },
     {
-      "id": "internal/adapter/files",
+      "id": "internal/adapter/file",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/files",
+      "module": "adapter/file",
       "doc": "Package files implements port.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
       "loc": 223,
       "testLoc": 0,
@@ -338,30 +318,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -131.8,
-      "y": 59.9,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/fswatch",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/fswatch",
-      "doc": "Package fswatch implements port.TreeWatcher over inotify: a shallow watch set (the root and directories up to a depth), re-armed as directories appear, are renamed or vanish.",
-      "loc": 147,
-      "testLoc": 52,
-      "files": [
-        {
-          "name": "fswatch.go",
-          "loc": 147
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -144.2,
-      "y": 13.9,
+      "x": -31,
+      "y": 135.3,
       "z": 282
     },
     {
@@ -382,30 +340,30 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -140.9,
-      "y": -33.7,
+      "x": -75.4,
+      "y": 116.5,
       "z": 282
     },
     {
-      "id": "internal/adapter/keygen",
+      "id": "internal/adapter/passwd",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/keygen",
-      "doc": "Package keygen generates SSH key pairs with ssh-keygen.",
-      "loc": 26,
-      "testLoc": 0,
+      "module": "adapter/passwd",
+      "doc": "Package accounts implements port.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
+      "loc": 287,
+      "testLoc": 32,
       "files": [
         {
-          "name": "keygen.go",
-          "loc": 26
+          "name": "accounts.go",
+          "loc": 287
         }
       ],
-      "imports": 2,
+      "imports": 6,
       "importedBy": 1,
-      "x": -122.3,
-      "y": -77.6,
+      "x": -110.7,
+      "y": 83.7,
       "z": 282
     },
     {
@@ -416,62 +374,40 @@
       "group": "adapter",
       "module": "adapter/privdrop",
       "doc": "Package privdrop performs file work in a child process that runs with the target user's credentials (re-executing this binary), so writes into home and service directories can never act with root's rights, and every path is still resolved without following symlinks.",
-      "loc": 238,
+      "loc": 239,
       "testLoc": 84,
       "files": [
         {
           "name": "privdrop.go",
-          "loc": 238
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -90.5,
-      "y": -113.1,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/procs",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/procs",
-      "doc": "Package procs implements port.Processes and port.Ports on top of the /proc primitive (adapter/sys/procfs).",
-      "loc": 90,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "procs.go",
-          "loc": 90
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -48.9,
-      "y": -136.3,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/scan",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/scan",
-      "doc": "Package scan implements port.TreeScanner on the dirwalk primitive: lstat/readlink only, no symlink following, no mount crossing, no file content.",
-      "loc": 90,
-      "testLoc": 71,
-      "files": [
-        {
-          "name": "scan.go",
-          "loc": 90
+          "loc": 239
         }
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -1.9,
-      "y": -144.8,
+      "x": -132.7,
+      "y": 40.8,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/proc",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/proc",
+      "doc": "Package procs implements port.Processes and port.Ports on top of the /proc primitive (adapter/sys/procfs).",
+      "loc": 91,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "procs.go",
+          "loc": 91
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": -138.6,
+      "y": -7.1,
       "z": 282
     },
     {
@@ -492,8 +428,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 45.2,
-      "y": -137.6,
+      "x": -127.8,
+      "y": -54,
       "z": 282
     },
     {
@@ -504,8 +440,8 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1243,
-      "testLoc": 189,
+      "loc": 1244,
+      "testLoc": 190,
       "files": [
         {
           "name": "monitor.go",
@@ -517,25 +453,25 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 913
+          "loc": 914
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 3,
-      "x": 87.4,
-      "y": -115.5,
+      "x": -101.6,
+      "y": -94.5,
       "z": 282
     },
     {
-      "id": "internal/adapter/sshdcfg",
+      "id": "internal/adapter/sshd",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/sshdcfg",
+      "module": "adapter/sshd",
       "doc": "Package sshdcfg validates and reads the OpenSSH server configuration.",
       "loc": 38,
       "testLoc": 0,
@@ -547,207 +483,147 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 120.2,
-      "y": -80.8,
+      "x": -63.2,
+      "y": -123.6,
       "z": 282
     },
     {
-      "id": "internal/adapter/sys/dbusx",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 553,
-      "testLoc": 12,
-      "files": [
-        {
-          "name": "dbusx.go",
-          "loc": 553
-        }
-      ],
-      "external": [
-        "github.com/godbus/dbus/v5"
-      ],
-      "imports": 0,
-      "importedBy": 1,
-      "x": 34,
-      "y": 0,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/sys/dirwalk",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package dirwalk is the read-only directory primitive of the monitor: it lists and walks trees with lstat/readlink only.",
-      "loc": 201,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "dirwalk.go",
-          "loc": 201
-        }
-      ],
-      "external": [
-        "golang.org/x/sys/unix"
-      ],
-      "imports": 0,
-      "importedBy": 2,
-      "x": 17,
-      "y": 29.4,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/sys/execx",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package execx is the only place that starts external processes.",
-      "loc": 113,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "execx.go",
-          "loc": 113
-        }
-      ],
-      "imports": 0,
-      "importedBy": 9,
-      "x": -17,
-      "y": 29.4,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/sys/fsx",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 691,
-      "testLoc": 85,
-      "files": [
-        {
-          "name": "fsx.go",
-          "loc": 556
-        },
-        {
-          "name": "sealed.go",
-          "loc": 135
-        }
-      ],
-      "external": [
-        "golang.org/x/sys/unix"
-      ],
-      "imports": 0,
-      "importedBy": 5,
-      "x": -34,
-      "y": 0,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/sys/inotify",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package inotify is the inotify primitive: watches by path, decoded events.",
-      "loc": 90,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "inotify.go",
-          "loc": 90
-        }
-      ],
-      "external": [
-        "golang.org/x/sys/unix"
-      ],
-      "imports": 0,
-      "importedBy": 1,
-      "x": -17,
-      "y": -29.4,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/sys/procfs",
-      "layer": "L3a 系统原语",
-      "level": 3,
-      "sub": 0,
-      "group": "adapter",
-      "module": "adapter/sys",
-      "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
-      "loc": 270,
-      "testLoc": 126,
-      "files": [
-        {
-          "name": "procfs.go",
-          "loc": 270
-        }
-      ],
-      "imports": 0,
-      "importedBy": 3,
-      "x": 17,
-      "y": -29.4,
-      "z": 270
-    },
-    {
-      "id": "internal/adapter/systemd",
+      "id": "internal/adapter/sshkeygen",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/systemd",
-      "doc": "Package systemd implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
-      "loc": 150,
-      "testLoc": 157,
+      "module": "adapter/sshkeygen",
+      "doc": "Package keygen generates SSH key pairs with ssh-keygen.",
+      "loc": 26,
+      "testLoc": 0,
       "files": [
         {
-          "name": "systemd.go",
-          "loc": 150
+          "name": "keygen.go",
+          "loc": 26
         }
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 139.9,
-      "y": -37.4,
+      "x": -17.1,
+      "y": -137.7,
       "z": 282
     },
     {
-      "id": "internal/adapter/unitfiles",
+      "id": "internal/adapter/systemdbus",
       "layer": "L3b 适配器",
       "level": 3,
       "sub": 1,
       "group": "adapter",
-      "module": "adapter/unitfiles",
+      "module": "adapter/systemdbus",
+      "doc": "Package systemd implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
+      "loc": 133,
+      "testLoc": 157,
+      "files": [
+        {
+          "name": "systemd.go",
+          "loc": 133
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 31,
+      "y": -135.3,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/systemdcreds",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/systemdcreds",
+      "doc": "Package creds encrypts secrets with systemd-creds.",
+      "loc": 57,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "creds.go",
+          "loc": 57
+        }
+      ],
+      "imports": 2,
+      "importedBy": 1,
+      "x": 75.4,
+      "y": -116.5,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/treescan",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/treescan",
+      "doc": "Package scan implements port.TreeScanner on the dirwalk primitive: lstat/readlink only, no symlink following, no mount crossing, no file content.",
+      "loc": 91,
+      "testLoc": 72,
+      "files": [
+        {
+          "name": "scan.go",
+          "loc": 91
+        }
+      ],
+      "imports": 5,
+      "importedBy": 1,
+      "x": 110.7,
+      "y": -83.7,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/treewatch",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/treewatch",
+      "doc": "Package fswatch implements port.TreeWatcher over inotify: a shallow watch set (the root and directories up to a depth), re-armed as directories appear, are renamed or vanish.",
+      "loc": 147,
+      "testLoc": 52,
+      "files": [
+        {
+          "name": "fswatch.go",
+          "loc": 147
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 132.7,
+      "y": -40.8,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/unitfile",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/unitfile",
       "doc": "Package unitfiles reads and writes unit files under /etc/systemd/system, verifies them with systemd-analyze and reads journald logs as JSON.",
-      "loc": 134,
+      "loc": 135,
       "testLoc": 15,
       "files": [
         {
           "name": "unitfiles.go",
-          "loc": 134
+          "loc": 135
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
-      "x": 144.5,
-      "y": 10,
+      "x": 138.6,
+      "y": 7.1,
       "z": 282
     },
     {
       "id": "internal/api",
       "layer": "L0 契约",
       "level": 0,
-      "sub": 0,
+      "sub": 1,
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
@@ -764,10 +640,10 @@
         }
       ],
       "imports": 0,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 0,
       "y": 0,
-      "z": 0
+      "z": 12
     },
     {
       "id": "internal/apiclient",
@@ -799,27 +675,31 @@
       "group": "app",
       "module": "app/account",
       "doc": "Package account implements login users (human and bot), sudo grants and airctl-owned groups.",
-      "loc": 706,
+      "loc": 770,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
-          "loc": 706
+          "loc": 708
+        },
+        {
+          "name": "undo.go",
+          "loc": 62
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 79.4,
       "y": 81.8,
       "z": 384
     },
     {
-      "id": "internal/app/auditlog",
+      "id": "internal/app/audit",
       "layer": "L4.2 用例模块",
       "level": 4,
       "sub": 2,
       "group": "app",
-      "module": "app/auditlog",
+      "module": "app/audit",
       "doc": "Package auditlog exposes the tamper-evident audit chain (list, verify) and anchors its head in journald so a rewrite of the database is visible.",
       "loc": 125,
       "testLoc": 0,
@@ -831,64 +711,33 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 32.3,
-      "y": 109.3,
+      "x": 27.9,
+      "y": 110.5,
       "z": 384
     },
     {
-      "id": "internal/app/backendsel",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/backendsel",
-      "doc": "Package backendsel selects the backend a service's contract names.",
-      "loc": 33,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "backendsel.go",
-          "loc": 33
-        }
-      ],
-      "imports": 3,
-      "importedBy": 2,
-      "x": -22.2,
-      "y": 111.8,
-      "z": 384
-    },
-    {
-      "id": "internal/app/core",
-      "layer": "L4.3 聚合",
+      "id": "internal/app/dispatch",
+      "layer": "L4.3 分派",
       "level": 4,
       "sub": 3,
       "group": "app",
-      "module": "app/core",
-      "doc": "Package core composes the application (L4.3).",
-      "loc": 582,
-      "testLoc": 201,
+      "module": "app/dispatch",
+      "loc": 344,
+      "testLoc": 193,
       "files": [
         {
-          "name": "core.go",
-          "loc": 194
-        },
-        {
           "name": "dispatch.go",
-          "loc": 249
+          "loc": 275
         },
         {
           "name": "explain.go",
-          "loc": 65
-        },
-        {
-          "name": "scheduler.go",
-          "loc": 74
+          "loc": 69
         }
       ],
-      "imports": 20,
-      "importedBy": 3,
-      "x": 0,
-      "y": 0,
+      "imports": 7,
+      "importedBy": 2,
+      "x": 55.1,
+      "y": 141.7,
       "z": 396
     },
     {
@@ -899,18 +748,18 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity resolves kernel credentials into subjects and owns the admin lists and group grants (whoami, policy.show, policy.set_admin_*, policy.grant, policy.revoke).",
-      "loc": 278,
+      "loc": 279,
       "testLoc": 0,
       "files": [
         {
           "name": "identity.go",
-          "loc": 278
+          "loc": 279
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
-      "x": -71.6,
-      "y": 88.7,
+      "x": -31.1,
+      "y": 109.7,
       "z": 384
     },
     {
@@ -921,7 +770,7 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 515,
+      "loc": 516,
       "testLoc": 110,
       "files": [
         {
@@ -934,17 +783,17 @@
         },
         {
           "name": "install.go",
-          "loc": 337
+          "loc": 338
         },
         {
           "name": "units.go",
           "loc": 63
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 2,
-      "x": -104.6,
-      "y": 45.3,
+      "x": -81.8,
+      "y": 79.4,
       "z": 384
     },
     {
@@ -955,8 +804,8 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 479,
-      "testLoc": 79,
+      "loc": 451,
+      "testLoc": 110,
       "files": [
         {
           "name": "crash_off.go",
@@ -967,60 +816,34 @@
           "loc": 9
         },
         {
-          "name": "journal.go",
-          "loc": 330
+          "name": "files.go",
+          "loc": 104
         },
         {
-          "name": "undo.go",
-          "loc": 135
+          "name": "journal.go",
+          "loc": 333
         }
       ],
-      "imports": 2,
+      "imports": 1,
       "importedBy": 9,
       "x": 38,
       "y": 0,
       "z": 360
     },
     {
-      "id": "internal/app/keys",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/keys",
-      "doc": "Package keys implements SSH key management.",
-      "loc": 555,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "keys.go",
-          "loc": 455
-        },
-        {
-          "name": "sweep.go",
-          "loc": 100
-        }
-      ],
-      "imports": 9,
-      "importedBy": 1,
-      "x": -113.7,
-      "y": -8.5,
-      "z": 384
-    },
-    {
-      "id": "internal/app/kit",
+      "id": "internal/app/module",
       "layer": "L4.0 底座",
       "level": 4,
       "sub": 0,
       "group": "app",
-      "module": "app/kit",
+      "module": "app/module",
       "doc": "Package kit holds what every application module shares: the call context (with its authorization Grant), the operation definition (resource loader + handler), error mapping to API codes, and the small interfaces modules collaborate through.",
-      "loc": 198,
+      "loc": 145,
       "testLoc": 0,
       "files": [
         {
-          "name": "kit.go",
-          "loc": 198
+          "name": "module.go",
+          "loc": 145
         }
       ],
       "imports": 7,
@@ -1037,12 +860,12 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies, records deduplicated findings and notifies admins of new ones, and runs post-deploy health checks.",
-      "loc": 694,
+      "loc": 696,
       "testLoc": 0,
       "files": [
         {
           "name": "check.go",
-          "loc": 141
+          "loc": 142
         },
         {
           "name": "module.go",
@@ -1050,17 +873,17 @@
         },
         {
           "name": "query.go",
-          "loc": 71
+          "loc": 72
         },
         {
           "name": "scan.go",
           "loc": 325
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 1,
-      "x": -96.7,
-      "y": -60.4,
+      "x": -110.5,
+      "y": 27.9,
       "z": 384
     },
     {
@@ -1071,18 +894,18 @@
       "group": "app",
       "module": "app/notify",
       "doc": "Package notify is the inbox: other modules hand in drafts through kit.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 244,
+      "loc": 245,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 244
+          "loc": 245
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
-      "x": -57.5,
-      "y": -98.4,
+      "x": -109.7,
+      "y": -31.1,
       "z": 384
     },
     {
@@ -1106,7 +929,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 70,
       "y": 29.6,
       "z": 372
@@ -1119,16 +942,16 @@
       "group": "app",
       "module": "app/reconcile",
       "doc": "Package reconcile is the desired-vs-actual use case: it observes every reconciled service through the ports (the service backends, /proc), compares with the pure domain/reconcile.Diff, offers plans bound to the observed state (reconcile.plan / reconcile.apply), and runs the convergence loop (periodic and signal-triggered) that reports drift and applies the corrections the auto policy permits.",
-      "loc": 1001,
+      "loc": 1039,
       "testLoc": 0,
       "files": [
         {
           "name": "apply.go",
-          "loc": 210
+          "loc": 246
         },
         {
           "name": "desired.go",
-          "loc": 89
+          "loc": 90
         },
         {
           "name": "loop.go",
@@ -1148,13 +971,13 @@
         },
         {
           "name": "status.go",
-          "loc": 46
+          "loc": 47
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 1,
-      "x": -5.2,
-      "y": -113.9,
+      "x": -79.4,
+      "y": -81.8,
       "z": 384
     },
     {
@@ -1165,22 +988,22 @@
       "group": "app",
       "module": "app/secret",
       "doc": "Package secret is the secret use case: the database keeps only references and metadata; each version's value is encrypted with systemd-creds into its own file, delivered to services by systemd (LoadCredentialEncrypted=), rotated as a first-class operation, and never appears in units, audit, events, journal plans or responses.",
-      "loc": 575,
+      "loc": 576,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 507
+          "loc": 508
         },
         {
           "name": "sweep.go",
           "loc": 68
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
-      "x": 48.3,
-      "y": -103.3,
+      "x": -27.9,
+      "y": -110.5,
       "z": 384
     },
     {
@@ -1191,38 +1014,42 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, run-as/sandbox exceptions, backups and status.",
-      "loc": 1838,
+      "loc": 1930,
       "testLoc": 62,
       "files": [
         {
           "name": "credentials.go",
-          "loc": 87
+          "loc": 86
         },
         {
           "name": "exceptions.go",
-          "loc": 362
+          "loc": 363
         },
         {
           "name": "lifecycle.go",
-          "loc": 445
+          "loc": 441
         },
         {
           "name": "module.go",
-          "loc": 320
+          "loc": 321
         },
         {
           "name": "query.go",
-          "loc": 320
+          "loc": 321
         },
         {
           "name": "spec.go",
-          "loc": 304
+          "loc": 305
+        },
+        {
+          "name": "undo.go",
+          "loc": 93
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 1,
-      "x": 90.8,
-      "y": -69,
+      "x": 31.1,
+      "y": -109.7,
       "z": 384
     },
     {
@@ -1233,18 +1060,48 @@
       "group": "app",
       "module": "app/sshd",
       "doc": "Package sshd manages allow-listed sshd settings through airctl's drop-in.",
-      "loc": 120,
+      "loc": 121,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 120
+          "loc": 121
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
-      "x": 112.4,
-      "y": -18.9,
+      "x": 81.8,
+      "y": -79.4,
+      "z": 384
+    },
+    {
+      "id": "internal/app/sshkey",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/sshkey",
+      "doc": "Package keys implements SSH key management.",
+      "loc": 593,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "keys.go",
+          "loc": 456
+        },
+        {
+          "name": "sweep.go",
+          "loc": 101
+        },
+        {
+          "name": "undo.go",
+          "loc": 36
+        }
+      ],
+      "imports": 10,
+      "importedBy": 1,
+      "x": 110.5,
+      "y": -27.9,
       "z": 384
     },
     {
@@ -1255,7 +1112,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 309,
+      "loc": 310,
       "testLoc": 0,
       "files": [
         {
@@ -1264,14 +1121,40 @@
         },
         {
           "name": "system.go",
-          "loc": 148
+          "loc": 149
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 2,
-      "x": 108.3,
-      "y": 35.5,
+      "x": 109.7,
+      "y": 31.1,
       "z": 384
+    },
+    {
+      "id": "internal/app/wiring",
+      "layer": "L4.4 装配",
+      "level": 4,
+      "sub": 4,
+      "group": "app",
+      "module": "app/wiring",
+      "doc": "Package core composes the application (L4.3).",
+      "loc": 278,
+      "testLoc": 11,
+      "files": [
+        {
+          "name": "scheduler.go",
+          "loc": 74
+        },
+        {
+          "name": "wiring.go",
+          "loc": 204
+        }
+      ],
+      "imports": 20,
+      "importedBy": 2,
+      "x": 0,
+      "y": 0,
+      "z": 408
     },
     {
       "id": "internal/archtest",
@@ -1281,8 +1164,8 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 406,
-      "testLoc": 129,
+      "loc": 411,
+      "testLoc": 131,
       "files": [
         {
           "name": "archtest.go",
@@ -1290,7 +1173,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 94
+          "loc": 99
         }
       ],
       "imports": 0,
@@ -1395,7 +1278,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 14,
+      "importedBy": 15,
       "x": 80.9,
       "y": 34.2,
       "z": 102
@@ -1666,19 +1549,41 @@
       "group": "domain",
       "module": "domain/validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 149,
+      "loc": 156,
       "testLoc": 0,
       "files": [
         {
           "name": "validate.go",
-          "loc": 149
+          "loc": 156
         }
       ],
-      "imports": 0,
-      "importedBy": 15,
+      "imports": 1,
+      "importedBy": 14,
       "x": 0,
       "y": 0,
       "z": 90
+    },
+    {
+      "id": "internal/fault",
+      "layer": "L0 错误种类",
+      "level": 0,
+      "sub": 0,
+      "group": "fault",
+      "module": "fault",
+      "doc": "Package fault defines the error kinds every layer reports.",
+      "loc": 60,
+      "testLoc": 29,
+      "files": [
+        {
+          "name": "fault.go",
+          "loc": 60
+        }
+      ],
+      "imports": 0,
+      "importedBy": 28,
+      "x": 38,
+      "y": 0,
+      "z": 0
     },
     {
       "id": "internal/port",
@@ -1688,7 +1593,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 777,
+      "loc": 763,
       "testLoc": 0,
       "files": [
         {
@@ -1714,10 +1619,6 @@
         {
           "name": "doc.go",
           "loc": 6
-        },
-        {
-          "name": "errors.go",
-          "loc": 14
         },
         {
           "name": "files.go",
@@ -1749,10 +1650,158 @@
         }
       ],
       "imports": 9,
-      "importedBy": 36,
+      "importedBy": 37,
       "x": 0,
       "y": 0,
       "z": 180
+    },
+    {
+      "id": "internal/primitive/dbusx",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
+      "loc": 553,
+      "testLoc": 12,
+      "files": [
+        {
+          "name": "dbusx.go",
+          "loc": 553
+        }
+      ],
+      "external": [
+        "github.com/godbus/dbus/v5"
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 34,
+      "y": 0,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/dirwalk",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package dirwalk is the read-only directory primitive of the monitor: it lists and walks trees with lstat/readlink only.",
+      "loc": 201,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "dirwalk.go",
+          "loc": 201
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": 17,
+      "y": 29.4,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/execx",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package execx is the only place that starts external processes.",
+      "loc": 115,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "execx.go",
+          "loc": 115
+        }
+      ],
+      "imports": 1,
+      "importedBy": 9,
+      "x": -17,
+      "y": 29.4,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/fsx",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package fsx is the fd-based filesystem layer.",
+      "loc": 692,
+      "testLoc": 85,
+      "files": [
+        {
+          "name": "fsx.go",
+          "loc": 557
+        },
+        {
+          "name": "sealed.go",
+          "loc": 135
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 1,
+      "importedBy": 5,
+      "x": -34,
+      "y": 0,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/inotify",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package inotify is the inotify primitive: watches by path, decoded events.",
+      "loc": 90,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "inotify.go",
+          "loc": 90
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": -17,
+      "y": -29.4,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/procfs",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
+      "loc": 270,
+      "testLoc": 126,
+      "files": [
+        {
+          "name": "procfs.go",
+          "loc": 270
+        }
+      ],
+      "imports": 0,
+      "importedBy": 3,
+      "x": 17,
+      "y": -29.4,
+      "z": 270
     },
     {
       "id": "internal/testkit/fakes",
@@ -1762,7 +1811,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1227,
+      "loc": 1218,
       "testLoc": 0,
       "files": [
         {
@@ -1779,7 +1828,7 @@
         },
         {
           "name": "files.go",
-          "loc": 246
+          "loc": 247
         },
         {
           "name": "host.go",
@@ -1791,10 +1840,10 @@
         },
         {
           "name": "units.go",
-          "loc": 311
+          "loc": 301
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
       "x": -2,
       "y": 48.5,
@@ -1921,7 +1970,11 @@
   "edges": [
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/accounts"
+      "to": "cmd/airctl/credexec"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/backend"
     },
     {
       "from": "cmd/airctl",
@@ -1937,14 +1990,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/credexec"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/creds"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/adapter/docker"
     },
     {
@@ -1953,11 +1998,7 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/files"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/fswatch"
+      "to": "internal/adapter/file"
     },
     {
       "from": "cmd/airctl",
@@ -1965,7 +2006,7 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/keygen"
+      "to": "internal/adapter/passwd"
     },
     {
       "from": "cmd/airctl",
@@ -1973,11 +2014,7 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/procs"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/scan"
+      "to": "internal/adapter/proc"
     },
     {
       "from": "cmd/airctl",
@@ -1989,15 +2026,31 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/sshdcfg"
+      "to": "internal/adapter/sshd"
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/systemd"
+      "to": "internal/adapter/sshkeygen"
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/adapter/unitfiles"
+      "to": "internal/adapter/systemdbus"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/systemdcreds"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/treescan"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/treewatch"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/unitfile"
     },
     {
       "from": "cmd/airctl",
@@ -2009,19 +2062,15 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/app/backendsel"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/app/core"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/app/install"
     },
     {
       "from": "cmd/airctl",
       "to": "internal/app/system"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/app/wiring"
     },
     {
       "from": "cmd/airctl",
@@ -2037,6 +2086,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/domain/service"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/port"
     },
     {
@@ -2044,28 +2097,20 @@
       "to": "internal/webui"
     },
     {
-      "from": "internal/adapter/accounts",
-      "to": "internal/adapter/sys/execx"
+      "from": "cmd/airctl/credexec",
+      "to": "internal/primitive/execx"
     },
     {
-      "from": "internal/adapter/accounts",
-      "to": "internal/adapter/sys/fsx"
+      "from": "internal/adapter/backend",
+      "to": "internal/domain/service"
     },
     {
-      "from": "internal/adapter/accounts",
-      "to": "internal/domain/account"
+      "from": "internal/adapter/backend",
+      "to": "internal/fault"
     },
     {
-      "from": "internal/adapter/accounts",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/adapter/accounts",
+      "from": "internal/adapter/backend",
       "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/backend/nohup",
-      "to": "internal/adapter/sys/procfs"
     },
     {
       "from": "internal/adapter/backend/nohup",
@@ -2077,7 +2122,15 @@
     },
     {
       "from": "internal/adapter/backend/nohup",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/backend/nohup",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/backend/nohup",
+      "to": "internal/primitive/procfs"
     },
     {
       "from": "internal/adapter/backend/systemd",
@@ -2086,6 +2139,10 @@
     {
       "from": "internal/adapter/backend/systemd",
       "to": "internal/domain/unit"
+    },
+    {
+      "from": "internal/adapter/backend/systemd",
+      "to": "internal/fault"
     },
     {
       "from": "internal/adapter/backend/systemd",
@@ -2097,103 +2154,91 @@
     },
     {
       "from": "internal/adapter/channel/email",
-      "to": "internal/port"
+      "to": "internal/fault"
     },
     {
-      "from": "internal/adapter/credexec",
-      "to": "internal/adapter/sys/execx"
-    },
-    {
-      "from": "internal/adapter/creds",
-      "to": "internal/adapter/sys/execx"
-    },
-    {
-      "from": "internal/adapter/creds",
+      "from": "internal/adapter/channel/email",
       "to": "internal/port"
     },
     {
       "from": "internal/adapter/docker",
-      "to": "internal/adapter/sys/execx"
+      "to": "internal/primitive/execx"
     },
     {
       "from": "internal/adapter/dpkg",
-      "to": "internal/adapter/sys/execx"
+      "to": "internal/primitive/execx"
     },
     {
-      "from": "internal/adapter/files",
-      "to": "internal/adapter/sys/fsx"
-    },
-    {
-      "from": "internal/adapter/files",
+      "from": "internal/adapter/file",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/fswatch",
-      "to": "internal/adapter/sys/dirwalk"
+      "from": "internal/adapter/file",
+      "to": "internal/primitive/fsx"
     },
     {
-      "from": "internal/adapter/fswatch",
-      "to": "internal/adapter/sys/inotify"
+      "from": "internal/adapter/passwd",
+      "to": "internal/domain/account"
     },
     {
-      "from": "internal/adapter/fswatch",
+      "from": "internal/adapter/passwd",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/adapter/passwd",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/passwd",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/keygen",
-      "to": "internal/adapter/sys/execx"
+      "from": "internal/adapter/passwd",
+      "to": "internal/primitive/execx"
     },
     {
-      "from": "internal/adapter/keygen",
+      "from": "internal/adapter/passwd",
+      "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/adapter/privdrop",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/privdrop",
       "to": "internal/port"
     },
     {
       "from": "internal/adapter/privdrop",
-      "to": "internal/adapter/sys/execx"
+      "to": "internal/primitive/execx"
     },
     {
       "from": "internal/adapter/privdrop",
-      "to": "internal/adapter/sys/fsx"
+      "to": "internal/primitive/fsx"
     },
     {
-      "from": "internal/adapter/privdrop",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/procs",
-      "to": "internal/adapter/sys/procfs"
-    },
-    {
-      "from": "internal/adapter/procs",
+      "from": "internal/adapter/proc",
       "to": "internal/domain/monitor"
     },
     {
-      "from": "internal/adapter/procs",
+      "from": "internal/adapter/proc",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/proc",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/scan",
-      "to": "internal/adapter/sys/dirwalk"
-    },
-    {
-      "from": "internal/adapter/scan",
-      "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/adapter/scan",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/adapter/scan",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/snapshot",
-      "to": "internal/adapter/sys/fsx"
+      "from": "internal/adapter/proc",
+      "to": "internal/primitive/procfs"
     },
     {
       "from": "internal/adapter/snapshot",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/snapshot",
+      "to": "internal/primitive/fsx"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -2233,43 +2278,103 @@
     },
     {
       "from": "internal/adapter/sqlite",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/sqlite",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/sshdcfg",
-      "to": "internal/adapter/sys/execx"
-    },
-    {
-      "from": "internal/adapter/sshdcfg",
+      "from": "internal/adapter/sshd",
       "to": "internal/domain/sshd"
     },
     {
-      "from": "internal/adapter/sshdcfg",
+      "from": "internal/adapter/sshd",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/systemd",
-      "to": "internal/adapter/sys/dbusx"
+      "from": "internal/adapter/sshd",
+      "to": "internal/primitive/execx"
     },
     {
-      "from": "internal/adapter/systemd",
+      "from": "internal/adapter/sshkeygen",
       "to": "internal/port"
     },
     {
-      "from": "internal/adapter/unitfiles",
-      "to": "internal/adapter/sys/execx"
+      "from": "internal/adapter/sshkeygen",
+      "to": "internal/primitive/execx"
     },
     {
-      "from": "internal/adapter/unitfiles",
-      "to": "internal/adapter/sys/fsx"
+      "from": "internal/adapter/systemdbus",
+      "to": "internal/fault"
     },
     {
-      "from": "internal/adapter/unitfiles",
+      "from": "internal/adapter/systemdbus",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/systemdbus",
+      "to": "internal/primitive/dbusx"
+    },
+    {
+      "from": "internal/adapter/systemdcreds",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/systemdcreds",
+      "to": "internal/primitive/execx"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/domain/monitor"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/primitive/dirwalk"
+    },
+    {
+      "from": "internal/adapter/treewatch",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/treewatch",
+      "to": "internal/primitive/dirwalk"
+    },
+    {
+      "from": "internal/adapter/treewatch",
+      "to": "internal/primitive/inotify"
+    },
+    {
+      "from": "internal/adapter/unitfile",
       "to": "internal/domain/validate"
     },
     {
-      "from": "internal/adapter/unitfiles",
+      "from": "internal/adapter/unitfile",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/unitfile",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/unitfile",
+      "to": "internal/primitive/execx"
+    },
+    {
+      "from": "internal/adapter/unitfile",
+      "to": "internal/primitive/fsx"
     },
     {
       "from": "internal/apiclient",
@@ -2285,7 +2390,7 @@
     },
     {
       "from": "internal/app/account",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/account",
@@ -2301,114 +2406,54 @@
     },
     {
       "from": "internal/app/account",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/account",
       "to": "internal/port"
     },
     {
-      "from": "internal/app/auditlog",
+      "from": "internal/app/audit",
       "to": "internal/api"
     },
     {
-      "from": "internal/app/auditlog",
-      "to": "internal/app/kit"
+      "from": "internal/app/audit",
+      "to": "internal/app/module"
     },
     {
-      "from": "internal/app/auditlog",
+      "from": "internal/app/audit",
       "to": "internal/domain/audit"
     },
     {
-      "from": "internal/app/auditlog",
+      "from": "internal/app/audit",
       "to": "internal/port"
     },
     {
-      "from": "internal/app/backendsel",
-      "to": "internal/app/kit"
-    },
-    {
-      "from": "internal/app/backendsel",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/backendsel",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/core",
+      "from": "internal/app/dispatch",
       "to": "internal/api"
     },
     {
-      "from": "internal/app/core",
-      "to": "internal/app/account"
+      "from": "internal/app/dispatch",
+      "to": "internal/app/module"
     },
     {
-      "from": "internal/app/core",
-      "to": "internal/app/auditlog"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/identity"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/keys"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/kit"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/monitor"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/notify"
-    },
-    {
-      "from": "internal/app/core",
+      "from": "internal/app/dispatch",
       "to": "internal/app/policy"
     },
     {
-      "from": "internal/app/core",
-      "to": "internal/app/reconcile"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/secret"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/service"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/sshd"
-    },
-    {
-      "from": "internal/app/core",
-      "to": "internal/app/system"
-    },
-    {
-      "from": "internal/app/core",
+      "from": "internal/app/dispatch",
       "to": "internal/domain/access"
     },
     {
-      "from": "internal/app/core",
+      "from": "internal/app/dispatch",
       "to": "internal/domain/audit"
     },
     {
-      "from": "internal/app/core",
-      "to": "internal/domain/layout"
+      "from": "internal/app/dispatch",
+      "to": "internal/fault"
     },
     {
-      "from": "internal/app/core",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/core",
+      "from": "internal/app/dispatch",
       "to": "internal/port"
     },
     {
@@ -2421,7 +2466,7 @@
     },
     {
       "from": "internal/app/identity",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/identity",
@@ -2434,6 +2479,10 @@
     {
       "from": "internal/app/identity",
       "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/identity",
+      "to": "internal/fault"
     },
     {
       "from": "internal/app/identity",
@@ -2457,78 +2506,42 @@
     },
     {
       "from": "internal/app/install",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/install",
       "to": "internal/port"
     },
     {
       "from": "internal/app/journal",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/journal",
       "to": "internal/port"
     },
     {
-      "from": "internal/app/keys",
+      "from": "internal/app/module",
       "to": "internal/api"
     },
     {
-      "from": "internal/app/keys",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/keys",
-      "to": "internal/app/kit"
-    },
-    {
-      "from": "internal/app/keys",
+      "from": "internal/app/module",
       "to": "internal/domain/access"
     },
     {
-      "from": "internal/app/keys",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/keys",
+      "from": "internal/app/module",
       "to": "internal/domain/layout"
     },
     {
-      "from": "internal/app/keys",
-      "to": "internal/domain/sshkey"
-    },
-    {
-      "from": "internal/app/keys",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/keys",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/kit",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/kit",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/kit",
-      "to": "internal/domain/layout"
-    },
-    {
-      "from": "internal/app/kit",
+      "from": "internal/app/module",
       "to": "internal/domain/notify"
     },
     {
-      "from": "internal/app/kit",
+      "from": "internal/app/module",
       "to": "internal/domain/service"
     },
     {
-      "from": "internal/app/kit",
-      "to": "internal/domain/validate"
+      "from": "internal/app/module",
+      "to": "internal/fault"
     },
     {
-      "from": "internal/app/kit",
+      "from": "internal/app/module",
       "to": "internal/port"
     },
     {
@@ -2537,7 +2550,7 @@
     },
     {
       "from": "internal/app/monitor",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/monitor",
@@ -2565,6 +2578,10 @@
     },
     {
       "from": "internal/app/monitor",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/monitor",
       "to": "internal/port"
     },
     {
@@ -2573,7 +2590,7 @@
     },
     {
       "from": "internal/app/notify",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/notify",
@@ -2582,6 +2599,10 @@
     {
       "from": "internal/app/notify",
       "to": "internal/domain/notify"
+    },
+    {
+      "from": "internal/app/notify",
+      "to": "internal/fault"
     },
     {
       "from": "internal/app/notify",
@@ -2613,7 +2634,7 @@
     },
     {
       "from": "internal/app/reconcile",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/reconcile",
@@ -2637,6 +2658,10 @@
     },
     {
       "from": "internal/app/reconcile",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/reconcile",
       "to": "internal/port"
     },
     {
@@ -2649,7 +2674,7 @@
     },
     {
       "from": "internal/app/secret",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/secret",
@@ -2669,6 +2694,10 @@
     },
     {
       "from": "internal/app/secret",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/secret",
       "to": "internal/port"
     },
     {
@@ -2681,7 +2710,7 @@
     },
     {
       "from": "internal/app/service",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/service",
@@ -2709,6 +2738,10 @@
     },
     {
       "from": "internal/app/service",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/service",
       "to": "internal/port"
     },
     {
@@ -2721,7 +2754,7 @@
     },
     {
       "from": "internal/app/sshd",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/sshd",
@@ -2729,6 +2762,50 @@
     },
     {
       "from": "internal/app/sshd",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/sshd",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/domain/account"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/domain/sshkey"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/sshkey",
       "to": "internal/port"
     },
     {
@@ -2741,7 +2818,7 @@
     },
     {
       "from": "internal/app/system",
-      "to": "internal/app/kit"
+      "to": "internal/app/module"
     },
     {
       "from": "internal/app/system",
@@ -2757,6 +2834,90 @@
     },
     {
       "from": "internal/app/system",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/system",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/account"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/audit"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/dispatch"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/identity"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/monitor"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/notify"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/policy"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/reconcile"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/secret"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/service"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/sshd"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/sshkey"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/system"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/domain/notify"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/port"
     },
     {
@@ -2773,7 +2934,7 @@
     },
     {
       "from": "internal/daemon",
-      "to": "internal/app/core"
+      "to": "internal/app/dispatch"
     },
     {
       "from": "internal/domain/access",
@@ -2816,6 +2977,10 @@
       "to": "internal/domain/service"
     },
     {
+      "from": "internal/domain/validate",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/port",
       "to": "internal/domain/access"
     },
@@ -2852,6 +3017,14 @@
       "to": "internal/domain/unit"
     },
     {
+      "from": "internal/primitive/execx",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/primitive/fsx",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/testkit/fakes",
       "to": "internal/domain/account"
     },
@@ -2862,6 +3035,10 @@
     {
       "from": "internal/testkit/fakes",
       "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/testkit/fakes",
+      "to": "internal/fault"
     },
     {
       "from": "internal/testkit/fakes",
@@ -2877,6 +3054,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/adapter/backend"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/adapter/backend/nohup"
     },
     {
@@ -2889,10 +3070,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/adapter/sys/procfs"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/api"
     },
     {
@@ -2901,11 +3078,7 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/backendsel"
-    },
-    {
-      "from": "internal/testkit/world",
-      "to": "internal/app/core"
+      "to": "internal/app/wiring"
     },
     {
       "from": "internal/testkit/world",
@@ -2922,6 +3095,10 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/primitive/procfs"
     },
     {
       "from": "internal/testkit/world",
@@ -2945,10 +3122,10 @@
     }
   ],
   "stats": {
-    "packages": 69,
-    "loc": 23549,
-    "testLoc": 4551,
-    "edges": 256,
+    "packages": 71,
+    "loc": 23792,
+    "testLoc": 4646,
+    "edges": 288,
     "violations": 0,
     "unassigned": 0
   }

@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -73,11 +74,11 @@ func TestServiceCAS(t *testing.T) {
 		}
 	}
 	must(db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 0) }))
-	if err := db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 0) }); !errors.Is(err, port.ErrConflict) {
+	if err := db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 0) }); !errors.Is(err, fault.Conflict) {
 		t.Fatalf("duplicate insert: %v", err)
 	}
 	must(db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 1) }))
-	if err := db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 1) }); !errors.Is(err, port.ErrConflict) {
+	if err := db.Write(ctx, func(tx port.Tx) error { return tx.PutService(r, 1) }); !errors.Is(err, fault.Conflict) {
 		t.Fatalf("stale revision accepted: %v", err)
 	}
 	must(db.Read(ctx, func(tx port.Tx) error {

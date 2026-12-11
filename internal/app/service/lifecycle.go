@@ -8,22 +8,18 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
-
-// step is an undo step run through the service's backend.
-func step(kind string, s svc.Spec) journal.Step {
-	return journal.Step{Kind: kind, Backend: string(s.Backend), Unit: s.Unit.Name}
-}
 
 // currentArtifact returns airctl's artifact for name as the backend has it
 // now (nil when there is none, or when only a vendor original exists).
 func currentArtifact(ctx context.Context, b port.Backend, name string) ([]byte, error) {
 	o, err := b.ReadArtifact(ctx, name)
-	if errors.Is(err, port.ErrNotFound) {
+	if errors.Is(err, fault.NotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -44,7 +40,7 @@ func (m *Module) renderOptions(ctx context.Context, s svc.Spec, override map[str
 		return o, nil
 	}
 	if m.Secrets == nil {
-		return o, fmt.Errorf("service %s declares credentials, but no secret store is wired: %w", s.Name, port.ErrUnsupported)
+		return o, fmt.Errorf("service %s declares credentials, but no secret store is wired: %w", s.Name, fault.Unsupported)
 	}
 	paths, err := m.Secrets.Paths(ctx, s.Credentials, override)
 	if err != nil {
@@ -63,20 +59,20 @@ func (m *Module) render(ctx context.Context, b port.Backend, s svc.Spec) (port.A
 	return b.Render(s, opts)
 }
 
-func (m *Module) delete(c *kit.Call) (any, error) {
+func (m *Module) delete(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, apps, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Installed {
-		return nil, kit.Conflict("service %s is installed; uninstall it first", name)
+		return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it first", name)
 	}
 	if rec.Origin == svc.OriginAdopted {
-		return nil, kit.Conflict("service %s is adopted; restore it first", name)
+		return nil, fault.New(fault.Conflict, "service %s is adopted; restore it first", name)
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceDelete), name, c.Subject.UID, map[string]any{"revision": rec.Revision}, unchanged(rec))
 	if err != nil {
@@ -112,10 +108,10 @@ func (m *Module) checkExceptions(rec svc.Record, apps map[string]svc.Approval) e
 	if s.Run.User != m.Env.OpsUser || s.Run.Group != m.Env.OpsGroup {
 		has, valid := approved(apps, svc.ApprovalRunAs, s)
 		if !has {
-			return kit.Denied("service %s runs as %s:%s without a run-as approval", name, s.Run.User, s.Run.Group)
+			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Run.User, s.Run.Group)
 		}
 		if !valid {
-			return kit.Denied("run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
+			return fault.New(fault.Denied, "run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
 		}
 		if err := m.checkRunAs(s.Run.User, s.Run.Group); err != nil {
 			return err
@@ -125,10 +121,10 @@ func (m *Module) checkExceptions(rec svc.Record, apps map[string]svc.Approval) e
 	if s.Unit.Hardening == svc.HardeningRelaxed {
 		has, valid := approved(apps, svc.ApprovalSandbox, s)
 		if !has {
-			return kit.Denied("service %s has relaxed hardening without a sandbox approval", name)
+			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox approval", name)
 		}
 		if !valid {
-			return kit.Denied("sandbox approval of %s does not match the current contract; re-approve", name)
+			return fault.New(fault.Denied, "sandbox approval of %s does not match the current contract; re-approve", name)
 		}
 		exception = true
 	}
@@ -136,29 +132,29 @@ func (m *Module) checkExceptions(rec svc.Record, apps map[string]svc.Approval) e
 		return nil
 	}
 	if err := m.Files.AssertSealedChain(svc.BinaryPath(m.Env.Layout.Root, s)); err != nil {
-		return kit.Unsafe("exception service binary is not sealed: %v", err)
+		return fault.New(fault.Unsafe, "exception service binary is not sealed: %v", err)
 	}
 	fi, err := m.Files.Stat(svc.TargetDir(m.Env.Layout.Root, s))
 	if err != nil {
 		return err
 	}
 	if fi.Mode&0o022 != 0 || fi.UID != 0 {
-		return kit.Unsafe("exception service directory must be root-owned and not group/other writable (mode %o)", fi.Mode)
+		return fault.New(fault.Unsafe, "exception service directory must be root-owned and not group/other writable (mode %o)", fi.Mode)
 	}
 	return nil
 }
 
-func (m *Module) install(c *kit.Call) (any, error) {
+func (m *Module) install(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, apps, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin == svc.OriginRegistered {
-		return nil, kit.Conflict("service %s is a registration and cannot be installed", name)
+		return nil, fault.New(fault.Conflict, "service %s is a registration and cannot be installed", name)
 	}
 	if err := m.checkExceptions(rec, apps); err != nil {
 		return nil, err
@@ -178,7 +174,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 		}
 	}
 	if err := b.Verify(c.Ctx, art); err != nil {
-		return nil, kit.Invalid("%v", err)
+		return nil, fault.New(fault.Invalid, "%v", err)
 	}
 	before, err := b.Observe(c.Ctx, s)
 	if err != nil {
@@ -194,7 +190,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	restore, err := op.BackupArtifact(s.Backend, art.Name, cur)
+	restore, err := backupArtifact(op, s.Backend, art.Name, cur)
 	if err != nil {
 		return fail(err)
 	}
@@ -202,13 +198,13 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	// artifact back, (start the old definition again).
 	var undo []journal.Step
 	if before.Active() {
-		undo = append(undo, step(journal.ServiceStart, s))
+		undo = append(undo, step(undoStart, s))
 	}
 	undo = append(undo, restore)
 	if before.UnitFileState != "enabled" {
-		undo = append(undo, step(journal.ServiceDisable, s))
+		undo = append(undo, step(undoDisable, s))
 	}
-	undo = append(undo, step(journal.ServiceStop, s))
+	undo = append(undo, step(undoStop, s))
 	if err := op.Undo(c.Ctx, undo...); err != nil {
 		return fail(err)
 	}
@@ -237,7 +233,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	if after.ActiveState != "active" && after.ActiveState != "activating" {
-		return fail(kit.Errorf(api.CodeUnit, "unit %s is %s/%s after start", art.Name, after.ActiveState, after.SubState))
+		return fail(fault.New(fault.Unit, "unit %s is %s/%s after start", art.Name, after.ActiveState, after.SubState))
 	}
 	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Installed = true
@@ -253,25 +249,25 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("service %s installed (%s %s)", name, art.Name, after.ActiveState)}, nil
 }
 
-func (m *Module) lifecycle(which api.Op) kit.Handler {
-	return func(c *kit.Call) (any, error) {
+func (m *Module) lifecycle(which api.Op) module.Handler {
+	return func(c *module.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
 		rec, _, err := m.load(c.Ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+		if err := module.Stale(c.Grant, rec.Revision); err != nil {
 			return nil, err
 		}
 		s := rec.Spec
 		unitName := s.Unit.Name
 		switch {
 		case rec.Origin == svc.OriginRegistered:
-			return nil, kit.Conflict("service %s is registered; airctl never changes it", name)
+			return nil, fault.New(fault.Conflict, "service %s is registered; airctl never changes it", name)
 		case unitName == "":
-			return nil, kit.Conflict("service %s has no unit", name)
+			return nil, fault.New(fault.Conflict, "service %s has no unit", name)
 		case rec.Origin == svc.OriginManaged && !rec.Installed:
-			return nil, kit.Conflict("service %s is not installed", name)
+			return nil, fault.New(fault.Conflict, "service %s is not installed", name)
 		}
 		b, err := m.backend(rec)
 		if err != nil {
@@ -291,19 +287,19 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 		switch which {
 		case api.OpServiceStart, api.OpServiceRestart:
 			if !before.Active() {
-				undo = append(undo, step(journal.ServiceStop, s))
+				undo = append(undo, step(undoStop, s))
 			}
 		case api.OpServiceStop:
 			if before.Active() {
-				undo = append(undo, step(journal.ServiceStart, s))
+				undo = append(undo, step(undoStart, s))
 			}
 		case api.OpServiceEnable:
 			if before.UnitFileState != "enabled" {
-				undo = append(undo, step(journal.ServiceDisable, s))
+				undo = append(undo, step(undoDisable, s))
 			}
 		case api.OpServiceDisable:
 			if before.UnitFileState == "enabled" {
-				undo = append(undo, step(journal.ServiceEnable, s))
+				undo = append(undo, step(undoEnable, s))
 			}
 		}
 		if err := op.Undo(c.Ctx, undo...); err != nil {
@@ -340,20 +336,20 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 	}
 }
 
-func (m *Module) uninstall(c *kit.Call) (any, error) {
+func (m *Module) uninstall(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged {
-		return nil, kit.Conflict("service %s is %s; use restore for adopted units", name, rec.Origin)
+		return nil, fault.New(fault.Conflict, "service %s is %s; use restore for adopted units", name, rec.Origin)
 	}
 	if !rec.Installed {
-		return nil, kit.Conflict("service %s is not installed", name)
+		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
 	}
 	s := rec.Spec
 	unitName := s.Unit.Name
@@ -375,16 +371,16 @@ func (m *Module) uninstall(c *kit.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	restore, err := op.BackupArtifact(s.Backend, unitName, cur)
+	restore, err := backupArtifact(op, s.Backend, unitName, cur)
 	if err != nil {
 		return fail(err)
 	}
 	var undo []journal.Step
 	if before.Active() {
-		undo = append(undo, step(journal.ServiceStart, s))
+		undo = append(undo, step(undoStart, s))
 	}
 	if before.UnitFileState == "enabled" {
-		undo = append(undo, step(journal.ServiceEnable, s))
+		undo = append(undo, step(undoEnable, s))
 	}
 	undo = append(undo, restore)
 	if err := op.Undo(c.Ctx, undo...); err != nil {
@@ -393,10 +389,10 @@ func (m *Module) uninstall(c *kit.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if _, err := b.Stop(c.Ctx, unitName); err != nil && !errors.Is(err, port.ErrNotFound) {
+	if _, err := b.Stop(c.Ctx, unitName); err != nil && !errors.Is(err, fault.NotFound) {
 		return fail(err)
 	}
-	if err := b.SetEnabled(c.Ctx, unitName, false); err != nil && !errors.Is(err, port.ErrNotFound) {
+	if err := b.SetEnabled(c.Ctx, unitName, false); err != nil && !errors.Is(err, fault.NotFound) {
 		return fail(err)
 	}
 	if err := b.Remove(c.Ctx, unitName); err != nil {

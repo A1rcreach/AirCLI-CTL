@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
 
 // metaOf stats p (never following it) and captures its content.

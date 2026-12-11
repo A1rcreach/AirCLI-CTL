@@ -13,17 +13,18 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the service use-case module.
 type Module struct {
-	Env      kit.Env
+	Env      module.Env
 	Store    port.Store
 	Journal  *journal.Journal
 	Backends port.Backends
@@ -55,9 +56,9 @@ var writeOps = []api.Op{api.OpServiceCreate, api.OpServiceUpdate, api.OpServiceD
 	api.OpServiceApproveRunAs, api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox}
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
+func (m *Module) Defs() []module.OpDef {
 	one := m.resource
-	return []kit.OpDef{
+	return []module.OpDef{
 		{Op: api.OpServiceCreate, Resource: m.createResource, Handler: m.create},
 		{Op: api.OpServiceUpdate, Resource: m.updateResource, Handler: m.update},
 		{Op: api.OpServiceDelete, Resource: one, Handler: m.delete},
@@ -68,7 +69,7 @@ func (m *Module) Defs() []kit.OpDef {
 		{Op: api.OpServiceEnable, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
 		{Op: api.OpServiceDisable, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
 		{Op: api.OpServiceUninstall, Resource: one, Handler: m.uninstall},
-		{Op: api.OpServiceList, Resource: kit.NoResource, Handler: m.list},
+		{Op: api.OpServiceList, Resource: module.NoResource, Handler: m.list},
 		{Op: api.OpServiceShow, Resource: one, Handler: m.show},
 		{Op: api.OpServiceStatus, Resource: one, Handler: m.status},
 		{Op: api.OpServiceLogs, Resource: one, Handler: m.logs},
@@ -81,7 +82,7 @@ func (m *Module) Defs() []kit.OpDef {
 		{Op: api.OpServiceRevokeRunAs, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
 		{Op: api.OpServiceApproveSandbox, Resource: one, Handler: m.approveSandbox},
 		{Op: api.OpServiceRevokeSandbox, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
-		{Op: api.OpStatus, Resource: kit.NoResource, Handler: m.statusAll},
+		{Op: api.OpStatus, Resource: module.NoResource, Handler: m.statusAll},
 	}
 }
 
@@ -107,13 +108,13 @@ func targetName(params any) string {
 }
 
 func (m *Module) resource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-	return kit.ServiceResource(tx, targetName(params), m.Env.Ops())
+	return module.ServiceResource(tx, targetName(params), m.Env.Ops())
 }
 
 // createResource adds the facts the proposed contract would have.
 func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
-	r, err := kit.ServiceResource(tx, p.Name, m.Env.Ops())
+	r, err := module.ServiceResource(tx, p.Name, m.Env.Ops())
 	if err != nil {
 		return r, err
 	}
@@ -132,7 +133,7 @@ func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject,
 // the result is still plain).
 func (m *Module) updateResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
-	r, err := kit.ServiceResource(tx, p.Spec.Name, m.Env.Ops())
+	r, err := module.ServiceResource(tx, p.Spec.Name, m.Env.Ops())
 	if err != nil || r.Service == nil {
 		return r, err
 	}
@@ -170,8 +171,8 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		if rec, err = tx.GetService(name); err != nil {
-			if errors.Is(err, port.ErrNotFound) {
-				return kit.NotFound("service %s is not registered", name)
+			if errors.Is(err, fault.NotFound) {
+				return fault.New(fault.NotFound, "service %s is not registered", name)
 			}
 			return err
 		}
@@ -193,7 +194,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 func storedSecret(rec svc.Record) error {
 	var ve *validate.Error
 	if err := rec.Spec.Validate(rec.Origin); errors.As(err, &ve) && ve.Unsafe {
-		return kit.Errorf(api.CodeUnsafe, "the stored contract of %s is unsafe (%s); fix the record by hand before using it", rec.Name(), ve.Msg)
+		return fault.New(fault.Unsafe, "the stored contract of %s is unsafe (%s); fix the record by hand before using it", rec.Name(), ve.Msg)
 	}
 	return nil
 }
@@ -223,7 +224,7 @@ func approvals(tx port.Tx, name string) (map[string]svc.Approval, error) {
 		a, err := tx.GetApproval(name, k)
 		if err == nil {
 			apps[k] = a
-		} else if !errors.Is(err, port.ErrNotFound) {
+		} else if !errors.Is(err, fault.NotFound) {
 			return nil, err
 		}
 	}
@@ -253,7 +254,7 @@ func unchanged(rec svc.Record) func(port.Tx) error {
 			return err
 		}
 		if cur.Revision != rec.Revision {
-			return kit.Conflict("service %s changed concurrently (revision %d, expected %d)", rec.Name(), cur.Revision, rec.Revision)
+			return fault.New(fault.Conflict, "service %s changed concurrently (revision %d, expected %d)", rec.Name(), cur.Revision, rec.Revision)
 		}
 		return nil
 	}
@@ -280,24 +281,24 @@ func (m *Module) checkRunAs(user, group string) error {
 		return err
 	}
 	if account.ReservedUsers[user] {
-		return kit.Unsafe("user %s is reserved and cannot be a run-as identity", user)
+		return fault.New(fault.Unsafe, "user %s is reserved and cannot be a run-as identity", user)
 	}
 	if account.PrivilegedGroups[group] {
-		return kit.Unsafe("group %s is privileged", group)
+		return fault.New(fault.Unsafe, "group %s is privileged", group)
 	}
 	u, err := m.Accounts.User(user)
 	if err != nil {
-		return kit.NotFound("user %s does not exist", user)
+		return fault.New(fault.NotFound, "user %s does not exist", user)
 	}
 	if u.UID == 0 || u.GID == 0 {
-		return kit.Unsafe("user %s has uid or primary gid 0", user)
+		return fault.New(fault.Unsafe, "user %s has uid or primary gid 0", user)
 	}
 	g, err := m.Accounts.Group(group)
 	if err != nil {
-		return kit.NotFound("group %s does not exist", group)
+		return fault.New(fault.NotFound, "group %s does not exist", group)
 	}
 	if g.GID == 0 {
-		return kit.Unsafe("group %s has gid 0", group)
+		return fault.New(fault.Unsafe, "group %s has gid 0", group)
 	}
 	groups, err := m.Accounts.GroupsOf(user)
 	if err != nil {
@@ -305,7 +306,7 @@ func (m *Module) checkRunAs(user, group string) error {
 	}
 	for _, gn := range groups {
 		if account.PrivilegedGroups[gn] {
-			return kit.Unsafe("user %s is a member of privileged group %s", user, gn)
+			return fault.New(fault.Unsafe, "user %s is a member of privileged group %s", user, gn)
 		}
 	}
 	return nil

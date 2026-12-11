@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -23,7 +23,7 @@ type Events struct {
 	wake chan struct{}
 }
 
-var _ kit.Publisher = (*Events)(nil)
+var _ module.Publisher = (*Events)(nil)
 
 func (e *Events) waiter() <-chan struct{} {
 	e.mu.Lock()
@@ -73,7 +73,7 @@ func (e *Events) since(ctx context.Context, seq int64, limit int) ([]port.Event,
 }
 
 // handle implements events.list (streams when follow=true).
-func (e *Events) handle(c *kit.Call) (any, error) {
+func (e *Events) handle(c *module.Call) (any, error) {
 	p := c.Params.(*api.EventsParams)
 	limit := p.Limit
 	if limit <= 0 || limit > 1000 {

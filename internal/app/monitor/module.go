@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -36,7 +36,7 @@ var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 
 
 // Module is the monitor use-case module.
 type Module struct {
-	Env     kit.Env
+	Env     module.Env
 	Store   port.Store
 	Watcher port.TreeWatcher
 	Scanner port.TreeScanner
@@ -58,14 +58,14 @@ type Module struct {
 }
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
+func (m *Module) Defs() []module.OpDef {
 	one := func(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-		return kit.ServiceResource(tx, params.(*api.MonitorCheckParams).Name, m.Env.Ops())
+		return module.ServiceResource(tx, params.(*api.MonitorCheckParams).Name, m.Env.Ops())
 	}
-	return []kit.OpDef{
-		{Op: api.OpMonitorItems, Resource: kit.NoResource, Handler: m.items},
-		{Op: api.OpMonitorFindings, Resource: kit.NoResource, Handler: m.findings},
-		{Op: api.OpMonitorScan, Resource: kit.NoResource, Handler: m.scanOp},
+	return []module.OpDef{
+		{Op: api.OpMonitorItems, Resource: module.NoResource, Handler: m.items},
+		{Op: api.OpMonitorFindings, Resource: module.NoResource, Handler: m.findings},
+		{Op: api.OpMonitorScan, Resource: module.NoResource, Handler: m.scanOp},
 		{Op: api.OpMonitorCheck, Resource: one, Handler: m.check},
 	}
 }

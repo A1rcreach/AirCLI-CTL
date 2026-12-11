@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -18,13 +19,13 @@ func TestWritesUnsupported(t *testing.T) {
 	if c := b.Caps(); !c.Observe || c.Install || c.Start || c.Stop {
 		t.Fatalf("caps %+v", c)
 	}
-	if _, err := b.Start(ctx, "x"); !errors.Is(err, port.ErrUnsupported) {
+	if _, err := b.Start(ctx, "x"); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
-	if _, err := b.Stop(ctx, "x"); !errors.Is(err, port.ErrUnsupported) {
+	if _, err := b.Stop(ctx, "x"); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
-	if err := b.Install(ctx, port.Artifact{}); !errors.Is(err, port.ErrUnsupported) {
+	if err := b.Install(ctx, port.Artifact{}); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
 }

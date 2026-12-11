@@ -4,10 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -45,14 +44,14 @@ func (m *Module) Redeliver(ctx context.Context, op *journal.Op, name string, ove
 	if err != nil {
 		return nil, err
 	}
-	restore, err := op.BackupArtifact(s.Backend, art.Name, cur)
+	restore, err := backupArtifact(op, s.Backend, art.Name, cur)
 	if err != nil {
 		return nil, err
 	}
 	// undo (last registered first): old artifact back, then restart on it
 	var undo []journal.Step
 	if before.Active() {
-		undo = append(undo, step(journal.ServiceRestart, s))
+		undo = append(undo, step(undoRestart, s))
 	}
 	if err := op.Undo(ctx, append(undo, restore)...); err != nil {
 		return nil, err
@@ -69,7 +68,7 @@ func (m *Module) Redeliver(ctx context.Context, op *journal.Op, name string, ove
 			return nil, err
 		}
 		if after.ActiveState != "active" && after.ActiveState != "activating" {
-			return nil, kit.Errorf(api.CodeUnit, "unit %s is %s/%s after the credential was redelivered", art.Name, after.ActiveState, after.SubState)
+			return nil, fault.New(fault.Unit, "unit %s is %s/%s after the credential was redelivered", art.Name, after.ActiveState, after.SubState)
 		}
 	}
 	return func(tx port.Tx) error {
@@ -78,7 +77,7 @@ func (m *Module) Redeliver(ctx context.Context, op *journal.Op, name string, ove
 			return err
 		}
 		if cur.Revision != rec.Revision {
-			return fmt.Errorf("%w: service %s changed during the rotation", port.ErrConflict, name)
+			return fmt.Errorf("%w: service %s changed during the rotation", fault.Conflict, name)
 		}
 		cur.ArtifactDigest = art.Digest
 		cur.UpdatedAt = m.Env.Now().Unix()

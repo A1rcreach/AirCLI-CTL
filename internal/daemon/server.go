@@ -10,14 +10,14 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 )
 
 // Server is the socket transport: it accepts connections, reads kernel
 // peer credentials, frames requests and hands each to the dispatcher.
 // It makes no authorization decision and writes no audit itself.
 type Server struct {
-	Dispatcher *core.Dispatcher
+	Dispatcher *dispatch.Dispatcher
 	Log        *slog.Logger
 
 	// IdleTimeout closes idle connections; MaxPerUID bounds connections per uid.

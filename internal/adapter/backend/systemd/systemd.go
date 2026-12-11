@@ -12,6 +12,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -62,7 +63,7 @@ func (b *Backend) Install(ctx context.Context, a port.Artifact) error {
 }
 
 func (b *Backend) Remove(ctx context.Context, name string) error {
-	if err := b.UnitFiles.Remove(name); err != nil && !errors.Is(err, port.ErrNotFound) {
+	if err := b.UnitFiles.Remove(name); err != nil && !errors.Is(err, fault.NotFound) {
 		return err
 	}
 	return b.Units.Reload(ctx)
@@ -94,7 +95,7 @@ func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation
 		return port.Observation{}, nil
 	}
 	st, err := b.Units.Status(ctx, s.Unit.Name)
-	if err != nil && !errors.Is(err, port.ErrNotFound) {
+	if err != nil && !errors.Is(err, fault.NotFound) {
 		return port.Observation{}, err
 	}
 	o := port.Observation{
@@ -105,7 +106,7 @@ func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation
 	}
 	if text, _, err := b.UnitFiles.Read(s.Unit.Name); err == nil {
 		o.ArtifactDigest = service.TextDigest(text)
-	} else if !errors.Is(err, port.ErrNotFound) {
+	} else if !errors.Is(err, fault.NotFound) {
 		return o, err
 	}
 	return o, nil
@@ -116,7 +117,7 @@ func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation
 func (b *Backend) ReadArtifact(ctx context.Context, name string) (port.Original, error) {
 	if text, _, err := b.UnitFiles.Read(name); err == nil {
 		return port.Original{Name: name, Body: text, Path: path.Join(b.UnitFiles.Dir(), name)}, nil
-	} else if !errors.Is(err, port.ErrNotFound) {
+	} else if !errors.Is(err, fault.NotFound) {
 		return port.Original{}, err
 	}
 	st, err := b.Units.Status(ctx, name)
@@ -125,7 +126,7 @@ func (b *Backend) ReadArtifact(ctx context.Context, name string) (port.Original,
 	}
 	frag := st.FragmentPath
 	if st.LoadState == "not-found" || frag == "" {
-		return port.Original{}, fmt.Errorf("unit %s: %w", name, port.ErrNotFound)
+		return port.Original{}, fmt.Errorf("unit %s: %w", name, fault.NotFound)
 	}
 	if !vendorDir(frag) || path.Base(frag) != name {
 		return port.Original{}, fmt.Errorf("unit %s is loaded from %s, which airctl does not take over", name, frag)

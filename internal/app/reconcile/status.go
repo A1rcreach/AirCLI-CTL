@@ -2,14 +2,15 @@ package reconcile
 
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // status implements reconcile.status: the drift the last pass persisted,
 // without observing anything (cheap; plan observes afresh).
-func (m *Module) status(c *kit.Call) (any, error) {
+func (m *Module) status(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
 	want := map[string]bool{}
 	for _, n := range p.Services {
@@ -40,7 +41,7 @@ func (m *Module) status(c *kit.Call) (any, error) {
 		return nil, err
 	}
 	for n := range want {
-		return nil, kit.NotFound("service %s has no drift state (not reconciled yet)", n)
+		return nil, fault.New(fault.NotFound, "service %s has no drift state (not reconciled yet)", n)
 	}
 	return res, nil
 }

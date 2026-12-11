@@ -1,0 +1,557 @@
+// Package fsx is the fd-based filesystem layer. Every path is resolved with
+// openat2(RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS) (plus RESOLVE_BENEATH
+// below an opened directory), so no symlink is ever followed and a path
+// component swapped between check and use cannot redirect the operation.
+package fsx
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"golang.org/x/sys/unix"
+)
+
+const resolveFlags = unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS
+
+// UnsafeError reports a refused path (symlink, wrong owner, wrong mode…).
+type UnsafeError struct {
+	Path string
+	Msg  string
+}
+
+func (e *UnsafeError) Error() string { return fmt.Sprintf("unsafe path %s: %s", e.Path, e.Msg) }
+
+// Is reports the kind fault.Unsafe.
+func (e *UnsafeError) Is(target error) bool { return target == fault.Unsafe }
+
+func unsafe(p, format string, a ...any) error {
+	return &UnsafeError{Path: p, Msg: fmt.Sprintf(format, a...)}
+}
+
+func wrap(p string, err error) error {
+	switch {
+	case errors.Is(err, unix.ELOOP), errors.Is(err, unix.EXDEV):
+		return unsafe(p, "symlink or escape in path")
+	case errors.Is(err, unix.ENOENT):
+		return &os.PathError{Op: "open", Path: p, Err: os.ErrNotExist}
+	case errors.Is(err, unix.EEXIST):
+		return &os.PathError{Op: "create", Path: p, Err: os.ErrExist}
+	}
+	return &os.PathError{Op: "fsx", Path: p, Err: err}
+}
+
+// IsNotExist reports a missing path.
+func IsNotExist(err error) bool { return errors.Is(err, os.ErrNotExist) }
+
+// Dir is an open directory file descriptor.
+type Dir struct {
+	fd   int
+	path string
+}
+
+// OpenDir opens an absolute directory path without following symlinks.
+func OpenDir(abs string) (*Dir, error) {
+	if !strings.HasPrefix(abs, "/") || path.Clean(abs) != abs {
+		return nil, unsafe(abs, "not a normalized absolute path")
+	}
+	fd, err := unix.Openat2(unix.AT_FDCWD, abs, &unix.OpenHow{
+		Flags:   unix.O_DIRECTORY | unix.O_RDONLY | unix.O_CLOEXEC,
+		Resolve: resolveFlags,
+	})
+	if err != nil {
+		return nil, wrap(abs, err)
+	}
+	return &Dir{fd: fd, path: abs}, nil
+}
+
+// Close releases the descriptor.
+func (d *Dir) Close() error {
+	if d == nil || d.fd < 0 {
+		return nil
+	}
+	err := unix.Close(d.fd)
+	d.fd = -1
+	return err
+}
+
+// Path is the path the directory was opened as (for messages only).
+func (d *Dir) Path() string { return d.path }
+
+// FD exposes the descriptor (for the platform layer only).
+func (d *Dir) FD() int { return d.fd }
+
+func (d *Dir) join(rel string) string { return path.Join(d.path, rel) }
+
+func checkName(name string) error {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		return unsafe(name, "invalid path component")
+	}
+	return nil
+}
+
+func (d *Dir) openat(rel string, flags uint64, mode uint64) (int, error) {
+	fd, err := unix.Openat2(d.fd, rel, &unix.OpenHow{
+		Flags:   flags | unix.O_CLOEXEC,
+		Mode:    mode,
+		Resolve: resolveFlags | unix.RESOLVE_BENEATH,
+	})
+	if err != nil {
+		return -1, wrap(d.join(rel), err)
+	}
+	return fd, nil
+}
+
+// OpenDir opens a relative directory beneath d.
+func (d *Dir) OpenDir(rel string) (*Dir, error) {
+	fd, err := d.openat(rel, unix.O_DIRECTORY|unix.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &Dir{fd: fd, path: d.join(rel)}, nil
+}
+
+// Stat returns the directory's own stat.
+func (d *Dir) Stat() (unix.Stat_t, error) {
+	var st unix.Stat_t
+	err := unix.Fstat(d.fd, &st)
+	return st, err
+}
+
+// Lstat stats a single entry without following it.
+func (d *Dir) Lstat(name string) (unix.Stat_t, error) {
+	var st unix.Stat_t
+	if err := checkName(name); err != nil {
+		return st, err
+	}
+	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return st, wrap(d.join(name), err)
+	}
+	return st, nil
+}
+
+// SetOwnerMode applies owner and mode to the directory itself via its fd.
+func (d *Dir) SetOwnerMode(mode uint32, uid, gid int) error {
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(d.fd, uid, gid); err != nil {
+			return wrap(d.path, err)
+		}
+	}
+	if err := unix.Fchmod(d.fd, mode); err != nil {
+		return wrap(d.path, err)
+	}
+	return nil
+}
+
+// EnsureDir creates (or opens) a single child directory and enforces mode
+// and ownership on the opened descriptor.
+func (d *Dir) EnsureDir(name string, mode uint32, uid, gid int) (*Dir, bool, error) {
+	if err := checkName(name); err != nil {
+		return nil, false, err
+	}
+	created := true
+	if err := unix.Mkdirat(d.fd, name, 0o700); err != nil {
+		if !errors.Is(err, unix.EEXIST) {
+			return nil, false, wrap(d.join(name), err)
+		}
+		created = false
+	}
+	child, err := d.OpenDir(name)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := child.SetOwnerMode(mode, uid, gid); err != nil {
+		child.Close()
+		return nil, false, err
+	}
+	return child, created, nil
+}
+
+// Policy decides mode/owner for a directory relative to a base.
+type Policy func(rel string) (mode uint32, uid, gid int)
+
+// EnsureDirs creates every component of rel beneath d, applying policy to
+// each component; it returns the deepest directory.
+func (d *Dir) EnsureDirs(rel string, policy Policy) (*Dir, error) {
+	cur := &Dir{fd: -1, path: d.path}
+	fd, err := unix.Dup(d.fd)
+	if err != nil {
+		return nil, err
+	}
+	unix.CloseOnExec(fd)
+	cur.fd = fd
+	sofar := ""
+	for _, c := range strings.Split(rel, "/") {
+		sofar = path.Join(sofar, c)
+		mode, uid, gid := policy(sofar)
+		next, _, err := cur.EnsureDir(c, mode, uid, gid)
+		cur.Close()
+		if err != nil {
+			return nil, err
+		}
+		cur = next
+	}
+	return cur, nil
+}
+
+// ReadFile reads a regular single-link file beneath d (at most max bytes).
+func (d *Dir) ReadFile(rel string, max int64) ([]byte, unix.Stat_t, error) {
+	var st unix.Stat_t
+	fd, err := d.openat(rel, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, st, err
+	}
+	f := os.NewFile(uintptr(fd), d.join(rel))
+	defer f.Close()
+	if err := unix.Fstat(fd, &st); err != nil {
+		return nil, st, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, st, unsafe(d.join(rel), "not a regular file")
+	}
+	if st.Nlink != 1 {
+		return nil, st, unsafe(d.join(rel), "hard-linked file")
+	}
+	if st.Size > max {
+		return nil, st, unsafe(d.join(rel), "file too large")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, st, err
+	}
+	if int64(len(data)) > max {
+		return nil, st, unsafe(d.join(rel), "file too large")
+	}
+	return data, st, nil
+}
+
+// WriteFile atomically replaces name with data (temp file + renameat).
+func (d *Dir) WriteFile(name string, data []byte, mode uint32, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf(".%s.airctl-%d", name, os.Getpid())
+	_ = unix.Unlinkat(d.fd, tmp, 0)
+	fd, err := d.openat(tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), d.join(tmp))
+	fail := func(e error) error {
+		f.Close()
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return e
+	}
+	if _, err := f.Write(data); err != nil {
+		return fail(err)
+	}
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(fd, uid, gid); err != nil {
+			return fail(err)
+		}
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return err
+	}
+	if err := unix.Renameat(d.fd, tmp, d.fd, name); err != nil {
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return wrap(d.join(name), err)
+	}
+	return unix.Fsync(d.fd)
+}
+
+// CreateExcl creates a new file that must not exist.
+func (d *Dir) CreateExcl(name string, data []byte, mode uint32, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	fd, err := d.openat(name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), d.join(name))
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(fd, uid, gid); err != nil {
+			return err
+		}
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// OpenWriter creates a new file (O_EXCL) and returns it for streaming writes.
+func (d *Dir) OpenWriter(name string, mode uint32, uid, gid int) (*os.File, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	fd, err := d.openat(name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(fd, uid, gid); err != nil {
+			unix.Close(fd)
+			return nil, err
+		}
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), d.join(name)), nil
+}
+
+// Remove unlinks a file entry (missing is not an error).
+func (d *Dir) Remove(name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if err := unix.Unlinkat(d.fd, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}
+
+// RemoveDir removes an empty child directory (missing is not an error).
+func (d *Dir) RemoveDir(name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if err := unix.Unlinkat(d.fd, name, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOENT) {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}
+
+// RemoveTree removes a child directory recursively without following links.
+func (d *Dir) RemoveTree(name string) error {
+	st, err := d.Lstat(name)
+	if err != nil {
+		if IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return d.Remove(name)
+	}
+	child, err := d.OpenDir(name)
+	if err != nil {
+		return err
+	}
+	names, err := child.Names()
+	if err == nil {
+		for _, n := range names {
+			if err = child.RemoveTree(n); err != nil {
+				break
+			}
+		}
+	}
+	child.Close()
+	if err != nil {
+		return err
+	}
+	return d.RemoveDir(name)
+}
+
+// Names lists directory entries.
+func (d *Dir) Names() ([]string, error) {
+	fd, err := unix.Openat(d.fd, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), d.path)
+	defer f.Close()
+	return f.Readdirnames(-1)
+}
+
+// Rename moves an entry within d (no replace semantics beyond rename(2)).
+func (d *Dir) Rename(from, to string) error {
+	if err := checkName(from); err != nil {
+		return err
+	}
+	if err := checkName(to); err != nil {
+		return err
+	}
+	if err := unix.Renameat(d.fd, from, d.fd, to); err != nil {
+		return wrap(d.join(to), err)
+	}
+	return nil
+}
+
+// OpenParent opens the parent directory of abs and returns it with the base name.
+func OpenParent(abs string) (*Dir, string, error) {
+	if !strings.HasPrefix(abs, "/") || path.Clean(abs) != abs || abs == "/" {
+		return nil, "", unsafe(abs, "not a normalized absolute file path")
+	}
+	d, err := OpenDir(path.Dir(abs))
+	if err != nil {
+		return nil, "", err
+	}
+	return d, path.Base(abs), nil
+}
+
+// ReadFileAt reads an absolute regular file without following symlinks.
+func ReadFileAt(abs string, max int64) ([]byte, unix.Stat_t, error) {
+	d, name, err := OpenParent(abs)
+	if err != nil {
+		return nil, unix.Stat_t{}, err
+	}
+	defer d.Close()
+	return d.ReadFile(name, max)
+}
+
+// WriteFileAt atomically writes an absolute path.
+func WriteFileAt(abs string, data []byte, mode uint32, uid, gid int) error {
+	d, name, err := OpenParent(abs)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.WriteFile(name, data, mode, uid, gid)
+}
+
+// RemoveAt unlinks an absolute path (missing is fine).
+func RemoveAt(abs string) error {
+	d, name, err := OpenParent(abs)
+	if err != nil {
+		if IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer d.Close()
+	return d.Remove(name)
+}
+
+// Exists reports whether abs exists (without following a final symlink).
+func Exists(abs string) (bool, error) {
+	d, name, err := OpenParent(abs)
+	if err != nil {
+		if IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	defer d.Close()
+	if _, err := d.Lstat(name); err != nil {
+		if IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// OpenFile opens a regular file beneath d for reading (no symlinks).
+func (d *Dir) OpenFile(name string) (*os.File, unix.Stat_t, error) {
+	var st unix.Stat_t
+	if err := checkName(name); err != nil {
+		return nil, st, err
+	}
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, st, err
+	}
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return nil, st, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		unix.Close(fd)
+		return nil, st, unsafe(d.join(name), "not a regular file")
+	}
+	return os.NewFile(uintptr(fd), d.join(name)), st, nil
+}
+
+// Readlink reads a symlink entry (it is never followed).
+func (d *Dir) Readlink(name string) (string, error) {
+	if err := checkName(name); err != nil {
+		return "", err
+	}
+	buf := make([]byte, 4096)
+	n, err := unix.Readlinkat(d.fd, name, buf)
+	if err != nil {
+		return "", wrap(d.join(name), err)
+	}
+	return string(buf[:n]), nil
+}
+
+// SetEntryOwnerMode applies owner/mode to a child file or directory via an
+// O_NOFOLLOW descriptor.
+func (d *Dir) SetEntryOwnerMode(name string, mode uint32, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(fd, uid, gid); err != nil {
+			return wrap(d.join(name), err)
+		}
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}
+
+// Symlink atomically points name at target (temp link + renameat).
+func (d *Dir) Symlink(target, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf(".%s.airctl-%d", name, os.Getpid())
+	_ = unix.Unlinkat(d.fd, tmp, 0)
+	if err := unix.Symlinkat(target, d.fd, tmp); err != nil {
+		return wrap(d.join(tmp), err)
+	}
+	if err := unix.Renameat(d.fd, tmp, d.fd, name); err != nil {
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return wrap(d.join(name), err)
+	}
+	return unix.Fsync(d.fd)
+}
+
+// Stat is the result of an fstatat/fstat call. Callers outside sys use
+// it with the Type* constants instead of importing x/sys/unix.
+type Stat = unix.Stat_t
+
+// File type bits of Stat.Mode.
+const (
+	TypeMask = unix.S_IFMT
+	TypeDir  = unix.S_IFDIR
+	TypeLink = unix.S_IFLNK
+	TypeReg  = unix.S_IFREG
+)
+
+// Lchown sets the owner of a child entry without following a symlink.
+func (d *Dir) Lchown(name string, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if err := unix.Fchownat(d.fd, name, uid, gid, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}

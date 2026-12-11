@@ -11,10 +11,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/snapshot"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
@@ -56,13 +56,13 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 		return errors.New("airctl admin must run as root")
 	}
 	cfg := install.DefaultConfig()
-	reader := &files.Root{}
+	reader := &file.Root{}
 	if c, err := install.LoadConfig(reader, config); err == nil {
 		cfg = c
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	units, err := systemd.Dial(cfg.Bus)
+	units, err := systemdbus.Dial(cfg.Bus)
 	if err != nil {
 		return err
 	}
@@ -71,8 +71,8 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 	if err != nil {
 		return err
 	}
-	in := &install.Installer{Units: units, Accounts: &accounts.System{}, Config: cfg, ConfigPath: config,
-		Files: &files.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
+	in := &install.Installer{Units: units, Accounts: &passwd.System{}, Config: cfg, ConfigPath: config,
+		Files: &file.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
 		Release: version, Binary: self, Out: cmd.OutOrStdout(), Now: time.Now}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 	defer cancel()

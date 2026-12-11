@@ -17,11 +17,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -36,7 +37,7 @@ type Consumer interface {
 
 // Module is the secret use-case module.
 type Module struct {
-	Env      kit.Env
+	Env      module.Env
 	Store    port.Store
 	Journal  *journal.Journal
 	Creds    port.Creds
@@ -47,11 +48,11 @@ type Module struct {
 var writeOps = []api.Op{api.OpSecretSet, api.OpSecretRotate, api.OpSecretDelete, api.OpSecretPrune}
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
-	return []kit.OpDef{
+func (m *Module) Defs() []module.OpDef {
+	return []module.OpDef{
 		{Op: api.OpSecretSet, Resource: resource, Handler: m.set},
 		{Op: api.OpSecretRotate, Resource: resource, Handler: m.rotate},
-		{Op: api.OpSecretList, Resource: kit.NoResource, Handler: m.list},
+		{Op: api.OpSecretList, Resource: module.NoResource, Handler: m.list},
 		{Op: api.OpSecretShow, Resource: resource, Handler: m.show},
 		{Op: api.OpSecretDelete, Resource: resource, Handler: m.delete},
 		{Op: api.OpSecretPrune, Resource: resource, Handler: m.prune},
@@ -94,8 +95,8 @@ func (m *Module) load(ctx context.Context, name string) (port.SecretMeta, []port
 	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		if meta, err = tx.GetSecret(name); err != nil {
-			if errors.Is(err, port.ErrNotFound) {
-				return kit.NotFound("secret %s does not exist", name)
+			if errors.Is(err, fault.NotFound) {
+				return fault.New(fault.NotFound, "secret %s does not exist", name)
 			}
 			return err
 		}
@@ -110,10 +111,10 @@ func (m *Module) load(ctx context.Context, name string) (port.SecretMeta, []port
 
 func checkValue(v []byte) error {
 	if len(v) == 0 {
-		return kit.Invalid("the secret value is empty")
+		return fault.New(fault.Invalid, "the secret value is empty")
 	}
 	if len(v) > MaxValue {
-		return kit.Invalid("the secret value exceeds %d bytes", MaxValue)
+		return fault.New(fault.Invalid, "the secret value exceeds %d bytes", MaxValue)
 	}
 	return nil
 }
@@ -124,13 +125,13 @@ func unchanged(name string, revision int64) func(port.Tx) error {
 		cur, err := tx.GetSecret(name)
 		switch {
 		case revision == 0 && err == nil:
-			return kit.Conflict("secret %s exists; use secret rotate", name)
-		case revision == 0 && errors.Is(err, port.ErrNotFound):
+			return fault.New(fault.Conflict, "secret %s exists; use secret rotate", name)
+		case revision == 0 && errors.Is(err, fault.NotFound):
 			return nil
 		case err != nil:
 			return err
 		case cur.Revision != revision:
-			return kit.Conflict("secret %s changed concurrently", name)
+			return fault.New(fault.Conflict, "secret %s changed concurrently", name)
 		}
 		return nil
 	}
@@ -155,7 +156,7 @@ func (m *Module) ensureDirs(ctx context.Context, op *journal.Op, name string) er
 		}
 	}
 	if len(created) > 0 {
-		if err := op.Undo(ctx, journal.Step{Kind: journal.RemoveDirs, Paths: created}); err != nil {
+		if err := op.Undo(ctx, journal.RemoveDirs(created)); err != nil {
 			return err
 		}
 	}
@@ -176,7 +177,7 @@ func (m *Module) write(ctx context.Context, op *journal.Op, name string, v int, 
 	if err != nil {
 		return port.SecretVersion{}, fmt.Errorf("encrypt secret %s: %w", name, err)
 	}
-	if err := op.Undo(ctx, journal.Step{Kind: journal.RemoveFile, Path: p}); err != nil {
+	if err := op.Undo(ctx, journal.RemoveFile(p)); err != nil {
 		return port.SecretVersion{}, err
 	}
 	if err := op.Prepared(ctx); err != nil {
@@ -193,7 +194,7 @@ func (m *Module) write(ctx context.Context, op *journal.Op, name string, v int, 
 }
 
 // set implements secret.set: a new secret with version 1.
-func (m *Module) set(c *kit.Call) (any, error) {
+func (m *Module) set(c *module.Call) (any, error) {
 	p := c.Params.(*api.SecretSetParams)
 	defer clear(p.Value)
 	if err := secretref.ValidName(p.Name); err != nil {
@@ -239,7 +240,7 @@ func (m *Module) set(c *kit.Call) (any, error) {
 // rotate implements secret.rotate: version v+1 becomes current and every
 // installed service bound to the secret is re-rendered and restarted on
 // it, all or nothing; the old version is kept (retiring) until pruned.
-func (m *Module) rotate(c *kit.Call) (any, error) {
+func (m *Module) rotate(c *module.Call) (any, error) {
 	p := c.Params.(*api.SecretSetParams)
 	defer clear(p.Value)
 	if err := checkValue(p.Value); err != nil {
@@ -336,14 +337,14 @@ func boundServices(bs []port.SecretBinding) []string {
 // delete implements secret.delete: refused while a service references
 // the secret. Files go after the commit; a crash in between leaves files
 // the startup sweep removes.
-func (m *Module) delete(c *kit.Call) (any, error) {
+func (m *Module) delete(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	meta, vs, binds, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	if len(binds) > 0 {
-		return nil, kit.Conflict("secret %s is referenced by %s; remove the credentials first", name, strings.Join(boundServices(binds), ", "))
+		return nil, fault.New(fault.Conflict, "secret %s is referenced by %s; remove the credentials first", name, strings.Join(boundServices(binds), ", "))
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSecretDelete), name, c.Subject.UID, map[string]any{"name": name, "versions": len(vs)}, unchanged(name, meta.Revision))
 	if err != nil {
@@ -352,7 +353,7 @@ func (m *Module) delete(c *kit.Call) (any, error) {
 	c.OpID = op.ID()
 	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		if bs, err := tx.Bindings(name); err != nil || len(bs) > 0 {
-			return errors.Join(err, kit.Conflict("secret %s became referenced", name))
+			return errors.Join(err, fault.New(fault.Conflict, "secret %s became referenced", name))
 		}
 		return tx.DeleteSecret(name, meta.Revision)
 	})
@@ -369,7 +370,7 @@ func (m *Module) delete(c *kit.Call) (any, error) {
 
 // prune implements secret.prune: retiring versions (no unit uses them
 // since the rotation re-delivered every bound service) are removed.
-func (m *Module) prune(c *kit.Call) (any, error) {
+func (m *Module) prune(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	meta, vs, _, err := m.load(c.Ctx, name)
 	if err != nil {
@@ -427,7 +428,7 @@ func (m *Module) info(meta port.SecretMeta, vs []port.SecretVersion, bs []port.S
 	return in
 }
 
-func (m *Module) show(c *kit.Call) (any, error) {
+func (m *Module) show(c *module.Call) (any, error) {
 	meta, vs, bs, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
 	if err != nil {
 		return nil, err
@@ -435,7 +436,7 @@ func (m *Module) show(c *kit.Call) (any, error) {
 	return m.info(meta, vs, bs), nil
 }
 
-func (m *Module) list(c *kit.Call) (any, error) {
+func (m *Module) list(c *module.Call) (any, error) {
 	res := api.SecretListResult{Secrets: []api.SecretInfo{}}
 	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
 		all, err := tx.ListSecrets()
@@ -473,8 +474,8 @@ func (m *Module) Paths(ctx context.Context, creds []svc.Credential, override map
 				continue
 			}
 			meta, err := tx.GetSecret(ref.Name)
-			if errors.Is(err, port.ErrNotFound) {
-				return kit.NotFound("credential %s references secret %s, which does not exist", c.Name, ref.Name)
+			if errors.Is(err, fault.NotFound) {
+				return fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, ref.Name)
 			}
 			if err != nil {
 				return err
@@ -488,7 +489,7 @@ func (m *Module) Paths(ctx context.Context, creds []svc.Credential, override map
 
 func checkNote(n string) error {
 	if len(n) > 200 || svc.CarriesSecret(n) || strings.ContainsFunc(n, func(r rune) bool { return r < 0x20 }) {
-		return kit.Invalid("the note must be at most 200 printable bytes and must not look like a secret")
+		return fault.New(fault.Invalid, "the note must be at most 200 printable bytes and must not look like a secret")
 	}
 	return nil
 }

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 )
 
@@ -42,7 +42,7 @@ func driftAPI(ds []dr.Drift) []api.DriftItem {
 // plan implements reconcile.plan. Anyone may read a plan; only an admin's
 // plan is kept for apply (others cannot apply, and must not be able to
 // evict an admin's plan from the bounded book).
-func (m *Module) plan(c *kit.Call) (any, error) {
+func (m *Module) plan(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
 	subs, _, err := m.snapshot(c.Ctx, p.Services)
 	if err != nil {

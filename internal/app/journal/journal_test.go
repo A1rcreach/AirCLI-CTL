@@ -9,9 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
-type recEffects struct{ steps []Step }
-
-func (r *recEffects) Undo(_ context.Context, s Step) error { r.steps = append(r.steps, s); return nil }
+type recEffects struct{ steps []string }
 
 type noFiles struct{ port.Files }
 
@@ -20,10 +18,14 @@ func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 func setup(t *testing.T) (*Journal, *recEffects, port.Store) {
 	db := teststore.New(t)
 	fx := &recEffects{}
-	j := &Journal{Store: db, Effects: fx, Files: noFiles{}, BackupRoot: "/x", Now: time.Now,
-		Recoverers: map[string]Recoverer{"a": {}, "b": {Verify: func(context.Context, port.Operation) (bool, func(port.Tx) error, error) {
-			return true, func(tx port.Tx) error { return tx.AddGroup("committed-by-recovery", 1) }, nil
-		}}}}
+	j := New(db, noFiles{}, "/x", time.Now)
+	for _, k := range []string{"t.one", "t.two"} {
+		Compensate(j, k, func(_ context.Context, p string) error { fx.steps = append(fx.steps, k+":"+p); return nil })
+	}
+	j.Recoverer("a", Recoverer{})
+	j.Recoverer("b", Recoverer{Verify: func(context.Context, port.Operation) (bool, func(port.Tx) error, error) {
+		return true, func(tx port.Tx) error { return tx.AddGroup("committed-by-recovery", 1) }, nil
+	}})
 	return j, fx, db
 }
 
@@ -34,10 +36,10 @@ func TestAbortReplaysUndoInReverse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op.Undo(ctx, Step{Kind: ServiceStop, Unit: "u1"})
-	op.Undo(ctx, Step{Kind: RemoveFile, Path: "/f"})
+	op.Undo(ctx, NewStep("t.one", "u1"))
+	op.Undo(ctx, NewStep("t.two", "/f"))
 	op.Abort(ctx, nil)
-	if len(fx.steps) != 2 || fx.steps[0].Kind != RemoveFile || fx.steps[1].Kind != ServiceStop {
+	if len(fx.steps) != 2 || fx.steps[0] != "t.two:/f" || fx.steps[1] != "t.one:u1" {
 		t.Fatalf("undo order %+v", fx.steps)
 	}
 	if op.Record().State != RolledBack {
@@ -49,7 +51,7 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 	j, fx, db := setup(t)
 	ctx := context.Background()
 	a, _ := j.Begin(ctx, "a", "s1", 1, nil, nil)
-	a.Undo(ctx, Step{Kind: ServiceStop, Unit: "u"})
+	a.Undo(ctx, NewStep("t.one", "u"))
 	a.Applied(ctx)
 	b, _ := j.Begin(ctx, "b", "s2", 1, nil, nil)
 	b.Applied(ctx)
@@ -76,4 +78,33 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 	if _, err := j.Begin(ctx, "unknown", "x", 1, nil, nil); err == nil {
 		t.Fatal("op type without recoverer accepted")
 	}
+}
+
+func TestIllegalTransitionsAndUnknownCompensator(t *testing.T) {
+	j, _, _ := setup(t)
+	ctx := context.Background()
+	op, _ := j.Begin(ctx, "a", "s", 1, nil, nil)
+	if err := op.Applied(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Prepared(ctx); err == nil {
+		t.Fatal("applied → prepared accepted")
+	}
+	if err := op.Commit(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := op.Commit(ctx, nil); err == nil {
+		t.Fatal("committed → committed accepted")
+	}
+	op2, _ := j.Begin(ctx, "a", "s", 1, nil, nil)
+	op2.Undo(ctx, NewStep("t.unregistered", 1))
+	if err := op2.Abort(ctx, nil); err == nil {
+		t.Fatal("step without compensator replayed silently")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("duplicate compensator accepted")
+		}
+	}()
+	Compensate(j, FileRemove, func(context.Context, string) error { return nil })
 }

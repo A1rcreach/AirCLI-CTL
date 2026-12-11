@@ -17,9 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/execx"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
 
 // Command is the hidden subcommand the child runs.
@@ -55,7 +56,7 @@ func (d *Dropper) run(ctx context.Context, c port.Cred, args []string, stdin []b
 		case exitUnsafe:
 			return res, &fsx.UnsafeError{Path: args[len(args)-1], Msg: msg}
 		case exitNotFound:
-			return res, fmt.Errorf("%s: %w", msg, port.ErrNotFound)
+			return res, fmt.Errorf("%s: %w", msg, fault.NotFound)
 		}
 	}
 	return res, err
@@ -64,7 +65,7 @@ func (d *Dropper) run(ctx context.Context, c port.Cred, args []string, stdin []b
 // ReadKeys reads ~/.ssh/authorized_keys as the user.
 func (d *Dropper) ReadKeys(ctx context.Context, c port.Cred, home string) (string, bool, error) {
 	res, err := d.run(ctx, c, []string{"read-keys", home}, nil, nil)
-	if errors.Is(err, port.ErrNotFound) {
+	if errors.Is(err, fault.NotFound) {
 		return "", false, nil
 	}
 	if err != nil {

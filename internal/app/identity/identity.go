@@ -11,16 +11,17 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the identity use-case module.
 type Module struct {
-	Env      kit.Env
+	Env      module.Env
 	Store    port.Store
 	Accounts port.Accounts
 	Journal  *journal.Journal
@@ -58,14 +59,14 @@ func (m *Module) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.
 }
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
-	return []kit.OpDef{
-		{Op: api.OpWhoami, Resource: kit.NoResource, Handler: m.whoami},
-		{Op: api.OpPolicyShow, Resource: kit.SystemResource, Handler: m.policyShow},
-		{Op: api.OpPolicySetAdminGroups, Resource: kit.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
-		{Op: api.OpPolicySetAdminUsers, Resource: kit.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
-		{Op: api.OpPolicyGrant, Resource: kit.SystemResource, Handler: m.grant},
-		{Op: api.OpPolicyRevoke, Resource: kit.SystemResource, Handler: m.revoke},
+func (m *Module) Defs() []module.OpDef {
+	return []module.OpDef{
+		{Op: api.OpWhoami, Resource: module.NoResource, Handler: m.whoami},
+		{Op: api.OpPolicyShow, Resource: module.SystemResource, Handler: m.policyShow},
+		{Op: api.OpPolicySetAdminGroups, Resource: module.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
+		{Op: api.OpPolicySetAdminUsers, Resource: module.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
+		{Op: api.OpPolicyGrant, Resource: module.SystemResource, Handler: m.grant},
+		{Op: api.OpPolicyRevoke, Resource: module.SystemResource, Handler: m.revoke},
 	}
 }
 
@@ -78,7 +79,7 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 	return out
 }
 
-func (m *Module) whoami(c *kit.Call) (any, error) {
+func (m *Module) whoami(c *module.Call) (any, error) {
 	role := "anyone"
 	if c.Grant.Full() {
 		role = "admin"
@@ -95,7 +96,7 @@ func grantAPI(g access.GroupGrant) api.GroupGrant {
 		Selector: api.ServiceSelector{Names: g.Selector.Names, Kinds: g.Selector.Kinds, PlainOnly: g.Selector.PlainOnly}}
 }
 
-func (m *Module) policyShow(c *kit.Call) (any, error) {
+func (m *Module) policyShow(c *module.Call) (any, error) {
 	var res api.PolicyResult
 	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
 		pol, err := tx.GetPolicy()
@@ -128,19 +129,19 @@ func uniqueSorted(in []string) []string {
 	return out
 }
 
-func (m *Module) setAdmins(which api.Op) kit.Handler {
-	return func(c *kit.Call) (any, error) {
+func (m *Module) setAdmins(which api.Op) module.Handler {
+	return func(c *module.Call) (any, error) {
 		var names []string
 		groups := which == api.OpPolicySetAdminGroups
 		if groups {
 			names = c.Params.(*api.PolicyGroupsParams).Groups
 			if len(names) == 0 || len(names) > 16 {
-				return nil, kit.Invalid("1..16 groups required")
+				return nil, fault.New(fault.Invalid, "1..16 groups required")
 			}
 		} else {
 			names = c.Params.(*api.PolicyUsersParams).Users
 			if len(names) > 16 {
-				return nil, kit.Invalid("at most 16 users")
+				return nil, fault.New(fault.Invalid, "at most 16 users")
 			}
 		}
 		for _, n := range names {
@@ -149,17 +150,17 @@ func (m *Module) setAdmins(which api.Op) kit.Handler {
 					return nil, err
 				}
 				if _, err := m.Accounts.Group(n); err != nil {
-					return nil, kit.NotFound("group %s does not exist", n)
+					return nil, fault.New(fault.NotFound, "group %s does not exist", n)
 				}
 				if account.ReservedUsers[n] && n != "root" {
-					return nil, kit.Invalid("group %s cannot be an admin group", n)
+					return nil, fault.New(fault.Invalid, "group %s cannot be an admin group", n)
 				}
 			} else {
 				if err := validate.UserName(n, "user"); err != nil {
 					return nil, err
 				}
 				if _, err := m.Accounts.User(n); err != nil {
-					return nil, kit.NotFound("user %s does not exist", n)
+					return nil, fault.New(fault.NotFound, "user %s does not exist", n)
 				}
 			}
 		}
@@ -179,7 +180,7 @@ func (m *Module) setAdmins(which api.Op) kit.Handler {
 		}
 		// An admin must not lock themselves (and everyone but root) out.
 		if c.Subject.UID != 0 && !listed(c.Subject, next) {
-			return nil, kit.Conflict("the new admin lists would remove your own admin role")
+			return nil, fault.New(fault.Conflict, "the new admin lists would remove your own admin role")
 		}
 		op, err := m.Journal.Begin(c.Ctx, string(which), "policy", c.Subject.UID, names, nil)
 		if err != nil {
@@ -213,21 +214,21 @@ func listed(s access.Subject, p port.Policy) bool {
 	return s.MemberOf(p.AdminGroups)
 }
 
-func (m *Module) grant(c *kit.Call) (any, error) {
+func (m *Module) grant(c *module.Call) (any, error) {
 	p := c.Params.(*api.PolicyGrantParams)
 	if err := validate.UserName(p.Group, "group"); err != nil {
 		return nil, err
 	}
 	if _, err := m.Accounts.Group(p.Group); err != nil {
-		return nil, kit.NotFound("group %s does not exist", p.Group)
+		return nil, fault.New(fault.NotFound, "group %s does not exist", p.Group)
 	}
 	if len(p.Ops) == 0 || len(p.Ops) > 32 {
-		return nil, kit.Invalid("1..32 operations required")
+		return nil, fault.New(fault.Invalid, "1..32 operations required")
 	}
 	ops := uniqueSorted(p.Ops)
 	for _, op := range ops {
 		if m.Delegable == nil || !m.Delegable(op) {
-			return nil, kit.Invalid("%s is non-delegable: only service operations can be granted to a group", op)
+			return nil, fault.New(fault.Invalid, "%s is non-delegable: only service operations can be granted to a group", op)
 		}
 	}
 	for _, n := range p.Services {
@@ -236,7 +237,7 @@ func (m *Module) grant(c *kit.Call) (any, error) {
 		}
 	}
 	if len(p.Note) > 200 || strings.ContainsAny(p.Note, "\n\r") {
-		return nil, kit.Invalid("note: one line, at most 200 characters")
+		return nil, fault.New(fault.Invalid, "note: one line, at most 200 characters")
 	}
 	g := access.GroupGrant{Group: p.Group, Ops: ops, Note: p.Note, CreatedBy: c.Subject.User, CreatedAt: m.Env.Now().Unix(),
 		Selector: access.ServiceSelector{Names: uniqueSorted(p.Services), Kinds: uniqueSorted(p.Kinds), PlainOnly: !p.AllowPrivileged}}
@@ -252,10 +253,10 @@ func (m *Module) grant(c *kit.Call) (any, error) {
 	return api.PolicyGrantResult{ID: id}, nil
 }
 
-func (m *Module) revoke(c *kit.Call) (any, error) {
+func (m *Module) revoke(c *module.Call) (any, error) {
 	p := c.Params.(*api.PolicyRevokeParams)
 	if p.ID <= 0 {
-		return nil, kit.Invalid("grant id required")
+		return nil, fault.New(fault.Invalid, "grant id required")
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyRevoke), fmt.Sprint(p.ID), c.Subject.UID, p, nil)
 	if err != nil {
@@ -272,7 +273,7 @@ func (m *Module) revoke(c *kit.Call) (any, error) {
 func (m *Module) Lookup(ctx context.Context, name string) (access.Subject, error) {
 	u, err := m.Accounts.User(name)
 	if err != nil {
-		return access.Subject{}, kit.NotFound("user %s does not exist", name)
+		return access.Subject{}, fault.New(fault.NotFound, "user %s does not exist", name)
 	}
 	return m.Resolve(ctx, u.UID, u.GID, 0)
 }

@@ -10,9 +10,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -29,7 +30,7 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[stri
 			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
 				if a, err := tx.GetApproval(r.Name(), k); err == nil {
 					apps[r.Name()][k] = a
-				} else if !errors.Is(err, port.ErrNotFound) {
+				} else if !errors.Is(err, fault.NotFound) {
 					return err
 				}
 			}
@@ -81,7 +82,7 @@ func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.App
 	return si
 }
 
-func (m *Module) list(c *kit.Call) (any, error) {
+func (m *Module) list(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceListParams)
 	recs, apps, err := m.records(c.Ctx)
 	if err != nil {
@@ -98,7 +99,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 	}
 	if p.All {
 		if m.HostUnits == nil {
-			return nil, kit.Map(port.ErrUnsupported)
+			return nil, fault.Unsupported
 		}
 		units, err := m.HostUnits(c.Ctx)
 		if err != nil {
@@ -116,7 +117,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) status(c *kit.Call) (any, error) {
+func (m *Module) status(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, apps, err := m.load(c.Ctx, name)
 	if err != nil {
@@ -127,7 +128,7 @@ func (m *Module) status(c *kit.Call) (any, error) {
 
 // show returns the contract, its facts and whether the installed artifact
 // is behind the contract.
-func (m *Module) show(c *kit.Call) (any, error) {
+func (m *Module) show(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, apps, err := m.load(c.Ctx, name)
 	if err != nil {
@@ -163,7 +164,7 @@ func (m *Module) WatchedUnits(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-func (m *Module) statusAll(c *kit.Call) (any, error) {
+func (m *Module) statusAll(c *module.Call) (any, error) {
 	recs, apps, err := m.records(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -186,14 +187,14 @@ func (m *Module) statusAll(c *kit.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) logs(c *kit.Call) (any, error) {
+func (m *Module) logs(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceLogsParams)
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
 	if rec.UnitName() == "" {
-		return nil, kit.Conflict("service %s has no unit", p.Name)
+		return nil, fault.New(fault.Conflict, "service %s has no unit", p.Name)
 	}
 	n := p.Lines
 	if n <= 0 || n > 5000 {
@@ -214,14 +215,14 @@ func (m *Module) logs(c *kit.Call) (any, error) {
 	return api.LogsResult{Lines: out}, nil
 }
 
-func (m *Module) unit(c *kit.Call) (any, error) {
+func (m *Module) unit(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	if rec.UnitName() == "" {
-		return nil, kit.Conflict("service %s has no unit", name)
+		return nil, fault.New(fault.Conflict, "service %s has no unit", name)
 	}
 	b, err := m.backend(rec)
 	if err != nil {
@@ -237,13 +238,13 @@ func (m *Module) unit(c *kit.Call) (any, error) {
 // backup archives the service directory, read by a child running as the
 // service user (C3/L1), into a root-only partial file that is published as
 // root:ops 0640 under <root>/backups/<name>/.
-func (m *Module) backup(c *kit.Call) (any, error) {
+func (m *Module) backup(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	user, group := rec.Spec.Run.User, rec.Spec.Run.Group
@@ -259,7 +260,7 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 		return nil, err
 	}
 	if u.UID == 0 || g.GID == 0 {
-		return nil, kit.Unsafe("refusing to archive as uid/gid 0")
+		return nil, fault.New(fault.Unsafe, "refusing to archive as uid/gid 0")
 	}
 	_, opsGID, err := m.opsIDs()
 	if err != nil {
@@ -276,7 +277,7 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	if err := op.Undo(c.Ctx, journal.Step{Kind: journal.RemoveFile, Path: final}, journal.Step{Kind: journal.RemoveFile, Path: partial}); err != nil {
+	if err := op.Undo(c.Ctx, journal.RemoveFile(final), journal.RemoveFile(partial)); err != nil {
 		return fail(err)
 	}
 	if err := op.Prepared(c.Ctx); err != nil {

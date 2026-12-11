@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // Accounts is an in-memory passwd/group.
@@ -36,7 +36,7 @@ func NewAccounts(fs *Files) *Accounts {
 	return a
 }
 
-func nf(what string) error { return fmt.Errorf("%s: %w", what, port.ErrNotFound) }
+func nf(what string) error { return fmt.Errorf("%s: %w", what, fault.NotFound) }
 
 // User looks up a user.
 func (a *Accounts) User(name string) (account.User, error) {

@@ -11,9 +11,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -29,7 +30,7 @@ func specFromAPI(a api.ServiceSpec) (svc.Spec, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
-		return svc.Spec{}, kit.Invalid("invalid service contract: %v", err)
+		return svc.Spec{}, fault.New(fault.Invalid, "invalid service contract: %v", err)
 	}
 	return s, nil
 }
@@ -92,7 +93,7 @@ func (m *Module) missingDirs(s svc.Spec) ([]string, error) {
 }
 
 // undoDirs registers the removal of the directories about to be created.
-func undoDirs(c *kit.Call, op *journal.Op, missing []string) error {
+func undoDirs(c *module.Call, op *journal.Op, missing []string) error {
 	if len(missing) == 0 {
 		return nil
 	}
@@ -100,7 +101,7 @@ func undoDirs(c *kit.Call, op *journal.Op, missing []string) error {
 	for i := range missing {
 		rev[i] = missing[len(missing)-1-i]
 	}
-	return op.Undo(c.Ctx, journal.Step{Kind: journal.RemoveDirs, Paths: rev})
+	return op.Undo(c.Ctx, journal.RemoveDirs(rev))
 }
 
 // ensureDirs creates the service directories: the kind and service
@@ -138,7 +139,7 @@ func (m *Module) checkSpec(s svc.Spec, origin svc.Origin, approvals []string) er
 		}
 	}
 	if s.Desired.Policy == svc.PolicyAuto && !svc.Proposed(s, origin, approvals, 0, m.Env.Ops()).Plain {
-		return kit.Denied("policy auto is only for plain managed services (ops identity, strict hardening, no exceptions, not kind system)")
+		return fault.New(fault.Denied, "policy auto is only for plain managed services (ops identity, strict hardening, no exceptions, not kind system)")
 	}
 	return nil
 }
@@ -150,26 +151,26 @@ func (m *Module) unitFree(ctx context.Context, b port.Backend, unit string) erro
 		return err
 	}
 	if o.Present || o.ArtifactDigest != "" {
-		return kit.Conflict("unit %s already exists; an admin can adopt it", unit)
+		return fault.New(fault.Conflict, "unit %s already exists; an admin can adopt it", unit)
 	}
 	return nil
 }
 
-func (m *Module) create(c *kit.Call) (any, error) {
+func (m *Module) create(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceCreateParams)
 	s, err := specFromAPI(p.ServiceSpec)
 	if err != nil {
 		return nil, err
 	}
 	if reserved(s.Name) {
-		return nil, kit.Invalid("service names starting with airctl are reserved")
+		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
 	s.Normalize(svc.OriginManaged, m.Env.Ops())
 	if err := m.checkSpec(s, svc.OriginManaged, nil); err != nil {
 		return nil, err
 	}
 	if c.Grant.Resource.Service != nil {
-		return nil, kit.Conflict("service %s already exists; use service update to change its contract", s.Name)
+		return nil, fault.New(fault.Conflict, "service %s already exists; use service update to change its contract", s.Name)
 	}
 	b, err := m.Backends.For(s.Backend)
 	if err != nil {
@@ -188,8 +189,8 @@ func (m *Module) create(c *kit.Call) (any, error) {
 	}
 	check := func(tx port.Tx) error {
 		if _, err := tx.GetService(s.Name); err == nil {
-			return kit.Conflict("service %s was created concurrently", s.Name)
-		} else if !errors.Is(err, port.ErrNotFound) {
+			return fault.New(fault.Conflict, "service %s was created concurrently", s.Name)
+		} else if !errors.Is(err, fault.NotFound) {
 			return err
 		}
 		return nil
@@ -227,7 +228,7 @@ func (m *Module) create(c *kit.Call) (any, error) {
 // update replaces the contract of an existing service (compare-and-swap
 // on the revision). Name, kind, backend and unit are fixed. An installed
 // service keeps running its installed artifact until the next install.
-func (m *Module) update(c *kit.Call) (any, error) {
+func (m *Module) update(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceUpdateParams)
 	s, err := specFromAPI(p.Spec)
 	if err != nil {
@@ -237,21 +238,21 @@ func (m *Module) update(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if p.Revision != 0 && p.Revision != rec.Revision {
-		return nil, kit.Conflict("service %s is at revision %d, not %d", s.Name, rec.Revision, p.Revision)
+		return nil, fault.New(fault.Conflict, "service %s is at revision %d, not %d", s.Name, rec.Revision, p.Revision)
 	}
 	s.Normalize(rec.Origin, m.Env.Ops())
 	old := rec.Spec
 	switch {
 	case s.Kind != old.Kind:
-		return nil, kit.Conflict("service %s has kind %s; the kind cannot change", s.Name, old.Kind)
+		return nil, fault.New(fault.Conflict, "service %s has kind %s; the kind cannot change", s.Name, old.Kind)
 	case s.Backend != old.Backend:
-		return nil, kit.Conflict("service %s has backend %s; the backend cannot change", s.Name, old.Backend)
+		return nil, fault.New(fault.Conflict, "service %s has backend %s; the backend cannot change", s.Name, old.Backend)
 	case s.Unit.Name != old.Unit.Name:
-		return nil, kit.Conflict("service %s has unit %q; the unit cannot change", s.Name, old.Unit.Name)
+		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.Unit.Name)
 	}
 	if err := m.checkSpec(s, rec.Origin, kinds(apps)); err != nil {
 		return nil, err

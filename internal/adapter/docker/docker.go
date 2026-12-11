@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 // CLI implements port.Containers.

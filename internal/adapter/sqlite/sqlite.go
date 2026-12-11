@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 
 	_ "modernc.org/sqlite" // driver
@@ -239,7 +240,7 @@ type txn struct{ tx *sql.Tx }
 
 func notFound(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
-		return port.ErrNotFound
+		return fault.NotFound
 	}
 	return err
 }
@@ -302,7 +303,7 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 		_, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 			s.Name, s.Kind, string(r.Origin), string(s.Backend), string(spec), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt)
 		if err != nil {
-			return fmt.Errorf("%w: service %s exists", port.ErrConflict, s.Name)
+			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
 		}
 		return t.bind(s)
 	}
@@ -312,7 +313,7 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, s.Name)
+		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, s.Name)
 	}
 	return t.bind(s)
 }
@@ -331,7 +332,7 @@ func (t *txn) bind(s service.Spec) error {
 		var one int
 		if err := t.tx.QueryRow(`SELECT 1 FROM secrets WHERE name=?`, ref.Name).Scan(&one); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: credential %s of %s references secret %s, which does not exist", port.ErrNotFound, c.Name, s.Name, ref.Name)
+				return fmt.Errorf("%w: credential %s of %s references secret %s, which does not exist", fault.NotFound, c.Name, s.Name, ref.Name)
 			}
 			return err
 		}
@@ -348,7 +349,7 @@ func (t *txn) DeleteService(name string, expect int64) error {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, name)
+		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, name)
 	}
 	return nil
 }
@@ -384,7 +385,7 @@ func (t *txn) GetOriginal(svc string) (service.ArtifactOriginal, error) {
 func (t *txn) PutOriginal(b service.ArtifactOriginal) error {
 	_, err := t.exec(`INSERT INTO artifact_originals(service,unit,sha256,path,created_at) VALUES(?,?,?,?,?)`, b.Service, b.Unit, b.SHA256, b.Path, b.CreatedAt)
 	if err != nil {
-		return fmt.Errorf("%w: original artifact for %s exists", port.ErrConflict, b.Service)
+		return fmt.Errorf("%w: original artifact for %s exists", fault.Conflict, b.Service)
 	}
 	return nil
 }
@@ -429,7 +430,7 @@ func (t *txn) ListSecrets() ([]port.SecretMeta, error) {
 func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
 	if expect == 0 {
 		if _, err := t.exec(`INSERT INTO secrets(`+secretCols+`) VALUES(?,?,?,?,?,?,?)`, m.Name, m.Current, 1, m.Note, m.CreatedBy, m.CreatedAt, m.RotatedAt); err != nil {
-			return fmt.Errorf("%w: secret %s exists", port.ErrConflict, m.Name)
+			return fmt.Errorf("%w: secret %s exists", fault.Conflict, m.Name)
 		}
 		return nil
 	}
@@ -438,7 +439,7 @@ func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("%w: secret %s changed", port.ErrConflict, m.Name)
+		return fmt.Errorf("%w: secret %s changed", fault.Conflict, m.Name)
 	}
 	return nil
 }
@@ -446,10 +447,10 @@ func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
 func (t *txn) DeleteSecret(name string, expect int64) error {
 	n, err := t.exec(`DELETE FROM secrets WHERE name=? AND revision=?`, name, expect)
 	if err != nil {
-		return fmt.Errorf("%w: secret %s is still referenced", port.ErrConflict, name)
+		return fmt.Errorf("%w: secret %s is still referenced", fault.Conflict, name)
 	}
 	if n != 1 {
-		return fmt.Errorf("%w: secret %s changed", port.ErrConflict, name)
+		return fmt.Errorf("%w: secret %s changed", fault.Conflict, name)
 	}
 	return nil
 }
@@ -745,7 +746,7 @@ func (t *txn) DeleteGrant(id int64) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("grant %d: %w", id, port.ErrNotFound)
+		return fmt.Errorf("grant %d: %w", id, fault.NotFound)
 	}
 	return nil
 }
@@ -782,7 +783,7 @@ func (t *txn) InsertOp(o port.Operation) error {
 func (t *txn) UpdateOp(o port.Operation) error {
 	n, err := t.exec(`UPDATE operations SET state=?,plan=?,undo=?,error=?,updated_at=? WHERE id=?`, o.State, o.Plan, o.Undo, o.Error, o.UpdatedAt, o.ID)
 	if err == nil && n != 1 {
-		err = port.ErrNotFound
+		err = fault.NotFound
 	}
 	return err
 }

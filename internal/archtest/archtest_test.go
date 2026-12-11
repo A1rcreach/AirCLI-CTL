@@ -94,8 +94,8 @@ func TestLayerTable(t *testing.T) {
 	}
 	for pkg, want := range map[string]string{
 		"internal/api": "L0 契约", "internal/domain/validate": "L1 领域底座", "internal/domain/service": "L1 领域",
-		"internal/adapter/sys/fsx": "L3a 系统原语", "internal/adapter/backend/nohup": "L3b 适配器",
-		"internal/app/service": "L4.2 用例模块", "internal/app/core": "L4.3 聚合", "cmd/airctl": "组合根",
+		"internal/primitive/fsx": "L3a 原语", "internal/fault": "L0 错误种类", "internal/adapter/backend/nohup": "L3b 适配器",
+		"internal/app/service": "L4.2 用例模块", "internal/app/dispatch": "L4.3 分派", "internal/app/wiring": "L4.4 装配", "cmd/airctl": "组合根",
 		"tools/archgraph": "测试与工具",
 	} {
 		if l, ok := LayerOf(pkg); !ok || l.Name != want {
@@ -110,13 +110,15 @@ func TestLayerTable(t *testing.T) {
 		ok       bool
 	}{
 		{"internal/app/service", "internal/port", true},
-		{"internal/app/service", "internal/app/kit", true},
+		{"internal/app/service", "internal/app/module", true},
+		{"internal/app/service", "internal/fault", true},
+		{"internal/app/journal", "internal/domain/service", false},
 		{"internal/app/service", "internal/app/policy", false},
 		{"internal/app/service", "internal/app/secret", false},
-		{"internal/adapter/files", "internal/adapter/sys/fsx", true},
-		{"internal/adapter/files", "internal/adapter/sqlite", false},
+		{"internal/adapter/file", "internal/primitive/fsx", true},
+		{"internal/adapter/file", "internal/adapter/sqlite", false},
 		{"internal/domain/service", "internal/port", false},
-		{"internal/daemon", "internal/app/core", true},
+		{"internal/daemon", "internal/app/wiring", true},
 		{"internal/daemon", "internal/app/service", false},
 		{"cmd/airctl", "tools/archgraph", false},
 		{"tools/archgraph", "internal/archtest", true},

@@ -13,28 +13,28 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/channel/email"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/creds"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/fswatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/keygen"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/procs"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/scan"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/proc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshdcfg"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfiles"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/backendsel"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshkeygen"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdcreds"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treescan"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -53,14 +53,14 @@ func daemonCmd() *cobra.Command {
 // app is the wired daemon.
 type app struct {
 	server *daemon.Server
-	core   *core.App
-	units  *systemd.Manager
+	core   *wiring.App
+	units  *systemdbus.Manager
 	db     *sqlite.DB
 }
 
 func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
-	fs := &files.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
+	fs := &file.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
 	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
 		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
 			return nil, err
@@ -80,34 +80,34 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	units, err := systemd.Dial(cfg.Bus)
+	units, err := systemdbus.Dial(cfg.Bus)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	proc := procs.New("")
+	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
-	backends := backendsel.New(
-		&systemdbackend.Backend{Units: units, UnitFiles: &unitfiles.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()}, FS: fs},
+	backends := backend.NewRegistry(
+		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()}, FS: fs},
 		&nohup.Backend{Root: cfg.Root},
 	)
-	a, err := core.Build(core.Deps{
+	a, err := wiring.Build(wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Now: time.Now, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends,
-		Accounts:   &accounts.System{},
+		Accounts:   &passwd.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
-		KeyGen:     &keygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
+		KeyGen:     &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
 		Ports:      proc,
 		Procs:      proc,
 		Containers: dock,
 		Mounts:     dock,
-		Watcher:    fswatch.Watcher{},
-		Scanner:    scan.Scanner{},
+		Watcher:    treewatch.Watcher{},
+		Scanner:    treescan.Scanner{},
 		Packages:   &dpkg.Query{Binary: "/usr/bin/dpkg-query"},
 		Anchor:     &journald.Anchor{},
-		Sshd:       &sshdcfg.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
+		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds:    &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
+		Creds:    &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
 		CredExec: install.BinLink,
 		Channels: chans,
 	})
@@ -126,7 +126,7 @@ func runDaemon(configPath, listen string) error {
 		return fmt.Errorf("airctl daemon must run as root")
 	}
 	syscall.Umask(0o077)
-	cfg, err := install.LoadConfig(&files.Root{}, configPath)
+	cfg, err := install.LoadConfig(&file.Root{}, configPath)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func runDaemon(configPath, listen string) error {
 		return err
 	}
 	l := layout.Layout{Root: cfg.Root}
-	if err := system.SelfCheck(&files.Root{}, l, exe, configPath); err != nil {
+	if err := system.SelfCheck(&file.Root{}, l, exe, configPath); err != nil {
 		_ = daemon.Notify("STATUS=self-check failed: " + err.Error())
 		return err
 	}

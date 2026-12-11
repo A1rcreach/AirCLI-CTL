@@ -22,7 +22,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 )
@@ -199,9 +199,9 @@ func writeSpec(t *testing.T, file, name string, mut func(*api.ServiceSpec)) {
 	}
 }
 
-func units(t *testing.T) *systemd.Manager {
+func units(t *testing.T) *systemdbus.Manager {
 	t.Helper()
-	m, err := systemd.Dial("")
+	m, err := systemdbus.Dial("")
 	if err != nil {
 		t.Fatal(err)
 	}

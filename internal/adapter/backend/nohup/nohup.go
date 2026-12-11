@@ -9,10 +9,11 @@ import (
 	"path"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 )
 
 // Backend implements port.Backend for nohup processes.
@@ -30,7 +31,7 @@ func (b *Backend) Kind() service.BackendKind { return service.BackendNohup }
 func (b *Backend) Caps() port.BackendCaps { return port.BackendCaps{Observe: true} }
 
 func unsupported(what string) error {
-	return fmt.Errorf("nohup services are observe-only: %s: %w", what, port.ErrUnsupported)
+	return fmt.Errorf("nohup services are observe-only: %s: %w", what, fault.Unsupported)
 }
 
 func (b *Backend) Render(service.Spec, unit.Options) (port.Artifact, error) {

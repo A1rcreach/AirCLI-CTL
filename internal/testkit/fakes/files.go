@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -220,8 +221,8 @@ func (f *Files) Exists(abs string) (bool, error) {
 
 type unsafeErr struct{ p string }
 
-func (e *unsafeErr) Error() string   { return "unsafe path " + e.p }
-func (e *unsafeErr) AirCode() string { return "AIR-UNSAFE" }
+func (e *unsafeErr) Error() string        { return "unsafe path " + e.p }
+func (e *unsafeErr) Is(target error) bool { return target == fault.Unsafe }
 
 // AssertSealedChain fails for paths in Unsealed.
 func (f *Files) AssertSealedChain(abs string) error {

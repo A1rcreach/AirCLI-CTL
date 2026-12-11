@@ -25,9 +25,9 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 		{ImportPath: mod + "/internal/api", Dir: dir, GoFiles: []string{"a.go"}, TestGoFiles: []string{"a_test.go"}},
 		{ImportPath: mod + "/internal/domain/service", Dir: dir, GoFiles: []string{"a.go", "noeol.go"},
 			Imports: []string{"fmt", mod + "/internal/api"}}, // forbidden: domain must not see api
-		{ImportPath: mod + "/internal/adapter/sys/fsx", Dir: dir, GoFiles: []string{"a.go"}, Imports: []string{"golang.org/x/sys/unix"}},
-		{ImportPath: mod + "/internal/adapter/files", Dir: dir, GoFiles: []string{"a.go"},
-			Imports: []string{mod + "/internal/adapter/sys/fsx", mod + "/internal/domain/service"}},
+		{ImportPath: mod + "/internal/primitive/fsx", Dir: dir, GoFiles: []string{"a.go"}, Imports: []string{"golang.org/x/sys/unix"}},
+		{ImportPath: mod + "/internal/adapter/file", Dir: dir, GoFiles: []string{"a.go"},
+			Imports: []string{mod + "/internal/primitive/fsx", mod + "/internal/domain/service"}},
 		{ImportPath: mod + "/internal/mystery", Dir: dir, GoFiles: []string{"a.go"}},
 		{ImportPath: mod + "/test/acceptance", Dir: dir}, // test-only package: skipped
 		{ImportPath: "example.com/other", Dir: dir, GoFiles: []string{"a.go"}},
@@ -49,7 +49,7 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 	if a := n["internal/api"]; a.TestLOC != 1 || a.ImportedBy != 1 || a.Level != 0 {
 		t.Errorf("api = %+v", a)
 	}
-	if f := n["internal/adapter/sys/fsx"]; f.Module != "adapter/sys" || f.Layer != "L3a 系统原语" || len(f.External) != 1 {
+	if f := n["internal/primitive/fsx"]; f.Module != "primitive" || f.Layer != "L3a 原语" || len(f.External) != 1 {
 		t.Errorf("fsx = %+v", f)
 	}
 	if n["internal/mystery"].Layer != "未登记" {
@@ -60,7 +60,7 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 			t.Errorf("edge %+v: violation should be %v", e, want)
 		}
 	}
-	if z0, z1, z3 := n["internal/api"].Z, n["internal/domain/service"].Z, n["internal/adapter/files"].Z; !(z0 < z1 && z1 < z3) {
+	if z0, z1, z3 := n["internal/api"].Z, n["internal/domain/service"].Z, n["internal/adapter/file"].Z; !(z0 < z1 && z1 < z3) {
 		t.Errorf("planes are not stacked: %v %v %v", z0, z1, z3)
 	}
 	again := Build(mod, pkgs)

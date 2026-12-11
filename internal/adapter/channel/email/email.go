@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -20,5 +21,5 @@ func (Channel) ID() string { return "email" }
 
 // Deliver is unsupported.
 func (Channel) Deliver(context.Context, notify.Notification, []port.Recipient) error {
-	return fmt.Errorf("email channel: %w", port.ErrUnsupported)
+	return fmt.Errorf("email channel: %w", fault.Unsupported)
 }

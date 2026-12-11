@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -27,7 +28,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // check implements monitor.check: a post-deploy health check over a
 // stability window (default 10s).
-func (m *Module) check(c *kit.Call) (any, error) {
+func (m *Module) check(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorCheckParams)
 	if err := validate.ServiceName(p.Name); err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func (m *Module) check(c *kit.Call) (any, error) {
 	if p.WindowSeconds != 0 {
 		window = time.Duration(p.WindowSeconds) * time.Second
 		if p.WindowSeconds < 0 || window > MaxWindow {
-			return nil, kit.Invalid("window must be 0..%d seconds", int(MaxWindow/time.Second))
+			return nil, fault.New(fault.Invalid, "window must be 0..%d seconds", int(MaxWindow/time.Second))
 		}
 	}
 	var rec service.Record
@@ -49,13 +50,13 @@ func (m *Module) check(c *kit.Call) (any, error) {
 		st, err := tx.GetDrift(p.Name)
 		if err == nil {
 			drift = st.Drift
-		} else if !errors.Is(err, port.ErrNotFound) {
+		} else if !errors.Is(err, fault.NotFound) {
 			return err
 		}
 		return nil
 	})
-	if errors.Is(err, port.ErrNotFound) {
-		return nil, kit.NotFound("service %s not found", p.Name)
+	if errors.Is(err, fault.NotFound) {
+		return nil, fault.New(fault.NotFound, "service %s not found", p.Name)
 	}
 	if err != nil {
 		return nil, err

@@ -10,16 +10,17 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the system use-case module.
 type Module struct {
-	Env      kit.Env
+	Env      module.Env
 	Store    port.Store
 	Journal  *journal.Journal
 	Units    port.Units
@@ -33,11 +34,11 @@ type Module struct {
 }
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
-	return []kit.OpDef{
-		{Op: api.OpHealth, Resource: kit.NoResource, Handler: m.health},
-		{Op: api.OpEvents, Resource: kit.NoResource, Handler: m.Events.handle},
-		{Op: api.OpAptInstall, Resource: kit.SystemResource, Handler: m.apt},
+func (m *Module) Defs() []module.OpDef {
+	return []module.OpDef{
+		{Op: api.OpHealth, Resource: module.NoResource, Handler: m.health},
+		{Op: api.OpEvents, Resource: module.NoResource, Handler: m.Events.handle},
+		{Op: api.OpAptInstall, Resource: module.SystemResource, Handler: m.apt},
 	}
 }
 
@@ -53,7 +54,7 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 	}
 }
 
-func (m *Module) health(c *kit.Call) (any, error) {
+func (m *Module) health(c *module.Call) (any, error) {
 	var counts port.OpCounts
 	var entries []audit.Entry
 	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
@@ -82,7 +83,7 @@ func (m *Module) health(c *kit.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) apt(c *kit.Call) (any, error) {
+func (m *Module) apt(c *module.Call) (any, error) {
 	pkg := c.Params.(*api.AptInstallParams).Package
 	if err := validate.Package(pkg); err != nil {
 		return nil, err
@@ -100,7 +101,7 @@ func (m *Module) apt(c *kit.Call) (any, error) {
 	argv := []string{m.AptGet, "install", "-y", "--no-install-recommends", "--", pkg}
 	res, code, err := m.Units.RunTransient(c.Ctx, unit, argv, []string{"DEBIAN_FRONTEND=noninteractive", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"})
 	if err != nil {
-		return fail(kit.Errorf(api.CodeExec, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
+		return fail(fault.New(fault.Exec, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)

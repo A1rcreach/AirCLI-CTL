@@ -7,15 +7,16 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // dbOnly runs a DB-only write as a journaled operation.
-func (m *Module) dbOnly(c *kit.Call, op api.Op, subject string, plan any, check func(port.Tx) error, commit func(port.Tx) error) (string, error) {
+func (m *Module) dbOnly(c *module.Call, op api.Op, subject string, plan any, check func(port.Tx) error, commit func(port.Tx) error) (string, error) {
 	o, err := m.Journal.Begin(c.Ctx, string(op), subject, c.Subject.UID, plan, check)
 	if err != nil {
 		return "", err
@@ -29,14 +30,14 @@ func (m *Module) dbOnly(c *kit.Call, op api.Op, subject string, plan any, check 
 
 func reason(r string) error {
 	if err := validate.Text(r, "reason", 300); err != nil || strings.TrimSpace(r) == "" {
-		return kit.Invalid("a reason is required")
+		return fault.New(fault.Invalid, "a reason is required")
 	}
 	return nil
 }
 
 // approveRunAs binds a run-as approval to the current contract. The admin
 // names the identity being approved; it must be the contract's.
-func (m *Module) approveRunAs(c *kit.Call) (any, error) {
+func (m *Module) approveRunAs(c *module.Call) (any, error) {
 	p := c.Params.(*api.ApproveRunAsParams)
 	if err := reason(p.Reason); err != nil {
 		return nil, err
@@ -47,13 +48,13 @@ func (m *Module) approveRunAs(c *kit.Call) (any, error) {
 	}
 	s := rec.Spec
 	if rec.Origin != svc.OriginManaged {
-		return nil, kit.Conflict("run-as exceptions apply to managed services only")
+		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed services only")
 	}
 	if s.Run.User != p.User || s.Run.Group != p.Group {
-		return nil, kit.Conflict("service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Run.User, s.Run.Group, p.User, p.Group)
+		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Run.User, s.Run.Group, p.User, p.Group)
 	}
 	if s.Run.User == m.Env.OpsUser && s.Run.Group == m.Env.OpsGroup {
-		return nil, kit.Invalid("service %s runs as the ops identity; there is nothing to approve", p.Name)
+		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to approve", p.Name)
 	}
 	if err := m.checkRunAs(p.User, p.Group); err != nil {
 		return nil, err
@@ -71,7 +72,7 @@ func (m *Module) approveRunAs(c *kit.Call) (any, error) {
 }
 
 // approveSandbox approves the relaxed hardening of the current contract.
-func (m *Module) approveSandbox(c *kit.Call) (any, error) {
+func (m *Module) approveSandbox(c *module.Call) (any, error) {
 	p := c.Params.(*api.ApproveSandboxParams)
 	if err := reason(p.Reason); err != nil {
 		return nil, err
@@ -81,10 +82,10 @@ func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged {
-		return nil, kit.Conflict("sandbox exceptions apply to managed services only")
+		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed services only")
 	}
 	if rec.Spec.Unit.Hardening != svc.HardeningRelaxed {
-		return nil, kit.Invalid("service %s has strict hardening; there is nothing to approve", p.Name)
+		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
 	}
 	now := m.Env.Now().Unix()
 	id, err := m.dbOnly(c, api.OpServiceApproveSandbox, p.Name, p, unchanged(rec), func(tx port.Tx) error {
@@ -100,22 +101,22 @@ func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 
 // revoke deletes an approval. An installed service would keep running
 // with the revoked exception, so it must be uninstalled first.
-func (m *Module) revoke(kind string) kit.Handler {
+func (m *Module) revoke(kind string) module.Handler {
 	op := api.OpServiceRevokeRunAs
 	if kind == svc.ApprovalSandbox {
 		op = api.OpServiceRevokeSandbox
 	}
-	return func(c *kit.Call) (any, error) {
+	return func(c *module.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
 		rec, apps, err := m.load(c.Ctx, name)
 		if err != nil {
 			return nil, err
 		}
 		if _, ok := apps[kind]; !ok {
-			return nil, kit.NotFound("service %s has no %s approval", name, kind)
+			return nil, fault.New(fault.NotFound, "service %s has no %s approval", name, kind)
 		}
 		if rec.Installed {
-			return nil, kit.Conflict("service %s is installed; uninstall it before revoking", name)
+			return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it before revoking", name)
 		}
 		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx port.Tx) error {
 			return tx.DeleteApproval(name, kind)
@@ -128,7 +129,7 @@ func (m *Module) revoke(kind string) kit.Handler {
 	}
 }
 
-func (m *Module) register(c *kit.Call) (any, error) {
+func (m *Module) register(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceRegisterParams)
 	if p.Note != "" {
 		if err := validate.Text(p.Note, "note", 300); err != nil {
@@ -151,8 +152,8 @@ func (m *Module) register(c *kit.Call) (any, error) {
 		}
 		return tx.PutService(rec, 0)
 	})
-	if errors.Is(err, port.ErrConflict) {
-		return nil, kit.Conflict("service %s already exists", p.Name)
+	if errors.Is(err, fault.Conflict) {
+		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)
 	}
 	if err != nil {
 		return nil, err
@@ -172,7 +173,7 @@ func (m *Module) unitUnclaimed(tx port.Tx, unit, self string) error {
 	}
 	for _, r := range all {
 		if r.UnitName() == unit && r.Name() != self {
-			return kit.Conflict("unit %s already belongs to service %s", unit, r.Name())
+			return fault.New(fault.Conflict, "unit %s already belongs to service %s", unit, r.Name())
 		}
 	}
 	return nil
@@ -184,37 +185,37 @@ func (m *Module) originalPath(name, sum string) string {
 
 // adopt saves an external unit's original text so that the next install
 // replaces it with the rendered contract and restore can bring it back.
-func (m *Module) adopt(c *kit.Call) (any, error) {
+func (m *Module) adopt(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceAdoptParams)
 	if err := validate.UnitName(p.Unit); err != nil {
 		return nil, err
 	}
 	if !strings.HasSuffix(p.Unit, ".service") || strings.HasPrefix(p.Unit, "airctl") {
-		return nil, kit.Invalid("only non-airctl .service units can be adopted")
+		return nil, fault.New(fault.Invalid, "only non-airctl .service units can be adopted")
 	}
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged || rec.Installed {
-		return nil, kit.Conflict("adopt needs a created, not yet installed managed service %s (service create first)", p.Name)
+		return nil, fault.New(fault.Conflict, "adopt needs a created, not yet installed managed service %s (service create first)", p.Name)
 	}
 	if rec.Kind() != p.Kind {
-		return nil, kit.Conflict("service %s has kind %s", p.Name, rec.Kind())
+		return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 	}
 	b, err := m.backend(rec)
 	if err != nil {
 		return nil, err
 	}
 	orig, err := b.ReadArtifact(c.Ctx, p.Unit)
-	if errors.Is(err, port.ErrNotFound) {
-		return nil, kit.NotFound("unit %s does not exist", p.Unit)
+	if errors.Is(err, fault.NotFound) {
+		return nil, fault.New(fault.NotFound, "unit %s does not exist", p.Unit)
 	}
 	if err != nil {
-		return nil, kit.Unsafe("%v", err)
+		return nil, fault.New(fault.Unsafe, "%v", err)
 	}
 	sum := svc.TextDigest(orig.Body)
 	backup := m.originalPath(p.Name, sum)
@@ -229,7 +230,7 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	if err := op.Undo(c.Ctx, journal.Step{Kind: journal.RemoveFile, Path: backup}); err != nil {
+	if err := op.Undo(c.Ctx, journal.RemoveFile(backup)); err != nil {
 		return fail(err)
 	}
 	if err := op.Prepared(c.Ctx); err != nil {
@@ -267,17 +268,17 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 
 // restore puts back the original saved at adoption; only the original
 // recorded in the database is used and its sha256 must match (C2).
-func (m *Module) restore(c *kit.Call) (any, error) {
+func (m *Module) restore(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginAdopted {
-		return nil, kit.Conflict("service %s is not adopted", name)
+		return nil, fault.New(fault.Conflict, "service %s is not adopted", name)
 	}
 	var orig svc.ArtifactOriginal
 	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; orig, err = tx.GetOriginal(name); return err }); err != nil {
@@ -285,10 +286,10 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	}
 	text, _, err := m.Files.ReadFile(m.originalPath(name, orig.SHA256), 1<<20)
 	if err != nil {
-		return nil, kit.Unsafe("saved original of %s is unreadable: %v", orig.Unit, err)
+		return nil, fault.New(fault.Unsafe, "saved original of %s is unreadable: %v", orig.Unit, err)
 	}
 	if svc.TextDigest(text) != orig.SHA256 {
-		return nil, kit.Unsafe("saved original of %s does not match the sha256 recorded at adoption; refusing to restore", orig.Unit)
+		return nil, fault.New(fault.Unsafe, "saved original of %s does not match the sha256 recorded at adoption; refusing to restore", orig.Unit)
 	}
 	s := rec.Spec
 	b, err := m.backend(rec)
@@ -309,17 +310,17 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	back, err := op.BackupArtifact(s.Backend, orig.Unit, cur)
+	back, err := backupArtifact(op, s.Backend, orig.Unit, cur)
 	if err != nil {
 		return fail(err)
 	}
 	var undo []journal.Step
 	if before.Active() {
-		undo = append(undo, step(journal.ServiceStart, s))
+		undo = append(undo, step(undoStart, s))
 	}
 	undo = append(undo, back)
 	if before.Active() {
-		undo = append(undo, step(journal.ServiceStop, s))
+		undo = append(undo, step(undoStop, s))
 	}
 	if err := op.Undo(c.Ctx, undo...); err != nil {
 		return fail(err)

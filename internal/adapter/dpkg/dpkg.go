@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 // Query implements port.Packages with dpkg-query.

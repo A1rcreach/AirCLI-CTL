@@ -6,6 +6,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 var (
@@ -17,8 +19,8 @@ var (
 	labelRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
 )
 
-// Error is a validation failure, mapped to AIR-INVALID by the app layer
-// (AIR-UNSAFE when Unsafe: the input is well-formed but would leak or
+// Error is a validation failure of kind fault.Invalid (fault.Unsafe when
+// Unsafe: the input is well-formed but would leak or
 // weaken something, e.g. a secret in a plain field).
 type Error struct {
 	Msg    string
@@ -26,6 +28,11 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.Msg }
+
+// Is reports the error kind: fault.Unsafe when Unsafe, else fault.Invalid.
+func (e *Error) Is(target error) bool {
+	return target == fault.Unsafe && e.Unsafe || target == fault.Invalid && !e.Unsafe
+}
 
 func errf(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
 

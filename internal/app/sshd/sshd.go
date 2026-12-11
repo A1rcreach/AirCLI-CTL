@@ -7,14 +7,15 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the sshd use-case module.
 type Module struct {
-	Env     kit.Env
+	Env     module.Env
 	Journal *journal.Journal
 	Sshd    port.Sshd
 	Files   port.Files
@@ -24,10 +25,10 @@ type Module struct {
 }
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
-	return []kit.OpDef{
-		{Op: api.OpSshdShow, Resource: kit.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Resource: kit.SystemResource, Handler: m.set},
+func (m *Module) Defs() []module.OpDef {
+	return []module.OpDef{
+		{Op: api.OpSshdShow, Resource: module.SystemResource, Handler: m.show},
+		{Op: api.OpSshdSet, Resource: module.SystemResource, Handler: m.set},
 	}
 }
 
@@ -47,7 +48,7 @@ func (m *Module) managed() (map[string]string, error) {
 	return dsshd.ParseDropIn(string(b)), nil
 }
 
-func (m *Module) show(c *kit.Call) (any, error) {
+func (m *Module) show(c *module.Call) (any, error) {
 	managed, err := m.managed()
 	if err != nil {
 		return nil, err
@@ -68,7 +69,7 @@ func (m *Module) show(c *kit.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) set(c *kit.Call) (any, error) {
+func (m *Module) set(c *module.Call) (any, error) {
 	p := c.Params.(*api.SshdSetParams)
 	k, v, err := dsshd.Normalize(p.Key, p.Value)
 	if err != nil {
@@ -100,7 +101,7 @@ func (m *Module) set(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	if err := m.Sshd.Test(c.Ctx); err != nil {
-		return fail(kit.Invalid("%v (drop-in restored)", err))
+		return fail(fault.New(fault.Invalid, "%v (drop-in restored)", err))
 	}
 	if st, err := m.Units.Status(c.Ctx, m.Unit); err == nil && st.ActiveState == "active" {
 		if _, err := m.Units.ReloadOrRestart(c.Ctx, m.Unit); err != nil {

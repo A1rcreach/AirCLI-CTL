@@ -7,10 +7,10 @@ import (
 	"path"
 	"sort"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -68,10 +68,10 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 			}
 			r, ok := byName[n]
 			if !ok {
-				return nil, 0, kit.NotFound("service %s is not registered", n)
+				return nil, 0, fault.New(fault.NotFound, "service %s is not registered", n)
 			}
 			if !reconciled(r) {
-				return nil, 0, kit.Conflict("service %s is not installed; there is nothing to reconcile", n)
+				return nil, 0, fault.New(fault.Conflict, "service %s is not installed; there is nothing to reconcile", n)
 			}
 			if !seen[n] {
 				seen[n] = true

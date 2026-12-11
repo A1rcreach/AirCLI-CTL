@@ -49,9 +49,9 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 // listed (prefixes). Imports not listed here are free for L3+ and
 // forbidden for L0–L2 by the purity rule.
 var thirdParty = map[string][]string{
-	"github.com/godbus/dbus": {"internal/adapter/sys/dbusx", "internal/testkit"},
+	"github.com/godbus/dbus": {"internal/primitive/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":     {"internal/adapter/sqlite", "test"},
-	"golang.org/x/sys/unix":  {"internal/adapter/sys", "internal/daemon", "internal/cli" /* terminal echo */},
+	"golang.org/x/sys/unix":  {"internal/primitive", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra": {"internal/cli", "cmd"},
 }
 
@@ -174,8 +174,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 	testkit := strings.HasPrefix(pkg, "internal/testkit")
 	for _, im := range f.Imports {
 		ip, _ := strconv.Unquote(im.Path.Value)
-		if ip == "os/exec" && pkg != "internal/adapter/sys/execx" && !testkit && !devTool(pkg) && !(isTest && strings.HasPrefix(pkg, "test")) {
-			add("exec", "os/exec may only be imported by internal/adapter/sys/execx (and test support, dev tools)")
+		if ip == "os/exec" && pkg != "internal/primitive/execx" && !testkit && !devTool(pkg) && !(isTest && strings.HasPrefix(pkg, "test")) {
+			add("exec", "os/exec may only be imported by internal/primitive/execx (and test support, dev tools)")
 		}
 		if isPure(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {
@@ -237,8 +237,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/core" && pkg != "internal/app/policy" && !isTest {
-				add("policy-entry", "only app/core may call Evaluate (single policy entry)")
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/dispatch" && pkg != "internal/app/policy" && !isTest {
+				add("policy-entry", "only app/dispatch may call Evaluate (single policy entry)")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

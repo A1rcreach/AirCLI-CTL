@@ -12,69 +12,81 @@ package journal
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// State is an operation's lifecycle state.
+type State = string
+
 // States.
 const (
-	Planned    = "planned"
-	Prepared   = "prepared"
-	Applied    = "applied"
-	Committed  = "committed"
-	RolledBack = "rolled_back"
+	Planned    State = "planned"
+	Prepared   State = "prepared"
+	Applied    State = "applied"
+	Committed  State = "committed"
+	RolledBack State = "rolled_back"
 )
 
-// Step is one persisted undo action.
-type Step struct {
-	Kind    string   `json:"kind"`
-	Path    string   `json:"path,omitempty"`
-	Backup  string   `json:"backup,omitempty"`
-	SHA256  string   `json:"sha256,omitempty"`
-	Mode    uint32   `json:"mode,omitempty"`
-	UID     int      `json:"uid,omitempty"`
-	GID     int      `json:"gid,omitempty"`
-	Unit    string   `json:"unit,omitempty"`
-	Backend string   `json:"backend,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Group   string   `json:"group,omitempty"`
-	Shell   string   `json:"shell,omitempty"`
-	Home    string   `json:"home,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
+// next is the lifecycle as a transition table; every state change goes
+// through it, so an illegal transition (commit after rollback, prepare
+// after apply, …) is a programming error caught at the transition.
+var next = map[State][]State{
+	Planned:  {Prepared, Applied, Committed, RolledBack},
+	Prepared: {Applied, Committed, RolledBack},
+	Applied:  {Committed, RolledBack},
 }
 
-// Step kinds.
-const (
-	RestoreFile = "restore_file" // Path ← Backup (Backup=="" → remove Path)
-	// Service steps run through the service's backend (Backend, Unit).
-	ArtifactRestore = "artifact_restore" // Unit ← Backup (Backup=="" → remove airctl's artifact)
-	ServiceStop     = "service_stop"
-	ServiceStart    = "service_start"
-	ServiceRestart  = "service_restart"
-	ServiceEnable   = "service_enable"
-	ServiceDisable  = "service_disable"
-	UserDelete      = "user_delete"   // Name
-	UserShell       = "user_shell"    // Name, Shell
-	GroupDelete     = "group_delete"  // Name
-	MemberRemove    = "member_remove" // Group, Name
-	MemberAdd       = "member_add"    // Group, Name
-	KeysRestore     = "keys_restore"  // Name(user) UID GID Home Backup ("" → empty file)
-	RemoveDirs      = "remove_dirs"   // Paths (deepest first, only if empty)
-	RemoveFile      = "remove_file"   // Path
-)
+func (o *Op) to(s State) error {
+	for _, n := range next[o.rec.State] {
+		if n == s {
+			o.rec.State = s
+			return nil
+		}
+	}
+	return fmt.Errorf("journal: operation %s: illegal transition %s → %s", o.rec.ID, o.rec.State, s)
+}
 
-// Effects executes undo steps (implemented by the app wiring over ports).
-type Effects interface {
-	Undo(ctx context.Context, s Step) error
+// Step is one persisted undo action: a compensator kind and its opaque
+// payload. The journal knows no domain: modules register the compensator
+// for each kind they record (see Compensate).
+type Step struct {
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// NewStep builds a step of kind with payload p (a plain JSON value).
+func NewStep[P any](kind string, p P) Step {
+	b, err := json.Marshal(p)
+	if err != nil {
+		panic(fmt.Sprintf("journal: step %s payload: %v", kind, err))
+	}
+	return Step{Kind: kind, Payload: b}
+}
+
+// Compensator reverts one step. Compensators must be idempotent:
+// re-running after a crash during recovery converges to the same state.
+type Compensator func(ctx context.Context, payload json.RawMessage) error
+
+// Compensate registers the typed compensator for kind (at wiring time).
+// Registering a kind twice is a wiring bug and panics.
+func Compensate[P any](j *Journal, kind string, fn func(ctx context.Context, p P) error) {
+	if _, dup := j.compensators[kind]; dup {
+		panic("journal: compensator registered twice: " + kind)
+	}
+	j.compensators[kind] = func(ctx context.Context, raw json.RawMessage) error {
+		var p P
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("decode %s payload: %w", kind, err)
+		}
+		return fn(ctx, p)
+	}
 }
 
 // Recoverer decides at recovery whether an unfinished operation already
@@ -86,12 +98,30 @@ type Recoverer struct {
 
 // Journal drives operations.
 type Journal struct {
-	Store      port.Store
-	Effects    Effects
-	Files      port.Files
-	BackupRoot string // <state>/backups
-	Now        func() time.Time
-	Recoverers map[string]Recoverer
+	store        port.Store
+	files        port.Files
+	backupRoot   string // <state>/backups
+	now          func() time.Time
+	recoverers   map[string]Recoverer
+	compensators map[string]Compensator
+}
+
+// New builds a journal over store, keeping backups under backupRoot. It
+// registers the file compensators it owns itself (see files.go).
+func New(store port.Store, files port.Files, backupRoot string, now func() time.Time) *Journal {
+	j := &Journal{store: store, files: files, backupRoot: backupRoot, now: now,
+		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}}
+	j.registerFiles()
+	return j
+}
+
+// Recoverer registers the recoverer of operation type typ. Every journaled
+// operation type needs one; Begin refuses types without.
+func (j *Journal) Recoverer(typ string, r Recoverer) {
+	if _, dup := j.recoverers[typ]; dup {
+		panic("journal: recoverer registered twice: " + typ)
+	}
+	j.recoverers[typ] = r
 }
 
 // Op is one running operation.
@@ -117,16 +147,16 @@ func newID() string {
 // Begin records a planned operation. check runs in the same transaction
 // (to reserve objects / reject conflicts atomically).
 func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
-	if _, ok := j.Recoverers[typ]; !ok {
+	if _, ok := j.recoverers[typ]; !ok {
 		return nil, fmt.Errorf("operation type %s has no recoverer", typ)
 	}
 	pb, err := json.Marshal(plan)
 	if err != nil {
 		return nil, err
 	}
-	now := j.Now().Unix()
+	now := j.now().Unix()
 	o := &Op{j: j, rec: port.Operation{ID: newID(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
-	err = j.Store.Write(ctx, func(tx port.Tx) error {
+	err = j.store.Write(ctx, func(tx port.Tx) error {
 		if check != nil {
 			if err := check(tx); err != nil {
 				return err
@@ -143,11 +173,11 @@ func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, pl
 
 // BackupDir returns (creating) <state>/backups/<op id>.
 func (o *Op) BackupDir() (string, error) {
-	dir := path.Join(o.j.BackupRoot, o.rec.ID)
-	if err := o.j.Files.EnsureDir(o.j.BackupRoot, 0o700, 0, 0); err != nil {
+	dir := path.Join(o.j.backupRoot, o.rec.ID)
+	if err := o.j.files.EnsureDir(o.j.backupRoot, 0o700, 0, 0); err != nil {
 		return "", err
 	}
-	if err := o.j.Files.EnsureDir(dir, 0o700, 0, 0); err != nil {
+	if err := o.j.files.EnsureDir(dir, 0o700, 0, 0); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -156,8 +186,8 @@ func (o *Op) BackupDir() (string, error) {
 func (o *Op) save(ctx context.Context, fn func(port.Tx) error) error {
 	ub, _ := json.Marshal(o.undo)
 	o.rec.Undo = string(ub)
-	o.rec.UpdatedAt = o.j.Now().Unix()
-	return o.j.Store.Write(ctx, func(tx port.Tx) error {
+	o.rec.UpdatedAt = o.j.now().Unix()
+	return o.j.store.Write(ctx, func(tx port.Tx) error {
 		if err := tx.UpdateOp(o.rec); err != nil {
 			return err
 		}
@@ -176,7 +206,9 @@ func (o *Op) Undo(ctx context.Context, steps ...Step) error {
 
 // Prepared marks that all undo material is in place.
 func (o *Op) Prepared(ctx context.Context) error {
-	o.rec.State = Prepared
+	if err := o.to(Prepared); err != nil {
+		return err
+	}
 	if err := o.save(ctx, nil); err != nil {
 		return err
 	}
@@ -186,7 +218,9 @@ func (o *Op) Prepared(ctx context.Context) error {
 
 // Applied marks that side effects were executed.
 func (o *Op) Applied(ctx context.Context) error {
-	o.rec.State = Applied
+	if err := o.to(Applied); err != nil {
+		return err
+	}
 	if err := o.save(ctx, nil); err != nil {
 		return err
 	}
@@ -197,7 +231,9 @@ func (o *Op) Applied(ctx context.Context) error {
 // Commit finishes the operation; fn's database changes commit atomically
 // with the state change.
 func (o *Op) Commit(ctx context.Context, fn func(port.Tx) error) error {
-	o.rec.State = Committed
+	if err := o.to(Committed); err != nil {
+		return err
+	}
 	return o.save(ctx, fn)
 }
 
@@ -210,7 +246,9 @@ func (o *Op) Abort(ctx context.Context, cause error) error {
 
 func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error) {
 	undoErr = o.j.replay(ctx, o.undo)
-	o.rec.State = RolledBack
+	if err := o.to(RolledBack); err != nil {
+		return undoErr, err
+	}
 	msg := ""
 	if cause != nil {
 		msg = cause.Error()
@@ -226,7 +264,12 @@ func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error)
 func (j *Journal) replay(ctx context.Context, steps []Step) error {
 	var errs []error
 	for i := len(steps) - 1; i >= 0; i-- {
-		if err := j.Effects.Undo(ctx, steps[i]); err != nil {
+		c, ok := j.compensators[steps[i].Kind]
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s: no compensator registered", steps[i].Kind))
+			continue
+		}
+		if err := c(ctx, steps[i].Payload); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", steps[i].Kind, err))
 		}
 	}
@@ -244,7 +287,7 @@ type RecoveryReport struct {
 func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	var rep RecoveryReport
 	var ops []port.Operation
-	if err := j.Store.Read(ctx, func(tx port.Tx) error {
+	if err := j.store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		ops, err = tx.UnfinishedOps()
 		return err
@@ -257,7 +300,7 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}
-		r := j.Recoverers[rec.Type]
+		r := j.recoverers[rec.Type]
 		if r.Verify != nil && rec.State != Planned {
 			done, commit, err := r.Verify(ctx, rec)
 			if err == nil && done {
@@ -278,46 +321,6 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	return rep, nil
 }
 
-// BackupFile snapshots abs into the operation's backup directory and
-// returns the RestoreFile step that puts it back (or removes abs when it
-// did not exist). The caller persists the step with Undo before writing.
-func (o *Op) BackupFile(abs string) (Step, error) {
-	data, fi, err := o.j.Files.ReadFile(abs, 16<<20)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Step{Kind: RestoreFile, Path: abs}, nil
-		}
-		return Step{}, err
-	}
-	dir, err := o.BackupDir()
-	if err != nil {
-		return Step{}, err
-	}
-	o.seq++
-	b := path.Join(dir, fmt.Sprintf("%02d-%s", o.seq, path.Base(abs)))
-	if err := o.j.Files.CreateExcl(b, data, 0o600, 0, 0); err != nil {
-		return Step{}, err
-	}
-	sum := sha256.Sum256(data)
-	return Step{Kind: RestoreFile, Path: abs, Backup: b, SHA256: hex.EncodeToString(sum[:]), Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
-}
-
-// BackupArtifact keeps a copy of a service artifact (the body the backend
-// uses now) and returns the step that reinstalls it. A nil body means
-// "no airctl artifact": the step removes it.
-func (o *Op) BackupArtifact(backend service.BackendKind, name string, body []byte) (Step, error) {
-	st := Step{Kind: ArtifactRestore, Backend: string(backend), Unit: name}
-	if body == nil {
-		return st, nil
-	}
-	b, err := o.SaveBackup(name, body)
-	if err != nil {
-		return Step{}, err
-	}
-	st.Backup, st.SHA256 = b, service.TextDigest(body)
-	return st, nil
-}
-
 // SaveBackup stores data under the backup directory and returns its path.
 func (o *Op) SaveBackup(name string, data []byte) (string, error) {
 	dir, err := o.BackupDir()
@@ -326,5 +329,5 @@ func (o *Op) SaveBackup(name string, data []byte) (string, error) {
 	}
 	o.seq++
 	b := path.Join(dir, fmt.Sprintf("%02d-%s", o.seq, name))
-	return b, o.j.Files.CreateExcl(b, data, 0o600, 0, 0)
+	return b, o.j.files.CreateExcl(b, data, 0o600, 0, 0)
 }

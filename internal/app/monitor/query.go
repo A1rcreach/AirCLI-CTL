@@ -2,17 +2,18 @@ package monitor
 
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-func (m *Module) items(c *kit.Call) (any, error) {
+func (m *Module) items(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorItemsParams)
 	switch dm.Category(p.Category) {
 	case "", dm.Registered, dm.Unregistered, dm.System:
 	default:
-		return nil, kit.Invalid("category must be registered, unregistered or system")
+		return nil, fault.New(fault.Invalid, "category must be registered, unregistered or system")
 	}
 	res := api.MonitorItemsResult{Registered: []api.MonitorItem{}, Unregistered: []api.MonitorItem{}, System: []api.MonitorItem{}}
 	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
@@ -53,7 +54,7 @@ func scanInfo(s port.MonitorScan) api.MonitorScanInfo {
 		Entries: s.Entries, Findings: s.Findings, Error: s.Error}
 }
 
-func (m *Module) findings(c *kit.Call) (any, error) {
+func (m *Module) findings(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorFindingsParams)
 	res := api.MonitorFindingsResult{Findings: []api.MonitorFinding{}}
 	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
@@ -68,4 +69,4 @@ func (m *Module) findings(c *kit.Call) (any, error) {
 }
 
 // scanOp runs a full scan now (monitor.scan).
-func (m *Module) scanOp(c *kit.Call) (any, error) { return m.Full(c.Ctx) }
+func (m *Module) scanOp(c *module.Call) (any, error) { return m.Full(c.Ctx) }

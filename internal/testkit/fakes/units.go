@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -56,28 +57,17 @@ func (u *Units) Reload(ctx context.Context) error {
 	return nil
 }
 
-type unitErr struct{ code, msg string }
-
-func (e *unitErr) Error() string   { return e.msg }
-func (e *unitErr) AirCode() string { return e.code }
-func (e *unitErr) Unwrap() error {
-	if e.code == "AIR-NOTFOUND" {
-		return port.ErrNotFound
-	}
-	return nil
-}
-
 func (u *Units) job(verb, unit string, fn func(s *port.UnitStatus)) (port.JobResult, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, verb+" "+unit)
 	if !u.has(unit) {
-		return "", &unitErr{"AIR-NOTFOUND", "unit " + unit + " not found"}
+		return "", fault.New(fault.NotFound, "%s", "unit "+unit+" not found")
 	}
 	if verb != "stop" && u.FailOn[unit] {
 		s := u.st(unit)
 		s.ActiveState, s.SubState = "failed", "failed"
-		return "failed", &unitErr{"AIR-UNIT", verb + " " + unit + ": job result failed"}
+		return "failed", fault.New(fault.Unit, "%s", verb+" "+unit+": job result failed")
 	}
 	fn(u.st(unit))
 	return "done", nil
@@ -206,7 +196,7 @@ func (u *Units) Status(ctx context.Context, unit string) (port.UnitStatus, error
 		if s, ok := u.State[unit]; ok && s.ActiveState == "active" {
 			return *s, nil
 		}
-		return port.UnitStatus{Name: unit, LoadState: "not-found"}, &unitErr{"AIR-NOTFOUND", "unit " + unit + " not found"}
+		return port.UnitStatus{Name: unit, LoadState: "not-found"}, fault.New(fault.NotFound, "%s", "unit "+unit+" not found")
 	}
 	s := *u.st(unit)
 	s.LoadState = "loaded"
@@ -246,7 +236,7 @@ func (u *Units) RunTransient(ctx context.Context, name string, argv []string, en
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, "transient "+name+" "+strings.Join(argv, " "))
 	if strings.Contains(strings.Join(argv, " "), "fail") {
-		return "failed", 100, &unitErr{"AIR-UNIT", "failed"}
+		return "failed", 100, fault.New(fault.Unit, "%s", "failed")
 	}
 	return "done", 0, nil
 }

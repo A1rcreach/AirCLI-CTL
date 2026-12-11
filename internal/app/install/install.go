@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -111,7 +112,7 @@ func (in *Installer) loadConfig() error {
 			return err
 		}
 		in.Config = c
-	case !errors.Is(err, port.ErrNotFound) && !isNotExist(err):
+	case !errors.Is(err, fault.NotFound) && !isNotExist(err):
 		return err
 	}
 	return in.Config.Validate()
@@ -211,7 +212,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 // ensureOps creates the shared ops account on a fresh host: a no-login
 // user whose primary group is the ops group.
 func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
-	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, port.ErrNotFound) {
+	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, fault.NotFound) {
 		if err := in.Accounts.CreateUser(ctx, in.Config.OpsUser); err != nil {
 			return account.Group{}, fmt.Errorf("create ops user: %w", err)
 		}
@@ -222,7 +223,7 @@ func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
 	} else if err != nil {
 		return account.Group{}, err
 	}
-	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, port.ErrNotFound) {
+	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, fault.NotFound) {
 		if err := in.Accounts.CreateGroup(ctx, in.Config.OpsGroup); err != nil {
 			return account.Group{}, err
 		}

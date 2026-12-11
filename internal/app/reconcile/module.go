@@ -13,14 +13,14 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the reconcile use-case module.
 type Module struct {
-	Env        kit.Env
+	Env        module.Env
 	Store      port.Store
 	Journal    *journal.Journal
 	Backends   port.Backends
@@ -45,14 +45,14 @@ type Module struct {
 }
 
 // Defs returns the module's operations.
-func (m *Module) Defs() []kit.OpDef {
+func (m *Module) Defs() []module.OpDef {
 	one := func(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-		return kit.ServiceResource(tx, params.(*api.ReconcileCorrectParams).Name, m.Env.Ops())
+		return module.ServiceResource(tx, params.(*api.ReconcileCorrectParams).Name, m.Env.Ops())
 	}
-	return []kit.OpDef{
+	return []module.OpDef{
 		{Op: api.OpServiceSetDesired, Resource: m.desiredResource, Handler: m.setDesired},
-		{Op: api.OpReconcilePlan, Resource: kit.NoResource, Handler: m.plan},
-		{Op: api.OpReconcileStatus, Resource: kit.NoResource, Handler: m.status},
+		{Op: api.OpReconcilePlan, Resource: module.NoResource, Handler: m.plan},
+		{Op: api.OpReconcileStatus, Resource: module.NoResource, Handler: m.status},
 		{Op: api.OpReconcileApply, Resource: m.planResource, Handler: m.apply},
 		{Op: api.OpReconcileCorrect, Resource: one, Handler: m.correctOp},
 	}
@@ -70,7 +70,7 @@ func (m *Module) planResource(_ context.Context, tx port.Tx, _ access.Subject, p
 		return r, nil
 	}
 	for _, name := range sp.scope {
-		f, err := kit.ServiceFacts(tx, name, m.Env.Ops())
+		f, err := module.ServiceFacts(tx, name, m.Env.Ops())
 		if err != nil {
 			return r, err
 		}

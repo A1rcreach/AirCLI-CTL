@@ -2,14 +2,16 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -34,21 +36,21 @@ func actions(ds []dr.Drift, level string) []string {
 
 // apply implements reconcile.apply (admin): the plan must still describe
 // the actual state — every service fingerprint is recomputed and compared.
-func (m *Module) apply(c *kit.Call) (any, error) {
+func (m *Module) apply(c *module.Call) (any, error) {
 	id := c.Params.(*api.ReconcileApplyParams).PlanID
 	if !planIDRe.MatchString(id) {
-		return nil, kit.Invalid("invalid plan id %q", id)
+		return nil, fault.New(fault.Invalid, "invalid plan id %q", id)
 	}
 	sp, ok := m.take(id)
 	if !ok {
-		return nil, kit.NotFound("plan %s does not exist or expired (plans live %s and not across daemon restarts); run reconcile plan", id, m.ttl())
+		return nil, fault.New(fault.NotFound, "plan %s does not exist or expired (plans live %s and not across daemon restarts); run reconcile plan", id, m.ttl())
 	}
 	subs, _, err := m.snapshot(c.Ctx, sp.scope)
 	if err != nil {
-		return nil, kit.Conflict("plan %s no longer applies: %v", id, kit.Map(err))
+		return nil, fault.New(fault.Conflict, "plan %s no longer applies: %v", id, err)
 	}
 	if d := digest(subs); d != sp.digest {
-		return nil, kit.Conflict("actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
+		return nil, fault.New(fault.Conflict, "actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
 	}
 	res := api.ApplyResult{PlanID: id, Applied: []api.Correction{}}
 	reported := 0
@@ -63,7 +65,7 @@ func (m *Module) apply(c *kit.Call) (any, error) {
 			c.OpID = opID
 		}
 		if err != nil {
-			return nil, kit.Errorf(api.AsError(kit.Map(err)).Code, "correcting %s (after %d earlier corrections): %v", s.rec.Name(), len(res.Applied), kit.Map(err))
+			return nil, fmt.Errorf("correcting %s (after %d earlier corrections): %w", s.rec.Name(), len(res.Applied), err)
 		}
 		res.Applied = append(res.Applied, api.Correction{Service: s.rec.Name(), OpID: opID, Actions: acts})
 	}
@@ -71,17 +73,51 @@ func (m *Module) apply(c *kit.Call) (any, error) {
 	return res, nil
 }
 
+// Undo kinds: the inverse of each correction, run through the backend.
+const (
+	undoStart   = "reconcile.start"
+	undoStop    = "reconcile.stop"
+	undoEnable  = "reconcile.enable"
+	undoDisable = "reconcile.disable"
+)
+
+type target struct {
+	Backend svc.BackendKind `json:"backend"`
+	Unit    string          `json:"unit"`
+}
+
 func undoOf(action string, spec svc.Spec) journal.Step {
-	kind := journal.ServiceEnable
+	kind := undoEnable
 	switch action {
 	case dr.ActStart:
-		kind = journal.ServiceStop
+		kind = undoStop
 	case dr.ActStop:
-		kind = journal.ServiceStart
+		kind = undoStart
 	case dr.ActEnable:
-		kind = journal.ServiceDisable
+		kind = undoDisable
 	}
-	return journal.Step{Kind: kind, Backend: string(spec.Backend), Unit: spec.Unit.Name}
+	return journal.NewStep(kind, target{Backend: spec.Backend, Unit: spec.Unit.Name})
+}
+
+// RegisterCompensators registers the correction undo kinds with j.
+func (m *Module) RegisterCompensators(j *journal.Journal) {
+	run := func(kind string, fn func(ctx context.Context, b port.Backend, unit string) error, absentOK bool) {
+		journal.Compensate(j, kind, func(ctx context.Context, t target) error {
+			b, err := m.Backends.For(t.Backend)
+			if err != nil {
+				return err
+			}
+			err = fn(ctx, b, t.Unit)
+			if absentOK && errors.Is(err, fault.NotFound) {
+				return nil
+			}
+			return err
+		})
+	}
+	run(undoStop, func(ctx context.Context, b port.Backend, u string) error { _, err := b.Stop(ctx, u); return err }, true)
+	run(undoStart, func(ctx context.Context, b port.Backend, u string) error { _, err := b.Start(ctx, u); return err }, false)
+	run(undoEnable, func(ctx context.Context, b port.Backend, u string) error { return b.SetEnabled(ctx, u, true) }, false)
+	run(undoDisable, func(ctx context.Context, b port.Backend, u string) error { return b.SetEnabled(ctx, u, false) }, true)
 }
 
 func verify(o port.Observation, action string) bool {
@@ -100,17 +136,17 @@ func verify(o port.Observation, action string) bool {
 // correctOp implements reconcile.correct: the reconciler (an internal
 // subject, authorized by policy like any caller) executes the corrections
 // the auto policy permits on one service, re-observed now.
-func (m *Module) correctOp(c *kit.Call) (any, error) {
+func (m *Module) correctOp(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcileCorrectParams)
 	subs, _, err := m.snapshot(c.Ctx, []string{p.Name})
 	if err != nil {
 		return nil, err
 	}
 	if len(subs) != 1 {
-		return nil, kit.NotFound("service %s is not reconciled", p.Name)
+		return nil, fault.New(fault.NotFound, "service %s is not reconciled", p.Name)
 	}
 	s := subs[0]
-	if err := kit.Stale(c.Grant, s.rec.Revision); err != nil {
+	if err := module.Stale(c.Grant, s.rec.Revision); err != nil {
 		return nil, err
 	}
 	want := map[string]bool{}
@@ -151,7 +187,7 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 			return err
 		}
 		if cur.Revision != s.rec.Revision {
-			return kit.Conflict("service %s changed since it was observed", s.rec.Name())
+			return fault.New(fault.Conflict, "service %s changed since it was observed", s.rec.Name())
 		}
 		return nil
 	})
@@ -199,7 +235,7 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 	}
 	for _, a := range acts {
 		if !verify(st, a) {
-			return fail(kit.Errorf(api.CodeUnit, "%s %s did not converge: %s/%s (%s)", a, unit, st.ActiveState, st.SubState, st.UnitFileState))
+			return fail(fault.New(fault.Unit, "%s %s did not converge: %s/%s (%s)", a, unit, st.ActiveState, st.SubState, st.UnitFileState))
 		}
 	}
 	if err := op.Commit(ctx, nil); err != nil {

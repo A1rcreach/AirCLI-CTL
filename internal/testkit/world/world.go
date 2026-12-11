@@ -13,18 +13,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/backendsel"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
@@ -53,7 +53,7 @@ type World struct {
 	Mounts     *fakes.Mounts
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
-	App        *core.App
+	App        *wiring.App
 	// Options in effect.
 	Opts Options
 
@@ -130,10 +130,10 @@ func (w *World) start() {
 	db := teststore.Open(t, w.DBPath)
 	w.DB = db
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	app, err := core.Build(core.Deps{
+	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts,
-		Backends: backendsel.New(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
+		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,

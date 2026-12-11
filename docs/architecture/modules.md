@@ -1879,7 +1879,7 @@ CREATE TABLE plugins(
 - **在途的连接会被断开**：已发出但未完成的写请求，客户端收到的是连接断开，不是结果。CLI 对写操作**不自动重试**，提示"用 `airctl audit list --request-id` 或 journal 查看是否已完成"。这正是审计"先意图后结果"（§9.4）能帮上的地方。
 - 这是**重启式升级**，不是进程内热补丁：不做 fd 传递、不让新旧进程并存。理由：socket 激活已经解决了"监听不断"，再做并存要让两个进程同时写同一个 SQLite，风险大于收益。
 
-systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutStopSec=30`、`WatchdogSec`（由基础框架任务提供心跳后启用）。
+systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutStopSec=30`；`WatchdogSec=30s` 已由基础框架任务启用（守护进程按 `WATCHDOG_USEC` 的一半发送 `WATCHDOG=1`）。
 
 ### 15.3 配置迁移与数据库迁移：预留，正式发布后才启用
 

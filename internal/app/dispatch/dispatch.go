@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -91,9 +92,19 @@ func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err 
 // Handle serves one request frame. reply sends a response (the dispatcher
 // sets its ID) and reports whether the client is still there. Handle
 // returns false when the connection must close.
-func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply func(api.Response) bool) bool {
+func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply func(api.Response) bool) (alive bool) {
 	ctx = d.request(ctx)
 	rid := module.RequestID(ctx)
+	defer func() {
+		// last line of defence: a panic outside a handler (encoding,
+		// streaming) answers this request and closes the connection
+		var err error
+		d.recovered(ctx, "dispatch", &err)
+		if err != nil {
+			_ = reply(api.Response{Error: toAPI(err), RequestID: rid})
+			alive = false
+		}
+	}()
 	var req api.Request
 	if err := api.DecodeStrict(raw, &req); err != nil {
 		// an unreadable frame is not hashed: it might hold a secret value
@@ -128,7 +139,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		}
 		raw = redacted(req.Op, r.Redacted())
 	}
-	alive := true
+	alive = true
 	var emit func(any) error
 	if spec.Stream {
 		emit = func(v any) error {
@@ -178,7 +189,12 @@ func (d *Dispatcher) request(ctx context.Context) context.Context {
 }
 
 // decide loads the resource and evaluates policy once.
-func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.OpDef, params any) (access.Request, access.Decision, error) {
+func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.OpDef, params any) (r access.Request, dec access.Decision, err error) {
+	defer d.recovered(ctx, string(def.Op), &err)
+	return d.evaluate(ctx, s, def, params)
+}
+
+func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.OpDef, params any) (access.Request, access.Decision, error) {
 	r := access.Request{Subject: s, Op: string(def.Op), Class: def.Class, Write: def.Effect.Write()}
 	res, err := def.Resource(ctx, s, params)
 	if err != nil {
@@ -227,7 +243,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	if serial {
 		d.writeMu.Lock()
 	}
-	res, err := d.safeCall(def.Handler, call)
+	res, err := d.safeCall(op, def.Handler, call)
 	if serial {
 		d.writeMu.Unlock()
 	}
@@ -244,14 +260,21 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	return res, nil
 }
 
-func (d *Dispatcher) safeCall(h module.Handler, c *module.Call) (res any, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			d.Log.ErrorContext(c.Ctx, "handler panic", "panic", r)
-			err = api.Errorf(api.CodeInternal, "internal error")
-		}
-	}()
+func (d *Dispatcher) safeCall(op api.Op, h module.Handler, c *module.Call) (res any, err error) {
+	defer d.recovered(c.Ctx, string(op), &err)
 	return h(c)
+}
+
+// recovered turns a panic below it into a fault.Internal error and logs
+// it with the stack; the daemon keeps serving. Deferred by every step
+// that runs module code (resource loaders, handlers) and by Handle.
+func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	d.Log.ErrorContext(ctx, "panic recovered", "op", op, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+	*err = fault.New(fault.Internal, "internal error in %s (see the journal log for this request)", op)
 }
 
 func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) {
@@ -280,7 +303,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 var apiCodes = map[fault.Kind]api.Code{
 	fault.Invalid: api.CodeInvalid, fault.Unsafe: api.CodeUnsafe, fault.Denied: api.CodeDenied,
 	fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported,
-	fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec,
+	fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec, fault.Internal: api.CodeInternal,
 }
 
 // toAPI converts an error from below into the API error sent to the client.

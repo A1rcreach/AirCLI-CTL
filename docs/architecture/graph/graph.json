@@ -21,7 +21,7 @@
       ],
       "z": 0,
       "packages": 2,
-      "loc": 1092
+      "loc": 1095
     },
     {
       "level": 1,
@@ -67,7 +67,7 @@
       ],
       "z": 360,
       "packages": 19,
-      "loc": 9477
+      "loc": 9501
     },
     {
       "level": 5,
@@ -77,7 +77,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 198
+      "loc": 266
     },
     {
       "level": 6,
@@ -97,7 +97,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 546
+      "loc": 553
     }
   ],
   "nodes": [
@@ -109,7 +109,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 401,
+      "loc": 408,
       "testLoc": 18,
       "files": [
         {
@@ -122,7 +122,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 202
+          "loc": 209
         },
         {
           "name": "local.go",
@@ -792,12 +792,12 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 364,
-      "testLoc": 211,
+      "loc": 387,
+      "testLoc": 220,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 297
+          "loc": 320
         },
         {
           "name": "explain.go",
@@ -844,7 +844,7 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 533,
+      "loc": 534,
       "testLoc": 111,
       "files": [
         {
@@ -861,7 +861,7 @@
         },
         {
           "name": "units.go",
-          "loc": 63
+          "loc": 64
         }
       ],
       "imports": 6,
@@ -1352,16 +1352,20 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 198,
-      "testLoc": 127,
+      "loc": 266,
+      "testLoc": 164,
       "files": [
         {
           "name": "server.go",
-          "loc": 106
+          "loc": 115
         },
         {
           "name": "transport.go",
           "loc": 92
+        },
+        {
+          "name": "watchdog.go",
+          "loc": 59
         }
       ],
       "external": [
@@ -1687,12 +1691,12 @@
       "group": "fault",
       "module": "fault",
       "doc": "Package fault defines the error kinds every layer reports.",
-      "loc": 60,
+      "loc": 63,
       "testLoc": 29,
       "files": [
         {
           "name": "fault.go",
-          "loc": 60
+          "loc": 63
         }
       ],
       "imports": 0,
@@ -3383,8 +3387,8 @@
   ],
   "stats": {
     "packages": 75,
-    "loc": 24931,
-    "testLoc": 5064,
+    "loc": 25033,
+    "testLoc": 5110,
     "edges": 322,
     "violations": 0,
     "unassigned": 0

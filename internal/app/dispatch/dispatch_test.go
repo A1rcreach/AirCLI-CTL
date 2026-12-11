@@ -83,6 +83,8 @@ func setup(t *testing.T, uid uint32) *fixture {
 			return nil, nil
 		}},
 		api.OpSystemHealth: {Op: api.OpSystemHealth, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
+		api.OpSystemStatus: {Op: api.OpSystemStatus, Class: pub, Effect: r, Handler: func(*module.Call) (any, error) { return nil, nil },
+			Resource: func(context.Context, access.Subject, any) (access.Resource, error) { panic("loader boom") }},
 		api.OpReconcileCorrect: {Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Resource: module.NoResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
 			return nil, nil
@@ -204,6 +206,13 @@ func TestStreamAndPanicIsolation(t *testing.T) {
 	r = f.call(t, s, map[string]any{"id": "2", "op": "system.health", "params": map[string]any{}})
 	if r[0].Error == nil || r[0].Error.Code != api.CodeInternal {
 		t.Fatalf("panic: %+v", r)
+	}
+	if r[0].RequestID == "" {
+		t.Fatalf("no request id: %+v", r[0])
+	}
+	r = f.call(t, s, map[string]any{"id": "2b", "op": "system.status", "params": map[string]any{}})
+	if r[0].Error == nil || r[0].Error.Code != api.CodeInternal {
+		t.Fatalf("loader panic: %+v", r)
 	}
 	if r = f.call(t, s, map[string]any{"id": "3", "op": "system.whoami", "params": map[string]any{}}); !r[0].OK {
 		t.Fatalf("after panic: %+v", r)

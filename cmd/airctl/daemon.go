@@ -165,6 +165,13 @@ func runDaemon(configPath, listen string) error {
 		return err
 	}
 	_ = daemon.Notify("READY=1\nSTATUS=serving")
+	every, err := daemon.StartWatchdog(ctx)
+	if err != nil {
+		return err
+	}
+	if every > 0 {
+		log.Info("watchdog heartbeat", "every", every.String())
+	}
 	log.Info("airctld serving", "version", version, "root", cfg.Root)
 	err = a.server.Serve(ctx, ln)
 	_ = daemon.Notify("STOPPING=1")

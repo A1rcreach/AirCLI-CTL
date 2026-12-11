@@ -3,9 +3,11 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -56,6 +58,13 @@ func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
+			defer func() {
+				// a panic in one connection never takes the daemon down
+				if r := recover(); r != nil {
+					s.Log.Error("panic recovered in connection", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+					c.Close()
+				}
+			}()
 			s.handleConn(ctx, c)
 		}()
 	}

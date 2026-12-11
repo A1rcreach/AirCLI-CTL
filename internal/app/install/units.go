@@ -47,6 +47,7 @@ func RenderService(binary, config string) (string, error) {
 		"ExecStart=" + binary + " daemon --config " + config + "\n" +
 		"Restart=on-failure\n" +
 		"RestartSec=2s\n" +
+		"WatchdogSec=30s\n" +
 		"UMask=0077\n" +
 		"LimitCORE=0\n" +
 		"NoNewPrivileges=yes\n" +

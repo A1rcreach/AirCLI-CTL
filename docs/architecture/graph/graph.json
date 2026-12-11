@@ -1233,7 +1233,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 1364,
-      "testLoc": 0,
+      "testLoc": 55,
       "files": [
         {
           "name": "commands.go",
@@ -3218,7 +3218,7 @@
   "stats": {
     "packages": 72,
     "loc": 24472,
-    "testLoc": 4841,
+    "testLoc": 4896,
     "edges": 300,
     "violations": 0,
     "unassigned": 0

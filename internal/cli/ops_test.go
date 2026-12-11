@@ -1,0 +1,55 @@
+package cli
+
+import (
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/spf13/cobra"
+)
+
+// opNames are the operations without a command of their own name:
+// notify.read_all is "notify read --all"; reconcile.correct is issued only
+// by the daemon's reconciler.
+var opNames = map[api.Op]bool{api.OpNotifyReadAll: true, api.OpReconcileCorrect: true}
+
+// opOf maps a command path to its operation name: the path joined by ".",
+// "-" written "_", and top-level commands under "system.".
+func opOf(path []string) api.Op {
+	if len(path) == 1 {
+		path = []string{"system", path[0]}
+	}
+	return api.Op(strings.ReplaceAll(strings.Join(path, "."), "-", "_"))
+}
+
+// One name per concept: every command is named after its operation and
+// every operation a user can issue has a command.
+func TestCommandsMatchOperations(t *testing.T) {
+	root := NewRoot(io.Discard, strings.NewReader(""))
+	seen := map[api.Op]bool{}
+	var walk func(c *cobra.Command, path []string)
+	walk = func(c *cobra.Command, path []string) {
+		for _, k := range c.Commands() {
+			p := append(append([]string{}, path...), k.Name())
+			if k.HasSubCommands() {
+				walk(k, p)
+				continue
+			}
+			op := opOf(p)
+			if _, ok := api.Ops[op]; !ok {
+				t.Errorf("command %q has no operation %s", strings.Join(p, " "), op)
+			}
+			seen[op] = true
+		}
+	}
+	walk(root, nil)
+	for op := range api.Ops {
+		if !seen[op] && !opNames[op] {
+			t.Errorf("operation %s has no command", op)
+		}
+		if seen[op] && opNames[op] {
+			t.Errorf("operation %s is listed as an exception but has a command", op)
+		}
+	}
+}

@@ -152,7 +152,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 ## 2. API op 表
 
-类别列即 `app/policy` 内置类别；★ = 新增 op；S = Sensitive；W = 写；资源列是资源载入器载入的东西。
+类别列即各模块 op 表里声明的 `access.Class`；★ = 新增 op；S = Sensitive；W = 写；资源列是资源载入器载入的东西。权威的 op/类别/效果表是 `docs/spec/api.md`（由测试与代码核对）。
 
 | op | 类别 | W | S | 资源 |
 |---|---|---|---|---|
@@ -164,7 +164,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
 | service.adopt / restore / register | AdminOnly（不可下放） | W | | service |
-| service.run_as.approve / revoke_run_as / approve_sandbox / revoke_sandbox | AdminOnly（不可下放） | W | | service |
+| service.run_as.approve / run_as.revoke / sandbox.approve / sandbox.revoke（`app/service/approval`） | AdminOnly（不可下放） | W | | service |
 | service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
 | reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
@@ -177,11 +177,11 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | secret.list ★ / secret.show ★ | AdminOnly | | | secret |
 | secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
 | notify.list ★ / notify.count ★ | PublicRead（Scope=own/full） | | | none |
-| notify.read ★ / mark_unread ★ / mark_all_read ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
+| notify.read ★ / notify.unread ★ / notify.read_all ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
 | user.* / group.* | AdminOnly（list/show 为 PublicRead） | W | | user/group |
-| key.list | PublicRead | | | user |
-| key.add / disable / enable / revoke / rotate | SelfOrAdmin | W | | key |
-| key.generate / key.cleanup | AdminOnly | W | | user |
+| sshkey.list | SelfOrAdmin | | | sshkey |
+| sshkey.add / disable / enable / revoke / rotate | SelfOrAdmin | W | | sshkey |
+| sshkey.generate / sshkey.cleanup | AdminOnly | W | | user |
 | sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
 | audit.list / verify / anchor | AdminOnly | | | system |
@@ -189,7 +189,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
 | policy.explain ★ | PublicRead（只能解释自己；admin 可 `--as`） | | | 任意 |
 
-`notify.mark_*` 与 `monitor.scan` 只写自己的表，不进 journal（没有外部副作用），但仍走单写锁与审计。
+`notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
 
 ## 3. CLI 命令面（新增/变化部分）
 

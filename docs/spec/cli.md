@@ -106,11 +106,11 @@
 
 | Python 版 | Go 版 |
 |---|---|
-| `bot add/list/show/remove/rotate/key-cleanup` | `user … --kind bot`、`key …` |
+| `bot add/list/show/remove/rotate/key-cleanup` | `user … --kind bot`、`sshkey …` |
 | `service list`、`service-list`、`systemd list`、`list` | `service list [--all]` |
 | `user grant-sudo/revoke-sudo` | `user sudo grant/revoke` |
 | `user rotate`、`ssh rotate` | `sshkey rotate` |
-| `ssh add/verify/disable/enable/revoke/list` | `key …`（verify 并入 `sshkey list` 的 live 对照） |
+| `ssh add/verify/disable/enable/revoke/list` | `sshkey …`（verify 并入 `sshkey list` 的 live 对照） |
 | `ssh config` | `sshd show/set` |
 | `audit`（未登记 unit 检查） | `monitor items/findings` 与 `status`（漂移） |
 | `audit-log`、`events`、`alerts` | `audit list/verify`、`events`、`notify …` |

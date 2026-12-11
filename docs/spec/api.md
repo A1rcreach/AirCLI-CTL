@@ -1,6 +1,6 @@
 # API
 
-本文件描述线协议、操作表与错误码。操作表由代码（`internal/api/ops.go` 的 `api.Ops` 与 `internal/app/policy/builtin.go` 的 `policy.Classes`）生成，二者不一致时以代码为准并更新本表。
+本文件描述线协议、操作表与错误码。操作表由代码生成：线协议部分来自 `internal/api/ops.go` 的 `api.Ops`，类别与效果来自各模块的 op 表（`module.OpDef`）；`internal/app/wiring` 的 `TestAPIDocMatchesOps` 保证本表与代码一致（`AIRCTL_WRITE_DOC=1` 重新生成）。
 
 ## 传输
 
@@ -15,7 +15,7 @@
 // 响应
 {"id":"c1","ok":true,"result":{}}
 {"id":"c1","ok":false,"error":{"code":"AIR-DENIED","message":"…"}}
-// 流式（events.list follow=true）：多条 ok 响应带 "more":true，最后一条 "more":false
+// 流式（system.events follow=true）：多条 ok 响应带 "more":true，最后一条 "more":false
 ```
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
@@ -23,7 +23,7 @@
 
 ## 授权
 
-唯一的策略入口是 `core.Dispatcher`：每个 op 恰好一条类别（`policy.Classes`），启动时校验“操作表 = handler 表 = 类别表”，并要求“非本地写操作 = 有 Recoverer 的操作”，不一致拒绝启动。
+唯一的授权入口是 `app/dispatch.Dispatcher`：每个 op 在所属模块的 op 表里恰好声明一条类别（`access.Class`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、类别与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
 
 | 类别 | 判定 |
 |---|---|
@@ -35,39 +35,31 @@
 
 写操作分两种：
 
-- **写（journal）**：有外部副作用，经 journal（planned → prepared → applied → committed/rolled_back）执行，由 dispatcher 串行化，崩溃后由该 op 的 Recoverer 收尾。
-- **本地写**（`api.Spec.Local`）：只改本模块自己的记账表（`monitor.scan`、`notify.mark_*`），审计但不入 journal、不占写锁。
+- **写（journal）**（`module.Journaled`）：有外部副作用，经 journal（planned → prepared → applied → committed/rolled_back）执行，由 dispatcher 串行化，崩溃后由该 op 的 Recoverer 收尾。
+- **本地写**（`module.Local`）：只改本模块自己的记账表（`monitor.scan`、`notify.read`/`unread`/`read_all`），审计但不入 journal、不占写锁。
 
 ## 操作表
 
-| op | 类别 | 写 | params |
+<!-- ops:begin -->
+| op | 类别 | 效果 | params |
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
 | `audit.anchor` | admin-only |  | `{}` |
 | `audit.list` | admin-only |  | `{limit}` |
 | `audit.verify` | admin-only |  | `{}` |
-| `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `group.add_member` | admin-only | 写（journal） | `{group, user}` |
 | `group.create` | admin-only | 写（journal） | `{name}` |
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
-| `sshkey.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
-| `sshkey.cleanup` | admin-only | 写（journal） | `{user}` |
-| `sshkey.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.enable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.generate` | admin-only | 写（journal） | `{user, name}` |
-| `sshkey.list` | self-or-admin |  | `{user}` |
-| `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
 | `notify.count` | public-read |  | `{}` |
 | `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.read_all` | self-or-admin | 本地写 | `{}` |
 | `notify.read` | self-or-admin | 本地写 | `{ids}` |
+| `notify.read_all` | self-or-admin | 本地写 | `{}` |
 | `notify.unread` | self-or-admin | 本地写 | `{ids}` |
 | `policy.explain` | public-read |  | `{as, op, resource}` |
 | `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
@@ -86,8 +78,6 @@
 | `secret.set` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
 | `service.adopt` | admin-only | 写（journal） | `{unit, name, kind}` |
-| `service.run_as.approve` | admin-only | 写（journal） | `{name, user, group, reason}` |
-| `service.sandbox.approve` | admin-only | 写（journal） | `{name, reason}` |
 | `service.backup` | service-op | 写（journal） | `{name}` |
 | `service.create` | service-op | 写（journal） | `{name, kind, description, backend, run, exec, unit, credentials, monitor, desired, depends_on}` |
 | `service.delete` | service-op | 写（journal） | `{name}` |
@@ -99,7 +89,9 @@
 | `service.register` | admin-only | 写（journal） | `{name, kind, backend, unit, run, ports, paths, containers, external_deps, note}` |
 | `service.restart` | service-op | 写（journal） | `{name}` |
 | `service.restore` | admin-only | 写（journal） | `{name}` |
+| `service.run_as.approve` | admin-only | 写（journal） | `{name, user, group, reason}` |
 | `service.run_as.revoke` | admin-only | 写（journal） | `{name}` |
+| `service.sandbox.approve` | admin-only | 写（journal） | `{name, reason}` |
 | `service.sandbox.revoke` | admin-only | 写（journal） | `{name}` |
 | `service.set_desired` | service-op | 写（journal） | `{name, desired}` |
 | `service.show` | public-read |  | `{name}` |
@@ -111,17 +103,27 @@
 | `service.update` | service-op | 写（journal） | `{spec, revision}` |
 | `sshd.set` | admin-only | 写（journal） | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
-| `system.status` | public-read |  | `{}` |
+| `sshkey.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
+| `sshkey.cleanup` | admin-only | 写（journal） | `{user}` |
+| `sshkey.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.enable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.generate` | admin-only | 写（journal） | `{user, name}` |
+| `sshkey.list` | self-or-admin |  | `{user}` |
+| `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
+| `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
+| `system.status` | public-read |  | `{}` |
 | `system.whoami` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |
 | `user.disable` | admin-only | 写（journal） | `{name}` |
 | `user.enable` | admin-only | 写（journal） | `{name}` |
-| `user.sudo.grant` | admin-only | 写（journal） | `{name}` |
 | `user.list` | public-read |  | `{kind, group}` |
-| `user.sudo.revoke` | admin-only | 写（journal） | `{name}` |
 | `user.show` | public-read |  | `{name}` |
+| `user.sudo.grant` | admin-only | 写（journal） | `{name}` |
+| `user.sudo.revoke` | admin-only | 写（journal） | `{name}` |
+<!-- ops:end -->
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。
 

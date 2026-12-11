@@ -1,6 +1,6 @@
 # 架构速览（Go 版）
 
-目标架构见 `docs/architecture/architecture.md`（模块见 `modules.md`，表结构见 `schema.md`）；线协议、操作表、命令树、DDL 与验收清单见 `docs/spec/`。本文描述**现有代码**的形状；分层规则由 `internal/archtest` 在 `go test` 里强制执行。
+总纲见 `docs/architecture/architecture.md`（模块契约 §2.4、术语表 §10、目录树 §11；模块见 `modules.md`，表结构见 `schema.md`）；线协议、操作表、命令树、DDL 与验收清单见 `docs/spec/`。本文描述**现有代码**的形状；分层规则由 `internal/archtest` 在 `go test` 里强制执行。
 
 ## 进程与信任边界
 
@@ -10,15 +10,16 @@
                     ▼
             airctld（root，systemd socket 激活，常驻，Type=notify）
               ├─ daemon：帧协议、严格解码、身份解析、审计出口
-              ├─ app/core：Dispatcher（唯一的策略入口）、模块装配、Scheduler（恢复、清扫、后台循环）
-              ├─ app/<模块>：用例；写操作经 journal（planned→prepared→applied→committed/rolled_back）
+              ├─ app/dispatch：Dispatcher（唯一的授权入口与审计出口）
+              ├─ app/wiring：按模块契约装配、op 表自检、Scheduler（恢复、清扫、后台循环）
+              ├─ app/<模块>：用例；入 journal 的写操作经 planned→prepared→applied→committed/rolled_back
               ├─ port：接口与数据类型（应用层拥有）
               └─ adapter：SQLite、D-Bus systemd、openat2 文件系统、inotify、降权子进程、固定 argv 的外部命令
 ```
 
 - 身份只来自 SO_PEERCRED。授权类别（public-read / admin-only / self-or-admin / service-op / internal-only）每个 op 恰好一条；group grant 让某个组对选择器匹配的服务执行指定操作（数据库首次创建时播种 `install.OpsGrant`：ops 组对普通服务可 start/stop/restart/backup，以及 `monitor.check`）。
 - 不存在任何 airctl 的 sudoers 规则；客户端不经 sudo。用户的 sudo 授权（`user sudo grant`）是被管理的对象，不是 airctl 的提权通道。
-- systemd 只经 D-Bus；不解析 systemctl 输出；不使用 `sh -c`；外部命令只经 `adapter/sys/execx`（固定 argv、清空环境）。
+- systemd 只经 D-Bus；不解析 systemctl 输出；不使用 `sh -c`；外部命令只经 `primitive/execx`（固定 argv、清空环境）。
 - 以用户身份触碰的文件（`authorized_keys`、服务目录打包、通知页面）在降权子进程或调用者自己的进程里完成；路径用 openat2（`RESOLVE_BENEATH|NO_SYMLINKS|NO_XDEV|NO_MAGICLINKS`）逐级打开。
 - 运行身份 / 沙箱例外的批准绑定服务 spec 摘要；spec 一改，批准失效。
 
@@ -28,36 +29,40 @@
 
 | 层 | 包 | 可依赖 |
 |---|---|---|
-| L0 契约 | `internal/api` | 无 |
-| L1 领域（纯） | `internal/domain/*`（access、account、audit、layout、monitor、notify、reconcile、secretref、service、sshd、sshkey、unit、validate） | 只依赖 domain；禁止 os/net/syscall/database/sql |
-| L2 端口 | `internal/port` | domain（纯） |
-| L3a 系统原语 | `internal/adapter/sys/*`（dbusx、dirwalk、execx、fsx、inotify、procfs） | 无内部依赖；x/sys/unix 只能在这里（及 daemon 的 peercred、cli 的终端回显） |
-| L3b 适配器 | `internal/adapter/*`（accounts、backend/{systemd,nohup}、channel/email、credexec、creds、docker、dpkg、files、fswatch、journald、keygen、privdrop、procs、scan、snapshot、sqlite、sshdcfg、systemd、unitfiles） | port、domain、adapter/sys；兄弟适配器互不引用 |
-| L4 应用 | `internal/app/*`（account、auditlog、backendsel、identity、install、keys、monitor、notify、policy、reconcile、secret、service、sshd、system）+ kit、journal | api、domain、port、kit、journal；模块之间互不引用（跨模块只经 kit 里的窄接口或函数值） |
-| L4.3 装配 | `internal/app/core` | api、domain、port、app/* |
-| L5 入口 | `internal/daemon` | api、app/core |
+| L0 契约 | `internal/api`、`internal/fault` | 无 |
+| L1 领域（纯） | `internal/domain/*`（access、account、audit、layout、monitor、notify、reconcile、secretref、service、sshd、sshkey、unit、validate） | domain、fault；禁止 os/net/syscall/database/sql |
+| L2 端口 | `internal/port`（按消费方拆分的小接口） | domain、fault |
+| L3a 原语 | `internal/primitive/*`（dbusx、dirwalk、execx、fsx、inotify、procfs） | fault；x/sys/unix 只能在这里（及 daemon 的 peercred、cli 的终端回显） |
+| L3b 适配器 | `internal/adapter/*`（backend/{systemd,nohup}、channel/email、docker、dpkg、file、journald、passwd、privdrop、proc、snapshot、sqlite、sshd、sshkeygen、systemdbus、systemdcreds、treescan、treewatch、unitfile） | port、domain、primitive、fault；兄弟适配器互不引用 |
+| L4.0 底座 | `internal/app/{module, journal, event}` | 见层表 |
+| L4.1 授权 | `internal/app/authz` | domain、port、fault |
+| L4.2 用例模块 | `internal/app/{policy, service, service/approval, reconcile, monitor, secret, notify, account, sshkey, sshd, system, audit, install}` | api、domain、port、fault、module、journal、event；模块互不 import，只经 Contract 声明的接口协作 |
+| L4.3 分派 | `internal/app/dispatch` | api、domain、port、fault、module、authz |
+| L4.4 装配 | `internal/app/wiring` | api、domain、port、fault、app/* |
+| L5 入口 | `internal/daemon` | api、app/dispatch、app/wiring |
 | L6 客户端 | `internal/apiclient`、`internal/cli`、`internal/webui` | api（cli/webui 另可 apiclient） |
-| 组合根 | `cmd/airctl` | 全部 |
+| 组合根 | `cmd/airctl`（含 `__credexec` 入口 `cmd/airctl/credexec`） | 全部 |
 | 测试与工具 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/archgraph` | testkit/test 全部；tools 只 archtest；生产代码不得 import 它们 |
 
-附加规则：`app/service`、`app/reconcile` 只经 `port.Backend` 触达运行时（不直接用 units/unit 文件）；`app/monitor` 只读，不得引用会改主机的端口（Backend、Files、Accounts、KeyGen、Creds、Sshd、UnitFiles 等）；代码、schema、API、CLI、注释、文件名里不得出现版本标记（archtest 的 version 规则），发布物自身的版本号（`airctl-<release>`）除外。过渡表（`transitional`）已清空。
+附加规则：用例模块看不到 `port.Tx`/`port.Store`，只拿到自己拥有的仓库（`unit-of-work`）；`app/service`、`app/reconcile` 只经 `port.Backend` 驱动运行时；`app/monitor` 只读，不得引用会改主机的端口（Backend、Files、UserAdmin、KeyGen、Creds、Sshd、UnitControl、UnitFiles 等）；`AIR-*` 码只在 `api`；代码、schema、API、CLI、注释、文件名里不得出现版本标记（archtest 的 version 规则），发布物自身的版本号（`airctl-<release>`）除外。过渡表（`transitional`）已清空。
 
 ## 一个请求的路径
 
 1. `daemon` 读帧，按 `api.Ops` 严格解码 params，取 SO_PEERCRED。
-2. `core.Dispatcher`：身份 → 类别判定（含 group grant 与资源属主）→ 非本地写操作取写锁 → 调模块 handler → 审计（脱敏后的请求摘要、决定、结果）。
+2. `dispatch.Dispatcher`：主体（`policy.resolver`）→ 模块的资源载入器 → `authz.Evaluate` 一次（类别来自 op 表，含 group grant 与资源属主）→ 入 journal 的 op 串行 → 模块 handler → 审计（脱敏后的请求摘要、决定、结果；`fault` 种类映射为 `AIR-*`）。
 3. 写 handler 用 `journal.Begin` 记录意图与撤销步骤，副作用完成并核对 live 后与库内对象同事务提交。
-4. 启动时 `Scheduler.Recover` 把非终态操作交给该类型的 Recoverer（启动时校验“非本地写操作 = 有 Recoverer 的操作”）；随后运行清扫（孤儿凭据文件、孤儿生成密钥、库内明文秘密检查），再启动后台循环（reconcile、monitor、notify、审计锚定）。恢复结果发一条 `journal.recovered` 通知给管理员。
+4. 启动时 `Scheduler.Recover` 把非终态操作交给该 op 在 op 表里声明的恢复器（没有声明的回滚；只有入 journal 的 op 能声明恢复器，启动时校验）；随后运行清扫（孤儿凭据文件、孤儿生成密钥、库内明文秘密检查），再启动后台循环（reconcile、monitor、notify、审计锚定）。恢复结果发一条 `journal.recovered` 通知给管理员。
 
 ## 模块
 
 | 模块 | 职责 |
 |---|---|
-| service | 服务契约（spec）、目录、unit 渲染、生命周期；后端选择（systemd 可写、nohup 只观测）；`service.backup` |
+| service | 服务契约（spec）、目录、unit 渲染、生命周期；后端选择（systemd 可写、nohup 只观测）；`service.backup`；记录读模型 `service.Catalog` |
+| service/approval | 运行身份 / 沙箱例外的批准与撤销（绑定 spec 摘要），删除服务时随同一事务删除 |
 | reconcile | 期望 vs 实际（`domain/reconcile.Diff`），计划 / 单次应用 / auto 策略下的修正 |
 | secret | 加密凭据（systemd-creds），交付给服务（`LoadCredentialEncrypted` 或 `airctl __credexec` 启动器），轮换、清理、孤儿清扫 |
-| account / keys / sshd | 用户与组（human/bot/system）、SSH 密钥生命周期（生成的密钥对孤儿在启动时清扫）、sshd drop-in |
-| identity / policy / auditlog | whoami、管理组/用户、group grant、哈希链审计与 journald 锚定 |
+| account / sshkey / sshd | 用户与组（human/bot/system）、SSH 密钥生命周期（生成的密钥对孤儿在启动时清扫）、sshd drop-in |
+| policy / audit | whoami、管理组/用户、group grant（授权求值在 `app/authz`）；哈希链审计与 journald 锚定 |
 | monitor | 根目录清单（inotify 浅监听 + 每 10 分钟完整扫描）、发现（符号链接逃逸、全局可写、未登记、外部依赖、陌生监听者）、`monitor check` 健康判定（pass/warn/fail） |
 | notify | 收件箱（按用户/组/管理员受众，去重计数，按读者已读）、外发通道（配置 `notify_channels`；email 尚未实现，配置了会拒绝启动） |
 | system | apt 安装（临时单元）、健康计数 |

@@ -29,14 +29,14 @@ import (
 // user.deleted by forgetting the user's key records.
 var Contract = module.Contract{
 	Module:     "sshkey",
-	Owns:       []string{"KeyRepo"},
+	Owns:       []string{"SSHKeyRepo"},
 	Provides:   []module.Name{"sshkey.describer"},
 	Emits:      []string{"sshkey"},
 	Subscribes: []string{"user"},
 }
 
 // Repo is what the module persists: key records.
-type Repo = port.KeyRepo
+type Repo = port.SSHKeyRepo
 
 // Module is the key use-case module.
 type Module struct {

@@ -1,5 +1,7 @@
 # airctl 架构：模块设计
 
+> **说明**：本文是设计期文档。现行的包名、op 名和装配方式以 `architecture.md` §2.4（模块契约）、§10（术语表）、§11（目录树）为准；下文的名字已按 2026-12-11 的重命名表机械更新，模块内部结构的描述可能比代码旧。
+
 > 总纲见 `architecture.md`（分层、allow-map、阶段、删除清单）；表结构与 op 全表见 `schema.md`。
 > 每个模块固定六项：**职责 / 层与包 / 关键接口 / 数据模型 / 依赖规则 / 验收标准**。验收标准都是可以写成自动化测试的断言；标 `[harness]` 的在真实 systemd 命名空间里跑，其余是单元/集成测试。
 
@@ -10,7 +12,7 @@
 4. reconcile 循环
 5. 密钥（secret）
 6. 通知模块（notify）
-7. 其余模块：契约 api、identity、journal、core、daemon、service 其余用例、account/keys/sshd/system/auditlog/install、客户端
+7. 其余模块：契约 api、policy、journal、dispatch、wiring、daemon、service 其余用例、account/sshkey/sshd/system/audit/install、客户端
 8. L3 适配器清单
 
 ---
@@ -38,7 +40,7 @@
 | `internal/domain/unit` | L1 |
 | `internal/port`（`backend.go`） | L2 |
 | `internal/adapter/backend/systemd`、`internal/adapter/backend/nohup` | L3b |
-| `internal/app/service`、`internal/app/backendsel` | L4.2 |
+| `internal/app/service`、`internal/app/service/approval` | L4.2 |
 
 ### 1.3 契约（L1 `domain/service`）
 
@@ -219,9 +221,9 @@ type Backend interface {
 // 不具备的能力返回 port.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
 ```
 
-- `adapter/backend/systemd`：用 `adapter/sys/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/Reload，JobRemoved 关联）、`adapter/sys/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
-- `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `adapter/sys/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
-- `app/backendsel`：`func (s *Selector) For(k service.BackendKind) (port.Backend, error)`；未知后端 = `AIR-INVALID`。
+- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/Reload，JobRemoved 关联）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
+- `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
+- `adapter/backend.Registry`：`func (r *Registry) For(k service.BackendKind) (port.Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
 
 ### 1.6 依赖规则
 
@@ -251,8 +253,8 @@ type Backend interface {
 ### 2.2 层与包
 
 - 模型：L1 `internal/domain/access`（纯类型 + 规则匹配辅助）
-- 求值器：L4.1 `internal/app/policy`
-- 调用点：L4.3 `internal/app/core.Dispatcher`（唯一）；后台循环通过 `core.Scheduler` 以内部主体调用同一个 Dispatcher 路径
+- 求值器：L4.1 `internal/app/authz`
+- 调用点：L4.3 `internal/app/dispatch.Dispatcher`（唯一）；后台循环通过 `wiring.Scheduler` 以内部主体调用同一个 Dispatcher 路径
 - 存储：`port.PolicyRepo`（`adapter/sqlite`）
 
 ### 2.3 关键接口
@@ -325,7 +327,7 @@ type ServiceSelector struct {
 ```
 
 ```go
-package policy // internal/app/policy
+package policy // internal/app/authz
 
 // Evaluator is the single authorization point.
 type Evaluator interface {
@@ -345,8 +347,8 @@ const (
 )
 
 // NonDelegable ops can never be granted to a group: policy.*, secret.*,
-// user.*, group.*, sshd.set, audit.*, apt.install, service.approve_*,
-// service.revoke_*, service.adopt, service.restore.
+// user.*, group.*, sshd.set, audit.*, apt.install, service.run_as.*,
+// service.sandbox.*, service.adopt, service.restore.
 var NonDelegable map[string]bool
 
 func New(repo port.PolicyRepo, ops service.Identity) *Policy // 实现 Evaluator
@@ -362,10 +364,10 @@ func New(repo port.PolicyRepo, ops service.Identity) *Policy // 实现 Evaluator
 
 ### 2.4 调用位置与"只一次"的保证
 
-- 唯一调用：`app/core.Dispatcher.Invoke` 第 5 步（见总纲 §2.5）。
-- 模块 handler 签名 `func(c *kit.Call) (any, error)`，`kit.Call` 含 `Grant access.Grant`；模块看不到 `policy` 包（allow-map），`Subject` 上没有 Admin 字段，模块无从"再判一次"。需要按角色裁剪输出的读 op 只看 `c.Grant.Decision.Scope`。
+- 唯一调用：`app/dispatch.Dispatcher.Handle` 第 5 步（见总纲 §2.5）。
+- 模块 handler 签名 `func(c *module.Call) (any, error)`，`module.Call` 含 `Grant access.Grant`；模块看不到 `policy` 包（allow-map），`Subject` 上没有 Admin 字段，模块无从"再判一次"。需要按角色裁剪输出的读 op 只看 `c.Grant.Decision.Scope`。
 - TOCTOU：写 handler 在 `journal.Begin` 的检查函数里比较 `c.Grant.Resource.Revision` 与当前 revision，不等 → `AIR-CONFLICT`（不重新授权，客户端重试会重新走一次策略）。
-- 每个 op 的资源载入器在 `kit.OpDef.Resource` 注册：
+- 每个 op 的资源载入器在 `module.OpDef.Resource` 注册：
 
 ```go
 package kit
@@ -384,13 +386,13 @@ type OpDef struct {
 ### 2.6 依赖规则
 
 - `domain/access` 只 import `domain/service`（Facts）。
-- `app/policy` 只被 `app/core` import；只通过 `port.PolicyRepo` 读取 admin 名单与组授权，不写任何东西，不做其它 I/O（仓库数据在 Dispatcher 打开的同一个读事务里读入）。
+- `app/authz` 只被 `app/dispatch` import；只通过 `port.PolicyRepo` 读取 admin 名单与组授权，不写任何东西，不做其它 I/O（仓库数据在 Dispatcher 打开的同一个读事务里读入）。
 - 授权不依赖请求 JSON：`policy` 只接受 `access.Request`。
 
 ### 2.7 验收标准
 
 1. **权限矩阵测试**：(主体 ∈ {root, admin 组成员, ops 组成员, 普通用户, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
-2. archtest `policy-entry`：`app/core` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
+2. archtest `policy-entry`：`app/dispatch` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的审计记录恰好一条，且 `rule` 字段非空；用计数假 Evaluator 断言一次请求 `Evaluate` 只被调用 1 次（含拒绝、含 handler 出错）。
 4. 组授权不能越权：给组授予 `secret.set` 或 `policy.grant` → `policy.grant` 本身返回 `AIR-INVALID: non-delegable`。
 5. `selector.plain_only=true` 时，ops 组成员对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
@@ -428,7 +430,7 @@ type OpDef struct {
 |---|---|---|
 | `internal/domain/monitor` | L1 | 条目分类、外部依赖判定、发现（finding）去重键、健康检查判定（纯） |
 | `internal/port`（`watch.go`、`procs.go`） | L2 | `TreeWatcher`、`TreeScanner`、`Processes`、`ContainerMounts` |
-| `internal/adapter/sys/inotify` | L3a | inotify 原语 |
+| `internal/primitive/inotify` | L3a | inotify 原语 |
 | `internal/adapter/fswatch` | L3b | 实现 `TreeWatcher`（维护浅层 watch 集、目录改名重挂） |
 | `internal/adapter/scan` | L3b | 实现 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，不跟随符号链接，只 `readlinkat`；条目数/深度/时间预算） |
 | `internal/adapter/procs` | L3b | 实现 `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
@@ -536,9 +538,9 @@ type ContainerMounts interface {
 ```go
 package monitor // internal/app/monitor
 
-type Module struct{ /* Deps: TreeWatcher, TreeScanner, Processes, ContainerMounts, Units, ServiceRepo, MonitorRepo, Clock, kit.Notifier */ }
+type Module struct{ /* Deps: TreeWatcher, TreeScanner, Processes, ContainerMounts, Units, ServiceRepo, MonitorRepo, Clock, module.Notifier */ }
 
-func (m *Module) Defs() []kit.OpDef     // monitor.items / monitor.findings / monitor.scan / monitor.check
+func (m *Module) Ops() []module.OpDef     // monitor.items / monitor.findings / monitor.scan / monitor.check
 func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量扫描；定时全量扫描；新 finding → 通知
 ```
 
@@ -584,7 +586,7 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 - 任一高风险漂移阻止 start/enable（"不为说不清来历的 unit 背书"）；
 - `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间，只给 admin（现改为"给能 apply 的主体"，由 Scope 决定）；
 - op：`service.set_desired`、`reconcile.plan`、`reconcile.apply`；API 类型 `DriftItem`、`ServicePlan`、`PlanResult`、`ApplyResult`、`Correction`；
-- 触发源：D-Bus `PropertiesChanged`、`JobRemoved`、`UnitFilesChanged`（systemd 适配器已有）；`/proc` 观测进程身份与端口归属（`adapter/sys/procfs`）。
+- 触发源：D-Bus `PropertiesChanged`、`JobRemoved`、`UnitFilesChanged`（systemd 适配器已有）；`/proc` 观测进程身份与端口归属（`primitive/procfs`）。
 
 ### 4.3 变化
 
@@ -594,7 +596,7 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 | Observed 来源 | systemd 端口 + procfs | `port.Backend.Observe` + `port.Processes` + `port.Containers`；nohup 后端同样适用（只有 report） |
 | "Plain" 判定 | `service.Plain(...)` 在 domain/service/desired.go | `service.Classify(...).Plain`，同一个函数同时喂给 policy 与 reconcile |
 | 自动纠正的授权 | `Permit` 里硬编码 | `Permit` 仍决定"这项漂移按服务策略属于哪档"；**是否允许执行**由 policy 决定：auto 档由内部主体 `reconciler` 调内部 op `reconcile.correct`（`InternalOnly` + `builtin:internal-auto`），apply 由用户调 `reconcile.apply`（`ServiceOp`/admin） |
-| 自动纠正的入口 | `app/reconcile/loop.go` 的 `Pass` → `allowAuto()` 自判后直接 `correct()`，journal 类型记为 `reconcile.apply` | 删除 `allowAuto()`（它是又一处授权判断）；`Pass` 只产出「auto 档候选」，交给 `core.Scheduler` 以内部主体调 `reconcile.correct`，journal 类型 = `reconcile.correct` |
+| 自动纠正的入口 | `app/reconcile/loop.go` 的 `Pass` → `allowAuto()` 自判后直接 `correct()`，journal 类型记为 `reconcile.apply` | 删除 `allowAuto()`（它是又一处授权判断）；`Pass` 只产出「auto 档候选」，交给 `wiring.Scheduler` 以内部主体调 `reconcile.correct`，journal 类型 = `reconcile.correct` |
 | 漂移持久化 | 事件 | `drift_state` 表（每服务一行：指纹、漂移 JSON、since）；指纹变化才发事件/通知 |
 | Ports | `Desired.Ports` | `Monitor.Ports`（端口属于监控范围） |
 
@@ -615,15 +617,15 @@ func Fingerprint(t Target, o Observed) string
 ```go
 package reconcile // internal/app/reconcile
 
-type Module struct{ /* Deps: ServiceRepo, ApprovalRepo, DriftRepo, Backends (backendsel), Processes, Containers, Accounts(只读 uid/gid 解析), Clock, kit.Notifier, kit.Publisher, journal */ }
+type Module struct{ /* Deps: ServiceRepo, ApprovalRepo, DriftRepo, Backends (backend.Registry), Processes, Containers, Accounts(只读 uid/gid 解析), Clock, module.Notifier, event.Publisher, journal */ }
 
-func (m *Module) Defs() []kit.OpDef // service.set_desired / reconcile.plan / reconcile.apply / reconcile.status / reconcile.correct(internal)
+func (m *Module) Ops() []module.OpDef // service.set_desired / reconcile.plan / reconcile.apply / reconcile.status / reconcile.correct(internal)
 
 // Loop: debounce unit events (2s), periodic full pass (60s), monitor hints.
 func (m *Module) Run(ctx context.Context, correct func(ctx context.Context, service string, actions []string) error)
 ```
 
-`Run` 拿到的 `correct` 回调由 `core.Scheduler` 提供：它以 `Subject{Internal:"reconciler"}` 走 `Dispatcher.Invoke(reconcile.correct)`，于是自动纠正同样经过唯一策略入口、journal 与审计。
+`Run` 拿到的 `correct` 回调由 `wiring.Scheduler` 提供：它以 `Subject{Internal:"reconciler"}` 走 `Dispatcher.Handle(reconcile.correct)`，于是自动纠正同样经过唯一策略入口、journal 与审计。
 
 ### 4.5 数据模型
 
@@ -778,7 +780,7 @@ type SecretSetParams struct {
 
 ### 5.6 依赖规则
 
-- 只有 `app/secret` 能调用 `port.Creds.Encrypt`；其它模块只能拿到"引用 → 路径"的解析结果（`kit.SecretPaths` 接口，由 core 注入）。
+- 只有 `app/secret` 能调用 `port.Creds.Encrypt`；其它模块只能拿到"引用 → 路径"的解析结果（`secret.resolver`，由 wiring 按 Contract 注入）。
 - `adapter/creds` 的 execx 调用：argv 固定为 `systemd-creds encrypt --name=<credName> --with-key=<mode> - <tmp>`，明文写 stdin；`execx` 增加 `Stdin []byte` 选项（只此一处使用），环境变量白名单为空。
 - 任何 API 结果类型不得有名为 `Value`/`Plaintext` 的字段（api 包反射测试）。
 
@@ -906,24 +908,24 @@ type Module struct {
 }
 
 func (m *Module) Notify(ctx context.Context, d notify.Draft) // 存库 → 新的才投递到已启用通道；通道失败只记事件，不影响生产者
-func (m *Module) Defs() []kit.OpDef // notify.list / notify.count / notify.read / notify.unread / notify.mark_all_read
+func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.read / notify.unread / notify.read_all
 ```
 
 可见性：普通用户看到受众为 `user=<自己>` 或 `group∈自己的组` 的通知；admin 另外看到 `admins` 受众的全部通知（Scope=full 由 policy 给出，模块据 Scope 选择查询）。已读/未读按"用户 × 通知"记录，一个人标已读不影响别人。
 
 ### 6.4 API / CLI / 页面
 
-- op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.mark_read {ids}`、`notify.mark_unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
+- op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
 - CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl whoami` 顺带显示未读数。
 - 页面（L6 `internal/webui`，`airctl ui` 子命令）：以调用者身份运行的无特权进程，监听 `127.0.0.1:<随机端口>`，启动时打印带一次性 token 的 URL；token 换成 `HttpOnly; SameSite=Strict` cookie；页面由 `embed` 内嵌的 HTML + 少量原生 JS 组成，功能：未读/全部切换、按 topic/severity 过滤、单条/全部标已读、标未读、20s 轮询未读数。页面后端只把请求翻译成上面的 op，经 `apiclient` 以调用者身份发给守护进程，所以**授权仍在守护进程里的唯一策略入口**。远程访问用 `ssh -L`。
 
 ### 6.5 数据模型
 
-`notifications`、`notification_reads`（见 schema）。保留期：默认 90 天，由 `core.Scheduler` 每天 `Prune`。
+`notifications`、`notification_reads`（见 schema）。保留期：默认 90 天，由 `wiring.Scheduler` 每天 `Prune`。
 
 ### 6.6 依赖规则
 
-- 生产者只依赖 `kit.Notifier`；`app/notify` 不 import 任何生产者模块。
+- 生产者只依赖 `module.Notifier`；`app/notify` 不 import 任何生产者模块。
 - 通道注册：组合根构造 `[]port.NotifyChannel`；配置里启用 `email` → 启动时报错 `email channel not implemented`（不是静默忽略）。
 - 通知内容不得含秘密：`Draft.Validate` 拒绝匹配秘密模式的 Body（与 spec 的秘密拒绝规则同一个正则）。
 
@@ -957,7 +959,7 @@ type Spec struct {
 
 - 验收：反射测试——每个 `Sensitive` op 的参数类型实现 `Redactor`；没有任何结果类型含 `Value`/`Plaintext`/`Token` 字段；`api` 不 import 任何 internal 包。
 
-### 7.2 身份 `internal/app/identity`（L4.2）
+### 7.2 身份 `internal/app/policy`（L4.2）
 
 - 职责：`Resolve(peer) access.Subject`（uid→用户名，组列表）；`system.whoami`（显示 Subject、policy 判定出的角色描述、未读通知数）。不再判定 admin。
 - 接口：`func (m *Module) Resolve(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)`。
@@ -981,9 +983,9 @@ type Journal interface {
 
 - 验收：沿用原有崩溃套件；新增"Begin 前崩溃不留 staging 残留"、"恢复报告非空时产生 `journal.recovered` 通知"。
 
-### 7.4 聚合 `internal/app/core`（L4.3）
+### 7.4 装配 `internal/app/wiring`（L4.4）
 
-- 职责：从各模块收集 `[]kit.OpDef`，与 `api.Ops`、`policy` 内置类别表三方自检（缺一不可，守护进程拒绝启动）；`Dispatcher.Invoke`（总纲 §2.5）；`Scheduler`（reconcile 循环、monitor 循环、通知清理、审计锚点）；注入 `kit.Notifier`、`kit.Publisher`、`kit.SecretPaths`。
+- 职责：从各模块收集 `[]module.OpDef`，与 `api.Ops` 核对（类别与效果就在 OpDef 里）（缺一不可，守护进程拒绝启动）；`Dispatcher.Handle`（总纲 §2.5）；`Scheduler`（reconcile 循环、monitor 循环、通知清理、审计锚点）；按 Contract 注入 `module.Notifier`、受限的 `event.Publisher`、`secret.resolver` 等。
 - 接口：
 
 ```go
@@ -999,19 +1001,19 @@ func Build(d Deps) (*Core, error)
 
 ### 7.5 守护进程 `internal/daemon`（L5）
 
-- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED、帧读写、超时与并发限制、写操作串行锁、sd_notify；**不**做授权、**不**写审计（调用 `core.Reject`/`core.Invoke`）。
-- 验收：archtest 保证只 import `api`、`app/core`；协议模糊测试（随机帧）不 panic，且每个畸形帧都有一条 `invalid` 审计。
+- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED、帧读写、超时与并发限制、写操作串行锁、sd_notify；**不**做授权、**不**写审计（调用 `dispatch.Dispatcher.Open`/`Handle`）。
+- 验收：archtest 保证只 import `api`、`app/dispatch`、`app/wiring`；协议模糊测试（随机帧）不 panic，且每个畸形帧都有一条 `invalid` 审计。
 
 ### 7.6 其它用例模块（迁移，不改语义，只按新端口/新策略改写）
 
 | 模块 | op | 说明 |
 |---|---|---|
-| `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/restore/register/approve_run_as/revoke_run_as/approve_sandbox/revoke_sandbox/backup | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
+| `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/restore/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
-| `app/keys` | key.* | `sshkey generate` 的私钥改写入 staging（见开放风险） |
+| `app/sshkey` | sshkey.* | `sshkey generate` 的私钥改写入 staging（见开放风险） |
 | `app/sshd` | sshd.show/set | 不变 |
-| `app/system` | system.health、events.list、status.get、apt.install | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
-| `app/auditlog` | audit.list/verify/anchor | 不变；审计字段新增 `rule` |
+| `app/system` | system.health、system.events、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
+| `app/audit` | audit.list/verify/anchor | 不变；审计字段新增 `rule` |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口；安装时种子 policy 与 `ops` 组授权；创建 `state/secrets`（0700） |
 
 验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
@@ -1029,13 +1031,13 @@ func Build(d Deps) (*Core, error)
 
 | 包 | 实现 | 来源 |
 |---|---|---|
-| `adapter/sys/fsx` | （原语）openat2、sealed chain、原子写 | `platform/fsx` 搬迁 |
-| `adapter/sys/execx` | （原语）唯一的 os/exec：argv、超时、环境白名单、可选 stdin | `platform/execx` 搬迁 + Stdin |
-| `adapter/sys/dbusx` | （原语）systemd1 总线连接、Subscribe、JobRemoved 关联、信号分发 | 从 `platform/systemd` 拆出 |
-| `adapter/sys/procfs` | （原语）/proc 解析 | `platform/procfs` 搬迁 |
-| `adapter/sys/inotify` | （原语）inotify | 新建 |
+| `primitive/fsx` | （原语）openat2、sealed chain、原子写 | `platform/fsx` 搬迁 |
+| `primitive/execx` | （原语）唯一的 os/exec：argv、超时、环境白名单、可选 stdin | `platform/execx` 搬迁 + Stdin |
+| `primitive/dbusx` | （原语）systemd1 总线连接、Subscribe、JobRemoved 关联、信号分发 | 从 `platform/systemd` 拆出 |
+| `primitive/procfs` | （原语）/proc 解析 | `platform/procfs` 搬迁 |
+| `primitive/inotify` | （原语）inotify | 新建 |
 | `adapter/sqlite` | 全部 `*Repo`、`port.Store` | `store` 重写为新 schema |
-| `adapter/systemd` | `port.Units`（观测、列 unit、临时单元、Watch） | `platform/systemd` 重写 |
+| `adapter/systemdbus` | `port.Units`（观测、列 unit、临时单元、Watch） | `platform/systemd` 重写 |
 | `adapter/backend/systemd` | `port.Backend` | 新建（吸收 `platform/unitfiles`） |
 | `adapter/backend/nohup` | `port.Backend`（只 Observe） | 新建 |
 | `adapter/creds` | `port.Creds` | 新建 |

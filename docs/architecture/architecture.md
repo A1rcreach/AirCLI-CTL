@@ -1,32 +1,34 @@
 # airctl 架构（总纲）
 
-> 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**已实施（P-1…P8 全部提交，见 §5）**；对实现的审查见 `review.md`，由代码生成的分层 3D 视图见 `graph/`
+> 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**已实施**（P-1…P8 见 §5；审查 `review.md` 的全部发现已在本轮重构中处理，见该文件）。由代码生成的分层 3D 视图见 `graph/`（`go run ./tools/archgraph`，测试保证与代码一致）。
 >
 > 配套文档：
-> - `modules.md`：每个模块的职责、包路径、Go 接口、依赖规则、验收标准；
-> - `schema.md`：SQLite schema、API 操作表、CLI 命令面。
+> - `modules.md`：各模块的职责、op、验收标准（设计期文档，包名/op 名已按 §10 术语表更新）；
+> - `schema.md`：SQLite schema、API 操作表、CLI 命令面；
+> - §10 术语表（一个概念一个名字）、§11 目录树。
 >
 > 基本立场（用户决定）：
-> - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容此前 Go 代码的包结构和 API。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md` 在 P8 重写）。
-> - **对现有代码不信任**：现有模块只当参考实现。凡与本文冲突的，按 §6 清单删除或重写，不做适配层、不留别名。
-> - **产品定位改为"登记 + 监管"**：airctl 管理它登记的服务；没登记的东西**不阻止**，但**一定看得见**（监控模块列出"未登记"）。
+> - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容此前 Go 代码的包结构、op 名和 API。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md`）。
+> - **一个概念一个名字**：目录、包、类型、op、CLI 用同一个词（§10），不留别名。
+> - **产品定位"登记 + 监管"**：airctl 管理它登记的服务；没登记的东西不阻止，但一定看得见（monitor 列出"未登记"）。
 > - systemd 只走 D-Bus（`org.freedesktop.systemd1`），禁止解析 systemctl 文本，禁止 `sh -c`。
 
 ---
 
 ## 0. 一页结论
 
-1. **分层重新编号，严格向下**：L0 契约（`api`）→ L1 领域（纯）→ L2 端口（接口）→ L3 适配器（含 SQLite、systemd、文件系统等，**store 就是一个普通适配器**）→ L4 应用（用例 + 唯一策略入口）→ L5 入口进程（daemon）→ L6 客户端（cli、webui）。`authz` 不再游离：并入 L4 `app/policy`。组合根 `cmd/airctl` 不编号。
-2. **依赖倒置**：L4 定义需要什么（接口放在 L2 `port`），L3 实现；L4 **不准** import L3。只有组合根知道具体适配器。
-3. **服务 spec 是契约**：运行身份、单元配置、监控范围、凭据绑定、期望状态、`depends_on`（只预留）都是一等字段；systemd / nohup 是 `port.Backend` 后面的适配器，负责把 spec 翻译成各自的产物。
-4. **一个策略入口**：每个请求在 `app/core.Dispatcher` 里**只求值一次** `policy.Evaluate(Subject, Op, Resource)`；用例模块拿到的是已授权的 `Grant`，代码层面**无法**再做第二次授权（模块不能 import `app/policy`，`Subject` 上也没有 `Admin` 字段）。支持按组授权（`policy_grants` 表）。
-5. **新增三个模块**：`monitor`（扫描 `/aircreach`，已登记/未登记分列，外部路径依赖报告，只报告不阻止，兼部署后健康检查）、`secret`（库里只存 `secret://` 引用，真值用 systemd-creds 加密落盘，`LoadCredentialEncrypted` 交付）、`notify`（多通道接口，首版站内通知 + 已读/未读 + CLI + 本地页面；email 只留接口槽）。
-6. **reconcile** 沿用已实现的 reconcile 设计（纯函数 `Diff` + `report|apply|auto` 三档 + 绑定观测指纹的计划），输入改为 spec 契约，自动纠正仍是显式可选模式。
-7. **不做**：备份、spec 版本号、依赖强制/排序、告警、email 发送。
+1. **分层严格向下**：L0 契约（`api`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、授权、用例模块、分派、装配）→ L5 守护进程入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
+2. **依赖倒置**：L4 在 L2 声明需要什么，L3 实现；L4 不能 import L3。端口按消费方拆分（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`，`UnitControl`/`UnitObserver`/`TransientRunner`），组合根才持有完整的 `port.Accounts`、`port.Units`。
+3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（策略类别、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
+4. **作用域化的工作单元**：模块只拿到 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` 是它自己拥有的仓库；看不到 `port.Tx` 和 `port.Store`（archtest 规则 `unit-of-work`）。跨模块的原子提交用 `journal.Change`（命令对象）：例如删除服务时一并删除审批、轮换 secret 时一并重新交付服务。
+5. **一个授权入口**：每个请求在 `app/dispatch.Dispatcher` 里只求值一次 `authz.Evaluate`；op 的策略类别来自 op 表（`access.Class`），模块不能 import `app/authz`。
+6. **journal 是通用的**：操作状态机 + 显式迁移表；撤销步骤是不透明的 `Step{Kind, Payload}`，由各模块注册补偿器；journal 不 import 任何领域包。"需要入 journal ⇔ 有恢复器"由类型保证（`Effect == Journaled` 才允许 `Recover`）。
+7. **事件总线独立**：`app/event` 是带类型的观察者总线；每个模块拿到的发布器只能发自己声明的来源（越界即 panic），订阅按 `Contract.Subscribes` 接到模块的 `On`。
+8. **错误种类与错误码分离**：适配器和模块只返回 `fault` 种类，`AIR-*` 码只在 `api` 里定义、只在分派处映射（archtest 规则 `error-code`）。
 
 ---
 
-## 1. 进程模型与信任边界（不变的部分）
+## 1. 进程模型与信任边界
 
 ```
 任意本地用户 ── airctl（L6 cli，无特权）──┐
@@ -37,145 +39,168 @@
                                                          ▼
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
-                 L4 app/core：解析 Subject → 载入 Resource 事实 → policy.Evaluate（一次）→ 用例 → 审计出口
-                 L4 用例：service · reconcile · monitor · secret · notify · account · keys · sshd · system · auditlog
-                 L3 适配器：sqlite · systemd(D-Bus) · backend/{systemd,nohup} · creds(systemd-creds) · fs · accounts · procfs · fswatch · privdrop · docker · journald
+                 L4 app/dispatch：policy.resolver 解析主体 → OpDef.Resource 载入资源 → authz.Evaluate（一次）→ 处理函数 → 审计出口
+                 L4 用例：service · service/approval · reconcile · monitor · secret · notify · policy · account · sshkey · sshd · system · audit
+                 L3b 适配器：sqlite · systemdbus · backend/{systemd,nohup} · systemdcreds · file · passwd · proc · treewatch · treescan · privdrop · docker · journald …
 ```
 
-保留且不再讨论的既定事实：
+不变的既定事实：
 - 身份只来自 SO_PEERCRED；请求严格解码，未知字段 = `AIR-INVALID`，未知 op 拒绝。
 - SQLite `/aircreach/.system/state/airctl.db`（root 0600，目录 0700，WAL）。
-- 写操作 journal 生命周期：`Begin(planned)` → 每个副作用前先持久化撤销步骤 → 执行 → **核对 live** → `Commit`（状态与审计同一事务）；启动时恢复未完成操作。kill -9 崩溃套件对每个写操作 × 每个状态点跑一遍。
-- 审计：每个请求（含拒绝）一条，hash 链，链头定期写 journald。审计只存请求的 sha256（敏感 op 先脱敏再算，见 secret 模块）。
+- 入 journal 的写操作：`Begin(planned)` → 每个副作用前先持久化撤销步骤 → 执行 → 核对 live → `Commit`（状态与审计同一事务）；启动时恢复未完成操作。kill -9 崩溃套件对每个入 journal 的 op × 每个状态点跑一遍（op 清单取自 op 表的 `Effect`）。
+- 审计：每个请求（含拒绝）一条，hash 链，链头定期写 journald；只存请求的 sha256（敏感 op 先脱敏）。
 - 需要以用户身份触碰的文件走 `__privdrop` 子进程（setuid 到目标用户，拒绝 uid/gid 0，openat2 `RESOLVE_NO_SYMLINKS`）。
 
 ---
 
-## 2. 分层（重新编号）
+## 2. 分层
 
 ### 2.1 总表
 
-规则：**编号大的层只能 import 编号小的层，且只能 import 表里"可 import"列出的那些**（不是"所有更低层"）。同层的同级包默认互不 import，例外在"层内子层"列写明。
+规则：编号大的层只能 import 编号小的层，且只能 import 层表里列出的前缀；同级包默认互不 import。
 
-| 层 | 名称 | 一句话职责 | 包（子包） | 可 import（internal） | archtest 怎么管 |
-|---|---|---|---|---|---|
-| **L0** | 契约 contract | 客户端与守护进程唯一共享的东西：op 名、请求/响应类型、错误码、帧格式、严格解码 | `internal/api` | 无（只标准库） | allow=`{}`；禁止第三方 import |
-| **L1** | 领域 domain | 纯模型与纯规则：spec 契约及校验、systemd 单元渲染、reconcile 比对、访问模型、secret 引用语法、监控/通知模型、sshkey/sshd 解析 | `internal/domain/{validate, layout, access, service, unit, reconcile, secretref, monitor, notify, account, sshkey, sshd, audit}` | `internal/domain`（同层 DAG；`validate` 是子层底座，不 import 任何 domain） | 禁止 import `os`、`os/exec`、`net`、`syscall`、`database/sql`、`golang.org/x/sys`、`godbus`、`modernc`；不得 import `api` |
-| **L2** | 端口 port | 应用层需要的外部能力，**只有接口和数据类型**，由 L4 拥有语义、由 L3 实现 | `internal/port`（按关注点分文件：`repo.go`、`units.go`、`backend.go`、`files.go`、`accounts.go`、`creds.go`、`watch.go`、`procs.go`、`channel.go`、`clock.go`…） | `internal/domain` | 同 L1 的标准库黑名单；AST 检查：除构造错误外不得有函数体超过 3 条语句 |
-| **L3a** | 系统原语 sys | 对内核/总线的最薄封装，不懂业务 | `internal/adapter/sys/{fsx, execx, dbusx, procfs, inotify, dirwalk}` | 无 internal | 唯一允许 `os/exec`（仅 `execx`）、`godbus`（仅 `dbusx`）、`unix.Inotify*`（仅 `inotify`） |
-| **L3b** | 适配器 adapter | 实现 L2 端口；SQLite 就是其中一个适配器 | `internal/adapter/{sqlite, systemd, backend/systemd, backend/nohup, creds, files, accounts, privdrop, fswatch, scan, procs, docker, journald, sshdcfg, keygen, dpkg, channel/email}` | `internal/port`、`internal/domain`、`internal/adapter/sys` | 同级适配器互不 import；`modernc` 只在 `sqlite` |
-| **L4** | 应用 app | 用例编排、唯一策略入口、journal、审计出口 | 子层见 §2.2 | `api`、`domain`、`port`（**不可** import `adapter`） | 见 §2.3 allow-map |
-| **L5** | 入口 entry | 进程入口：传输、对端身份、帧、限流、socket 激活、sd_notify | `internal/daemon` | `api`、`app/core` | 只能看见 `core` 的门面 |
-| **L6** | 客户端 client | 把人的输入翻译成 API 请求，把响应渲染出来；没有业务判断 | `internal/apiclient`、`internal/cli`、`internal/webui` | `api`、`apiclient`（cli/webui 可 import apiclient） | 不得 import domain/port/adapter/app |
-| — | 组合根 | 读配置、构造适配器、注入 app、选择角色（client/daemon/ui/install/__privdrop/__credexec） | `cmd/airctl` | 全部 internal | 唯一能同时看见 adapter 和 app 的地方 |
-| — | 测试与工具 | 假适配器、架构测试、架构视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | testkit/test：全部；archtest：无；tools：只 `internal/archtest` | 不进发布物：层表里没有生产行列出它们（archtest 强制），`tools/archgraph` 的测试再用 `go list -deps ./cmd/airctl` 核对 |
+| 层 | 名称 | 职责 | 包 | 可 import（internal） |
+|---|---|---|---|---|
+| **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类 | `internal/api`、`internal/fault` | 无（只标准库） |
+| **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{validate, layout, access, service, unit, reconcile, secretref, monitor, notify, account, sshkey, sshd, audit}` | `domain`、`fault` |
+| **L2** | 端口 | 只有接口和数据类型 | `internal/port` | `domain`、`fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装 | `internal/primitive/{fsx, execx, dbusx, procfs, inotify, dirwalk}` | `fault` |
+| **L3b** | 适配器 | 实现端口，按所封装的技术命名 | `internal/adapter/*` | `port`、`domain`、`primitive`、`fault` |
+| **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
+| **L5** | 入口 | 传输、对端身份、帧、限流 | `internal/daemon` | `api`、`app/dispatch`、`app/wiring` |
+| **L6** | 客户端 | 输入 → 请求，响应 → 输出 | `internal/apiclient`、`internal/cli`、`internal/webui` | `api`、`apiclient` |
+| — | 组合根 | 构造适配器，注入 app，选择角色（client/daemon/ui/admin/`__privdrop`/`__credexec`） | `cmd/airctl`（含进程入口 `cmd/airctl/credexec`） | 全部 internal |
+| — | 测试与工具 | 假适配器、架构测试、视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | 见层表 |
 
 ### 2.2 L4 内部子层
 
 | 子层 | 包 | 职责 | 可 import |
 |---|---|---|---|
-| L4.0 底座 | `app/kit` | `Call`、`Grant`、`Handler`、`OpDef`、错误映射、`Notifier`/`Publisher` 接口（模块间协作只经由这里的接口） | api、domain、port |
-| L4.0 底座 | `app/journal` | 操作状态机、撤销步骤执行（现为 `undo.go` 里按步骤种类的封闭 switch，见 `review.md` H2）、恢复、崩溃注入点、staging 目录清扫 | domain、port、app/kit |
-| L4.1 策略 | `app/policy` | 唯一授权求值器：内置规则 + 组授权；不读请求 JSON，只看 `access.Request` | api、domain、port、app/kit |
-| L4.2 用例模块 | `app/{identity, service, backendsel, reconcile, monitor, secret, notify, account, keys, sshd, system, auditlog, install}` | 一个模块 = 一组 op（或本地 install 用例），互不 import | api、domain、port、app/kit、app/journal |
-| L4.3 聚合 | `app/core` | 唯一知道全部模块的地方：拼 op 表、自检、`Dispatcher`（解析主体 → 载事实 → 策略 → 调用 → 审计）、后台循环调度（reconcile、monitor、notify 清理） | api、domain、port、app（全部子包） |
-
-> `app/backendsel` 只负责"按 spec.Backend 选出 `port.Backend` 实例"并持有能力表；后端本身在 L3b。
+| L4.0 底座 | `app/module` | `Call`、`Handler`、`ResourceLoader`、`OpDef`、`Effect`、`Contract`、`Env`、`Notifier` | api、domain、port、fault、app/event、app/journal |
+| L4.0 底座 | `app/journal` | 操作状态机（迁移表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、fault |
+| L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
+| L4.1 授权 | `app/authz` | 唯一授权求值器：按 `access.Class` 的内置规则 + 组授权 | domain、port、fault |
+| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, secret, notify, account, sshkey, sshd, system, audit, install}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
+| L4.3 分派 | `app/dispatch` | 解码 → 载入资源 → 授权一次 → 处理 → 审计；`policy.explain` | api、domain、port、fault、app/module、app/authz |
+| L4.4 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、清扫、后台循环、reconcile 纠正经分派发出） | api、domain、port、fault、app/* |
 
 ### 2.3 层表与 archtest 规则
 
-层表的**唯一来源**是 `internal/archtest/layers.go` 里的 `Layers`：每行是"包前缀、层号、子层序、层名、可 import 的内部前缀"，最长前缀匹配。`archtest` 的 layer 规则和架构视图生成器 `tools/archgraph` 都只读这张表，本文不再抄一份代码。除 §2.1 各行外，表里还有两类不编号的行：组合根 `cmd`（可 import 全部 `internal`），测试与工具 `internal/testkit`、`internal/archtest`、`test`、`tools`（`tools` 只能 import `internal/archtest`；没有任何生产行列出它们，所以 airctl 二进制不可能链接到它们）。
+层表唯一来源 `internal/archtest/layers.go`（最长前缀匹配），`archtest` 与 `tools/archgraph` 都只读它。
+
+| 规则 | 内容 |
+|---|---|
+| `layer` | 层表；未登记的包即违规 |
+| `exec` | `os/exec` 只在 `primitive/execx`、testkit、`test/`、`tools/` |
+| `thirdparty` | godbus 只在 `primitive/dbusx`，modernc 只在 `adapter/sqlite`，x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd；`api` 只用标准库 |
+| `pure` | L1/L2 不 import os/net/syscall/sql/第三方，不调用 `time.Now` |
+| `unit-of-work` | L4.2 模块不得引用 `port.Tx`、`port.Store` |
+| `backend` | `app/service`、`app/reconcile` 只经 `port.Backend` 驱动服务，不得使用 `UnitControl`/`TransientRunner`/`UnitFiles`/`Units`（可用 `UnitObserver` 观察） |
+| `read-only` | `app/monitor` 不得引用任何会改变主机的端口 |
+| `policy-entry` | 只有 `app/dispatch`（和 `app/authz` 自身）可调用 `Evaluate` |
+| `error-code` | `AIR-*` 字面量只在 `internal/api` |
+| `systemctl` / `shell` | 禁止 `systemctl` 字符串、`sh -c`/`bash -c`、shell + `-c` 的 argv |
+| `secret-literal` | `secret://` 只在 `domain/secretref` |
+| `port-shape` | `port` 里不得有超过 3 条语句的函数 |
+| `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
+
+### 2.4 模块契约与装配
+
+```
+part = Contract + build(registry)
+  Contract{Module, Owns, Requires, Provides, Emits, Subscribes}
+wiring.assemble(parts):
+  1. 每个 Provides 名字恰好一个提供者；每个 Requires 都有提供者
+  2. 拓扑排序（Kahn），环 → "dependency cycle a → b → c → a"
+  3. 按序 build；need[T](r, name) 只能取本 part 声明过的依赖（否则 panic）
+wiring.checkContracts：仓库只有一个拥有者；订阅的来源必须有人发出
+wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover 只在 Journaled
+```
+
+当前的依赖图（读侧单独成 part，以此打破环；CQRS）：
+
+| part | 拥有 | 依赖 | 提供 | 发出 / 订阅 |
+|---|---|---|---|---|
+| journal（根） | OpRepo | — | journal.stats | — |
+| event（根） | EventRepo | — | event.log | — |
+| audit | AuditRepo | — | audit.recorder、audit.chain | — |
+| notify.inbox（读） | — | — | notify.inbox | — |
+| policy | PolicyRepo | notify.inbox | policy.resolver、policy.admins | — |
+| notify | NotificationRepo | policy.admins | notify.notifier | notify |
+| secret.resolver（读） | — | — | secret.resolver | — |
+| reconcile.observer（读） | — | — | reconcile.observer | — |
+| approval.reader（读） | — | — | approval.reader | — |
+| service.catalog（读） | — | approval.reader | service.catalog | — |
+| approval | ApprovalRepo | service.catalog、approval.reader | approval.forgetter | service |
+| service | ServiceRepo、OriginalRepo | service.catalog、approval.forgetter、secret.resolver、reconcile.observer | service.redeliverer | service |
+| secret | SecretRepo | service.redeliverer、notify.notifier | — | secret |
+| sshkey | SSHKeyRepo | — | sshkey.describer | sshkey / user |
+| account | AccountRepo | sshkey.describer | — | user、group |
+| sshd | — | — | — | sshd |
+| reconcile | DriftRepo | service.catalog、reconcile.observer、notify.notifier | reconcile.drift | reconcile / unit、service、user、group、secret |
+| monitor | MonitorRepo | service.catalog、reconcile.drift、notify.notifier | — | monitor |
+| system | — | journal.stats、audit.chain、reconcile.drift、event.log | — | apt |
 
 要点：
-- `"internal/adapter"` 的列表里**不含** `"internal/adapter"` 本身（只含 `adapter/sys`），所以 L3b 适配器之间互不 import 由 allow-map 自动保证。
-- `"internal/app"` 的列表里**不含** `app/policy`、`app/core`、其它模块，所以"模块不能二次授权""模块互不引用"由 allow-map 自动保证。
-- 同一 `_test.go` 豁免收窄为：测试可额外 import `internal/testkit`（不再豁免 `store`/`apiclient`，需要真库的测试放 `test/` 或 `adapter/sqlite` 自己的测试里）。
-
-archtest 规则全集（每条都有 `testdata/bad/...` 反例）：
-
-| 规则 ID | 内容 |
-|---|---|
-| `layer` | 上表；未登记的包即违规 |
-| `exec` | `os/exec` 只在 `internal/adapter/sys/execx`、`internal/testkit`、`test/` 的测试文件，以及开发工具 `tools/`（不进二进制） |
-| `thirdparty` | `github.com/godbus/dbus` 只在 `adapter/sys/dbusx`；`modernc.org/sqlite` 只在 `adapter/sqlite`；`golang.org/x/sys/unix` 只在 `adapter/sys/*`、`daemon`（SO_PEERCRED）、`cli`（终端回显）；`cobra` 只在 `cli`、`cmd` |
-| `pure` | L1/L2 禁止 import `os`、`os/exec`、`net`、`syscall`、`database/sql`、`golang.org/x/sys`、任何第三方包；AST：调用 `time.Now` 视为违规（时间经 `port.Clock` 注入） |
-| `systemctl` | 任何字符串字面量含 `systemctl` 即违规 |
-| `shell` | 字面量含 `sh -c`/`bash -c`，或 argv 复合字面量同时含 shell 名与 `-c` |
-| `policy-entry` | 只有 `app/core` 可调用 `Evaluate`（AST 查选择子 `.Evaluate(`）；`app/policy` 只被 `app/core` import（allow-map 已保证，AST 再查一次以给出清楚报错） |
-| `secret-literal` | 字面量 `"secret://"` 只允许出现在 `domain/secretref` |
-| `port-shape` | `internal/port` 中除 `New*Error`/`String()` 外不得有函数体超过 3 条语句的函数 |
-
-### 2.4 依赖倒置：谁拥有端口
-
-```
-L4 app/service  ──需要──▶  port.ServiceRepo / port.Backend / port.Units     （接口在 L2，语义由 app 决定）
-                               ▲                ▲              ▲
-L3b adapter/sqlite ──实现──────┘                │              │
-L3b adapter/backend/systemd ──实现──────────────┘              │
-L3b adapter/systemd ──实现─────────────────────────────────────┘
-cmd/airctl：new(sqlite.DB) / new(systemd.Manager) / backend.NewSystemd(...) → modules.Deps{...}
-```
-
-- **端口由应用拥有**：端口的方法集合、错误语义（`port.ErrNotFound`、`port.ErrConflict`、`port.ErrUnsupported`）、数据类型都按用例需要定义；适配器不能往端口里"塞"自己方便的方法。新增方法必须先有用例需要。
-- **端口放在独立的 L2 包而不是 `app/ports`**：这样适配器 import 的是一个比自己低的层（L2），不是"上面那层里的一个子包"，分层图上没有向上的箭头。语义所有权写在每个接口的注释里（`// Owned by app/<module>`）。
-- **大 `Tx` 接口拆分**：旧的 `ports.Tx` 一个接口 40+ 方法，现按聚合拆为 `ServiceRepo`、`ApprovalRepo`、`OriginalRepo`、`AccountRepo`、`KeyRepo`、`PolicyRepo`、`SecretRepo`、`NotificationRepo`、`MonitorRepo`、`DriftRepo`、`OpRepo`、`AuditRepo`、`EventRepo`（13 个，共 66 个方法）；`port.Tx` 只是这些的组合。**现状**：用例模块仍然持有 `port.Store`，回调里拿到的是完整 `port.Tx`；只有 `app/policy` 按窄接口 `PolicyRepo` 声明依赖。按模块收窄仓库接口是待办（`review.md` H1）。
+- reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
+- account 不再写 SSH 密钥表：删除用户后发出 `user.deleted`，sshkey 订阅并删除密钥；sshkey 的启动清扫兜住恢复期间提交的删除。
+- service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
 
 ### 2.5 一个请求的完整路径
 
 ```
 daemon.handleConn
   └─ peer := SO_PEERCRED
-  └─ frame → api.DecodeStrict(envelope) → op 在 api.Ops 白名单？
-  └─ core.Dispatcher.Invoke(ctx, peer, op, rawParams)
-        1. params := api.Ops[op].New(); DecodeStrict(rawParams, params)
-        2. subject := identity.Resolve(peer)              // uid→user、组（/etc/group）、Internal=""
-        3. def := opTable[op]                             // 每个 op 一个 OpDef（模块注册）
-        4. res := def.Resource(ctx, readTx, params)       // 载入资源事实：现有记录 + 提议的新 spec 的事实 + revision
-        5. d := policy.Evaluate(access.Request{subject, op, res, def.Write})   ← 唯一求值点
-        6. if !d.Allow → audit(deny, d.Rule, d.Reason) → AIR-DENIED
-        7. out, err := def.Handler(&kit.Call{Grant: access.Grant{d, res}, Params: params, ...})
-              └─ 写用例 journal.Begin 时 CAS 检查 res.Revision（授权与写入之间被改 → AIR-CONFLICT）
-        8. audit(allow|error, d.Rule, …, opID)            // 唯一审计出口（敏感 op 用脱敏后的 sha256）
-  └─ 写响应帧
+  └─ frame → api.DecodeStrict → op 在 api.Ops 白名单？
+  └─ dispatch.Dispatcher.Handle
+        1. params := api.Ops[op].New(); DecodeStrict(raw, params)
+        2. subject := Resolver.Resolve(peer)                    // policy.resolver
+        3. def := ops[op]                                       // 模块声明的 OpDef
+        4. res := def.Resource(ctx, subject, params)            // 模块自己的读侧
+        5. d := authz.Evaluate(Request{subject, op, def.Class, def.Effect.Write(), res})   ← 唯一求值点
+        6. !d.Allow → 审计拒绝 → AIR-DENIED
+        7. Journaled 的 op 串行执行；def.Handler(&module.Call{Grant{d, res}, …})
+              └─ module.Stale(Grant, revision) 与 journal.Begin 的检查做 revision CAS
+        8. 审计（allow|error，fault 种类 → AIR-* 码）            // 唯一审计出口
 ```
 
 ---
 
-## 3. 模块总览（细节见 `modules.md`）
+## 3. 模块总览
 
-| 模块 | 层/包 | 状态 |
+| 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
-| 契约 | L0 `api` | 重写（op 表增加 Sensitive/Resource 元数据；新增 monitor/secret/notify/policy grant op） |
-| 访问模型 | L1 `domain/access` | 新建（取代 `authz.Principal` 等类型） |
-| 服务契约 | L1 `domain/service` | 重写 |
-| 单元渲染 | L1 `domain/unit` | 新建（从 `domain/service.RenderUnit` 拆出） |
-| reconcile 规则 | L1 `domain/reconcile` | 沿用已有实现，输入改为 spec 契约 |
-| secret 引用 | L1 `domain/secretref` | 新建 |
-| 监控/通知模型 | L1 `domain/monitor`、`domain/notify` | 新建 |
-| 端口 | L2 `port` | 由 `app/ports` 重写拆分 |
-| 后端适配器 | L3b `adapter/backend/{systemd,nohup}` | 新建（systemd 由 `app/service` + `platform/unitfiles` 逻辑重写；nohup 只观测） |
-| SQLite | L3b `adapter/sqlite` | 由 `store` 重写为新 schema |
-| systemd-creds | L3b `adapter/creds` | 新建 |
-| 文件监视/扫描 | L3a `adapter/sys/inotify`、L3b `adapter/fswatch`、`adapter/scan` | 新建 |
-| 策略 | L4 `app/policy` | 新建（取代 `authz` + `service.privileged/authorize`） |
-| 用例 | L4 `app/*` | service 重写；reconcile/monitor/secret/notify 新建；其余迁移 |
-| 聚合/分派 | L4 `app/core` | 由 `app/modules` + daemon 的授权/审计部分重写 |
-| 守护进程 | L5 `daemon` | 瘦身：不再 import authz，不再自己写审计 |
-| 客户端 | L6 `cli`、`webui` | cli 按新命令面重写；webui 新建（通知页） |
+| `app/policy` | `policy.*`（除 explain）、`system.whoami` | policy、policy_grants |
+| `app/dispatch` | `policy.explain` | — |
+| `app/service` | `service.*`（除审批）、`system.status` | services、artifact_originals |
+| `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
+| `app/reconcile` | `reconcile.*` | drift_state |
+| `app/monitor` | `monitor.*` | monitor_items、monitor_findings、monitor_scans |
+| `app/secret` | `secret.*` | secrets、secret_versions、secret_bindings |
+| `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
+| `app/account` | `user.*`、`group.*` | users、groups |
+| `app/sshkey` | `sshkey.*` | ssh_keys |
+| `app/sshd` | `sshd.*` | — |
+| `app/system` | `system.health`、`system.events`、`apt.install` | — |
+| `app/audit` | `audit.*` | audit |
+
+op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外只有 `notify.read_all`（`notify read --all`）和内部 op `reconcile.correct`。
 
 ---
 
 ## 4. 横切约定
 
-- **错误码**沿用 `AIR-INVALID / DENIED / NOTFOUND / CONFLICT / UNSAFE / UNIT / EXEC / INTERNAL`，新增 `AIR-UNSUPPORTED`（后端不具备某能力，如 nohup 的 start）。
-- **时间**一律经 `port.Clock`；L1/L2 不读时钟。
-- **日志**：`log/slog` JSON → journald。日志里禁止出现请求参数原文；敏感 op 的参数类型实现 `api.Redactor`，任何格式化都走它。
-- **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加，不分人）；`notifications` 是给人看的收件箱（有受众、已读/未读、去重）。两者不互相代替。
-- **后台循环**（reconcile、monitor、通知清理）由 `app/core.Scheduler` 统一启动，主体是内部主体 `access.Internal("reconciler"|"monitor")`，它们的写动作同样经 `policy.Evaluate`（内置规则只允许 reconcile 的 `auto` 档动作），审计记录 uid=0、user=`internal:<名>`。
+- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
+- **时间**一律注入；L1/L2 不读时钟。
+- **日志**：`log/slog` → journald；不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
+- **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
+- **后台循环**由 `wiring.Scheduler` 启动：审计锚定、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
 
 ---
 
 ## 5. 实施阶段（顺序即依赖）
+
+> §5–§9 是设计与实施期的记录，保留当时的包名和 op 名；现行名字以 §10、§11 为准。
 
 | 阶段 | 内容 | 退出条件 |
 |---|---|---|
@@ -255,3 +280,63 @@ daemon.handleConn
 4. **komari-agent 专用账号的影响**：面板终端将以 `komari-agent`（nologin）身份运行，原先"面板终端可用（ubuntu 身份）"的能力会消失；是否接受。
 5. **ops sudoers 规则移除（D3）**：默认全部移除。
 6. **手动 `service.backup`**：默认原样保留；若按"不做备份"一并删除，只影响一个 op 和一条 CLI 命令。
+
+---
+
+## 10. 术语表（一个概念一个名字）
+
+规则：同一个概念在目录、包、类型、op、CLI、事件来源里用同一个词；Go 标识符按 Go 习惯（缩写全大写，如 `SSHKey`），op/CLI 用小写和 `_`/空格。适配器按它封装的**技术**命名（`passwd`、`systemdbus`），端口按**角色**命名（`Directory`、`UnitControl`）——这是两个不同的概念，不是别名。
+
+| 概念 | 目录 / 包 | 主要类型 | op 前缀 | CLI | 事件来源 |
+|---|---|---|---|---|---|
+| 服务（契约 + 记录） | `domain/service`、`app/service` | `service.Spec`、`service.Record`、`service.Catalog` | `service.*` | `airctl service` | `service` |
+| 例外审批 | `app/service/approval` | `service.Approval`、`service.Approvals`、`approval.Module` | `service.run_as.*`、`service.sandbox.*` | `airctl service run-as/sandbox` | `service` |
+| 漂移 / 纠正 | `domain/reconcile`、`app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
+| 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
+| 秘密 | `domain/secretref`、`app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
+| 通知 | `domain/notify`、`app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
+| 访问策略（管理员名单 + 组授权） | `app/policy` | `policy.Module`、`port.PolicyRepo` | `policy.*` | `airctl policy` | — |
+| 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
+| 主机账号（用户 + 组） | `domain/account`、`app/account` | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
+| SSH 密钥 | `domain/sshkey`、`app/sshkey` | `sshkey.Key`、`port.SSHKeyRepo`、`api.SSHKeyInfo`、`access.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
+| sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `port.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
+| 审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.*` | `airctl audit` | — |
+| 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status/health/events/whoami`、`airctl apt` | `apt` |
+| 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
+| 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
+| 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
+| 后端（运行时策略） | `port`、`adapter/backend/{systemd,nohup}` | `port.Backend`、`backend.Registry` | — | — | — |
+| 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
+
+重命名表（旧 → 新）见 `review.md` 末尾。
+
+---
+
+## 11. 目录树
+
+```
+cmd/airctl/                 组合根；credexec/ 是 __credexec 进程入口
+internal/
+  api/                      L0 线协议：op 表、类型、AIR-* 码、帧
+  fault/                    L0 错误种类
+  domain/                   L1 纯领域
+    access/ account/ audit/ layout/ monitor/ notify/ reconcile/ secretref/ service/ sshd/ sshkey/ unit/ validate/
+  port/                     L2 端口（按消费方拆分）
+  primitive/                L3a 原语
+    dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/
+  adapter/                  L3b 适配器（按技术命名）
+    backend/{systemd,nohup}/ channel/email/ docker/ dpkg/ file/ journald/ passwd/ privdrop/ proc/
+    snapshot/ sqlite/ sshd/ sshkeygen/ systemdbus/ systemdcreds/ treescan/ treewatch/ unitfile/
+  app/
+    module/ journal/ event/ L4.0 底座
+    authz/                  L4.1 授权
+    policy/ service/ service/approval/ reconcile/ monitor/ secret/ notify/
+    account/ sshkey/ sshd/ system/ audit/ install/     L4.2 用例模块
+    dispatch/               L4.3 分派
+    wiring/                 L4.4 装配 + Scheduler
+  daemon/                   L5
+  apiclient/ cli/ webui/    L6
+  archtest/ testkit/        测试支撑
+test/{acceptance,harness}/  真机验收与崩溃套件
+tools/archgraph/            分层视图生成器
+```

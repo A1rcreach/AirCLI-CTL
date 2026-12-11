@@ -81,7 +81,7 @@ type Tx interface {
 	NotificationRepo
 	SecretRepo
 	AccountRepo
-	KeyRepo
+	SSHKeyRepo
 	PolicyRepo
 	OpRepo
 	AuditRepo
@@ -100,7 +100,8 @@ type ServiceRepo interface {
 	DeleteService(name string, expect int64) error
 }
 
-// ApprovalRepo stores privilege approvals bound to a service. Owned by app/service.
+// ApprovalRepo stores privilege approvals bound to a service. Owned by
+// app/service/approval.
 type ApprovalRepo interface {
 	GetApproval(svc, kind string) (service.Approval, error)
 	PutApproval(a service.Approval) error
@@ -192,8 +193,8 @@ type AccountRepo interface {
 	DeleteUser(name string) error
 }
 
-// KeyRepo stores managed SSH keys. Owned by app/keys.
-type KeyRepo interface {
+// SSHKeyRepo stores managed SSH keys. Owned by app/sshkey.
+type SSHKeyRepo interface {
 	ListKeys(user string) ([]sshkey.Record, error)
 	GetKey(user, fp string) (sshkey.Record, error)
 	PutKey(r sshkey.Record) error
@@ -202,7 +203,7 @@ type KeyRepo interface {
 }
 
 // PolicyRepo stores the admin lists and the group grants. Owned by
-// app/authz (read) and app/policy (write).
+// app/policy; app/authz reads it through a read-only view.
 type PolicyRepo interface {
 	GetPolicy() (Policy, error)
 	SetPolicy(p Policy) error
@@ -220,7 +221,7 @@ type OpRepo interface {
 	CountOps() (OpCounts, error)
 }
 
-// AuditRepo stores the hash-chained audit log. Owned by the dispatcher.
+// AuditRepo stores the hash-chained audit log. Owned by app/audit.
 type AuditRepo interface {
 	AppendAudit(e audit.Entry) (audit.Entry, error) // assigns seq, prev, hash
 	ListAudit(limit int) ([]audit.Entry, error)
@@ -228,7 +229,7 @@ type AuditRepo interface {
 	AuditHead() (seq int64, hash string, err error)
 }
 
-// EventRepo stores the machine event stream. Owned by app/system.
+// EventRepo stores the machine event stream. Owned by app/event.
 type EventRepo interface {
 	AppendEvent(e Event) (Event, error)
 	ListEvents(since int64, limit int) ([]Event, error)

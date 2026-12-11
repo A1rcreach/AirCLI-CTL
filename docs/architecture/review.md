@@ -1,5 +1,7 @@
 # 架构审查（对照真实代码）
 
+> **状态：全部发现已处理**（2026-12-11，提交 82bda5c…，见文末"处理结果"）。下文保留审查时的原始描述。
+
 > 2026-12-11，审查对象：`security/privileged-broker` 上 f907cf5 的实现。方法：不信文档，用 `go list -json ./...` 取真实 import 图（69 个包、256 条内部依赖），逐包读代码核对。数字都来自 `go run ./tools/archgraph` 生成的 `graph/graph.json`。
 
 ## 结论
@@ -67,3 +69,56 @@
 ## 建议的修复顺序
 
 H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2（拆环、下沉事件总线）→ M4（错误种类进 port）→ M3、M5、M6、M7。每一步都能单独提交，不改变线协议。
+
+## 处理结果
+
+重构后：73 个包、313 条内部依赖、0 违规（`go run ./tools/archgraph`）。app 里只剩 `journal`（实现 Scope）和 `wiring`（组合根）引用 `port.Tx`，archtest 规则 `unit-of-work` 禁止用例模块引用 `port.Tx`/`port.Store`。
+
+| 发现 | 状态 | 怎么解决的 | 提交 |
+|---|---|---|---|
+| H1 仓库端口名义拆分 | 已解决 | 模块只拿 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` = 本模块拥有的仓库（`type Repo = port.XRepo` 或嵌入组合）；读别人的数据只能经对方提供的读侧 part；archtest `unit-of-work` | 7b2520b |
+| H2 journal 写死业务撤销 | 已解决 | `Step{Kind, Payload}` + 模块注册补偿器（`<module>.<verb>`），显式迁移表；恢复器放在 OpDef 里；journal 不 import 领域包（archtest 反例） | 82bda5c、7b2520b |
+| M1 运行时环 | 已解决 | 模块声明 Contract，wiring 拓扑装配，环/缺失/重复都是启动错误；读侧单独成 part（notify.inbox、secret.resolver、reconcile.observer、approval.reader、service.catalog）；reconcile 返回纠正，由 Scheduler 经分派器发出；account→sshkey 改为事件 | 7b2520b、2a07d35 |
+| M2 事件总线 | 已解决 | 独立的 `app/event`（L4.0）：带类型的 Kind、按来源受限的发布器（越界 panic）、订阅按 Contract 接线 | 0299235、7b2520b |
+| M3 op 元数据分散 | 已解决 | op 表 `module.OpDef{Class, Effect, Recover, Resource, Handler}`；`api.Spec` 只剩线协议（New/Stream/Sensitive）；wiring 自检；cli 测试核对命令树与 op 名 | 7b2520b、7d18cc3 |
+| M4 错误码散落 | 已解决 | `internal/fault` 种类；`AIR-*` 只在 `api`（archtest `error-code`） | 82bda5c、0299235 |
+| M5 宽端口 | 已解决 | `Accounts` → `Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`；`Units` → `UnitControl`/`UnitObserver`/`TransientRunner`；组合接口只给适配器和组合根。`Files`、`Backend` 不拆（理由见下） | 3108bad |
+| M6 service 过厚 | 已解决 | 审批拆为子包 `app/service/approval`（独立模块，拥有 approvals 表）；记录读模型 `service.Catalog`；`Approvals`、`CheckRunAs` 下沉到领域 | 2a07d35 |
+| M7 进程入口在适配器层 | 已解决 | credexec → `cmd/airctl/credexec`。privdrop 保留在适配器：父进程一侧（`Dropper`）和子进程入口（`Main`）共享同一份子命令协议（动作名、参数、标准输入输出格式），拆到两个包会让协议分成两份 | 82bda5c |
+| L2 backendsel | 已解决 | → `adapter/backend.Registry`（策略注册表） | 82bda5c |
+| L4 port 单包 | 保留 | 按消费方拆分后，单包 + 小接口已足够；再拆子包只增加 import 路径 | — |
+
+不拆的两个宽端口：`port.Files` 的每个使用者都既读又写，而且真正的边界是适配器里的封闭路径检查（`AssertSealed*`、允许列表），按方法拆接口不增加安全性；`port.Backend` 是策略接口，service 和 reconcile 都用到完整生命周期，拆开会破坏"一个后端 = 一个实现"。
+
+### 重命名表（旧 → 新，不留别名）
+
+| 类别 | 旧 | 新 |
+|---|---|---|
+| 目录 | `adapter/sys/*` | `primitive/*` |
+| 目录 | `adapter/{files, accounts, procs, sshdcfg, keygen, systemd, creds, scan, fswatch, unitfiles}` | `adapter/{file, passwd, proc, sshd, sshkeygen, systemdbus, systemdcreds, treescan, treewatch, unitfile}` |
+| 目录 | `app/kit` | `app/module` |
+| 目录 | `app/core` | `app/dispatch`（分派）+ `app/wiring`（装配） |
+| 目录 | `app/keys` | `app/sshkey` |
+| 目录 | `app/auditlog` | `app/audit` |
+| 目录 | `app/backendsel` | `adapter/backend.Registry` |
+| 目录 | `app/identity` | `app/policy` |
+| 目录 | `app/policy`（求值器） | `app/authz` |
+| 目录 | `adapter/credexec` | `cmd/airctl/credexec` |
+| 新增 | — | `app/event`、`app/service/approval`、`internal/fault` |
+| 类型 | `policy.Classes` 表 | `module.OpDef.Class`（`access.Class`） |
+| 类型 | `api.Spec.Write` / `Local` | `module.OpDef.Effect`（`Read`/`Local`/`Journaled`） |
+| 类型 | `kit.OpDef` / `Defs()` | `module.OpDef` / `Ops()` |
+| 类型 | `port.Accounts`（宽） | `port.Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`（`Accounts` 只作组合） |
+| 类型 | `port.Units`（宽） | `port.UnitControl`/`UnitObserver`/`TransientRunner`（`Units` 只作组合） |
+| 类型 | `port.Reader`（通知） | `port.NotifyReader`；`port.Reader[R]` 改为通用读侧 |
+| 类型 | `port.KeyRepo`、`api.Key*`、`access.Key` | `port.SSHKeyRepo`、`api.SSHKey*`、`access.SSHKey` |
+| 类型 | `dispatch.Dispatcher.{Store, Resolve, Lookup, Policy}` | `{Policy port.Reader[PolicyRepo], Resolver, Audit, Evaluator}` |
+| 类型 | `monitor.UnitReader`、`service.UnitLister` | `port.UnitObserver` |
+| 类型 | journal 撤销种类（封闭 switch） | `<module>.<verb>`，如 `service.stop`、`sshkey.keys_restore` |
+| op | `status.get`、`events.list`、`whoami`、`health` | `system.status`、`system.events`、`system.whoami`、`system.health` |
+| op | `service.approve_run_as` / `revoke_run_as` | `service.run_as.approve` / `revoke` |
+| op | `service.approve_sandbox` / `revoke_sandbox` | `service.sandbox.approve` / `revoke` |
+| op | `notify.mark_read` / `mark_unread` / `mark_all_read` | `notify.read` / `unread` / `read_all` |
+| op | `user.grant_sudo` / `revoke_sudo` | `user.sudo.grant` / `revoke` |
+| op / CLI / 事件 | `key.*`、`airctl key`、`key.orphan_removed` | `sshkey.*`、`airctl sshkey`、`sshkey.orphan_removed` |
+| 文件 | 适配器和 `app/audit`、`app/sshkey` 里以旧包名命名的文件 | 以包名命名（如 `passwd/passwd.go`） |

@@ -42,7 +42,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 822
+      "loc": 823
     },
     {
       "level": 3,
@@ -1199,7 +1199,7 @@
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
       "loc": 568,
-      "testLoc": 131,
+      "testLoc": 229,
       "files": [
         {
           "name": "assemble.go",
@@ -1661,7 +1661,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 822,
+      "loc": 823,
       "testLoc": 0,
       "files": [
         {
@@ -1706,7 +1706,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 235
+          "loc": 236
         },
         {
           "name": "units.go",
@@ -3291,8 +3291,8 @@
   ],
   "stats": {
     "packages": 73,
-    "loc": 24704,
-    "testLoc": 4919,
+    "loc": 24705,
+    "testLoc": 5017,
     "edges": 313,
     "violations": 0,
     "unassigned": 0

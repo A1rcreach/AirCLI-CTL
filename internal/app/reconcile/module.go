@@ -26,7 +26,7 @@ import (
 var Contract = module.Contract{
 	Module:     "reconcile",
 	Owns:       []string{"DriftRepo"},
-	Requires:   []module.Name{"service.query", "reconcile.observer", "notify.notifier"},
+	Requires:   []module.Name{"service.catalog", "reconcile.observer", "notify.notifier"},
 	Provides:   []module.Name{"reconcile.drift"},
 	Emits:      []string{"reconcile"},
 	Subscribes: []string{"unit", "service", "user", "group", "secret"},

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -27,107 +26,6 @@ func (m *Module) dbOnly(c *module.Call, op api.Op, subject string, plan any, che
 		return "", o.Abort(c.Ctx, err)
 	}
 	return o.ID(), nil
-}
-
-func reason(r string) error {
-	if err := validate.Text(r, "reason", 300); err != nil || strings.TrimSpace(r) == "" {
-		return fault.New(fault.Invalid, "a reason is required")
-	}
-	return nil
-}
-
-// approveRunAs binds a run-as approval to the current contract. The admin
-// names the identity being approved; it must be the contract's.
-func (m *Module) approveRunAs(c *module.Call) (any, error) {
-	p := c.Params.(*api.ApproveRunAsParams)
-	if err := reason(p.Reason); err != nil {
-		return nil, err
-	}
-	rec, _, err := m.load(c.Ctx, p.Name)
-	if err != nil {
-		return nil, err
-	}
-	s := rec.Spec
-	if rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed services only")
-	}
-	if s.Run.User != p.User || s.Run.Group != p.Group {
-		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Run.User, s.Run.Group, p.User, p.Group)
-	}
-	if s.Run.User == m.Env.OpsUser && s.Run.Group == m.Env.OpsGroup {
-		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to approve", p.Name)
-	}
-	if err := m.checkRunAs(p.User, p.Group); err != nil {
-		return nil, err
-	}
-	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceRunAsApprove, p.Name, p, unchanged(rec), func(tx Repo) error {
-		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(s),
-			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
-	})
-	if err != nil {
-		return nil, err
-	}
-	m.publish(c.Ctx, "service.run_as_approved", p.Name, p.User+":"+p.Group)
-	return api.OpResult{OpID: id, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current contract)"}, nil
-}
-
-// approveSandbox approves the relaxed hardening of the current contract.
-func (m *Module) approveSandbox(c *module.Call) (any, error) {
-	p := c.Params.(*api.ApproveSandboxParams)
-	if err := reason(p.Reason); err != nil {
-		return nil, err
-	}
-	rec, _, err := m.load(c.Ctx, p.Name)
-	if err != nil {
-		return nil, err
-	}
-	if rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed services only")
-	}
-	if rec.Spec.Unit.Hardening != svc.HardeningRelaxed {
-		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
-	}
-	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceSandboxApprove, p.Name, p, unchanged(rec), func(tx Repo) error {
-		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalSandbox, SpecDigest: svc.Digest(rec.Spec),
-			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
-	})
-	if err != nil {
-		return nil, err
-	}
-	m.publish(c.Ctx, "service.sandbox_approved", p.Name, "")
-	return api.OpResult{OpID: id, Message: "relaxed hardening approved for " + p.Name + " (bound to the current contract)"}, nil
-}
-
-// revoke deletes an approval. An installed service would keep running
-// with the revoked exception, so it must be uninstalled first.
-func (m *Module) revoke(kind string) module.Handler {
-	op := api.OpServiceRunAsRevoke
-	if kind == svc.ApprovalSandbox {
-		op = api.OpServiceSandboxRevoke
-	}
-	return func(c *module.Call) (any, error) {
-		name := c.Params.(*api.NameParams).Name
-		rec, apps, err := m.load(c.Ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := apps[kind]; !ok {
-			return nil, fault.New(fault.NotFound, "service %s has no %s approval", name, kind)
-		}
-		if rec.Installed {
-			return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it before revoking", name)
-		}
-		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx Repo) error {
-			return tx.DeleteApproval(name, kind)
-		})
-		if err != nil {
-			return nil, err
-		}
-		m.publish(c.Ctx, event.Kind("service."+kind+"_revoked"), name, "")
-		return api.OpResult{OpID: id, Message: kind + " approval revoked for " + name}, nil
-	}
 }
 
 func (m *Module) register(c *module.Call) (any, error) {

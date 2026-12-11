@@ -219,6 +219,28 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	}
 }
 
+// Deleting a service deletes its approvals in the same commit: a later
+// service of the same name and contract does not inherit them.
+func TestDeleteForgetsApprovals(t *testing.T) {
+	w := New(t)
+	w.Accounts.AddUser("svcuser")
+	runAs := func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }
+	if err := create(w, "alice", "api", runAs); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "api"}, nil)
+	if err := create(w, "alice", "api", runAs); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceRunAsRevoke, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("approval survived the delete: %v", err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("install with an inherited approval: %v", err)
+	}
+}
+
 func TestRunAsRefusesPrivilegedIdentities(t *testing.T) {
 	w := New(t)
 	for _, c := range []struct{ u, g string }{{"root", "root"}, {"alice", "alice"}, {"ops", "sudo"}, {"ops", "docker"}} {

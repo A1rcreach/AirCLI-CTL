@@ -27,6 +27,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/service/approval"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -126,12 +127,26 @@ func Build(d Deps) (*App, error) {
 			return &reconcile.Observer{Env: env(reconcile.ObserverContract, r), Backends: d.Backends, Directory: d.Accounts,
 				Procs: d.Procs, Containers: d.Containers}
 		}},
+		{approval.ReaderContract, func(*registry) any {
+			return &approval.Reader{Store: scope(d.Store, func(tx port.Tx) approval.Repo { return tx })}
+		}},
+		{service.CatalogContract, func(r *registry) any {
+			return &service.Catalog{Env: env(service.CatalogContract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
+				Approvals: need[service.Approvals](r, "approval.reader")}
+		}},
+		{approval.Contract, func(r *registry) any {
+			return &approval.Module{Env: env(approval.Contract, r), Journal: journal.NewScope(j, func(tx port.Tx) approval.Repo { return tx }),
+				Catalog: need[approval.Catalog](r, "service.catalog"), Directory: d.Accounts,
+				Approvals: need[*approval.Reader](r, "approval.reader")}
+		}},
 		{service.Contract, func(r *registry) any {
 			return &service.Module{Env: env(service.Contract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) service.Repo { return tx }), Backends: d.Backends, Files: d.Files,
 				Directory: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
-				Drift:   need[service.DriftObserver](r, "reconcile.observer"),
-				Secrets: need[service.SecretResolver](r, "secret.resolver")}
+				Drift:     need[service.DriftObserver](r, "reconcile.observer"),
+				Secrets:   need[service.SecretResolver](r, "secret.resolver"),
+				Catalog:   need[*service.Catalog](r, "service.catalog"),
+				Approvals: need[service.Forgetter](r, "approval.forgetter")}
 		}},
 		{secret.Contract, func(r *registry) any {
 			return &secret.Module{Env: env(secret.Contract, r), Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }),
@@ -156,11 +171,11 @@ func Build(d Deps) (*App, error) {
 		{reconcile.Contract, func(r *registry) any {
 			return &reconcile.Module{Env: env(reconcile.Contract, r), Store: scope(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) reconcile.Repo { return tx }), Backends: d.Backends,
-				Services: need[reconcile.Services](r, "service.query"), Observer: need[*reconcile.Observer](r, "reconcile.observer"), Log: d.Log}
+				Services: need[reconcile.Services](r, "service.catalog"), Observer: need[*reconcile.Observer](r, "reconcile.observer"), Log: d.Log}
 		}},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
-				Services: need[monitor.Services](r, "service.query"), Drift: need[monitor.Drift](r, "reconcile.drift"),
+				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
 		{system.Contract, func(r *registry) any {

@@ -1,7 +1,8 @@
 // Package service implements the service use cases on the service
 // contract: managed services (create → install → lifecycle → uninstall →
-// delete), adoption of external units, registrations, run-as/sandbox
-// exceptions, backups and status. It drives runtimes only through
+// delete), adoption of external units, registrations, backups and
+// status. Run-as and sandbox exceptions are approved in the sub-package
+// approval; the read model of records is Catalog. It drives runtimes only through
 // port.Backend; it never touches units or unit files directly.
 package service
 
@@ -16,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -26,18 +26,22 @@ import (
 // Contract declares the module to the composition root.
 var Contract = module.Contract{
 	Module:   "service",
-	Owns:     []string{"ServiceRepo", "ApprovalRepo", "OriginalRepo"},
-	Requires: []module.Name{"secret.resolver", "reconcile.observer"},
-	Provides: []module.Name{"service.query", "service.redeliverer"},
+	Owns:     []string{"ServiceRepo", "OriginalRepo"},
+	Requires: []module.Name{"service.catalog", "approval.forgetter", "secret.resolver", "reconcile.observer"},
+	Provides: []module.Name{"service.redeliverer"},
 	Emits:    []string{"service"},
 }
 
-// Repo is what the module persists: service records, approvals and the
-// originals of adopted units.
+// Repo is what the module persists: service records and the originals
+// of adopted units.
 type Repo interface {
 	port.ServiceRepo
-	port.ApprovalRepo
 	port.OriginalRepo
+}
+
+// Forgetter deletes a service's approvals in the deleting commit.
+type Forgetter interface {
+	Forget(name string) journal.Change
 }
 
 // SecretResolver resolves credential references to the encrypted file of
@@ -65,6 +69,8 @@ type Module struct {
 	HostUnits port.UnitObserver
 	Drift     DriftObserver
 	Secrets   SecretResolver
+	Catalog   *Catalog
+	Approvals Forgetter
 }
 
 // Ops is the module's operation table. Every write rolls back an
@@ -95,10 +101,6 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceAdopt, Class: admin, Effect: j, Resource: one, Handler: m.adopt},
 		{Op: api.OpServiceRestore, Class: admin, Effect: j, Resource: one, Handler: m.restore},
 		{Op: api.OpServiceRegister, Class: admin, Effect: j, Resource: one, Handler: m.register},
-		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: j, Resource: one, Handler: m.approveRunAs},
-		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: j, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
-		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: j, Resource: one, Handler: m.approveSandbox},
-		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: j, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}
 }
@@ -114,10 +116,6 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ServiceRegisterParams:
 		return p.Name
-	case *api.ApproveRunAsParams:
-		return p.Name
-	case *api.ApproveSandboxParams:
-		return p.Name
 	case *api.ServiceSetDesiredParams:
 		return p.Name
 	}
@@ -125,13 +123,13 @@ func targetName(params any) string {
 }
 
 func (m *Module) resource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
-	return m.Resource(ctx, targetName(params))
+	return m.Catalog.Resource(ctx, targetName(params))
 }
 
 // createResource adds the facts the proposed contract would have.
 func (m *Module) createResource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
-	r, err := m.Resource(ctx, p.Name)
+	r, err := m.Catalog.Resource(ctx, p.Name)
 	if err != nil {
 		return r, err
 	}
@@ -150,7 +148,7 @@ func (m *Module) createResource(ctx context.Context, _ access.Subject, params an
 // the result is still plain).
 func (m *Module) updateResource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
-	r, err := m.Resource(ctx, p.Spec.Name)
+	r, err := m.Catalog.Resource(ctx, p.Spec.Name)
 	if err != nil || r.Service == nil {
 		return r, err
 	}
@@ -168,25 +166,20 @@ func (m *Module) backend(rec svc.Record) (port.Backend, error) {
 	return m.Backends.For(rec.Spec.Backend)
 }
 
-func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]svc.Approval, error) {
+func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Approvals, error) {
 	if err := validate.ServiceName(name); err != nil {
 		return svc.Record{}, nil, err
 	}
-	var rec svc.Record
-	apps := map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx Repo) error {
-		var err error
-		if rec, err = tx.GetService(name); err != nil {
-			if errors.Is(err, fault.NotFound) {
-				return fault.New(fault.NotFound, "service %s is not registered", name)
-			}
-			return err
-		}
-		apps, err = approvals(tx, name)
-		return err
-	})
+	rec, err := m.Catalog.Record(ctx, name)
+	if errors.Is(err, fault.NotFound) {
+		return rec, nil, fault.New(fault.NotFound, "service %s is not registered", name)
+	}
 	if err != nil {
-		return rec, apps, err
+		return rec, nil, err
+	}
+	apps, err := m.Catalog.Approvals.Approvals(ctx, name)
+	if err != nil {
+		return rec, nil, err
 	}
 	if err := storedSecret(rec); err != nil {
 		return rec, apps, err
@@ -224,32 +217,11 @@ func (m *Module) CheckStored(ctx context.Context) error {
 	return nil
 }
 
-func approvals(tx port.ApprovalRepo, name string) (map[string]svc.Approval, error) {
-	apps := map[string]svc.Approval{}
-	for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-		a, err := tx.GetApproval(name, k)
-		if err == nil {
-			apps[k] = a
-		} else if !errors.Is(err, fault.NotFound) {
-			return nil, err
-		}
-	}
-	return apps, nil
-}
-
-func kinds(apps map[string]svc.Approval) []string {
-	out := make([]string, 0, len(apps))
-	for k := range apps {
-		out = append(out, k)
-	}
-	return out
-}
-
 // plain reports whether a service is plain (see service.Facts). It is a
 // property of the service used for validation (auto policy) and display,
 // never an authorization decision.
-func (m *Module) plain(rec svc.Record, apps map[string]svc.Approval) bool {
-	return svc.Classify(rec, kinds(apps), m.Env.Ops()).Plain
+func (m *Module) plain(rec svc.Record, apps svc.Approvals) bool {
+	return svc.Classify(rec, apps.Kinds(), m.Env.Ops()).Plain
 }
 
 // unchanged returns a Begin check that fails if the record moved.
@@ -276,46 +248,6 @@ func (m *Module) opsIDs() (int, int, error) {
 		return 0, 0, fmt.Errorf("ops group: %w", err)
 	}
 	return int(u.UID), int(g.GID), nil
-}
-
-// checkRunAs refuses identities that would make a service root-equivalent.
-func (m *Module) checkRunAs(user, group string) error {
-	if err := validate.UserName(user, "user"); err != nil {
-		return err
-	}
-	if err := validate.UserName(group, "group"); err != nil {
-		return err
-	}
-	if account.ReservedUsers[user] {
-		return fault.New(fault.Unsafe, "user %s is reserved and cannot be a run-as identity", user)
-	}
-	if account.PrivilegedGroups[group] {
-		return fault.New(fault.Unsafe, "group %s is privileged", group)
-	}
-	u, err := m.Directory.User(user)
-	if err != nil {
-		return fault.New(fault.NotFound, "user %s does not exist", user)
-	}
-	if u.UID == 0 || u.GID == 0 {
-		return fault.New(fault.Unsafe, "user %s has uid or primary gid 0", user)
-	}
-	g, err := m.Directory.Group(group)
-	if err != nil {
-		return fault.New(fault.NotFound, "group %s does not exist", group)
-	}
-	if g.GID == 0 {
-		return fault.New(fault.Unsafe, "group %s has gid 0", group)
-	}
-	groups, err := m.Directory.GroupsOf(user)
-	if err != nil {
-		return err
-	}
-	for _, gn := range groups {
-		if account.PrivilegedGroups[gn] {
-			return fault.New(fault.Unsafe, "user %s is a member of privileged group %s", user, gn)
-		}
-	}
-	return nil
 }
 
 func (m *Module) publish(ctx context.Context, kind event.Kind, subject, data string) {

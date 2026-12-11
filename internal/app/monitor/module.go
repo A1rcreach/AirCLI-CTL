@@ -34,7 +34,7 @@ var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 
 var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
-	Requires: []module.Name{"service.query", "reconcile.drift", "notify.notifier"},
+	Requires: []module.Name{"service.catalog", "reconcile.drift", "notify.notifier"},
 	Emits:    []string{"monitor"},
 }
 

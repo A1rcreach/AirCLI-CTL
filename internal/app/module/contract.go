@@ -1,7 +1,7 @@
 package module
 
 // Name names an interface a module provides or requires:
-// "<module>.<role>", e.g. "service.query".
+// "<module>.<role>", e.g. "service.catalog".
 type Name string
 
 // Contract is what a module declares to the composition root. The root

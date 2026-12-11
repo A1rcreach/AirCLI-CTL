@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -134,7 +135,7 @@ func (m *Module) checkSpec(s svc.Spec, origin svc.Origin, approvals []string) er
 		return err
 	}
 	if origin != svc.OriginRegistered && (s.Run.User != m.Env.OpsUser || s.Run.Group != m.Env.OpsGroup) {
-		if err := m.checkRunAs(s.Run.User, s.Run.Group); err != nil {
+		if err := account.CheckRunAs(m.Directory, s.Run.User, s.Run.Group); err != nil {
 			return err
 		}
 	}
@@ -254,7 +255,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	case s.Unit.Name != old.Unit.Name:
 		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.Unit.Name)
 	}
-	if err := m.checkSpec(s, rec.Origin, kinds(apps)); err != nil {
+	if err := m.checkSpec(s, rec.Origin, apps.Kinds()); err != nil {
 		return nil, err
 	}
 	var missing []string

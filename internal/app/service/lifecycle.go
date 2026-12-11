@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/unit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -59,7 +60,7 @@ func (m *Module) render(ctx context.Context, b port.Backend, s svc.Spec) (port.A
 
 func (m *Module) delete(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	rec, apps, err := m.load(c.Ctx, name)
+	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -78,13 +79,8 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
-		for k := range apps {
-			if err := tx.DeleteApproval(name, k); err != nil {
-				return err
-			}
-		}
 		return tx.DeleteService(name, rec.Revision)
-	})
+	}, m.Approvals.Forget(name))
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
@@ -92,32 +88,26 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	return api.OpResult{OpID: op.ID(), Message: "service " + name + " deleted (data directory kept)"}, nil
 }
 
-// approved reports whether an approval of kind exists and is bound to s.
-func approved(apps map[string]svc.Approval, kind string, s svc.Spec) (has, valid bool) {
-	a, ok := apps[kind]
-	return ok, ok && a.SpecDigest == svc.Digest(s)
-}
-
 // checkExceptions enforces the approvals a contract needs and, for an
 // exception service, that what it runs is sealed (M2).
-func (m *Module) checkExceptions(rec svc.Record, apps map[string]svc.Approval) error {
+func (m *Module) checkExceptions(rec svc.Record, apps svc.Approvals) error {
 	s, name := rec.Spec, rec.Name()
 	exception := false
 	if s.Run.User != m.Env.OpsUser || s.Run.Group != m.Env.OpsGroup {
-		has, valid := approved(apps, svc.ApprovalRunAs, s)
+		has, valid := apps.Bound(svc.ApprovalRunAs, s)
 		if !has {
 			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Run.User, s.Run.Group)
 		}
 		if !valid {
 			return fault.New(fault.Denied, "run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
 		}
-		if err := m.checkRunAs(s.Run.User, s.Run.Group); err != nil {
+		if err := account.CheckRunAs(m.Directory, s.Run.User, s.Run.Group); err != nil {
 			return err
 		}
 		exception = true
 	}
 	if s.Unit.Hardening == svc.HardeningRelaxed {
-		has, valid := approved(apps, svc.ApprovalSandbox, s)
+		has, valid := apps.Bound(svc.ApprovalSandbox, s)
 		if !has {
 			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox approval", name)
 		}

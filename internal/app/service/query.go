@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -17,34 +16,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[string]svc.Approval, error) {
-	var recs []svc.Record
-	apps := map[string]map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx Repo) error {
-		var err error
-		if recs, err = tx.ListServices(); err != nil {
-			return err
-		}
-		for _, r := range recs {
-			apps[r.Name()] = map[string]svc.Approval{}
-			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-				if a, err := tx.GetApproval(r.Name(), k); err == nil {
-					apps[r.Name()][k] = a
-				} else if !errors.Is(err, fault.NotFound) {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	return recs, apps, err
+func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Approvals, error) {
+	return m.Catalog.All(ctx)
 }
 
 // drift returns the drifted fields per service among recs.
-func (m *Module) drift(ctx context.Context, recs []svc.Record, apps map[string]map[string]svc.Approval) map[string][]string {
+func (m *Module) drift(ctx context.Context, recs []svc.Record, apps map[string]svc.Approvals) map[string][]string {
 	ks := make(map[string][]string, len(apps))
 	for n, a := range apps {
-		ks[n] = kinds(a)
+		ks[n] = a.Kinds()
 	}
 	d, err := m.Drift.DriftFields(ctx, recs, ks)
 	if err != nil {
@@ -54,7 +34,7 @@ func (m *Module) drift(ctx context.Context, recs []svc.Record, apps map[string]m
 }
 
 // info builds the API view of a record including live state and drift.
-func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.Approval, drift map[string][]string) api.ServiceInfo {
+func (m *Module) info(ctx context.Context, r svc.Record, apps svc.Approvals, drift map[string][]string) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Backend: string(s.Backend), Unit: s.Unit.Name,
 		Installed: r.Installed, Revision: r.Revision, Privileged: !m.plain(r, apps), Note: r.Note, Drift: drift[s.Name],
@@ -121,7 +101,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]map[string]svc.Approval{name: apps})), nil
+	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]svc.Approvals{name: apps})), nil
 }
 
 // show returns the contract, its facts and whether the installed artifact
@@ -132,8 +112,8 @@ func (m *Module) show(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := svc.Classify(rec, kinds(apps), m.Env.Ops())
-	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]map[string]svc.Approval{name: apps})), Spec: SpecToAPI(rec.Spec),
+	f := svc.Classify(rec, apps.Kinds(), m.Env.Ops())
+	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]svc.Approvals{name: apps})), Spec: SpecToAPI(rec.Spec),
 		Plain: f.Plain, Approvals: f.Approvals}
 	if rec.Origin != svc.OriginRegistered {
 		if b, err := m.backend(rec); err == nil {

@@ -32,7 +32,7 @@
       ],
       "z": 90,
       "packages": 13,
-      "loc": 2793
+      "loc": 2871
     },
     {
       "level": 2,
@@ -66,8 +66,8 @@
         "L4.4 装配"
       ],
       "z": 360,
-      "packages": 18,
-      "loc": 9302
+      "packages": 19,
+      "loc": 9419
     },
     {
       "level": 5,
@@ -640,7 +640,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 0,
       "y": 0,
       "z": 12
@@ -689,8 +689,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 79.4,
-      "y": 81.8,
+      "x": 92,
+      "y": 94.7,
       "z": 384
     },
     {
@@ -711,8 +711,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 27.9,
-      "y": 110.5,
+      "x": 32.3,
+      "y": 128,
       "z": 384
     },
     {
@@ -736,8 +736,8 @@
       ],
       "imports": 7,
       "importedBy": 3,
-      "x": 55.1,
-      "y": 141.7,
+      "x": 68.1,
+      "y": 175.2,
       "z": 396
     },
     {
@@ -761,7 +761,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 7,
+      "importedBy": 8,
       "x": 38,
       "y": 0,
       "z": 360
@@ -784,8 +784,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": -31.1,
-      "y": 109.7,
+      "x": -36,
+      "y": 127,
       "z": 384
     },
     {
@@ -818,8 +818,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": -81.8,
-      "y": 79.4,
+      "x": -94.7,
+      "y": 92,
       "z": 384
     },
     {
@@ -851,7 +851,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 10,
+      "importedBy": 11,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -881,7 +881,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 13,
+      "importedBy": 14,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -916,8 +916,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -110.5,
-      "y": 27.9,
+      "x": -128,
+      "y": 32.3,
       "z": 384
     },
     {
@@ -938,8 +938,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -109.7,
-      "y": -31.1,
+      "x": -127,
+      "y": -36,
       "z": 384
     },
     {
@@ -1006,8 +1006,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -79.4,
-      "y": -81.8,
+      "x": -92,
+      "y": -94.7,
       "z": 384
     },
     {
@@ -1032,8 +1032,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -27.9,
-      "y": -110.5,
+      "x": -32.3,
+      "y": -128,
       "z": 384
     },
     {
@@ -1043,10 +1043,14 @@
       "sub": 2,
       "group": "app",
       "module": "app/service",
-      "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, run-as/sandbox exceptions, backups and status.",
-      "loc": 2054,
+      "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
+      "loc": 1890,
       "testLoc": 62,
       "files": [
+        {
+          "name": "catalog.go",
+          "loc": 108
+        },
         {
           "name": "credentials.go",
           "loc": 86
@@ -1056,28 +1060,24 @@
           "loc": 48
         },
         {
-          "name": "exceptions.go",
-          "loc": 364
-        },
-        {
           "name": "lifecycle.go",
-          "loc": 439
+          "loc": 429
         },
         {
           "name": "module.go",
-          "loc": 327
+          "loc": 259
         },
         {
-          "name": "provided.go",
-          "loc": 73
+          "name": "origin.go",
+          "loc": 262
         },
         {
           "name": "query.go",
-          "loc": 319
+          "loc": 299
         },
         {
           "name": "spec.go",
-          "loc": 305
+          "loc": 306
         },
         {
           "name": "undo.go",
@@ -1086,8 +1086,30 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 31.1,
-      "y": -109.7,
+      "x": 54,
+      "y": -127,
+      "z": 384
+    },
+    {
+      "id": "internal/app/service/approval",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/service",
+      "doc": "Package approval implements the run-as and sandbox exceptions of the service contract: an admin approves the identity or the relaxed hardening of exactly the current contract (bound by its digest), and app/service refuses to install an exception service without a bound approval.",
+      "loc": 266,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "approval.go",
+          "loc": 266
+        }
+      ],
+      "imports": 10,
+      "importedBy": 1,
+      "x": 18,
+      "y": -127,
       "z": 384
     },
     {
@@ -1108,8 +1130,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 81.8,
-      "y": -79.4,
+      "x": 94.7,
+      "y": -92,
       "z": 384
     },
     {
@@ -1138,8 +1160,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 110.5,
-      "y": -27.9,
+      "x": 128,
+      "y": -32.3,
       "z": 384
     },
     {
@@ -1164,8 +1186,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 109.7,
-      "y": 31.1,
+      "x": 127,
+      "y": 36,
       "z": 384
     },
     {
@@ -1176,7 +1198,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 553,
+      "loc": 568,
       "testLoc": 131,
       "files": [
         {
@@ -1189,10 +1211,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 334
+          "loc": 349
         }
       ],
-      "imports": 21,
+      "imports": 22,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1324,7 +1346,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 18,
+      "importedBy": 19,
       "x": 80.9,
       "y": 34.2,
       "z": 102
@@ -1337,16 +1359,16 @@
       "group": "domain",
       "module": "domain/account",
       "doc": "Package account holds pure rules about Linux accounts and groups.",
-      "loc": 69,
+      "loc": 123,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
-          "loc": 69
+          "loc": 123
         }
       ],
-      "imports": 0,
-      "importedBy": 10,
+      "imports": 2,
+      "importedBy": 11,
       "x": 53,
       "y": 70.1,
       "z": 102
@@ -1495,7 +1517,7 @@
       "group": "domain",
       "module": "domain/service",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 680,
+      "loc": 704,
       "testLoc": 194,
       "files": [
         {
@@ -1508,7 +1530,7 @@
         },
         {
           "name": "spec.go",
-          "loc": 301
+          "loc": 325
         },
         {
           "name": "validate.go",
@@ -1516,7 +1538,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": -10.8,
       "y": -87.2,
       "z": 102
@@ -1604,7 +1626,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 14,
+      "importedBy": 16,
       "x": 0,
       "y": 0,
       "z": 90
@@ -1626,7 +1648,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 28,
+      "importedBy": 30,
       "x": 38,
       "y": 0,
       "z": 0
@@ -1696,7 +1718,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 37,
+      "importedBy": 38,
       "x": 0,
       "y": 0,
       "z": 180
@@ -1951,7 +1973,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
       "loc": 253,
-      "testLoc": 1773,
+      "testLoc": 1795,
       "files": [
         {
           "name": "world.go",
@@ -2823,6 +2845,46 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/service/approval",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/app/event"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/domain/account"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/service/approval",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/sshd",
       "to": "internal/api"
     },
@@ -2984,6 +3046,10 @@
     },
     {
       "from": "internal/app/wiring",
+      "to": "internal/app/service/approval"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/app/sshd"
     },
     {
@@ -3029,6 +3095,14 @@
     {
       "from": "internal/domain/access",
       "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/domain/account",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/domain/account",
+      "to": "internal/fault"
     },
     {
       "from": "internal/domain/monitor",
@@ -3216,10 +3290,10 @@
     }
   ],
   "stats": {
-    "packages": 72,
-    "loc": 24508,
-    "testLoc": 4897,
-    "edges": 300,
+    "packages": 73,
+    "loc": 24703,
+    "testLoc": 4919,
+    "edges": 313,
     "violations": 0,
     "unassigned": 0
   }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -145,6 +146,29 @@ type Approval struct {
 	ApprovedByUID uint32
 	ApprovedBy    string
 	CreatedAt     int64
+}
+
+// ApprovalKinds lists every approval kind.
+var ApprovalKinds = []string{ApprovalRunAs, ApprovalSandbox}
+
+// Approvals are one service's approvals by kind.
+type Approvals map[string]Approval
+
+// Kinds lists the kinds held, sorted.
+func (a Approvals) Kinds() []string {
+	out := make([]string, 0, len(a))
+	for k := range a {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Bound reports whether an approval of kind exists and whether it is bound
+// to s (approved for exactly this contract).
+func (a Approvals) Bound(kind string, s Spec) (has, valid bool) {
+	ap, ok := a[kind]
+	return ok, ok && ap.SpecDigest == Digest(s)
 }
 
 // ArtifactOriginal is the original text of an adopted unit.

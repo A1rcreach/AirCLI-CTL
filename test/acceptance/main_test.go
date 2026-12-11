@@ -56,6 +56,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == "accept-listen" {
 		os.Exit(listenHelper(os.Args[2]))
 	}
+	if len(os.Args) == 3 && os.Args[1] == "accept-cred" {
+		os.Exit(credHelper(os.Args[2]))
+	}
 	if os.Geteuid() != 0 {
 		fmt.Println("acceptance: skipped (must run as root inside test/harness)")
 		os.Exit(0)
@@ -110,7 +113,10 @@ func (r result) String() string {
 func (r result) Has(code api.Code) bool { return strings.Contains(r.Err, string(code)) }
 
 // as runs `airctl --json ARGS` as user ("root" runs it directly).
-func as(user string, args ...string) result {
+func as(user string, args ...string) result { return asIn(user, "", args...) }
+
+// asIn is as with stdin.
+func asIn(user, stdin string, args ...string) result {
 	argv := append([]string{"/usr/local/bin/airctl", "--json"}, args...)
 	if user != "root" {
 		argv = append([]string{"runuser", "-u", user, "--"}, argv...)
@@ -119,6 +125,7 @@ func as(user string, args ...string) result {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
+	cmd.Stdin = strings.NewReader(stdin)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err := cmd.Run()

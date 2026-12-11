@@ -147,6 +147,19 @@ func (a *Accounts) CreateUser(ctx context.Context, name string) error {
 	return nil
 }
 
+// CreateSystemUser creates a service account (uid below 1000, nologin).
+func (a *Accounts) CreateSystemUser(ctx context.Context, name string) error {
+	if _, err := a.User(name); err == nil {
+		return errors.New("exists")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	uid := uint32(900 + len(a.Users_))
+	a.Users_[name] = account.User{Name: name, UID: uid, GID: uid, Home: "/nonexistent", Shell: account.NoLoginShell}
+	a.Groups_[name] = &account.Group{Name: name, GID: uid}
+	return nil
+}
+
 // DeleteUser deletes a user.
 func (a *Accounts) DeleteUser(ctx context.Context, name string) error {
 	a.mu.Lock()

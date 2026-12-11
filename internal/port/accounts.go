@@ -15,6 +15,9 @@ type Accounts interface {
 	Groups() ([]account.Group, error)
 	GroupsOf(user string) ([]string, error)
 	CreateUser(ctx context.Context, name string) error
+	// CreateSystemUser creates a service account: system uid, primary
+	// group of the same name, nologin shell, no home directory.
+	CreateSystemUser(ctx context.Context, name string) error
 	DeleteUser(ctx context.Context, name string) error
 	SetShell(ctx context.Context, name, shell string) error
 	CreateGroup(ctx context.Context, name string) error

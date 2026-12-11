@@ -128,14 +128,14 @@ func (e *env) userCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpUserCreate, api.UserCreateParams{Name: a[0], Kind: kind}, fmt.Sprintf("create %s user %s?", kind, a[0]))
 		}})
-	create.Flags().StringVar(&kind, "kind", "human", "human|bot")
+	create.Flags().StringVar(&kind, "kind", "human", "human|bot|system (system: service account, no login)")
 	var lp api.UserListParams
 	list := &cobra.Command{Use: "list", Short: "list login users", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var us []api.UserInfo
 			return e.call(api.OpUserList, lp, &us, func() { e.renderUsers(us) })
 		}}
-	list.Flags().StringVar(&lp.Kind, "kind", "", "human|bot")
+	list.Flags().StringVar(&lp.Kind, "kind", "", "human|bot|system")
 	list.Flags().StringVar(&lp.Group, "group", "", "only members of this group")
 	show := &cobra.Command{Use: "show NAME", Short: "show one user with keys", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {

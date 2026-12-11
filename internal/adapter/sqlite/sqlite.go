@@ -81,7 +81,7 @@ CREATE TABLE secret_bindings(
   credential TEXT NOT NULL,
   PRIMARY KEY(secret, service, credential));
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
-CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));

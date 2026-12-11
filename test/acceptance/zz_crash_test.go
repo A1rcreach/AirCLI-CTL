@@ -29,7 +29,7 @@ const keyC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V
 type crashCase struct {
 	op    api.Op
 	setup func(t *testing.T)
-	run   []string // CLI args, run as adm1
+	run   []string // CLI args, run as adm1 ("<VALUE" first: VALUE on stdin)
 	// check verifies live state for the outcome (committed or not).
 	check func(t *testing.T, committed bool)
 }
@@ -37,6 +37,8 @@ type crashCase struct {
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
 const crashSpec = "/tmp/airctl-crash-spec.json"
+
+const crsDir = root + "/.system/state/secrets/crs"
 
 func fpOf(t *testing.T, user, comment string) string {
 	for _, k := range decode[[]api.KeyInfo](t, ok(t, "adm1", "key", "list", user)) {
@@ -90,6 +92,11 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "create", "crx", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	}
 	user := func() { q("user", "create", "cru") }
+	secretClean := func() {
+		q("service", "uninstall", "crsvc")
+		q("service", "delete", "crsvc")
+		q("secret", "delete", "crs")
+	}
 	keysBase := func() { user(); q("key", "add", "cru", "--key", keyB, "--name", "b") }
 	shell := func() string { return strings.TrimSpace(must("getent", "passwd", "cru")) }
 	sudoFile := "/etc/sudoers.d/airctl-cru"
@@ -308,6 +315,38 @@ func crashCases(t *testing.T) []crashCase {
 			q("group", "create", "crg")
 			q("policy", "grant", "crg", "--ops", "service.stop", "--note", "crash")
 		}, []string{"policy", "revoke", "%grant"}, nil},
+		{api.OpSecretSet, func(t *testing.T) { secretClean() }, []string{"<crash-value-1", "secret", "set", "crs", "--from-stdin"},
+			func(t *testing.T, c bool) {
+				if exists(crsDir+"/1.cred") != c {
+					t.Errorf("version file present=%v, committed=%v", !c, c)
+				}
+			}},
+		{api.OpSecretRotate, func(t *testing.T) {
+			secretClean()
+			reset("crsvc.service")
+			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
+			q("service", "create", "crsvc", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
+				"--credential", "token=secret://crs")
+			q("service", "install", "crsvc")
+		}, []string{"<crash-value-2", "secret", "rotate", "crs", "--from-stdin"},
+			func(t *testing.T, c bool) {
+				unit, _ := os.ReadFile("/etc/systemd/system/crsvc.service")
+				if strings.Contains(string(unit), "crs/2.cred") != c || exists(crsDir+"/2.cred") != c || !exists(crsDir+"/1.cred") {
+					t.Errorf("unit uses version 2=%v, file 2 present=%v, committed=%v", strings.Contains(string(unit), "crs/2.cred"), exists(crsDir+"/2.cred"), c)
+				}
+				if a, _ := unitState(t, "crsvc.service"); a != "active" {
+					t.Errorf("service %s after recovery", a)
+				}
+			}},
+		{api.OpSecretPrune, func(t *testing.T) {
+			secretClean()
+			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
+			_ = asIn("adm1", "crash-value-2", "secret", "rotate", "crs", "--from-stdin", "--yes")
+		}, []string{"secret", "prune", "crs"}, nil},
+		{api.OpSecretDelete, func(t *testing.T) {
+			secretClean()
+			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
+		}, []string{"secret", "delete", "crs"}, nil},
 		// No client can issue reconcile.correct: stopping the unit outside
 		// airctl makes the daemon's reconciler issue it (run is nil).
 		{api.OpReconcileCorrect, func(t *testing.T) {
@@ -345,7 +384,12 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					c.setup(t)
 				}
 				args := make([]string, 0, len(c.run)+1)
+				stdin := ""
 				for _, a := range c.run {
+					if strings.HasPrefix(a, "<") {
+						stdin = a[1:]
+						continue
+					}
 					switch {
 					case a == "%plan":
 						a = decode[api.PlanResult](t, ok(t, "adm1", "reconcile", "plan", "cr")).ID
@@ -371,7 +415,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					}
 					r.Code = -1 // no client call: the daemon's own loop issued the op
 				} else {
-					r = as("adm1", append(args, "--yes")...)
+					r = asIn("adm1", stdin, append(args, "--yes")...)
 				}
 				crashed := !exists(crashFile)
 				_ = os.Remove(crashFile)

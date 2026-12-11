@@ -264,3 +264,43 @@ func TestStoredPlaintextSecretRefused(t *testing.T) {
 		}
 	}
 }
+
+// The komari-agent shape: a service account that never logs in, its
+// token delivered as AGENT_TOKEN from an encrypted credential.
+func TestServiceAccountWithCredential(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "komari-agent", Kind: "system"}, nil)
+	u, err := w.Accounts.User("komari-agent")
+	if err != nil || u.UID >= 1000 || u.Shell != "/usr/sbin/nologin" {
+		t.Fatalf("service account %+v %v", u, err)
+	}
+	for _, op := range []api.Op{api.OpUserEnable, api.OpUserGrantSudo} {
+		if err := w.As("alice", op, api.NameParams{Name: "komari-agent"}, nil); Code(err) != api.CodeInvalid {
+			t.Fatalf("%s on a service account: %v", op, err)
+		}
+	}
+	if err := secretSet(w, "alice", "komari-agent/token", []byte("panel-token")); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(w, "alice", "komari-agent", func(s *api.ServiceSpec) {
+		s.Kind = "agents"
+		s.Exec.Argv = []string{"/aircreach/agents/komari-agent/komari-agent", "-e", "https://panel"}
+		s.Run = api.RunIdentity{User: "komari-agent", Group: "komari-agent"}
+		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://komari-agent/token", Deliver: "env:AGENT_TOKEN"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Files.SetOwnerMode("/aircreach/agents/komari-agent", 0o755, 0, 0)
+	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "komari-agent"}, nil)
+	unit, _, _ := w.UnitFiles.Read("komari-agent.service")
+	for _, want := range []string{"User=komari-agent", "LoadCredentialEncrypted=token:", `"--env" "AGENT_TOKEN=token"`} {
+		if !strings.Contains(string(unit), want) {
+			t.Fatalf("missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(string(unit), "panel-token") {
+		t.Fatal("token in the unit")
+	}
+	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "komari-agent"}, nil)
+}

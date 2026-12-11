@@ -196,8 +196,26 @@ func (s *System) CreateUser(ctx context.Context, name string) error {
 	return run(ctx, "/usr/bin/passwd", "-l", name)
 }
 
-// DeleteUser removes the user and its home.
+// CreateSystemUser implements port.Accounts.
+func (s *System) CreateSystemUser(ctx context.Context, name string) error {
+	if err := validate.UserName(name, "user"); err != nil {
+		return err
+	}
+	if err := run(ctx, "/usr/sbin/useradd", "--system", "--user-group", "--no-create-home", "--home-dir", SystemHome,
+		"-s", account.NoLoginShell, "--comment", "airctl service account", "--", name); err != nil {
+		return err
+	}
+	return run(ctx, "/usr/bin/passwd", "-l", name)
+}
+
+// SystemHome is the (absent) home of service accounts.
+const SystemHome = "/nonexistent"
+
+// DeleteUser removes the user and its home (service accounts have none).
 func (s *System) DeleteUser(ctx context.Context, name string) error {
+	if u, err := s.User(name); err == nil && u.Home == SystemHome {
+		return run(ctx, "/usr/sbin/userdel", "--", name)
+	}
 	return run(ctx, "/usr/sbin/userdel", "-r", "--", name)
 }
 

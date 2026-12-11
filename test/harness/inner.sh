@@ -42,5 +42,9 @@ for u in getty@.service console-getty.service serial-getty@.service systemd-netw
          ssh.service ssh.socket cron.service e2scrub_reap.service systemd-logind.service; do
   ln -sf /dev/null /etc/systemd/system/$u
 done
+# Like a booted host: mounts made in a unit's helper namespace (such as
+# /run/credentials/<unit> for LoadCredentialEncrypted=) must propagate
+# back. Peers stay inside this namespace; the host was cut off above.
+mount --make-rshared /
 export container=airctl-test
 exec /lib/systemd/systemd --system --unit=multi-user.target

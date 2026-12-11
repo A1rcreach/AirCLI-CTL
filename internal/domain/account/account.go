@@ -5,6 +5,9 @@ package account
 const (
 	KindHuman = "human"
 	KindBot   = "bot"
+	// KindSystem is a service account: system uid, own primary group,
+	// no login shell, no home; it never logs in and never gets sudo.
+	KindSystem = "system"
 )
 
 // BotsGroup is the group every bot user joins.

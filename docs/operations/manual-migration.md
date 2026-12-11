@@ -14,6 +14,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_grants`（安装时种一条：`ops` 组可对普通服务 start/stop/restart/backup） | 按需 `airctl policy grant GROUP --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
+| 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
 | `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `key generate` 重新生成 |
 | `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`、`events`（新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
 | `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `key add`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT），见 §4 |
@@ -39,7 +40,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 |---|---|
 | 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K` 再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
 | 有运行身份 / 沙箱例外的服务 | 运行身份写进契约：create 时加 `--run-user U --run-group G`（沙箱例外：`--hardening relaxed`）；这样的契约不是普通服务，只有管理员或带 `--allow-privileged` 授权的组能创建。install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（身份必须与契约一致）或 `sandbox approve NAME --reason …`。旧批准不沿用。 |
-| 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-UNSAFE，且不回显值）。create 时先去掉这些变量；密钥改为 `--credential NAME=REF,deliver=env:KEY` 引用（secret 模块上线前 install 会报 AIR-UNSUPPORTED，先只建记录）。 |
+| 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-UNSAFE，且不回显值）。先把密钥存成 secret：`airctl secret set NAME`（终端无回显输入；脚本用 `--from-stdin`，绝不放命令行参数），再在 create 时去掉这些变量、改为 `--credential CRED=<secret 引用>,deliver=env:KEY`（或 `file` / `arg:N`）。install 时 unit 只写 `LoadCredentialEncrypted=`，值由 systemd 解密进服务私有的 `$CREDENTIALS_DIRECTORY`；env/arg 交付经 `airctl __credexec` 启动器注入（无 shell）。轮换：`airctl secret rotate NAME`（自动重渲染并重启所有绑定且已安装的服务），确认后 `airctl secret prune NAME` 删除旧版本。 |
 | `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K [--unit U] [--backend nohup] [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；没有 unit、靠 nohup/screen 跑的进程用 `--backend nohup`，按可执行文件路径观测，永不启停） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
@@ -53,6 +54,18 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 2. 为每个需要的组授权，例如：`airctl policy grant devs --ops service.* --kinds server,workspace --note "旧版普通服务操作"`；只给特定服务：`--services a,b`；需要覆盖非普通服务时才加 `--allow-privileged`（慎用）。
 3. 用 `airctl policy explain --as USER OP SERVICE` 逐个核对决定与规则；`airctl policy show` 查看全部授权，`airctl policy revoke ID` 撤销。
 4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），ops 组成员通过上面的授权操作服务。
+
+### 3.2 komari-agent（专用账号 + 新 token）
+
+komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配置文件），因此 token 用 `deliver=env:AGENT_TOKEN` 交付，不再出现在 argv / `/proc/<pid>/cmdline`。先确认服务器上的版本：`/path/to/komari-agent --help | grep -i AGENT_TOKEN`（或看版本号 ≥ 1.1.33）；低于该版本先升级 agent。
+
+1. 专用系统账号：`airctl user create komari-agent --kind system`（nologin，主组 `komari-agent`）。
+2. 在 komari 面板里为本节点**重新生成 token**，旧 token 作废（旧 token 明文曾在旧 unit 的 argv 里）。
+3. `airctl secret set komari-agent/token --note "komari 面板节点 token"`（终端无回显输入新 token）。
+4. 旧登记/旧 unit：`airctl service register` 过的 komari-agent 先 `airctl service delete komari-agent`；旧 unit 停用：`systemctl disable --now komari-agent.service`。
+5. 重建：`airctl service create komari-agent --kind agents --run-user komari-agent --run-group komari-agent --exec /aircreach/agents/komari-agent/komari-agent --exec=-e --exec https://<面板地址> --credential token=<komari-agent/token 的引用>,deliver=env:AGENT_TOKEN --note "komari 监控 agent"`；把 `/aircreach/agents/komari-agent` 改为 root 所有、组/他人不可写；`airctl service run-as approve komari-agent --user komari-agent --group komari-agent --reason "komari agent 专用账号"`；`airctl service install komari-agent`。
+6. 销毁旧材料：旧 unit 文件与旧收编原文备份（含旧 token 明文）用 `shred -u` 删除；确认 `rg -F '<旧 token 前 8 位>' /etc/systemd /aircreach/.system/state` 与 `journalctl | rg -F …` 都找不到。
+7. `airctl service status komari-agent` active、`airctl reconcile plan komari-agent` 无偏差、面板上节点在线。
 
 ## 4. 没有命令的登记动作（直接写库）
 

@@ -82,7 +82,7 @@ func parse(args []string) (plan, error) {
 func read(dir, name string) (string, error) {
 	f, err := os.Open(path.Join(dir, name))
 	if err != nil {
-		return "", fmt.Errorf("credential %s is not delivered", name)
+		return "", fmt.Errorf("credential %s is not delivered: %w", name, err)
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxCred+1))

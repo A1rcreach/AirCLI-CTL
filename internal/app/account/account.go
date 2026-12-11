@@ -132,10 +132,20 @@ func (m *Module) managedUser(ctx context.Context, p *kit.Call, name string) (acc
 	if err != nil {
 		return acct.User{}, rec, kit.NotFound("user %s does not exist", name)
 	}
-	if u.UID < 1000 {
+	if u.UID < 1000 && rec.Kind != acct.KindSystem {
 		return acct.User{}, rec, kit.Denied("user %s is a system account", name)
 	}
 	return u, rec, nil
+}
+
+// loginManaged is managedUser for login-only operations (shell, sudo):
+// service accounts never log in.
+func (m *Module) loginManaged(ctx context.Context, p *kit.Call, name string) (acct.User, acct.Record, error) {
+	u, rec, err := m.managedUser(ctx, p, name)
+	if err == nil && rec.Kind == acct.KindSystem {
+		return u, rec, kit.Invalid("user %s is a service account; it never logs in or gets sudo", name)
+	}
+	return u, rec, err
 }
 
 func (m *Module) isMember(group, user string) bool {
@@ -157,8 +167,8 @@ func (m *Module) userCreate(c *kit.Call) (any, error) {
 	if kind == "" {
 		kind = acct.KindHuman
 	}
-	if kind != acct.KindHuman && kind != acct.KindBot {
-		return nil, kit.Invalid("kind must be human or bot")
+	if kind != acct.KindHuman && kind != acct.KindBot && kind != acct.KindSystem {
+		return nil, kit.Invalid("kind must be human, bot or system")
 	}
 	if err := validate.UserName(p.Name, "user"); err != nil {
 		return nil, err
@@ -208,7 +218,11 @@ func (m *Module) userCreate(c *kit.Call) (any, error) {
 			return fail(err)
 		}
 	}
-	if err := m.Accounts.CreateUser(c.Ctx, p.Name); err != nil {
+	create := m.Accounts.CreateUser
+	if kind == acct.KindSystem {
+		create = m.Accounts.CreateSystemUser
+	}
+	if err := create(c.Ctx, p.Name); err != nil {
 		return fail(err)
 	}
 	if kind == acct.KindBot {
@@ -223,7 +237,11 @@ func (m *Module) userCreate(c *kit.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if u.UID < 1000 || u.Shell != acct.LoginShell {
+	if kind == acct.KindSystem {
+		if u.UID == 0 || u.UID >= 1000 || u.Shell != acct.NoLoginShell {
+			return fail(fmt.Errorf("created service account %s has uid %d shell %s; refusing", p.Name, u.UID, u.Shell))
+		}
+	} else if u.UID < 1000 || u.Shell != acct.LoginShell {
 		return fail(fmt.Errorf("created user %s has uid %d shell %s; refusing", p.Name, u.UID, u.Shell))
 	}
 	groups, _ := m.Accounts.GroupsOf(p.Name)
@@ -245,6 +263,9 @@ func (m *Module) userCreate(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "user.created", p.Name, kind)
+	if kind == acct.KindSystem {
+		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("service account %s created (uid %d, group %s, no login)", p.Name, u.UID, p.Name)}, nil
+	}
 	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s user %s created (uid %d, password locked; add a key with key add)", kind, p.Name, u.UID)}, nil
 }
 
@@ -285,7 +306,7 @@ func (m *Module) userDelete(c *kit.Call) (any, error) {
 func (m *Module) userShell(which api.Op) kit.Handler {
 	return func(c *kit.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
-		u, _, err := m.managedUser(c.Ctx, c, name)
+		u, _, err := m.loginManaged(c.Ctx, c, name)
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +347,7 @@ func (m *Module) sudoersPath(name string) string { return m.Accounts.SudoersPath
 
 func (m *Module) grantSudo(c *kit.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	if _, _, err := m.managedUser(c.Ctx, c, name); err != nil {
+	if _, _, err := m.loginManaged(c.Ctx, c, name); err != nil {
 		return nil, err
 	}
 	content := []byte(name + " ALL=(ALL) NOPASSWD:ALL\n")
@@ -455,8 +476,8 @@ func (m *Module) loginUser(u acct.User) bool {
 
 func (m *Module) userList(c *kit.Call) (any, error) {
 	p := c.Params.(*api.UserListParams)
-	if p.Kind != "" && p.Kind != acct.KindHuman && p.Kind != acct.KindBot {
-		return nil, kit.Invalid("kind must be human or bot")
+	if p.Kind != "" && p.Kind != acct.KindHuman && p.Kind != acct.KindBot && p.Kind != acct.KindSystem {
+		return nil, kit.Invalid("kind must be human, bot or system")
 	}
 	recs, err := m.userRecords(c.Ctx)
 	if err != nil {

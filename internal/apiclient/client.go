@@ -1,0 +1,103 @@
+// Package apiclient connects to airctld and performs API v1 calls.
+package apiclient
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// DefaultSocket is the daemon socket path.
+const DefaultSocket = "/run/airctl/api.sock"
+
+// UnavailableError means the daemon could not be reached.
+type UnavailableError struct{ Err error }
+
+func (e *UnavailableError) Error() string { return "airctl daemon unavailable: " + e.Err.Error() }
+
+// Client is one connection.
+type Client struct {
+	c   net.Conn
+	seq atomic.Int64
+}
+
+// Dial connects to the daemon socket.
+func Dial(path string) (*Client, error) {
+	c, err := net.DialTimeout("unix", path, 5*time.Second)
+	if err != nil {
+		return nil, &UnavailableError{err}
+	}
+	return &Client{c: c}, nil
+}
+
+// Close closes the connection.
+func (c *Client) Close() error { return c.c.Close() }
+
+// Call performs a request and decodes the result into out (may be nil).
+func (c *Client) Call(op api.Op, params any, out any) error {
+	return c.Stream(op, params, func(raw json.RawMessage, more bool) error {
+		if more || out == nil {
+			return nil
+		}
+		return json.Unmarshal(raw, out)
+	})
+}
+
+// Stream performs a request and calls fn for each response.
+func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
+	if params == nil {
+		params = api.Empty{}
+	}
+	pb, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	id := strconv.FormatInt(c.seq.Add(1), 10)
+	if err := api.WriteFrame(c.c, api.Request{V: api.Version, ID: id, Op: op, Params: pb}); err != nil {
+		return &UnavailableError{err}
+	}
+	for {
+		raw, err := api.ReadFrame(c.c)
+		if err != nil {
+			return &UnavailableError{fmt.Errorf("connection closed: %w", err)}
+		}
+		var resp api.Response
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return err
+		}
+		if resp.ID != id {
+			return fmt.Errorf("response id mismatch")
+		}
+		if !resp.OK {
+			if resp.Error == nil {
+				return api.Errorf(api.CodeInternal, "malformed error response")
+			}
+			return resp.Error
+		}
+		if err := fn(resp.Result, resp.More); err != nil {
+			return err
+		}
+		if !resp.More {
+			return nil
+		}
+	}
+}
+
+// Raw sends an arbitrary frame (used by abuse tests) and returns the reply.
+func (c *Client) Raw(frame any) (api.Response, error) {
+	if err := api.WriteFrame(c.c, frame); err != nil {
+		return api.Response{}, err
+	}
+	raw, err := api.ReadFrame(c.c)
+	if err != nil {
+		return api.Response{}, err
+	}
+	var resp api.Response
+	err = json.Unmarshal(raw, &resp)
+	return resp, err
+}

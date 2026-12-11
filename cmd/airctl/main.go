@@ -1,20 +1,22 @@
-// Command airctl is the airctl client and (as "airctl daemon") the root
-// control-plane daemon. This file is the composition root.
+// Command airctl is the client CLI and (hidden) the airctld daemon.
 package main
 
 import (
 	"fmt"
 	"os"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/cli"
 )
 
-// version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(version)
-		return
+	root := cli.NewRoot(os.Stdout, os.Stdin)
+	root.Version = version
+	addLocalCommands(root)
+	err := root.Execute()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "airctl:", err)
 	}
-	fmt.Fprintln(os.Stderr, "airctl: not yet wired")
-	os.Exit(1)
+	os.Exit(cli.ExitCode(err))
 }

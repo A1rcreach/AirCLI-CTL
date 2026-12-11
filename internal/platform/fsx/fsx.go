@@ -25,6 +25,9 @@ type UnsafeError struct {
 
 func (e *UnsafeError) Error() string { return fmt.Sprintf("unsafe path %s: %s", e.Path, e.Msg) }
 
+// AirCode maps the error to AIR-UNSAFE.
+func (e *UnsafeError) AirCode() string { return "AIR-UNSAFE" }
+
 func unsafe(p, format string, a ...any) error {
 	return &UnsafeError{Path: p, Msg: fmt.Sprintf(format, a...)}
 }

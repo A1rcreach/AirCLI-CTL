@@ -1,0 +1,157 @@
+// Package cli is the thin airctl client: parse flags, send one API v1
+// request, render the result. It never touches system files.
+package cli
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+)
+
+// ExitUnavailable is the exit status when the daemon cannot be reached.
+const ExitUnavailable = 6
+
+type env struct {
+	socket string
+	json   bool
+	yes    bool
+	out    io.Writer
+	in     io.Reader
+}
+
+// NewRoot builds the command tree. Extra local commands (daemon, admin)
+// are added by the composition root.
+func NewRoot(out io.Writer, in io.Reader) *cobra.Command {
+	e := &env{out: out, in: in}
+	root := &cobra.Command{
+		Use:           "airctl",
+		Short:         "AirCreach server control (talks to airctld)",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetOut(out)
+	root.PersistentFlags().StringVar(&e.socket, "socket", apiclient.DefaultSocket, "daemon socket")
+	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
+	root.AddCommand(
+		e.whoami(), e.status(), e.health(), e.events(),
+		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(),
+		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.importLegacy(),
+	)
+	return root
+}
+
+// ExitCode maps an error from Execute to the process exit status.
+func ExitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var ue *apiclient.UnavailableError
+	if errors.As(err, &ue) {
+		return ExitUnavailable
+	}
+	var ae *api.Error
+	if errors.As(err, &ae) {
+		return ae.Code.ExitCode()
+	}
+	var ve *usageError
+	if errors.As(err, &ve) {
+		return 2
+	}
+	if strings.Contains(err.Error(), "unknown command") || strings.Contains(err.Error(), "flag") || strings.Contains(err.Error(), "arg") {
+		return 2
+	}
+	return 1
+}
+
+type usageError struct{ msg string }
+
+func (e *usageError) Error() string { return e.msg }
+
+func usagef(format string, a ...any) error { return &usageError{fmt.Sprintf(format, a...)} }
+
+// call sends one request and renders the result with render (or JSON).
+func (e *env) call(op api.Op, params any, out any, render func()) error {
+	c, err := apiclient.Dial(e.socket)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var raw json.RawMessage
+	if err := c.Call(op, params, &raw); err != nil {
+		return err
+	}
+	if e.json || render == nil {
+		return e.printJSON(raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return err
+		}
+	}
+	render()
+	return nil
+}
+
+func (e *env) printJSON(raw json.RawMessage) error {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(v, "", "  ")
+	fmt.Fprintln(e.out, string(b))
+	return nil
+}
+
+// write performs a confirmed write operation and prints its OpResult.
+func (e *env) write(op api.Op, params any, prompt string) error {
+	if !e.yes {
+		fmt.Fprintf(e.out, "%s [y/N] ", prompt)
+		line, _ := bufio.NewReader(e.in).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			return usagef("not confirmed (use --yes)")
+		}
+	}
+	var r api.OpResult
+	return e.call(op, params, &r, func() {
+		fmt.Fprintln(e.out, r.Message)
+		if r.OpID != "" {
+			fmt.Fprintln(e.out, "op:", r.OpID)
+		}
+	})
+}
+
+func (e *env) yesFlag(c *cobra.Command) *cobra.Command {
+	c.Flags().BoolVarP(&e.yes, "yes", "y", false, "do not ask for confirmation")
+	return c
+}
+
+func group(use, short string, children ...*cobra.Command) *cobra.Command {
+	c := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
+	c.AddCommand(children...)
+	return c
+}
+
+func readKeyArg(key, file string) (string, error) {
+	switch {
+	case key != "" && file != "":
+		return "", usagef("use either --key or --key-file")
+	case key != "":
+		return key, nil
+	case file != "":
+		b, err := os.ReadFile(file) // caller's own file, read with caller's rights
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return "", usagef("--key or --key-file is required")
+}

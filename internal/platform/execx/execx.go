@@ -53,6 +53,9 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s exited %d: %s", e.Argv[0], e.Code, msg)
 }
 
+// AirCode maps the error to AIR-EXEC.
+func (e *Error) AirCode() string { return "AIR-EXEC" }
+
 // Run executes argv and returns its result. A non-zero exit is an *Error
 // (with the Result still returned for callers that inspect it).
 func Run(ctx context.Context, argv []string, o Options) (Result, error) {

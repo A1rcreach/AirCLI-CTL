@@ -116,7 +116,7 @@ func Check(root string) ([]Violation, error) {
 			if target == pkgRel {
 				continue
 			}
-			if isTest && (allowed(target, []string{"internal/testkit", "internal/store"})) {
+			if isTest && (allowed(target, []string{"internal/testkit", "internal/store", "internal/apiclient"})) {
 				continue // tests may wire real storage and fakes
 			}
 			if known && !allowed(target, list) {

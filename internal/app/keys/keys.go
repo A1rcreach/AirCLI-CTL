@@ -1,0 +1,428 @@
+// Package keys implements SSH key management. Every authorized_keys read or
+// write happens in a child running as the key owner (no root writes into
+// home directories), and every change is checked to differ from the live
+// file by exactly the declared keys (C5).
+package keys
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	acct "github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+)
+
+// Module is the key use-case module.
+type Module struct {
+	Env      kit.Env
+	Store    ports.Store
+	Journal  *journal.Journal
+	Accounts ports.Accounts
+	Dropped  ports.Dropped
+	Files    ports.Files
+	KeyGen   ports.KeyGen
+}
+
+// Handlers returns the module's operations.
+func (m *Module) Handlers() kit.Handlers {
+	return kit.Handlers{
+		api.OpKeyList: m.list, api.OpKeyAdd: m.add, api.OpKeyDisable: m.toggle(api.OpKeyDisable),
+		api.OpKeyEnable: m.toggle(api.OpKeyEnable), api.OpKeyRevoke: m.toggle(api.OpKeyRevoke),
+		api.OpKeyRotate: m.rotate, api.OpKeyGenerate: m.generate, api.OpKeyCleanup: m.cleanup,
+	}
+}
+
+// Recoverers: key file edits roll back to the saved file; cleanup (deleting
+// staged private keys) is verified.
+func (m *Module) Recoverers() map[string]journal.Recoverer {
+	r := map[string]journal.Recoverer{}
+	for _, op := range []api.Op{api.OpKeyAdd, api.OpKeyDisable, api.OpKeyEnable, api.OpKeyRevoke, api.OpKeyRotate, api.OpKeyGenerate} {
+		r[string(op)] = journal.Recoverer{}
+	}
+	r[string(api.OpKeyCleanup)] = journal.Recoverer{Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
+		ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
+		return err == nil && !ok, nil, err
+	}}
+	return r
+}
+
+// target resolves a user whose keys airctl may manage.
+func (m *Module) target(name string) (acct.User, error) {
+	if err := validate.UserName(name, "user"); err != nil {
+		return acct.User{}, err
+	}
+	if acct.ReservedUsers[name] {
+		return acct.User{}, kit.Denied("keys of %s are not managed by airctl", name)
+	}
+	u, err := m.Accounts.User(name)
+	if err != nil {
+		return acct.User{}, kit.NotFound("user %s does not exist", name)
+	}
+	if u.UID == 0 || (u.UID < 1000 && name != m.Env.OpsUser) {
+		return acct.User{}, kit.Denied("keys of system account %s are not managed by airctl", name)
+	}
+	if u.Home == "" || !strings.HasPrefix(u.Home, "/") {
+		return acct.User{}, kit.Unsafe("user %s has no absolute home directory", name)
+	}
+	return u, nil
+}
+
+func cred(u acct.User) ports.Cred { return ports.Cred{Uid: u.UID, Gid: u.GID} }
+
+func (m *Module) live(ctx context.Context, u acct.User) (*sshkey.File, string, error) {
+	content, _, err := m.Dropped.ReadKeys(ctx, cred(u), u.Home)
+	if err != nil {
+		return nil, "", err
+	}
+	return sshkey.ParseFile(content), content, nil
+}
+
+func (m *Module) records(ctx context.Context, user string) (map[string]sshkey.Record, error) {
+	out := map[string]sshkey.Record{}
+	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+		rs, err := tx.ListKeys(user)
+		for _, r := range rs {
+			out[r.Fingerprint] = r
+		}
+		return err
+	})
+	return out, err
+}
+
+// Describe lists a user's keys: live file entries joined with airctl records.
+func (m *Module) Describe(ctx context.Context, u acct.User) ([]api.KeyInfo, error) {
+	f, _, err := m.live(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := m.records(ctx, u.Name)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.KeyInfo{}
+	seen := map[string]bool{}
+	for _, e := range f.Entries() {
+		seen[e.Key.Fingerprint] = true
+		ki := api.KeyInfo{Fingerprint: e.Key.Fingerprint, Type: e.Key.Type, Comment: e.Key.Comment, Live: !e.Disabled, Status: "external"}
+		if r, ok := recs[e.Key.Fingerprint]; ok {
+			ki.Name, ki.Status, ki.Managed = r.Name, r.Status, true
+		} else if e.Disabled {
+			ki.Status = sshkey.StatusDisabled
+		}
+		out = append(out, ki)
+	}
+	for fp, r := range recs {
+		if !seen[fp] {
+			k, _ := sshkey.Parse(r.PublicKey)
+			out = append(out, api.KeyInfo{Fingerprint: fp, Type: k.Type, Comment: k.Comment, Name: r.Name, Status: r.Status, Managed: true})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Live && !out[j].Live })
+	return out, nil
+}
+
+func (m *Module) list(c *kit.Call) (any, error) {
+	p := c.Params.(*api.KeyListParams)
+	name := p.User
+	if name == "" {
+		name = c.P.User
+	}
+	if name != c.P.User && !c.P.Admin {
+		return nil, kit.Denied("listing keys of another user requires admin")
+	}
+	u, err := m.target(name)
+	if err != nil {
+		return nil, err
+	}
+	return m.Describe(c.Ctx, u)
+}
+
+// edit applies mutate to the live file as one journaled operation.
+func (m *Module) edit(c *kit.Call, op api.Op, u acct.User, plan any,
+	mutate func(f *sshkey.File) (add, remove []string, err error), commit func(tx ports.Tx, now int64) error, extraUndo ...journal.Step) (string, error) {
+	before, content, err := m.live(c.Ctx, u)
+	if err != nil {
+		return "", err
+	}
+	after := sshkey.ParseFile(content)
+	add, remove, err := mutate(after)
+	if err != nil {
+		return "", err
+	}
+	if err := sshkey.CheckDelta(before, after, add, remove); err != nil {
+		return "", err
+	}
+	o, err := m.Journal.Begin(c.Ctx, string(op), u.Name, c.P.UID, plan, nil)
+	if err != nil {
+		return "", err
+	}
+	c.OpID = o.ID()
+	fail := func(err error) (string, error) { return "", o.Abort(c.Ctx, err) }
+	backup := ""
+	if content != "" {
+		if backup, err = o.SaveBackup("authorized_keys", []byte(content)); err != nil {
+			return fail(err)
+		}
+	}
+	undo := append([]journal.Step{{Kind: journal.KeysRestore, Name: u.Name, UID: int(u.UID), GID: int(u.GID), Home: u.Home, Backup: backup}}, extraUndo...)
+	if err := o.Undo(c.Ctx, undo...); err != nil {
+		return fail(err)
+	}
+	if err := o.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	// Re-read right before writing: the delta must hold against the file
+	// that is actually replaced.
+	now, _, err := m.live(c.Ctx, u)
+	if err != nil {
+		return fail(err)
+	}
+	if strings.Join(now.Active(), ",") != strings.Join(before.Active(), ",") {
+		return fail(kit.Conflict("authorized_keys of %s changed during the operation", u.Name))
+	}
+	if err := m.Dropped.WriteKeys(c.Ctx, cred(u), u.Home, after.Render()); err != nil {
+		return fail(err)
+	}
+	if err := o.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	ts := m.Env.Now().Unix()
+	if err := o.Commit(c.Ctx, func(tx ports.Tx) error { return commit(tx, ts) }); err != nil {
+		return fail(err)
+	}
+	if m.Env.Events != nil {
+		m.Env.Events.Publish(c.Ctx, string(op), u.Name, strings.Join(append(add, remove...), ","))
+	}
+	return o.ID(), nil
+}
+
+func (m *Module) add(c *kit.Call) (any, error) {
+	p := c.Params.(*api.KeyAddParams)
+	u, err := m.target(p.User)
+	if err != nil {
+		return nil, err
+	}
+	k, err := sshkey.ParseSingle(p.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	if p.Name != "" {
+		if err := validate.Label(p.Name, "name"); err != nil {
+			return nil, err
+		}
+	}
+	id, err := m.edit(c, api.OpKeyAdd, u, map[string]string{"fingerprint": k.Fingerprint},
+		func(f *sshkey.File) ([]string, []string, error) {
+			if f.Has(k.Fingerprint) {
+				return nil, nil, kit.Conflict("key %s is already in %s's authorized_keys", k.Fingerprint, u.Name)
+			}
+			return []string{k.Fingerprint}, nil, f.Add(k)
+		},
+		func(tx ports.Tx, now int64) error {
+			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(),
+				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
+		})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: id, Message: "key " + k.Fingerprint + " added for " + u.Name}, nil
+}
+
+func (m *Module) managedKey(ctx context.Context, user, fp string) (sshkey.Record, error) {
+	if err := validate.Fingerprint(fp); err != nil {
+		return sshkey.Record{}, err
+	}
+	var r sshkey.Record
+	err := m.Store.Read(ctx, func(tx ports.Tx) error { var err error; r, err = tx.GetKey(user, fp); return err })
+	if errors.Is(err, ports.ErrNotFound) {
+		return r, kit.Denied("key %s of %s was not added through airctl (external keys are read-only)", fp, user)
+	}
+	return r, err
+}
+
+func (m *Module) toggle(which api.Op) kit.Handler {
+	return func(c *kit.Call) (any, error) {
+		p := c.Params.(*api.KeyRefParams)
+		u, err := m.target(p.User)
+		if err != nil {
+			return nil, err
+		}
+		rec, err := m.managedKey(c.Ctx, u.Name, p.Fingerprint)
+		if err != nil {
+			return nil, err
+		}
+		status := map[api.Op]string{api.OpKeyDisable: sshkey.StatusDisabled, api.OpKeyEnable: sshkey.StatusActive, api.OpKeyRevoke: sshkey.StatusRevoked}[which]
+		id, err := m.edit(c, which, u, p, func(f *sshkey.File) ([]string, []string, error) {
+			fp := p.Fingerprint
+			active := contains(f.Active(), fp)
+			switch which {
+			case api.OpKeyEnable:
+				return []string{fp}, nil, f.Enable(fp)
+			case api.OpKeyDisable:
+				if !active {
+					return nil, nil, kit.Conflict("key %s is not active", fp)
+				}
+				if len(f.Active()) == 1 {
+					return nil, nil, kit.Conflict("refusing to disable the last active key of %s", u.Name)
+				}
+				return nil, []string{fp}, f.Disable(fp)
+			default: // revoke
+				if active && len(f.Active()) == 1 {
+					return nil, nil, kit.Conflict("refusing to revoke the last active key of %s", u.Name)
+				}
+				if !f.Has(fp) {
+					return nil, nil, nil // already gone from the file; record only
+				}
+				return nil, []string{fp}, f.Remove(fp)
+			}
+		}, func(tx ports.Tx, now int64) error {
+			rec.Status, rec.UpdatedAt = status, now
+			return tx.PutKey(rec)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return api.OpResult{OpID: id, Message: fmt.Sprintf("key %s of %s %s", p.Fingerprint, u.Name, status)}, nil
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Module) rotate(c *kit.Call) (any, error) {
+	p := c.Params.(*api.KeyRotateParams)
+	u, err := m.target(p.User)
+	if err != nil {
+		return nil, err
+	}
+	old, err := m.managedKey(c.Ctx, u.Name, p.OldFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	k, err := sshkey.ParseSingle(p.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	id, err := m.edit(c, api.OpKeyRotate, u, map[string]string{"old": old.Fingerprint, "new": k.Fingerprint},
+		func(f *sshkey.File) ([]string, []string, error) {
+			if f.Has(k.Fingerprint) {
+				return nil, nil, kit.Conflict("new key is already present")
+			}
+			if err := f.Add(k); err != nil {
+				return nil, nil, err
+			}
+			if !f.Has(old.Fingerprint) {
+				return []string{k.Fingerprint}, nil, nil
+			}
+			return []string{k.Fingerprint}, []string{old.Fingerprint}, f.Remove(old.Fingerprint)
+		},
+		func(tx ports.Tx, now int64) error {
+			old.Status, old.UpdatedAt = sshkey.StatusRevoked, now
+			if err := tx.PutKey(old); err != nil {
+				return err
+			}
+			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: old.Name, PublicKey: k.Line(),
+				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
+		})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: id, Message: "key " + old.Fingerprint + " replaced by " + k.Fingerprint}, nil
+}
+
+// generate creates a key pair whose private half stays in root's state
+// directory and installs the public half for the user.
+func (m *Module) generate(c *kit.Call) (any, error) {
+	p := c.Params.(*api.KeyGenerateParams)
+	u, err := m.target(p.User)
+	if err != nil {
+		return nil, err
+	}
+	label := p.Name
+	if label == "" {
+		label = "airctl"
+	}
+	if err := validate.Label(label, "name"); err != nil {
+		return nil, err
+	}
+	dir := path.Join(m.Env.Layout.Keys(), u.Name)
+	stamp := m.Env.Now().UTC().Format("20060102T150405")
+	priv := path.Join(dir, label+"-"+stamp)
+	for _, d := range []string{m.Env.Layout.Keys(), dir} {
+		if err := m.Files.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
+			return nil, err
+		}
+	}
+	if ok, _ := m.Files.Exists(priv); ok {
+		return nil, kit.Conflict("a key %s already exists", priv)
+	}
+	pub, err := m.KeyGen.Generate(c.Ctx, priv, u.Name+"@airctl-"+label)
+	if err != nil {
+		_ = m.Files.Remove(priv)
+		_ = m.Files.Remove(priv + ".pub")
+		return nil, err
+	}
+	k, err := sshkey.ParseSingle(pub)
+	if err != nil {
+		return nil, err
+	}
+	id, err := m.edit(c, api.OpKeyGenerate, u, map[string]string{"fingerprint": k.Fingerprint, "private": priv},
+		func(f *sshkey.File) ([]string, []string, error) { return []string{k.Fingerprint}, nil, f.Add(k) },
+		func(tx ports.Tx, now int64) error {
+			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: label, PublicKey: k.Line(),
+				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
+		},
+		journal.Step{Kind: journal.RemoveFile, Path: priv}, journal.Step{Kind: journal.RemoveFile, Path: priv + ".pub"})
+	if err != nil {
+		_ = m.Files.Remove(priv)
+		_ = m.Files.Remove(priv + ".pub")
+		return nil, err
+	}
+	return api.KeyGenerateResult{OpID: id, Fingerprint: k.Fingerprint, PublicKey: k.Line(), PrivatePath: priv}, nil
+}
+
+func (m *Module) cleanup(c *kit.Call) (any, error) {
+	p := c.Params.(*api.UserParams)
+	if err := validate.UserName(p.User, "user"); err != nil {
+		return nil, err
+	}
+	dir := path.Join(m.Env.Layout.Keys(), p.User)
+	if ok, err := m.Files.Exists(dir); err != nil || !ok {
+		return api.OpResult{Message: "no staged keys for " + p.User}, err
+	}
+	o, err := m.Journal.Begin(c.Ctx, string(api.OpKeyCleanup), p.User, c.P.UID, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = o.ID()
+	fail := func(err error) (any, error) { return nil, o.Abort(c.Ctx, err) }
+	if err := o.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := m.Files.RemoveTree(dir); err != nil {
+		return fail(err)
+	}
+	if err := o.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := o.Commit(c.Ctx, nil); err != nil {
+		return fail(err)
+	}
+	return api.OpResult{OpID: o.ID(), Message: "staged private keys of " + p.User + " deleted"}, nil
+}

@@ -1,0 +1,658 @@
+// Package account implements login users (human and bot), sudo grants and
+// airctl-owned groups.
+package account
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	acct "github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+)
+
+// SudoGroup is the group a sudo grant adds.
+const SudoGroup = "sudo"
+
+// Module is the account use-case module.
+type Module struct {
+	Env      kit.Env
+	Store    ports.Store
+	Journal  *journal.Journal
+	Accounts ports.Accounts
+	// Keys describes a user's keys for user.show (provided by the key module).
+	Keys func(ctx context.Context, user acct.User) ([]api.KeyInfo, error)
+}
+
+// Handlers returns the module's operations.
+func (m *Module) Handlers() kit.Handlers {
+	return kit.Handlers{
+		api.OpUserCreate: m.userCreate, api.OpUserDelete: m.userDelete,
+		api.OpUserDisable: m.userShell(api.OpUserDisable), api.OpUserEnable: m.userShell(api.OpUserEnable),
+		api.OpUserList: m.userList, api.OpUserShow: m.userShow,
+		api.OpUserGrantSudo: m.grantSudo, api.OpUserRevokeSudo: m.revokeSudo,
+		api.OpGroupCreate: m.groupCreate, api.OpGroupDelete: m.groupDelete,
+		api.OpGroupAddMember: m.member(api.OpGroupAddMember), api.OpGroupRemoveMember: m.member(api.OpGroupRemoveMember),
+		api.OpGroupList: m.groupList,
+	}
+}
+
+// Recoverers: deletions are irreversible and verified against live state;
+// everything else rolls back.
+func (m *Module) Recoverers() map[string]journal.Recoverer {
+	r := map[string]journal.Recoverer{}
+	for _, op := range []api.Op{api.OpUserCreate, api.OpUserDisable, api.OpUserEnable, api.OpUserGrantSudo,
+		api.OpUserRevokeSudo, api.OpGroupCreate, api.OpGroupAddMember, api.OpGroupRemoveMember} {
+		r[string(op)] = journal.Recoverer{}
+	}
+	r[string(api.OpUserDelete)] = journal.Recoverer{Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
+		if _, err := m.Accounts.User(op.Subject); errors.Is(err, ports.ErrNotFound) {
+			return true, func(tx ports.Tx) error { return forgetUser(tx, op.Subject) }, nil
+		}
+		return false, nil, nil
+	}}
+	r[string(api.OpGroupDelete)] = journal.Recoverer{Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
+		if _, err := m.Accounts.Group(op.Subject); errors.Is(err, ports.ErrNotFound) {
+			return true, func(tx ports.Tx) error { return tx.RemoveGroup(op.Subject) }, nil
+		}
+		return false, nil, nil
+	}}
+	return r
+}
+
+func forgetUser(tx ports.Tx, name string) error {
+	if err := tx.DeleteKeys(name); err != nil {
+		return err
+	}
+	err := tx.DeleteUser(name)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (m *Module) publish(ctx context.Context, kind, subject, data string) {
+	if m.Env.Events != nil {
+		m.Env.Events.Publish(ctx, kind, subject, data)
+	}
+}
+
+// managedUser returns the live account of a user airctl manages.
+func (m *Module) managedUser(ctx context.Context, p *kit.Call, name string) (acct.User, acct.Record, error) {
+	if err := validate.UserName(name, "user"); err != nil {
+		return acct.User{}, acct.Record{}, err
+	}
+	if acct.ReservedUsers[name] || name == m.Env.OpsUser {
+		return acct.User{}, acct.Record{}, kit.Denied("user %s is reserved", name)
+	}
+	if name == p.P.User {
+		return acct.User{}, acct.Record{}, kit.Conflict("refusing to change your own account")
+	}
+	var rec acct.Record
+	err := m.Store.Read(ctx, func(tx ports.Tx) error { var err error; rec, err = tx.GetUser(name); return err })
+	if errors.Is(err, ports.ErrNotFound) {
+		return acct.User{}, acct.Record{}, kit.Denied("user %s is not managed by airctl", name)
+	}
+	if err != nil {
+		return acct.User{}, acct.Record{}, err
+	}
+	u, err := m.Accounts.User(name)
+	if err != nil {
+		return acct.User{}, rec, kit.NotFound("user %s does not exist", name)
+	}
+	if u.UID < 1000 {
+		return acct.User{}, rec, kit.Denied("user %s is a system account", name)
+	}
+	return u, rec, nil
+}
+
+func (m *Module) isMember(group, user string) bool {
+	g, err := m.Accounts.Group(group)
+	if err != nil {
+		return false
+	}
+	for _, x := range g.Members {
+		if x == user {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Module) userCreate(c *kit.Call) (any, error) {
+	p := c.Params.(*api.UserCreateParams)
+	kind := p.Kind
+	if kind == "" {
+		kind = acct.KindHuman
+	}
+	if kind != acct.KindHuman && kind != acct.KindBot {
+		return nil, kit.Invalid("kind must be human or bot")
+	}
+	if err := validate.UserName(p.Name, "user"); err != nil {
+		return nil, err
+	}
+	if acct.ReservedUsers[p.Name] || acct.PrivilegedGroups[p.Name] || p.Name == m.Env.OpsUser {
+		return nil, kit.Denied("user name %s is reserved", p.Name)
+	}
+	if _, err := m.Accounts.User(p.Name); err == nil {
+		return nil, kit.Conflict("user %s already exists", p.Name)
+	}
+	if _, err := m.Accounts.Group(p.Name); err == nil {
+		return nil, kit.Conflict("a group named %s already exists", p.Name)
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserCreate), p.Name, c.P.UID, p, func(tx ports.Tx) error {
+		if _, err := tx.GetUser(p.Name); err == nil {
+			return kit.Conflict("user %s already recorded", p.Name)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	createBots := false
+	if kind == acct.KindBot {
+		if _, err := m.Accounts.Group(acct.BotsGroup); errors.Is(err, ports.ErrNotFound) {
+			createBots = true
+		}
+	}
+	var undo []journal.Step
+	if createBots {
+		undo = append(undo, journal.Step{Kind: journal.GroupDelete, Name: acct.BotsGroup})
+	}
+	undo = append(undo, journal.Step{Kind: journal.UserDelete, Name: p.Name})
+	if kind == acct.KindBot {
+		undo = append(undo, journal.Step{Kind: journal.MemberRemove, Group: acct.BotsGroup, Name: p.Name})
+	}
+	if err := op.Undo(c.Ctx, undo...); err != nil {
+		return fail(err)
+	}
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if createBots {
+		if err := m.Accounts.CreateGroup(c.Ctx, acct.BotsGroup); err != nil {
+			return fail(err)
+		}
+	}
+	if err := m.Accounts.CreateUser(c.Ctx, p.Name); err != nil {
+		return fail(err)
+	}
+	if kind == acct.KindBot {
+		if err := m.Accounts.AddMember(c.Ctx, acct.BotsGroup, p.Name); err != nil {
+			return fail(err)
+		}
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	u, err := m.Accounts.User(p.Name)
+	if err != nil {
+		return fail(err)
+	}
+	if u.UID < 1000 || u.Shell != acct.LoginShell {
+		return fail(fmt.Errorf("created user %s has uid %d shell %s; refusing", p.Name, u.UID, u.Shell))
+	}
+	groups, _ := m.Accounts.GroupsOf(p.Name)
+	for _, g := range groups {
+		if acct.PrivilegedGroups[g] {
+			return fail(fmt.Errorf("created user %s landed in privileged group %s", p.Name, g))
+		}
+	}
+	now := m.Env.Now().Unix()
+	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+		if createBots {
+			if err := tx.AddGroup(acct.BotsGroup, now); err != nil {
+				return err
+			}
+		}
+		return tx.PutUser(acct.Record{Name: p.Name, Kind: kind, CreatedAt: now})
+	})
+	if err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "user.created", p.Name, kind)
+	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s user %s created (uid %d, password locked; add a key with key add)", kind, p.Name, u.UID)}, nil
+}
+
+func (m *Module) userDelete(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	u, _, err := m.managedUser(c.Ctx, c, name)
+	if err != nil {
+		return nil, err
+	}
+	if m.isMember(SudoGroup, name) {
+		return nil, kit.Conflict("user %s has sudo; revoke it first", name)
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserDelete), name, c.P.UID, map[string]any{"uid": u.UID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := m.Accounts.DeleteUser(c.Ctx, name); err != nil {
+		return fail(err)
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if _, err := m.Accounts.User(name); err == nil {
+		return fail(fmt.Errorf("user %s still exists after userdel", name))
+	}
+	if err := op.Commit(c.Ctx, func(tx ports.Tx) error { return forgetUser(tx, name) }); err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "user.deleted", name, "")
+	return api.OpResult{OpID: op.ID(), Message: "user " + name + " and home deleted"}, nil
+}
+
+func (m *Module) userShell(which api.Op) kit.Handler {
+	return func(c *kit.Call) (any, error) {
+		name := c.Params.(*api.NameParams).Name
+		u, _, err := m.managedUser(c.Ctx, c, name)
+		if err != nil {
+			return nil, err
+		}
+		want := acct.LoginShell
+		if which == api.OpUserDisable {
+			want = acct.NoLoginShell
+		}
+		if u.Shell == want {
+			return api.OpResult{Message: "user " + name + " already " + map[bool]string{true: "disabled", false: "enabled"}[which == api.OpUserDisable]}, nil
+		}
+		op, err := m.Journal.Begin(c.Ctx, string(which), name, c.P.UID, map[string]string{"shell": want}, nil)
+		if err != nil {
+			return nil, err
+		}
+		c.OpID = op.ID()
+		fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+		if err := op.Undo(c.Ctx, journal.Step{Kind: journal.UserShell, Name: name, Shell: u.Shell}); err != nil {
+			return fail(err)
+		}
+		if err := op.Prepared(c.Ctx); err != nil {
+			return fail(err)
+		}
+		if err := m.Accounts.SetShell(c.Ctx, name, want); err != nil {
+			return fail(err)
+		}
+		if err := op.Applied(c.Ctx); err != nil {
+			return fail(err)
+		}
+		if err := op.Commit(c.Ctx, nil); err != nil {
+			return fail(err)
+		}
+		m.publish(c.Ctx, string(which), name, want)
+		return api.OpResult{OpID: op.ID(), Message: "user " + name + " shell set to " + want}, nil
+	}
+}
+
+func (m *Module) sudoersPath(name string) string { return m.Accounts.SudoersPath(name) }
+
+func (m *Module) grantSudo(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if _, _, err := m.managedUser(c.Ctx, c, name); err != nil {
+		return nil, err
+	}
+	content := []byte(name + " ALL=(ALL) NOPASSWD:ALL\n")
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserGrantSudo), name, c.P.UID, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	restore, err := op.BackupFile(m.sudoersPath(name))
+	if err != nil {
+		return fail(err)
+	}
+	undo := []journal.Step{restore}
+	if !m.isMember(SudoGroup, name) {
+		undo = append(undo, journal.Step{Kind: journal.MemberRemove, Group: SudoGroup, Name: name})
+	}
+	if err := op.Undo(c.Ctx, undo...); err != nil {
+		return fail(err)
+	}
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := m.Accounts.WriteSudoers(c.Ctx, name, content); err != nil {
+		return fail(err)
+	}
+	if !m.isMember(SudoGroup, name) {
+		if err := m.Accounts.AddMember(c.Ctx, SudoGroup, name); err != nil {
+			return fail(err)
+		}
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx, nil); err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "user.sudo_granted", name, "")
+	return api.OpResult{OpID: op.ID(), Message: "sudo granted to " + name + " (sudo group + " + m.sudoersPath(name) + ")"}, nil
+}
+
+func (m *Module) revokeSudo(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if _, _, err := m.managedUser(c.Ctx, c, name); err != nil {
+		return nil, err
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserRevokeSudo), name, c.P.UID, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	restore, err := op.BackupFile(m.sudoersPath(name))
+	if err != nil {
+		return fail(err)
+	}
+	member := m.isMember(SudoGroup, name)
+	var undo []journal.Step
+	if member {
+		undo = append(undo, journal.Step{Kind: journal.MemberAdd, Group: SudoGroup, Name: name})
+	}
+	undo = append(undo, restore)
+	if err := op.Undo(c.Ctx, undo...); err != nil {
+		return fail(err)
+	}
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if member {
+		if err := m.Accounts.RemoveMember(c.Ctx, SudoGroup, name); err != nil {
+			return fail(err)
+		}
+	}
+	if err := m.Accounts.RemoveSudoers(name); err != nil {
+		return fail(err)
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx, nil); err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "user.sudo_revoked", name, "")
+	return api.OpResult{OpID: op.ID(), Message: "sudo revoked from " + name}, nil
+}
+
+func (m *Module) userInfo(ctx context.Context, u acct.User, recs map[string]acct.Record) api.UserInfo {
+	groups, _ := m.Accounts.GroupsOf(u.Name)
+	r, managed := recs[u.Name]
+	kind := r.Kind
+	if !managed {
+		kind = acct.KindHuman
+		if contains(groups, acct.BotsGroup) {
+			kind = acct.KindBot
+		}
+	}
+	return api.UserInfo{Name: u.Name, UID: u.UID, Kind: kind, Managed: managed, Shell: u.Shell, Disabled: u.IsDisabled(), Groups: groups}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Module) userRecords(ctx context.Context) (map[string]acct.Record, error) {
+	out := map[string]acct.Record{}
+	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+		rs, err := tx.ListUsers()
+		for _, r := range rs {
+			out[r.Name] = r
+		}
+		return err
+	})
+	return out, err
+}
+
+// loginUser reports whether u is an ordinary login account (uid 1000..59999)
+// or the ops account.
+func (m *Module) loginUser(u acct.User) bool {
+	return (u.UID >= 1000 && u.UID < 60000) || u.Name == m.Env.OpsUser
+}
+
+func (m *Module) userList(c *kit.Call) (any, error) {
+	p := c.Params.(*api.UserListParams)
+	if p.Kind != "" && p.Kind != acct.KindHuman && p.Kind != acct.KindBot {
+		return nil, kit.Invalid("kind must be human or bot")
+	}
+	recs, err := m.userRecords(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := m.Accounts.Users()
+	if err != nil {
+		return nil, err
+	}
+	out := []api.UserInfo{}
+	for _, u := range users {
+		if !m.loginUser(u) && recs[u.Name].Name == "" {
+			continue
+		}
+		ui := m.userInfo(c.Ctx, u, recs)
+		if p.Kind != "" && ui.Kind != p.Kind {
+			continue
+		}
+		if p.Group != "" && !contains(ui.Groups, p.Group) {
+			continue
+		}
+		out = append(out, ui)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (m *Module) userShow(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if err := validate.UserName(name, "user"); err != nil {
+		return nil, err
+	}
+	u, err := m.Accounts.User(name)
+	if err != nil {
+		return nil, kit.NotFound("user %s does not exist", name)
+	}
+	recs, err := m.userRecords(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	ui := m.userInfo(c.Ctx, u, recs)
+	if m.Keys != nil && m.loginUser(u) && (c.P.Admin || c.P.User == name) {
+		if ks, err := m.Keys(c.Ctx, u); err == nil {
+			ui.Keys = ks
+		}
+	}
+	return ui, nil
+}
+
+// ---- groups ----
+
+func (m *Module) managedGroup(ctx context.Context, name string) error {
+	if err := validate.UserName(name, "group"); err != nil {
+		return err
+	}
+	if acct.PrivilegedGroups[name] {
+		return kit.Unsafe("group %s is privileged and never managed through airctl", name)
+	}
+	var ok bool
+	if err := m.Store.Read(ctx, func(tx ports.Tx) error { var err error; ok, err = tx.HasGroup(name); return err }); err != nil {
+		return err
+	}
+	if !ok {
+		return kit.Denied("group %s was not created by airctl", name)
+	}
+	return nil
+}
+
+func (m *Module) groupCreate(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if err := validate.UserName(name, "group"); err != nil {
+		return nil, err
+	}
+	if acct.PrivilegedGroups[name] || acct.ReservedUsers[name] || name == m.Env.OpsGroup {
+		return nil, kit.Denied("group name %s is reserved", name)
+	}
+	if _, err := m.Accounts.Group(name); err == nil {
+		return nil, kit.Conflict("group %s already exists", name)
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpGroupCreate), name, c.P.UID, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	if err := op.Undo(c.Ctx, journal.Step{Kind: journal.GroupDelete, Name: name}); err != nil {
+		return fail(err)
+	}
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := m.Accounts.CreateGroup(c.Ctx, name); err != nil {
+		return fail(err)
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx, func(tx ports.Tx) error { return tx.AddGroup(name, m.Env.Now().Unix()) }); err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "group.created", name, "")
+	return api.OpResult{OpID: op.ID(), Message: "group " + name + " created"}, nil
+}
+
+func (m *Module) groupDelete(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if err := m.managedGroup(c.Ctx, name); err != nil {
+		return nil, err
+	}
+	g, err := m.Accounts.Group(name)
+	if err != nil {
+		return nil, kit.NotFound("group %s does not exist", name)
+	}
+	users, _ := m.Accounts.Users()
+	for _, u := range users {
+		if u.GID == g.GID {
+			return nil, kit.Conflict("group %s is the primary group of %s", name, u.Name)
+		}
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpGroupDelete), name, c.P.UID, map[string]any{"members": g.Members}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := m.Accounts.DeleteGroup(c.Ctx, name); err != nil {
+		return fail(err)
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx, func(tx ports.Tx) error { return tx.RemoveGroup(name) }); err != nil {
+		return fail(err)
+	}
+	m.publish(c.Ctx, "group.deleted", name, "")
+	return api.OpResult{OpID: op.ID(), Message: "group " + name + " deleted"}, nil
+}
+
+func (m *Module) member(which api.Op) kit.Handler {
+	return func(c *kit.Call) (any, error) {
+		p := c.Params.(*api.GroupMemberParams)
+		if err := validate.UserName(p.User, "user"); err != nil {
+			return nil, err
+		}
+		if err := m.managedGroup(c.Ctx, p.Group); err != nil {
+			return nil, err
+		}
+		u, err := m.Accounts.User(p.User)
+		if err != nil {
+			return nil, kit.NotFound("user %s does not exist", p.User)
+		}
+		if u.UID < 1000 && p.User != m.Env.OpsUser {
+			return nil, kit.Denied("user %s is a system account", p.User)
+		}
+		in := m.isMember(p.Group, p.User)
+		add := which == api.OpGroupAddMember
+		if in == add {
+			return api.OpResult{Message: "no change"}, nil
+		}
+		op, err := m.Journal.Begin(c.Ctx, string(which), p.Group, c.P.UID, p, nil)
+		if err != nil {
+			return nil, err
+		}
+		c.OpID = op.ID()
+		fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+		step := journal.Step{Kind: journal.MemberRemove, Group: p.Group, Name: p.User}
+		if !add {
+			step.Kind = journal.MemberAdd
+		}
+		if err := op.Undo(c.Ctx, step); err != nil {
+			return fail(err)
+		}
+		if err := op.Prepared(c.Ctx); err != nil {
+			return fail(err)
+		}
+		if add {
+			err = m.Accounts.AddMember(c.Ctx, p.Group, p.User)
+		} else {
+			err = m.Accounts.RemoveMember(c.Ctx, p.Group, p.User)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		if err := op.Applied(c.Ctx); err != nil {
+			return fail(err)
+		}
+		if err := op.Commit(c.Ctx, nil); err != nil {
+			return fail(err)
+		}
+		m.publish(c.Ctx, string(which), p.Group, p.User)
+		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s: %s %s", which, p.Group, p.User)}, nil
+	}
+}
+
+func (m *Module) groupList(c *kit.Call) (any, error) {
+	managed := map[string]bool{}
+	if err := m.Store.Read(c.Ctx, func(tx ports.Tx) error {
+		gs, err := tx.ListGroups()
+		for _, g := range gs {
+			managed[g] = true
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	gs, err := m.Accounts.Groups()
+	if err != nil {
+		return nil, err
+	}
+	out := []api.GroupInfo{}
+	for _, g := range gs {
+		if !managed[g.Name] && (g.GID < 1000 || g.GID >= 60000) && g.Name != SudoGroup && g.Name != m.Env.OpsGroup {
+			continue
+		}
+		members := g.Members
+		if members == nil {
+			members = []string{}
+		}
+		out = append(out, api.GroupInfo{Name: g.Name, GID: g.GID, Managed: managed[g.Name], Members: members})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

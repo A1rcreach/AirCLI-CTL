@@ -458,3 +458,59 @@ func Exists(abs string) (bool, error) {
 	}
 	return true, nil
 }
+
+// OpenFile opens a regular file beneath d for reading (no symlinks).
+func (d *Dir) OpenFile(name string) (*os.File, unix.Stat_t, error) {
+	var st unix.Stat_t
+	if err := checkName(name); err != nil {
+		return nil, st, err
+	}
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, st, err
+	}
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return nil, st, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		unix.Close(fd)
+		return nil, st, unsafe(d.join(name), "not a regular file")
+	}
+	return os.NewFile(uintptr(fd), d.join(name)), st, nil
+}
+
+// Readlink reads a symlink entry (it is never followed).
+func (d *Dir) Readlink(name string) (string, error) {
+	if err := checkName(name); err != nil {
+		return "", err
+	}
+	buf := make([]byte, 4096)
+	n, err := unix.Readlinkat(d.fd, name, buf)
+	if err != nil {
+		return "", wrap(d.join(name), err)
+	}
+	return string(buf[:n]), nil
+}
+
+// SetEntryOwnerMode applies owner/mode to a child file or directory via an
+// O_NOFOLLOW descriptor.
+func (d *Dir) SetEntryOwnerMode(name string, mode uint32, uid, gid int) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	if uid >= 0 || gid >= 0 {
+		if err := unix.Fchown(fd, uid, gid); err != nil {
+			return wrap(d.join(name), err)
+		}
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		return wrap(d.join(name), err)
+	}
+	return nil
+}

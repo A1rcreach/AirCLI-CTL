@@ -1,0 +1,59 @@
+// Package layout names every path and mode of the airctl tree.
+//
+//	<root>                 root:ops   3771  (setgid, sticky; others may traverse)
+//	<root>/<kind>          root:ops   3770  (sticky: members cannot replace others' entries)
+//	<root>/<kind>/<name>   root:ops   2770  service directory (ReadWritePaths)
+//	<root>/backups         root:ops   2750
+//	<root>/backups/<name>  root:ops   2750  archives root:ops 0640
+//	<root>/.system         root:root  0755
+//	<root>/.system/state   root:root  0700  airctl.db (0600), backups/, unit-backups/, keys/, scratch/
+package layout
+
+import "path"
+
+// Modes.
+const (
+	RootMode        = 0o3771
+	KindMode        = 0o3770
+	ServiceMode     = 0o2770
+	ServiceSubMode  = 0o2770
+	BackupsMode     = 0o2750
+	ArchiveMode     = 0o640
+	SystemMode      = 0o755
+	StateMode       = 0o700
+	DBMode          = 0o600
+	PrivateFileMode = 0o600
+)
+
+// Layout resolves paths below Root.
+type Layout struct{ Root string }
+
+// System is the root-owned control directory.
+func (l Layout) System() string { return path.Join(l.Root, ".system") }
+
+// State is the root-only state directory.
+func (l Layout) State() string { return path.Join(l.System(), "state") }
+
+// DB is the SQLite database.
+func (l Layout) DB() string { return path.Join(l.State(), "airctl.db") }
+
+// OpBackups holds per-operation undo material.
+func (l Layout) OpBackups() string { return path.Join(l.State(), "backups") }
+
+// UnitBackups holds original texts of adopted units.
+func (l Layout) UnitBackups() string { return path.Join(l.State(), "unit-backups") }
+
+// Keys holds generated private keys (root only).
+func (l Layout) Keys() string { return path.Join(l.State(), "keys") }
+
+// Scratch is a root-only scratch directory.
+func (l Layout) Scratch() string { return path.Join(l.State(), "scratch") }
+
+// Legacy holds artifacts replaced by admin install.
+func (l Layout) Legacy() string { return path.Join(l.State(), "legacy") }
+
+// Archives is the service archive directory.
+func (l Layout) Archives() string { return path.Join(l.Root, "backups") }
+
+// Kind returns <root>/<kind>.
+func (l Layout) Kind(kind string) string { return path.Join(l.Root, kind) }

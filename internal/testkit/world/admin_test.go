@@ -1,0 +1,226 @@
+package world
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+const (
+	keyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl a@x"
+	keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEzQ3ZqRa5F0xg0O2SrrUanU1RyPKlkiHdvYA4j5LBIr b@x"
+)
+
+func TestUserAndGroupAdministration(t *testing.T) {
+	w := New(t)
+	if err := w.As("bob", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob created a user: %v", err)
+	}
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "robo", Kind: "bot"}, nil)
+	gs, _ := w.Accounts.GroupsOf("robo")
+	if !strings.Contains(strings.Join(gs, ","), "bots") {
+		t.Fatalf("bot not in bots group: %v", gs)
+	}
+	w.Must("alice", api.OpUserDisable, api.NameParams{Name: "carol"}, nil)
+	u, _ := w.Accounts.User("carol")
+	if u.Shell == "/bin/bash" {
+		t.Fatal("disable kept the login shell")
+	}
+	w.Must("alice", api.OpUserEnable, api.NameParams{Name: "carol"}, nil)
+
+	// sudo grant writes a validated drop-in; revoke removes it
+	w.Must("alice", api.OpUserGrantSudo, api.NameParams{Name: "carol"}, nil)
+	if b, ok, _ := w.Accounts.ReadSudoers("carol"); !ok || !strings.Contains(string(b), "carol") {
+		t.Fatalf("drop-in: %q %v", b, ok)
+	}
+	w.Must("alice", api.OpUserRevokeSudo, api.NameParams{Name: "carol"}, nil)
+	if _, ok, _ := w.Accounts.ReadSudoers("carol"); ok {
+		t.Fatal("drop-in survived revoke")
+	}
+
+	// privileged groups are never managed through group membership ops
+	for _, g := range []string{"sudo", "docker", "root"} {
+		err := w.As("alice", api.OpGroupAddMember, api.GroupMemberParams{Group: g, User: "carol"}, nil)
+		if c := Code(err); c != api.CodeUnsafe && c != api.CodeDenied {
+			t.Errorf("add to %s: %v", g, err)
+		}
+	}
+	w.Must("alice", api.OpGroupCreate, api.NameParams{Name: "team"}, nil)
+	w.Must("alice", api.OpGroupAddMember, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
+	var groups []api.GroupInfo
+	w.Must("bob", api.OpGroupList, struct{}{}, &groups)
+	found := false
+	for _, g := range groups {
+		if g.Name == "team" && g.Managed && len(g.Members) == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%+v", groups)
+	}
+	w.Must("alice", api.OpGroupRemoveMember, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
+	w.Must("alice", api.OpGroupDelete, api.NameParams{Name: "team"}, nil)
+	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
+	if _, err := w.Accounts.User("carol"); err == nil {
+		t.Fatal("user survived delete")
+	}
+	// reserved / existing system users are refused
+	if err := w.As("alice", api.OpUserDelete, api.NameParams{Name: "root"}, nil); err == nil {
+		t.Fatal("deleted root")
+	}
+}
+
+func TestKeys(t *testing.T) {
+	w := New(t)
+	home := "/home/bob"
+	w.Dropped.Keys[home] = "# hand written\n" + keyB + "\n"
+	// bob manages his own keys, not alice's
+	if err := w.As("bob", api.OpKeyAdd, api.KeyAddParams{User: "alice", PublicKey: keyA, Name: "laptop"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob added a key for alice: %v", err)
+	}
+	w.Must("bob", api.OpKeyAdd, api.KeyAddParams{User: "bob", PublicKey: keyA, Name: "laptop"}, nil)
+	content := w.Dropped.Keys[home]
+	if !strings.Contains(content, "# hand written") || !strings.Contains(content, keyB) || !strings.Contains(content, "AAAAIOMqq") {
+		t.Fatalf("unmanaged content not preserved:\n%s", content)
+	}
+	for _, c := range w.Dropped.Calls {
+		if strings.HasPrefix(c, "write 0 ") || strings.HasPrefix(c, "read 0 ") {
+			t.Fatalf("home accessed as root: %s", c)
+		}
+	}
+	var keys []api.KeyInfo
+	w.Must("bob", api.OpKeyList, api.KeyListParams{User: "bob"}, &keys)
+	var fp string
+	for _, k := range keys {
+		if k.Managed {
+			fp = k.Fingerprint
+		}
+	}
+	if fp == "" {
+		t.Fatalf("%+v", keys)
+	}
+	// SEC-C5: a concurrent edit by the user in between is not lost
+	w.Dropped.Keys[home] += "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x\n"
+	w.Must("bob", api.OpKeyDisable, api.KeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	if !strings.Contains(w.Dropped.Keys[home], "c@x") {
+		t.Fatal("concurrent user edit lost")
+	}
+	if strings.Contains(w.Dropped.Keys[home], "laptop") && strings.Contains(w.Dropped.Keys[home], "\n"+keyA) {
+		t.Fatal("disabled key still active")
+	}
+	w.Must("bob", api.OpKeyEnable, api.KeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	w.Must("bob", api.OpKeyRevoke, api.KeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	if strings.Contains(w.Dropped.Keys[home], "AAAAIOMqq") {
+		t.Fatal("revoked key still present")
+	}
+	// invalid key material is rejected
+	if err := w.As("bob", api.OpKeyAdd, api.KeyAddParams{User: "bob", PublicKey: "ssh-ed25519 AAAA\ncommand=\"x\" ssh-rsa AAA", Name: "x"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("injected key accepted: %v", err)
+	}
+}
+
+func TestSshdSetRollsBackOnBadConfig(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "PasswordAuthentication", Value: "no"}, nil)
+	before, _, err := w.Files.ReadFile(w.Sshd.Path, 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Sshd.Fail = true
+	if err := w.As("alice", api.OpSshdSet, api.SshdSetParams{Key: "PermitRootLogin", Value: "no"}, nil); err == nil {
+		t.Fatal("bad config accepted")
+	}
+	after, _, _ := w.Files.ReadFile(w.Sshd.Path, 1<<16)
+	if string(before) != string(after) {
+		t.Fatalf("drop-in not restored:\n%s\n---\n%s", before, after)
+	}
+	if err := w.As("alice", api.OpSshdSet, api.SshdSetParams{Key: "Match", Value: "all"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("unknown key accepted: %v", err)
+	}
+	if err := w.As("bob", api.OpSshdSet, api.SshdSetParams{Key: "PasswordAuthentication", Value: "yes"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob changed sshd: %v", err)
+	}
+}
+
+func TestAptInstallRunsTransientUnit(t *testing.T) {
+	w := New(t)
+	if err := w.As("bob", api.OpAptInstall, api.AptInstallParams{Package: "jq"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob ran apt: %v", err)
+	}
+	if err := w.As("alice", api.OpAptInstall, api.AptInstallParams{Package: "-oAPT::x=y"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("option injection accepted: %v", err)
+	}
+	w.Must("alice", api.OpAptInstall, api.AptInstallParams{Package: "jq"}, nil)
+	last := w.Units.Calls[len(w.Units.Calls)-1]
+	if !strings.HasPrefix(last, "transient airctl-apt-") || !strings.HasSuffix(last, "install -y --no-install-recommends -- jq") {
+		t.Fatalf("call %q", last)
+	}
+}
+
+func TestAdoptAndRestore(t *testing.T) { // SEC-C2
+	w := New(t)
+	orig := "[Service]\nExecStart=/usr/bin/legacy\n"
+	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte(orig), 0o644, 0, 0)
+	_ = w.Files.EnsureDir("/aircreach/server/legacy", 0o2770, 0, 1000)
+	if err := create(w, "alice", "legacy", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Unit: "legacy.service", Name: "legacy", Kind: "server"}, nil)
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "legacy"}, nil)
+	got, _, _ := w.UnitFiles.Read("legacy.service")
+	if string(got) == orig {
+		t.Fatal("install did not replace the adopted unit")
+	}
+	// tampering with the stored backup is detected
+	var backup string
+	for p := range w.Files.M {
+		if strings.HasPrefix(p, w.Layout.UnitBackups()+"/legacy-") {
+			backup = p
+		}
+	}
+	if backup == "" {
+		t.Fatal("no unit backup")
+	}
+	_ = w.Files.WriteFile(backup, []byte("[Service]\nExecStart=/tmp/evil\n"), 0o600, 0, 0)
+	if err := w.As("alice", api.OpServiceRestore, api.NameParams{Name: "legacy"}, nil); Code(err) != api.CodeUnsafe && Code(err) != api.CodeConflict {
+		t.Fatalf("tampered backup restored: %v", err)
+	}
+	_ = w.Files.WriteFile(backup, []byte(orig), 0o600, 0, 0)
+	w.Must("alice", api.OpServiceRestore, api.NameParams{Name: "legacy"}, nil)
+	got, _, _ = w.UnitFiles.Read("legacy.service")
+	if string(got) != orig {
+		t.Fatalf("restored %q", got)
+	}
+}
+
+func TestHealthAndCrashRecovery(t *testing.T) {
+	w := New(t)
+	if err := create(w, "bob", "web", nil); err != nil {
+		t.Fatal(err)
+	}
+	var h api.HealthResult
+	w.Must("bob", api.OpHealth, struct{}{}, &h)
+	if h.Services != 1 || h.Unfinished != 0 || h.AuditChain != "ok" {
+		t.Fatalf("%+v", h)
+	}
+	rep := w.Restart()
+	if len(rep.Failed) != 0 {
+		t.Fatalf("%+v", rep)
+	}
+}
+
+func TestInstallNeverOverwritesForeignUnit(t *testing.T) {
+	w := New(t)
+	_ = w.Files.WriteFile("/etc/systemd/system/foreign.service", []byte("[Service]\nExecStart=/x\n"), 0o644, 0, 0)
+	if err := create(w, "bob", "foreign", nil); Code(err) != api.CodeConflict {
+		t.Fatalf("bob shadowed a foreign unit: %v", err)
+	}
+	if err := create(w, "alice", "foreign", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "foreign"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("install over unadopted unit: %v", err)
+	}
+}

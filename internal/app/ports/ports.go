@@ -6,6 +6,7 @@ package ports
 import (
 	"context"
 	"errors"
+	"io"
 	"syscall"
 	"time"
 
@@ -191,6 +192,7 @@ type Accounts interface {
 	DeleteGroup(ctx context.Context, name string) error
 	AddMember(ctx context.Context, group, user string) error
 	RemoveMember(ctx context.Context, group, user string) error
+	SudoersPath(name string) string
 	ReadSudoers(name string) ([]byte, bool, error)
 	WriteSudoers(ctx context.Context, name string, content []byte) error
 	RemoveSudoers(name string) error
@@ -203,25 +205,40 @@ type Cred = syscall.Credential
 type Dropped interface {
 	ReadKeys(ctx context.Context, cred Cred, home string) (string, bool, error)
 	WriteKeys(ctx context.Context, cred Cred, home string, content string) error
-	Tar(ctx context.Context, cred Cred, dir string, out interface{ Write([]byte) (int, error) }) error
+	Tar(ctx context.Context, cred Cred, dir string, out io.Writer) error
 }
 
-// Files is root file access restricted to known locations (fd-based).
+// FileInfo is the lstat result of a path.
+type FileInfo struct {
+	Mode  uint32 // permission bits incl. setuid/setgid/sticky
+	UID   uint32
+	GID   uint32
+	IsDir bool
+	Size  int64
+}
+
+// Files is root file access restricted to known locations; every path is
+// resolved fd-by-fd without following symlinks.
 type Files interface {
-	EnsureServiceDirs(root, target string, dirs []string, uid, gid int) error
-	ReadFile(abs string, max int64) ([]byte, uint32, error)
+	ReadFile(abs string, max int64) ([]byte, FileInfo, error)
+	Stat(abs string) (FileInfo, error)
 	WriteFile(abs string, data []byte, mode uint32, uid, gid int) error
 	CreateExcl(abs string, data []byte, mode uint32, uid, gid int) error
+	OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteCloser, error)
+	Rename(fromAbs, toAbs string) error // same directory only
+	SetOwnerMode(abs string, mode uint32, uid, gid int) error
 	Remove(abs string) error
+	RemoveEmptyDir(abs string) error
 	RemoveTree(abs string) error
-	EnsureDir(abs string, mode uint32, uid, gid int) error
+	EnsureDir(abs string, mode uint32, uid, gid int) error // parent must exist
+	Exists(abs string) (bool, error)
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
-	OpenCreate(abs string, mode uint32, uid, gid int) (interface {
-		Write([]byte) (int, error)
-		Close() error
-	}, error)
-	Exists(abs string) (bool, error)
+}
+
+// Packages reports Debian package state.
+type Packages interface {
+	Installed(ctx context.Context, pkg string) (bool, error)
 }
 
 // Sshd validates and reads sshd configuration.

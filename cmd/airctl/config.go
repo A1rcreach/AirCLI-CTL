@@ -1,0 +1,61 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
+)
+
+// ConfigPath is the daemon configuration (root:root, sealed).
+const ConfigPath = "/etc/airctl/config.json"
+
+// Config is the daemon configuration.
+type Config struct {
+	Root       string `json:"root"`
+	OpsUser    string `json:"ops_user"`
+	OpsGroup   string `json:"ops_group"`
+	Bus        string `json:"bus,omitempty"` // D-Bus address; "" = system bus
+	UnitDir    string `json:"unit_dir"`
+	SshdConfig string `json:"sshd_config_dir"`
+	SshdBinary string `json:"sshd"`
+	SshUnit    string `json:"ssh_unit"`
+	AptGet     string `json:"apt_get"`
+	Socket     string `json:"socket"`
+}
+
+// DefaultConfig is used by admin install for a fresh configuration.
+func DefaultConfig() Config {
+	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
+		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
+		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock"}
+}
+
+func (c Config) validate() error {
+	for _, p := range []string{c.Root, c.UnitDir, c.SshdConfig, c.SshdBinary, c.AptGet, c.Socket} {
+		if err := validate.AbsPath(p); err != nil {
+			return err
+		}
+	}
+	if err := validate.UserName(c.OpsUser, "ops_user"); err != nil {
+		return err
+	}
+	return validate.UserName(c.OpsGroup, "ops_group")
+}
+
+// LoadConfig reads and strictly decodes the configuration.
+func LoadConfig(path string) (Config, error) {
+	b, _, err := fsx.ReadFileAt(path, 64<<10)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	c := DefaultConfig()
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return Config{}, fmt.Errorf("config %s: %w", path, err)
+	}
+	return c, c.validate()
+}

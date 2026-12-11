@@ -12,10 +12,12 @@ package journal
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"time"
 
@@ -93,6 +95,7 @@ type Op struct {
 	j    *Journal
 	rec  ports.Operation
 	undo []Step
+	seq  int
 }
 
 // ID returns the operation id.
@@ -269,4 +272,39 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 		rep.RolledBack = append(rep.RolledBack, rec.ID)
 	}
 	return rep, nil
+}
+
+// BackupFile snapshots abs into the operation's backup directory and
+// returns the RestoreFile step that puts it back (or removes abs when it
+// did not exist). The caller persists the step with Undo before writing.
+func (o *Op) BackupFile(abs string) (Step, error) {
+	data, fi, err := o.j.Files.ReadFile(abs, 16<<20)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Step{Kind: RestoreFile, Path: abs}, nil
+		}
+		return Step{}, err
+	}
+	dir, err := o.BackupDir()
+	if err != nil {
+		return Step{}, err
+	}
+	o.seq++
+	b := path.Join(dir, fmt.Sprintf("%02d-%s", o.seq, path.Base(abs)))
+	if err := o.j.Files.CreateExcl(b, data, 0o600, 0, 0); err != nil {
+		return Step{}, err
+	}
+	sum := sha256.Sum256(data)
+	return Step{Kind: RestoreFile, Path: abs, Backup: b, SHA256: hex.EncodeToString(sum[:]), Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
+}
+
+// SaveBackup stores data under the backup directory and returns its path.
+func (o *Op) SaveBackup(name string, data []byte) (string, error) {
+	dir, err := o.BackupDir()
+	if err != nil {
+		return "", err
+	}
+	o.seq++
+	b := path.Join(dir, fmt.Sprintf("%02d-%s", o.seq, name))
+	return b, o.j.Files.CreateExcl(b, data, 0o600, 0, 0)
 }

@@ -28,6 +28,7 @@ var allow = map[string][]string{
 	"internal/app/ports":      {"internal/domain"},
 	"internal/app/journal":    {"internal/app/ports"},
 	"internal/app":            {"internal/api", "internal/authz", "internal/domain", "internal/app/ports", "internal/app/journal", "internal/app/kit"},
+	"internal/app/modules":    {"internal/api", "internal/authz", "internal/domain", "internal/app"},
 	"internal/store":          {"internal/app/ports", "internal/domain"},
 	"internal/platform/fsx":   {},
 	"internal/platform/execx": {},

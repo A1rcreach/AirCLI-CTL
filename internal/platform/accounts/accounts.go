@@ -21,8 +21,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
 )
 
-// SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-user-NAME).
-const SudoersPrefix = "airctl-user-"
+// SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME),
+// the same names the previous implementation wrote, so imported grants
+// stay manageable.
+const SudoersPrefix = "airctl-"
 
 // System is the live account database.
 type System struct {
@@ -225,6 +227,9 @@ func (s *System) AddMember(ctx context.Context, group, user string) error {
 func (s *System) RemoveMember(ctx context.Context, group, user string) error {
 	return run(ctx, "/usr/bin/gpasswd", "-d", user, group)
 }
+
+// SudoersPath returns the drop-in path for name.
+func (s *System) SudoersPath(name string) string { return s.sudoersPath(name) }
 
 func (s *System) sudoersPath(name string) string {
 	return path.Join(s.etc(), "sudoers.d", SudoersPrefix+name)

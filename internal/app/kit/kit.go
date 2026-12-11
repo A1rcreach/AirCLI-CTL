@@ -5,10 +5,12 @@ package kit
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 )
 
@@ -87,3 +89,20 @@ func NotFound(format string, a ...any) error { return api.Errorf(api.CodeNotFoun
 
 // Conflict builds an AIR-CONFLICT error.
 func Conflict(format string, a ...any) error { return api.Errorf(api.CodeConflict, format, a...) }
+
+// Publisher records an event and wakes followers.
+type Publisher interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Env is configuration shared by the use-case modules.
+type Env struct {
+	Layout   layout.Layout
+	OpsUser  string
+	OpsGroup string
+	Now      func() time.Time
+	Events   Publisher
+}
+
+// Errorf builds an API error with an explicit code.
+func Errorf(code api.Code, format string, a ...any) error { return api.Errorf(code, format, a...) }

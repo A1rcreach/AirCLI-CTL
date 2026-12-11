@@ -1,0 +1,178 @@
+// Package world runs the complete daemon in-process — real store, real
+// journal and wire protocol, every module — on top of the in-memory fakes.
+// Use-case tests talk to it through the real client as a chosen user.
+package world
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/modules"
+	"github.com/A1rcreach/AirCLI-CTL/internal/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/store"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+)
+
+// Root is the managed root inside the fake filesystem.
+const Root = "/aircreach"
+
+// World is one in-process daemon.
+type World struct {
+	T          *testing.T
+	Layout     layout.Layout
+	DB         *store.DB
+	DBPath     string
+	Files      *fakes.Files
+	Accounts   *fakes.Accounts
+	UnitFiles  *fakes.UnitFiles
+	Units      *fakes.Units
+	Dropped    *fakes.Dropped
+	Ports      *fakes.Ports
+	Containers *fakes.Containers
+	Packages   *fakes.Packages
+	Sshd       *fakes.Sshd
+	Set        *modules.Set
+
+	sock string
+	call sync.Mutex // serializes As so the principal is unambiguous
+	uid  atomic.Uint32
+	stop func()
+}
+
+// New starts a world with an admin user "alice" (sudo) and a plain user
+// "bob".
+func New(t *testing.T) *World {
+	t.Helper()
+	w := &World{T: t, Layout: layout.Layout{Root: Root}}
+	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.UnitBackups(), w.Layout.Keys(), w.Layout.Scratch(),
+		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
+		"/home/ops", "/home/alice", "/home/bob")
+	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
+		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
+	}
+	w.Accounts = fakes.NewAccounts(w.Files)
+	w.Accounts.AddUser("alice", "sudo")
+	w.Accounts.AddUser("bob")
+	w.UnitFiles = fakes.NewUnitFiles(w.Files, "/etc/systemd/system")
+	w.Units = fakes.NewUnits(w.UnitFiles)
+	w.Dropped = fakes.NewDropped()
+	w.Ports = &fakes.Ports{}
+	w.Containers = &fakes.Containers{Up: map[string]bool{}}
+	w.Packages = &fakes.Packages{Installed_: map[string]bool{}}
+	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
+	dir := t.TempDir()
+	w.DBPath = filepath.Join(dir, "airctl.db")
+	w.sock = filepath.Join(dir, "api.sock")
+	w.start()
+	t.Cleanup(w.Stop)
+	return w
+}
+
+func (w *World) start() {
+	t := w.T
+	db, err := store.Open(w.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.DB = db
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	set, err := modules.Build(modules.Deps{
+		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
+		Store: db, Files: w.Files, Units: w.Units, UnitFiles: w.UnitFiles, Accounts: w.Accounts,
+		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Containers: w.Containers,
+		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
+		AptGet: "/usr/bin/apt-get",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Set = set
+	srv := &daemon.Server{Store: db, Handlers: set.Handlers, Log: log, MaxPerUID: 64,
+		Resolve: func(ctx context.Context, _, gid uint32, pid int32) (authz.Principal, error) {
+			return set.Identity.Resolve(ctx, w.uid.Load(), gid, pid)
+		}}
+	if err := srv.SelfCheck(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := daemon.Listen(w.sock, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	w.stop = func() { cancel(); <-done; db.Close() }
+}
+
+// Stop stops the daemon (idempotent).
+func (w *World) Stop() {
+	if w.stop != nil {
+		w.stop()
+		w.stop = nil
+	}
+}
+
+// Restart simulates a daemon restart: recovery runs on the same state.
+func (w *World) Restart() *RecoveryReport {
+	w.Stop()
+	w.start()
+	rep, err := w.Set.Journal.Recover(context.Background())
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	return &RecoveryReport{Committed: rep.Committed, RolledBack: rep.RolledBack, Failed: rep.Failed}
+}
+
+// RecoveryReport mirrors the journal's report.
+type RecoveryReport struct{ Committed, RolledBack, Failed []string }
+
+// As calls op as the named user ("root" for uid 0) and decodes into out.
+func (w *World) As(user string, op api.Op, params, out any) error {
+	w.T.Helper()
+	var uid uint32
+	if user != "root" {
+		u, err := w.Accounts.User(user)
+		if err != nil {
+			w.T.Fatalf("no user %s", user)
+		}
+		uid = u.UID
+	}
+	w.call.Lock()
+	defer w.call.Unlock()
+	w.uid.Store(uid)
+	c, err := apiclient.Dial(w.sock)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	defer c.Close()
+	return c.Call(op, params, out)
+}
+
+// Must calls op and fails the test on error.
+func (w *World) Must(user string, op api.Op, params, out any) {
+	w.T.Helper()
+	if err := w.As(user, op, params, out); err != nil {
+		w.T.Fatalf("%s %s: %v", user, op, err)
+	}
+}
+
+// Code returns the API error code of err ("" for nil).
+func Code(err error) api.Code {
+	if err == nil {
+		return ""
+	}
+	if e, ok := err.(*api.Error); ok {
+		return e.Code
+	}
+	return "?" + api.Code(err.Error())
+}

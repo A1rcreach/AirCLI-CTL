@@ -15,30 +15,59 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	acct "github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the key use-case module.
 type Module struct {
 	Env      kit.Env
-	Store    ports.Store
+	Store    port.Store
 	Journal  *journal.Journal
-	Accounts ports.Accounts
-	Dropped  ports.Dropped
-	Files    ports.Files
-	KeyGen   ports.KeyGen
+	Accounts port.Accounts
+	Dropped  port.Dropped
+	Files    port.Files
+	KeyGen   port.KeyGen
 }
 
-// Handlers returns the module's operations.
-func (m *Module) Handlers() kit.Handlers {
-	return kit.Handlers{
-		api.OpKeyList: m.list, api.OpKeyAdd: m.add, api.OpKeyDisable: m.toggle(api.OpKeyDisable),
-		api.OpKeyEnable: m.toggle(api.OpKeyEnable), api.OpKeyRevoke: m.toggle(api.OpKeyRevoke),
-		api.OpKeyRotate: m.rotate, api.OpKeyGenerate: m.generate, api.OpKeyCleanup: m.cleanup,
+// Defs returns the module's operations. Key operations are about the
+// keys of one user: the resource owner is that user (the caller when the
+// request names nobody).
+func (m *Module) Defs() []kit.OpDef {
+	owner := func(_ context.Context, _ port.Tx, subj access.Subject, params any) (access.Resource, error) {
+		var name string
+		switch p := params.(type) {
+		case *api.KeyListParams:
+			name = p.User
+		case *api.KeyAddParams:
+			name = p.User
+		case *api.KeyRefParams:
+			name = p.User
+		case *api.KeyRotateParams:
+			name = p.User
+		case *api.KeyGenerateParams:
+			name = p.User
+		case *api.UserParams:
+			name = p.User
+		}
+		if name == "" {
+			name = subj.User
+		}
+		return access.Resource{Kind: access.Key, Name: name, Owner: name}, nil
+	}
+	return []kit.OpDef{
+		{Op: api.OpKeyList, Resource: owner, Handler: m.list},
+		{Op: api.OpKeyAdd, Resource: owner, Handler: m.add},
+		{Op: api.OpKeyDisable, Resource: owner, Handler: m.toggle(api.OpKeyDisable)},
+		{Op: api.OpKeyEnable, Resource: owner, Handler: m.toggle(api.OpKeyEnable)},
+		{Op: api.OpKeyRevoke, Resource: owner, Handler: m.toggle(api.OpKeyRevoke)},
+		{Op: api.OpKeyRotate, Resource: owner, Handler: m.rotate},
+		{Op: api.OpKeyGenerate, Resource: owner, Handler: m.generate},
+		{Op: api.OpKeyCleanup, Resource: owner, Handler: m.cleanup},
 	}
 }
 
@@ -49,7 +78,7 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 	for _, op := range []api.Op{api.OpKeyAdd, api.OpKeyDisable, api.OpKeyEnable, api.OpKeyRevoke, api.OpKeyRotate, api.OpKeyGenerate} {
 		r[string(op)] = journal.Recoverer{}
 	}
-	r[string(api.OpKeyCleanup)] = journal.Recoverer{Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
+	r[string(api.OpKeyCleanup)] = journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
 		ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
 		return err == nil && !ok, nil, err
 	}}
@@ -77,7 +106,7 @@ func (m *Module) target(name string) (acct.User, error) {
 	return u, nil
 }
 
-func cred(u acct.User) ports.Cred { return ports.Cred{Uid: u.UID, Gid: u.GID} }
+func cred(u acct.User) port.Cred { return port.Cred{UID: u.UID, GID: u.GID} }
 
 func (m *Module) live(ctx context.Context, u acct.User) (*sshkey.File, string, error) {
 	content, _, err := m.Dropped.ReadKeys(ctx, cred(u), u.Home)
@@ -89,7 +118,7 @@ func (m *Module) live(ctx context.Context, u acct.User) (*sshkey.File, string, e
 
 func (m *Module) records(ctx context.Context, user string) (map[string]sshkey.Record, error) {
 	out := map[string]sshkey.Record{}
-	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		rs, err := tx.ListKeys(user)
 		for _, r := range rs {
 			out[r.Fingerprint] = r
@@ -135,10 +164,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 	p := c.Params.(*api.KeyListParams)
 	name := p.User
 	if name == "" {
-		name = c.P.User
-	}
-	if name != c.P.User && !c.P.Admin {
-		return nil, kit.Denied("listing keys of another user requires admin")
+		name = c.Subject.User
 	}
 	u, err := m.target(name)
 	if err != nil {
@@ -149,7 +175,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 
 // edit applies mutate to the live file as one journaled operation.
 func (m *Module) edit(c *kit.Call, op api.Op, u acct.User, plan any,
-	mutate func(f *sshkey.File) (add, remove []string, err error), commit func(tx ports.Tx, now int64) error, extraUndo ...journal.Step) (string, error) {
+	mutate func(f *sshkey.File) (add, remove []string, err error), commit func(tx port.Tx, now int64) error, extraUndo ...journal.Step) (string, error) {
 	before, content, err := m.live(c.Ctx, u)
 	if err != nil {
 		return "", err
@@ -162,7 +188,7 @@ func (m *Module) edit(c *kit.Call, op api.Op, u acct.User, plan any,
 	if err := sshkey.CheckDelta(before, after, add, remove); err != nil {
 		return "", err
 	}
-	o, err := m.Journal.Begin(c.Ctx, string(op), u.Name, c.P.UID, plan, nil)
+	o, err := m.Journal.Begin(c.Ctx, string(op), u.Name, c.Subject.UID, plan, nil)
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +223,7 @@ func (m *Module) edit(c *kit.Call, op api.Op, u acct.User, plan any,
 		return fail(err)
 	}
 	ts := m.Env.Now().Unix()
-	if err := o.Commit(c.Ctx, func(tx ports.Tx) error { return commit(tx, ts) }); err != nil {
+	if err := o.Commit(c.Ctx, func(tx port.Tx) error { return commit(tx, ts) }); err != nil {
 		return fail(err)
 	}
 	if m.Env.Events != nil {
@@ -228,7 +254,7 @@ func (m *Module) add(c *kit.Call) (any, error) {
 			}
 			return []string{k.Fingerprint}, nil, f.Add(k)
 		},
-		func(tx ports.Tx, now int64) error {
+		func(tx port.Tx, now int64) error {
 			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(),
 				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
 		})
@@ -243,8 +269,8 @@ func (m *Module) managedKey(ctx context.Context, user, fp string) (sshkey.Record
 		return sshkey.Record{}, err
 	}
 	var r sshkey.Record
-	err := m.Store.Read(ctx, func(tx ports.Tx) error { var err error; r, err = tx.GetKey(user, fp); return err })
-	if errors.Is(err, ports.ErrNotFound) {
+	err := m.Store.Read(ctx, func(tx port.Tx) error { var err error; r, err = tx.GetKey(user, fp); return err })
+	if errors.Is(err, port.ErrNotFound) {
 		return r, kit.Denied("key %s of %s was not added through airctl (external keys are read-only)", fp, user)
 	}
 	return r, err
@@ -285,7 +311,7 @@ func (m *Module) toggle(which api.Op) kit.Handler {
 				}
 				return nil, []string{fp}, f.Remove(fp)
 			}
-		}, func(tx ports.Tx, now int64) error {
+		}, func(tx port.Tx, now int64) error {
 			rec.Status, rec.UpdatedAt = status, now
 			return tx.PutKey(rec)
 		})
@@ -332,7 +358,7 @@ func (m *Module) rotate(c *kit.Call) (any, error) {
 			}
 			return []string{k.Fingerprint}, []string{old.Fingerprint}, f.Remove(old.Fingerprint)
 		},
-		func(tx ports.Tx, now int64) error {
+		func(tx port.Tx, now int64) error {
 			old.Status, old.UpdatedAt = sshkey.StatusRevoked, now
 			if err := tx.PutKey(old); err != nil {
 				return err
@@ -384,7 +410,7 @@ func (m *Module) generate(c *kit.Call) (any, error) {
 	}
 	id, err := m.edit(c, api.OpKeyGenerate, u, map[string]string{"fingerprint": k.Fingerprint, "private": priv},
 		func(f *sshkey.File) ([]string, []string, error) { return []string{k.Fingerprint}, nil, f.Add(k) },
-		func(tx ports.Tx, now int64) error {
+		func(tx port.Tx, now int64) error {
 			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: label, PublicKey: k.Line(),
 				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
 		},
@@ -406,7 +432,7 @@ func (m *Module) cleanup(c *kit.Call) (any, error) {
 	if ok, err := m.Files.Exists(dir); err != nil || !ok {
 		return api.OpResult{Message: "no staged keys for " + p.User}, err
 	}
-	o, err := m.Journal.Begin(c.Ctx, string(api.OpKeyCleanup), p.User, c.P.UID, nil, nil)
+	o, err := m.Journal.Begin(c.Ctx, string(api.OpKeyCleanup), p.User, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}

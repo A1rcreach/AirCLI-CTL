@@ -22,9 +22,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
 )
 
 const (
@@ -88,6 +88,9 @@ func setup() {
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
+	// alice operates plain services through a group grant (her own
+	// group); bob holds no grant.
+	fmt.Print(must(filepath.Join(binDir, "airctl"), "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
 }
 
 // helper is a copy of the test binary every user can execute.

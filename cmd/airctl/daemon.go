@@ -13,23 +13,23 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/modules"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/keygen"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/procs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshdcfg"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfiles"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/accounts"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/docker"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/dpkg"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/files"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/journald"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/keygen"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/privdrop"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/procfs"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/sshdcfg"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/unitfiles"
 	"github.com/A1rcreach/AirCLI-CTL/internal/release"
-	"github.com/A1rcreach/AirCLI-CTL/internal/store"
 )
 
 func daemonCmd() *cobra.Command {
@@ -45,9 +45,9 @@ func daemonCmd() *cobra.Command {
 // app is the wired daemon.
 type app struct {
 	server *daemon.Server
-	set    *modules.Set
+	core   *core.App
 	units  *systemd.Manager
-	db     *store.DB
+	db     *sqlite.DB
 }
 
 func wire(cfg release.Config, log *slog.Logger) (*app, error) {
@@ -58,7 +58,12 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 			return nil, err
 		}
 	}
-	db, err := store.Open(l.DB())
+	db, err := sqlite.Open(l.DB(), sqlite.Seed{
+		AdminGroups: []string{"sudo"},
+		OpsGroup:    cfg.OpsGroup,
+		OpsOps:      []string{"service.start", "service.stop", "service.restart", "service.backup"},
+		Now:         time.Now().Unix(),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +72,8 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	proc := &procfs.Proc{}
-	set, err := modules.Build(modules.Deps{
+	proc := procs.New("")
+	a, err := core.Build(core.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Now: time.Now, Log: log,
 		Store: db, Files: fs, Units: units,
 		UnitFiles:  &unitfiles.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()},
@@ -88,13 +93,8 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	srv := &daemon.Server{Store: db, Handlers: set.Handlers, Resolve: set.Identity.Resolve, Log: log}
-	if err := srv.SelfCheck(); err != nil {
-		units.Close()
-		db.Close()
-		return nil, err
-	}
-	return &app{server: srv, set: set, units: units, db: db}, nil
+	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log}
+	return &app{server: srv, core: a, units: units, db: db}, nil
 }
 
 func runDaemon(configPath, listen string) error {
@@ -124,20 +124,10 @@ func runDaemon(configPath, listen string) error {
 	defer a.units.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	rep, err := a.set.Journal.Recover(ctx)
-	if err != nil {
-		return fmt.Errorf("journal recovery: %w", err)
+	if err := a.core.Scheduler.Recover(ctx); err != nil {
+		return err
 	}
-	if len(rep.Committed)+len(rep.RolledBack)+len(rep.Failed) > 0 {
-		log.Warn("recovered unfinished operations", "committed", rep.Committed, "rolled_back", rep.RolledBack, "failed", rep.Failed)
-		a.set.Events.Publish(ctx, "daemon.recovered", "journal", fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed)))
-	}
-	if _, _, err := a.set.Audit.AnchorNow(ctx); err != nil {
-		log.Error("audit anchor", "err", err)
-	}
-	go a.set.Audit.Run(ctx, time.Hour)
-	go a.set.Events.WatchUnits(ctx, a.units, a.set.Service.WatchedUnits)
-	go a.set.Reconcile.Run(ctx, cfg.ReconcileEvery())
+	a.core.Scheduler.Start(ctx, cfg.ReconcileEvery())
 	var ln *net.UnixListener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)

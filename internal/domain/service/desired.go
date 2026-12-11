@@ -109,12 +109,3 @@ func (d Desired) Validate(name, origin string) error {
 	}
 	return nil
 }
-
-// Plain reports whether a service is a plain managed ops service: rendered
-// by airctl, running as the ops identity, not kind system and without any
-// approved exception. Only such services may be operated by non-admins and
-// corrected by the auto policy.
-func Plain(r Record, approvals int, opsUser, opsGroup string) bool {
-	return r.Origin == OriginManaged && approvals == 0 && r.Kind != "system" &&
-		r.Spec.User == opsUser && r.Spec.Group == opsGroup
-}

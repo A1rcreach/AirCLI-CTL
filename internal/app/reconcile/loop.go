@@ -101,16 +101,19 @@ func (m *Module) Pass(ctx context.Context) {
 		m.publish(ctx, e.kind, e.subject, e.data)
 	}
 	for _, s := range auto {
-		if !m.allowAuto(ctx, s.rec.Name) {
+		if m.Correct == nil || !m.budget(ctx, s.rec.Name) {
 			continue
 		}
-		if _, err := m.correct(ctx, daemonActor, s, actions(s.drift, dr.PermitAuto), "auto policy"); err != nil {
+		if err := m.Correct(ctx, s.rec.Name, actions(s.drift, dr.PermitAuto)); err != nil {
 			m.logErr("auto correction", "service", s.rec.Name, "err", err)
 		}
 	}
 }
 
-func (m *Module) allowAuto(ctx context.Context, name string) bool {
+// budget rate-limits automatic corrections per service: a unit that
+// keeps stopping is reported, not restarted forever. It is a safety
+// budget, not an authorization: policy decides every correction.
+func (m *Module) budget(ctx context.Context, name string) bool {
 	now := m.Env.Now()
 	m.mu.Lock()
 	var keep []time.Time

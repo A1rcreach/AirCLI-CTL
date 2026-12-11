@@ -10,29 +10,29 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the audit use-case module.
 type Module struct {
-	Store  ports.Store
-	Anchor ports.Anchor
+	Store  port.Store
+	Anchor port.Anchor
 	Log    *slog.Logger
 }
 
-// Handlers returns the module's operations.
-func (m *Module) Handlers() kit.Handlers {
-	return kit.Handlers{
-		api.OpAuditList:   m.list,
-		api.OpAuditVerify: m.verify,
-		api.OpAuditAnchor: m.anchor,
+// Defs returns the module's operations.
+func (m *Module) Defs() []kit.OpDef {
+	return []kit.OpDef{
+		{Op: api.OpAuditList, Resource: kit.SystemResource, Handler: m.list},
+		{Op: api.OpAuditVerify, Resource: kit.SystemResource, Handler: m.verify},
+		{Op: api.OpAuditAnchor, Resource: kit.SystemResource, Handler: m.anchor},
 	}
 }
 
 func toRecord(e audit.Entry) api.AuditRecord {
 	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, User: e.User, Op: e.Op,
-		Request: e.Request, Decision: e.Decision, Reason: e.Reason, Outcome: e.Outcome, Code: e.Code,
+		Request: e.Request, Decision: e.Decision, Rule: e.Rule, Reason: e.Reason, Outcome: e.Outcome, Code: e.Code,
 		OpID: e.OpID, PrevHash: e.PrevHash, Hash: e.Hash}
 }
 
@@ -43,7 +43,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 		limit = 100
 	}
 	var es []audit.Entry
-	err := m.Store.Read(c.Ctx, func(tx ports.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
 		var err error
 		es, err = tx.ListAudit(limit)
 		return err
@@ -58,7 +58,7 @@ func (m *Module) list(c *kit.Call) (any, error) {
 // Verify checks the whole chain.
 func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 	var es []audit.Entry
-	if err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	if err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		es, err = tx.AllAudit()
 		return err
@@ -81,7 +81,7 @@ func (m *Module) verify(c *kit.Call) (any, error) { return m.Verify(c.Ctx) }
 func (m *Module) AnchorNow(ctx context.Context) (int64, string, error) {
 	var seq int64
 	var hash string
-	if err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	if err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		seq, hash, err = tx.AuditHead()
 		return err
@@ -110,7 +110,7 @@ func (m *Module) Run(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			var seq int64
-			_ = m.Store.Read(ctx, func(tx ports.Tx) error { var err error; seq, _, err = tx.AuditHead(); return err })
+			_ = m.Store.Read(ctx, func(tx port.Tx) error { var err error; seq, _, err = tx.AuditHead(); return err })
 			if seq == last {
 				continue
 			}

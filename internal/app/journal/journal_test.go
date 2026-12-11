@@ -2,32 +2,27 @@ package journal
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
-	"github.com/A1rcreach/AirCLI-CTL/internal/store"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
 type recEffects struct{ steps []Step }
 
 func (r *recEffects) Undo(_ context.Context, s Step) error { r.steps = append(r.steps, s); return nil }
 
-type noFiles struct{ ports.Files }
+type noFiles struct{ port.Files }
 
 func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 
-func setup(t *testing.T) (*Journal, *recEffects, *store.DB) {
-	db, err := store.Open(filepath.Join(t.TempDir(), "j.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+func setup(t *testing.T) (*Journal, *recEffects, port.Store) {
+	db := teststore.New(t)
 	fx := &recEffects{}
 	j := &Journal{Store: db, Effects: fx, Files: noFiles{}, BackupRoot: "/x", Now: time.Now,
-		Recoverers: map[string]Recoverer{"a": {}, "b": {Verify: func(context.Context, ports.Operation) (bool, func(ports.Tx) error, error) {
-			return true, func(tx ports.Tx) error { return tx.AddGroup("committed-by-recovery", 1) }, nil
+		Recoverers: map[string]Recoverer{"a": {}, "b": {Verify: func(context.Context, port.Operation) (bool, func(port.Tx) error, error) {
+			return true, func(tx port.Tx) error { return tx.AddGroup("committed-by-recovery", 1) }, nil
 		}}}}
 	return j, fx, db
 }
@@ -70,7 +65,7 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 	if len(fx.steps) != 1 {
 		t.Fatalf("undo %+v", fx.steps)
 	}
-	db.Read(ctx, func(tx ports.Tx) error {
+	db.Read(ctx, func(tx port.Tx) error {
 		ok, _ := tx.HasGroup("committed-by-recovery")
 		left, _ := tx.UnfinishedOps()
 		if !ok || len(left) != 0 {

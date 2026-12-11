@@ -11,33 +11,33 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the system use-case module.
 type Module struct {
 	Env      kit.Env
-	Store    ports.Store
+	Store    port.Store
 	Journal  *journal.Journal
-	Units    ports.Units
-	Files    ports.Files
-	Accounts ports.Accounts
-	Packages ports.Packages
+	Units    port.Units
+	Files    port.Files
+	Accounts port.Accounts
+	Packages port.Packages
 	Events   *Events
 	AptGet   string // /usr/bin/apt-get
 	// Drift returns (services with drift, services) for health.
 	Drift func(ctx context.Context) (int, int, error)
 }
 
-// Handlers returns the module's operations.
-func (m *Module) Handlers() kit.Handlers {
-	return kit.Handlers{
-		api.OpHealth:     m.health,
-		api.OpEvents:     m.Events.handle,
-		api.OpAptInstall: m.apt,
+// Defs returns the module's operations.
+func (m *Module) Defs() []kit.OpDef {
+	return []kit.OpDef{
+		{Op: api.OpHealth, Resource: kit.NoResource, Handler: m.health},
+		{Op: api.OpEvents, Resource: kit.NoResource, Handler: m.Events.handle},
+		{Op: api.OpAptInstall, Resource: kit.SystemResource, Handler: m.apt},
 	}
 }
 
@@ -46,7 +46,7 @@ func (m *Module) Handlers() kit.Handlers {
 // otherwise.
 func (m *Module) Recoverers() map[string]journal.Recoverer {
 	return map[string]journal.Recoverer{
-		string(api.OpAptInstall): {Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
+		string(api.OpAptInstall): {Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
 			ok, err := m.Packages.Installed(ctx, op.Subject)
 			return err == nil && ok, nil, err
 		}},
@@ -54,9 +54,9 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 }
 
 func (m *Module) health(c *kit.Call) (any, error) {
-	var counts ports.OpCounts
+	var counts port.OpCounts
 	var entries []audit.Entry
-	if err := m.Store.Read(c.Ctx, func(tx ports.Tx) error {
+	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
 		var err error
 		if counts, err = tx.CountOps(); err != nil {
 			return err
@@ -87,7 +87,7 @@ func (m *Module) apt(c *kit.Call) (any, error) {
 	if err := validate.Package(pkg); err != nil {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpAptInstall), pkg, c.P.UID, nil, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpAptInstall), pkg, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (m *Module) apt(c *kit.Call) (any, error) {
 // SelfCheck verifies the control plane before the daemon serves (C6):
 // the executable and configuration are sealed, the root keeps its sticky
 // bit, and the state directory and database are root-only.
-func SelfCheck(files ports.Files, l layout.Layout, executable, config string) error {
+func SelfCheck(files port.Files, l layout.Layout, executable, config string) error {
 	for _, p := range []string{executable, config} {
 		if err := files.AssertSealedChain(p); err != nil {
 			return fmt.Errorf("control plane not sealed: %w", err)

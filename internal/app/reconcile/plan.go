@@ -62,7 +62,7 @@ func (m *Module) plan(c *kit.Call) (any, error) {
 		}
 		res.Services = append(res.Services, sp)
 	}
-	if c.P.Admin {
+	if c.Grant.Full() {
 		var b [8]byte
 		_, _ = rand.Read(b[:])
 		res.ID = "p-" + hex.EncodeToString(b[:])

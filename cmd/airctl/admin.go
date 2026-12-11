@@ -10,11 +10,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/accounts"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/release"
 )
 

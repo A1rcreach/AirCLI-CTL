@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
 )
 
 // ConfigPath is the daemon configuration (root:root, sealed).

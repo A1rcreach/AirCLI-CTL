@@ -3,8 +3,8 @@ package service
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 func toAPI(d svc.Desired) api.DesiredState {
@@ -24,7 +24,7 @@ func (m *Module) setDesired(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := m.authorize(c.P, rec, apps); err != nil {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	d := fromAPI(p.Desired)
@@ -40,15 +40,15 @@ func (m *Module) setDesired(c *kit.Call) (any, error) {
 	if err := d.Validate(rec.Name, rec.Origin); err != nil {
 		return nil, err
 	}
-	if d.Policy == svc.PolicyAuto && m.privileged(rec, apps) {
+	if d.Policy == svc.PolicyAuto && !m.plain(rec, apps) {
 		return nil, kit.Denied("policy auto is only for plain managed ops services (ops identity, no exceptions, not kind system)")
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceSetDesired), rec.Name, c.P.UID, d, unchanged(rec))
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceSetDesired), rec.Name, c.Subject.UID, d, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Spec.Desired = d
 		rec.UpdatedAt = m.Env.Now().Unix()
 		return tx.PutService(rec, rec.Revision)
@@ -64,7 +64,7 @@ func (m *Module) setDesired(c *kit.Call) (any, error) {
 // desired state, in the commit of that command: start/restart → running,
 // stop → stopped, disable → not enabled. Only changes made around airctl
 // are drift.
-func (m *Module) recordIntent(tx ports.Tx, rec svc.Record, which api.Op) error {
+func (m *Module) recordIntent(tx port.Tx, rec svc.Record, which api.Op) error {
 	d := rec.Spec.Desired
 	switch which {
 	case api.OpServiceStart, api.OpServiceRestart:

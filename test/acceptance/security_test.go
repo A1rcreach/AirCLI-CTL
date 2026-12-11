@@ -41,7 +41,7 @@ func TestSEC_C1a_NonAdminCannotGrantSudo(t *testing.T) {
 
 func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 	for _, params := range []string{`{"name":"alice","confirm_root":true}`, `{"name":"alice","uid":0}`} {
-		r := raw(t, "alice", `{"v":2,"id":"1","op":"user.grant_sudo","params":`+params+`}`)
+		r := raw(t, "alice", `{"id":"1","op":"user.grant_sudo","params":`+params+`}`)
 		if r.OK || r.Error == nil || r.Error.Code != api.CodeInvalid {
 			t.Fatalf("%s: %+v", params, r)
 		}

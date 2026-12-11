@@ -8,24 +8,27 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the sshd use-case module.
 type Module struct {
 	Env     kit.Env
 	Journal *journal.Journal
-	Sshd    ports.Sshd
-	Files   ports.Files
-	Units   ports.Units
+	Sshd    port.Sshd
+	Files   port.Files
+	Units   port.Units
 	// Unit is the ssh service reloaded after a change ("ssh.service").
 	Unit string
 }
 
-// Handlers returns the module's operations.
-func (m *Module) Handlers() kit.Handlers {
-	return kit.Handlers{api.OpSshdShow: m.show, api.OpSshdSet: m.set}
+// Defs returns the module's operations.
+func (m *Module) Defs() []kit.OpDef {
+	return []kit.OpDef{
+		{Op: api.OpSshdShow, Resource: kit.SystemResource, Handler: m.show},
+		{Op: api.OpSshdSet, Resource: kit.SystemResource, Handler: m.set},
+	}
 }
 
 // Recoverers: a crashed change rolls back to the saved drop-in.
@@ -77,7 +80,7 @@ func (m *Module) set(c *kit.Call) (any, error) {
 	}
 	settings[k] = v
 	content := []byte(dsshd.Render(settings))
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSshdSet), dsshd.Allowed[k].Name, c.P.UID, p, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSshdSet), dsshd.Allowed[k].Name, c.Subject.UID, p, nil)
 	if err != nil {
 		return nil, err
 	}

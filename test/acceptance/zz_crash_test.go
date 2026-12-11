@@ -270,7 +270,34 @@ func crashCases(t *testing.T) []crashCase {
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
 		{api.OpPolicySetAdminGroups, nil, []string{"policy", "set-admin-groups", "sudo"}, nil},
+		{api.OpPolicySetAdminUsers, nil, []string{"policy", "set-admin-users", "root"}, nil},
+		{api.OpPolicyGrant, func(t *testing.T) { q("group", "create", "crg") },
+			[]string{"policy", "grant", "crg", "--ops", "service.stop", "--note", "crash"}, nil},
+		{api.OpPolicyRevoke, func(t *testing.T) {
+			q("group", "create", "crg")
+			q("policy", "grant", "crg", "--ops", "service.stop", "--note", "crash")
+		}, []string{"policy", "revoke", "%grant"}, nil},
+		// No client can issue reconcile.correct: stopping the unit outside
+		// airctl makes the daemon's reconciler issue it (run is nil).
+		{api.OpReconcileCorrect, func(t *testing.T) {
+			reset("crauto.service")
+			q("service", "create", "crauto", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity")
+			q("service", "install", "crauto")
+			q("service", "start", "crauto")
+			q("service", "set-desired", "crauto", "--policy", "auto")
+		}, nil, nil},
 	}
+}
+
+// lastGrant returns the newest grant id of group.
+func lastGrant(t *testing.T, group string) string {
+	id := int64(0)
+	for _, g := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Grants {
+		if g.Group == group && g.ID > id {
+			id = g.ID
+		}
+	}
+	return fmt.Sprint(id)
 }
 
 func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
@@ -291,6 +318,8 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					switch {
 					case a == "%plan":
 						a = decode[api.PlanResult](t, ok(t, "adm1", "reconcile", "plan", "cr")).ID
+					case a == "%grant":
+						a = lastGrant(t, "crg")
 					case a == "%n":
 						a = fmt.Sprint(3 + i%5 + len(state))
 					case strings.HasPrefix(a, "@"):
@@ -301,7 +330,18 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				if err := os.WriteFile(crashFile, []byte(string(c.op)+":"+state), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				r := as("adm1", append(args, "--yes")...)
+				var r result
+				if c.run == nil {
+					if _, err := units(t).Stop(context.Background(), "crauto.service"); err != nil {
+						t.Fatal(err)
+					}
+					for i := 0; i < 100 && exists(crashFile); i++ {
+						time.Sleep(200 * time.Millisecond)
+					}
+					r.Code = -1 // no client call: the daemon's own loop issued the op
+				} else {
+					r = as("adm1", append(args, "--yes")...)
+				}
 				crashed := !exists(crashFile)
 				_ = os.Remove(crashFile)
 				if !crashed {

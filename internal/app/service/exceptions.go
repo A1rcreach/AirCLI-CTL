@@ -8,15 +8,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // dbOnly runs a DB-only write as a journaled operation.
-func (m *Module) dbOnly(c *kit.Call, op api.Op, subject string, plan any, check func(ports.Tx) error, commit func(ports.Tx) error) (string, error) {
-	o, err := m.Journal.Begin(c.Ctx, string(op), subject, c.P.UID, plan, check)
+func (m *Module) dbOnly(c *kit.Call, op api.Op, subject string, plan any, check func(port.Tx) error, commit func(port.Tx) error) (string, error) {
+	o, err := m.Journal.Begin(c.Ctx, string(op), subject, c.Subject.UID, plan, check)
 	if err != nil {
 		return "", err
 	}
@@ -48,7 +48,7 @@ func (m *Module) approveRunAs(c *kit.Call) (any, error) {
 	spec := rec.Spec
 	spec.User, spec.Group = p.User, p.Group
 	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceApproveRunAs, p.Name, p, unchanged(rec), func(tx ports.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceApproveRunAs, p.Name, p, unchanged(rec), func(tx port.Tx) error {
 		rec.Spec = spec
 		rec.UpdatedAt = now
 		if err := tx.PutService(rec, rec.Revision); err != nil {
@@ -56,7 +56,7 @@ func (m *Module) approveRunAs(c *kit.Call) (any, error) {
 		}
 		// A sandbox approval was bound to the old spec; it is now stale.
 		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(spec),
-			User: p.User, Group: p.Group, Reason: p.Reason, ApprovedByUID: c.P.UID, ApprovedBy: c.P.User, CreatedAt: now})
+			User: p.User, Group: p.Group, Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
 	})
 	if err != nil {
 		return nil, err
@@ -81,9 +81,9 @@ func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 		return nil, kit.Conflict("service %s is installed; uninstall, approve, then install", p.Name)
 	}
 	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceApproveSandbox, p.Name, p, unchanged(rec), func(tx ports.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceApproveSandbox, p.Name, p, unchanged(rec), func(tx port.Tx) error {
 		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalSandbox, SpecDigest: svc.Digest(rec.Spec),
-			Reason: p.Reason, ApprovedByUID: c.P.UID, ApprovedBy: c.P.User, CreatedAt: now})
+			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
 	})
 	if err != nil {
 		return nil, err
@@ -109,7 +109,7 @@ func (m *Module) revoke(kind string) kit.Handler {
 		if rec.State == svc.StateInstalled {
 			return nil, kit.Conflict("service %s is installed; uninstall it before revoking", name)
 		}
-		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx ports.Tx) error {
+		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx port.Tx) error {
 			if kind == svc.ApprovalRunAs {
 				rec.Spec.User, rec.Spec.Group = m.Env.OpsUser, m.Env.OpsGroup
 				rec.UpdatedAt = m.Env.Now().Unix()
@@ -172,13 +172,13 @@ func (m *Module) register(c *kit.Call) (any, error) {
 	rec := svc.Record{Name: p.Name, Kind: p.Kind, Origin: svc.OriginRegistered, Unit: p.Unit, State: svc.StatePrepared,
 		Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Target: p.Target, Desired: desired, Paths: p.Paths, Containers: p.Containers},
 		Note: p.Note, CreatedAt: now, UpdatedAt: now}
-	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx ports.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx port.Tx) error {
 		if err := m.unitUnclaimed(tx, p.Unit, p.Name); err != nil {
 			return err
 		}
 		return tx.PutService(rec, 0)
 	})
-	if errors.Is(err, ports.ErrConflict) {
+	if errors.Is(err, port.ErrConflict) {
 		return nil, kit.Conflict("service %s already exists", p.Name)
 	}
 	if err != nil {
@@ -189,7 +189,7 @@ func (m *Module) register(c *kit.Call) (any, error) {
 }
 
 // unitUnclaimed refuses a unit already bound to another service record.
-func (m *Module) unitUnclaimed(tx ports.Tx, unit, self string) error {
+func (m *Module) unitUnclaimed(tx port.Tx, unit, self string) error {
 	if unit == "" {
 		return nil
 	}
@@ -240,7 +240,7 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 	}
 	sum := svc.TextDigest(text)
 	backup := path.Join(m.Env.Layout.UnitBackups(), p.Name+"-"+sum[:16]+".service")
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceAdopt), p.Name, c.P.UID, p, func(tx ports.Tx) error {
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceAdopt), p.Name, c.Subject.UID, p, func(tx port.Tx) error {
 		if err := unchanged(rec)(tx); err != nil {
 			return err
 		}
@@ -268,7 +268,7 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Origin = svc.OriginAdopted
 		rec.Unit = p.Unit
 		rec.UpdatedAt = now
@@ -308,7 +308,7 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 		return nil, kit.Conflict("service %s is not adopted", name)
 	}
 	var ub svc.UnitBackup
-	if err := m.Store.Read(c.Ctx, func(tx ports.Tx) error { var err error; ub, err = tx.GetUnitBackup(name); return err }); err != nil {
+	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; ub, err = tx.GetUnitBackup(name); return err }); err != nil {
 		return nil, err
 	}
 	sum := ub.SHA256
@@ -323,11 +323,11 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	unit := ub.Unit
 	etcPath := path.Join(m.UnitFiles.Dir(), unit)
 	before, err := m.Units.Status(c.Ctx, unit)
-	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		return nil, err
 	}
 	wasActive := before.ActiveState == "active"
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceRestore), name, c.P.UID, map[string]any{"unit": unit, "revision": rec.Revision}, unchanged(rec))
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceRestore), name, c.Subject.UID, map[string]any{"unit": unit, "revision": rec.Revision}, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Origin = svc.OriginManaged
 		rec.Unit = unitName(name)
 		rec.State = svc.StatePrepared

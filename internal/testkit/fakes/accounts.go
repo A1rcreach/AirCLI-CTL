@@ -1,0 +1,249 @@
+// Package fakes provides in-memory implementations of the application
+// ports for fast unit tests of use cases. Real behavior of the adapters is
+// covered by their own tests and by the harness acceptance suite.
+package fakes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"sync"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+// Accounts is an in-memory passwd/group.
+type Accounts struct {
+	mu      sync.Mutex
+	Users_  map[string]account.User
+	Groups_ map[string]*account.Group
+	FS      *Files // sudoers drop-ins live here
+	nextUID uint32
+}
+
+// NewAccounts creates root, ops (uid 1000) and a sudo group.
+func NewAccounts(fs *Files) *Accounts {
+	a := &Accounts{Users_: map[string]account.User{}, Groups_: map[string]*account.Group{}, FS: fs, nextUID: 1001}
+	a.Users_["root"] = account.User{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash"}
+	a.Groups_["root"] = &account.Group{Name: "root", GID: 0}
+	a.Users_["ops"] = account.User{Name: "ops", UID: 1000, GID: 1000, Home: "/home/ops", Shell: "/usr/sbin/nologin"}
+	a.Groups_["ops"] = &account.Group{Name: "ops", GID: 1000}
+	a.Groups_["sudo"] = &account.Group{Name: "sudo", GID: 27}
+	a.Groups_["docker"] = &account.Group{Name: "docker", GID: 998}
+	return a
+}
+
+func nf(what string) error { return fmt.Errorf("%s: %w", what, port.ErrNotFound) }
+
+// User looks up a user.
+func (a *Accounts) User(name string) (account.User, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, ok := a.Users_[name]
+	if !ok {
+		return u, nf(name)
+	}
+	return u, nil
+}
+
+// UserByUID looks up by uid.
+func (a *Accounts) UserByUID(uid uint32) (account.User, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, u := range a.Users_ {
+		if u.UID == uid {
+			return u, nil
+		}
+	}
+	return account.User{}, nf("uid")
+}
+
+// Users lists users.
+func (a *Accounts) Users() ([]account.User, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []account.User
+	for _, u := range a.Users_ {
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// Group looks up a group.
+func (a *Accounts) Group(name string) (account.Group, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	g, ok := a.Groups_[name]
+	if !ok {
+		return account.Group{}, nf(name)
+	}
+	return account.Group{Name: g.Name, GID: g.GID, Members: append([]string(nil), g.Members...)}, nil
+}
+
+// Groups lists groups.
+func (a *Accounts) Groups() ([]account.Group, error) {
+	a.mu.Lock()
+	var names []string
+	for n := range a.Groups_ {
+		names = append(names, n)
+	}
+	a.mu.Unlock()
+	sort.Strings(names)
+	var out []account.Group
+	for _, n := range names {
+		g, _ := a.Group(n)
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// GroupsOf lists a user's groups.
+func (a *Accounts) GroupsOf(user string) ([]string, error) {
+	u, err := a.User(user)
+	if err != nil {
+		return nil, err
+	}
+	gs, _ := a.Groups()
+	var out []string
+	for _, g := range gs {
+		if g.GID == u.GID {
+			out = append(out, g.Name)
+			continue
+		}
+		for _, m := range g.Members {
+			if m == user {
+				out = append(out, g.Name)
+			}
+		}
+	}
+	return out, nil
+}
+
+// AddUser adds a user directly (test setup).
+func (a *Accounts) AddUser(name string, groups ...string) account.User {
+	a.mu.Lock()
+	uid := a.nextUID
+	a.nextUID++
+	u := account.User{Name: name, UID: uid, GID: uid, Home: "/home/" + name, Shell: account.LoginShell}
+	a.Users_[name] = u
+	a.Groups_[name] = &account.Group{Name: name, GID: uid}
+	a.mu.Unlock()
+	for _, g := range groups {
+		_ = a.AddMember(context.Background(), g, name)
+	}
+	return u
+}
+
+// CreateUser creates a user.
+func (a *Accounts) CreateUser(ctx context.Context, name string) error {
+	if _, err := a.User(name); err == nil {
+		return errors.New("exists")
+	}
+	a.AddUser(name)
+	return nil
+}
+
+// DeleteUser deletes a user.
+func (a *Accounts) DeleteUser(ctx context.Context, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.Users_, name)
+	delete(a.Groups_, name)
+	for _, g := range a.Groups_ {
+		g.Members = remove(g.Members, name)
+	}
+	return nil
+}
+
+func remove(list []string, s string) []string {
+	var out []string
+	for _, x := range list {
+		if x != s {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// SetShell sets a shell.
+func (a *Accounts) SetShell(ctx context.Context, name, shell string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, ok := a.Users_[name]
+	if !ok {
+		return nf(name)
+	}
+	u.Shell = shell
+	a.Users_[name] = u
+	return nil
+}
+
+// CreateGroup creates a group.
+func (a *Accounts) CreateGroup(ctx context.Context, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.Groups_[name]; ok {
+		return errors.New("exists")
+	}
+	a.Groups_[name] = &account.Group{Name: name, GID: 2000 + uint32(len(a.Groups_))}
+	return nil
+}
+
+// DeleteGroup deletes a group.
+func (a *Accounts) DeleteGroup(ctx context.Context, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.Groups_, name)
+	return nil
+}
+
+// AddMember adds a member.
+func (a *Accounts) AddMember(ctx context.Context, group, user string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	g, ok := a.Groups_[group]
+	if !ok {
+		return nf(group)
+	}
+	for _, m := range g.Members {
+		if m == user {
+			return nil
+		}
+	}
+	g.Members = append(g.Members, user)
+	return nil
+}
+
+// RemoveMember removes a member.
+func (a *Accounts) RemoveMember(ctx context.Context, group, user string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if g, ok := a.Groups_[group]; ok {
+		g.Members = remove(g.Members, user)
+	}
+	return nil
+}
+
+// SudoersPath returns the drop-in path.
+func (a *Accounts) SudoersPath(name string) string { return "/etc/sudoers.d/airctl-" + name }
+
+// ReadSudoers reads a drop-in.
+func (a *Accounts) ReadSudoers(name string) ([]byte, bool, error) {
+	b, _, err := a.FS.ReadFile(a.SudoersPath(name), 1<<16)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	return b, err == nil, err
+}
+
+// WriteSudoers writes a drop-in.
+func (a *Accounts) WriteSudoers(ctx context.Context, name string, content []byte) error {
+	return a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0)
+}
+
+// RemoveSudoers removes a drop-in.
+func (a *Accounts) RemoveSudoers(name string) error { return a.FS.Remove(a.SudoersPath(name)) }

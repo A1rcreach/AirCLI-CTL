@@ -12,55 +12,103 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
-	"github.com/A1rcreach/AirCLI-CTL/internal/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Module is the service use-case module.
 type Module struct {
 	Env       kit.Env
-	Store     ports.Store
+	Store     port.Store
 	Journal   *journal.Journal
-	Units     ports.Units
-	UnitFiles ports.UnitFiles
-	Files     ports.Files
-	Accounts  ports.Accounts
-	Dropped   ports.Dropped
-	Ports     ports.Ports
+	Units     port.Units
+	UnitFiles port.UnitFiles
+	Files     port.Files
+	Accounts  port.Accounts
+	Dropped   port.Dropped
+	Ports     port.Ports
 	// Drift returns the drifted fields per service (wired to the
 	// reconcile module by the composition root).
 	Drift func(ctx context.Context) (map[string][]string, error)
 }
 
-// Handlers returns the module's operations.
-func (m *Module) Handlers() kit.Handlers {
-	return kit.Handlers{
-		api.OpServiceCreate:         m.create,
-		api.OpServiceDelete:         m.delete,
-		api.OpServiceInstall:        m.install,
-		api.OpServiceStart:          m.lifecycle(api.OpServiceStart),
-		api.OpServiceStop:           m.lifecycle(api.OpServiceStop),
-		api.OpServiceRestart:        m.lifecycle(api.OpServiceRestart),
-		api.OpServiceDisable:        m.lifecycle(api.OpServiceDisable),
-		api.OpServiceUninstall:      m.uninstall,
-		api.OpServiceList:           m.list,
-		api.OpServiceStatus:         m.status,
-		api.OpServiceLogs:           m.logs,
-		api.OpServiceUnit:           m.unit,
-		api.OpServiceBackup:         m.backup,
-		api.OpServiceAdopt:          m.adopt,
-		api.OpServiceRestore:        m.restore,
-		api.OpServiceRegister:       m.register,
-		api.OpServiceApproveRunAs:   m.approveRunAs,
-		api.OpServiceRevokeRunAs:    m.revoke(svc.ApprovalRunAs),
-		api.OpServiceApproveSandbox: m.approveSandbox,
-		api.OpServiceRevokeSandbox:  m.revoke(svc.ApprovalSandbox),
-		api.OpServiceSetDesired:     m.setDesired,
-		api.OpStatus:                m.statusAll,
+// Defs returns the module's operations.
+func (m *Module) Defs() []kit.OpDef {
+	one := m.resource
+	return []kit.OpDef{
+		{Op: api.OpServiceCreate, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceDelete, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceInstall, Resource: one, Handler: m.install},
+		{Op: api.OpServiceStart, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
+		{Op: api.OpServiceStop, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
+		{Op: api.OpServiceRestart, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceDisable, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
+		{Op: api.OpServiceUninstall, Resource: one, Handler: m.uninstall},
+		{Op: api.OpServiceList, Resource: kit.NoResource, Handler: m.list},
+		{Op: api.OpServiceStatus, Resource: one, Handler: m.status},
+		{Op: api.OpServiceLogs, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceUnit, Resource: one, Handler: m.unit},
+		{Op: api.OpServiceBackup, Resource: one, Handler: m.backup},
+		{Op: api.OpServiceAdopt, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceRestore, Resource: one, Handler: m.restore},
+		{Op: api.OpServiceRegister, Resource: one, Handler: m.register},
+		{Op: api.OpServiceApproveRunAs, Resource: one, Handler: m.approveRunAs},
+		{Op: api.OpServiceRevokeRunAs, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
+		{Op: api.OpServiceApproveSandbox, Resource: one, Handler: m.approveSandbox},
+		{Op: api.OpServiceRevokeSandbox, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpServiceSetDesired, Resource: one, Handler: m.setDesired},
+		{Op: api.OpStatus, Resource: kit.NoResource, Handler: m.statusAll},
 	}
+}
+
+// targetName extracts the service a request is about.
+func targetName(params any) string {
+	switch p := params.(type) {
+	case *api.NameParams:
+		return p.Name
+	case *api.ServiceLogsParams:
+		return p.Name
+	case *api.ServiceAdoptParams:
+		return p.Name
+	case *api.ServiceRegisterParams:
+		return p.Name
+	case *api.ApproveRunAsParams:
+		return p.Name
+	case *api.ApproveSandboxParams:
+		return p.Name
+	case *api.ServiceSetDesiredParams:
+		return p.Name
+	}
+	return ""
+}
+
+func (m *Module) resource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+	return kit.ServiceResource(tx, targetName(params), m.Env.Ops())
+}
+
+// createResource adds the facts of the proposed spec: identity carried
+// over from an existing record (approved identities are kept), otherwise
+// the ops identity; approvals carried over as well.
+func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+	p := params.(*api.ServiceCreateParams)
+	r, err := kit.ServiceResource(tx, p.Name, m.Env.Ops())
+	if err != nil {
+		return r, err
+	}
+	s := svc.Spec{Name: p.Name, Kind: p.Kind}
+	var approvals []string
+	var revision int64
+	if r.Service != nil {
+		s.User, s.Group = r.Service.RunUser, r.Service.RunGroup
+		approvals, revision = r.Service.Approvals, r.Service.Revision
+	}
+	s.Normalize(m.Env.OpsUser, m.Env.OpsGroup)
+	f := svc.Proposed(s, svc.OriginManaged, approvals, revision, m.Env.Ops())
+	r.Proposed = &f
+	return r, nil
 }
 
 // Recoverers returns recoverers for every write operation of the module.
@@ -85,10 +133,10 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 	}
 	var rec svc.Record
 	apps := map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		if rec, err = tx.GetService(name); err != nil {
-			if errors.Is(err, ports.ErrNotFound) {
+			if errors.Is(err, port.ErrNotFound) {
 				return kit.NotFound("service %s is not registered", name)
 			}
 			return err
@@ -97,7 +145,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 			a, err := tx.GetApproval(name, k)
 			if err == nil {
 				apps[k] = a
-			} else if !errors.Is(err, ports.ErrNotFound) {
+			} else if !errors.Is(err, port.ErrNotFound) {
 				return err
 			}
 		}
@@ -106,22 +154,20 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 	return rec, apps, err
 }
 
-// privileged reports whether only admins may operate the service: anything
-// that is not a plain managed ops service without exceptions.
-func (m *Module) privileged(rec svc.Record, apps map[string]svc.Approval) bool {
-	return !svc.Plain(rec, len(apps), m.Env.OpsUser, m.Env.OpsGroup)
-}
-
-func (m *Module) authorize(p authz.Principal, rec svc.Record, apps map[string]svc.Approval) error {
-	if m.privileged(rec, apps) && !p.Admin {
-		return kit.Denied("service %s has exceptions or is not a plain managed service; admin required", rec.Name)
+// plain reports whether a service is plain (see service.Facts). It is a
+// property of the service used for validation (auto policy) and display,
+// never an authorization decision.
+func (m *Module) plain(rec svc.Record, apps map[string]svc.Approval) bool {
+	kinds := make([]string, 0, len(apps))
+	for k := range apps {
+		kinds = append(kinds, k)
 	}
-	return nil
+	return svc.Classify(rec, kinds, m.Env.Ops()).Plain
 }
 
 // unchanged returns a Begin check that fails if the record moved.
-func unchanged(rec svc.Record) func(ports.Tx) error {
-	return func(tx ports.Tx) error {
+func unchanged(rec svc.Record) func(port.Tx) error {
+	return func(tx port.Tx) error {
 		cur, err := tx.GetService(rec.Name)
 		if err != nil {
 			return err

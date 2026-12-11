@@ -1,5 +1,6 @@
 // Package daemon is the airctld transport: socket activation, kernel peer
-// credentials, request dispatch, authorization and the audit exit point.
+// credentials and request framing. Dispatch, authorization and audit
+// belong to app/core.
 package daemon
 
 import (
@@ -9,6 +10,7 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
 	"golang.org/x/sys/unix"
 )
 
@@ -52,30 +54,23 @@ func Listen(path string, mode os.FileMode) (*net.UnixListener, error) {
 	return l, nil
 }
 
-// Peer is the kernel-reported identity of a connection.
-type Peer struct {
-	UID uint32
-	GID uint32
-	PID int32
-}
-
 // PeerCred reads SO_PEERCRED from a unix connection.
-func PeerCred(c *net.UnixConn) (Peer, error) {
+func PeerCred(c *net.UnixConn) (core.Peer, error) {
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return Peer{}, err
+		return core.Peer{}, err
 	}
 	var cred *unix.Ucred
 	var serr error
 	if err := raw.Control(func(fd uintptr) {
 		cred, serr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil {
-		return Peer{}, err
+		return core.Peer{}, err
 	}
 	if serr != nil {
-		return Peer{}, serr
+		return core.Peer{}, serr
 	}
-	return Peer{UID: cred.Uid, GID: cred.Gid, PID: cred.Pid}, nil
+	return core.Peer{UID: cred.Uid, GID: cred.Gid, PID: cred.Pid}, nil
 }
 
 // Notify sends a state string to systemd's notify socket, if any.

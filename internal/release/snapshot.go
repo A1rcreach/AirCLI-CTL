@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
 )
 
 // Entry kinds in a snapshot manifest.
@@ -73,15 +73,15 @@ func capture(p string) (Entry, []byte, error) {
 		return e, nil, err
 	}
 	e.Mode, e.UID, e.GID = st.Mode&0o7777, st.Uid, st.Gid
-	switch st.Mode & unix.S_IFMT {
-	case unix.S_IFDIR:
+	switch st.Mode & fsx.TypeMask {
+	case fsx.TypeDir:
 		e.Kind = KindDir
 		return e, nil, nil
-	case unix.S_IFLNK:
+	case fsx.TypeLink:
 		e.Kind = KindSymlink
 		e.Target, err = d.Readlink(name)
 		return e, nil, err
-	case unix.S_IFREG:
+	case fsx.TypeReg:
 		e.Kind = KindFile
 		b, _, err := d.ReadFile(name, 256<<20)
 		if err != nil {
@@ -91,7 +91,7 @@ func capture(p string) (Entry, []byte, error) {
 		e.SHA256 = hex.EncodeToString(sum[:])
 		return e, b, nil
 	}
-	return e, nil, fmt.Errorf("%s: unsupported file type %o", p, st.Mode&unix.S_IFMT)
+	return e, nil, fmt.Errorf("%s: unsupported file type %o", p, st.Mode&fsx.TypeMask)
 }
 
 // Snapshots stores manifests below dir (root 0700).
@@ -246,7 +246,7 @@ func (s *Snapshots) restore(m *Manifest, e Entry) error {
 	defer d.Close()
 	cur, curErr := d.Lstat(name)
 	exists := curErr == nil
-	isDir := exists && cur.Mode&unix.S_IFMT == unix.S_IFDIR
+	isDir := exists && cur.Mode&fsx.TypeMask == fsx.TypeDir
 	switch e.Kind {
 	case KindAbsent:
 		if !exists {

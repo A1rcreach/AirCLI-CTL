@@ -19,11 +19,11 @@ import (
 	"path"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Fixed host paths.
@@ -35,8 +35,8 @@ const (
 
 // Installer performs host-level release operations.
 type Installer struct {
-	Units      ports.Units
-	Accounts   ports.Accounts
+	Units      port.Units
+	Accounts   port.Accounts
 	Config     Config // used when ConfigPath does not exist yet
 	ConfigPath string
 	Version    string
@@ -183,7 +183,7 @@ func (in *Installer) Install(ctx context.Context) (*Manifest, error) {
 // ensureOps creates the shared ops account on a fresh host: a no-login
 // user whose primary group is the ops group.
 func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
-	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, ports.ErrNotFound) {
+	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, port.ErrNotFound) {
 		if err := in.Accounts.CreateUser(ctx, in.Config.OpsUser); err != nil {
 			return account.Group{}, fmt.Errorf("create ops user: %w", err)
 		}
@@ -194,7 +194,7 @@ func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
 	} else if err != nil {
 		return account.Group{}, err
 	}
-	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, ports.ErrNotFound) {
+	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, port.ErrNotFound) {
 		if err := in.Accounts.CreateGroup(ctx, in.Config.OpsGroup); err != nil {
 			return account.Group{}, err
 		}

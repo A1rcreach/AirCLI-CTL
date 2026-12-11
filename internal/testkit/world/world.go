@@ -13,14 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/modules"
-	"github.com/A1rcreach/AirCLI-CTL/internal/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/store"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
 // Root is the managed root inside the fake filesystem.
@@ -30,7 +31,7 @@ const Root = "/aircreach"
 type World struct {
 	T          *testing.T
 	Layout     layout.Layout
-	DB         *store.DB
+	DB         *sqlite.DB
 	DBPath     string
 	Files      *fakes.Files
 	Accounts   *fakes.Accounts
@@ -42,7 +43,9 @@ type World struct {
 	Containers *fakes.Containers
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
-	Set        *modules.Set
+	App        *core.App
+	// Options in effect.
+	Opts Options
 
 	sock string
 	call sync.Mutex // serializes As so the principal is unambiguous
@@ -50,11 +53,26 @@ type World struct {
 	stop func()
 }
 
+// Options adjust a world.
+type Options struct {
+	// RealPeer keeps the kernel peer credential as the caller (As then
+	// cannot choose a user); transport tests use it.
+	RealPeer bool
+	// MaxPerUID bounds connections per uid (default 64).
+	MaxPerUID int
+}
+
 // New starts a world with an admin user "alice" (sudo) and a plain user
 // "bob".
-func New(t *testing.T) *World {
+func New(t *testing.T) *World { return NewWith(t, Options{}) }
+
+// NewWith starts a world with options.
+func NewWith(t *testing.T, o Options) *World {
 	t.Helper()
-	w := &World{T: t, Layout: layout.Layout{Root: Root}}
+	if o.MaxPerUID == 0 {
+		o.MaxPerUID = 64
+	}
+	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
 	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.UnitBackups(), w.Layout.Keys(), w.Layout.Scratch(),
 		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
 		"/home/ops", "/home/alice", "/home/bob")
@@ -92,13 +110,10 @@ func New(t *testing.T) *World {
 
 func (w *World) start() {
 	t := w.T
-	db, err := store.Open(w.DBPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := teststore.Open(t, w.DBPath)
 	w.DB = db
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	set, err := modules.Build(modules.Deps{
+	app, err := core.Build(core.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, UnitFiles: w.UnitFiles, Accounts: w.Accounts,
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
@@ -108,14 +123,14 @@ func (w *World) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Set = set
-	srv := &daemon.Server{Store: db, Handlers: set.Handlers, Log: log, MaxPerUID: 64,
-		Resolve: func(ctx context.Context, _, gid uint32, pid int32) (authz.Principal, error) {
-			return set.Identity.Resolve(ctx, w.uid.Load(), gid, pid)
-		}}
-	if err := srv.SelfCheck(); err != nil {
-		t.Fatal(err)
+	w.App = app
+	if !w.Opts.RealPeer {
+		resolve := app.Dispatcher.Resolve
+		app.Dispatcher.Resolve = func(ctx context.Context, _, gid uint32, pid int32) (access.Subject, error) {
+			return resolve(ctx, w.uid.Load(), gid, pid)
+		}
 	}
+	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, MaxPerUID: w.Opts.MaxPerUID}
 	l, err := daemon.Listen(w.sock, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +140,12 @@ func (w *World) start() {
 	go func() { _ = srv.Serve(ctx, l); close(done) }()
 	w.stop = func() { cancel(); <-done; db.Close() }
 }
+
+// Sock is the daemon's socket path.
+func (w *World) Sock() string { return w.sock }
+
+// Pass runs one reconcile pass synchronously.
+func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Reconcile.Pass(ctx) }
 
 // Stop stops the daemon (idempotent).
 func (w *World) Stop() {
@@ -138,7 +159,7 @@ func (w *World) Stop() {
 func (w *World) Restart() *RecoveryReport {
 	w.Stop()
 	w.start()
-	rep, err := w.Set.Journal.Recover(context.Background())
+	rep, err := w.App.Journal.Recover(context.Background())
 	if err != nil {
 		w.T.Fatal(err)
 	}
@@ -187,4 +208,12 @@ func Code(err error) api.Code {
 		return e.Code
 	}
 	return "?" + api.Code(err.Error())
+}
+
+// Grant has admin alice grant group the operations on plain services.
+func (w *World) Grant(group string, ops ...string) int64 {
+	w.T.Helper()
+	var r api.PolicyGrantResult
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: group, Ops: ops, Note: "test"}, &r)
+	return r.ID
 }

@@ -1,5 +1,7 @@
 // Package kit holds what every application module shares: the call
-// context, the handler type and error mapping to API codes.
+// context (with its authorization Grant), the operation definition
+// (resource loader + handler), error mapping to API codes, and the small
+// interfaces modules collaborate through.
 package kit
 
 import (
@@ -8,17 +10,21 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
-	"github.com/A1rcreach/AirCLI-CTL/internal/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// Call is one authorized invocation.
+// Call is one authorized invocation. Grant is the only proof of
+// authorization; modules never decide roles themselves (they cannot see
+// app/policy). Read operations shape their output by Grant.Decision.Scope.
 type Call struct {
-	Ctx    context.Context
-	P      authz.Principal
-	Params any
+	Ctx     context.Context
+	Subject access.Subject
+	Grant   access.Grant
+	Params  any
 	// Emit sends an intermediate result on streaming operations.
 	Emit func(v any) error
 	// OpID is set by write handlers so the audit record can reference it.
@@ -28,21 +34,79 @@ type Call struct {
 // Handler implements one operation.
 type Handler func(c *Call) (any, error)
 
-// Handlers maps operations to handlers.
-type Handlers map[api.Op]Handler
+// ResourceLoader loads the facts policy needs about the target of a
+// request, inside the dispatcher's read transaction, before evaluation.
+// The subject is passed so a request naming nobody can target the
+// caller's own resources (e.g. "my keys"); loaders never decide access.
+type ResourceLoader func(ctx context.Context, tx port.Tx, s access.Subject, params any) (access.Resource, error)
 
-// Merge combines handler sets; duplicates are a programming error.
-func Merge(sets ...Handlers) Handlers {
-	out := Handlers{}
-	for _, s := range sets {
-		for op, h := range s {
-			if _, dup := out[op]; dup {
-				panic("duplicate handler for " + string(op))
-			}
-			out[op] = h
+// OpDef defines one operation of a module.
+type OpDef struct {
+	Op       api.Op
+	Resource ResourceLoader
+	Handler  Handler
+}
+
+// NoResource is the loader of operations about nothing in particular.
+func NoResource(context.Context, port.Tx, access.Subject, any) (access.Resource, error) {
+	return access.Resource{Kind: access.None}, nil
+}
+
+// SystemResource is the loader of host-wide operations.
+func SystemResource(context.Context, port.Tx, access.Subject, any) (access.Resource, error) {
+	return access.Resource{Kind: access.System}, nil
+}
+
+// ServiceFacts loads the facts of a stored service (nil when absent).
+func ServiceFacts(tx port.Tx, name string, ops service.Identity) (*service.Facts, error) {
+	rec, err := tx.GetService(name)
+	if errors.Is(err, port.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	kinds, err := Approvals(tx, name)
+	if err != nil {
+		return nil, err
+	}
+	f := service.Classify(rec, kinds, ops)
+	return &f, nil
+}
+
+// Approvals lists the approval kinds a service holds.
+func Approvals(tx port.Tx, name string) ([]string, error) {
+	var out []string
+	for _, k := range []string{service.ApprovalRunAs, service.ApprovalSandbox} {
+		if _, err := tx.GetApproval(name, k); err == nil {
+			out = append(out, k)
+		} else if !errors.Is(err, port.ErrNotFound) {
+			return nil, err
 		}
 	}
-	return out
+	return out, nil
+}
+
+// ServiceResource builds the resource of an operation on one service.
+func ServiceResource(tx port.Tx, name string, ops service.Identity) (access.Resource, error) {
+	f, err := ServiceFacts(tx, name, ops)
+	if err != nil {
+		return access.Resource{}, err
+	}
+	r := access.Resource{Kind: access.Service, Name: name, Service: f}
+	if f != nil {
+		r.Revision = f.Revision
+	}
+	return r, nil
+}
+
+// Stale reports a write whose target moved between authorization and
+// Begin (the client retries and is authorized again).
+func Stale(g access.Grant, current int64) error {
+	if g.Resource.Revision != current {
+		return Conflict("%s %s changed after authorization (revision %d, authorized %d)", g.Resource.Kind, g.Resource.Name, current, g.Resource.Revision)
+	}
+	return nil
 }
 
 // coded is implemented by platform errors that know their API code
@@ -63,9 +127,9 @@ func Map(err error) error {
 		return api.Errorf(api.CodeInvalid, "%s", ve.Msg)
 	}
 	switch {
-	case errors.Is(err, ports.ErrNotFound):
+	case errors.Is(err, port.ErrNotFound):
 		return api.Errorf(api.CodeNotFound, "%v", err)
-	case errors.Is(err, ports.ErrConflict):
+	case errors.Is(err, port.ErrConflict):
 		return api.Errorf(api.CodeConflict, "%v", err)
 	}
 	var ce coded
@@ -103,6 +167,9 @@ type Env struct {
 	Now      func() time.Time
 	Events   Publisher
 }
+
+// Ops is the ops identity plain services run as.
+func (e Env) Ops() service.Identity { return service.Identity{User: e.OpsUser, Group: e.OpsGroup} }
 
 // Errorf builds an API error with an explicit code.
 func Errorf(code api.Code, format string, a ...any) error { return api.Errorf(code, format, a...) }

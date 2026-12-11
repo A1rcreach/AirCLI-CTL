@@ -1,0 +1,161 @@
+package world
+
+import (
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// installPlain creates and installs a plain service as admin.
+func installPlain(t *testing.T, w *World, name string) {
+	t.Helper()
+	if err := create(w, "alice", name, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: name}, nil)
+}
+
+func explain(t *testing.T, w *World, as, user, op, res string) api.PolicyExplainResult {
+	t.Helper()
+	var r api.PolicyExplainResult
+	w.Must(as, api.OpPolicyExplain, api.PolicyExplainParams{As: user, Op: op, Resource: res}, &r)
+	return r
+}
+
+// The permission matrix: who may do what to which service, by which rule.
+func TestPolicyMatrix(t *testing.T) {
+	w := New(t)
+	w.Accounts.AddUser("svcuser")
+	installPlain(t, w, "web")
+	// a privileged (run-as) service
+	if err := create(w, "alice", "priv", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+
+	type row struct {
+		user string
+		op   api.Op
+		name string
+		want api.Code // "" = allowed
+		rule string
+	}
+	rows := []row{
+		{"alice", api.OpServiceStop, "web", "", "builtin:admin"},
+		{"root", api.OpServiceStop, "web", "", "builtin:admin"},
+		{"ops", api.OpServiceStop, "web", "", "grant:1"},
+		{"ops", api.OpServiceStart, "web", "", "grant:1"},
+		{"ops", api.OpServiceRestart, "web", "", "grant:1"},
+		{"ops", api.OpServiceUninstall, "web", api.CodeDenied, "default-deny"},
+		{"ops", api.OpServiceDelete, "web", api.CodeDenied, "default-deny"},
+		{"ops", api.OpServiceStop, "priv", api.CodeDenied, "default-deny"},
+		{"bob", api.OpServiceStop, "web", api.CodeDenied, "default-deny"},
+		{"bob", api.OpServiceStatus, "web", "", "builtin:public-read"},
+		{"bob", api.OpServiceUnit, "web", api.CodeDenied, "default-deny"},
+		{"bob", api.OpReconcileCorrect, "web", api.CodeDenied, "default-deny"},
+		{"alice", api.OpReconcileCorrect, "web", api.CodeDenied, "default-deny"},
+	}
+	for _, r := range rows {
+		ex := explain(t, w, "alice", r.user, string(r.op), r.name)
+		if ex.Decision.Allow != (r.want == "") || ex.Decision.Rule != r.rule {
+			t.Errorf("%s %s %s: explain %+v", r.user, r.op, r.name, ex.Decision)
+		}
+		if r.op == api.OpServiceStop || r.op == api.OpServiceStatus || r.op == api.OpReconcileCorrect || r.op == api.OpServiceUnit {
+			var p any = api.NameParams{Name: r.name}
+			if r.op == api.OpReconcileCorrect {
+				p = api.ReconcileCorrectParams{Name: r.name, Actions: []string{"start"}}
+			}
+			if err := w.As(r.user, r.op, p, nil); Code(err) != r.want {
+				t.Errorf("%s %s %s: got %v want %q", r.user, r.op, r.name, err, r.want)
+			}
+			if r.op == api.OpServiceStop && r.want == "" {
+				w.Must("alice", api.OpServiceStart, api.NameParams{Name: r.name}, nil)
+			}
+		}
+	}
+
+	// A plain-only grant never reaches a privileged service; an
+	// allow_privileged grant does.
+	id := w.Grant("bob", "service.stop")
+	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil); err != nil {
+		t.Fatalf("granted stop: %v", err)
+	}
+	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "priv"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("plain-only grant reached privileged service: %v", err)
+	}
+	w.Must("alice", api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, nil)
+	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
+	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("revoked grant still works: %v", err)
+	}
+	var pr api.PolicyGrantResult
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.stop"},
+		Services: []string{"priv"}, AllowPrivileged: true}, &pr)
+	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow {
+		t.Fatalf("allow_privileged grant: %+v", ex)
+	}
+	if ex := explain(t, w, "alice", "bob", "service.stop", "web"); ex.Decision.Allow {
+		t.Fatalf("name-scoped grant matched another service: %+v", ex)
+	}
+}
+
+func TestPolicyGrantValidation(t *testing.T) {
+	w := New(t)
+	for _, ops := range [][]string{{"user.create"}, {"policy.grant"}, {"reconcile.correct"}, {"service.approve_run_as"}, {"*"}} {
+		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: ops}, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("grant %v: %v", ops, err)
+		}
+	}
+	if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "nosuchgroup", Ops: []string{"service.stop"}}, nil); Code(err) == "" {
+		t.Error("grant to a missing group accepted")
+	}
+	if err := w.As("bob", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeDenied {
+		t.Errorf("non-admin granted: %v", err)
+	}
+	// explaining someone else's decisions requires admin
+	if err := w.As("bob", api.OpPolicyExplain, api.PolicyExplainParams{As: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
+		t.Errorf("bob explained ops: %v", err)
+	}
+	ex := explain(t, w, "bob", "", "service.create", "x")
+	if ex.Decision.Allow || ex.Subject != "bob" || len(ex.Trace) == 0 {
+		t.Errorf("self explain: %+v", ex)
+	}
+	var pol api.PolicyResult
+	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
+	if len(pol.Grants) != 1 || pol.Grants[0].Group != "ops" {
+		t.Errorf("seeded grants: %+v", pol.Grants)
+	}
+}
+
+// Group grants cover new services by kind and the proposed facts: a
+// create that would make a service privileged is not covered.
+func TestGrantCoversProposedService(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.create", "service.install"}, Kinds: []string{"server"}}, nil)
+	if err := create(w, "bob", "mine", nil); err != nil {
+		t.Fatalf("granted create: %v", err)
+	}
+	if err := create(w, "bob", "ws", func(p *api.ServiceCreateParams) {
+		p.Kind = "workspace"
+		p.ExecStart = []string{"/aircreach/workspace/ws/run"}
+	}); Code(err) != api.CodeDenied {
+		t.Fatalf("create outside granted kinds: %v", err)
+	}
+}
+
+// The audit names the rule that decided.
+func TestAuditRecordsRule(t *testing.T) {
+	w := New(t)
+	_ = w.As("bob", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	var recs []api.AuditRecord
+	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 5}, &recs)
+	found := false
+	for _, r := range recs {
+		if r.Op == string(api.OpUserCreate) && r.Decision == "deny" && r.Rule == "default-deny" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no deny record with rule: %+v", recs)
+	}
+}

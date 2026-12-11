@@ -12,15 +12,11 @@ import (
 	"io"
 )
 
-// Version is the protocol version carried in every request.
-const Version = 1
-
 // MaxFrame bounds a single frame (request or response).
 const MaxFrame = 4 << 20
 
 // Request is one client call.
 type Request struct {
-	V      int             `json:"v"`
 	ID     string          `json:"id"`
 	Op     Op              `json:"op"`
 	Params json.RawMessage `json:"params"`

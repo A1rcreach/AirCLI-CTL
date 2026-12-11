@@ -10,15 +10,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[string]svc.Approval, error) {
 	var recs []svc.Record
 	apps := map[string]map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		if recs, err = tx.ListServices(); err != nil {
 			return err
@@ -28,7 +28,7 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[stri
 			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
 				if a, err := tx.GetApproval(r.Name, k); err == nil {
 					apps[r.Name][k] = a
-				} else if !errors.Is(err, ports.ErrNotFound) {
+				} else if !errors.Is(err, port.ErrNotFound) {
 					return err
 				}
 			}
@@ -53,7 +53,7 @@ func (m *Module) drift(ctx context.Context) map[string][]string {
 // info builds the API view of a record including live state and drift.
 func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.Approval, drift map[string][]string) api.ServiceInfo {
 	si := api.ServiceInfo{Name: r.Name, Kind: r.Kind, Origin: r.Origin, Unit: r.Unit, State: r.State, Revision: r.Revision,
-		Privileged: m.privileged(r, apps), Target: svc.TargetDir(m.Env.Layout.Root, r.Spec), Note: r.Note,
+		Privileged: !m.plain(r, apps), Target: svc.TargetDir(m.Env.Layout.Root, r.Spec), Note: r.Note,
 		Drift: drift[r.Name]}
 	d := toAPI(r.Spec.Desired)
 	si.Desired = &d
@@ -65,7 +65,7 @@ func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.App
 		switch {
 		case err == nil:
 			si.ActiveState, si.SubState, si.FileState, si.NRestarts = st.ActiveState, st.SubState, st.UnitFileState, st.NRestarts
-		case errors.Is(err, ports.ErrNotFound):
+		case errors.Is(err, port.ErrNotFound):
 			si.ActiveState = "not-found"
 		default:
 			si.ActiveState = "unknown"
@@ -197,11 +197,11 @@ func (m *Module) unit(c *kit.Call) (any, error) {
 // root:ops 0640 under <root>/backups/<name>/.
 func (m *Module) backup(c *kit.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	rec, apps, err := m.load(c.Ctx, name)
+	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.authorize(c.P, rec, apps); err != nil {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	user, group := rec.Spec.User, rec.Spec.Group
@@ -228,7 +228,7 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Now().UTC().Format("20060102T150405"))
 	final := path.Join(dir, file)
 	partial := path.Join(dir, "."+file+".partial")
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceBackup), name, c.P.UID, map[string]string{"file": final}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceBackup), name, c.Subject.UID, map[string]string{"file": final}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	terr := m.Dropped.Tar(c.Ctx, ports.Cred{Uid: u.UID, Gid: g.GID}, target, w)
+	terr := m.Dropped.Tar(c.Ctx, port.Cred{UID: u.UID, GID: g.GID}, target, w)
 	cerr := w.Close()
 	if terr != nil {
 		return fail(terr)

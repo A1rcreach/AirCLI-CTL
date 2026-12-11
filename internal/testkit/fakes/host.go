@@ -1,0 +1,102 @@
+package fakes
+
+import (
+	"context"
+	"errors"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+// KeyGen generates a fixed key.
+type KeyGen struct{ FS *Files }
+
+// Generate writes fake key files and returns a fixed public key.
+func (k *KeyGen) Generate(ctx context.Context, priv, comment string) (string, error) {
+	pub := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl " + comment
+	_ = k.FS.WriteFile(priv, []byte("PRIVATE"), 0o600, 0, 0)
+	_ = k.FS.WriteFile(priv+".pub", []byte(pub+"\n"), 0o644, 0, 0)
+	return pub, nil
+}
+
+// Ports reports fixed listening ports.
+type Ports struct{ Open []int }
+
+// Listening returns Open.
+func (p *Ports) Listening() ([]int, error) { return p.Open, nil }
+
+// Procs is a fake /proc: the main processes of fake units plus Listen.
+type Procs struct {
+	Units  *Units
+	Listen []port.Listener
+}
+
+// Process returns the fake main process pid.
+func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
+	p.Units.mu.Lock()
+	defer p.Units.mu.Unlock()
+	pi, ok := p.Units.Procs[pid]
+	if !ok {
+		return pi, nf("process")
+	}
+	return pi, nil
+}
+
+// Listeners returns Listen.
+func (p *Procs) Listeners() ([]port.Listener, error) { return p.Listen, nil }
+
+// Containers reports fixed running containers.
+type Containers struct{ Up map[string]bool }
+
+// Running returns Up.
+func (c *Containers) Running(ctx context.Context) (map[string]bool, error) { return c.Up, nil }
+
+// Packages reports installed packages.
+type Packages struct{ Installed_ map[string]bool }
+
+// Installed reports installation.
+func (p *Packages) Installed(ctx context.Context, pkg string) (bool, error) {
+	return p.Installed_[pkg], nil
+}
+
+// Anchor records anchors.
+type Anchor struct{ Seq int64 }
+
+// Write records the head.
+func (a *Anchor) Write(seq int64, hash string) error { a.Seq = seq; return nil }
+
+// Sshd fakes sshd -t/-T.
+type Sshd struct {
+	Path string
+	Fail bool
+}
+
+// DropInPath returns the drop-in path.
+func (s *Sshd) DropInPath() string { return s.Path }
+
+// Test fails when Fail is set.
+func (s *Sshd) Test(ctx context.Context) error {
+	if s.Fail {
+		return errors.New("sshd -t: bad configuration")
+	}
+	return nil
+}
+
+// Effective returns a fixed config.
+func (s *Sshd) Effective(ctx context.Context) (string, error) {
+	return "passwordauthentication no\npermitrootlogin prohibit-password\n", nil
+}
+
+var (
+	_ port.Accounts   = (*Accounts)(nil)
+	_ port.Files      = (*Files)(nil)
+	_ port.Units      = (*Units)(nil)
+	_ port.UnitFiles  = (*UnitFiles)(nil)
+	_ port.Dropped    = (*Dropped)(nil)
+	_ port.KeyGen     = (*KeyGen)(nil)
+	_ port.Ports      = (*Ports)(nil)
+	_ port.Containers = (*Containers)(nil)
+	_ port.Processes  = (*Procs)(nil)
+	_ port.Packages   = (*Packages)(nil)
+	_ port.Anchor     = (*Anchor)(nil)
+	_ port.Sshd       = (*Sshd)(nil)
+)

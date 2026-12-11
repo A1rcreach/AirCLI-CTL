@@ -11,10 +11,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // serviceDirs lists the directories a spec needs, parents first.
@@ -63,13 +63,16 @@ func (m *Module) create(c *kit.Call) (any, error) {
 	if reserved(s.Name) {
 		return nil, kit.Invalid("service names starting with airctl are reserved")
 	}
-	if s.Kind == "system" && !c.P.Admin {
-		return nil, kit.Denied("kind system requires admin")
-	}
-	existing, apps, err := m.load(c.Ctx, s.Name)
+	existing, _, err := m.load(c.Ctx, s.Name)
 	update := err == nil
 	if err != nil && api.AsError(err).Code != api.CodeNotFound {
 		return nil, err
+	}
+	if !update && c.Grant.Resource.Service != nil {
+		return nil, kit.Conflict("service %s changed after authorization", s.Name)
+	}
+	if update && c.Grant.Resource.Service == nil {
+		return nil, kit.Conflict("service %s was created after authorization", s.Name)
 	}
 	if update {
 		if existing.Origin != svc.OriginManaged && existing.Origin != svc.OriginAdopted {
@@ -78,7 +81,7 @@ func (m *Module) create(c *kit.Call) (any, error) {
 		if existing.State == svc.StateInstalled {
 			return nil, kit.Conflict("service %s is installed; uninstall it before changing its spec", s.Name)
 		}
-		if err := m.authorize(c.P, existing, apps); err != nil {
+		if err := kit.Stale(c.Grant, existing.Revision); err != nil {
 			return nil, err
 		}
 		if existing.Kind != s.Kind {
@@ -92,7 +95,7 @@ func (m *Module) create(c *kit.Call) (any, error) {
 	}
 	// An existing unit of the same name is only acceptable to an admin, who
 	// adopts it before install; install re-checks either way.
-	if !update && !c.P.Admin {
+	if !update && !c.Grant.Full() {
 		if err := m.unitFree(c.Ctx, unitName(s.Name)); err != nil {
 			return nil, err
 		}
@@ -112,19 +115,19 @@ func (m *Module) create(c *kit.Call) (any, error) {
 			missing = append(missing, d)
 		}
 	}
-	check := func(tx ports.Tx) error {
+	check := func(tx port.Tx) error {
 		cur, err := tx.GetService(s.Name)
 		switch {
 		case update && err == nil && cur.Revision == existing.Revision:
 			return nil
-		case !update && errors.Is(err, ports.ErrNotFound):
+		case !update && errors.Is(err, port.ErrNotFound):
 			return nil
-		case err != nil && !errors.Is(err, ports.ErrNotFound):
+		case err != nil && !errors.Is(err, port.ErrNotFound):
 			return err
 		}
 		return kit.Conflict("service %s changed concurrently", s.Name)
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceCreate), s.Name, c.P.UID, s, check)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceCreate), s.Name, c.Subject.UID, s, check)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +162,7 @@ func (m *Module) create(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		if update {
 			existing.Spec = s
 			existing.UpdatedAt = now
@@ -183,14 +186,14 @@ func (m *Module) create(c *kit.Call) (any, error) {
 func (m *Module) unitFree(ctx context.Context, unit string) error {
 	if _, _, err := m.UnitFiles.Read(unit); err == nil {
 		return kit.Conflict("unit %s already exists; an admin can adopt it", unit)
-	} else if !errors.Is(err, ports.ErrNotFound) {
+	} else if !errors.Is(err, port.ErrNotFound) {
 		return err
 	}
 	st, err := m.Units.Status(ctx, unit)
 	if err == nil && st.LoadState != "not-found" {
 		return kit.Conflict("unit %s is known to systemd; an admin can adopt it", unit)
 	}
-	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		return err
 	}
 	return nil
@@ -202,7 +205,7 @@ func (m *Module) delete(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := m.authorize(c.P, rec, apps); err != nil {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.State == svc.StateInstalled {
@@ -211,12 +214,12 @@ func (m *Module) delete(c *kit.Call) (any, error) {
 	if rec.Origin == svc.OriginAdopted {
 		return nil, kit.Conflict("service %s is adopted; restore it first", name)
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceDelete), name, c.P.UID, map[string]any{"revision": rec.Revision}, unchanged(rec))
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceDelete), name, c.Subject.UID, map[string]any{"revision": rec.Revision}, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		for k := range apps {
 			if err := tx.DeleteApproval(name, k); err != nil {
 				return err
@@ -246,7 +249,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := m.authorize(c.P, rec, apps); err != nil {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged && rec.Origin != svc.OriginAdopted {
@@ -304,13 +307,13 @@ func (m *Module) install(c *kit.Call) (any, error) {
 		return nil, kit.Invalid("%v", err)
 	}
 	before, err := m.Units.Status(c.Ctx, unit)
-	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		return nil, err
 	}
 	wasActive := before.ActiveState == "active" || before.ActiveState == "activating" || before.ActiveState == "reloading"
 	wasEnabled := before.UnitFileState == "enabled"
 	digest := svc.TextDigest(text)
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceInstall), name, c.P.UID, map[string]any{"unit": unit, "digest": digest, "revision": rec.Revision}, unchanged(rec))
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceInstall), name, c.Subject.UID, map[string]any{"unit": unit, "digest": digest, "revision": rec.Revision}, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +368,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	if st.ActiveState != "active" && st.ActiveState != "activating" {
 		return fail(kit.Errorf(api.CodeUnit, "unit %s is %s/%s after start", unit, st.ActiveState, st.SubState))
 	}
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.State = svc.StateInstalled
 		rec.UnitDigest = digest
 		rec.Spec.Desired.State, rec.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
@@ -382,11 +385,11 @@ func (m *Module) install(c *kit.Call) (any, error) {
 func (m *Module) lifecycle(which api.Op) kit.Handler {
 	return func(c *kit.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
-		rec, apps, err := m.load(c.Ctx, name)
+		rec, _, err := m.load(c.Ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		if err := m.authorize(c.P, rec, apps); err != nil {
+		if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 			return nil, err
 		}
 		unit := rec.Unit
@@ -401,7 +404,7 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 			return nil, err
 		}
 		active := before.ActiveState == "active" || before.ActiveState == "activating"
-		op, err := m.Journal.Begin(c.Ctx, string(which), name, c.P.UID, map[string]any{"unit": unit}, nil)
+		op, err := m.Journal.Begin(c.Ctx, string(which), name, c.Subject.UID, map[string]any{"unit": unit}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -444,7 +447,7 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 		if err := op.Applied(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := op.Commit(c.Ctx, func(tx ports.Tx) error { return m.recordIntent(tx, rec, which) }); err != nil {
+		if err := op.Commit(c.Ctx, func(tx port.Tx) error { return m.recordIntent(tx, rec, which) }); err != nil {
 			return fail(err)
 		}
 		st, _ := m.Units.Status(c.Ctx, unit)
@@ -456,11 +459,11 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 
 func (m *Module) uninstall(c *kit.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	rec, apps, err := m.load(c.Ctx, name)
+	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.authorize(c.P, rec, apps); err != nil {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged {
@@ -471,10 +474,10 @@ func (m *Module) uninstall(c *kit.Call) (any, error) {
 	}
 	unit := rec.Unit
 	before, err := m.Units.Status(c.Ctx, unit)
-	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceUninstall), name, c.P.UID, map[string]any{"unit": unit, "revision": rec.Revision}, unchanged(rec))
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceUninstall), name, c.Subject.UID, map[string]any{"unit": unit, "revision": rec.Revision}, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
@@ -498,10 +501,10 @@ func (m *Module) uninstall(c *kit.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if _, err := m.Units.Stop(c.Ctx, unit); err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if _, err := m.Units.Stop(c.Ctx, unit); err != nil && !errors.Is(err, port.ErrNotFound) {
 		return fail(err)
 	}
-	if err := m.Units.Disable(c.Ctx, unit); err != nil && !errors.Is(err, ports.ErrNotFound) {
+	if err := m.Units.Disable(c.Ctx, unit); err != nil && !errors.Is(err, port.ErrNotFound) {
 		return fail(err)
 	}
 	if err := m.UnitFiles.Remove(unit); err != nil {
@@ -513,7 +516,7 @@ func (m *Module) uninstall(c *kit.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.State = svc.StatePrepared
 		rec.UnitDigest = ""
 		rec.UpdatedAt = m.Env.Now().Unix()

@@ -33,6 +33,9 @@ const (
 
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
+	// OpReconcileCorrect is issued only by the daemon's reconciler (an
+	// internal subject); policy refuses it to every external caller.
+	OpReconcileCorrect Op = "reconcile.correct"
 
 	OpUserCreate     Op = "user.create"
 	OpUserDelete     Op = "user.delete"
@@ -69,6 +72,10 @@ const (
 
 	OpPolicyShow           Op = "policy.show"
 	OpPolicySetAdminGroups Op = "policy.set_admin_groups"
+	OpPolicySetAdminUsers  Op = "policy.set_admin_users"
+	OpPolicyGrant          Op = "policy.grant"
+	OpPolicyRevoke         Op = "policy.revoke"
+	OpPolicyExplain        Op = "policy.explain"
 )
 
 // Spec describes an operation's params type and nature.
@@ -109,8 +116,9 @@ var Ops = map[Op]Spec{
 	OpServiceRevokeSandbox:  {New: p[NameParams](), Write: true},
 	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams](), Write: true},
 
-	OpReconcilePlan:  {New: p[ReconcilePlanParams]()},
-	OpReconcileApply: {New: p[ReconcileApplyParams](), Write: true},
+	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
+	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
+	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Write: true},
 
 	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
 	OpUserDelete:     {New: p[NameParams](), Write: true},
@@ -147,11 +155,11 @@ var Ops = map[Op]Spec{
 
 	OpPolicyShow:           {New: p[Empty]()},
 	OpPolicySetAdminGroups: {New: p[PolicyGroupsParams](), Write: true},
+	OpPolicySetAdminUsers:  {New: p[PolicyUsersParams](), Write: true},
+	OpPolicyGrant:          {New: p[PolicyGrantParams](), Write: true},
+	OpPolicyRevoke:         {New: p[PolicyRevokeParams](), Write: true},
+	OpPolicyExplain:        {New: p[PolicyExplainParams]()},
 }
-
-// UserTarget is implemented by params that act on one user's resources,
-// so the "self" rule can compare it with the caller.
-type UserTarget interface{ TargetUser() string }
 
 // ---- params ----
 
@@ -164,8 +172,6 @@ type NameParams struct {
 type UserParams struct {
 	User string `json:"user"`
 }
-
-func (p *UserParams) TargetUser() string { return p.User }
 
 type EventsParams struct {
 	Since  int64 `json:"since"`
@@ -271,22 +277,16 @@ type KeyAddParams struct {
 	Name      string `json:"name"`
 }
 
-func (p *KeyAddParams) TargetUser() string { return p.User }
-
 type KeyRefParams struct {
 	User        string `json:"user"`
 	Fingerprint string `json:"fingerprint"`
 }
-
-func (p *KeyRefParams) TargetUser() string { return p.User }
 
 type KeyRotateParams struct {
 	User           string `json:"user"`
 	OldFingerprint string `json:"old_fingerprint"`
 	PublicKey      string `json:"public_key"`
 }
-
-func (p *KeyRotateParams) TargetUser() string { return p.User }
 
 type KeyGenerateParams struct {
 	User string `json:"user"`
@@ -308,6 +308,48 @@ type AuditListParams struct {
 
 type PolicyGroupsParams struct {
 	Groups []string `json:"groups"`
+}
+
+type PolicyUsersParams struct {
+	Users []string `json:"users"`
+}
+
+// ReconcileCorrectParams names the service and the auto-permitted actions
+// the reconciler wants to execute.
+type ReconcileCorrectParams struct {
+	Name    string   `json:"name"`
+	Actions []string `json:"actions"`
+}
+
+// ServiceSelector narrows a group grant.
+type ServiceSelector struct {
+	Names     []string `json:"names"`
+	Kinds     []string `json:"kinds"`
+	PlainOnly bool     `json:"plain_only"`
+}
+
+// PolicyGrantParams delegates service operations to a group. The grant
+// covers only plain services unless AllowPrivileged is set explicitly.
+type PolicyGrantParams struct {
+	Group           string   `json:"group"`
+	Ops             []string `json:"ops"`
+	Services        []string `json:"services"`
+	Kinds           []string `json:"kinds"`
+	AllowPrivileged bool     `json:"allow_privileged"`
+	Note            string   `json:"note"`
+}
+
+type PolicyRevokeParams struct {
+	ID int64 `json:"id"`
+}
+
+// PolicyExplainParams asks how policy decides op for a subject (As:
+// another user, admin only; empty = the caller) on a resource (a service,
+// user or key owner name, depending on the op).
+type PolicyExplainParams struct {
+	As       string `json:"as"`
+	Op       string `json:"op"`
+	Resource string `json:"resource"`
 }
 
 // ---- results ----
@@ -484,6 +526,7 @@ type AuditRecord struct {
 	Op       string `json:"op"`
 	Request  string `json:"request_sha256"`
 	Decision string `json:"decision"`
+	Rule     string `json:"rule"`
 	Reason   string `json:"reason"`
 	Outcome  string `json:"outcome"`
 	Code     string `json:"code"`
@@ -501,6 +544,36 @@ type AuditVerifyResult struct {
 }
 
 type PolicyResult struct {
-	AdminGroups []string `json:"admin_groups"`
-	AdminUsers  []string `json:"admin_users"`
+	AdminGroups []string     `json:"admin_groups"`
+	AdminUsers  []string     `json:"admin_users"`
+	Grants      []GroupGrant `json:"grants"`
+}
+
+type GroupGrant struct {
+	ID        int64           `json:"id"`
+	Group     string          `json:"group"`
+	Ops       []string        `json:"ops"`
+	Selector  ServiceSelector `json:"selector"`
+	Note      string          `json:"note"`
+	CreatedBy string          `json:"created_by"`
+	CreatedAt int64           `json:"created_at"`
+}
+
+type PolicyGrantResult struct {
+	ID int64 `json:"id"`
+}
+
+type PolicyDecision struct {
+	Allow  bool   `json:"allow"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
+	Scope  string `json:"scope"`
+}
+
+type PolicyExplainResult struct {
+	Subject  string         `json:"subject"`
+	Op       string         `json:"op"`
+	Resource string         `json:"resource"`
+	Decision PolicyDecision `json:"decision"`
+	Trace    []string       `json:"trace"`
 }

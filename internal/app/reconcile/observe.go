@@ -9,10 +9,10 @@ import (
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // subject is one reconciled service: desired, observed, drift.
@@ -34,8 +34,8 @@ func reconciled(r svc.Record) bool {
 // empty) and computes their drift. total is the number of records.
 func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, error) {
 	var recs []svc.Record
-	approvals := map[string]int{}
-	err := m.Store.Read(ctx, func(tx ports.Tx) error {
+	approvals := map[string][]string{}
+	err := m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		if recs, err = tx.ListServices(); err != nil {
 			return err
@@ -43,8 +43,8 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 		for _, r := range recs {
 			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
 				if _, err := tx.GetApproval(r.Name, k); err == nil {
-					approvals[r.Name]++
-				} else if !errors.Is(err, ports.ErrNotFound) {
+					approvals[r.Name] = append(approvals[r.Name], k)
+				} else if !errors.Is(err, port.ErrNotFound) {
 					return err
 				}
 			}
@@ -118,11 +118,11 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	return out, len(recs), nil
 }
 
-func (m *Module) observe(ctx context.Context, r svc.Record, approvals int, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
+func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
 	t := dr.Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.UnitDigest,
 		Desired: r.Spec.Desired, Containers: r.Spec.Containers, UID: -1, GID: -1,
 		Rendered: r.Origin != svc.OriginRegistered && r.State == svc.StateInstalled,
-		Plain:    svc.Plain(r, approvals, m.Env.OpsUser, m.Env.OpsGroup)}
+		Plain:    svc.Classify(r, approvals, m.Env.Ops()).Plain}
 	if t.Rendered {
 		t.ExecStart = append([]string{svc.BinaryPath(m.Env.Layout.Root, r.Spec)}, r.Spec.ExecStart[1:]...)
 		t.User, t.Group = r.Spec.User, r.Spec.Group
@@ -146,7 +146,7 @@ func (m *Module) observe(ctx context.Context, r svc.Record, approvals int, liste
 					o.Process = &dr.Process{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
 				}
 			}
-		case errors.Is(err, ports.ErrNotFound):
+		case errors.Is(err, port.ErrNotFound):
 			o.LoadState = "not-found"
 		default:
 			return subject{}, err
@@ -157,7 +157,7 @@ func (m *Module) observe(ctx context.Context, r svc.Record, approvals int, liste
 		switch {
 		case err == nil:
 			o.UnitFile, o.UnitDigest = dr.FilePresent, svc.TextDigest(text)
-		case errors.Is(err, ports.ErrNotFound):
+		case errors.Is(err, port.ErrNotFound):
 			o.UnitFile = dr.FileMissing
 		default:
 			o.UnitFile = dr.FileUnreadable

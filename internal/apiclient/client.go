@@ -58,7 +58,7 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 		return err
 	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
-	if err := api.WriteFrame(c.c, api.Request{V: api.Version, ID: id, Op: op, Params: pb}); err != nil {
+	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb}); err != nil {
 		return &UnavailableError{err}
 	}
 	for {

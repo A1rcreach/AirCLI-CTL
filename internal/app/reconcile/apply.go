@@ -2,28 +2,15 @@ package reconcile
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
-
-// actor is who a correction runs for: an admin (apply) or the daemon (auto).
-type actor struct {
-	UID  uint32
-	PID  int32
-	User string
-}
-
-var daemonActor = actor{UID: 0, User: "airctld (auto policy)"}
 
 // actions returns the executable actions permitted at level ("apply"
 // accepts apply and auto items, "auto" only auto items), enable/disable
@@ -62,7 +49,6 @@ func (m *Module) apply(c *kit.Call) (any, error) {
 	if d := digest(subs); d != sp.digest {
 		return nil, kit.Conflict("actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
 	}
-	who := actor{UID: c.P.UID, PID: c.P.PID, User: c.P.User}
 	res := api.ApplyResult{PlanID: id, Applied: []api.Correction{}}
 	reported := 0
 	for _, s := range subs {
@@ -71,7 +57,7 @@ func (m *Module) apply(c *kit.Call) (any, error) {
 		if len(acts) == 0 {
 			continue
 		}
-		opID, err := m.correct(c.Ctx, who, s, acts, "apply "+id)
+		opID, err := m.correct(c.Ctx, api.OpReconcileApply, c.Subject.UID, s, acts, "apply "+id)
 		if c.OpID == "" {
 			c.OpID = opID
 		}
@@ -97,7 +83,7 @@ func undoOf(action, unit string) journal.Step {
 	}
 }
 
-func verify(st ports.UnitStatus, action string) bool {
+func verify(st port.UnitStatus, action string) bool {
 	switch action {
 	case dr.ActStart:
 		return st.ActiveState == "active" || st.ActiveState == "activating"
@@ -110,17 +96,50 @@ func verify(st ports.UnitStatus, action string) bool {
 	}
 }
 
+// correctOp implements reconcile.correct: the reconciler (an internal
+// subject, authorized by policy like any caller) executes the corrections
+// the auto policy permits on one service, re-observed now.
+func (m *Module) correctOp(c *kit.Call) (any, error) {
+	p := c.Params.(*api.ReconcileCorrectParams)
+	subs, _, err := m.snapshot(c.Ctx, []string{p.Name})
+	if err != nil {
+		return nil, err
+	}
+	if len(subs) != 1 {
+		return nil, kit.NotFound("service %s is not reconciled", p.Name)
+	}
+	s := subs[0]
+	if err := kit.Stale(c.Grant, s.rec.Revision); err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, a := range p.Actions {
+		want[a] = true
+	}
+	var acts []string
+	for _, a := range actions(s.drift, dr.PermitAuto) {
+		if want[a] {
+			acts = append(acts, a)
+		}
+	}
+	if len(acts) == 0 {
+		return api.OpResult{Message: "nothing to correct"}, nil
+	}
+	opID, err := m.correct(c.Ctx, api.OpReconcileCorrect, c.Subject.UID, s, acts, "auto policy")
+	c.OpID = opID
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: opID, Message: "corrected " + strings.Join(acts, ",")}, nil
+}
+
 // correct runs actions on one service through the journal: begin (the
 // record must not have moved) → undo persisted → act → verify live state →
-// commit together with an audit record. Failures roll back and are audited.
-func (m *Module) correct(ctx context.Context, who actor, s subject, acts []string, reason string) (string, error) {
+// commit. Failures roll back. The dispatcher audits the request.
+func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subject, acts []string, reason string) (string, error) {
 	unit := s.rec.Unit
 	plan := map[string]any{"unit": unit, "actions": acts, "reason": reason, "fingerprint": s.fp}
-	pb, _ := json.Marshal(plan)
-	sum := sha256.Sum256(pb)
-	entry := audit.Entry{UID: who.UID, PID: who.PID, User: who.User, Op: "reconcile.correct",
-		Request: hex.EncodeToString(sum[:]), Decision: "allow", Reason: reason + ": " + s.rec.Name + " " + strings.Join(acts, ",")}
-	op, err := m.Journal.Begin(ctx, string(api.OpReconcileApply), s.rec.Name, who.UID, plan, func(tx ports.Tx) error {
+	op, err := m.Journal.Begin(ctx, string(opType), s.rec.Name, uid, plan, func(tx port.Tx) error {
 		cur, err := tx.GetService(s.rec.Name)
 		if err != nil {
 			return err
@@ -135,11 +154,6 @@ func (m *Module) correct(ctx context.Context, who actor, s subject, acts []strin
 	}
 	fail := func(cause error) (string, error) {
 		err := op.Abort(ctx, cause)
-		e := entry
-		e.TS, e.OpID, e.Outcome, e.Code = m.Env.Now().Unix(), op.ID(), "error", string(api.AsError(kit.Map(cause)).Code)
-		if werr := m.Store.Write(context.WithoutCancel(ctx), func(tx ports.Tx) error { _, err := tx.AppendAudit(e); return err }); werr != nil {
-			m.logErr("audit write failed", "err", werr)
-		}
 		m.publish(ctx, "reconcile.failed", s.rec.Name, cause.Error())
 		return op.ID(), err
 	}
@@ -182,13 +196,7 @@ func (m *Module) correct(ctx context.Context, who actor, s subject, acts []strin
 			return fail(kit.Errorf(api.CodeUnit, "%s %s did not converge: %s/%s (%s)", a, unit, st.ActiveState, st.SubState, st.UnitFileState))
 		}
 	}
-	err = op.Commit(ctx, func(tx ports.Tx) error {
-		e := entry
-		e.TS, e.OpID, e.Outcome = m.Env.Now().Unix(), op.ID(), "ok"
-		_, err := tx.AppendAudit(e)
-		return err
-	})
-	if err != nil {
+	if err := op.Commit(ctx, nil); err != nil {
 		return fail(err)
 	}
 	m.publish(ctx, "reconcile.corrected", s.rec.Name, strings.Join(acts, ",")+" ("+reason+")")

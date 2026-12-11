@@ -8,7 +8,7 @@ import (
 
 func TestFramesAndStrictDecode(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteFrame(&buf, Request{V: 1, ID: "1", Op: OpWhoami}); err != nil {
+	if err := WriteFrame(&buf, Request{ID: "1", Op: OpWhoami}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadFrame(&buf); err != nil {

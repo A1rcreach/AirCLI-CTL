@@ -3,5 +3,5 @@ package svc
 import (
 	_ "os/exec"
 
-	_ "github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
+	_ "github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
 )

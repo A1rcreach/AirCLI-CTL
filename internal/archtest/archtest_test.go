@@ -22,14 +22,21 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{
-		"internal/cli/bad.go:layer":              false, // cli imports store
-		"internal/domain/x/bad.go:layer":         false, // domain imports platform
-		"internal/app/svc/bad.go:layer":          false, // app imports platform
-		"internal/app/svc/bad.go:exec":           false, // os/exec outside execx
-		"internal/platform/foo/bad.go:systemctl": false,
-		"cmd/tool/bad.go:shell":                  false,
-		"internal/api/bad.go:version":            false, // V2 identifier and comment
-		"docs/architecture/x.md:version":         false,
+		"internal/cli/bad.go:layer":               false, // cli imports an adapter
+		"internal/domain/x/bad.go:layer":          false, // domain imports a primitive
+		"internal/app/svc/bad.go:layer":           false, // app imports an adapter
+		"internal/app/svc/bad.go:exec":            false, // os/exec outside execx
+		"internal/adapter/foo/bad.go:layer":       false, // sibling adapters
+		"internal/adapter/foo/bad.go:systemctl":   false,
+		"internal/adapter/foo/dbus.go:thirdparty": false, // godbus outside dbusx
+		"internal/domain/y/bad.go:pure":           false, // os + time.Now in L1
+		"internal/port/bad.go:port-shape":         false,
+		"internal/app/svc2/bad.go:secret-literal": false,
+		"internal/app/svc2/bad.go:policy-entry":   false,
+		"internal/daemon/bad.go:layer":            false, // daemon sees only api and core
+		"cmd/tool/bad.go:shell":                   false,
+		"internal/api/bad.go:version":             false, // V2 identifier and comment
+		"docs/architecture/x.md:version":          false,
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

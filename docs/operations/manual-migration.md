@@ -10,7 +10,8 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 |---|---|---|---|
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
 | `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as approve` / `sandbox approve`（旧批准绑定的是旧 spec，不能沿用） |
-| `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 表 `policy` | `airctl policy set-admin-groups …`；管理用户无命令，见 §4 |
+| `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 表 `policy` | `airctl policy set-admin-groups …`、`airctl policy set-admin-users …` |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_grants`（安装时种一条：`ops` 组可对普通服务 start/stop/restart/backup） | 按需 `airctl policy grant GROUP --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `unit_backups` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `key generate` 重新生成 |
@@ -30,7 +31,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 4. 停旧 broker：`systemctl disable --now airctl-broker.socket`，确认没有 `airctl-broker@*.service` 实例在跑。
 5. 删除旧规则与单元：`rm /etc/sudoers.d/airctl /etc/sudoers.d/ops-airctl`（存在才删），`visudo -c`；`rm /etc/systemd/system/airctl-broker.socket /etc/systemd/system/airctl-broker@.service`；`systemctl daemon-reload`。
 6. 安装：`./airctl-<ver>-linux-amd64 admin install`。它会建（或复用）ops、把 `/aircreach` 布局定型到新权限（根 3771、分类目录 3770 root:ops、`.system` 0755、`state` 0700）、装单元并启动，最后打印 health。
-7. 冒烟：普通用户 `airctl whoami`（角色 anyone）、管理员 `airctl whoami`（admin）、`airctl audit verify`。
+7. 冒烟：普通用户 `airctl whoami`（角色 anyone）、管理员 `airctl whoami`（admin）、`airctl audit verify`、`airctl policy show`（应有 `ops` 组的种子授权）。
 
 ## 3. 重建服务（按 installs.json 的 type 分三类）
 
@@ -43,16 +44,24 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项）；需要的话用 `airctl service set-desired NAME --port P… --policy apply|auto` 补上期望端口和策略（默认 report，旧数据里没有对应字段）；`airctl service list --all` 里旧 unit 的分类正确。
 
+### 3.1 服务操作授权（策略收紧）
+
+旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（uid 0、管理组、管理用户）和被授权的组能操作服务。安装时自动种一条授权：`ops` 组可对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup`。
+
+1. 列出旧版实际在用服务操作的人/组（旧审计 `audit.jsonl` 中 `op` 以 `service.` 开头的记录）。
+2. 为每个需要的组授权，例如：`airctl policy grant devs --ops service.* --kinds server,workspace --note "旧版普通服务操作"`；只给特定服务：`--services a,b`；需要覆盖非普通服务时才加 `--allow-privileged`（慎用）。
+3. 用 `airctl policy explain --as USER OP SERVICE` 逐个核对决定与规则；`airctl policy show` 查看全部授权，`airctl policy revoke ID` 撤销。
+4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），ops 组成员通过上面的授权操作服务。
+
 ## 4. 没有命令的登记动作（直接写库）
 
-只有这些动作需要直接写库：把**已存在的**组/用户/管理用户登记为 airctl 管理。
+只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（管理组、管理用户、组授权都有命令，不要直接写 `policy` / `policy_grants` 表。）
 
 1. `systemctl stop airctl.socket airctl.service`
 2. `cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-manual`
 3. 按需执行（`sqlite3 /aircreach/.system/state/airctl.db`）：
    - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO groups(name, created_at) VALUES('<组>', strftime('%s','now'));`
    - 旧版创建的登录用户 / bot（bot = bots 组成员）：`INSERT INTO users(name, kind, created_at) VALUES('<用户>', 'human'|'bot', strftime('%s','now'));`
-   - 管理用户（policy.json 的 admin_users）：`INSERT OR REPLACE INTO policy(key, value) VALUES('admin_users', '["<用户>"]');`（管理组用 §2 之后的 `policy set-admin-groups` 命令设置）
 4. `chmod 600 airctl.db; chown root:root airctl.db`，`systemctl start airctl.socket`
 5. `airctl audit anchor`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
 

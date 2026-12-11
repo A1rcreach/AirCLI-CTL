@@ -112,13 +112,22 @@ func (e *env) printJSON(raw json.RawMessage) error {
 }
 
 // write performs a confirmed write operation and prints its OpResult.
+// confirm asks prompt unless --yes was given.
+func (e *env) confirm(prompt string) error {
+	if e.yes {
+		return nil
+	}
+	fmt.Fprintf(e.out, "%s [y/N] ", prompt)
+	line, _ := bufio.NewReader(e.in).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+		return usagef("not confirmed (use --yes)")
+	}
+	return nil
+}
+
 func (e *env) write(op api.Op, params any, prompt string) error {
-	if !e.yes {
-		fmt.Fprintf(e.out, "%s [y/N] ", prompt)
-		line, _ := bufio.NewReader(e.in).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			return usagef("not confirmed (use --yes)")
-		}
+	if err := e.confirm(prompt); err != nil {
+		return err
 	}
 	var r api.OpResult
 	return e.call(op, params, &r, func() {

@@ -8,12 +8,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Events stores events and wakes followers (implements kit.Publisher).
 type Events struct {
-	Store ports.Store
+	Store port.Store
 	Now   func() time.Time
 	Log   *slog.Logger
 	// OnPublish, when set, is told the kind of every published event.
@@ -36,8 +36,8 @@ func (e *Events) waiter() <-chan struct{} {
 
 // Publish appends an event and wakes followers.
 func (e *Events) Publish(ctx context.Context, kind, subject, data string) {
-	err := e.Store.Write(context.WithoutCancel(ctx), func(tx ports.Tx) error {
-		_, err := tx.AppendEvent(ports.Event{TS: e.Now().Unix(), Kind: kind, Subject: subject, Data: data})
+	err := e.Store.Write(context.WithoutCancel(ctx), func(tx port.Tx) error {
+		_, err := tx.AppendEvent(port.Event{TS: e.Now().Unix(), Kind: kind, Subject: subject, Data: data})
 		return err
 	})
 	if err != nil && e.Log != nil {
@@ -54,7 +54,7 @@ func (e *Events) Publish(ctx context.Context, kind, subject, data string) {
 	}
 }
 
-func toAPI(es []ports.Event) []api.Event {
+func toAPI(es []port.Event) []api.Event {
 	out := make([]api.Event, 0, len(es))
 	for _, e := range es {
 		out = append(out, api.Event{Seq: e.Seq, TS: e.TS, Kind: e.Kind, Subject: e.Subject, Data: e.Data})
@@ -62,9 +62,9 @@ func toAPI(es []ports.Event) []api.Event {
 	return out
 }
 
-func (e *Events) since(ctx context.Context, seq int64, limit int) ([]ports.Event, error) {
-	var es []ports.Event
-	err := e.Store.Read(ctx, func(tx ports.Tx) error {
+func (e *Events) since(ctx context.Context, seq int64, limit int) ([]port.Event, error) {
+	var es []port.Event
+	err := e.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		es, err = tx.ListEvents(seq, limit)
 		return err
@@ -114,7 +114,7 @@ func (e *Events) handle(c *kit.Call) (any, error) {
 // state changes as unit.state, finished jobs as unit.job and unit file
 // changes as unit.files events; it re-subscribes when the set of units
 // changes (checked whenever an event is published, and every minute).
-func (e *Events) WatchUnits(ctx context.Context, u ports.Units, units func(context.Context) ([]string, error)) {
+func (e *Events) WatchUnits(ctx context.Context, u port.Units, units func(context.Context) ([]string, error)) {
 	var cancel context.CancelFunc = func() {}
 	current := ""
 	for {
@@ -138,9 +138,9 @@ func (e *Events) WatchUnits(ctx context.Context, u ports.Units, units func(conte
 					go func() {
 						for ev := range ch {
 							switch ev.Kind {
-							case ports.UnitJob:
+							case port.UnitJob:
 								e.Publish(ctx, "unit.job", ev.Unit, ev.Result)
-							case ports.UnitFilesEvent:
+							case port.UnitFilesEvent:
 								e.Publish(ctx, "unit.files", "", "")
 							default:
 								e.Publish(ctx, "unit.state", ev.Unit, ev.ActiveState+"/"+ev.SubState)

@@ -21,6 +21,7 @@ type Entry struct {
 	Op       string `json:"op"`
 	Request  string `json:"request_sha256"`
 	Decision string `json:"decision"` // allow|deny|invalid
+	Rule     string `json:"rule"`     // policy rule that decided ("" for invalid requests)
 	Reason   string `json:"reason"`
 	Outcome  string `json:"outcome"` // ok|error
 	Code     string `json:"code"`

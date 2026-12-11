@@ -21,7 +21,7 @@ import (
 	"path"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // States.
@@ -77,14 +77,14 @@ type Effects interface {
 // reached its target (then commit runs in the same transaction as the
 // state change). A nil Verify means "always roll back".
 type Recoverer struct {
-	Verify func(ctx context.Context, op ports.Operation) (done bool, commit func(ports.Tx) error, err error)
+	Verify func(ctx context.Context, op port.Operation) (done bool, commit func(port.Tx) error, err error)
 }
 
 // Journal drives operations.
 type Journal struct {
-	Store      ports.Store
+	Store      port.Store
 	Effects    Effects
-	Files      ports.Files
+	Files      port.Files
 	BackupRoot string // <state>/backups
 	Now        func() time.Time
 	Recoverers map[string]Recoverer
@@ -93,7 +93,7 @@ type Journal struct {
 // Op is one running operation.
 type Op struct {
 	j    *Journal
-	rec  ports.Operation
+	rec  port.Operation
 	undo []Step
 	seq  int
 }
@@ -102,7 +102,7 @@ type Op struct {
 func (o *Op) ID() string { return o.rec.ID }
 
 // Record returns the persisted operation.
-func (o *Op) Record() ports.Operation { return o.rec }
+func (o *Op) Record() port.Operation { return o.rec }
 
 func newID() string {
 	var b [8]byte
@@ -112,7 +112,7 @@ func newID() string {
 
 // Begin records a planned operation. check runs in the same transaction
 // (to reserve objects / reject conflicts atomically).
-func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(ports.Tx) error) (*Op, error) {
+func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
 	if _, ok := j.Recoverers[typ]; !ok {
 		return nil, fmt.Errorf("operation type %s has no recoverer", typ)
 	}
@@ -121,8 +121,8 @@ func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, pl
 		return nil, err
 	}
 	now := j.Now().Unix()
-	o := &Op{j: j, rec: ports.Operation{ID: newID(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
-	err = j.Store.Write(ctx, func(tx ports.Tx) error {
+	o := &Op{j: j, rec: port.Operation{ID: newID(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
+	err = j.Store.Write(ctx, func(tx port.Tx) error {
 		if check != nil {
 			if err := check(tx); err != nil {
 				return err
@@ -149,11 +149,11 @@ func (o *Op) BackupDir() (string, error) {
 	return dir, nil
 }
 
-func (o *Op) save(ctx context.Context, fn func(ports.Tx) error) error {
+func (o *Op) save(ctx context.Context, fn func(port.Tx) error) error {
 	ub, _ := json.Marshal(o.undo)
 	o.rec.Undo = string(ub)
 	o.rec.UpdatedAt = o.j.Now().Unix()
-	return o.j.Store.Write(ctx, func(tx ports.Tx) error {
+	return o.j.Store.Write(ctx, func(tx port.Tx) error {
 		if err := tx.UpdateOp(o.rec); err != nil {
 			return err
 		}
@@ -192,7 +192,7 @@ func (o *Op) Applied(ctx context.Context) error {
 
 // Commit finishes the operation; fn's database changes commit atomically
 // with the state change.
-func (o *Op) Commit(ctx context.Context, fn func(ports.Tx) error) error {
+func (o *Op) Commit(ctx context.Context, fn func(port.Tx) error) error {
 	o.rec.State = Committed
 	return o.save(ctx, fn)
 }
@@ -239,8 +239,8 @@ type RecoveryReport struct {
 // Recover resolves every unfinished operation.
 func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	var rep RecoveryReport
-	var ops []ports.Operation
-	if err := j.Store.Read(ctx, func(tx ports.Tx) error {
+	var ops []port.Operation
+	if err := j.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
 		ops, err = tx.UnfinishedOps()
 		return err

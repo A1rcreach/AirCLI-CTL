@@ -507,18 +507,100 @@ func (e *env) auditCmd() *cobra.Command {
 }
 
 func (e *env) policyCmd() *cobra.Command {
-	show := &cobra.Command{Use: "show", Short: "admin policy (admin)", Args: cobra.NoArgs,
+	show := &cobra.Command{Use: "show", Short: "admin lists and group grants (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.PolicyResult
 			return e.call(api.OpPolicyShow, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "admin groups: %s\nadmin users: %s\n", strings.Join(r.AdminGroups, ","), strings.Join(r.AdminUsers, ","))
+				var rows [][]string
+				for _, g := range r.Grants {
+					sel := "plain services"
+					if !g.Selector.PlainOnly {
+						sel = "any service"
+					}
+					if len(g.Selector.Names) > 0 {
+						sel += " named " + strings.Join(g.Selector.Names, ",")
+					}
+					if len(g.Selector.Kinds) > 0 {
+						sel += " of kind " + strings.Join(g.Selector.Kinds, ",")
+					}
+					rows = append(rows, []string{fmt.Sprint(g.ID), g.Group, strings.Join(g.Ops, ","), sel, g.Note})
+				}
+				if len(rows) > 0 {
+					fmt.Fprintln(e.out)
+					e.table("ID\tGROUP\tOPS\tSERVICES\tNOTE", rows)
+				}
 			})
 		}}
-	set := e.yesFlag(&cobra.Command{Use: "set-admin-groups G[,G...]", Short: "set the admin groups (admin)", Args: cobra.ExactArgs(1),
+	setGroups := e.yesFlag(&cobra.Command{Use: "set-admin-groups G[,G...]", Short: "set the admin groups (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpPolicySetAdminGroups, api.PolicyGroupsParams{Groups: strings.Split(a[0], ",")}, fmt.Sprintf("set admin groups to %s?", a[0]))
 		}})
-	return group("policy", "admin policy", show, set)
+	setUsers := e.yesFlag(&cobra.Command{Use: "set-admin-users [U[,U...]]", Short: "set the admin users (admin; empty clears)", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			users := []string{}
+			if len(a) == 1 && a[0] != "" {
+				users = strings.Split(a[0], ",")
+			}
+			return e.write(api.OpPolicySetAdminUsers, api.PolicyUsersParams{Users: users}, fmt.Sprintf("set admin users to %q?", strings.Join(users, ",")))
+		}})
+	var p api.PolicyGrantParams
+	var ops, names, kinds string
+	grant := e.yesFlag(&cobra.Command{Use: "grant GROUP --ops OP[,OP...]", Short: "grant a group service operations (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			p.Group, p.Ops, p.Services, p.Kinds = a[0], split(ops), split(names), split(kinds)
+			what := "plain services"
+			if p.AllowPrivileged {
+				what = "ANY service, privileged ones included"
+			}
+			if err := e.confirm(fmt.Sprintf("grant group %s %s on %s?", p.Group, ops, what)); err != nil {
+				return err
+			}
+			var r api.PolicyGrantResult
+			return e.call(api.OpPolicyGrant, p, &r, func() { fmt.Fprintf(e.out, "grant %d added\n", r.ID) })
+		}})
+	grant.Flags().StringVar(&ops, "ops", "", "service operations (e.g. service.start,service.stop or service.*)")
+	grant.Flags().StringVar(&names, "services", "", "only these services (default: all)")
+	grant.Flags().StringVar(&kinds, "kinds", "", "only services of these kinds (default: all)")
+	grant.Flags().BoolVar(&p.AllowPrivileged, "allow-privileged", false, "also cover services that are not plain")
+	grant.Flags().StringVar(&p.Note, "note", "", "why the grant exists")
+	_ = grant.MarkFlagRequired("ops")
+	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "remove a group grant (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			id, err := strconv.ParseInt(a[0], 10, 64)
+			if err != nil || id <= 0 {
+				return usagef("grant id must be a positive number")
+			}
+			return e.write(api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, fmt.Sprintf("revoke grant %d?", id))
+		}})
+	var as string
+	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			q := api.PolicyExplainParams{As: as, Op: a[0]}
+			if len(a) == 2 {
+				q.Resource = a[1]
+			}
+			var r api.PolicyExplainResult
+			return e.call(api.OpPolicyExplain, q, &r, func() {
+				verdict := "DENY"
+				if r.Decision.Allow {
+					verdict = "ALLOW"
+				}
+				fmt.Fprintf(e.out, "%s %s %s: %s by %s (%s)\n", r.Subject, r.Op, r.Resource, verdict, r.Decision.Rule, r.Decision.Reason)
+				for _, s := range r.Trace {
+					fmt.Fprintln(e.out, "  -", s)
+				}
+			})
+		}}
+	explain.Flags().StringVar(&as, "as", "", "explain for another user (admin)")
+	return group("policy", "admin lists and group grants", show, setGroups, setUsers, grant, revoke, explain)
+}
+
+func split(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
 }
 
 func sortRows(rows [][]string) {

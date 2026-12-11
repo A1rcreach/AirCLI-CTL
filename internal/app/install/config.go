@@ -3,8 +3,12 @@ package install
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -66,22 +70,39 @@ func DefaultConfig() Config {
 		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"}}
 }
 
+// required are the fields a configuration file must set explicitly: a
+// file that leaves one out refuses to start instead of silently running
+// on a default root, account or socket.
+var required = []string{"root", "ops_user", "ops_group", "unit_dir", "sshd_config_dir", "sshd", "ssh_unit", "apt_get", "socket"}
+
+// Validate checks every field and reports all problems at once, each
+// naming its field.
 func (c Config) Validate() error {
-	for _, p := range []string{c.Root, c.UnitDir, c.SshdConfig, c.SshdBinary, c.AptGet, c.Socket} {
-		if err := validate.AbsPath(p); err != nil {
-			return err
+	var errs []error
+	bad := func(field string, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("field %q: %w", field, err))
 		}
 	}
-	if _, ok := LogLevels[c.Log.Level]; !ok {
-		return fmt.Errorf("log.level %q: want debug, info, warn or error", c.Log.Level)
+	for field, p := range map[string]string{"root": c.Root, "unit_dir": c.UnitDir, "sshd_config_dir": c.SshdConfig,
+		"sshd": c.SshdBinary, "apt_get": c.AptGet, "socket": c.Socket} {
+		bad(field, validate.AbsPath(p))
 	}
+	bad("ops_user", validate.UserName(c.OpsUser, "ops_user"))
+	bad("ops_group", validate.UserName(c.OpsGroup, "ops_group"))
+	bad("ssh_unit", validate.UnitName(c.SshUnit))
 	if c.ReconcileInterval < 0 || c.ReconcileInterval > 86400 {
-		return fmt.Errorf("reconcile_interval_seconds must be 0..86400")
+		bad("reconcile_interval_seconds", fmt.Errorf("%d is out of range 0..86400", c.ReconcileInterval))
 	}
-	if err := validate.UserName(c.OpsUser, "ops_user"); err != nil {
-		return err
+	for _, ch := range c.NotifyChannels {
+		// the inbox is always on; no further channel is implemented yet
+		bad("notify_channels", fmt.Errorf("channel %q is not implemented", ch))
 	}
-	return validate.UserName(c.OpsGroup, "ops_group")
+	if _, ok := LogLevels[c.Log.Level]; !ok {
+		bad("log.level", fmt.Errorf("%q: want debug, info, warn or error", c.Log.Level))
+	}
+	sort.Slice(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
+	return errors.Join(errs...)
 }
 
 // LoadConfig reads and strictly decodes the configuration.
@@ -92,28 +113,69 @@ func LoadConfig(fs port.Files, path string) (Config, error) {
 	}
 	c, err := ParseConfig(b)
 	if err != nil {
-		return c, fmt.Errorf("config %s: %w", path, err)
+		return c, fmt.Errorf("config %s (refusing to start): %w", path, err)
 	}
 	return c, nil
 }
 
-func decodeStrict(b []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if dec.More() {
-		return fmt.Errorf("trailing data")
-	}
-	return nil
-}
-
-// ParseConfig strictly decodes a configuration over the defaults.
+// ParseConfig strictly decodes a configuration over the defaults: the
+// file must be one JSON object without unknown or repeated fields, set
+// every required field, and pass Validate.
 func ParseConfig(b []byte) (Config, error) {
 	c := DefaultConfig()
-	if err := decodeStrict(b, &c); err != nil {
+	keys, err := topLevelKeys(b)
+	if err != nil {
+		return c, err
+	}
+	var missing []string
+	for _, k := range required {
+		if !keys[k] {
+			missing = append(missing, k)
+		}
+	}
+	if len(missing) > 0 {
+		return c, fmt.Errorf("missing required field(s): %s", strings.Join(missing, ", "))
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
 		return c, err
 	}
 	return c, c.Validate()
+}
+
+// topLevelKeys returns the keys of the single JSON object in b and
+// refuses anything else: empty input, another JSON type, repeated keys,
+// trailing data.
+func topLevelKeys(b []byte) (map[string]bool, error) {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, fmt.Errorf("the file is empty")
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, fmt.Errorf("want one JSON object")
+	}
+	keys := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		k := t.(string)
+		if keys[k] {
+			return nil, fmt.Errorf("field %q appears twice", k)
+		}
+		keys[k] = true
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return nil, fmt.Errorf("field %q: %w", k, err)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("trailing data after the JSON object")
+	}
+	return keys, nil
 }

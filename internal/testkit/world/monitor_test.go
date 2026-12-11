@@ -1,0 +1,252 @@
+package world
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+func scan(t *testing.T, w *World) api.MonitorScanInfo {
+	t.Helper()
+	var r api.MonitorScanInfo
+	w.Must("alice", api.OpMonitorScan, api.Empty{}, &r)
+	return r
+}
+
+func items(t *testing.T, w *World) api.MonitorItemsResult {
+	t.Helper()
+	var r api.MonitorItemsResult
+	w.Must("alice", api.OpMonitorItems, api.MonitorItemsParams{}, &r)
+	return r
+}
+
+func paths(col []api.MonitorItem) string {
+	var out []string
+	for _, it := range col {
+		out = append(out, strings.TrimPrefix(it.Path, Root+"/"))
+	}
+	sort.Strings(out)
+	return strings.Join(out, ",")
+}
+
+func findings(t *testing.T, w *World, open bool) []api.MonitorFinding {
+	t.Helper()
+	var r api.MonitorFindingsResult
+	w.Must("alice", api.OpMonitorFindings, api.MonitorFindingsParams{Open: open}, &r)
+	return r.Findings
+}
+
+func finding(fs []api.MonitorFinding, kind, subject string) *api.MonitorFinding {
+	for i := range fs {
+		if fs[i].Kind == kind && fs[i].Subject == subject {
+			return &fs[i]
+		}
+	}
+	return nil
+}
+
+// fsSnapshot is every path with its metadata and content.
+func fsSnapshot(w *World) map[string]string {
+	out := map[string]string{}
+	for p := range w.Files.M {
+		data, info, err := w.Files.ReadFile(p, 1<<20)
+		if err != nil {
+			st, _ := w.Files.Stat(p)
+			out[p] = strings.Join([]string{"dir", string(rune(st.Mode)), string(rune(st.UID)), string(rune(st.GID))}, "|")
+			continue
+		}
+		out[p] = strings.Join([]string{string(data), string(rune(info.Mode)), string(rune(info.UID)), string(rune(info.GID))}, "|")
+	}
+	return out
+}
+
+// Monitor acceptance 1, 3, 5, 8: columns, symlink escape without touching
+// the target, report-only, one fresh finding over ten scans.
+func TestMonitorItemsAndFindings(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Files.EnsureDir(Root+"/server/b", layout.ServiceMode, 1001, 1001)
+	_ = w.Files.WriteFile(Root+"/stray.txt", []byte("x"), 0o644, 0, 0)
+	w.Tree.Link(Root+"/server/a/link", "/etc/shadow")
+	before := fsSnapshot(w)
+	users, _ := w.Accounts.Users()
+
+	r := scan(t, w)
+	if !r.Complete || r.New == 0 {
+		t.Fatalf("scan %+v", r)
+	}
+	it := items(t, w)
+	if paths(it.Registered) != "server/a" || paths(it.Unregistered) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".system") {
+		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Registered), paths(it.Unregistered), paths(it.System))
+	}
+	var bob api.MonitorItemsResult
+	if err := w.As("bob", api.OpMonitorItems, api.MonitorItemsParams{}, &bob); Code(err) != api.CodeDenied {
+		t.Fatalf("bob reads monitor items: %v", err)
+	}
+	fs := findings(t, w, true)
+	if f := finding(fs, "symlink_escape", Root+"/server/a/link"); f == nil || !strings.Contains(f.Detail, "/etc/shadow") {
+		t.Fatalf("symlink escape missing: %+v", fs)
+	}
+	if w.Tree.Visited["/etc/shadow"] != 0 {
+		t.Fatal("the scan looked at the symlink target")
+	}
+	if finding(fs, "unregistered", Root+"/server/b") == nil || finding(fs, "unregistered", Root+"/stray.txt") == nil {
+		t.Fatalf("unregistered findings: %+v", fs)
+	}
+	for i := 0; i < 9; i++ {
+		if r := scan(t, w); r.New != 0 {
+			t.Fatalf("scan %d reported %d new findings", i+2, r.New)
+		}
+	}
+	if n := countEvents(t, w, "monitor.finding", Root+"/server/b"); n != 1 {
+		t.Fatalf("finding announced %d times over 10 scans", n)
+	}
+	// report only: the filesystem and the accounts are untouched, and the
+	// unregistered directory is no obstacle to service operations
+	after := fsSnapshot(w)
+	if len(after) != len(before) {
+		t.Fatalf("monitor changed the filesystem: %d → %d entries", len(before), len(after))
+	}
+	for p, v := range before {
+		if after[p] != v {
+			t.Fatalf("monitor changed %s", p)
+		}
+	}
+	if users2, _ := w.Accounts.Users(); len(users2) != len(users) {
+		t.Fatal("monitor changed accounts")
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "a"}, nil)
+
+	// gone for two complete full scans → resolved
+	_ = w.Files.RemoveTree(Root + "/server/b")
+	scan(t, w)
+	if finding(findings(t, w, true), "unregistered", Root+"/server/b") == nil {
+		t.Fatal("resolved after one scan")
+	}
+	scan(t, w)
+	if finding(findings(t, w, true), "unregistered", Root+"/server/b") != nil {
+		t.Fatal("not resolved after two scans")
+	}
+	if f := finding(findings(t, w, false), "unregistered", Root+"/server/b"); f == nil || f.ResolvedAt == 0 {
+		t.Fatalf("resolved finding not kept: %+v", f)
+	}
+	if paths(items(t, w).Unregistered) != "stray.txt" {
+		t.Fatal("removed item still listed")
+	}
+}
+
+// Monitor acceptance 2: a tree event lists a new entry within 2s; with
+// only overflows, the full scan finds it.
+func TestMonitorTreeEventsAndOverflow(t *testing.T) {
+	w := New(t)
+	m := w.App.Scheduler.Monitor
+	m.Debounce = 10 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	wait := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Contains(paths(items(t, w).Unregistered), want) {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("%s not listed within 2s", want)
+	}
+	_ = w.Files.EnsureDir(Root+"/workspace/c", layout.ServiceMode, 0, 0)
+	w.Watcher.C <- port.TreeEvent{Path: Root + "/workspace/c", Op: port.TreeCreate}
+	wait("workspace/c")
+	_ = w.Files.EnsureDir(Root+"/workspace/d", layout.ServiceMode, 0, 0)
+	w.Watcher.C <- port.TreeEvent{Path: Root, Op: port.TreeOverflow}
+	wait("workspace/d")
+}
+
+// Monitor acceptance 4: an fd outside the service is an external
+// dependency until declared.
+func TestMonitorExternalDependency(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Procs.Extra = []port.ProcessInfo{{PID: 900, UID: 1001}}
+	w.Procs.Links = map[uint32][]dm.ObservedPath{900: {
+		{Path: Root + "/server/a", Source: dm.FromCwd, Detail: "cwd"},
+		{Path: "/usr/bin/python3", Source: dm.FromExe, Detail: "exe"},
+		{Path: "/srv/data/x", Source: dm.FromFD, Detail: "fd 7"},
+	}}
+	scan(t, w)
+	f := finding(findings(t, w, true), "external_dep", Root+"/server/a")
+	if f == nil || f.Severity != "warn" || f.Declared || !strings.Contains(f.Detail, "/srv/data/x via process.fd") {
+		t.Fatalf("external dependency: %+v", findings(t, w, true))
+	}
+	for _, x := range findings(t, w, true) {
+		if strings.Contains(x.Detail, "/usr/bin/python3") {
+			t.Fatalf("system path reported: %+v", x)
+		}
+	}
+	if err := update(t, w, "alice", "a", func(s *api.ServiceSpec) { s.Monitor.ExternalDeps = []string{"/srv/data"} }); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, w)
+	f = finding(findings(t, w, true), "external_dep", Root+"/server/a")
+	if f == nil || f.Severity != "info" || !f.Declared {
+		t.Fatalf("declared dependency: %+v", f)
+	}
+}
+
+// Monitor acceptance 6: pass / fail (port) / warn (undeclared dependency).
+func TestMonitorCheck(t *testing.T) {
+	w := New(t)
+	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
+	w.Grant("bob", "service.*", "monitor.check")
+	if err := create(w, "bob", "web", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080} }); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
+	check := func() api.MonitorCheckResult {
+		t.Helper()
+		var r api.MonitorCheckResult
+		w.Must("bob", api.OpMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
+		return r
+	}
+	if r := check(); r.Status != "fail" {
+		t.Fatalf("port not listening must fail: %+v", r)
+	}
+	w.Procs.Listen = []port.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "web.service"}}
+	if r := check(); r.Status != "pass" {
+		t.Fatalf("healthy service: %+v", r)
+	}
+	st, _ := w.Units.Status(context.Background(), "web.service")
+	w.Procs.Links = map[uint32][]dm.ObservedPath{st.MainPID: {{Path: "/srv/data/x", Source: dm.FromFD, Detail: "fd 3"}}}
+	if r := check(); r.Status != "warn" {
+		t.Fatalf("undeclared dependency must warn: %+v", r)
+	}
+}
+
+// Monitor acceptance 7: a scan that hits its entry budget says so.
+func TestMonitorScanBudget(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		_ = w.Files.WriteFile(Root+"/server/a/f"+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, 0o640, 0, 0)
+	}
+	w.App.Scheduler.Monitor.Limits = port.ScanLimits{MaxEntries: 10}
+	if r := scan(t, w); r.Complete || r.Entries > 10 {
+		t.Fatalf("budget: %+v", r)
+	}
+}

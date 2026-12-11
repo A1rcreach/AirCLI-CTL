@@ -1,0 +1,119 @@
+package monitor
+
+import (
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+)
+
+func rec(kind, name string, mut func(*service.Spec)) service.Record {
+	r := service.Record{Spec: service.Spec{Name: name, Kind: kind}}
+	if mut != nil {
+		mut(&r.Spec)
+	}
+	return r
+}
+
+func TestClassify(t *testing.T) {
+	recs := []service.Record{rec("server", "a", nil), rec("server", "x", func(s *service.Spec) { s.Monitor.Paths = []string{"/r/workspace/shared"} })}
+	got := Classify([]Item{
+		{Path: "/r/server", Name: "server", IsDir: true},
+		{Path: "/r/.system", Name: ".system", IsDir: true},
+		{Path: "/r/stray", Name: "stray"},
+		{Path: "/r/server/a", Kind: "server", Name: "a", IsDir: true},
+		{Path: "/r/server/b", Kind: "server", Name: "b", IsDir: true},
+		{Path: "/r/workspace/shared", Kind: "workspace", Name: "shared", IsDir: true},
+	}, recs, "/r")
+	want := map[string]Category{"/r/server": Ignored, "/r/.system": System, "/r/stray": Unregistered,
+		"/r/server/a": Registered, "/r/server/b": Unregistered, "/r/workspace/shared": Registered}
+	for _, it := range got {
+		if want[it.Path] != it.Category {
+			t.Errorf("%s: %s, want %s", it.Path, it.Category, want[it.Path])
+		}
+	}
+	if len(UnregisteredFindings(got)) != 2 {
+		t.Fatal("unregistered findings")
+	}
+}
+
+func TestExternalDeps(t *testing.T) {
+	it := Item{Path: "/r/server/a", Service: "a"}
+	spec := &service.Spec{Monitor: service.MonitorScope{Paths: []string{"/opt/a"}, ExternalDeps: []string{"/srv/data"}}}
+	deps := ExternalDeps(it, []ObservedPath{
+		{Path: "/r/server/a/bin", Source: FromExe}, {Path: "/usr/lib/x.so", Source: FromFD}, {Path: "/opt/a/conf", Source: FromFD},
+		{Path: "/srv/data/x", Source: FromFD}, {Path: "/srv/other", Source: FromFD}, {Path: "/srv/other", Source: FromFD},
+		{Path: "socket:[1]", Source: FromFD}, {Path: "/tmp/x", Source: FromFD},
+	}, spec)
+	if len(deps) != 2 || deps[0].Path != "/srv/data/x" || !deps[0].Declared || deps[1].Path != "/srv/other" || deps[1].Declared {
+		t.Fatalf("%+v", deps)
+	}
+	fs := DepFindings(deps)
+	if fs[0].Severity != SevInfo || fs[1].Severity != SevWarn {
+		t.Fatalf("%+v", fs)
+	}
+}
+
+func TestEntryFindingsAndKeys(t *testing.T) {
+	it := Item{Path: "/r/server/a"}
+	if f := EntryFindings(it, Entry{Path: "/r/server/a/l", Type: TypeLink, LinkTarget: "../../../etc/shadow"}); len(f) != 1 || f[0].Kind != KindSymlinkEscape {
+		t.Fatalf("%+v", f)
+	}
+	if f := EntryFindings(it, Entry{Path: "/r/server/a/l", Type: TypeLink, LinkTarget: "data/x"}); len(f) != 0 {
+		t.Fatalf("inside link: %+v", f)
+	}
+	if f := EntryFindings(it, Entry{Path: "/r/server/a/w", Type: TypeFile, Mode: 0o666}); len(f) != 1 || f[0].Kind != KindWorldWritable {
+		t.Fatalf("%+v", f)
+	}
+	if f := EntryFindings(it, Entry{Path: "/r/server/a/t", Type: TypeDir, Mode: 0o1777}); len(f) != 0 {
+		t.Fatalf("sticky dir: %+v", f)
+	}
+	if Key(KindUnregistered, "s", "a  b") != Key(KindUnregistered, "s", "a b") || Key(KindUnregistered, "s", "a") == Key(KindExternalDep, "s", "a") {
+		t.Fatal("key normalization")
+	}
+}
+
+func TestUnitAndListenerFindings(t *testing.T) {
+	recs := []service.Record{rec("server", "a", func(s *service.Spec) { s.Unit.Name = "a.service" })}
+	fs := UnitFindings([]UnitRef{
+		{Name: "a.service", WorkingDir: "/r/server/a"},
+		{Name: "rogue.service", ExecStart: []string{"/r/workspace/z/run"}},
+		{Name: "cron.service", ExecStart: []string{"/usr/sbin/cron"}},
+	}, recs, "/r")
+	if len(fs) != 1 || fs[0].Subject != "rogue.service" {
+		t.Fatalf("%+v", fs)
+	}
+	ls := ListenerFindings([]StrayListener{{Port: 80, Path: "/r/server/a/bin"}, {Port: 81, Path: "/r/workspace/z/bin"}}, recs, "/r")
+	if len(ls) != 1 || ls[0].Subject != "/r/workspace/z/bin" {
+		t.Fatalf("%+v", ls)
+	}
+}
+
+func TestJudge(t *testing.T) {
+	base := CheckInput{Service: "a", Present: true, Active: true, Ports: []int{80}, Listening: map[int]bool{80: true}}
+	if r := Judge(base); r.Status != Pass {
+		t.Fatalf("%+v", r)
+	}
+	in := base
+	in.Listening = map[int]bool{}
+	if Judge(in).Status != Fail {
+		t.Fatal("port")
+	}
+	in = base
+	in.RestartsAfter = 1
+	if Judge(in).Status != Fail {
+		t.Fatal("restart")
+	}
+	in = base
+	in.Undeclared = []ExternalDep{{Path: "/srv"}}
+	if Judge(in).Status != Warn {
+		t.Fatal("dep")
+	}
+	in = base
+	in.Paths = []PathState{{Path: "/x"}}
+	if Judge(in).Status != Fail {
+		t.Fatal("missing path")
+	}
+	if Judge(CheckInput{Service: "a"}).Status != Fail {
+		t.Fatal("absent")
+	}
+}

@@ -2,6 +2,8 @@ package port
 
 import (
 	"context"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 )
 
 // Ports lists listening TCP ports.
@@ -15,6 +17,7 @@ type ProcessInfo struct {
 	UID  uint32 // real uid
 	GID  uint32 // real gid
 	Unit string // systemd unit of its cgroup ("" = none)
+	Exe  string // executable path (All only; "" when unreadable)
 }
 
 // Listener is one listening TCP socket and a process holding it (one
@@ -30,6 +33,11 @@ type Listener struct {
 type Processes interface {
 	Process(pid uint32) (ProcessInfo, error)
 	Listeners() ([]Listener, error)
+	// All lists live processes with their executables.
+	All() ([]ProcessInfo, error)
+	// Paths reports a process's exe, cwd and fd targets (readlink only;
+	// nothing is opened).
+	Paths(pid uint32) ([]monitor.ObservedPath, error)
 }
 
 // Containers reports docker container states.

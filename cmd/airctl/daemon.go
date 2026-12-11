@@ -20,10 +20,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/fswatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/keygen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/procs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/scan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshdcfg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
@@ -65,7 +67,7 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 	db, err := sqlite.Open(l.DB(), sqlite.Seed{
 		AdminGroups: []string{"sudo"},
 		OpsGroup:    cfg.OpsGroup,
-		OpsOps:      []string{"service.start", "service.stop", "service.restart", "service.backup"},
+		OpsOps:      []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"},
 		Now:         time.Now().Unix(),
 	})
 	if err != nil {
@@ -77,6 +79,7 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	proc := procs.New("")
+	dock := &docker.CLI{Binary: "/usr/bin/docker"}
 	backends := backendsel.New(
 		&systemdbackend.Backend{Units: units, UnitFiles: &unitfiles.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()}, FS: fs},
 		&nohup.Backend{Root: cfg.Root},
@@ -89,7 +92,10 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		KeyGen:     &keygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
 		Ports:      proc,
 		Procs:      proc,
-		Containers: &docker.CLI{Binary: "/usr/bin/docker"},
+		Containers: dock,
+		Mounts:     dock,
+		Watcher:    fswatch.Watcher{},
+		Scanner:    scan.Scanner{},
 		Packages:   &dpkg.Query{Binary: "/usr/bin/dpkg-query"},
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshdcfg.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},

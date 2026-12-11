@@ -6,6 +6,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
@@ -59,6 +60,7 @@ type Tx interface {
 	ApprovalRepo
 	OriginalRepo
 	DriftRepo
+	MonitorRepo
 	SecretRepo
 	AccountRepo
 	KeyRepo
@@ -101,6 +103,47 @@ type DriftRepo interface {
 	ListDrift() ([]reconcile.State, error)
 	PutDrift(s reconcile.State) error
 	DeleteDrift(svc string) error
+}
+
+// StoredItem is a monitor item with its bookkeeping.
+type StoredItem struct {
+	monitor.Item
+	FirstSeen, LastSeen, GoneAt int64
+}
+
+// StoredFinding is a monitor finding with its bookkeeping.
+type StoredFinding struct {
+	ID int64
+	monitor.Finding
+	FirstSeen, LastSeen, ResolvedAt int64
+}
+
+// MonitorScan is one scan's record.
+type MonitorScan struct {
+	ID                  int64
+	Mode                string // full|incremental|check
+	StartedAt, Finished int64
+	Complete            bool
+	Entries, Findings   int
+	Error               string
+}
+
+// MonitorRepo keeps what the monitor saw. Owned by app/monitor.
+type MonitorRepo interface {
+	// PutItems upserts the items seen at now; when full, items not seen
+	// get gone_at=now.
+	PutItems(items []monitor.Item, now int64, full bool) error
+	ListItems(includeGone bool) ([]StoredItem, error)
+	// PutFinding upserts an open finding by key; fresh reports whether a
+	// new open finding was created (first sighting or recurrence).
+	PutFinding(f monitor.Finding, now int64) (fresh bool, err error)
+	// ResolveFindings resolves open findings last seen before cutoff,
+	// optionally limited to kinds (nil = all).
+	ResolveFindings(cutoff, now int64, kinds []monitor.FindingKind) (int, error)
+	ListFindings(openOnly bool) ([]StoredFinding, error)
+	AddScan(s MonitorScan) (int64, error)
+	// LastScans returns the newest scans of a mode, newest first.
+	LastScans(mode string, n int) ([]MonitorScan, error)
 }
 
 // AccountRepo stores managed users and groups. Owned by app/account.

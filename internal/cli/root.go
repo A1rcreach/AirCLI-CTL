@@ -44,7 +44,7 @@ func NewRoot(out io.Writer, in io.Reader) *cobra.Command {
 	root.AddCommand(
 		e.whoami(), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(),
-		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(),
+		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(),
 	)
 	return root
 }
@@ -61,6 +61,10 @@ func ExitCode(err error) int {
 	var ae *api.Error
 	if errors.As(err, &ae) {
 		return ae.Code.ExitCode()
+	}
+	var xs *exitStatus
+	if errors.As(err, &xs) {
+		return xs.code
 	}
 	var ve *usageError
 	if errors.As(err, &ve) {
@@ -89,13 +93,13 @@ func (e *env) call(op api.Op, params any, out any, render func()) error {
 	if err := c.Call(op, params, &raw); err != nil {
 		return err
 	}
-	if e.json || render == nil {
-		return e.printJSON(raw)
-	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
 			return err
 		}
+	}
+	if e.json || render == nil {
+		return e.printJSON(raw)
 	}
 	render()
 	return nil

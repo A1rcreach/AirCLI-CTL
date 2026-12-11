@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
@@ -47,6 +48,9 @@ type World struct {
 	Ports      *fakes.Ports
 	Procs      *fakes.Procs
 	Containers *fakes.Containers
+	Tree       *fakes.Tree
+	Watcher    *fakes.Watcher
+	Mounts     *fakes.Mounts
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
 	App        *core.App
@@ -104,6 +108,9 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Dropped = fakes.NewDropped()
 	w.Ports = &fakes.Ports{}
 	w.Containers = &fakes.Containers{Up: map[string]bool{}}
+	w.Tree = fakes.NewTree(w.Files)
+	w.Watcher = &fakes.Watcher{C: make(chan port.TreeEvent, 16)}
+	w.Mounts = &fakes.Mounts{M: map[string][]string{}}
 	w.Packages = &fakes.Packages{Installed_: map[string]bool{}}
 	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
@@ -127,6 +134,7 @@ func (w *World) start() {
 		Backends: backendsel.New(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
+		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl",
 	})

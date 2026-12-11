@@ -85,6 +85,30 @@ CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('hum
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+CREATE TABLE monitor_items(
+  path TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  service TEXT NOT NULL DEFAULT '',
+  uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  gone_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE monitor_findings(
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  declared INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE monitor_scans(
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
+  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
+  complete INTEGER NOT NULL DEFAULT 0,
+  entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '');
 CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
   principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',

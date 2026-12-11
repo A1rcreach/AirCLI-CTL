@@ -28,3 +28,22 @@ func (c *CLI) Running(ctx context.Context) (map[string]bool, error) {
 	}
 	return out, nil
 }
+
+// Mounts returns the bind sources of a container (empty without docker).
+func (c *CLI) Mounts(ctx context.Context, container string) ([]string, error) {
+	if _, err := os.Stat(c.Binary); err != nil {
+		return nil, nil
+	}
+	res, err := execx.Run(ctx, []string{c.Binary, "inspect", "--format", "{{range .Mounts}}{{if eq .Type \"bind\"}}{{.Source}}\n{{end}}{{end}}", "--", container},
+		execx.Options{Timeout: 20 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range strings.Split(string(res.Stdout), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}

@@ -3,7 +3,9 @@ package fakes
 import (
 	"context"
 	"errors"
+	"sort"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -28,7 +30,27 @@ func (p *Ports) Listening() ([]int, error) { return p.Open, nil }
 type Procs struct {
 	Units  *Units
 	Listen []port.Listener
+	// Extra are processes outside fake units; Links their (and units')
+	// exe/cwd/fd paths.
+	Extra []port.ProcessInfo
+	Links map[uint32][]monitor.ObservedPath
 }
+
+// All returns unit main processes and Extra.
+func (p *Procs) All() ([]port.ProcessInfo, error) {
+	p.Units.mu.Lock()
+	out := make([]port.ProcessInfo, 0, len(p.Units.Procs)+len(p.Extra))
+	for _, pi := range p.Units.Procs {
+		out = append(out, pi)
+	}
+	p.Units.mu.Unlock()
+	out = append(out, p.Extra...)
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out, nil
+}
+
+// Paths returns Links[pid].
+func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) { return p.Links[pid], nil }
 
 // Process returns the fake main process pid.
 func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
@@ -36,6 +58,11 @@ func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
 	defer p.Units.mu.Unlock()
 	pi, ok := p.Units.Procs[pid]
 	if !ok {
+		for _, x := range p.Extra {
+			if x.PID == pid {
+				return x, nil
+			}
+		}
 		return pi, nf("process")
 	}
 	return pi, nil

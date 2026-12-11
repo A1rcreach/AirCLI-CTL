@@ -5,8 +5,10 @@ package procs
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/procfs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -45,6 +47,44 @@ func (p *Procs) Listeners() ([]port.Listener, error) {
 	out := make([]port.Listener, len(ls))
 	for i, l := range ls {
 		out[i] = port.Listener{Port: l.Port, UID: l.UID, PID: l.PID, Unit: l.Unit}
+	}
+	return out, nil
+}
+
+// All lists live processes with their executables.
+func (p *Procs) All() ([]port.ProcessInfo, error) {
+	ps, err := p.p.Processes()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]port.ProcessInfo, len(ps))
+	for i, pi := range ps {
+		out[i] = port.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit, Exe: pi.Exe}
+	}
+	return out, nil
+}
+
+// Paths reports exe, cwd and fd targets of pid.
+func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) {
+	ls, err := p.p.Links(pid)
+	if errors.Is(err, procfs.ErrNoProcess) {
+		return nil, fmt.Errorf("process %d: %w", pid, port.ErrNotFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]monitor.ObservedPath, 0, len(ls))
+	for _, l := range ls {
+		src := monitor.FromFD
+		switch {
+		case l.Name == "exe":
+			src = monitor.FromExe
+		case l.Name == "cwd":
+			src = monitor.FromCwd
+		case !strings.HasPrefix(l.Target, "/"):
+			continue // sockets, pipes, anon inodes
+		}
+		out = append(out, monitor.ObservedPath{Path: l.Target, Source: src, Detail: l.Name})
 	}
 	return out, nil
 }

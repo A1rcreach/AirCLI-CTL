@@ -191,11 +191,14 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		dec.Reason = fmt.Sprintf("%s (%s %s)", dec.Reason, r.Resource.Kind, r.Resource.Name)
 	}
 	call := &kit.Call{Ctx: ctx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit}
-	if r.Write {
+	// Journaled writes are serialized; Local writes (own bookkeeping
+	// tables only) rely on the store's single writer and may run long.
+	serial := r.Write && !api.Ops[op].Local
+	if serial {
 		d.writeMu.Lock()
 	}
 	res, err := d.safeCall(def.Handler, call)
-	if r.Write {
+	if serial {
 		d.writeMu.Unlock()
 	}
 	if err != nil {

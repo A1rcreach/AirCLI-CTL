@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/auditlog"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -22,6 +23,7 @@ type Scheduler struct {
 	Units     port.Units
 	Watched   func(context.Context) ([]string, error)
 	Reconcile *reconcile.Module
+	Monitor   *monitor.Module
 	// Sweeps remove material no record accounts for; they run after
 	// recovery, before the first request.
 	Sweeps []func(context.Context) error
@@ -55,4 +57,5 @@ func (s *Scheduler) Start(ctx context.Context, reconcileEvery time.Duration) {
 	go s.Audit.Run(ctx, time.Hour)
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched)
 	go s.Reconcile.Run(ctx, reconcileEvery)
+	go s.Monitor.Run(ctx)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/keys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
@@ -47,6 +48,9 @@ type Deps struct {
 	Ports      port.Ports
 	Procs      port.Processes
 	Containers port.Containers
+	Mounts     port.ContainerMounts
+	Watcher    port.TreeWatcher
+	Scanner    port.TreeScanner
 	Packages   port.Packages
 	Anchor     port.Anchor
 	Sshd       port.Sshd
@@ -101,8 +105,11 @@ func Build(d Deps) (*App, error) {
 	sys := &system.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, Files: d.Files, Accounts: d.Accounts,
 		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: rec.DriftCount}
 
+	mon := &monitor.Module{Env: env, Store: d.Store, Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs,
+		Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+
 	disp := &Dispatcher{Store: d.Store, Resolve: ident.Resolve, Lookup: ident.Lookup, Now: d.Now, Log: d.Log}
-	mods := []module{ident, audit, svc, sec, key, acc, ssh, sys, rec, explainModule{disp}}
+	mods := []module{ident, audit, svc, sec, key, acc, ssh, sys, rec, mon, explainModule{disp}}
 	defs, recov, err := tables(mods...)
 	if err != nil {
 		return nil, err
@@ -117,7 +124,7 @@ func Build(d Deps) (*App, error) {
 		return err
 	}
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: events, Audit: audit, Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
+		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
 	return &App{Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 
@@ -128,8 +135,8 @@ type recovering interface {
 }
 
 // tables merges the modules' operations and enforces: every API operation
-// has exactly one definition and a policy class, and write operations are
-// exactly the operations with a recoverer.
+// has exactly one definition and a policy class, and journaled write
+// operations (Write and not Local) are exactly those with a recoverer.
 func tables(mods ...module) (map[api.Op]kit.OpDef, map[string]journal.Recoverer, error) {
 	defs := map[api.Op]kit.OpDef{}
 	rec := map[string]journal.Recoverer{}
@@ -164,7 +171,7 @@ func tables(mods ...module) (map[api.Op]kit.OpDef, map[string]journal.Recoverer,
 		}
 	}
 	for op, spec := range api.Ops {
-		if _, ok := rec[string(op)]; spec.Write != ok {
+		if _, ok := rec[string(op)]; (spec.Write && !spec.Local) != ok {
 			problems = append(problems, fmt.Sprintf("%s: write=%v but recoverer=%v", op, spec.Write, ok))
 		}
 	}

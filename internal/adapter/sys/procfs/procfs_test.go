@@ -106,3 +106,21 @@ func TestRealProc(t *testing.T) {
 	}
 	t.Fatalf("own listener on %d not found in %v", port, ls)
 }
+
+func TestLinksOfSelf(t *testing.T) {
+	p := Proc{}
+	ls, err := p.Links(uint32(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, l := range ls {
+		names[l.Name] = true
+	}
+	if !names["exe"] || !names["cwd"] || !names["fd 0"] {
+		t.Fatalf("%+v", ls)
+	}
+	if _, err := p.Links(1 << 30); err == nil {
+		t.Fatal("missing process")
+	}
+}

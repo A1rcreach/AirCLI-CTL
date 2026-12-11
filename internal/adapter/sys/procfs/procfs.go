@@ -240,3 +240,31 @@ func (p *Proc) Listeners() ([]Listener, error) {
 	})
 	return out, nil
 }
+
+// Link is one symlink of a process directory: exe, cwd or fd/<n>.
+type Link struct {
+	Name   string // "exe", "cwd", "fd 7"
+	Target string
+}
+
+// Links reads the exe, cwd and fd links of pid (readlink only; nothing is
+// opened). Unreadable links are skipped.
+func (p *Proc) Links(pid uint32) ([]Link, error) {
+	dir := path.Join(p.root(), strconv.FormatUint(uint64(pid), 10))
+	if _, err := os.Lstat(dir); err != nil {
+		return nil, fmt.Errorf("process %d: %w", pid, ErrNoProcess)
+	}
+	var out []Link
+	for _, n := range []string{"exe", "cwd"} {
+		if t, err := os.Readlink(path.Join(dir, n)); err == nil {
+			out = append(out, Link{n, t})
+		}
+	}
+	fds, _ := os.ReadDir(path.Join(dir, "fd"))
+	for _, fd := range fds {
+		if t, err := os.Readlink(path.Join(dir, "fd", fd.Name())); err == nil {
+			out = append(out, Link{"fd " + fd.Name(), t})
+		}
+	}
+	return out, nil
+}

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,6 +73,9 @@ var transitional = map[string][]string{
 // backendOnly are the service use cases: they reach runtimes only
 // through port.Backend, never through units or unit files directly.
 var backendOnly = map[string]bool{"internal/app/service": true, "internal/app/reconcile": true}
+
+// readOnly packages may not reference ports that change the host.
+var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends", "Files", "Accounts", "Dropped", "KeyGen", "Creds", "Sshd", "UnitFiles"}}
 
 // thirdParty restricts third-party (and x/sys) imports to the packages
 // listed (prefixes). Imports not listed here are free for L3+ and
@@ -260,6 +264,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Units" || x.Sel.Name == "UnitFiles") && backendOnly[pkg] {
 				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)
+			}
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && slices.Contains(readOnly[pkg], x.Sel.Name) {
+				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/core" && pkg != "internal/app/policy" && !isTest {

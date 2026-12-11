@@ -48,6 +48,11 @@ const (
 	// internal subject); policy refuses it to every external caller.
 	OpReconcileCorrect Op = "reconcile.correct"
 
+	OpMonitorItems    Op = "monitor.items"
+	OpMonitorFindings Op = "monitor.findings"
+	OpMonitorScan     Op = "monitor.scan"
+	OpMonitorCheck    Op = "monitor.check"
+
 	OpUserCreate     Op = "user.create"
 	OpUserDelete     Op = "user.delete"
 	OpUserDisable    Op = "user.disable"
@@ -91,9 +96,12 @@ const (
 
 // Spec describes an operation's params type and nature.
 type Spec struct {
-	New    func() any // returns a pointer to a zero params value
-	Write  bool       // mutates state; must have a journal recoverer
-	Stream bool       // may send several responses
+	New   func() any // returns a pointer to a zero params value
+	Write bool       // mutates state; must have a journal recoverer unless Local
+	// Local writes touch only the module's own bookkeeping tables (no
+	// host effect): serialized and audited, but not journaled.
+	Local  bool
+	Stream bool // may send several responses
 	// Sensitive params carry a secret value: they implement Redactor and
 	// only their redacted form is ever hashed, logged or journaled.
 	Sensitive bool
@@ -144,6 +152,11 @@ var Ops = map[Op]Spec{
 	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
 	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
 	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Write: true},
+
+	OpMonitorItems:    {New: p[MonitorItemsParams]()},
+	OpMonitorFindings: {New: p[MonitorFindingsParams]()},
+	OpMonitorScan:     {New: p[Empty](), Write: true, Local: true},
+	OpMonitorCheck:    {New: p[MonitorCheckParams]()},
 
 	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
 	OpUserDelete:     {New: p[NameParams](), Write: true},
@@ -724,4 +737,90 @@ type PolicyExplainResult struct {
 	Resource string         `json:"resource"`
 	Decision PolicyDecision `json:"decision"`
 	Trace    []string       `json:"trace"`
+}
+
+// ---- monitor ----
+
+// MonitorItemsParams filters monitor.items by category ("" = all).
+type MonitorItemsParams struct {
+	Category string `json:"category"` // registered|unregistered|system
+}
+
+// MonitorFindingsParams filters monitor.findings.
+type MonitorFindingsParams struct {
+	Open bool `json:"open"`
+}
+
+// MonitorCheckParams asks for a post-deploy health check.
+type MonitorCheckParams struct {
+	Name string `json:"name"`
+	// WindowSeconds is the stability window (default 10, at most 120).
+	WindowSeconds int `json:"window_seconds"`
+}
+
+// MonitorItem is one top-level entry under the root.
+type MonitorItem struct {
+	Path      string `json:"path"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Category  string `json:"category"`
+	Service   string `json:"service,omitempty"`
+	UID       uint32 `json:"uid"`
+	GID       uint32 `json:"gid"`
+	Mode      uint32 `json:"mode"`
+	IsDir     bool   `json:"is_dir"`
+	FirstSeen int64  `json:"first_seen"`
+	LastSeen  int64  `json:"last_seen"`
+}
+
+// MonitorScanInfo describes one scan (times in unix milliseconds).
+type MonitorScanInfo struct {
+	Mode       string `json:"mode"`
+	StartedAt  int64  `json:"started_at"`
+	FinishedAt int64  `json:"finished_at"`
+	Complete   bool   `json:"complete"`
+	Entries    int    `json:"entries"`
+	Findings   int    `json:"findings"`
+	New        int    `json:"new"`
+	Error      string `json:"error,omitempty"`
+}
+
+// MonitorItemsResult lists items in their columns.
+type MonitorItemsResult struct {
+	Registered   []MonitorItem    `json:"registered"`
+	Unregistered []MonitorItem    `json:"unregistered"`
+	System       []MonitorItem    `json:"system"`
+	LastScan     *MonitorScanInfo `json:"last_scan,omitempty"`
+}
+
+// MonitorFinding is one finding (times in unix milliseconds).
+type MonitorFinding struct {
+	ID         int64  `json:"id"`
+	Kind       string `json:"kind"`
+	Subject    string `json:"subject"`
+	Detail     string `json:"detail"`
+	Severity   string `json:"severity"`
+	Declared   bool   `json:"declared"`
+	FirstSeen  int64  `json:"first_seen"`
+	LastSeen   int64  `json:"last_seen"`
+	ResolvedAt int64  `json:"resolved_at"`
+}
+
+// MonitorFindingsResult lists findings.
+type MonitorFindingsResult struct {
+	Findings []MonitorFinding `json:"findings"`
+}
+
+// MonitorCheckItem is one line of a health check.
+type MonitorCheckItem struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
+
+// MonitorCheckResult is a post-deploy health check.
+type MonitorCheckResult struct {
+	Service string             `json:"service"`
+	Status  string             `json:"status"` // pass|warn|fail
+	Checks  []MonitorCheckItem `json:"checks"`
 }

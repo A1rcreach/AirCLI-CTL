@@ -29,6 +29,10 @@ const (
 	OpServiceRevokeRunAs    Op = "service.revoke_run_as"
 	OpServiceApproveSandbox Op = "service.approve_sandbox"
 	OpServiceRevokeSandbox  Op = "service.revoke_sandbox"
+	OpServiceSetDesired     Op = "service.set_desired"
+
+	OpReconcilePlan  Op = "reconcile.plan"
+	OpReconcileApply Op = "reconcile.apply"
 
 	OpUserCreate     Op = "user.create"
 	OpUserDelete     Op = "user.delete"
@@ -103,6 +107,10 @@ var Ops = map[Op]Spec{
 	OpServiceRevokeRunAs:    {New: p[NameParams](), Write: true},
 	OpServiceApproveSandbox: {New: p[ApproveSandboxParams](), Write: true},
 	OpServiceRevokeSandbox:  {New: p[NameParams](), Write: true},
+	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams](), Write: true},
+
+	OpReconcilePlan:  {New: p[ReconcilePlanParams]()},
+	OpReconcileApply: {New: p[ReconcileApplyParams](), Write: true},
 
 	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
 	OpUserDelete:     {New: p[NameParams](), Write: true},
@@ -203,6 +211,29 @@ type ServiceRegisterParams struct {
 	Note       string   `json:"note"`
 }
 
+// DesiredState is the declared runtime state of a service.
+type DesiredState struct {
+	State     string   `json:"state"`   // running|stopped ("" for a registration without unit)
+	Enabled   *bool    `json:"enabled"` // null = not checked (registrations)
+	Ports     []int    `json:"ports"`
+	DependsOn []string `json:"depends_on"` // reserved: stored and shown, not enforced
+	Policy    string   `json:"policy"`     // report|apply|auto
+}
+
+// ServiceSetDesiredParams replaces the desired state of a service.
+type ServiceSetDesiredParams struct {
+	Name    string       `json:"name"`
+	Desired DesiredState `json:"desired"`
+}
+
+type ReconcilePlanParams struct {
+	Services []string `json:"services"` // empty = every reconciled service
+}
+
+type ReconcileApplyParams struct {
+	PlanID string `json:"plan_id"`
+}
+
 type ApproveRunAsParams struct {
 	Name   string `json:"name"`
 	User   string `json:"user"`
@@ -299,21 +330,67 @@ type HealthResult struct {
 }
 
 type ServiceInfo struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Origin      string   `json:"origin"`
-	Unit        string   `json:"unit"`
-	State       string   `json:"state"`
-	Revision    int64    `json:"revision"`
-	RunAs       string   `json:"run_as"`
-	Privileged  bool     `json:"privileged"`
-	ActiveState string   `json:"active_state,omitempty"`
-	SubState    string   `json:"sub_state,omitempty"`
-	FileState   string   `json:"unit_file_state,omitempty"`
-	NRestarts   uint32   `json:"n_restarts,omitempty"`
-	Drift       []string `json:"drift,omitempty"`
-	Target      string   `json:"target,omitempty"`
-	Note        string   `json:"note,omitempty"`
+	Name        string        `json:"name"`
+	Kind        string        `json:"kind"`
+	Origin      string        `json:"origin"`
+	Unit        string        `json:"unit"`
+	State       string        `json:"state"`
+	Revision    int64         `json:"revision"`
+	RunAs       string        `json:"run_as"`
+	Privileged  bool          `json:"privileged"`
+	ActiveState string        `json:"active_state,omitempty"`
+	SubState    string        `json:"sub_state,omitempty"`
+	FileState   string        `json:"unit_file_state,omitempty"`
+	NRestarts   uint32        `json:"n_restarts,omitempty"`
+	Drift       []string      `json:"drift,omitempty"` // drifted fields (see reconcile.plan)
+	Desired     *DesiredState `json:"desired,omitempty"`
+	Target      string        `json:"target,omitempty"`
+	Note        string        `json:"note,omitempty"`
+}
+
+// DriftItem is one difference between desired and actual state.
+type DriftItem struct {
+	Field    string `json:"field"`
+	Expected string `json:"expected"`
+	Actual   string `json:"actual"`
+	Action   string `json:"action"` // start|stop|enable|disable|reinstall|investigate
+	Risk     string `json:"risk"`   // low|medium|high
+	Permit   string `json:"permit"` // auto|apply|report
+	Blocked  string `json:"blocked,omitempty"`
+}
+
+// ServicePlan is the drift of one service.
+type ServicePlan struct {
+	Name   string      `json:"name"`
+	Unit   string      `json:"unit"`
+	Origin string      `json:"origin"`
+	Policy string      `json:"policy"`
+	Drift  []DriftItem `json:"drift"`
+}
+
+// PlanResult is a reconcile plan. ID is set (and the plan kept for apply
+// until ExpiresAt) only for admins.
+type PlanResult struct {
+	ID         string        `json:"id,omitempty"`
+	Digest     string        `json:"digest"`
+	CreatedAt  int64         `json:"created_at"`
+	ExpiresAt  int64         `json:"expires_at,omitempty"`
+	Services   []ServicePlan `json:"services"`
+	Drifted    int           `json:"drifted"`
+	Executable int           `json:"executable"` // items an apply would run
+}
+
+// Correction is what one apply did to one service.
+type Correction struct {
+	Service string   `json:"service"`
+	OpID    string   `json:"op_id"`
+	Actions []string `json:"actions"`
+}
+
+type ApplyResult struct {
+	PlanID  string       `json:"plan_id"`
+	Applied []Correction `json:"applied"`
+	Message string       `json:"message"`
 }
 
 type UnitInfo struct {

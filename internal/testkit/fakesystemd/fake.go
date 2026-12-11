@@ -32,6 +32,7 @@ type Unit struct {
 	ExecStatus  int32
 	FailStart   bool // StartUnit job result "failed"
 	User, Group string
+	DropIns     []string
 }
 
 // Fake is the fake manager.
@@ -223,6 +224,7 @@ func (m *manager) EnableUnitFiles(files []string, runtime, force bool) (bool, []
 		u.FileState = "enabled"
 		out = append(out, change{"symlink", "/etc/systemd/system/multi-user.target.wants/" + n, "/etc/systemd/system/" + n})
 	}
+	_ = m.f.conn.Emit(mgrPath, mgrIface+".UnitFilesChanged")
 	return true, out, nil
 }
 
@@ -237,6 +239,7 @@ func (m *manager) DisableUnitFiles(files []string, runtime bool) ([]change, *dbu
 			out = append(out, change{"unlink", "/etc/systemd/system/multi-user.target.wants/" + n, ""})
 		}
 	}
+	_ = m.f.conn.Emit(mgrPath, mgrIface+".UnitFilesChanged")
 	return out, nil
 }
 
@@ -360,6 +363,7 @@ func (p *props) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
 			"Id": dbus.MakeVariant(u.Name), "LoadState": dbus.MakeVariant(load),
 			"ActiveState": dbus.MakeVariant(u.Active), "SubState": dbus.MakeVariant(u.Sub),
 			"UnitFileState": dbus.MakeVariant(u.FileState), "FragmentPath": dbus.MakeVariant("/etc/systemd/system/" + u.Name),
+			"DropInPaths": dbus.MakeVariant(append([]string{}, u.DropIns...)),
 		}, nil
 	case "org.freedesktop.systemd1.Service":
 		type execRow struct {

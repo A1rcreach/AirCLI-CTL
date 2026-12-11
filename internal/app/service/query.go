@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path"
 	"sort"
-	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -39,32 +38,25 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[stri
 	return recs, apps, err
 }
 
-type liveCtx struct {
-	listening  map[int]bool
-	containers map[string]bool
-}
-
-func (m *Module) liveContext(ctx context.Context) liveCtx {
-	lc := liveCtx{listening: map[int]bool{}, containers: map[string]bool{}}
-	if m.Ports != nil {
-		if ps, err := m.Ports.Listening(); err == nil {
-			for _, p := range ps {
-				lc.listening[p] = true
-			}
-		}
+// drift returns the drifted fields per service (nil when not wired).
+func (m *Module) drift(ctx context.Context) map[string][]string {
+	if m.Drift == nil {
+		return nil
 	}
-	if m.Containers != nil {
-		if cs, err := m.Containers.Running(ctx); err == nil {
-			lc.containers = cs
-		}
+	d, err := m.Drift(ctx)
+	if err != nil {
+		return map[string][]string{}
 	}
-	return lc
+	return d
 }
 
 // info builds the API view of a record including live state and drift.
-func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.Approval, lc liveCtx) api.ServiceInfo {
+func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.Approval, drift map[string][]string) api.ServiceInfo {
 	si := api.ServiceInfo{Name: r.Name, Kind: r.Kind, Origin: r.Origin, Unit: r.Unit, State: r.State, Revision: r.Revision,
-		Privileged: m.privileged(r, apps), Target: svc.TargetDir(m.Env.Layout.Root, r.Spec), Note: r.Note}
+		Privileged: m.privileged(r, apps), Target: svc.TargetDir(m.Env.Layout.Root, r.Spec), Note: r.Note,
+		Drift: drift[r.Name]}
+	d := toAPI(r.Spec.Desired)
+	si.Desired = &d
 	if r.Spec.User != "" {
 		si.RunAs = r.Spec.User + ":" + r.Spec.Group
 	}
@@ -79,45 +71,7 @@ func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.App
 			si.ActiveState = "unknown"
 		}
 	}
-	si.Drift = m.drift(r, si, lc)
 	return si
-}
-
-func (m *Module) drift(r svc.Record, si api.ServiceInfo, lc liveCtx) []string {
-	var d []string
-	switch {
-	case r.Origin != svc.OriginRegistered && r.State == svc.StateInstalled:
-		text, _, err := m.UnitFiles.Read(r.Unit)
-		switch {
-		case errors.Is(err, ports.ErrNotFound):
-			d = append(d, "unit_missing")
-		case err != nil:
-			d = append(d, "unit_unreadable")
-		case svc.TextDigest(text) != r.UnitDigest:
-			d = append(d, "unit_modified")
-		}
-		if si.ActiveState != "active" && si.ActiveState != "activating" && si.ActiveState != "reloading" {
-			d = append(d, "not_active")
-		}
-		if si.FileState != "enabled" && si.FileState != "" {
-			d = append(d, "not_enabled")
-		}
-	case r.Origin == svc.OriginRegistered:
-		if r.Unit != "" && si.ActiveState == "not-found" {
-			d = append(d, "unit_missing")
-		}
-		for _, p := range r.Spec.Ports {
-			if !lc.listening[p] {
-				d = append(d, "port_closed:"+strconv.Itoa(p))
-			}
-		}
-		for _, c := range r.Spec.Containers {
-			if !lc.containers[c] {
-				d = append(d, "container_down:"+c)
-			}
-		}
-	}
-	return d
 }
 
 func (m *Module) list(c *kit.Call) (any, error) {
@@ -126,11 +80,11 @@ func (m *Module) list(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lc := m.liveContext(c.Ctx)
+	drift := m.drift(c.Ctx)
 	out := api.ServiceListResult{Services: []api.ServiceInfo{}}
 	byUnit := map[string]string{}
 	for _, r := range recs {
-		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name], lc))
+		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name], drift))
 		if r.Unit != "" {
 			byUnit[r.Unit] = r.Origin
 		}
@@ -158,23 +112,7 @@ func (m *Module) status(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.info(c.Ctx, rec, apps, m.liveContext(c.Ctx)), nil
-}
-
-// DriftCount counts services with drift (for health).
-func (m *Module) DriftCount(ctx context.Context) (int, int, error) {
-	recs, apps, err := m.records(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	lc := m.liveContext(ctx)
-	n := 0
-	for _, r := range recs {
-		if len(m.info(ctx, r, apps[r.Name], lc).Drift) > 0 {
-			n++
-		}
-	}
-	return n, len(recs), nil
+	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx)), nil
 }
 
 // WatchedUnits returns units of services with a unit (for the event watcher).
@@ -198,17 +136,19 @@ func (m *Module) statusAll(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lc := m.liveContext(c.Ctx)
+	drift := m.drift(c.Ctx)
 	res := api.StatusResult{Services: []api.ServiceInfo{}, Ports: []int{}}
 	for _, r := range recs {
-		si := m.info(c.Ctx, r, apps[r.Name], lc)
+		si := m.info(c.Ctx, r, apps[r.Name], drift)
 		if len(si.Drift) > 0 {
 			res.Drift++
 		}
 		res.Services = append(res.Services, si)
 	}
-	for p := range lc.listening {
-		res.Ports = append(res.Ports, p)
+	if m.Ports != nil {
+		if ps, err := m.Ports.Listening(); err == nil {
+			res.Ports = append(res.Ports, ps...)
+		}
 	}
 	sort.Ints(res.Ports)
 	return res, nil

@@ -1,12 +1,14 @@
 // Package modules composes the application modules into one operation
 // table. It is the only app package allowed to know every module; modules
 // themselves never import each other and are joined here through small
-// function values (account ← keys.Describe, system ← service.DriftCount).
+// function values (account ← keys.Describe, service ← reconcile.DriftFields,
+// system ← reconcile.DriftCount, events → reconcile.Trigger).
 package modules
 
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -18,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/keys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -40,6 +43,7 @@ type Deps struct {
 	Dropped    ports.Dropped
 	KeyGen     ports.KeyGen
 	Ports      ports.Ports
+	Procs      ports.Processes
 	Containers ports.Containers
 	Packages   ports.Packages
 	Anchor     ports.Anchor
@@ -50,12 +54,13 @@ type Deps struct {
 
 // Set is the composed application.
 type Set struct {
-	Handlers kit.Handlers
-	Journal  *journal.Journal
-	Identity *identity.Module
-	Audit    *auditlog.Module
-	Service  *service.Module
-	Events   *system.Events
+	Handlers  kit.Handlers
+	Journal   *journal.Journal
+	Identity  *identity.Module
+	Audit     *auditlog.Module
+	Service   *service.Module
+	Reconcile *reconcile.Module
+	Events    *system.Events
 }
 
 // Build wires every module and checks the operation tables agree.
@@ -70,20 +75,29 @@ func Build(d Deps) (*Set, error) {
 
 	ident := &identity.Module{Store: d.Store, Accounts: d.Accounts, Journal: j}
 	audit := &auditlog.Module{Store: d.Store, Anchor: d.Anchor, Log: d.Log}
+	rec := &reconcile.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, UnitFiles: d.UnitFiles,
+		Accounts: d.Accounts, Procs: d.Procs, Containers: d.Containers, Log: d.Log}
+	// Every event except reconcile's own asks for a pass: unit signals
+	// (unit.*), desired-state and lifecycle changes (service.*).
+	events.OnPublish = func(kind string) {
+		if !strings.HasPrefix(kind, "reconcile.") {
+			rec.Trigger()
+		}
+	}
 	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, UnitFiles: d.UnitFiles, Files: d.Files,
-		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Containers: d.Containers}
+		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields}
 	key := &keys.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen}
 	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
 	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	sys := &system.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, Files: d.Files, Accounts: d.Accounts,
-		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: svc.DriftCount}
+		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: rec.DriftCount}
 
-	h, rec, err := Tables(ident, audit, svc, key, acc, ssh, sys)
+	h, recov, err := Tables(ident, audit, svc, key, acc, ssh, sys, rec)
 	if err != nil {
 		return nil, err
 	}
-	j.Recoverers = rec
-	return &Set{Handlers: h, Journal: j, Identity: ident, Audit: audit, Service: svc, Events: events}, nil
+	j.Recoverers = recov
+	return &Set{Handlers: h, Journal: j, Identity: ident, Audit: audit, Service: svc, Reconcile: rec, Events: events}, nil
 }
 
 type module interface{ Handlers() kit.Handlers }

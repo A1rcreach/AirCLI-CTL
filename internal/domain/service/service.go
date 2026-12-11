@@ -55,9 +55,10 @@ type Spec struct {
 	Restart          string            `json:"restart"`
 	User             string            `json:"user"`
 	Group            string            `json:"group"`
+	// Desired is the runtime state reconcile converges to (desired.go).
+	Desired Desired `json:"desired"`
 	// Registration-only fields (origin=registered).
 	Target     string   `json:"target,omitempty"`
-	Ports      []int    `json:"ports,omitempty"`
 	Paths      []string `json:"paths,omitempty"`
 	Containers []string `json:"containers,omitempty"`
 }
@@ -128,6 +129,7 @@ func (s *Spec) Normalize(opsUser, opsGroup string) {
 	if s.Directories == nil {
 		s.Directories = []string{}
 	}
+	s.Desired.Normalize()
 }
 
 // Validate checks a managed spec.
@@ -195,7 +197,10 @@ func (s *Spec) Validate() error {
 	if err := validate.UserName(s.User, "user"); err != nil {
 		return err
 	}
-	return validate.UserName(s.Group, "group")
+	if err := validate.UserName(s.Group, "group"); err != nil {
+		return err
+	}
+	return s.Desired.Validate(s.Name, OriginManaged)
 }
 
 // TargetDir is the service directory under root.
@@ -207,8 +212,11 @@ func TargetDir(root string, s Spec) string {
 }
 
 // Digest is the sha256 of the canonical spec JSON (map keys sorted by
-// encoding/json). Approvals are bound to it.
+// encoding/json). Approvals are bound to it. The desired runtime state is
+// excluded: it changes neither the code that runs nor its identity, so an
+// admin may change it without re-approving an exception.
 func Digest(s Spec) string {
+	s.Desired = Desired{}
 	b, _ := json.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

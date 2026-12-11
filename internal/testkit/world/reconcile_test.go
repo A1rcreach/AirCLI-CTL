@@ -1,0 +1,268 @@
+package world
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+)
+
+func installed(t *testing.T, w *World, name string) {
+	t.Helper()
+	if err := create(w, "bob", name, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: name}, nil)
+}
+
+func desired(t *testing.T, w *World, user, name string, mut func(*api.DesiredState)) error {
+	t.Helper()
+	var si api.ServiceInfo
+	w.Must(user, api.OpServiceStatus, api.NameParams{Name: name}, &si)
+	d := *si.Desired
+	mut(&d)
+	return w.As(user, api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: name, Desired: d}, nil)
+}
+
+func plan(t *testing.T, w *World, user string, names ...string) api.PlanResult {
+	t.Helper()
+	var r api.PlanResult
+	w.Must(user, api.OpReconcilePlan, api.ReconcilePlanParams{Services: names}, &r)
+	return r
+}
+
+func fields(r api.PlanResult, svc string) map[string]api.DriftItem {
+	out := map[string]api.DriftItem{}
+	for _, s := range r.Services {
+		if s.Name == svc {
+			for _, d := range s.Drift {
+				out[d.Field] = d
+			}
+		}
+	}
+	return out
+}
+
+func active(t *testing.T, w *World, unit string) string {
+	st, err := w.Units.Status(context.Background(), unit)
+	if err != nil {
+		return "not-found"
+	}
+	return st.ActiveState
+}
+
+func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
+	w := New(t)
+	installed(t, w, "web")
+	ctx := context.Background()
+	if r := plan(t, w, "bob"); r.Drifted != 0 || r.ID != "" {
+		t.Fatalf("in-sync plan %+v (non-admin plans get no id)", r)
+	}
+	_, _ = w.Units.Stop(ctx, "web.service") // behind airctl's back
+	d := fields(plan(t, w, "bob", "web"), "web")["state"]
+	if d.Action != "start" || d.Risk != "low" || d.Permit != "report" || d.Actual != "inactive/dead" {
+		t.Fatalf("state drift %+v", d)
+	}
+	w.Set.Reconcile.Pass(ctx) // report: nothing changes
+	if active(t, w, "web.service") != "inactive" {
+		t.Fatal("report policy changed the unit")
+	}
+	var h api.HealthResult
+	w.Must("bob", api.OpHealth, api.Empty{}, &h)
+	if h.Drift != 1 {
+		t.Fatalf("health drift %d", h.Drift)
+	}
+	if err := desired(t, w, "bob", "web", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
+		t.Fatal(err)
+	}
+	w.Set.Reconcile.Pass(ctx)
+	if active(t, w, "web.service") != "active" {
+		t.Fatal("auto did not converge")
+	}
+	if r := plan(t, w, "bob"); r.Drifted != 0 {
+		t.Fatalf("after auto: %+v", r)
+	}
+	var audit []api.AuditRecord
+	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 50}, &audit)
+	found := false
+	for _, a := range audit {
+		if a.Op == "reconcile.correct" && a.Outcome == "ok" && a.OpID != "" && strings.Contains(a.Reason, "auto policy") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no audit record for the correction: %+v", audit)
+	}
+	// Disabled behind airctl's back → re-enabled by auto.
+	_ = w.Units.Disable(ctx, "web.service")
+	w.Set.Reconcile.Pass(ctx)
+	if st, _ := w.Units.Status(ctx, "web.service"); st.UnitFileState != "enabled" {
+		t.Fatalf("auto did not re-enable: %s", st.UnitFileState)
+	}
+	// airctl's own stop is intent, not drift.
+	w.Must("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil)
+	w.Set.Reconcile.Pass(ctx)
+	if active(t, w, "web.service") != "inactive" || plan(t, w, "bob").Drifted != 0 {
+		t.Fatal("airctl stop was treated as drift")
+	}
+}
+
+func TestReconcileAutoRateLimited(t *testing.T) {
+	w := New(t)
+	installed(t, w, "flap")
+	ctx := context.Background()
+	if err := desired(t, w, "bob", "flap", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
+		t.Fatal(err)
+	}
+	starts := 0
+	for i := 0; i < 5; i++ {
+		_, _ = w.Units.Stop(ctx, "flap.service")
+		w.Set.Reconcile.Pass(ctx)
+		if active(t, w, "flap.service") == "active" {
+			starts++
+		}
+	}
+	if starts != 3 {
+		t.Fatalf("auto corrections %d, want 3 per window", starts)
+	}
+	var evs []api.Event
+	w.Must("bob", api.OpEvents, api.EventsParams{Limit: 1000}, &evs)
+	n := 0
+	for _, e := range evs {
+		if e.Kind == "reconcile.suppressed" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("suppressed events %d", n)
+	}
+}
+
+func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
+	w := New(t)
+	installed(t, w, "who")
+	ctx := context.Background()
+	if err := desired(t, w, "bob", "who", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
+		t.Fatal(err)
+	}
+	text, mode, _ := w.UnitFiles.Read("who.service")
+	_ = w.UnitFiles.Write("who.service", []byte(strings.Replace(string(text), "User=ops", "User=bob", 1)), mode)
+	_, _ = w.Units.Restart(ctx, "who.service")
+	f := fields(plan(t, w, "alice", "who"), "who")
+	for _, k := range []string{"unit.file", "run_as.user", "process.uid"} {
+		if f[k].Risk != "high" || f[k].Permit != "report" {
+			t.Errorf("%s: %+v", k, f[k])
+		}
+	}
+	_, _ = w.Units.Stop(ctx, "who.service")
+	w.Set.Reconcile.Pass(ctx)
+	if active(t, w, "who.service") != "inactive" {
+		t.Fatal("auto started a unit with identity drift")
+	}
+	if d := fields(plan(t, w, "alice", "who"), "who")["state"]; d.Blocked == "" || d.Permit != "report" {
+		t.Fatalf("start not blocked: %+v", d)
+	}
+}
+
+func TestReconcileApplyBoundToState(t *testing.T) {
+	w := New(t)
+	installed(t, w, "app")
+	ctx := context.Background()
+	if err := desired(t, w, "bob", "app", func(d *api.DesiredState) { d.Policy = "apply" }); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Units.Stop(ctx, "app.service")
+	w.Set.Reconcile.Pass(ctx)
+	if active(t, w, "app.service") != "inactive" {
+		t.Fatal("apply policy acted on its own")
+	}
+	p := plan(t, w, "alice", "app")
+	if p.ID == "" || p.Executable != 1 || fields(p, "app")["state"].Permit != "apply" {
+		t.Fatalf("plan %+v", p)
+	}
+	if err := w.As("bob", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: p.ID}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob apply: %v", err)
+	}
+	_, _ = w.Units.Start(ctx, "app.service") // state moves after the plan
+	if err := w.As("alice", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: p.ID}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("stale apply: %v", err)
+	}
+	_, _ = w.Units.Stop(ctx, "app.service")
+	if err := w.As("alice", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: p.ID}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("plans are single-use: %v", err)
+	}
+	p = plan(t, w, "alice", "app")
+	var res api.ApplyResult
+	w.Must("alice", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: p.ID}, &res)
+	if len(res.Applied) != 1 || res.Applied[0].Actions[0] != "start" || active(t, w, "app.service") != "active" {
+		t.Fatalf("apply %+v", res)
+	}
+	// report policy: apply runs nothing.
+	if err := desired(t, w, "bob", "app", func(d *api.DesiredState) { d.Policy = "report" }); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Units.Stop(ctx, "app.service")
+	p = plan(t, w, "alice", "app")
+	w.Must("alice", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: p.ID}, &res)
+	if len(res.Applied) != 0 || active(t, w, "app.service") != "inactive" {
+		t.Fatalf("report policy applied: %+v", res)
+	}
+}
+
+func TestReconcilePorts(t *testing.T) {
+	w := New(t)
+	installed(t, w, "net")
+	if err := desired(t, w, "bob", "net", func(d *api.DesiredState) { d.Ports = []int{8080, 8081}; d.DependsOn = []string{"db.service"} }); err != nil {
+		t.Fatal(err)
+	}
+	w.Procs.Listen = []ports.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "net.service"}, {Port: 8081, PID: 77, UID: 0, Unit: "squat.service"}}
+	f := fields(plan(t, w, "bob", "net"), "net")
+	if _, ok := f["port:8080"]; ok || f["port:8081"].Risk != "high" || !strings.Contains(f["port:8081"].Actual, "squat.service") {
+		t.Fatalf("ports %+v", f)
+	}
+	w.Procs.Listen = nil
+	f = fields(plan(t, w, "bob", "net"), "net")
+	if f["port:8080"].Actual != "not listening" || len(f) != 2 {
+		t.Fatalf("depends_on must not produce drift; got %+v", f)
+	}
+	var si api.ServiceInfo
+	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "net"}, &si)
+	if strings.Join(si.Desired.DependsOn, ",") != "db.service" || len(si.Drift) != 2 {
+		t.Fatalf("status %+v", si)
+	}
+}
+
+func TestSetDesiredRules(t *testing.T) {
+	w := New(t)
+	installed(t, w, "plain")
+	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.State = "paused" }); Code(err) != api.CodeInvalid {
+		t.Fatalf("bad state: %v", err)
+	}
+	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.Ports = []int{70000} }); Code(err) != api.CodeInvalid {
+		t.Fatalf("bad port: %v", err)
+	}
+	// A system-kind service is not plain: no auto, and only admins.
+	if err := create(w, "alice", "sys", func(p *api.ServiceCreateParams) { p.Kind = "system" }); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "sys"}, nil)
+	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "auto" }); Code(err) != api.CodeDenied {
+		t.Fatalf("auto on privileged: %v", err)
+	}
+	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "apply" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("bob", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob on privileged: %v", err)
+	}
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Target: "/opt/ext", Unit: "ext.service", Ports: []int{9000}}, nil)
+	if err := desired(t, w, "alice", "ext", func(d *api.DesiredState) { d.Policy = "apply" }); Code(err) != api.CodeInvalid {
+		t.Fatalf("registration policy apply: %v", err)
+	}
+	f := fields(plan(t, w, "alice", "ext"), "ext")
+	if f["unit"].Permit != "report" || f["port:9000"].Permit != "report" {
+		t.Fatalf("registration drift %+v", f)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
@@ -24,6 +25,17 @@ type Config struct {
 	SshUnit    string `json:"ssh_unit"`
 	AptGet     string `json:"apt_get"`
 	Socket     string `json:"socket"`
+	// ReconcileInterval is the period of the reconcile loop in seconds
+	// (0 = 60); unit signals trigger passes in between.
+	ReconcileInterval int `json:"reconcile_interval_seconds,omitempty"`
+}
+
+// ReconcileEvery returns the reconcile period.
+func (c Config) ReconcileEvery() time.Duration {
+	if c.ReconcileInterval == 0 {
+		return time.Minute
+	}
+	return time.Duration(c.ReconcileInterval) * time.Second
 }
 
 // DefaultConfig is used by admin install for a fresh configuration.
@@ -38,6 +50,9 @@ func (c Config) Validate() error {
 		if err := validate.AbsPath(p); err != nil {
 			return err
 		}
+	}
+	if c.ReconcileInterval < 0 || c.ReconcileInterval > 86400 {
+		return fmt.Errorf("reconcile_interval_seconds must be 0..86400")
 	}
 	if err := validate.UserName(c.OpsUser, "ops_user"); err != nil {
 		return err

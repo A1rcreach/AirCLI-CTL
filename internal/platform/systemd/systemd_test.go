@@ -114,6 +114,40 @@ func TestWatchDeliversPropertiesChanged(t *testing.T) {
 	}
 }
 
+func TestWatchDeliversJobsAndUnitFiles(t *testing.T) {
+	f, m := setup(t)
+	f.Add(&fakesystemd.Unit{Name: "j.service", DropIns: []string{"/etc/systemd/system/j.service.d/a.conf"}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := m.Watch(ctx, []string{"j.service"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Start(ctx, "j.service"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Enable(ctx, "j.service"); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	deadline := time.After(3 * time.Second)
+	for !(seen[ports.UnitJob] && seen[ports.UnitFilesEvent]) {
+		select {
+		case ev := <-ch:
+			if ev.Kind == ports.UnitJob && (ev.Unit != "j.service" || ev.Result != "done") {
+				t.Fatalf("job event %+v", ev)
+			}
+			seen[ev.Kind] = true
+		case <-deadline:
+			t.Fatalf("events seen: %v", seen)
+		}
+	}
+	st, err := m.Status(ctx, "j.service")
+	if err != nil || len(st.DropInPaths) != 1 {
+		t.Fatalf("drop-ins %+v %v", st.DropInPaths, err)
+	}
+}
+
 func TestTransientUnit(t *testing.T) {
 	f, m := setup(t)
 	ctx := context.Background()

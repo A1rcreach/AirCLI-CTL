@@ -38,6 +38,7 @@ type World struct {
 	Units      *fakes.Units
 	Dropped    *fakes.Dropped
 	Ports      *fakes.Ports
+	Procs      *fakes.Procs
 	Containers *fakes.Containers
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
@@ -65,6 +66,17 @@ func New(t *testing.T) *World {
 	w.Accounts.AddUser("bob")
 	w.UnitFiles = fakes.NewUnitFiles(w.Files, "/etc/systemd/system")
 	w.Units = fakes.NewUnits(w.UnitFiles)
+	w.Units.Identity = func(user, group string) (uint32, uint32) {
+		var uid, gid uint32
+		if u, err := w.Accounts.User(user); err == nil {
+			uid = u.UID
+		}
+		if g, err := w.Accounts.Group(group); err == nil {
+			gid = g.GID
+		}
+		return uid, gid
+	}
+	w.Procs = &fakes.Procs{Units: w.Units}
 	w.Dropped = fakes.NewDropped()
 	w.Ports = &fakes.Ports{}
 	w.Containers = &fakes.Containers{Up: map[string]bool{}}
@@ -89,7 +101,7 @@ func (w *World) start() {
 	set, err := modules.Build(modules.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, UnitFiles: w.UnitFiles, Accounts: w.Accounts,
-		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Containers: w.Containers,
+		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get",
 	})

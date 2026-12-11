@@ -143,10 +143,15 @@ func (m *Module) register(c *kit.Call) (any, error) {
 			return nil, err
 		}
 	}
-	for _, port := range p.Ports {
-		if port < 1 || port > 65535 {
-			return nil, kit.Invalid("invalid port %d", port)
-		}
+	desired := svc.Desired{Ports: p.Ports, DependsOn: []string{}, Policy: svc.PolicyReport}
+	if desired.Ports == nil {
+		desired.Ports = []int{}
+	}
+	if p.Unit != "" {
+		desired.State = svc.RunRunning
+	}
+	if err := desired.Validate(p.Name, svc.OriginRegistered); err != nil {
+		return nil, err
 	}
 	for _, x := range p.Paths {
 		if err := validate.AbsPath(x); err != nil {
@@ -165,7 +170,7 @@ func (m *Module) register(c *kit.Call) (any, error) {
 	}
 	now := m.Env.Now().Unix()
 	rec := svc.Record{Name: p.Name, Kind: p.Kind, Origin: svc.OriginRegistered, Unit: p.Unit, State: svc.StatePrepared,
-		Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Target: p.Target, Ports: p.Ports, Paths: p.Paths, Containers: p.Containers},
+		Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Target: p.Target, Desired: desired, Paths: p.Paths, Containers: p.Containers},
 		Note: p.Note, CreatedAt: now, UpdatedAt: now}
 	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx ports.Tx) error {
 		if err := m.unitUnclaimed(tx, p.Unit, p.Name); err != nil {
@@ -267,6 +272,9 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 		rec.Origin = svc.OriginAdopted
 		rec.Unit = p.Unit
 		rec.UpdatedAt = now
+		if rec.Spec.Desired.Policy == svc.PolicyAuto {
+			rec.Spec.Desired.Policy = svc.PolicyApply // auto is for units airctl renders from scratch
+		}
 		if err := tx.PutService(rec, rec.Revision); err != nil {
 			return err
 		}

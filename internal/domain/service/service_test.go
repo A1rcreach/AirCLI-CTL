@@ -80,3 +80,45 @@ func TestRedactKnownSecretValues(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDesiredValidate(t *testing.T) {
+	ok := func() Desired {
+		d := Desired{}
+		d.Normalize()
+		return d
+	}
+	cases := []struct {
+		name   string
+		origin string
+		mut    func(*Desired)
+		valid  bool
+	}{
+		{"defaults", OriginManaged, func(*Desired) {}, true},
+		{"stopped disabled apply", OriginManaged, func(d *Desired) { d.State, d.Enabled, d.Policy = RunStopped, Bool(false), PolicyApply }, true},
+		{"bad state", OriginManaged, func(d *Desired) { d.State = "paused" }, false},
+		{"empty state managed", OriginManaged, func(d *Desired) { d.State = "" }, false},
+		{"enabled nil managed", OriginManaged, func(d *Desired) { d.Enabled = nil }, false},
+		{"bad policy", OriginManaged, func(d *Desired) { d.Policy = "fix" }, false},
+		{"port 0", OriginManaged, func(d *Desired) { d.Ports = []int{0} }, false},
+		{"duplicate port", OriginManaged, func(d *Desired) { d.Ports = []int{80, 80} }, false},
+		{"depends_on free text kept", OriginManaged, func(d *Desired) { d.DependsOn = []string{"db", "redis.service", "anything at all"} }, true},
+		{"depends_on control char", OriginManaged, func(d *Desired) { d.DependsOn = []string{"a\nb"} }, false},
+		{"auto adopted", OriginAdopted, func(d *Desired) { d.Policy = PolicyAuto }, false},
+		{"apply adopted", OriginAdopted, func(d *Desired) { d.Policy = PolicyApply }, true},
+		{"registration report", OriginRegistered, func(d *Desired) { d.State, d.Enabled = "", nil }, true},
+		{"registration apply", OriginRegistered, func(d *Desired) { d.Policy = PolicyApply }, false},
+	}
+	for _, c := range cases {
+		d := ok()
+		c.mut(&d)
+		if err := d.Validate("web", c.origin); (err == nil) != c.valid {
+			t.Errorf("%s: err=%v", c.name, err)
+		}
+	}
+	s := spec()
+	before := Digest(s)
+	s.Desired.Policy, s.Desired.Ports = PolicyAuto, []int{8080}
+	if Digest(s) != before {
+		t.Error("desired state must not change the approval digest")
+	}
+}

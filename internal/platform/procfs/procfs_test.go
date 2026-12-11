@@ -1,0 +1,108 @@
+package procfs
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+)
+
+func write(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const tcpHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+func TestFakeProc(t *testing.T) {
+	r := t.TempDir()
+	write(t, r+"/net/tcp", tcpHeader+
+		"   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 111 1\n"+
+		"   1: 0100007F:1F91 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 222 1\n"+
+		"   2: 0100007F:1F92 0100007F:9999 01 00000000:00000000 00:00000000 00000000     0        0 333 1\n")
+	write(t, r+"/net/tcp6", tcpHeader+
+		"   0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1001 0 444 1\n")
+	write(t, r+"/42/status", "Name:\tweb\nUid:\t1001\t1001\t1001\t1001\nGid:\t1002\t1002\t1002\t1002\n")
+	write(t, r+"/42/cgroup", "0::/system.slice/web.service\n")
+	write(t, r+"/7/status", "Name:\tother\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\n")
+	write(t, r+"/7/cgroup", "0::/user.slice/user-0.slice/session-1.scope\n")
+	for _, d := range []string{r + "/42/fd", r + "/7/fd"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for fd, target := range map[string]string{"/42/fd/3": "socket:[111]", "/42/fd/4": "socket:[444]", "/42/fd/5": "/dev/null", "/7/fd/9": "socket:[444]"} {
+		if err := os.Symlink(target, r+fd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &Proc{Root: r}
+	ports, _ := p.Listening()
+	if len(ports) != 2 || ports[0] != 8080 || ports[1] != 8081 {
+		t.Fatalf("listening %v", ports)
+	}
+	pi, err := p.Process(42)
+	if err != nil || pi.UID != 1001 || pi.GID != 1002 || pi.Unit != "web.service" {
+		t.Fatalf("process %+v %v", pi, err)
+	}
+	if _, err := p.Process(99); err == nil {
+		t.Fatal("missing process found")
+	}
+	ls, err := p.Listeners()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, l := range ls {
+		got[strconv.Itoa(l.Port)+"/"+strconv.Itoa(int(l.PID))+"/"+l.Unit] = true
+	}
+	for _, w := range []string{"8080/42/web.service", "8080/7/session-1.scope", "8081/0/"} {
+		if !got[w] {
+			t.Errorf("missing listener %s in %v", w, ls)
+		}
+	}
+}
+
+func TestUnitOfCgroup(t *testing.T) {
+	for in, want := range map[string]string{
+		"0::/system.slice/web.service\n":         "web.service",
+		"0::/system.slice/web.service/sub\n":     "web.service",
+		"0::/init.scope\n":                       "init.scope",
+		"0::/\n":                                 "",
+		"1:name=systemd:/x.service\n0::/a.slice": "",
+	} {
+		if got := UnitOfCgroup(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}
+
+// TestRealProc checks that a socket of this very process is attributed to it.
+func TestRealProc(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer l.Close()
+	port := l.Addr().(*net.TCPAddr).Port
+	ls, err := (&Proc{}).Listeners()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range ls {
+		if x.Port == port && x.PID == uint32(os.Getpid()) && x.UID == uint32(os.Getuid()) {
+			pi, err := (&Proc{}).Process(x.PID)
+			if err != nil || pi.UID != uint32(os.Getuid()) {
+				t.Fatalf("process %+v %v", pi, err)
+			}
+			return
+		}
+	}
+	t.Fatalf("own listener on %d not found in %v", port, ls)
+}

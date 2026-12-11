@@ -206,7 +206,7 @@ func (e *env) serviceCmd() *cobra.Command {
 			var s api.ServiceInfo
 			return e.call(api.OpServiceStatus, api.NameParams{Name: a[0]}, &s, func() {
 				e.renderServices([]api.ServiceInfo{s})
-				fmt.Fprintf(e.out, "target: %s  restarts: %d  unit file: %s\n", s.Target, s.NRestarts, s.FileState)
+				fmt.Fprintf(e.out, "target: %s  restarts: %d  unit file: %s\ndesired: %s\n", s.Target, s.NRestarts, s.FileState, desiredString(s.Desired))
 			})
 		}}
 	var lines int
@@ -245,7 +245,7 @@ func (e *env) serviceCmd() *cobra.Command {
 	rf.StringVar(&rp.Kind, "kind", "", "kind")
 	rf.StringVar(&rp.Target, "target", "", "absolute directory")
 	rf.StringVar(&rp.Unit, "unit", "", "existing unit name")
-	rf.IntSliceVar(&rp.Ports, "port", nil, "listening port (repeatable)")
+	rf.IntSliceVar(&rp.Ports, "port", nil, "port the service must be listening on (repeatable; reported only)")
 	rf.StringArrayVar(&rp.Paths, "path", nil, "related path (repeatable)")
 	rf.StringArrayVar(&rp.Containers, "container", nil, "docker container (repeatable)")
 	rf.StringVar(&rp.Note, "note", "", "note")
@@ -283,6 +283,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		adopt,
 		name(api.OpServiceRestore, "restore", "restore the original unit of an adopted service (admin)", "restore"),
 		register,
+		e.setDesired(),
 		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRevokeRunAs, "revoke", "revoke the run-as exception", "revoke run-as for")),
 		group("sandbox", "sandbox exceptions", sbApprove, name(api.OpServiceRevokeSandbox, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
 	)

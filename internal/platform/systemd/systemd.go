@@ -85,7 +85,16 @@ type finishedJob struct {
 
 type watcher struct {
 	paths map[dbus.ObjectPath]string // path → unit name
+	names map[string]bool
 	ch    chan ports.UnitEvent
+}
+
+// send delivers without blocking the bus: a slow consumer loses events.
+func (w *watcher) send(ev ports.UnitEvent) {
+	select {
+	case w.ch <- ev:
+	default:
+	}
 }
 
 var _ ports.Units = (*Manager)(nil)
@@ -107,6 +116,10 @@ func Dial(addr string) (*Manager, error) {
 		waiters: map[dbus.ObjectPath]chan string{}, finished: map[dbus.ObjectPath]finishedJob{},
 		watchers: map[int]*watcher{}, sigs: make(chan *dbus.Signal, 256), closed: make(chan struct{})}
 	if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(mgrPath), dbus.WithMatchInterface(mgrIface), dbus.WithMatchMember("JobRemoved")); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(mgrPath), dbus.WithMatchInterface(mgrIface), dbus.WithMatchMember("UnitFilesChanged")); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -156,8 +169,14 @@ func (m *Manager) handle(s *dbus.Signal) {
 			return
 		}
 		job, _ := s.Body[1].(dbus.ObjectPath)
+		unit, _ := s.Body[2].(string)
 		result, _ := s.Body[3].(string)
 		m.mu.Lock()
+		for _, w := range m.watchers {
+			if w.names[unit] {
+				w.send(ports.UnitEvent{Kind: ports.UnitJob, Unit: unit, Result: result})
+			}
+		}
 		if ch, ok := m.waiters[job]; ok {
 			delete(m.waiters, job)
 			ch <- result
@@ -171,6 +190,12 @@ func (m *Manager) handle(s *dbus.Signal) {
 			}
 		}
 		m.mu.Unlock()
+	case mgrIface + ".UnitFilesChanged":
+		m.mu.Lock()
+		for _, w := range m.watchers {
+			w.send(ports.UnitEvent{Kind: ports.UnitFilesEvent})
+		}
+		m.mu.Unlock()
 	case propIface + ".PropertiesChanged":
 		if len(s.Body) < 2 {
 			return
@@ -180,7 +205,7 @@ func (m *Manager) handle(s *dbus.Signal) {
 		if iface != unitIface {
 			return
 		}
-		ev := ports.UnitEvent{Kind: "changed"}
+		ev := ports.UnitEvent{Kind: ports.UnitChanged}
 		if v, ok := props["ActiveState"]; ok {
 			ev.ActiveState, _ = v.Value().(string)
 		}
@@ -194,10 +219,7 @@ func (m *Manager) handle(s *dbus.Signal) {
 		for _, w := range m.watchers {
 			if name, ok := w.paths[s.Path]; ok {
 				ev.Unit = name
-				select {
-				case w.ch <- ev:
-				default: // slow consumer: drop rather than block the bus
-				}
+				w.send(ev)
 			}
 		}
 		m.mu.Unlock()
@@ -320,6 +342,7 @@ func (m *Manager) Status(ctx context.Context, unit string) (ports.UnitStatus, er
 	}
 	st := ports.UnitStatus{Name: unit, LoadState: str(up, "LoadState"), ActiveState: str(up, "ActiveState"),
 		SubState: str(up, "SubState"), UnitFileState: str(up, "UnitFileState"), FragmentPath: str(up, "FragmentPath")}
+	st.DropInPaths, _ = up["DropInPaths"].Value().([]string)
 	if st.LoadState == "not-found" {
 		return st, &UnitError{"AIR-NOTFOUND", "unit " + unit + " not found"}
 	}
@@ -391,13 +414,15 @@ func (m *Manager) List(ctx context.Context, pattern string) ([]ports.UnitListEnt
 	return out, nil
 }
 
-// Watch subscribes to state changes of units until ctx ends.
+// Watch subscribes to state changes of units until ctx ends: PropertiesChanged
+// and JobRemoved of the given units, and the manager-wide UnitFilesChanged.
 func (m *Manager) Watch(ctx context.Context, units []string) (<-chan ports.UnitEvent, error) {
-	w := &watcher{paths: map[dbus.ObjectPath]string{}, ch: make(chan ports.UnitEvent, 128)}
+	w := &watcher{paths: map[dbus.ObjectPath]string{}, names: map[string]bool{}, ch: make(chan ports.UnitEvent, 128)}
 	var opts [][]dbus.MatchOption
 	for _, u := range units {
 		p := ObjectPath(u)
 		w.paths[p] = u
+		w.names[u] = true
 		o := []dbus.MatchOption{dbus.WithMatchObjectPath(p), dbus.WithMatchInterface(propIface), dbus.WithMatchMember("PropertiesChanged")}
 		if err := m.conn.AddMatchSignalContext(ctx, o...); err != nil {
 			return nil, mapErr("AddMatch", err)

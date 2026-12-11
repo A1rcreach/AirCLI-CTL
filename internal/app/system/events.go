@@ -16,6 +16,8 @@ type Events struct {
 	Store ports.Store
 	Now   func() time.Time
 	Log   *slog.Logger
+	// OnPublish, when set, is told the kind of every published event.
+	OnPublish func(kind string)
 
 	mu   sync.Mutex
 	wake chan struct{}
@@ -47,6 +49,9 @@ func (e *Events) Publish(ctx context.Context, kind, subject, data string) {
 		e.wake = nil
 	}
 	e.mu.Unlock()
+	if e.OnPublish != nil {
+		e.OnPublish(kind)
+	}
 }
 
 func toAPI(es []ports.Event) []api.Event {
@@ -105,9 +110,10 @@ func (e *Events) handle(c *kit.Call) (any, error) {
 	}
 }
 
-// WatchUnits subscribes to state changes of the units returned by units()
-// and records them as unit.state events; it re-subscribes when the set of
-// units changes (checked whenever an event is published, and every minute).
+// WatchUnits subscribes to the units returned by units() and records
+// state changes as unit.state, finished jobs as unit.job and unit file
+// changes as unit.files events; it re-subscribes when the set of units
+// changes (checked whenever an event is published, and every minute).
 func (e *Events) WatchUnits(ctx context.Context, u ports.Units, units func(context.Context) ([]string, error)) {
 	var cancel context.CancelFunc = func() {}
 	current := ""
@@ -131,7 +137,14 @@ func (e *Events) WatchUnits(ctx context.Context, u ports.Units, units func(conte
 					current = key
 					go func() {
 						for ev := range ch {
-							e.Publish(ctx, "unit.state", ev.Unit, ev.ActiveState+"/"+ev.SubState)
+							switch ev.Kind {
+							case ports.UnitJob:
+								e.Publish(ctx, "unit.job", ev.Unit, ev.Result)
+							case ports.UnitFilesEvent:
+								e.Publish(ctx, "unit.files", "", "")
+							default:
+								e.Publish(ctx, "unit.state", ev.Unit, ev.ActiveState+"/"+ev.SubState)
+							}
 						}
 					}()
 				}

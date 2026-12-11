@@ -21,16 +21,18 @@ import (
 
 // Module is the service use-case module.
 type Module struct {
-	Env        kit.Env
-	Store      ports.Store
-	Journal    *journal.Journal
-	Units      ports.Units
-	UnitFiles  ports.UnitFiles
-	Files      ports.Files
-	Accounts   ports.Accounts
-	Dropped    ports.Dropped
-	Ports      ports.Ports
-	Containers ports.Containers
+	Env       kit.Env
+	Store     ports.Store
+	Journal   *journal.Journal
+	Units     ports.Units
+	UnitFiles ports.UnitFiles
+	Files     ports.Files
+	Accounts  ports.Accounts
+	Dropped   ports.Dropped
+	Ports     ports.Ports
+	// Drift returns the drifted fields per service (wired to the
+	// reconcile module by the composition root).
+	Drift func(ctx context.Context) (map[string][]string, error)
 }
 
 // Handlers returns the module's operations.
@@ -56,6 +58,7 @@ func (m *Module) Handlers() kit.Handlers {
 		api.OpServiceRevokeRunAs:    m.revoke(svc.ApprovalRunAs),
 		api.OpServiceApproveSandbox: m.approveSandbox,
 		api.OpServiceRevokeSandbox:  m.revoke(svc.ApprovalSandbox),
+		api.OpServiceSetDesired:     m.setDesired,
 		api.OpStatus:                m.statusAll,
 	}
 }
@@ -68,7 +71,7 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 	for _, op := range []api.Op{api.OpServiceCreate, api.OpServiceDelete, api.OpServiceInstall, api.OpServiceStart,
 		api.OpServiceStop, api.OpServiceRestart, api.OpServiceDisable, api.OpServiceUninstall, api.OpServiceBackup,
 		api.OpServiceAdopt, api.OpServiceRestore, api.OpServiceRegister, api.OpServiceApproveRunAs,
-		api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox} {
+		api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox, api.OpServiceSetDesired} {
 		out[string(op)] = journal.Recoverer{}
 	}
 	return out
@@ -106,10 +109,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 // privileged reports whether only admins may operate the service: anything
 // that is not a plain managed ops service without exceptions.
 func (m *Module) privileged(rec svc.Record, apps map[string]svc.Approval) bool {
-	if rec.Origin != svc.OriginManaged || len(apps) > 0 {
-		return true
-	}
-	return rec.Spec.User != m.Env.OpsUser || rec.Spec.Group != m.Env.OpsGroup || rec.Kind == "system"
+	return !svc.Plain(rec, len(apps), m.Env.OpsUser, m.Env.OpsGroup)
 }
 
 func (m *Module) authorize(p authz.Principal, rec svc.Record, apps map[string]svc.Approval) error {

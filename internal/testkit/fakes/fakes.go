@@ -473,11 +473,17 @@ type Units struct {
 	FailOn  map[string]bool // unit → start fails
 	Calls   []string
 	Reloads int
+	// Identity resolves the configured User/Group of a started unit to the
+	// uid/gid of its fake main process (nil = 0:0).
+	Identity func(user, group string) (uint32, uint32)
+	// Procs are the fake main processes of active units.
+	Procs   map[uint32]ports.ProcessInfo
+	nextPID uint32
 }
 
 // NewUnits creates a systemd backed by the unit files.
 func NewUnits(uf *UnitFiles) *Units {
-	return &Units{Files: uf, State: map[string]*ports.UnitStatus{}, FailOn: map[string]bool{}}
+	return &Units{Files: uf, State: map[string]*ports.UnitStatus{}, FailOn: map[string]bool{}, Procs: map[uint32]ports.ProcessInfo{}}
 }
 
 func (u *Units) st(unit string) *ports.UnitStatus {
@@ -532,24 +538,102 @@ func (u *Units) job(verb, unit string, fn func(s *ports.UnitStatus)) (ports.JobR
 
 func running(s *ports.UnitStatus) { s.ActiveState, s.SubState = "active", "running" }
 
+// unitConfig reads User=, Group= and the ExecStart argv from a unit text.
+func unitConfig(text string) (user, group string, argv []string) {
+	for _, l := range strings.Split(text, "\n") {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "User":
+			user = v
+		case "Group":
+			group = v
+		case "ExecStart":
+			argv = splitQuoted(v)
+		}
+	}
+	return
+}
+
+func splitQuoted(v string) []string {
+	var out []string
+	var cur strings.Builder
+	in, esc, any := false, false, false
+	for _, r := range v {
+		switch {
+		case esc:
+			cur.WriteRune(r)
+			esc = false
+		case r == '\\' && in:
+			esc = true
+		case r == '"':
+			in = !in
+			any = true
+		case r == ' ' && !in:
+			if any || cur.Len() > 0 {
+				out = append(out, strings.ReplaceAll(strings.ReplaceAll(cur.String(), "%%", "%"), "$$", "$"))
+			}
+			cur.Reset()
+			any = false
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if any || cur.Len() > 0 {
+		out = append(out, strings.ReplaceAll(strings.ReplaceAll(cur.String(), "%%", "%"), "$$", "$"))
+	}
+	return out
+}
+
+// spawn gives an active unit a fake main process (call with u.mu held).
+func (u *Units) spawn(unit string, s *ports.UnitStatus) {
+	if s.MainPID != 0 {
+		delete(u.Procs, s.MainPID)
+	}
+	text, _, _ := u.Files.Read(unit)
+	user, group, _ := unitConfig(string(text))
+	var uid, gid uint32
+	if u.Identity != nil {
+		uid, gid = u.Identity(user, group)
+	}
+	u.nextPID++
+	s.MainPID = 5000 + u.nextPID
+	u.Procs[s.MainPID] = ports.ProcessInfo{PID: s.MainPID, UID: uid, GID: gid, Unit: unit}
+}
+
 // Start starts.
 func (u *Units) Start(ctx context.Context, unit string) (ports.JobResult, error) {
-	return u.job("start", unit, running)
+	return u.job("start", unit, func(s *ports.UnitStatus) {
+		if s.ActiveState != "active" {
+			u.spawn(unit, s)
+		}
+		running(s)
+	})
 }
 
 // Stop stops.
 func (u *Units) Stop(ctx context.Context, unit string) (ports.JobResult, error) {
-	return u.job("stop", unit, func(s *ports.UnitStatus) { s.ActiveState, s.SubState = "inactive", "dead" })
+	return u.job("stop", unit, func(s *ports.UnitStatus) {
+		delete(u.Procs, s.MainPID)
+		s.ActiveState, s.SubState, s.MainPID = "inactive", "dead", 0
+	})
 }
 
 // Restart restarts.
 func (u *Units) Restart(ctx context.Context, unit string) (ports.JobResult, error) {
-	return u.job("restart", unit, running)
+	return u.job("restart", unit, func(s *ports.UnitStatus) { u.spawn(unit, s); running(s) })
 }
 
 // ReloadOrRestart reloads or restarts.
 func (u *Units) ReloadOrRestart(ctx context.Context, unit string) (ports.JobResult, error) {
-	return u.job("reload-or-restart", unit, running)
+	return u.job("reload-or-restart", unit, func(s *ports.UnitStatus) {
+		if s.ActiveState != "active" {
+			u.spawn(unit, s)
+		}
+		running(s)
+	})
 }
 
 // Enable enables.
@@ -579,6 +663,8 @@ func (u *Units) Status(ctx context.Context, unit string) (ports.UnitStatus, erro
 	}
 	s := *u.st(unit)
 	s.LoadState = "loaded"
+	text, _, _ := u.Files.Read(unit)
+	s.User, s.Group, s.ExecStart = unitConfig(string(text))
 	s.FragmentPath = path.Join(u.Files.UnitDir, unit)
 	if s.FragmentPath == "" {
 		s.FragmentPath = "/etc/systemd/system/" + unit
@@ -739,6 +825,26 @@ type Ports struct{ Open []int }
 // Listening returns Open.
 func (p *Ports) Listening() ([]int, error) { return p.Open, nil }
 
+// Procs is a fake /proc: the main processes of fake units plus Listen.
+type Procs struct {
+	Units  *Units
+	Listen []ports.Listener
+}
+
+// Process returns the fake main process pid.
+func (p *Procs) Process(pid uint32) (ports.ProcessInfo, error) {
+	p.Units.mu.Lock()
+	defer p.Units.mu.Unlock()
+	pi, ok := p.Units.Procs[pid]
+	if !ok {
+		return pi, nf("process")
+	}
+	return pi, nil
+}
+
+// Listeners returns Listen.
+func (p *Procs) Listeners() ([]ports.Listener, error) { return p.Listen, nil }
+
 // Containers reports fixed running containers.
 type Containers struct{ Up map[string]bool }
 
@@ -790,6 +896,7 @@ var (
 	_ ports.KeyGen     = (*KeyGen)(nil)
 	_ ports.Ports      = (*Ports)(nil)
 	_ ports.Containers = (*Containers)(nil)
+	_ ports.Processes  = (*Procs)(nil)
 	_ ports.Packages   = (*Packages)(nil)
 	_ ports.Anchor     = (*Anchor)(nil)
 	_ ports.Sshd       = (*Sshd)(nil)

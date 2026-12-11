@@ -24,7 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/journald"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/keygen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/privdrop"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/procnet"
+	"github.com/A1rcreach/AirCLI-CTL/internal/platform/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/sshdcfg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/unitfiles"
@@ -67,6 +67,7 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
+	proc := &procfs.Proc{}
 	set, err := modules.Build(modules.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Now: time.Now, Log: log,
 		Store: db, Files: fs, Units: units,
@@ -74,7 +75,8 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		Accounts:   &accounts.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
 		KeyGen:     &keygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
-		Ports:      &procnet.Proc{},
+		Ports:      proc,
+		Procs:      proc,
 		Containers: &docker.CLI{Binary: "/usr/bin/docker"},
 		Packages:   &dpkg.Query{Binary: "/usr/bin/dpkg-query"},
 		Anchor:     &journald.Anchor{},
@@ -135,6 +137,7 @@ func runDaemon(configPath, listen string) error {
 	}
 	go a.set.Audit.Run(ctx, time.Hour)
 	go a.set.Events.WatchUnits(ctx, a.units, a.set.Service.WatchedUnits)
+	go a.set.Reconcile.Run(ctx, cfg.ReconcileEvery())
 	var ln *net.UnixListener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)

@@ -368,6 +368,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	err = op.Commit(c.Ctx, func(tx ports.Tx) error {
 		rec.State = svc.StateInstalled
 		rec.UnitDigest = digest
+		rec.Spec.Desired.State, rec.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
 		rec.UpdatedAt = m.Env.Now().Unix()
 		return tx.PutService(rec, rec.Revision)
 	})
@@ -443,7 +444,7 @@ func (m *Module) lifecycle(which api.Op) kit.Handler {
 		if err := op.Applied(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := op.Commit(c.Ctx, nil); err != nil {
+		if err := op.Commit(c.Ctx, func(tx ports.Tx) error { return m.recordIntent(tx, rec, which) }); err != nil {
 			return fail(err)
 		}
 		st, _ := m.Units.Status(c.Ctx, unit)

@@ -77,6 +77,8 @@ var Rules = map[api.Op]Rule{
 	api.OpServiceBackup: Anyone, api.OpServiceAdopt: Admin, api.OpServiceRestore: Admin,
 	api.OpServiceRegister: Admin, api.OpServiceApproveRunAs: Admin, api.OpServiceRevokeRunAs: Admin,
 	api.OpServiceApproveSandbox: Admin, api.OpServiceRevokeSandbox: Admin,
+	api.OpServiceSetDesired: Anyone, // the use case requires admin unless the service is plain
+	api.OpReconcilePlan:     Anyone, api.OpReconcileApply: Admin,
 
 	api.OpUserCreate: Admin, api.OpUserDelete: Admin, api.OpUserDisable: Admin, api.OpUserEnable: Admin,
 	api.OpUserList: Anyone, api.OpUserShow: Anyone, api.OpUserGrantSudo: Admin, api.OpUserRevokeSudo: Admin,

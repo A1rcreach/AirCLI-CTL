@@ -9,6 +9,7 @@ import io
 import json
 import os
 import tempfile
+import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -174,9 +175,12 @@ class TestR06SpecStatusSplit(unittest.TestCase):
 # -- R-12：渲染后校验 + job 模式 ---------------------------------------
 
 class TestR12RenderVerifyAndJobMode(unittest.TestCase):
+    @unittest.skipUnless(Path("/run/systemd/system").is_dir(),
+                         "需要运行中的 systemd（本机 pid1 不是 systemd）")
     def test_verify_unit_text_accepts_rendered_unit(self):
         from airctl_pkg.domain.service_spec import ServiceSpec
-        from airctl_pkg.plugins.systemd import render_unit, verify_unit_text
+        from airctl_pkg.plugins.systemd import render_unit
+        from airctl_pkg.broker.actions.systemd_actions import verify_unit_text
         base = Path(tempfile.mkdtemp())
         target = base / "server" / "demo"
         target.mkdir(parents=True)
@@ -188,7 +192,7 @@ class TestR12RenderVerifyAndJobMode(unittest.TestCase):
 
     def test_verify_unit_text_rejects_quoted_working_directory(self):
         from airctl_pkg.domain.errors import ServiceManagerError
-        from airctl_pkg.plugins.systemd import verify_unit_text
+        from airctl_pkg.broker.actions.systemd_actions import verify_unit_text
         bad = ('[Unit]\nDescription=x\nAfter=network.target\n\n'
                '[Service]\nType=simple\nUser=root\nGroup=root\n'
                'WorkingDirectory="/tmp/x"\nExecStart=/bin/true\n'
@@ -200,7 +204,7 @@ class TestR12RenderVerifyAndJobMode(unittest.TestCase):
 
     def test_verify_unit_text_rejects_missing_binary(self):
         from airctl_pkg.domain.errors import ServiceManagerError
-        from airctl_pkg.plugins.systemd import verify_unit_text
+        from airctl_pkg.broker.actions.systemd_actions import verify_unit_text
         bad = ('[Unit]\nDescription=x\nAfter=network.target\n\n'
                '[Service]\nType=simple\nUser=root\nGroup=root\n'
                'WorkingDirectory=/tmp\nExecStart=/nonexistent/binary\n'
@@ -211,7 +215,7 @@ class TestR12RenderVerifyAndJobMode(unittest.TestCase):
 
     def test_verify_unit_text_rejects_empty(self):
         from airctl_pkg.domain.errors import ValidationError
-        from airctl_pkg.plugins.systemd import verify_unit_text
+        from airctl_pkg.broker.actions.systemd_actions import verify_unit_text
         with self.assertRaises(ValidationError):
             verify_unit_text("")
 
@@ -416,8 +420,8 @@ class _FakeAuthPluginForRotate:
     def read_key_lines(self, ctx, user):
         return list(self.lines.get(user, []))
 
-    def write_key_lines(self, ctx, user, lines, backup_name,
-                        confirm_root=False):
+    def write_key_lines(self, ctx, user, lines, backup_name, *,
+                        add=(), remove=()):
         self.writes += 1
         if self.fail_on_write is not None \
                 and self.writes == self.fail_on_write:
@@ -736,171 +740,88 @@ class TestR08SshdSetRollback(unittest.TestCase):
         self.assertEqual(plugin.settings, {})
 
 
-# -- R-09：最小 RBAC ----------------------------------------------------
+# -- R-09（重做）：broker 授权只认内核身份，payload 断言不存在 -----------
 
-from airctl_pkg.domain import rbac as rbac_domain
+import pwd as _pwd
+
+from airctl_pkg.broker.actions import ssh_actions as _ssh_actions
 from airctl_pkg.domain.errors import PermissionBoundaryError
-from airctl_pkg.platform import privileged_ops
 
-
-class TestR09RbacPure(unittest.TestCase):
-    def test_system_root_write_still_needs_assertion(self):
-        allowed, reason = rbac_domain.authorize(
-            "system", "ssh.authorized_keys", "root",
-            {"confirm_root": False})
-        # system 也要过 REQUIRE：写 root 密钥缺断言照样拒绝。
-        self.assertFalse(allowed)
-        allowed, _ = rbac_domain.authorize(
-            "system", "ssh.authorized_keys", "root",
-            {"confirm_root": True})
-        self.assertTrue(allowed)
-        allowed, _ = rbac_domain.authorize("system", "systemd", "*", {})
-        self.assertTrue(allowed)
-
-    def test_ops_allowed_non_root_write(self):
-        allowed, reason = rbac_domain.authorize(
-            "ops", "ssh.authorized_keys", "ubuntu", {})
-        self.assertTrue(allowed)
-        self.assertEqual(reason, "")
-
-    def test_ops_root_write_needs_confirm_root(self):
-        allowed, reason = rbac_domain.authorize(
-            "ops", "ssh.authorized_keys", "root", {})
-        self.assertFalse(allowed)
-        self.assertIn("confirm_root", reason)
-        allowed, _ = rbac_domain.authorize(
-            "ops", "ssh.authorized_keys", "root",
-            {"confirm_root": True})
-        self.assertTrue(allowed)
-        # 断言是 False 与没带一样，都算缺。
-        allowed, _ = rbac_domain.authorize(
-            "ops", "ssh.authorized_keys", "root",
-            {"confirm_root": False})
-        self.assertFalse(allowed)
-
-    def test_unknown_actor_denied_by_default(self):
-        allowed, reason = rbac_domain.authorize(
-            "nobody", "ssh.authorized_keys", "ubuntu", {})
-        self.assertFalse(allowed)
-        self.assertIn("默认拒绝", reason)
-        allowed, _ = rbac_domain.authorize("", "sshd.test", "*", {})
-        self.assertFalse(allowed)
-
-    def test_subject_for(self):
-        self.assertIsNone(rbac_domain.subject_for(
-            "ssh.authorized_keys", {"keys": []}))
-        self.assertIsNone(rbac_domain.subject_for(
-            "ssh.authorized_keys", {"user": ""}))
-        self.assertEqual(rbac_domain.subject_for(
-            "ssh.authorized_keys", {"user": "root"}), "root")
-        self.assertEqual(rbac_domain.subject_for("systemd", {}), "*")
-
-    def test_actor_from_environment(self):
-        self.assertEqual(rbac_domain.actor_from_environment({}), "system")
-        self.assertEqual(
-            rbac_domain.actor_from_environment({"SUDO_USER": "ops"}),
-            "ops")
-
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 
 _R09_TEST_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKh7vzVoEwMQdD3NwgWkZXxquOcEe8WZsFkQIES5GfNM "
                  "phase8-test-only")
 _R09_TEST_FP = "SHA256:lTSIgJFQPsVR8PwwzlYliMiNXZUumVkAfPbm1/14ILQ"
+_R09_BACKUP = "2026-12-11-000000-ssh-keys-rbac-test"
 
 
-class TestR09DispatchRbac(unittest.TestCase):
-    def _dispatch(self, ctx, action, payload, sudo_user=None):
-        env = {"SUDO_USER": sudo_user} if sudo_user is not None else {}
-        with mock.patch.dict(os.environ, env, clear=False):
-            if sudo_user is None:
-                # actor=system：确保环境里没有 SUDO_USER。
-                os.environ.pop("SUDO_USER", None)
-                return privileged_ops.dispatch_in_process(
-                    ctx, {"action": action, "payload": payload})
-            return privileged_ops.dispatch_in_process(
-                ctx, {"action": action, "payload": payload})
+class TestR09BrokerAuthorization(unittest.TestCase):
+    def _broker(self, caller):
+        return brokerkit.InProcessBroker(make_ctx(), caller=caller)
 
-    def test_ops_root_write_refused_before_admission(self):
-        ctx = make_ctx()
-        # payload 故意写错（空 keys + 非法 backup_name）：RBAC 拒绝
-        # 必须是 PermissionBoundaryError，而不是 admission 的
-        # ValidationError——证明拒绝发生在 admission 之前。
-        with self.assertRaises(PermissionBoundaryError) as caught:
-            self._dispatch(ctx, "ssh.authorized_keys",
-                           {"user": "root", "keys": [],
-                            "backup_name": "bad-name",
-                            "root": str(ctx.root)},
-                           sudo_user="ops")
-        self.assertIn("RBAC", str(caught.exception))
-        self.assertIn("confirm_root", str(caught.exception))
+    def _home_as_me(self):
+        """目标账户 = 当前测试进程账户（privdrop 降到自己，真实 fork）。"""
+        me = _pwd.getpwuid(os.geteuid())
+        home = Path(tempfile.mkdtemp()).absolute()
+        return me, home
 
-    def test_ops_root_write_with_assertion_reaches_admission(self):
-        ctx = make_ctx()
-        # 带上断言后 RBAC 放行，admission 接手并拒绝非法 payload。
-        with self.assertRaises(ValidationError):
-            self._dispatch(ctx, "ssh.authorized_keys",
-                           {"user": "root", "keys": [],
-                            "backup_name": "bad-name",
-                            "root": str(ctx.root),
-                            "confirm_root": True},
-                           sudo_user="ops")
-
-    def test_ops_non_root_write_reaches_admission(self):
-        ctx = make_ctx()
-        with self.assertRaises(ValidationError):
-            self._dispatch(ctx, "ssh.authorized_keys",
-                           {"user": "ubuntu", "keys": [],
-                            "backup_name": "bad-name",
-                            "root": str(ctx.root)},
-                           sudo_user="ops")
-
-    def test_unknown_actor_refused_before_admission(self):
-        ctx = make_ctx()
-        with self.assertRaises(PermissionBoundaryError) as caught:
-            self._dispatch(ctx, "ssh.authorized_keys",
-                           {"user": "ubuntu", "keys": [],
-                            "backup_name": "bad-name",
-                            "root": str(ctx.root)},
-                           sudo_user="nobody")
-        self.assertIn("RBAC", str(caught.exception))
-
-    def test_system_root_write_without_assertion_refused(self):
-        ctx = make_ctx()
+    def test_ops_cannot_write_root_keys(self):
         with self.assertRaises(PermissionBoundaryError):
-            self._dispatch(ctx, "ssh.authorized_keys",
-                           {"user": "root", "keys": [_R09_TEST_KEY],
-                            "backup_name":
-                                "2026-12-11-000000-ssh-keys-rbac-test",
-                            "root": str(ctx.root)},
-                           sudo_user=None)
+            self._broker(brokerkit.OPS).handle(
+                "ssh.authorized_keys",
+                {"user": "root", "keys": [_R09_TEST_KEY], "add": [_R09_TEST_FP],
+                 "remove": [], "backup_name": _R09_BACKUP})
 
-    def test_system_root_write_with_assertion_succeeds(self):
-        ctx = make_ctx()
-        home = Path(tempfile.mkdtemp()).absolute() / "home" / "root"
-        home.mkdir(parents=True)
-        import grp as _grp
-        fake_group = _grp.struct_group(("ops", "x", os.getegid(), []))
-        patches = (
-            mock.patch.object(privileged_ops.os, "geteuid",
-                              return_value=0),
-            mock.patch.object(privileged_ops.os, "chown",
-                              return_value=None),
-            mock.patch.object(_grp, "getgrnam", return_value=fake_group),
-            mock.patch.object(privileged_ops, "_ssh_managed_home",
-                              return_value=("root", home)),
-        )
-        for patcher in patches:
-            patcher.start()
-        self.addCleanup(lambda: [p.stop() for p in patches])
-        result = self._dispatch(
-            ctx, "ssh.authorized_keys",
-            {"user": "root", "keys": [_R09_TEST_KEY],
-             "backup_name": "2026-12-11-000000-ssh-keys-rbac-test",
-             "root": str(ctx.root), "confirm_root": True},
-            sudo_user=None)
+    def test_ops_cannot_write_other_users_keys(self):
+        with self.assertRaises(PermissionBoundaryError):
+            self._broker(brokerkit.OPS).handle(
+                "ssh.authorized_keys",
+                {"user": "alice", "keys": [_R09_TEST_KEY], "add": [_R09_TEST_FP],
+                 "remove": [], "backup_name": _R09_BACKUP})
+
+    def test_confirm_root_field_no_longer_exists(self):
+        with self.assertRaises(ValidationError):
+            self._broker(brokerkit.ROOT).handle(
+                "ssh.authorized_keys",
+                {"user": "root", "keys": [_R09_TEST_KEY], "add": [_R09_TEST_FP],
+                 "remove": [], "backup_name": _R09_BACKUP,
+                 "confirm_root": True})
+
+    def test_unknown_uid_is_anyone_only(self):
+        ghost = brokerkit.caller("", 54321, ())
+        with self.assertRaises(PermissionBoundaryError):
+            self._broker(ghost).handle("sshd.reload", {})
+
+    def test_self_can_write_own_keys_through_privdrop(self):
+        me, home = self._home_as_me()
+        caller = brokerkit.caller(me.pw_name, me.pw_uid, ())
+        broker = self._broker(caller)
+        with mock.patch.object(_ssh_actions, "login_target",
+                               return_value=(me, home)):
+            result = broker.handle(
+                "ssh.authorized_keys",
+                {"user": me.pw_name, "keys": [_R09_TEST_KEY],
+                 "add": [_R09_TEST_FP], "remove": [],
+                 "backup_name": _R09_BACKUP})
         self.assertEqual(result["fingerprints"], [_R09_TEST_FP])
         key_file = home / ".ssh" / "authorized_keys"
         self.assertEqual(key_file.read_text(encoding="utf-8").strip(),
                          _R09_TEST_KEY)
+        self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
+
+    def test_undeclared_key_refused(self):
+        # 声明里没有的 active 密钥（例如清单被投毒塞进来的）一律拒写。
+        me, home = self._home_as_me()
+        broker = self._broker(brokerkit.ROOT)
+        with mock.patch.object(_ssh_actions, "login_target",
+                               return_value=(me, home)):
+            with self.assertRaises(PermissionBoundaryError):
+                broker.handle(
+                    "ssh.authorized_keys",
+                    {"user": me.pw_name, "keys": [_R09_TEST_KEY],
+                     "add": [], "remove": [], "backup_name": _R09_BACKUP})
+        self.assertFalse((home / ".ssh" / "authorized_keys").exists())
 
 
 # -- R-10：api 驱动端口，CLI 与 api 结果一致 --------------------------
@@ -1044,10 +965,13 @@ class TestR11ChainParity(unittest.TestCase):
     reason 完全一致（同一个校验步骤、同一条错误原文）。"""
 
     def _helper(self, ctx, action, payload):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("SUDO_USER", None)
-            return privileged_ops.dispatch_in_process(
-                ctx, {"action": action, "payload": payload})
+        # broker 进程内（root 身份）：异常原样抛出，便于比较 validator。
+        payload = {k: v for k, v in payload.items() if k != "root"}
+        if action == "ssh.authorized_keys":
+            payload.setdefault("add", [])
+            payload.setdefault("remove", [])
+        broker = brokerkit.InProcessBroker(ctx)
+        return broker.broker.handle(brokerkit.ROOT, action, payload)
 
     def test_sshd_setting_parity(self):
         ctx = make_ctx()
@@ -1087,15 +1011,15 @@ class TestR11ChainParity(unittest.TestCase):
         with self.assertRaises(ChainValidationError) as l3:
             ssh_keys.add_key(ctx, "bad name!", _R08_NEW_KEY, "test",
                              yes=True, plugin=_FakeAuthPluginForRotate())
-        with self.assertRaises(ChainValidationError) as helper:
+        # broker 在 schema 层就拒（同一个 validate_user_name，同一条原文）。
+        with self.assertRaises(ValidationError) as helper:
             self._helper(ctx, "ssh.authorized_keys",
                          {"user": "bad name!", "keys": [_R08_NEW_KEY],
                           "backup_name":
                               "2026-12-11-000000-ssh-keys-r11-test",
                           "root": str(ctx.root)})
         self.assertEqual(l3.exception.validator, "user_name")
-        self.assertEqual(helper.exception.validator, "user_name")
-        self.assertEqual(l3.exception.reason, helper.exception.reason)
+        self.assertIn(l3.exception.reason.split("：")[0], str(helper.exception))
 
     def test_key_line_parity(self):
         # 行校验的步骤名因上下文而异（add 只接受裸行，helper 接受
@@ -1120,12 +1044,12 @@ class TestR11ChainParity(unittest.TestCase):
 
     def test_backup_name_parity_via_helper(self):
         ctx = make_ctx()
-        with self.assertRaises(ChainValidationError) as caught:
+        # broker 在 schema 层用同一条 validate_backup_name 拒绝。
+        with self.assertRaises(ValidationError) as caught:
             self._helper(ctx, "sshd.config",
                          {"settings": {"MaxAuthTries": "3"},
-                          "backup_name": "bad-name",
-                          "root": str(ctx.root)})
-        self.assertEqual(caught.exception.validator, "backup_name")
+                          "backup_name": "bad-name"})
+        self.assertIn("备份目录名", str(caught.exception))
 
 
 if __name__ == "__main__":

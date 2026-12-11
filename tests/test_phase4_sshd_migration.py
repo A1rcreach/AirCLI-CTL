@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -24,6 +25,8 @@ from airctl_pkg.domain import user as user_domain  # noqa: E402
 from airctl_pkg.domain.context import Context  # noqa: E402
 from airctl_pkg.domain.errors import ValidationError  # noqa: E402
 from airctl_pkg.services import ssh_migration as migration_mod  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 
 FIXTURE_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEaGk0rN24EwtTFU2CeHg6qD"
                "heyAmzLI8//NpmOsx3IN airctl-phase2-fixture")
@@ -432,13 +435,9 @@ class TestCollectSshdUsesPrivilegedHash(unittest.TestCase):
             "config_hash": "f" * 64,
             "config_sources": ["/etc/ssh/sshd_config"],
         }
-        original = ssh_probe.request_privileged
-        try:
-            ssh_probe.request_privileged = (
-                lambda ctx, action, payload: dict(canned))
+        with mock.patch.object(ssh_probe.broker_client, "request",
+                               lambda ctx, action, payload: dict(canned)):
             snap, note = ssh_probe.collect_sshd(None)
-        finally:
-            ssh_probe.request_privileged = original
         self.assertEqual(note, "")
         self.assertEqual(snap.config_hash, "f" * 64)
         self.assertEqual(snap.managed.get("port"), "22")
@@ -447,48 +446,41 @@ class TestCollectSshdUsesPrivilegedHash(unittest.TestCase):
 
 class TestSshdConfigBackupName(unittest.TestCase):
     def test_sshd_config_backup_name_matches_allowlist(self):
-        from airctl_pkg.platform import privileged_ops
+        from airctl_pkg.broker import schema as broker_schema
         from airctl_pkg.services import ssh_keys
         name = ssh_keys.backup_name("sshd-config")
         self.assertRegex(
             name, r"^\d{4}-\d{2}-\d{2}-\d{6}-ssh-keys-sshd-config$")
-        self.assertIsNotNone(privileged_ops._BACKUP_NAME_RE.fullmatch(name))
+        broker_schema.BACKUP.check(name, "backup_name")
 
 
-@unittest.skipUnless(os.geteuid() == 0, "特权 dispatch 测试只在 root 下跑")
-class TestPrivilegedSshdConfigRefusals(unittest.TestCase):
-    """只测拒绝路径：以下调用都必须在写任何文件之前就报错。
+class TestBrokerSshdConfigRefusals(unittest.TestCase):
+    """只测拒绝路径（schema 层，任何 handler 之前）：以 root 身份走真实
+    Broker.handle，不写 /etc、不 reload。"""
 
-    不测成功写入路径——那会真写 /etc/ssh/sshd_config.d/99-airctl.conf
-    并 reload sshd，不属于单元测试。
-    """
-
-    def _ctx(self):
+    def _broker(self):
         base = Path(tempfile.mkdtemp()).absolute()
         root = base / "aircreach"
-        (root / "inventory").mkdir(parents=True, exist_ok=True)
-        (root / "backups").mkdir(parents=True, exist_ok=True)
-        return Context(root=root, user="ops", group="ops",
-                       command_name="airctl", pkg_dir=base)
+        root.mkdir(parents=True)
+        ctx = Context(root=root, user="ops", group="ops",
+                      command_name="airctl", pkg_dir=base)
+        return brokerkit.InProcessBroker(ctx, caller=brokerkit.ROOT)
 
     def test_sshd_config_rejects_bad_payload_shape(self):
-        from airctl_pkg.platform import privileged_ops
-        ctx = self._ctx()
+        broker = self._broker()
         with self.assertRaises(ValidationError):
-            privileged_ops.dispatch(ctx, {"action": "sshd.config",
-                                          "payload": {"settings": {},
-                                                      "root": str(ctx.root)}})
+            broker.handle("sshd.config", {"settings": {}})
         with self.assertRaises(ValidationError):
-            privileged_ops.dispatch(
-                ctx, {"action": "sshd.config",
-                      "payload": {"settings": {"port": "22"},
-                                  "backup_name": "bad-name",
-                                  "root": str(ctx.root),
-                                  "extra": 1}})
+            broker.handle("sshd.config", {"settings": {"port": "22"},
+                                          "backup_name": "bad-name"})
+        with self.assertRaises(ValidationError):  # 旧的 root 路径字段已删除
+            broker.handle("sshd.config", {
+                "settings": {"port": "22"},
+                "backup_name": "2026-12-10-000000-ssh-keys-sshd-config",
+                "root": "/aircreach"})
 
     def test_sshd_config_rejects_no_touch_and_unknown(self):
-        from airctl_pkg.platform import privileged_ops
-        ctx = self._ctx()
+        broker = self._broker()
         name = "2026-12-10-000000-ssh-keys-sshd-config"
         for settings in ({"authorizedkeysfile": ".ssh/authorized_keys"},
                          {"hostkey": "/etc/ssh/ssh_host_key"},
@@ -496,21 +488,15 @@ class TestPrivilegedSshdConfigRefusals(unittest.TestCase):
                          {"port": "0"},
                          {"permitrootlogin": "maybe"}):
             with self.assertRaises(ValidationError, msg=str(settings)):
-                privileged_ops.dispatch(
-                    ctx, {"action": "sshd.config",
-                          "payload": {"settings": settings,
-                                      "backup_name": name,
-                                      "root": str(ctx.root)}})
+                broker.handle("sshd.config", {"settings": settings,
+                                              "backup_name": name})
 
     def test_sshd_reload_and_read_config_reject_extra_fields(self):
-        from airctl_pkg.platform import privileged_ops
-        ctx = self._ctx()
+        broker = self._broker()
         with self.assertRaises(ValidationError):
-            privileged_ops.dispatch(
-                ctx, {"action": "sshd.reload", "payload": {"x": 1}})
+            broker.handle("sshd.reload", {"x": 1})
         with self.assertRaises(ValidationError):
-            privileged_ops.dispatch(
-                ctx, {"action": "sshd.read_config", "payload": {"x": 1}})
+            broker.handle("sshd.read_config", {"x": 1})
 
 
 if __name__ == "__main__":

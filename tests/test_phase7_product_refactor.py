@@ -4,6 +4,7 @@
 每层的用例只测本层的东西：L2 用纯函数与 fake 实现，不碰操作系统、
 不调特权 helper、不跑 systemctl。
 """
+import sys
 import unittest
 
 from airctl_pkg.domain import service as service_domain
@@ -306,7 +307,7 @@ class TestSshAuthPlugin(unittest.TestCase):
     def test_list_credentials_calls_read_keys_only(self):
         ctx = object()
         with self.mock.patch(
-                "airctl_pkg.plugins.ssh.privileges.request_privileged",
+                "airctl_pkg.plugins.ssh.broker_client.request",
                 return_value={"keys": [
                     {"fingerprint": "SHA256:" + "C" * 43,
                      "type": "ssh-ed25519", "comment": "k"}]}) as req:
@@ -319,7 +320,7 @@ class TestSshAuthPlugin(unittest.TestCase):
     def test_write_key_lines_passes_exact_payload(self):
         ctx = object()
         with self.mock.patch(
-                "airctl_pkg.plugins.ssh.privileges.request_privileged",
+                "airctl_pkg.plugins.ssh.broker_client.request",
                 return_value={"fingerprints": []}) as req:
             self.plugin.write_key_lines(ctx, "ubuntu", ["k1"],
                                         "2026-12-10-000000-ssh-keys-add")
@@ -327,12 +328,12 @@ class TestSshAuthPlugin(unittest.TestCase):
             ctx, "ssh.authorized_keys",
             {"user": "ubuntu", "keys": ["k1"],
              "backup_name": "2026-12-10-000000-ssh-keys-add",
-             "confirm_root": False})
+             "add": [], "remove": []})
 
     def test_read_pins_calls_sshd_pins(self):
         ctx = object()
         with self.mock.patch(
-                "airctl_pkg.plugins.ssh.privileges.request_privileged",
+                "airctl_pkg.plugins.ssh.broker_client.request",
                 return_value={"pins": []}) as req:
             result = self.plugin.read_pins(ctx)
         req.assert_called_once_with(ctx, "sshd.pins", {})
@@ -389,30 +390,23 @@ class TestPrivilegedPinsAction(unittest.TestCase):
                        command_name="airctl", pkg_dir=base)
 
     def test_sshd_pins_rejects_payload(self):
-        from unittest import mock
-        from airctl_pkg.platform import privileged_ops
-        ctx = self._ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0):
-            with self.assertRaises(Exception):
-                privileged_ops.dispatch(
-                    ctx, {"action": "sshd.pins",
-                          "payload": {"x": 1, "root": str(ctx.root)}})
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import brokerkit
+        broker = brokerkit.InProcessBroker(self._ctx())
+        with self.assertRaises(ValidationError):
+            broker.handle("sshd.pins", {"x": 1})
 
-    def test_systemd_action_allows_remove_external_keys(self):
-        # 只测 allowlist 放行到 dispatch_as_root（root 侧再校验）：
-        # 用非法 unit 名让 root 侧拒绝，证明请求已透过 allowlist。
-        # 内层请求同样带显式 root（Phase 8），root 校验先通过才到 unit 校验。
-        from unittest import mock
-        from airctl_pkg.platform import privileged_ops
-        ctx = self._ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0):
-            with self.assertRaises(Exception) as caught:
-                privileged_ops.dispatch(ctx, {"action": "systemd", "payload": {
-                    "action": "remove_external", "unit": "not a unit",
-                    "backup_name": "2026-12-10-000000-systemd-adopt-x",
-                    "root": str(ctx.root)}})
-            self.assertNotIn("未知字段", str(caught.exception))
-            self.assertIn("unit 名无效", str(caught.exception))
+    def test_systemd_remove_external_reaches_handler(self):
+        # schema 放行到 handler（handler 再校验 unit 名）：非法 unit 名
+        # 由 schema 的 unit 正则拒绝，证明 action 已登记且字段齐全。
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import brokerkit
+        broker = brokerkit.InProcessBroker(self._ctx())
+        with self.assertRaises(ValidationError) as caught:
+            broker.handle("systemd.remove_external", {
+                "unit": "not a unit",
+                "backup_name": "2026-12-10-000000-systemd-adopt-x"})
+        self.assertNotIn("未知字段", str(caught.exception))
 
 
 # ---------------------------------------------------------------------------
@@ -505,8 +499,8 @@ class TestAuthGateInAddPath(unittest.TestCase):
     def test_apply_with_passing_auth_check_reaches_install(self):
         import grp
         import os
-        from airctl_pkg.platform import privileged_ops as privileged_ops_mod
-        from airctl_pkg.platform import privileges as privileges_mod
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import brokerkit
         ctx = _make_ctx()
         plan = registration.discover(
             ctx, "worker", kind="server",
@@ -514,25 +508,23 @@ class TestAuthGateInAddPath(unittest.TestCase):
             auth_check=("/bin/true",))
         backend = FakeLifecycleBackend()
         # 沙箱里没有 ops 组：让组名解析走当前组（与 test_domain 同款做法）。
+        import pwd
         fake_group = grp.struct_group(("ops", "x", os.getegid(), []))
         patcher = mock.patch.object(grp, "getgrnam",
                                     return_value=fake_group)
         patcher.start()
         self.addCleanup(patcher.stop)
+        me = pwd.getpwuid(os.geteuid())
+        fake_ops = pwd.struct_passwd(("ops", "x", me.pw_uid, me.pw_gid, "",
+                                      me.pw_dir, "/bin/sh"))
+        pw_patcher = mock.patch.object(pwd, "getpwnam", return_value=fake_ops)
+        pw_patcher.start()
+        self.addCleanup(pw_patcher.stop)
         manager = service_manager.ServiceManager(ctx, adapter=backend)
-        # Phase 8：不再把骨架创建桩掉。非 root 下 create_skeleton 走
-        # 特权 helper；这里把“特权传输”换成测试专用 in-process 入口
-        # （同一份 helper 代码、临时配置根、不走 sudo）：骨架真实建在
-        # 临时 ctx 内，不再建到真实 /aircreach/server 下（设计 §9.8
-        # 第 5 条的缺口就此关闭）。生产上这条路由是 sudo + _privileged，
-        # 协议本身（客户端带 root、root 侧校验）由 test_phase8 覆盖。
-        def _in_process_transport(call_ctx, action, payload):
-            request = {"action": action,
-                       "payload": {**payload, "root": str(call_ctx.root)}}
-            return privileged_ops_mod.dispatch_in_process(call_ctx, request)
-
-        with mock.patch.object(privileges_mod, "request_privileged",
-                               side_effect=_in_process_transport):
+        # 骨架创建走真实 broker 代码（进程内 Broker，root 身份，临时
+        # 状态目录），只把 fchown 换成记录器（测试进程不是 root）：骨架
+        # 真实建在临时 ctx 内，不会建到真实 /aircreach/server 下。
+        with brokerkit.routed(ctx), brokerkit.recorded_chown():
             # install 内部用 backend.status 做 active 核对；fake 已返回 active。
             with mock.patch.object(service_manager, "ServiceManager",
                                    return_value=manager):
@@ -783,8 +775,8 @@ class FakeSshPlugin:
     def read_key_lines(self, ctx, user):
         return []
 
-    def write_key_lines(self, ctx, user, lines, backup_name,
-                        confirm_root=False):
+    def write_key_lines(self, ctx, user, lines, backup_name, *,
+                        add=(), remove=()):
         self.written.append((user, lines))
         return {"fingerprints": []}
 

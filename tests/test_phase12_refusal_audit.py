@@ -289,8 +289,7 @@ class TestCliSshAddWiring(unittest.TestCase):
                          ("ubuntu", "ssh-ed25519 AAAA test", "test"))
         self.assertEqual(seen["kwargs"],
                          {"name": "probe", "yes": True,
-                          "plan_only": False,
-                          "confirm_root": args.confirm_root})
+                          "plan_only": False})
 
 
 class TestCliRefusalAuditPath(unittest.TestCase):

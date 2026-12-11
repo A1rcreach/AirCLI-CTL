@@ -72,6 +72,8 @@ from airctl_pkg.platform import manifest_store as manifest_mod  # noqa: E402
 from airctl_pkg.plugins import systemd as systemd_mod  # noqa: E402
 from airctl_pkg.services import listing as listing_mod  # noqa: E402
 from airctl_pkg.services import service_sandbox as sandbox_mod  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 
 REASON = ("模板的 NoNewPrivileges=yes 会拦住 setuid sudo，终端里"
           " sudo 不可用；终端必须能 sudo，信任边界仍是面板 OIDC。")
@@ -180,10 +182,25 @@ class FakeAdapter:
         self.installed = {}
         self.fail_restart_once = fail_restart_once
         self.live_argv = None
+        self.sandbox_approvals = {}
+
+    def approve_sandbox(self, name, reason):
+        self.calls.append(("approve_sandbox", name))
+        self.sandbox_approvals[name] = reason
+
+    def revoke_sandbox(self, name):
+        self.calls.append(("revoke_sandbox", name))
+        self.sandbox_approvals.pop(name, None)
+
+    def unit_hash(self, unit):
+        return "f" * 64
 
     def install(self, spec):
-        systemd_mod.validate_run_as(self.ctx, spec)
-        systemd_mod.validate_sandbox_override(self.ctx, spec)
+        # 模拟 broker：NoNewPrivileges 只按 broker 状态里的批准记录渲染；
+        # L3 渲染 spec 里的 sandbox 必须与状态一致（线上不传）。
+        approved = spec.name in self.sandbox_approvals
+        if approved != (spec.sandbox is not None):
+            raise UnsafePathError("渲染 spec 与 broker 沙箱批准记录不一致")
         self.calls.append(("install", spec.name, spec.user, spec.group))
         self.install_specs.append(spec)
         # install 本身不重启进程：MainPID 只有 restart 才变（否则
@@ -256,6 +273,19 @@ class FakeAdapter:
 def _override(reason=REASON, approved_by="ubuntu"):
     return SandboxOverride(no_new_privileges=False, reason=reason,
                            approved_by=approved_by)
+
+
+_WHOAMI = brokerkit.RecordingBroker({"broker.whoami": {
+    "caller": {"uid": 1500, "user": "admin1"}, "roles": ["admin", "anyone"]}})
+_WHOAMI_PATCH = _WHOAMI.patch()
+
+
+def setUpModule():
+    _WHOAMI_PATCH.start()
+
+
+def tearDownModule():
+    _WHOAMI_PATCH.stop()
 
 
 class TestSandboxOverrideDomain(unittest.TestCase):
@@ -363,58 +393,6 @@ class TestValidationChain(unittest.TestCase):
                 "name": "komari agent", "reason": REASON})
 
 
-class TestValidateSandboxGuard(unittest.TestCase):
-    def _spec(self, user="ubuntu", group="ubuntu", sandbox=None):
-        return ServiceSpec(
-            name="komari-agent", target="/aircreach/server/komari-agent",
-            user=user, group=group, exec_start=KOMARI_PREFIX,
-            run_as=(RunAsException(user=user, group=group,
-                                    reason=RUN_AS_REASON,
-                                    approved_by="ubuntu")
-                    if user != "ops" else None),
-            sandbox=sandbox)
-
-    def test_no_override_passes(self):
-        systemd_mod.validate_sandbox_override(make_ctx(), self._spec())
-
-    def test_override_passes_for_ubuntu(self):
-        with _AccountsPatch():
-            systemd_mod.validate_sandbox_override(
-                make_ctx(), self._spec(sandbox=_override()))
-
-    def test_override_passes_for_ops(self):
-        # ops 不是 root：守卫只拒 root，不拒 ops（默认服务仍是 yes，
-        # 只是本期不给 ops 授例外——授例外是 L3 命令的决定）。
-        with _AccountsPatch():
-            systemd_mod.validate_sandbox_override(
-                make_ctx(), self._spec(user="ops", group="ops",
-                                       sandbox=_override()))
-
-    def test_root_run_service_refused(self):
-        with _AccountsPatch():
-            with self.assertRaises(UnsafePathError):
-                systemd_mod.validate_sandbox_override(
-                    make_ctx(), self._spec(user="root", group="root",
-                                           sandbox=_override()))
-
-    def test_unknown_user_refused(self):
-        with _AccountsPatch():
-            with self.assertRaises(ValidationError):
-                systemd_mod.validate_sandbox_override(
-                    make_ctx(), self._spec(user="ghost", group="ubuntu",
-                                           sandbox=_override()))
-
-    def test_empty_reason_refused(self):
-        # reason 为空的例外构造时已被拒；这里用 object.__setattr__
-        # 绕过构造校验，只测守卫本身的第二道检查。
-        exc = _override()
-        object.__setattr__(exc, "reason", "")
-        with _AccountsPatch():
-            with self.assertRaises(ValidationError):
-                systemd_mod.validate_sandbox_override(
-                    make_ctx(), self._spec(sandbox=exc))
-
-
 class TestRenderUnitSandbox(unittest.TestCase):
     def setUp(self):
         # render_unit 要求工作目录真实存在（Phase 3 起的规则），
@@ -463,7 +441,8 @@ class TestSetNoNewPrivilegesL3(unittest.TestCase):
         self.assertEqual(result["applied"], "manifest-only")
         self.assertEqual(result["sandbox"]["no_new_privileges"], False)
         self.assertEqual(result["after"]["no_new_privileges"], "no")
-        self.assertEqual(backend.calls, [])
+        # 未装 unit：只在 broker 里登记沙箱批准，不装不重启。
+        self.assertEqual(backend.calls, [("approve_sandbox", "komari-agent")])
         record = manifest_mod.load_manifest(ctx)[0]
         self.assertEqual(record.spec.sandbox.no_new_privileges, False)
         self.assertEqual(record.spec.sandbox.reason, REASON)

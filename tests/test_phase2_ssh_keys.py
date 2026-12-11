@@ -314,11 +314,11 @@ class TestRotateChecks(unittest.TestCase):
 
 class TestBackupName(unittest.TestCase):
     def test_backup_name_matches_privileged_allowlist(self):
-        from airctl_pkg.platform import privileged_ops
+        from airctl_pkg.broker import schema as broker_schema
         from airctl_pkg.services import ssh_keys
         name = ssh_keys.backup_name("add")
         self.assertRegex(name, r"^\d{4}-\d{2}-\d{2}-\d{6}-ssh-keys-add$")
-        self.assertIsNotNone(privileged_ops._BACKUP_NAME_RE.fullmatch(name))
+        broker_schema.BACKUP.check(name, "backup_name")
         # 旧的只有日期的格式不再产生（同一天多次 add 会撞备份文件）。
         self.assertNotEqual(name, "2026-12-10-ssh-keys-add")
 

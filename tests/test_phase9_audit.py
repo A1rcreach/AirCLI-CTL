@@ -554,7 +554,7 @@ class TestBoundaryTable(unittest.TestCase):
             {"cmd": "service", "action": "list"},
             {"cmd": "service", "action": "status", "name": "cursor"},
             {"cmd": "service", "action": "logs", "name": "cursor"},
-            {"cmd": "_privileged"},
+            {"cmd": "_broker"},
         ]
         for kwargs in cases:
             self.assertIsNone(
@@ -774,6 +774,10 @@ class TestCodeNonInvasive(unittest.TestCase):
             if rel.startswith("audit/") or rel == "interfaces/cli.py":
                 continue
             if rel == "log/services/migration.py":
+                continue
+            if rel.startswith("broker/"):
+                # broker 自己的哈希链审计（root 独占状态目录），与业务
+                # 审计包无关；这里只防业务模块直接接 airctl_pkg.audit。
                 continue
             if self._audit_imported(path):
                 offenders.append(rel)

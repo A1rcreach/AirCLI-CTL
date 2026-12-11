@@ -86,7 +86,7 @@ class TestProbeKeepsManifestManagedKeys(unittest.TestCase):
     def test_collect_keeps_keys_when_caller_says_managed(self):
         ctx = _make_ctx()
         with mock.patch.object(
-                ssh_probe, "request_privileged",
+                ssh_probe.broker_client, "request",
                 return_value=_privileged_keys("grok", GROK_FP)):
             user = ssh_probe._collect_user_keys(
                 ctx, "grok", 1003, "/home/grok", "/bin/bash",
@@ -99,7 +99,7 @@ class TestProbeKeepsManifestManagedKeys(unittest.TestCase):
         #  gate 本身保留：非托管用户的指纹不进快照。
         ctx = _make_ctx()
         with mock.patch.object(
-                ssh_probe, "request_privileged",
+                ssh_probe.broker_client, "request",
                 return_value=_privileged_keys("grok", GROK_FP)):
             user = ssh_probe._collect_user_keys(
                 ctx, "grok", 1003, "/home/grok", "/bin/bash",
@@ -119,7 +119,7 @@ class TestProbeKeepsManifestManagedKeys(unittest.TestCase):
 
         with mock.patch.object(ssh_domain, "parse_passwd",
                                return_value=passwd), \
-                mock.patch.object(ssh_probe, "request_privileged",
+                mock.patch.object(ssh_probe.broker_client, "request",
                                   side_effect=fake_privileged):
             users, _note = ssh_probe.collect_users(
                 ctx, managed_names={"grok"})

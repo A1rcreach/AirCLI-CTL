@@ -25,7 +25,9 @@ from airctl_pkg.platform.probes.service_probe import probe_service  # noqa: E402
 from airctl_pkg.domain.validation import (  # noqa: E402
     validate_apt_package, validate_instance_name, validate_relative_path,
 )
-from airctl_pkg.platform import config, fs, shell, privileges, privileged_ops  # noqa: E402
+from airctl_pkg.platform import config, fs, shell, privileges  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 from airctl_pkg.plugins import systemd  # noqa: E402
 from airctl_pkg.services import installer, lifecycle, registration, scaffolder, service_manager, storage  # noqa: E402
 from airctl_pkg.interfaces import wizard  # noqa: E402
@@ -91,7 +93,8 @@ class TestRootPathSafety(unittest.TestCase):
         group = grp.getgrgid(os.getegid()).gr_name
         target = ctx.root / "server" / "demo" / "state"
         fs.ensure_dir(target, root=ctx.root, owner=owner, group=group)
-        for directory in (ctx.root, ctx.root / "server", ctx.root / "server" / "demo", target):
+        self.assertEqual(ctx.root.stat().st_mode & 0o7777, settings.ROOT_DIR_MODE)
+        for directory in (ctx.root / "server", ctx.root / "server" / "demo", target):
             self.assertEqual(directory.stat().st_mode & 0o7777, 0o2770)
 
     def test_ensure_dir_rejects_filesystem_root(self):
@@ -99,21 +102,21 @@ class TestRootPathSafety(unittest.TestCase):
             fs.ensure_dir("/tmp/not-used", root="/")
 
     def test_normalize_tree_rejects_hardlinks_and_restores_directory_access(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "aircreach"
-            stage = root / "server" / ".airctl-migrate-test"
-            stage.mkdir(parents=True)
-            inside = stage / "data"
-            inside.write_text("payload", encoding="utf-8")
-            outside = Path(tmp) / "outside"
-            os.link(inside, outside)
-            group = grp.getgrgid(os.getegid()).gr_name
-            with mock.patch.object(fs.os, "geteuid", return_value=0), \
-                 mock.patch.object(fs.os, "chown", return_value=None):
-                with self.assertRaises(UnsafePathError):
-                    fs.normalize_tree(root, stage, group)
-            self.assertEqual(stage.stat().st_mode & 0o7777, 0o2770)
-            self.assertEqual(inside.stat().st_ino, outside.stat().st_ino)
+        ctx = make_ctx()
+        rel = "server/.airctl-migrate-" + "a" * 32
+        stage = ctx.root / rel
+        stage.mkdir(parents=True)
+        inside = stage / "data"
+        inside.write_text("payload", encoding="utf-8")
+        outside = ctx.root.parent / "outside"
+        os.link(inside, outside)
+        broker = brokerkit.InProcessBroker(ctx)
+        with brokerkit.ops_is_me(), brokerkit.recorded_chown():
+            with self.assertRaises(UnsafePathError):
+                broker.handle("fs.normalize_tree", {"path": rel})
+        self.assertEqual(stage.stat().st_mode & 0o7777, 0o2770)
+        self.assertEqual(inside.stat().st_ino, outside.stat().st_ino)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "payload")
 
 
 class TestConfigAndIdentity(unittest.TestCase):
@@ -208,10 +211,20 @@ class TestServiceProbeAndUnit(unittest.TestCase):
 
     def test_service_manager_does_not_touch_unmanaged_systemd_unit(self):
         ctx = make_ctx()
-        with mock.patch.object(systemd.os, "geteuid", return_value=0):
-            with self.assertRaises(Exception):
-                systemd.dispatch_as_root(ctx, {"action": "start", "name": "unmanaged",
-                                   "root": str(ctx.root)})
+        units = ctx.root.parent / "units"
+        units.mkdir()
+        broker = brokerkit.InProcessBroker(ctx)
+        units.chmod(0o755)
+        # 同名但不是 AirCLI 生成的 unit（没有标记行）：一律不碰。
+        (units / "airctl-unmanaged.service").write_text(
+            "[Service]\nExecStart=/bin/true\n", encoding="utf-8")
+        with mock.patch.object(settings, "SYSTEMD_UNIT_DIR", units), \
+                brokerkit.trust_my_files(), \
+                mock.patch.object(shell, "run") as run:
+            with self.assertRaises(UnsafePathError):
+                broker.handle("systemd.start", {"name": "unmanaged",
+                                                "mode": "replace"})
+        run.assert_not_called()
 
     def test_migrated_spec_can_be_explicitly_installed_through_manager(self):
         ctx = make_ctx()
@@ -276,12 +289,11 @@ class TestServiceProbeAndUnit(unittest.TestCase):
         ctx = make_ctx()
         spec = ServiceSpec(name="worker", target=str(ctx.root / "server" / "worker"),
                            user="root", group="ops", exec_start=("/usr/bin/id",))
-        with mock.patch.object(systemd.os, "geteuid", return_value=0), \
-             mock.patch.object(systemd, "_safe_unit_path") as unit_path:
-            unit_path.return_value = Path(tmp) if False else ctx.root / "unit.service"
-            with self.assertRaises(UnsafePathError):
-                systemd.dispatch_as_root(ctx, {"action": "install", "spec": spec.as_dict(),
-                                   "root": str(ctx.root)})
+        broker = brokerkit.InProcessBroker(ctx)
+        with mock.patch.object(shell, "run") as run:
+            with self.assertRaises((UnsafePathError, PermissionBoundaryError)):
+                broker.handle("systemd.install", {"spec": spec.as_dict()})
+        run.assert_not_called()
 
 
 class TestManifestStorage(unittest.TestCase):
@@ -327,11 +339,8 @@ class TestManifestStorage(unittest.TestCase):
         self.assertTrue({"state", "runtime", "settings"}.issubset(
             {item.path for item in storage.migration_directory_needs(preview, "server")}))
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)), \
-             mock.patch.object(storage.fs, "normalize_tree",
-                               side_effect=lambda root, path, group: Path(path)):
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+             brokerkit.recorded_chown():
             restored = storage.migrate_service(ctx, backup["path"], "restored",
                                                confirmed_probe=preview)
         self.assertTrue((restored["target"] / "runtime").is_dir())
@@ -340,11 +349,8 @@ class TestManifestStorage(unittest.TestCase):
         other.mkdir()
         (other / "config.json").write_text("{}", encoding="utf-8")
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)), \
-             mock.patch.object(storage.fs, "normalize_tree",
-                               side_effect=lambda root, path, group: Path(path)):
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+             brokerkit.recorded_chown():
             result = storage.migrate_service(ctx, other, "new")
         self.assertEqual((result["target"] / "config.json").read_text(), "{}")
         self.assertFalse((ctx.root / "server" / "new" / "app").exists())
@@ -371,11 +377,8 @@ class TestManifestStorage(unittest.TestCase):
                                   name="restored", yes=True)
         output = io.StringIO()
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)), \
-             mock.patch.object(storage.fs, "normalize_tree",
-                               side_effect=lambda root, path, group: Path(path)), \
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+             brokerkit.recorded_chown(), \
              mock.patch.object(systemd.shell, "run") as systemd_run, \
              contextlib.redirect_stdout(output):
             self.assertEqual(cli.cmd_migrate(ctx, args), 0)
@@ -398,9 +401,7 @@ class TestManifestStorage(unittest.TestCase):
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)):
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), brokerkit.recorded_chown():
             with self.assertRaises(UnsafePathError):
                 storage.migrate_service(ctx, archive, "victim")
         self.assertFalse((ctx.root.parent / "escape").exists())
@@ -424,11 +425,8 @@ class TestManifestStorage(unittest.TestCase):
         confirmed = storage.inspect_migration_source(source)
         recipe.write_text(json.dumps({"directories": ["state", "logs"]}), encoding="utf-8")
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)), \
-             mock.patch.object(storage.fs, "normalize_tree",
-                               side_effect=lambda root, path, group: Path(path)):
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+             brokerkit.recorded_chown():
             with self.assertRaises(StorageError):
                 storage.migrate_service(ctx, source, "new", confirmed_probe=confirmed)
         self.assertFalse((ctx.root / "server" / "new").exists())
@@ -443,11 +441,8 @@ class TestManifestStorage(unittest.TestCase):
         }), encoding="utf-8")
         confirmed = storage.inspect_migration_source(source)
         with mock.patch.object(storage.privileges, "is_root", return_value=True), \
-             mock.patch.object(storage.fs, "ensure_dir",
-                               side_effect=lambda path, **kw: Path(path).mkdir(
-                                   parents=True, exist_ok=True, mode=0o2770)), \
-             mock.patch.object(storage.fs, "normalize_tree",
-                               side_effect=lambda root, path, group: Path(path)):
+             brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+             brokerkit.recorded_chown():
             result = storage.migrate_service(ctx, source, "migrated",
                                              confirmed_probe=confirmed)
         self.assertTrue((result["target"] / "runtime").is_dir())
@@ -509,12 +504,10 @@ class TestProcessBoundary(unittest.TestCase):
         for secret in ("secret-value", "private stdout", "private stderr", "--password"):
             self.assertNotIn(secret, output.getvalue())
 
-    def test_privileged_dispatch_rejects_unknown_action(self):
-        ctx = make_ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0):
-            with self.assertRaises(Exception):
-                privileged_ops.dispatch(ctx, {"action": "exec", "payload": {
-                    "cmd": "id", "root": str(ctx.root)}})
+    def test_broker_rejects_unknown_action(self):
+        broker = brokerkit.InProcessBroker(make_ctx())
+        with self.assertRaises(ValidationError):
+            broker.handle("exec", {"cmd": "id"})
 
 class TestSystemDirectoryModes(unittest.TestCase):
     def test_control_plane_lives_under_aircreach_system(self):
@@ -524,9 +517,11 @@ class TestSystemDirectoryModes(unittest.TestCase):
         self.assertEqual(settings.SUDOERS_PATH, Path("/etc/sudoers.d/airctl"))
         self.assertEqual(settings.LEGACY_SUDOERS_PATH, Path("/etc/sudoers.d/ops-airctl"))
         self.assertEqual(settings.DIR_MODE_SYSTEM, 0o2750)
-        self.assertEqual(settings.CONTROL_DIR_MODE, 0o2750)
-        self.assertEqual(settings.CONTROL_FILE_MODE, 0o640)
-        self.assertEqual(settings.CONTROL_ENTRY_MODE, 0o750)
+        # 控制面任何人可读可执行（调用身份开放），只有 root 可写。
+        self.assertEqual(settings.CONTROL_DIR_MODE, 0o2755)
+        self.assertEqual(settings.CONTROL_FILE_MODE, 0o644)
+        self.assertEqual(settings.CONTROL_ENTRY_MODE, 0o755)
+        self.assertEqual(settings.SYSTEM_ROOT_DIR_MODE, 0o2751)
 
     def test_no_references_to_old_control_location(self):
         base = Path(__file__).resolve().parent.parent
@@ -544,8 +539,8 @@ class TestSystemDirectoryModes(unittest.TestCase):
 
     def test_mode_for_directory(self):
         root = Path("/aircreach")
-        self.assertEqual(settings.mode_for_directory(root, root), 0o2770)
-        self.assertEqual(settings.mode_for_directory(root, root / ".system"), 0o2750)
+        self.assertEqual(settings.mode_for_directory(root, root), 0o3771)  # 根：sticky，防止 ops 改名替换 .system
+        self.assertEqual(settings.mode_for_directory(root, root / ".system"), 0o2751)
         self.assertEqual(settings.mode_for_directory(root, root / ".system" / "env"), 0o2750)
         self.assertEqual(settings.mode_for_directory(root, root / ".system" / "env" / "nvm"),
                          0o2750)
@@ -559,47 +554,43 @@ class TestSystemDirectoryModes(unittest.TestCase):
         group = grp.getgrgid(os.getegid()).gr_name
         system = ctx.root / ".system"
         fs.ensure_dir(system, root=ctx.root, owner=owner, group=group, mode=0o2750)
-        self.assertEqual(system.stat().st_mode & 0o7777, 0o2750)
+        self.assertEqual(system.stat().st_mode & 0o7777, 0o2751)  # .system 本身：other 只能穿过
         # 重复跑 init 式的调用：哪怕调用方传 2770，.system 也不能被改回去。
         fs.ensure_dir(ctx.root / ".system" / "env" / "nvm", root=ctx.root,
                       owner=owner, group=group, mode=0o2770)
-        self.assertEqual(system.stat().st_mode & 0o7777, 0o2750)
+        self.assertEqual(system.stat().st_mode & 0o7777, 0o2751)
         self.assertEqual((ctx.root / ".system" / "env").stat().st_mode & 0o7777, 0o2750)
         self.assertEqual((ctx.root / ".system" / "env" / "nvm").stat().st_mode & 0o7777, 0o2750)
-        self.assertEqual(ctx.root.stat().st_mode & 0o7777, 0o2770)
+        self.assertEqual(ctx.root.stat().st_mode & 0o7777, 0o3771)
         # 普通目录不受影响。
         fs.ensure_dir(ctx.root / "server" / "demo", root=ctx.root,
                       owner=owner, group=group, mode=0o2770)
         self.assertEqual((ctx.root / "server" / "demo").stat().st_mode & 0o7777, 0o2770)
 
     def test_normalize_tree_applies_system_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "aircreach"
-            group = grp.getgrgid(os.getegid()).gr_name
-            for rel, expected in (("server/.airctl-migrate-x", 0o2770),
-                                  (".system/env/.airctl-migrate-x", 0o2750)):
-                stage = root / rel
-                stage.mkdir(parents=True)
-                (stage / "data").write_text("payload", encoding="utf-8")
-                with mock.patch.object(fs.os, "geteuid", return_value=0), \
-                     mock.patch.object(fs.os, "chown", return_value=None):
-                    fs.normalize_tree(root, stage, group)
-                self.assertEqual(stage.stat().st_mode & 0o7777, expected)
+        ctx = make_ctx()
+        leaf = ".airctl-migrate-" + "0" * 32
+        broker = brokerkit.InProcessBroker(ctx)
+        for rel, expected in ((f"server/{leaf}", 0o2770),
+                              (f".system/env/{leaf}", 0o2750)):
+            stage = ctx.root / rel
+            stage.mkdir(parents=True)
+            (stage / "data").write_text("payload", encoding="utf-8")
+            with brokerkit.ops_is_me(), brokerkit.recorded_chown():
+                broker.handle("fs.normalize_tree", {"path": rel})
+            self.assertEqual(stage.stat().st_mode & 0o7777, expected)
+            self.assertEqual((stage / "data").stat().st_mode & 0o7777, 0o664)
 
     def test_privileged_ensure_dirs_applies_system_mode(self):
         # Phase 8：走测试专用 in-process 入口（同一份 helper 代码、临时
         # 配置根、不走 sudo），写操作只落在临时根内，不碰真实树。
         ctx = make_ctx()
-        # 沙箱里没有 ops 组：让组名解析走当前组，验证真实建目录的权限。
-        fake_group = grp.struct_group(("ops", "x", os.getegid(), []))
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0), \
-             mock.patch.object(privileged_ops.os, "chown", return_value=None), \
-             mock.patch.object(grp, "getgrnam", return_value=fake_group):
-            privileged_ops.dispatch_in_process(
-                ctx, {"action": "fs.ensure_dirs", "payload": {
-                    "paths": [".system/env/nvm", "server/demo"], "group": "ops",
-                    "root": str(ctx.root)}})
-        self.assertEqual((ctx.root / ".system").stat().st_mode & 0o7777, 0o2750)
+        # 沙箱里没有 ops 账户：解析成当前 uid/gid；fchown 只记录。
+        broker = brokerkit.InProcessBroker(ctx)
+        with brokerkit.ops_is_me(), brokerkit.recorded_chown():
+            broker.handle("fs.ensure_dirs",
+                          {"paths": [".system/env/nvm", "server/demo"]})
+        self.assertEqual((ctx.root / ".system").stat().st_mode & 0o7777, 0o2751)
         self.assertEqual((ctx.root / ".system" / "env" / "nvm").stat().st_mode & 0o7777,
                          0o2750)
         self.assertEqual((ctx.root / "server" / "demo").stat().st_mode & 0o7777, 0o2770)
@@ -630,25 +621,24 @@ class TestKindSudo(unittest.TestCase):
         self.assertFalse((ctx.root / ".system" / "panel").exists())
 
     def test_create_skeleton_passes_kind_mode_to_ensure_dir(self):
+        # 模式由 broker 按分类决定（调用方不能指定）：真实 broker 代码，
+        # 目录真实建在临时根里。
         ctx = make_ctx()
-        seen = {}
-
-        def fake_ensure_dir(path, **kw):
-            seen[str(path)] = kw.get("mode")
-            return Path(path)
-
         with mock.patch.object(scaffolder.privileges, "is_root", return_value=True), \
-             mock.patch.object(scaffolder.fs, "ensure_dir", side_effect=fake_ensure_dir):
+                brokerkit.routed(ctx) as broker, brokerkit.ops_is_me(), \
+                brokerkit.recorded_chown():
             scaffolder.create_skeleton(ctx, "system", "panel", directories=())
-            self.assertEqual(seen[str(ctx.root / ".system" / "panel")], 0o2750)
-            seen.clear()
             scaffolder.create_skeleton(ctx, "server", "worker", directories=())
-            self.assertEqual(seen[str(ctx.root / "server" / "worker")], 0o2770)
+        self.assertEqual(broker.actions(), ["fs.ensure_dirs", "fs.ensure_dirs"])
+        self.assertEqual((ctx.root / ".system" / "panel").stat().st_mode & 0o7777,
+                         0o2750)
+        self.assertEqual((ctx.root / "server" / "worker").stat().st_mode & 0o7777,
+                         0o2770)
 
     def test_binary_installer_refuses_system_kind_without_root(self):
         ctx = make_ctx()
         inst = installer.create_installer("binary", kind="system")
-        with mock.patch.object(installer.privileges, "is_root", return_value=False):
+        with mock.patch.object(scaffolder.privileges, "is_root", return_value=False):
             with self.assertRaises(PermissionBoundaryError):
                 inst.install(ctx, "panel", url="https://example.org/panel", yes=True)
         self.assertFalse((ctx.root / ".system" / "panel").exists())
@@ -671,16 +661,16 @@ class TestKindSudo(unittest.TestCase):
         args = argparse.Namespace(kind="system", name="panel", source=None, recipe=None,
                                   directories=None, exec_start=None, working_directory=None,
                                   environment_path=None, file=None, yes=True)
-        # 沙箱里没有 ops 组：让组名解析走当前组，验证真实建目录的权限。
-        fake_group = grp.struct_group(("ops", "x", os.getegid(), []))
+        # 沙箱里没有 ops 账户：解析成当前 uid/gid；目录经真实 broker 代码建。
         from airctl_pkg.platform import privileges as privileges_mod
         with mock.patch.object(privileges_mod, "is_root", return_value=True), \
-             mock.patch.object(grp, "getgrnam", return_value=fake_group):
+                brokerkit.routed(ctx), brokerkit.ops_is_me(), \
+                brokerkit.recorded_chown():
             self.assertEqual(wizard.add(ctx, args), 0)
         target = ctx.root / ".system" / "panel"
         self.assertTrue(target.is_dir())
         self.assertEqual(target.stat().st_mode & 0o7777, 0o2750)
-        self.assertEqual((ctx.root / ".system").stat().st_mode & 0o7777, 0o2750)
+        self.assertEqual((ctx.root / ".system").stat().st_mode & 0o7777, 0o2751)
 
     def test_migrate_service_refuses_system_kind_without_root(self):
         ctx = make_ctx()
@@ -763,6 +753,9 @@ class TestLegacyCleanup(unittest.TestCase):
                  mock.patch.object(lifecycle.fs, "atomic_write"), \
                  mock.patch.object(lifecycle, "_install_control_plane"), \
                  mock.patch.object(lifecycle, "_install_sudoers"), \
+                 mock.patch.object(lifecycle, "_init_broker_state"), \
+                 mock.patch.object(lifecycle, "_install_broker_units"), \
+                 mock.patch.object(lifecycle, "_check_ptrace_scope"), \
                  mock.patch.object(lifecycle, "_install_command_link"):
                 self.assertEqual(lifecycle.do_init(ctx), 0)
             self.assertFalse(legacy.exists())
@@ -785,6 +778,9 @@ class TestLegacyCleanup(unittest.TestCase):
                  mock.patch.object(lifecycle.fs, "atomic_write"), \
                  mock.patch.object(lifecycle, "_install_control_plane"), \
                  mock.patch.object(lifecycle, "_install_sudoers"), \
+                 mock.patch.object(lifecycle, "_init_broker_state"), \
+                 mock.patch.object(lifecycle, "_install_broker_units"), \
+                 mock.patch.object(lifecycle, "_check_ptrace_scope"), \
                  mock.patch.object(lifecycle, "_install_command_link"):
                 with self.assertRaises(UnsafePathError):
                     lifecycle.do_init(ctx)
@@ -806,6 +802,9 @@ class TestLegacyCleanup(unittest.TestCase):
                  mock.patch.object(lifecycle.fs, "atomic_write"), \
                  mock.patch.object(lifecycle, "_install_control_plane"), \
                  mock.patch.object(lifecycle, "_install_sudoers"), \
+                 mock.patch.object(lifecycle, "_init_broker_state"), \
+                 mock.patch.object(lifecycle, "_install_broker_units"), \
+                 mock.patch.object(lifecycle, "_check_ptrace_scope"), \
                  mock.patch.object(lifecycle, "_install_command_link"):
                 with self.assertRaises(UnsafePathError):
                     lifecycle.do_init(ctx)
@@ -829,14 +828,17 @@ class TestLegacyCleanup(unittest.TestCase):
                  mock.patch.object(lifecycle.settings, "SUDOERS_PATH", new_sudoers), \
                  mock.patch.object(lifecycle.settings, "SYMLINK_DIR", bin_dir), \
                  mock.patch.object(lifecycle.settings, "CONTROL_DIR", control), \
+                 mock.patch.object(lifecycle, "_remove_broker_units") as units, \
                  mock.patch.object(lifecycle.privileges, "require_root"):
                 self.assertEqual(lifecycle.do_uninstall(ctx, yes=True), 0)
+            units.assert_called_once_with()
             self.assertFalse(legacy.exists())
             self.assertFalse(new_sudoers.exists())
             self.assertFalse(control.exists())
             self.assertFalse((bin_dir / "airctl").exists())
 
 
+@unittest.skipUnless(os.geteuid() == 0, "需要 root：控制面定型要 chown 到 root")
 class TestControlTreeShaping(unittest.TestCase):
     """init 整树定型回归：控制面内运行 init 时，_install_control_plane
     末尾无条件调 _fix_control_tree（目录 2750、文件 0640、入口 0750、

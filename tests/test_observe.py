@@ -27,7 +27,10 @@ from airctl_pkg.platform import manifest_store  # noqa: E402
 from airctl_pkg.domain.context import Context  # noqa: E402
 from airctl_pkg.domain.errors import PermissionBoundaryError, ValidationError  # noqa: E402
 from airctl_pkg.interfaces import cli  # noqa: E402
-from airctl_pkg.platform import privileged_ops, privileges  # noqa: E402
+from airctl_pkg.broker import client as broker_client  # noqa: E402
+from airctl_pkg.broker.actions import system_actions  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 from airctl_pkg.platform.probes import (  # noqa: E402
     docker_probe, fs_probe, net_probe, systemd_probe, systemd_units_probe,
 )
@@ -489,12 +492,10 @@ class TestPrivilegedNetListen(unittest.TestCase):
                                          stdout=stdout, stderr="")
 
     def test_dispatch_returns_parsed_listeners(self):
-        ctx = make_ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0), \
-             mock.patch.object(privileged_ops.shell, "run",
+        broker = brokerkit.InProcessBroker(make_ctx(), caller=brokerkit.OPS)
+        with mock.patch.object(system_actions.shell, "run",
                                return_value=self._completed(fixture("ss_root.txt"))):
-            result = privileged_ops.dispatch(ctx, {"action": "net.listen",
-                                                  "payload": {"root": str(ctx.root)}})
+            result = broker.handle("net.listen", {})
         self.assertTrue(result["complete"])
         by_port = {item["port"]: item for item in result["listeners"]}
         self.assertEqual(by_port[18261]["process"], "1panel-core")
@@ -502,25 +503,22 @@ class TestPrivilegedNetListen(unittest.TestCase):
         self.assertNotIn("stdout", result)
 
     def test_dispatch_rejects_payload(self):
-        ctx = make_ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=0):
-            with self.assertRaises(ValidationError):
-                privileged_ops.dispatch(ctx, {"action": "net.listen",
-                                            "payload": {"x": 1,
-                                                        "root": str(ctx.root)}})
+        broker = brokerkit.InProcessBroker(make_ctx())
+        with self.assertRaises(ValidationError):
+            broker.handle("net.listen", {"x": 1})
 
-    def test_dispatch_requires_root(self):
-        ctx = make_ctx()
-        with mock.patch.object(privileged_ops.os, "geteuid", return_value=1000):
+    def test_request_without_broker_requires_root(self):
+        # 没有 broker 连接的非 root 进程：直接拒绝，不在进程内“自己当 root”。
+        with mock.patch.object(broker_client, "_connection", None), \
+                mock.patch.object(broker_client.os, "geteuid", return_value=1000):
             with self.assertRaises(PermissionBoundaryError):
-                privileged_ops.dispatch(ctx, {"action": "net.listen",
-                                            "payload": {"root": str(ctx.root)}})
+                broker_client.request(make_ctx(), "net.listen", {})
 
 
 class TestNetCollectFallback(unittest.TestCase):
     def test_privileged_then_direct(self):
         ctx = make_ctx()
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                return_value={"listeners": [
                                    {"port": 25774, "address": "0.0.0.0",
                                     "process": "docker-proxy", "pid": 19316}],
@@ -535,7 +533,7 @@ class TestNetCollectFallback(unittest.TestCase):
         completed = subprocess.CompletedProcess(
             args=["ss", "-tlnp"], returncode=0,
             stdout=fixture("ss_user.txt"), stderr="")
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                side_effect=Exception("sudo 失败")), \
              mock.patch.object(net_probe.shell, "run", return_value=completed):
             scan = net_probe.collect(ctx)
@@ -546,7 +544,7 @@ class TestNetCollectFallback(unittest.TestCase):
 
     def test_missing_ss_degrades_instead_of_failing(self):
         ctx = make_ctx()
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                side_effect=Exception("sudo 失败")), \
              mock.patch.object(net_probe.shell, "run",
                                side_effect=Exception("ss 不存在")):

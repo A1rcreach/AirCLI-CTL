@@ -10,7 +10,7 @@ ubuntu 的 sudo 是两部分（2026-12-11 线上实测）：
 
 本文件测：
 - L2：免密行同形、sudo_grant 记录 round-trip、保留组仍拒绝；
-- RBAC：user.grant_sudo 缺 confirm_sudo 断言拒绝，带上放行；
+- 授权：user.grant_sudo 只认 broker 的管理员身份，payload 断言字段一律是 schema 错误；
 - L1：特权 helper 的 user.grant_sudo / user.revoke_sudo（argv
   固定、无 shell、visudo -cf 先验再落盘、失败回滚、校验）；
 - L3：UserService 的 grant_sudo / revoke_sudo（确认、保留用户、
@@ -20,6 +20,7 @@ ubuntu 的 sudo 是两部分（2026-12-11 线上实测）：
 私钥、密码、token 一律不在测试里出现。
 """
 import grp
+import io
 import os
 import pwd
 import re
@@ -27,19 +28,23 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stderr
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from airctl_pkg.audit import boundary as audit_boundary  # noqa: E402
-from airctl_pkg.domain import rbac as rbac_domain  # noqa: E402
 from airctl_pkg.domain import user as user_domain  # noqa: E402
 from airctl_pkg.domain.context import Context  # noqa: E402
 from airctl_pkg.domain.errors import (  # noqa: E402
     PermissionBoundaryError, ValidationError)
 from airctl_pkg.platform import manifest_store as manifest_mod  # noqa: E402
-from airctl_pkg.platform import privileged_ops  # noqa: E402
+from airctl_pkg.broker import accounts as broker_accounts  # noqa: E402
+from airctl_pkg.broker.actions import account_actions  # noqa: E402
+from airctl_pkg.platform import shell as shell_mod  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 from airctl_pkg.services import ssh_keys  # noqa: E402
 from airctl_pkg.services import user as user_mod  # noqa: E402
 
@@ -200,26 +205,32 @@ class FakeSystem:
 def _patch_fake_system(test_case, fake, sudoers_dir):
     """把 helper 用的 pwd/grp/spwd/shell/sudoers 目录全接到 fake 上。"""
     patchers = [
-        mock.patch.object(privileged_ops.pwd, "getpwnam",
-                          side_effect=fake.getpwnam),
-        mock.patch.object(privileged_ops.grp, "getgrnam",
-                          side_effect=fake.getgrnam),
-        mock.patch("spwd.getspnam", side_effect=fake.getspnam),
-        mock.patch.object(privileged_ops.shell, "run",
-                          side_effect=fake.run),
-        mock.patch.object(privileged_ops.os, "chown", return_value=None),
-        mock.patch.object(privileged_ops, "_SUDOERS_DIR",
-                          Path(sudoers_dir)),
+        mock.patch.object(pwd, "getpwnam", side_effect=fake.getpwnam),
+        mock.patch.object(grp, "getgrnam", side_effect=fake.getgrnam),
+        mock.patch.object(broker_accounts, "password_locked",
+                          side_effect=lambda name: fake.getspnam(name).sp_pwdp == "!"),
+        mock.patch.object(shell_mod, "run", side_effect=fake.run),
+        mock.patch.object(os, "fchown", return_value=None),
+        mock.patch.object(account_actions, "SUDOERS_DIR", str(sudoers_dir)),
+        brokerkit.trust_my_files(),
     ]
+    stack = ExitStack()
     for patcher in patchers:
-        patcher.start()
-    test_case.addCleanup(lambda: [p.stop() for p in patchers])
+        stack.enter_context(patcher)
+    test_case.addCleanup(stack.close)
     return fake
 
 
-def _dispatch(ctx, request, actor="ops"):
-    with mock.patch.dict(os.environ, {"SUDO_USER": actor}):
-        return privileged_ops.dispatch_in_process(ctx, request)
+_ACTORS = {"admin": brokerkit.ADMIN, "root": brokerkit.ROOT,
+           "ops": brokerkit.OPS, "nobody": brokerkit.caller("", 54321)}
+
+
+def _dispatch(ctx, request, actor="admin"):
+    """按内核身份（Caller）走真实 Broker.handle；payload 里不再有
+    root/confirm_* 之类字段——带了就是 schema 错误。"""
+    broker = brokerkit.InProcessBroker(ctx, caller=_ACTORS[actor])
+    payload = {k: v for k, v in request["payload"].items() if k != "root"}
+    return broker.handle(request["action"], payload)
 
 
 def _seed_ssh_section(ctx, users):
@@ -249,8 +260,7 @@ def _fake_user_ops(test_case, sudoers_dir):
     mapping = {
         "grant_sudo": lambda ctx, name: (
             _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                "name": name, "confirm_sudo": True,
-                "root": str(ctx.root)}})),
+                "name": name, "root": str(ctx.root)}})),
         "revoke_sudo": lambda ctx, name: (
             _dispatch(ctx, {"action": "user.revoke_sudo", "payload": {
                 "name": name, "root": str(ctx.root)}})),
@@ -328,43 +338,29 @@ class TestSudoGrantRecord(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# RBAC：user.grant_sudo 的 confirm_sudo 断言
+# 授权：user.grant_sudo 只看调用方是不是管理员，没有任何 payload 断言
 # ---------------------------------------------------------------------------
 
-class TestRbacConfirmSudo(unittest.TestCase):
-    def test_grant_without_assertion_refused(self):
-        allowed, reason = rbac_domain.authorize(
-            "ops", "user.grant_sudo", "grok", {})
-        self.assertFalse(allowed)
-        self.assertIn("confirm_sudo", reason)
+class TestGrantSudoAuthorization(unittest.TestCase):
+    def _decide(self, caller, payload):
+        from airctl_pkg.broker import policy as broker_policy
+        return broker_policy.authorize(caller, "user.grant_sudo", payload,
+                                       broker_policy.PolicyConfig())
 
-    def test_grant_with_assertion_allowed(self):
-        allowed, _ = rbac_domain.authorize(
-            "ops", "user.grant_sudo", "grok", {"confirm_sudo": True})
-        self.assertTrue(allowed)
+    def test_ops_refused(self):
+        self.assertFalse(self._decide(brokerkit.OPS, {"name": "cue"}).allowed)
 
-    def test_grant_false_assertion_refused(self):
-        allowed, _ = rbac_domain.authorize(
-            "ops", "user.grant_sudo", "grok", {"confirm_sudo": False})
-        self.assertFalse(allowed)
+    def test_self_refused(self):
+        self.assertFalse(self._decide(brokerkit.caller("cue", 1004),
+                                      {"name": "cue"}).allowed)
 
-    def test_unknown_actor_refused_even_with_assertion(self):
-        allowed, _ = rbac_domain.authorize(
-            "nobody", "user.grant_sudo", "grok", {"confirm_sudo": True})
-        self.assertFalse(allowed)
+    def test_admin_allowed(self):
+        self.assertTrue(self._decide(brokerkit.ADMIN, {"name": "cue"}).allowed)
 
-    def test_subject_is_user_name(self):
-        self.assertEqual(
-            rbac_domain.subject_for("user.grant_sudo", {"name": "grok"}),
-            "grok")
-        self.assertIsNone(
-            rbac_domain.subject_for("user.grant_sudo", {}))
-
-    def test_confirm_root_message_unchanged(self):
-        allowed, reason = rbac_domain.authorize(
-            "ops", "ssh.authorized_keys", "root", {})
-        self.assertFalse(allowed)
-        self.assertIn("confirm_root", reason)
+    def test_confirm_field_is_a_schema_error(self):
+        with self.assertRaises(ValidationError):
+            _dispatch(make_ctx(), {"action": "user.grant_sudo", "payload": {
+                "name": "cue", "confirm_sudo": True}})
 
 
 # ---------------------------------------------------------------------------
@@ -377,12 +373,11 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = FakeSystem(tmp)
             _patch_fake_system(self, fake, tmp)
-            with mock.patch.object(privileged_ops.shell, "run",
+            with mock.patch.object(shell_mod, "run",
                                   side_effect=fake.run) as run_mock:
                 result = _dispatch(ctx, {
                     "action": "user.grant_sudo", "payload": {
-                        "name": "grok", "confirm_sudo": True,
-                        "root": str(ctx.root)}})
+                        "name": "grok",                         "root": str(ctx.root)}})
             self.assertTrue(result["member"])
             self.assertTrue(result["changed"])
             self.assertEqual(result["sudoers_file"],
@@ -402,7 +397,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             self.assertEqual(
                 written,
                 "# airctl managed: passwordless sudo for grok "
-                "(Phase 20, user decision 2026-12-11)\n"
+                f"(granted by uid {brokerkit.ADMIN.uid})\n"
                 "grok ALL=(ALL) NOPASSWD:ALL\n")
             mode = (Path(tmp) / "airctl-grok").stat().st_mode & 0o777
             self.assertEqual(mode, 0o440)
@@ -416,13 +411,11 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             fake = FakeSystem(tmp)
             _patch_fake_system(self, fake, tmp)
             _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                "name": "grok", "confirm_sudo": True,
-                "root": str(ctx.root)}})
+                "name": "grok",                 "root": str(ctx.root)}})
             result = _dispatch(ctx, {"action": "user.grant_sudo",
                                      "payload": {
                                          "name": "grok",
-                                         "confirm_sudo": True,
-                                         "root": str(ctx.root)}})
+                                                                                  "root": str(ctx.root)}})
             self.assertFalse(result["changed"])
             self.assertTrue(result["member"])
 
@@ -433,29 +426,26 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             fake.groups["sudo"]["members"].append("grok")
             fake.users["grok"]["groups"].append("sudo")
             _patch_fake_system(self, fake, tmp)
-            with mock.patch.object(privileged_ops.shell, "run",
+            with mock.patch.object(shell_mod, "run",
                                   side_effect=fake.run) as run_mock:
                 result = _dispatch(ctx, {
                     "action": "user.grant_sudo", "payload": {
-                        "name": "grok", "confirm_sudo": True,
-                        "root": str(ctx.root)}})
+                        "name": "grok",                         "root": str(ctx.root)}})
             self.assertTrue(result["changed"])
             argv_calls = [call.args[0] for call in run_mock.call_args_list]
             self.assertNotIn(["usermod", "-aG", "sudo", "grok"],
                              argv_calls)
 
-    def test_grant_without_confirm_refused_by_rbac(self):
+    def test_grant_by_ops_refused(self):
         ctx = make_ctx()
         with tempfile.TemporaryDirectory() as tmp:
-            _patch_fake_system(self, FakeSystem(tmp), tmp)
-            with self.assertRaises(PermissionBoundaryError) as caught:
-                _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "grok", "root": str(ctx.root)}})
-            self.assertIn("confirm_sudo", str(caught.exception))
+            fake = FakeSystem(tmp)
+            _patch_fake_system(self, fake, tmp)
             with self.assertRaises(PermissionBoundaryError):
                 _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "grok", "confirm_sudo": False,
-                    "root": str(ctx.root)}})
+                    "name": "grok"}}, actor="ops")
+            self.assertNotIn("grok", fake.groups["sudo"]["members"])
+            self.assertFalse((Path(tmp) / "airctl-grok").exists())
 
     def test_grant_unknown_actor_refused(self):
         ctx = make_ctx()
@@ -463,8 +453,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             _patch_fake_system(self, FakeSystem(tmp), tmp)
             with self.assertRaises(PermissionBoundaryError):
                 _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "grok", "confirm_sudo": True,
-                    "root": str(ctx.root)}}, actor="nobody")
+                    "name": "grok",                     "root": str(ctx.root)}}, actor="nobody")
 
     def test_grant_reserved_users_refused(self):
         ctx = make_ctx()
@@ -475,8 +464,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
                         PermissionBoundaryError):
                     _dispatch(ctx, {"action": "user.grant_sudo",
                                     "payload": {
-                                        "name": name, "confirm_sudo": True,
-                                        "root": str(ctx.root)}})
+                                        "name": name,                                         "root": str(ctx.root)}})
 
     def test_grant_unknown_user_refused(self):
         ctx = make_ctx()
@@ -484,8 +472,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             _patch_fake_system(self, FakeSystem(tmp), tmp)
             with self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "ghost", "confirm_sudo": True,
-                    "root": str(ctx.root)}})
+                    "name": "ghost",                     "root": str(ctx.root)}})
 
     def test_grant_system_user_refused(self):
         ctx = make_ctx()
@@ -493,8 +480,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             _patch_fake_system(self, FakeSystem(tmp), tmp)
             with self.assertRaises(PermissionBoundaryError):
                 _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "daemon", "confirm_sudo": True,
-                    "root": str(ctx.root)}})
+                    "name": "daemon",                     "root": str(ctx.root)}})
 
     def test_grant_visudo_failure_rolls_back(self):
         ctx = make_ctx()
@@ -504,8 +490,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
             _patch_fake_system(self, fake, tmp)
             with self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-                    "name": "grok", "confirm_sudo": True,
-                    "root": str(ctx.root)}})
+                    "name": "grok",                     "root": str(ctx.root)}})
             # 回滚干净：组里没人，文件没留下。
             self.assertNotIn("grok", fake.groups["sudo"]["members"])
             self.assertNotIn("sudo", fake.users["grok"]["groups"])
@@ -525,8 +510,7 @@ class TestPrivilegedGrantSudo(unittest.TestCase):
 class TestPrivilegedRevokeSudo(unittest.TestCase):
     def _grant(self, ctx, tmp):
         return _dispatch(ctx, {"action": "user.grant_sudo", "payload": {
-            "name": "grok", "confirm_sudo": True,
-            "root": str(ctx.root)}})
+            "name": "grok",             "root": str(ctx.root)}})
 
     def test_revoke_happy_path(self):
         ctx = make_ctx()
@@ -534,7 +518,7 @@ class TestPrivilegedRevokeSudo(unittest.TestCase):
             fake = FakeSystem(tmp)
             _patch_fake_system(self, fake, tmp)
             self._grant(ctx, tmp)
-            with mock.patch.object(privileged_ops.shell, "run",
+            with mock.patch.object(shell_mod, "run",
                                   side_effect=fake.run) as run_mock:
                 result = _dispatch(ctx, {
                     "action": "user.revoke_sudo", "payload": {
@@ -596,8 +580,7 @@ class TestUserServiceGrantSudo(unittest.TestCase):
                                 _user_record("cue", uid=1004)])
         with tempfile.TemporaryDirectory() as tmp:
             service = self._service(ctx, tmp)
-            result = service.grant_sudo("grok", yes=True,
-                                        confirm_sudo=True)
+            result = service.grant_sudo("grok", yes=True)
         self.assertTrue(result["sudo_granted"])
         self.assertTrue(result["changed"])
         section = ssh_keys.load_ssh_section(ctx)
@@ -609,16 +592,13 @@ class TestUserServiceGrantSudo(unittest.TestCase):
         # cue 没动。
         self.assertIsNone(section.find_user("cue").sudo_grant)
 
-    def test_grant_without_confirm_refused(self):
+    def test_grant_has_no_confirm_parameter(self):
         ctx = make_ctx()
         _seed_ssh_section(ctx, [_user_record("grok")])
         with tempfile.TemporaryDirectory() as tmp:
             service = self._service(ctx, tmp)
-            with self.assertRaises(ValidationError) as caught:
-                service.grant_sudo("grok", yes=True, confirm_sudo=False)
-            self.assertIn("--confirm-sudo", str(caught.exception))
-            section = ssh_keys.load_ssh_section(ctx)
-            self.assertIsNone(section.find_user("grok").sudo_grant)
+            with self.assertRaises(TypeError):
+                service.grant_sudo("grok", yes=True, confirm_sudo=True)
 
     def test_grant_reserved_refused(self):
         ctx = make_ctx()
@@ -628,7 +608,7 @@ class TestUserServiceGrantSudo(unittest.TestCase):
             for name in ("ubuntu", "ops", "root", "opc"):
                 with self.subTest(name=name), self.assertRaises(
                         ValidationError):
-                    service.grant_sudo(name, yes=True, confirm_sudo=True)
+                    service.grant_sudo(name, yes=True)
 
     def test_grant_unknown_and_nologin_refused(self):
         ctx = make_ctx()
@@ -639,16 +619,16 @@ class TestUserServiceGrantSudo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             service = self._service(ctx, tmp)
             with self.assertRaises(ValidationError):
-                service.grant_sudo("ghost", yes=True, confirm_sudo=True)
+                service.grant_sudo("ghost", yes=True)
             with self.assertRaises(ValidationError):
-                service.grant_sudo("sleepy", yes=True, confirm_sudo=True)
+                service.grant_sudo("sleepy", yes=True)
 
     def test_revoke_clears_manifest_record(self):
         ctx = make_ctx()
         _seed_ssh_section(ctx, [_user_record("grok")])
         with tempfile.TemporaryDirectory() as tmp:
             service = self._service(ctx, tmp)
-            service.grant_sudo("grok", yes=True, confirm_sudo=True)
+            service.grant_sudo("grok", yes=True)
             result = service.revoke_sudo("grok", yes=True)
         self.assertFalse(result["sudo_granted"])
         section = ssh_keys.load_ssh_section(ctx)
@@ -661,7 +641,7 @@ class TestUserServiceGrantSudo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = _fake_user_ops(self, tmp)
             service = user_mod.UserService(ctx, plugin=FakePlugin())
-            service.grant_sudo("grok", yes=True, confirm_sudo=True)
+            service.grant_sudo("grok", yes=True)
             lines = service.list_users()
             grok_line = [l for l in lines if l.startswith("- grok")][0]
             cue_line = [l for l in lines if l.startswith("- cue")][0]
@@ -691,21 +671,20 @@ class TestCliGrantSudo(unittest.TestCase):
         return parser.parse_args(argv)
 
     def test_parse_grant_sudo(self):
-        args = self._parse(["user", "grant-sudo", "grok",
-                            "--confirm-sudo", "--yes"])
+        args = self._parse(["user", "grant-sudo", "grok", "--yes"])
         self.assertEqual(args.user_action, "grant-sudo")
         self.assertEqual(args.name, "grok")
-        self.assertTrue(args.confirm_sudo)
         self.assertTrue(args.yes)
+        self.assertFalse(hasattr(args, "confirm_sudo"))
+
+    def test_confirm_sudo_flag_removed(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._parse(["user", "grant-sudo", "grok", "--confirm-sudo"])
 
     def test_parse_revoke_sudo(self):
         args = self._parse(["user", "revoke-sudo", "grok", "--yes"])
         self.assertEqual(args.user_action, "revoke-sudo")
         self.assertEqual(args.name, "grok")
-
-    def test_parse_grant_sudo_confirm_defaults_false(self):
-        args = self._parse(["user", "grant-sudo", "grok"])
-        self.assertFalse(args.confirm_sudo)
 
     def test_audit_wiring(self):
         grant = audit_boundary.audit_action_for_args(
@@ -720,38 +699,20 @@ class TestCliGrantSudo(unittest.TestCase):
                           revoke.subject),
                          ("user.sudo_revoke", "user", "grok"))
 
-    def test_cmd_calls_service_with_confirm_flag(self):
+    def test_cmd_calls_service(self):
         from airctl_pkg.interfaces import cli as cli_mod
         ctx = make_ctx()
         calls = []
 
         class FakeService:
-            def grant_sudo(self, name, yes=False, confirm_sudo=False):
-                calls.append((name, yes, confirm_sudo))
-
-        with mock.patch.object(user_mod, "UserService",
-                               return_value=FakeService()):
-            args = self._parse(["user", "grant-sudo", "grok",
-                                "--confirm-sudo", "--yes"])
-            self.assertEqual(cli_mod.cmd_user_grant_sudo(ctx, args), 0)
-        self.assertEqual(calls, [("grok", True, True)])
-
-    def test_cmd_passes_confirm_false_through(self):
-        # CLI 不替用户默认确认：没带 --confirm-sudo 就原样传 False，
-        # 服务层拒绝——CLI 自己不补。
-        from airctl_pkg.interfaces import cli as cli_mod
-        ctx = make_ctx()
-        calls = []
-
-        class FakeService:
-            def grant_sudo(self, name, yes=False, confirm_sudo=False):
-                calls.append((name, yes, confirm_sudo))
+            def grant_sudo(self, name, yes=False):
+                calls.append((name, yes))
 
         with mock.patch.object(user_mod, "UserService",
                                return_value=FakeService()):
             args = self._parse(["user", "grant-sudo", "grok", "--yes"])
             self.assertEqual(cli_mod.cmd_user_grant_sudo(ctx, args), 0)
-        self.assertEqual(calls, [("grok", True, False)])
+        self.assertEqual(calls, [("grok", True)])
 
 
 if __name__ == "__main__":

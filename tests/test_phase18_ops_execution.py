@@ -3,19 +3,19 @@
 覆盖（见 docs/architecture/history/phase-18-ops-execution.md）：
 - 调用谁都能吊起 ctl，内部执行默认 ops：ensure_ops_context 的
   三路（root 降级 / ops 直通 / 其他用户 sudo -u ops 重执行）；
-- 例外表：_privileged、init、uninstall、提权上下文命令不切换；
+- 例外表：_broker（socket 激活的 root 进程）、init、uninstall、提权上下文命令不切换；
+  旧的 _privileged 入口已删除；
 - 只在真实 CLI 入口（argv 未提供）时切换，编程式 main(argv)
   不切换——单进程测试套件以 root 跑，进程内降级会永久改变
   测试进程的身份；
-- RBAC 不变：ALLOW_RULES 仍只有 system 与 ops，ubuntu 直接调
-  特权 helper 照样被拒（不是修 RBAC，是绕开它：重执行后
-  SUDO_USER=ops）；
+- 授权（broker）只认内核身份：ops 只是 anyone，没有额外权限；
+  root 与管理组成员才是 admin；
 - 审计：actor=ops + invoked_by=原始调用方（仅注释，永不参与
   权限判断）；SystemExit（重执行信号）不进审计；回填不编造
   invoked_by；
 - Phase 17 遗留：ssh_probe._read_keys_direct 兜底守卫回归；
-- init 装的 sudoers 规则：ops 的 _privileged 行 + 任何人以
-  ops 跑固定 airctl 入口的行。
+- init 装的 sudoers 规则：只有任何人以 ops 跑固定 airctl 入口的行
+  （+ closefrom_override），没有到 root 的规则。
 
 不联网、不碰真实服务器树；main() 的路由测试把命令函数本身
 mock 掉，只断言“切不切换”。
@@ -37,7 +37,8 @@ from airctl_pkg.audit.domain.audit_record import (  # noqa: E402
     new_audit_record,
 )
 from airctl_pkg.audit.services import audit_service as audit_mod  # noqa: E402
-from airctl_pkg.domain import rbac as rbac_mod  # noqa: E402
+from airctl_pkg.broker import client as broker_client  # noqa: E402
+from airctl_pkg.broker import policy as broker_policy  # noqa: E402
 from airctl_pkg.domain.context import Context  # noqa: E402
 from airctl_pkg.domain.errors import (  # noqa: E402
     PermissionBoundaryError,
@@ -74,24 +75,32 @@ def _event(kind, subject="", actor="ops", payload=None):
         timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
-class TestRbacUnchanged(unittest.TestCase):
-    """RBAC 不动：ALLOW_RULES 只有 system 与 ops（Phase 18 的前提，
-    不是修 RBAC——修的是调用身份，让 helper 看到的 actor 是 ops）。"""
+class TestOpsHasNoExtraRights(unittest.TestCase):
+    """新模型：broker 按内核身份授权，ops 只是 anyone——它“跑了 ops”
+    这件事不带来任何权限（旧模型里 SUDO_USER=ops 就能放行）。"""
 
-    def test_no_ubuntu_in_allow_rules(self):
-        actors = {rule[0] for rule in rbac_mod.ALLOW_RULES}
-        self.assertEqual(actors, {"system", "ops"})
+    def _caller(self, user, uid, groups=()):
+        from airctl_pkg.broker.identity import Caller
+        return Caller(uid=uid, gid=uid, pid=1, user=user,
+                      groups=frozenset(groups))
 
-    def test_ubuntu_direct_helper_call_still_refused(self):
-        allowed, _reason = rbac_mod.authorize(
-            "ubuntu", "ssh.authorized_keys", "grok")
-        self.assertFalse(allowed)
+    def test_ops_is_not_admin(self):
+        roles = broker_policy.roles_for(self._caller("ops", 999, ("ops",)),
+                                        broker_policy.PolicyConfig())
+        self.assertEqual(roles, {broker_policy.ANYONE})
 
-    def test_ops_and_system_still_allowed(self):
-        self.assertTrue(rbac_mod.authorize(
-            "ops", "ssh.authorized_keys", "grok")[0])
-        self.assertTrue(rbac_mod.authorize(
-            "system", "ssh.authorized_keys", "grok")[0])
+    def test_ops_cannot_write_someone_elses_keys(self):
+        decision = broker_policy.authorize(
+            self._caller("ops", 999, ("ops",)), "ssh.authorized_keys",
+            {"user": "alice"}, broker_policy.PolicyConfig())
+        self.assertFalse(decision.allowed)
+
+    def test_admin_group_member_and_root_are_admin(self):
+        config = broker_policy.PolicyConfig()
+        self.assertIn(broker_policy.ADMIN, broker_policy.roles_for(
+            self._caller("ubuntu", 1000, ("ubuntu", "sudo")), config))
+        self.assertIn(broker_policy.ADMIN, broker_policy.roles_for(
+            self._caller("root", 0), config))
 
 
 class TestEnsureOpsContext(unittest.TestCase):
@@ -103,9 +112,13 @@ class TestEnsureOpsContext(unittest.TestCase):
                                return_value=False), \
                 mock.patch.object(privileges, "current_user",
                                   return_value="ops"), \
+                mock.patch.object(broker_client, "establish") as establish, \
+                mock.patch.object(broker_client, "disable_ptrace"), \
                 mock.patch.object(privileges.subprocess, "run") as run:
             self.assertFalse(privileges.ensure_ops_context(ctx, ["status"]))
         run.assert_not_called()
+        # ops 子进程先关 ptrace，再收养父进程传下来的 fd 3。
+        establish.assert_called_once_with(adopt=True)
 
     def test_root_drops_to_ops(self):
         ctx = _make_ctx()
@@ -113,9 +126,13 @@ class TestEnsureOpsContext(unittest.TestCase):
                                return_value=True), \
                 mock.patch.object(privileges, "current_user",
                                   return_value="root"), \
+                mock.patch.object(broker_client, "establish") as establish, \
+                mock.patch.object(broker_client, "disable_ptrace"), \
                 mock.patch.object(privileges, "drop_to_ops") as drop:
             self.assertFalse(privileges.ensure_ops_context(ctx, ["status"]))
         drop.assert_called_once_with(ctx)
+        # 先以 root 身份连上 broker，再降权。
+        establish.assert_called_once_with()
 
     def test_root_drop_failure_is_permission_error(self):
         ctx = _make_ctx()
@@ -123,6 +140,7 @@ class TestEnsureOpsContext(unittest.TestCase):
                                return_value=True), \
                 mock.patch.object(privileges, "current_user",
                                   return_value="root"), \
+                mock.patch.object(broker_client, "establish"), \
                 mock.patch.object(privileges, "drop_to_ops",
                                   side_effect=KeyError("ops")):
             with self.assertRaises(PermissionBoundaryError):
@@ -136,13 +154,62 @@ class TestEnsureOpsContext(unittest.TestCase):
                                return_value=False), \
                 mock.patch.object(privileges, "current_user",
                                   return_value="ubuntu"), \
+                mock.patch.object(broker_client, "establish",
+                                  return_value=mock.Mock()), \
+                mock.patch.object(broker_client, "handoff_fd",
+                                  return_value=3), \
+                mock.patch.object(privileges, "handoff_is_safe",
+                                  return_value=True), \
                 mock.patch.object(privileges.subprocess, "run",
                                   return_value=result) as run:
             with self.assertRaises(SystemExit) as caught:
                 privileges.ensure_ops_context(ctx, ["ssh", "list"])
         self.assertEqual(caught.exception.code, 3)
+        # 原始调用方的已认证连接作为 fd 3 带过 sudo（-C 4 保留 0-3）。
         run.assert_called_once_with(
-            ["sudo", "-u", "ops", entry, "ssh", "list"], check=False)
+            ["sudo", "-C", "4", "-u", "ops", entry, "ssh", "list"],
+            check=False, pass_fds=(3,))
+
+    def test_no_handoff_without_ptrace_protection(self):
+        # yama ptrace_scope<1（或没有 yama）：fd 3 在 ops 子进程启动窗口里
+        # 可被任何 ops 进程 ptrace 取走 → 不交出连接（失败即关闭）。
+        ctx = _make_ctx()
+        entry = str(ctx.entry_path())
+        handoff = mock.Mock(return_value=3)
+        for scope in (None, 0):
+            with self.subTest(scope=scope), \
+                    mock.patch.object(privileges, "is_root", return_value=False), \
+                    mock.patch.object(privileges, "current_user",
+                                      return_value="alice"), \
+                    mock.patch.object(broker_client, "establish",
+                                      return_value=mock.Mock()), \
+                    mock.patch.object(broker_client, "handoff_fd", handoff), \
+                    mock.patch.object(privileges.broker_deploy, "ptrace_scope",
+                                      return_value=scope), \
+                    redirect_stderr(io.StringIO()), \
+                    mock.patch.object(privileges.subprocess, "run",
+                                      return_value=mock.Mock(returncode=0)) as run:
+                with self.assertRaises(SystemExit):
+                    privileges.ensure_ops_context(ctx, ["ssh", "list"])
+                run.assert_called_once_with(
+                    ["sudo", "-u", "ops", entry, "ssh", "list"],
+                    check=False, pass_fds=())
+        handoff.assert_not_called()
+
+    def test_reexec_without_broker_does_not_pass_fds(self):
+        ctx = _make_ctx()
+        entry = str(ctx.entry_path())
+        with mock.patch.object(privileges, "is_root", return_value=False), \
+                mock.patch.object(privileges, "current_user",
+                                  return_value="alice"), \
+                mock.patch.object(broker_client, "establish",
+                                  return_value=None), \
+                mock.patch.object(privileges.subprocess, "run",
+                                  return_value=mock.Mock(returncode=0)) as run:
+            with self.assertRaises(SystemExit):
+                privileges.ensure_ops_context(ctx, ["status"])
+        run.assert_called_once_with(["sudo", "-u", "ops", entry, "status"],
+                                    check=False, pass_fds=())
 
     def test_reexec_exit_code_zero_passes_through(self):
         ctx = _make_ctx()
@@ -150,6 +217,8 @@ class TestEnsureOpsContext(unittest.TestCase):
                                return_value=False), \
                 mock.patch.object(privileges, "current_user",
                                   return_value="grok"), \
+                mock.patch.object(broker_client, "establish",
+                                  return_value=None), \
                 mock.patch.object(privileges.subprocess, "run",
                                   return_value=mock.Mock(returncode=0)):
             with self.assertRaises(SystemExit) as caught:
@@ -277,24 +346,35 @@ class TestMainIdentitySwitch(unittest.TestCase):
         self.assertEqual(rc, 0)
         switch.assert_not_called()
 
-    def test_privileged_entry_never_switches(self):
+    def test_old_privileged_entry_is_gone(self):
+        ctx = _make_ctx()
+        with mock.patch.object(cli_mod.bootstrap_mod, "build_context",
+                               return_value=ctx), \
+                redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                cli_mod.main(["_privileged"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_broker_entry_never_switches(self):
+        from airctl_pkg.broker import server as broker_server
         switch = mock.Mock(return_value=False)
         ctx = _make_ctx()
-        try:
-            with mock.patch.object(cli_mod.bootstrap_mod, "build_context",
-                                   return_value=ctx), \
-                    mock.patch.object(cli_mod.privileges,
-                                      "ensure_ops_context", switch), \
-                    mock.patch.object(sys, "argv",
-                                      ["airctl", "_privileged"]), \
-                    mock.patch.object(sys, "stdin", io.StringIO(
-                        '{"action": "nope", "payload": {}}')), \
-                    redirect_stderr(io.StringIO()):
-                rc = cli_mod.main()
-        finally:
-            self._uninstall_default_bus_recorder()
-        self.assertEqual(rc, 2)
+        with mock.patch.object(cli_mod.bootstrap_mod, "build_context",
+                               return_value=ctx), \
+                mock.patch.object(cli_mod.privileges,
+                                  "ensure_ops_context", switch), \
+                mock.patch.object(broker_server, "serve_socket_activated") as serve, \
+                mock.patch.object(sys, "argv", ["airctl", "_broker"]):
+            rc = cli_mod.main()
+        self.assertEqual(rc, 0)
+        serve.assert_called_once_with(ctx)
         switch.assert_not_called()
+
+    def test_broker_entry_refuses_non_root(self):
+        from airctl_pkg.broker import server as broker_server
+        with mock.patch.object(broker_server.os, "geteuid", return_value=1000):
+            with self.assertRaises(PermissionBoundaryError):
+                broker_server.serve_socket_activated(_make_ctx())
 
     def test_programmatic_call_does_not_switch(self):
         switch = mock.Mock(return_value=False)
@@ -574,7 +654,7 @@ class TestProbeGuardRegression(unittest.TestCase):
 
     def test_collect_user_keys_survives_privileged_failure(self):
         ctx = _make_ctx()
-        with mock.patch.object(ssh_probe, "request_privileged",
+        with mock.patch.object(ssh_probe.broker_client, "request",
                                side_effect=Exception("helper down")), \
                 mock.patch.object(Path, "is_dir",
                                   side_effect=PermissionError(13, "denied")), \
@@ -588,10 +668,10 @@ class TestProbeGuardRegression(unittest.TestCase):
 
 
 class TestSudoersInvokeRule(unittest.TestCase):
-    """init 装的 sudoers：ops 的 _privileged 行 + 任何人以 ops 跑
-    固定 airctl 入口的行（Phase 18 调用开放）。"""
+    """init 装的 sudoers：只有“任何人以 ops 跑固定 airctl 入口”这一条
+    （调用开放），没有到 root 的规则；特权只经 broker。"""
 
-    def test_install_sudoers_writes_both_lines(self):
+    def test_install_sudoers_has_no_root_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "airctl"
             check = mock.Mock(returncode=0, stdout="", stderr="")
@@ -601,9 +681,13 @@ class TestSudoersInvokeRule(unittest.TestCase):
                                       return_value=check) as run:
                 lifecycle._install_sudoers("ops")
             text = target.read_text(encoding="utf-8")
+            # 没有任何到 root 的规则；只保留调用开放的 ops 规则，外加
+            # closefrom_override 让 broker 连接（fd 3）带过 sudo。
+            self.assertNotIn("(root)", text)
+            self.assertNotIn("_privileged", text)
             self.assertIn(
-                "ops ALL=(root) NOPASSWD: "
-                "/aircreach/.system/airctl/airctl _privileged\n", text)
+                "Defaults!/aircreach/.system/airctl/airctl closefrom_override\n",
+                text)
             self.assertIn(
                 "ALL ALL=(ops) NOPASSWD: "
                 "/aircreach/.system/airctl/airctl\n", text)

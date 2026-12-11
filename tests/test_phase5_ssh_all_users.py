@@ -359,21 +359,17 @@ class TestProbeAndPrivilegedScope(unittest.TestCase):
         for name in ("ubuntu", "root", "opc", "ops"):
             self.assertIn(name, ssh_probe.MANAGED_USERS)
 
-    def test_privileged_write_scope_excludes_ops(self):
-        from airctl_pkg.platform import privileged_ops
+    def test_broker_write_scope_excludes_ops(self):
+        # broker 只按系统账户库判定可管理账户：ops 一律拒绝，不看清单。
+        from airctl_pkg.broker.actions import _common
         from airctl_pkg.domain.errors import PermissionBoundaryError
-        self.assertEqual(privileged_ops._MANAGED_SSH_USERS,
-                         ("ubuntu", "root", "opc"))
-        # 注意：并发的“Phase 17 用户组子模块”把 _ssh_managed_home 改
-        # 成 (ctx, user)（可写用户扩到清单 login_allowed 用户）；这里
-        # 只跟进签名，改动本身不属于本期（见报告的碰撞一节）。
         with self.assertRaises(PermissionBoundaryError):
-            privileged_ops._ssh_managed_home(_make_ctx(), "ops")
+            _common.login_target(_make_ctx(), "ops")
 
-    def test_privileged_root_home_is_slash_root(self):
-        from airctl_pkg.platform import privileged_ops
-        user, home = privileged_ops._ssh_managed_home(_make_ctx(), "root")
-        self.assertEqual((user, str(home)), ("root", "/root"))
+    def test_broker_root_home_is_slash_root(self):
+        from airctl_pkg.broker.actions import _common
+        entry, home = _common.login_target(_make_ctx(), "root")
+        self.assertEqual((entry.pw_name, str(home)), ("root", "/root"))
 
 
 class TestAddKeyLoginGate(unittest.TestCase):
@@ -430,8 +426,7 @@ class TestKeyOwnershipBoundary(unittest.TestCase):
         manifest_mod.save_ssh_section(ctx, section.as_dict())
         # 所有权检查在任何特权调用之前：不需要 stub 就能验证拒绝。
         with self.assertRaises(ValidationError) as caught:
-            ssh_keys.set_key_status(ctx, FIXTURE_FP, "revoked", yes=True,
-                                    confirm_root=True)
+            ssh_keys.set_key_status(ctx, FIXTURE_FP, "revoked", yes=True)
         self.assertIn("不是 airctl 创建的", str(caught.exception))
 
     def test_rotate_refuses_external_old_key_before_adding(self):
@@ -535,20 +530,6 @@ class TestSetKeyStatusRootConfirmation(unittest.TestCase):
         ssh_keys._check_live_matches_manifest = lambda ctx, rec, plugin=None: None
         return ssh_keys, original_live, original_check
 
-    def test_root_revoke_without_confirm_root_refused(self):
-        from airctl_pkg.services import ssh_keys
-        ctx = _make_ctx()
-        manifest_mod.save_ssh_section(
-            ctx, self._section_with_root().as_dict())
-        mod, orig_live, orig_check = self._stub_live({FIXTURE_FP, MUSE_FP})
-        try:
-            with self.assertRaises(ValidationError) as caught:
-                mod.set_key_status(ctx, FIXTURE_FP, "revoked", yes=True)
-        finally:
-            mod._live_fingerprints = orig_live
-            mod._check_live_matches_manifest = orig_check
-        self.assertIn("--confirm-root", str(caught.exception))
-
     def test_root_revoke_refused_when_no_verified_replacement(self):
         from airctl_pkg.services import ssh_keys
         ctx = _make_ctx()
@@ -558,8 +539,7 @@ class TestSetKeyStatusRootConfirmation(unittest.TestCase):
         mod, orig_live, orig_check = self._stub_live({FIXTURE_FP})
         try:
             with self.assertRaises(ValidationError) as caught:
-                mod.set_key_status(ctx, FIXTURE_FP, "revoked", yes=True,
-                                   confirm_root=True)
+                mod.set_key_status(ctx, FIXTURE_FP, "revoked", yes=True)
         finally:
             mod._live_fingerprints = orig_live
             mod._check_live_matches_manifest = orig_check

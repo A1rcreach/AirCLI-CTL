@@ -2,7 +2,7 @@
 
 规则（设计 §13）：
 - 默认不提权：airctl 永不以 root 运行、不 sudo 整条命令、不默认
-  把用户加进 root 等价组；提权只走 _privileged helper 的 allowlist。
+  把用户加进 root 等价组；特权只走 broker（SO_PEERCRED 身份 + 按 action 授权）。
 - 新动作只有两个只读项：docker.list_containers、docker.inspect_container。
   写动作（start/stop/rm/exec/logs/run/create）不在 allowlist 里，
   也不接受额外参数、不接受 shell、不接受 flag 形容器名。
@@ -15,14 +15,16 @@ fixture 用 tests/fixtures/docker_ps.txt 与 docker_inspect.txt。
 import json
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from airctl_pkg.domain import manifest, observed
 from airctl_pkg.domain.context import Context
-from airctl_pkg.domain.errors import PermissionBoundaryError, ValidationError
-from airctl_pkg.platform import privileged_ops, privileges
+from airctl_pkg.domain.errors import ValidationError
+from airctl_pkg.broker import client as broker_client
+from airctl_pkg.broker.actions import system_actions
 from airctl_pkg.platform.probes import docker_probe, net_probe
 from airctl_pkg.services import audit_service, observer
 from airctl_pkg.services import ssh_discovery, systemd_discovery
@@ -60,9 +62,15 @@ def _completed(stdout, returncode=0):
                                        stdout=stdout, stderr="")
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
+
+
 def _dispatch(ctx, request):
-    with mock.patch.object(privileged_ops.os, "geteuid", return_value=0):
-        return privileged_ops.dispatch(ctx, request)
+    """以 ops 身份（无任何额外权限）走真实 Broker.handle。"""
+    payload = {k: v for k, v in request["payload"].items() if k != "root"}
+    broker = brokerkit.InProcessBroker(ctx, caller=brokerkit.OPS)
+    return broker.handle(request["action"], payload)
 
 
 class TestPrivilegedDockerList(unittest.TestCase):
@@ -77,7 +85,7 @@ class TestPrivilegedDockerList(unittest.TestCase):
                 return _completed(ps_stdout, ps_rc)
             return _completed(inspect_stdout, inspect_rc)
 
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(system_actions.shell, "run",
                                side_effect=fake_run) as run_mock:
             result = _dispatch(ctx, {"action": "docker.list_containers",
                                      "payload": {"root": str(ctx.root)}})
@@ -118,7 +126,7 @@ class TestPrivilegedDockerList(unittest.TestCase):
 
     def test_docker_missing_degrades_not_raise(self):
         ctx = make_ctx()
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(system_actions.shell, "run",
                                side_effect=Exception("docker 不存在")):
             result = _dispatch(ctx, {"action": "docker.list_containers",
                                      "payload": {"root": str(ctx.root)}})
@@ -127,7 +135,7 @@ class TestPrivilegedDockerList(unittest.TestCase):
 
     def test_rejects_extra_payload_fields(self):
         ctx = make_ctx()
-        with mock.patch.object(privileged_ops.shell, "run") as run_mock:
+        with mock.patch.object(system_actions.shell, "run") as run_mock:
             with self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "docker.list_containers",
                                 "payload": {"root": str(ctx.root),
@@ -140,7 +148,7 @@ class TestPrivilegedDockerInspect(unittest.TestCase):
 
     def test_inspect_by_name(self):
         ctx = make_ctx()
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(system_actions.shell, "run",
                                return_value=_completed(
                                    fixture("docker_inspect.txt"))) as run_mock:
             result = _dispatch(ctx, {"action": "docker.inspect_container",
@@ -157,7 +165,7 @@ class TestPrivilegedDockerInspect(unittest.TestCase):
 
     def test_inspect_missing_container(self):
         ctx = make_ctx()
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(system_actions.shell, "run",
                                return_value=_completed("", 1)):
             result = _dispatch(ctx, {"action": "docker.inspect_container",
                                      "payload": {"name": "no-such-one",
@@ -170,7 +178,7 @@ class TestPrivilegedDockerInspect(unittest.TestCase):
                      "a/b", "a|cat", "", "x" * 200, "--help", "-h"]
         for name in bad_names:
             with self.subTest(name=name), \
-                 mock.patch.object(privileged_ops.shell, "run") as run_mock, \
+                 mock.patch.object(system_actions.shell, "run") as run_mock, \
                  self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "docker.inspect_container",
                                 "payload": {"name": name,
@@ -179,7 +187,7 @@ class TestPrivilegedDockerInspect(unittest.TestCase):
 
     def test_rejects_extra_payload_fields(self):
         ctx = make_ctx()
-        with mock.patch.object(privileged_ops.shell, "run") as run_mock:
+        with mock.patch.object(system_actions.shell, "run") as run_mock:
             with self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "docker.inspect_container",
                                 "payload": {"name": "komari",
@@ -199,8 +207,8 @@ class TestPrivilegedDockerForbidden(unittest.TestCase):
                      "docker.ps"]
         for action in forbidden:
             with self.subTest(action=action), \
-                 mock.patch.object(privileged_ops.shell, "run") as run_mock, \
-                 self.assertRaises(PermissionBoundaryError):
+                 mock.patch.object(system_actions.shell, "run") as run_mock, \
+                 self.assertRaises(ValidationError):  # 未登记 action：schema 先拒
                 _dispatch(ctx, {"action": action,
                                 "payload": {"root": str(ctx.root)}})
             run_mock.assert_not_called()
@@ -215,7 +223,7 @@ class TestDockerProbePrivilegedFirst(unittest.TestCase):
             {"name": "gateway-homepage", "image": "homepage:latest",
              "status": "Up 13 minutes (healthy)", "running": True,
              "published_ports": [3000], "pid": 35610}]}
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                return_value=payload) as req, \
              mock.patch.object(docker_probe.shell, "run") as direct:
             scan = docker_probe.collect(ctx)
@@ -237,7 +245,7 @@ class TestDockerProbePrivilegedFirst(unittest.TestCase):
                 return _completed(fixture("docker_ps.txt"))
             return _completed(fixture("docker_inspect.txt"))
 
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                side_effect=Exception("特权通道失败")), \
              mock.patch.object(docker_probe.shell, "run",
                                side_effect=fake_run):
@@ -248,7 +256,7 @@ class TestDockerProbePrivilegedFirst(unittest.TestCase):
 
     def test_privileged_unavailable_falls_back_to_direct(self):
         ctx = make_ctx()
-        with mock.patch.object(privileges, "request_privileged",
+        with mock.patch.object(broker_client, "request",
                                return_value={"available": False,
                                              "reason": "docker_unavailable",
                                              "containers": []}), \

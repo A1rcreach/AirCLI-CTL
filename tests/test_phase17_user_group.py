@@ -34,7 +34,11 @@ from airctl_pkg.domain import user as user_domain  # noqa: E402
 from airctl_pkg.domain.context import Context  # noqa: E402
 from airctl_pkg.domain.errors import ValidationError  # noqa: E402
 from airctl_pkg.platform import manifest_store as manifest_mod  # noqa: E402
-from airctl_pkg.platform import privileged_ops  # noqa: E402
+from airctl_pkg.broker import accounts as broker_accounts  # noqa: E402
+from airctl_pkg.broker.actions import _common as broker_common  # noqa: E402
+from airctl_pkg.platform import shell as shell_mod  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 from airctl_pkg.plugins import ssh as ssh_plugin_mod  # noqa: E402
 from airctl_pkg.services import ssh_keys  # noqa: E402
 from airctl_pkg.services import user as user_mod  # noqa: E402
@@ -142,16 +146,14 @@ class FakeSystem:
 
 
 def _patch_fake_system(test_case, fake):
-    """把 helper 用的 pwd/grp/spwd/shell 全接到 FakeSystem 上。"""
+    """把 broker 用的 pwd/grp/shadow/shell 全接到 FakeSystem 上。"""
     patchers = [
-        mock.patch.object(privileged_ops.pwd, "getpwnam",
-                          side_effect=fake.getpwnam),
-        mock.patch.object(privileged_ops.grp, "getgrnam",
-                          side_effect=fake.getgrnam),
-        mock.patch("spwd.getspnam", side_effect=fake.getspnam),
-        mock.patch.object(privileged_ops.shell, "run",
-                          side_effect=fake.run),
-        mock.patch.object(privileged_ops.os, "chown", return_value=None),
+        mock.patch.object(pwd, "getpwnam", side_effect=fake.getpwnam),
+        mock.patch.object(grp, "getgrnam", side_effect=fake.getgrnam),
+        mock.patch.object(broker_accounts, "password_locked",
+                          side_effect=lambda name: fake.getspnam(name).sp_pwdp == "!"),
+        mock.patch.object(shell_mod, "run", side_effect=fake.run),
+        mock.patch.object(os, "fchown", return_value=None),
     ]
     for patcher in patchers:
         patcher.start()
@@ -159,8 +161,16 @@ def _patch_fake_system(test_case, fake):
     return fake
 
 
+_BROKERS = {}
+
+
 def _dispatch(ctx, request):
-    return privileged_ops.dispatch_in_process(ctx, request)
+    """以 root 身份走真实 Broker.handle（每个临时根一个状态目录）。"""
+    broker = _BROKERS.get(str(ctx.root))
+    if broker is None:
+        broker = _BROKERS[str(ctx.root)] = brokerkit.InProcessBroker(ctx)
+    payload = {k: v for k, v in request["payload"].items() if k != "root"}
+    return broker.handle(request["action"], payload)
 
 
 def _seed_ssh_section(ctx, users):
@@ -300,7 +310,7 @@ class TestPrivilegedUserCreate(unittest.TestCase):
     def test_create_happy_path_exact_argv(self):
         ctx = make_ctx()
         fake = _patch_fake_system(self, FakeSystem())
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(shell_mod, "run",
                                side_effect=fake.run) as run_mock:
             result = _dispatch(ctx, {"action": "user.create", "payload": {
                 "name": "grok", "shell": "/bin/bash",
@@ -351,7 +361,7 @@ class TestPrivilegedUserCreate(unittest.TestCase):
                 return _completed("grok sudo\n", 0)
             return fake.run(argv, **kwargs)
 
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(shell_mod, "run",
                                side_effect=run_with_sudo):
             with self.assertRaises(ValidationError):
                 _dispatch(ctx, {"action": "user.create", "payload": {
@@ -375,7 +385,7 @@ class TestPrivilegedUserDeleteAndShell(unittest.TestCase):
         ctx = make_ctx()
         fake = _patch_fake_system(self, FakeSystem())
         self._make_user(ctx, fake)
-        with mock.patch.object(privileged_ops.shell, "run",
+        with mock.patch.object(shell_mod, "run",
                                side_effect=fake.run) as run_mock:
             result = _dispatch(ctx, {"action": "user.delete", "payload": {
                 "name": "grok", "root": str(ctx.root)}})
@@ -497,11 +507,13 @@ class TestPrivilegedGenerateKey(unittest.TestCase):
         self.assertTrue(ssh_domain.is_valid_fingerprint(
             result["fingerprint"]))
         self.assertEqual(result["comment"], "grok@aircreach")
+        # 私钥只落在 broker 的 root 独占状态目录（keys/<backup>/，0600）。
         self.assertTrue(result["path"].endswith(
-            f"backups/{backup_name}/id_ed25519"))
+            f"state/keys/{backup_name}/id_ed25519"))
         priv = Path(result["path"])
         self.assertTrue(priv.is_file())
-        self.assertEqual(priv.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(priv.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(str(ctx.root), result["path"])
         parsed = ssh_domain.parse_public_key_line(result["public_key"])
         self.assertEqual(parsed["fingerprint"], result["fingerprint"])
 
@@ -509,7 +521,7 @@ class TestPrivilegedGenerateKey(unittest.TestCase):
         # 回归：插件 generate_keypair 发的 payload 键必须是 helper
         # 认的 "name"（不是 "user"），否则 _dispatch 以“请求字段
         # 无效”拒绝，bot add --generate-key 会在真机上失败。
-        # 本测试走插件 → request_privileged（改道到真实 _dispatch）
+        # 本测试走插件 → broker_client.request（改道到进程内真实 Broker）
         # 的完整路径，不只测 _dispatch 本身。
         ctx = make_ctx()
         _patch_fake_system(self, FakeSystem())
@@ -520,13 +532,10 @@ class TestPrivilegedGenerateKey(unittest.TestCase):
         backup_name = "2026-12-11-000000-ssh-keys-keygen-grok"
 
         def _route(_ctx, action, payload):
-            payload = dict(payload)
-            payload["root"] = str(ctx.root)
-            return _dispatch(ctx, {"action": action, "payload": payload})
+            return _dispatch(ctx, {"action": action, "payload": dict(payload)})
 
         plugin = ssh_plugin_mod.SshAuthPlugin()
-        with mock.patch.object(ssh_plugin_mod.privileges,
-                               "request_privileged",
+        with mock.patch.object(ssh_plugin_mod.broker_client, "request",
                                side_effect=_route):
             result = plugin.generate_keypair(
                 ctx, "grok", backup_name, comment="grok@aircreach")
@@ -544,28 +553,32 @@ class TestPrivilegedGenerateKey(unittest.TestCase):
                 "backup_name": "2026-12-11-000000-ssh-keys-keygen-grok",
                 "comment": "grok@aircreach", "root": str(ctx.root)}})
 
-    def test_managed_home_allows_manifest_login_user(self):
+    def test_login_target_uses_system_accounts_not_manifest(self):
+        # broker 只看系统账户库：/home/<name> 且 uid≥1000 即可，清单
+        #（ops 可写）不参与；没进清单也一样。
         ctx = make_ctx()
         fake = _patch_fake_system(self, FakeSystem())
-        fake.users["grok"] = {"uid": 1003, "gid": 1003,
-                              "home": "/home/grok", "shell": "/bin/bash",
-                              "locked": True, "groups": ["grok"]}
-        _seed_ssh_section(ctx, [_user_record("grok", uid=1003)])
-        user, home = privileged_ops._ssh_managed_home(ctx, "grok")
-        self.assertEqual((user, str(home)), ("grok", "/home/grok"))
+        fake.users["alice"] = {"uid": 1003, "gid": 1003,
+                               "home": "/home/alice", "shell": "/bin/bash",
+                               "locked": True, "groups": ["alice"]}
+        entry, home = broker_common.login_target(ctx, "alice")
+        self.assertEqual((entry.pw_name, str(home)), ("alice", "/home/alice"))
 
-    def test_managed_home_refuses_not_login_user(self):
+    def test_login_target_refuses_ops_unknown_and_odd_home(self):
         ctx = make_ctx()
         fake = _patch_fake_system(self, FakeSystem())
         fake.users["ops"] = {"uid": 1002, "gid": 1002, "home": "/home/ops",
                              "shell": "/bin/bash", "locked": True,
                              "groups": ["ops"]}
-        _seed_ssh_section(ctx, [_user_record(
-            "ops", uid=1002, login_allowed=False)])
-        with self.assertRaises(Exception):
-            privileged_ops._ssh_managed_home(ctx, "ops")
-        with self.assertRaises(Exception):
-            privileged_ops._ssh_managed_home(ctx, "nobody-here")
+        fake.users["svc"] = {"uid": 1004, "gid": 1004, "home": "/srv/svc",
+                             "shell": "/bin/bash", "locked": True,
+                             "groups": ["svc"]}
+        fake.users["daemon"] = {"uid": 1, "gid": 1, "home": "/home/daemon",
+                                "shell": "/bin/bash", "locked": True,
+                                "groups": ["daemon"]}
+        for name in ("ops", "nobody-here", "svc", "daemon"):
+            with self.subTest(name=name), self.assertRaises(Exception):
+                broker_common.login_target(ctx, name)
 
 
 # ---------------------------------------------------------------------------
@@ -597,8 +610,8 @@ class FakePlugin:
     def read_key_lines(self, ctx, user):
         return list(self.lines.get(user, []))
 
-    def write_key_lines(self, ctx, user, lines, backup_name,
-                        confirm_root=False):
+    def write_key_lines(self, ctx, user, lines, backup_name, *,
+                        add=(), remove=()):
         self.lines[user] = list(lines)
         fps = sorted({ssh_domain.parse_authorized_keys_key(line)["fingerprint"]
                       for line in lines if not line.startswith("# ")})
@@ -817,32 +830,48 @@ class TestUserServiceKeys(unittest.TestCase):
             service.rotate_user_key("grok", old_fingerprint=FIXTURE_FP,
                                     new_key_line=KEY2_LINE, yes=True)
 
+    def _staged(self, ctx, backup_name, comment):
+        """在 broker 的 root 独占状态目录里放一对 staging 密钥。"""
+        broker = _BROKERS.get(str(ctx.root))
+        if broker is None:
+            broker = _BROKERS[str(ctx.root)] = brokerkit.InProcessBroker(ctx)
+        with broker.state.key_dir(backup_name) as key_dir:
+            key_dir.create_file("id_ed25519",
+                                b"-----BEGIN OPENSSH PRIVATE KEY-----\ntest\n",
+                                0o600)
+            key_dir.create_file(
+                "id_ed25519.pub",
+                (FIXTURE_KEY.replace("airctl-phase2-fixture", comment)
+                 + "\n").encode("utf-8"), 0o600)
+        return Path(broker.state.display_path("keys", backup_name))
+
+    def _service(self, ctx):
+        plugin = ssh_plugin_mod.SshAuthPlugin()
+        patcher = mock.patch.object(
+            ssh_plugin_mod.broker_client, "request",
+            side_effect=lambda _c, action, payload: _dispatch(
+                ctx, {"action": action, "payload": dict(payload)}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return user_mod.UserService(ctx, plugin=plugin)
+
     def test_cleanup_staged_key(self):
         ctx = make_ctx()
-        service = user_mod.UserService(ctx, plugin=FakePlugin())
-        backup_name = "2026-12-11-000000-ssh-keys-keygen-grok"
-        backup_dir = ctx.root / "backups" / backup_name
-        backup_dir.mkdir(parents=True)
-        (backup_dir / "id_ed25519").write_text(
-            "-----BEGIN OPENSSH PRIVATE KEY-----\ntest\n", encoding="utf-8")
-        (backup_dir / "id_ed25519.pub").write_text(
-            FIXTURE_KEY.replace("airctl-phase2-fixture", "grok@aircreach")
-            + "\n", encoding="utf-8")
-        result = service.cleanup_staged_key("grok", backup_name, yes=True)
+        backup_name = "2026-12-11-000000-ssh-keys-keygen-alice"
+        key_dir = self._staged(ctx, backup_name, "alice@aircreach")
+        result = self._service(ctx).cleanup_staged_key("alice", backup_name,
+                                                       yes=True)
         self.assertEqual(len(result["deleted"]), 2)
-        self.assertFalse((backup_dir / "id_ed25519").exists())
+        self.assertEqual(result["fingerprint"], FIXTURE_FP)
+        self.assertFalse((key_dir / "id_ed25519").exists())
 
     def test_cleanup_refuses_wrong_comment(self):
         ctx = make_ctx()
-        service = user_mod.UserService(ctx, plugin=FakePlugin())
-        backup_name = "2026-12-11-000000-ssh-keys-keygen-grok"
-        backup_dir = ctx.root / "backups" / backup_name
-        backup_dir.mkdir(parents=True)
-        (backup_dir / "id_ed25519").write_text("x", encoding="utf-8")
-        (backup_dir / "id_ed25519.pub").write_text(
-            FIXTURE_KEY + "\n", encoding="utf-8")
+        backup_name = "2026-12-11-000000-ssh-keys-keygen-alice"
+        key_dir = self._staged(ctx, backup_name, "mallory@aircreach")
         with self.assertRaises(ValidationError):
-            service.cleanup_staged_key("grok", backup_name, yes=True)
+            self._service(ctx).cleanup_staged_key("alice", backup_name, yes=True)
+        self.assertTrue((key_dir / "id_ed25519").exists())
 
 
 # ---------------------------------------------------------------------------

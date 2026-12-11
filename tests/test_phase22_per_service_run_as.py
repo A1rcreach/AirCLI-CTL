@@ -52,7 +52,10 @@ from airctl_pkg.domain.errors import (  # noqa: E402
 from airctl_pkg.domain.service_spec import RunAsException, ServiceSpec  # noqa: E402
 from airctl_pkg.domain.validation_chain import run_chain  # noqa: E402
 from airctl_pkg.platform import manifest_store as manifest_mod  # noqa: E402
+from airctl_pkg.broker.actions.policy_actions import spec_digest  # noqa: E402
 from airctl_pkg.plugins import systemd as systemd_mod  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brokerkit  # noqa: E402
 from airctl_pkg.services import listing as listing_mod  # noqa: E402
 from airctl_pkg.services import service_run_as as run_as_mod  # noqa: E402
 
@@ -96,9 +99,9 @@ class _FakeGroup:
 def _fake_accounts():
     """mock pwd/grp：ops（1001）、ubuntu（1000）、root（0）。"""
     accounts = {"ops": _FakeAccount(1001), "ubuntu": _FakeAccount(1000),
-                "root": _FakeAccount(0)}
+                "komari": _FakeAccount(1002, 1002), "root": _FakeAccount(0)}
     groups = {"ops": _FakeGroup(1001), "ubuntu": _FakeGroup(1000),
-              "root": _FakeGroup(0)}
+              "komari": _FakeGroup(1002), "root": _FakeGroup(0)}
 
     def getpwnam(name):
         try:
@@ -149,9 +152,28 @@ class FakeAdapter:
         self.installed = {}
         self.fail_restart_once = fail_restart_once
         self.live_argv = None
+        self.approvals = {}
+
+    def approve_run_as(self, spec, reason):
+        # 与 SystemdBackend 一致：批准记录绑定 spec 摘要，由 broker 保存。
+        self.calls.append(("approve_run_as", spec.name, spec.user, spec.group))
+        self.approvals[spec.name] = (spec.user, spec.group, spec_digest(spec))
+
+    def revoke_run_as(self, name):
+        self.calls.append(("revoke_run_as", name))
+        self.approvals.pop(name, None)
+
+    def unit_hash(self, unit):
+        return "f" * 64 if unit.removeprefix("airctl-").removesuffix(
+            ".service") in self.installed else ""
 
     def install(self, spec):
-        systemd_mod.validate_run_as(self.ctx, spec)
+        # 模拟 broker：线上不带 run_as；非 ops 身份必须有匹配的批准记录。
+        wire = _replace_spec(spec, run_as=None, sandbox=None)
+        if (wire.user, wire.group) != (self.ctx.user, self.ctx.group):
+            if self.approvals.get(wire.name) != (wire.user, wire.group,
+                                                 spec_digest(wire)):
+                raise UnsafePathError("没有匹配的运行身份批准记录")
         self.calls.append(("install", spec.name, spec.user, spec.group))
         self.install_specs.append(spec)
         # install 本身不重启进程：MainPID 只有 restart 才变（否则
@@ -219,6 +241,19 @@ class FakeAdapter:
 
     def logs(self, name, lines=50, since=None):
         return {"unit": f"airctl-{name}.service", "lines": "", "count": 0}
+
+
+_WHOAMI = brokerkit.RecordingBroker({"broker.whoami": {
+    "caller": {"uid": 1500, "user": "admin1"}, "roles": ["admin", "anyone"]}})
+_WHOAMI_PATCH = _WHOAMI.patch()
+
+
+def setUpModule():
+    _WHOAMI_PATCH.start()
+
+
+def tearDownModule():
+    _WHOAMI_PATCH.stop()
 
 
 class TestRunAsExceptionDomain(unittest.TestCase):
@@ -360,72 +395,6 @@ class TestExecStartPublicPrefix(unittest.TestCase):
         self.assertEqual(units_domain.exec_start_public_prefix(()), ())
 
 
-class TestValidateRunAsGuard(unittest.TestCase):
-    def _spec(self, user="ops", group="ops", run_as=None):
-        return ServiceSpec(
-            name="komari-agent", target="/aircreach/server/komari-agent",
-            user=user, group=group, exec_start=KOMARI_PREFIX,
-            run_as=run_as)
-
-    def _ctx(self):
-        return make_ctx()
-
-    def test_ops_without_exception_passes(self):
-        systemd_mod.validate_run_as(self._ctx(), self._spec())
-
-    def test_ops_with_exception_refused(self):
-        exc = RunAsException(user="ops", group="ops", reason=REASON, approved_by="ops")
-        with self.assertRaises(ValidationError):
-            systemd_mod.validate_run_as(
-                self._ctx(), self._spec(run_as=exc))
-
-    def test_ubuntu_with_exception_passes(self):
-        exc = RunAsException(user="ubuntu", group="ubuntu", reason=REASON, approved_by="ops")
-        with _AccountsPatch():
-            systemd_mod.validate_run_as(
-                self._ctx(), self._spec(user="ubuntu", group="ubuntu",
-                                        run_as=exc))
-
-    def test_ubuntu_without_exception_refused(self):
-        with self.assertRaises(UnsafePathError):
-            systemd_mod.validate_run_as(
-                self._ctx(), self._spec(user="ubuntu", group="ubuntu"))
-
-    def test_root_refused(self):
-        exc = RunAsException(user="root", group="root", reason=REASON, approved_by="ops")
-        with _AccountsPatch():
-            with self.assertRaises(UnsafePathError):
-                systemd_mod.validate_run_as(
-                    self._ctx(), self._spec(user="root", group="root",
-                                            run_as=exc))
-
-    def test_unknown_user_refused(self):
-        exc = RunAsException(user="nobody-here", group="ubuntu",
-                             reason=REASON, approved_by="ops")
-        with _AccountsPatch():
-            with self.assertRaises(ValidationError):
-                systemd_mod.validate_run_as(
-                    self._ctx(), self._spec(user="nobody-here",
-                                            group="ubuntu", run_as=exc))
-
-    def test_unknown_group_refused(self):
-        exc = RunAsException(user="ubuntu", group="no-such-group",
-                             reason=REASON, approved_by="ops")
-        with _AccountsPatch():
-            with self.assertRaises(ValidationError):
-                systemd_mod.validate_run_as(
-                    self._ctx(), self._spec(user="ubuntu",
-                                            group="no-such-group",
-                                            run_as=exc))
-
-    def test_exception_mismatch_refused(self):
-        exc = RunAsException(user="ubuntu", group="ubuntu", reason=REASON, approved_by="ops")
-        with self.assertRaises(ValidationError):
-            systemd_mod.validate_run_as(
-                self._ctx(), self._spec(user="ops", group="ops",
-                                        run_as=exc))
-
-
 class TestRenderUnitException(unittest.TestCase):
     def setUp(self):
         # render_unit 要求工作目录真实存在（Phase 3 起的规则），
@@ -465,14 +434,18 @@ class TestSetRunAsL3(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             result = run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
         self.assertEqual(result["applied"], "manifest-only")
-        self.assertEqual(result["run_as"]["user"], "ubuntu")
-        self.assertEqual(backend.calls, [])
+        self.assertEqual(result["run_as"]["user"], "komari")
+        # 未装 unit：只在 broker 里登记批准（绑定清单规格），不装不重启。
+        self.assertEqual(backend.calls,
+                         [("approve_run_as", "komari-agent", "komari", "komari")])
         record = manifest_mod.load_manifest(ctx)[0]
-        self.assertEqual(record.spec.run_as.user, "ubuntu")
-        self.assertEqual(record.spec.user, "ubuntu")
+        # 之后按清单安装，批准摘要能对上。
+        backend.install(record.spec)
+        self.assertEqual(record.spec.run_as.user, "komari")
+        self.assertEqual(record.spec.user, "komari")
         self.assertEqual(record.status, "active")
 
     def test_rerender_restart_and_manifest(self):
@@ -481,22 +454,22 @@ class TestSetRunAsL3(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             result = run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
         self.assertEqual(result["applied"], "re-rendered")
         self.assertEqual(result["unit"], "airctl-komari-agent.service")
         self.assertEqual(result["before"]["user"], "ops")
-        self.assertEqual(result["after"]["user"], "ubuntu")
+        self.assertEqual(result["after"]["user"], "komari")
         self.assertNotEqual(result["before"]["main_pid"],
                             result["after"]["main_pid"])
         self.assertEqual(result["after"]["active_state"], "active")
         install_calls = [c for c in backend.calls if c[0] == "install"]
         self.assertEqual(len(install_calls), 1)
-        self.assertEqual(install_calls[0][2], "ubuntu")
+        self.assertEqual(install_calls[0][2], "komari")
         self.assertIn(("restart", "komari-agent"), backend.calls)
         record = manifest_mod.load_manifest(ctx)[0]
-        self.assertEqual(record.spec.user, "ubuntu")
-        self.assertEqual(record.spec.group, "ubuntu")
+        self.assertEqual(record.spec.user, "komari")
+        self.assertEqual(record.spec.group, "komari")
         self.assertEqual(record.spec.run_as.reason, REASON)
         self.assertEqual(tuple(record.spec.exec_start), KOMARI_PREFIX)
         self.assertEqual(record.status, "active")
@@ -511,7 +484,7 @@ class TestSetRunAsL3(unittest.TestCase):
             "-t", "FAKE-TOKEN-FOR-TEST-ONLY-0000")
         with _AccountsPatch():
             result = run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
         self.assertEqual(result["applied"], "re-rendered")
         # 渲染用的 spec 带完整 argv（含假 token），unit 才完整。
@@ -523,7 +496,7 @@ class TestSetRunAsL3(unittest.TestCase):
         self.assertNotIn("FAKE-TOKEN-FOR-TEST-ONLY-0000",
                          json.dumps(record.as_dict()))
         self.assertTrue(record.exec_start_has_secret)
-        self.assertEqual(record.spec.run_as.user, "ubuntu")
+        self.assertEqual(record.spec.run_as.user, "komari")
 
     def test_yes_missing_refuses_and_changes_nothing(self):
         ctx = make_ctx()
@@ -532,7 +505,7 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(ConfirmationError) as caught:
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason=REASON, backend=backend, yes=False)
         self.assertEqual(caught.exception.safe_detail,
                          "请确认后用 --yes 重新执行。")
@@ -560,7 +533,7 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(ValidationError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ghost", group="ubuntu",
+                    ctx, "komari-agent", user="ghost", group="komari",
                     reason=REASON, backend=backend, yes=True)
 
     def test_same_as_management_user_refused(self):
@@ -580,7 +553,7 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(ValidationError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason="", backend=backend, yes=True)
 
     def test_duplicate_exception_refused(self):
@@ -589,11 +562,11 @@ class TestSetRunAsL3(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
             with self.assertRaises(ValidationError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason="再设一次", backend=backend, yes=True)
 
     def test_clear_restores_ops(self):
@@ -602,7 +575,7 @@ class TestSetRunAsL3(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
             result = run_as_mod.set_service_run_as(
                 ctx, "komari-agent", clear=True, reason="不再需要终端。",
@@ -622,11 +595,11 @@ class TestSetRunAsL3(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
             with self.assertRaises(ValidationError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", clear=True,
+                    ctx, "komari-agent", user="komari", clear=True,
                     reason="x", backend=backend, yes=True)
 
     def test_clear_without_exception_refused(self):
@@ -654,7 +627,7 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(ServiceManagerError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason=REASON, backend=backend, yes=True)
         self.assertEqual([c for c in backend.calls if c[0] == "install"],
                          [])
@@ -669,11 +642,11 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(ServiceManagerError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason=REASON, backend=backend, yes=True)
         # 补偿：新身份装过一次，旧身份又装回去；清单仍是 ops。
         installs = [c for c in backend.calls if c[0] == "install"]
-        self.assertEqual([c[2] for c in installs], ["ubuntu", "ops"])
+        self.assertEqual([c[2] for c in installs], ["komari", "ops"])
         # 补偿装的是旧身份的渲染 spec（完整 live argv，含假 token）——
         # 用清单前缀 spec 补偿会丢 -t，agent 连不上。
         self.assertEqual(tuple(backend.install_specs[1].exec_start),
@@ -692,7 +665,7 @@ class TestSetRunAsL3(unittest.TestCase):
         with _AccountsPatch():
             with self.assertRaises(StorageError):
                 run_as_mod.set_service_run_as(
-                    ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                    ctx, "komari-agent", user="komari", group="komari",
                     reason=REASON, backend=backend, yes=True)
 
 
@@ -711,12 +684,12 @@ class TestAuditAndVisibilityWiring(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
         records = manifest_mod.load_manifest(ctx)
         states = observed_mod.build_service_states(records, [], [], {})
         self.assertEqual(len(states), 1)
-        self.assertEqual(states[0].run_as, "ubuntu")
+        self.assertEqual(states[0].run_as, "komari")
 
     def test_observed_state_empty_without_exception(self):
         ctx = make_ctx()
@@ -731,10 +704,10 @@ class TestAuditAndVisibilityWiring(unittest.TestCase):
         backend = FakeAdapter(ctx)
         with _AccountsPatch():
             run_as_mod.set_service_run_as(
-                ctx, "komari-agent", user="ubuntu", group="ubuntu",
+                ctx, "komari-agent", user="komari", group="komari",
                 reason=REASON, backend=backend, yes=True)
         text = "\n".join(listing_mod.list_services(ctx))
-        self.assertIn("运行身份：ubuntu（例外）", text)
+        self.assertIn("运行身份：komari（例外）", text)
 
 
 class TestServerRegression(unittest.TestCase):

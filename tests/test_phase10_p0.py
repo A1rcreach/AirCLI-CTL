@@ -340,14 +340,16 @@ class TestPlannerWiring(unittest.TestCase):
     def test_service_install_plan_stale_after_manifest_change(self):
         ctx = make_ctx()
         _seed_service(ctx, "demo-svc")
-        plan = planner.build_service_install_plan(ctx, "demo-svc")
+        no_unit = lambda unit: ""  # noqa: E731 - 尚未安装 unit
+        plan = planner.build_service_install_plan(ctx, "demo-svc", no_unit)
         plan.verify_hash()
         self.assertEqual(plan.kind, "service-install")
         # 改清单后 live 摘要变了，旧 plan 必须被拒绝。
         records = manifest_store.load_manifest(ctx)
         records[0].status = "stopped"
         manifest_store.save_manifest(ctx, records)
-        live_hash, _before = planner.service_install_live_hash(ctx, "demo-svc")
+        live_hash, _before = planner.service_install_live_hash(
+            ctx, "demo-svc", no_unit)
         with self.assertRaises(PlanStaleError):
             planner.check_plan_fresh(plan, live_hash)
 

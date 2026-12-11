@@ -16,8 +16,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -83,12 +84,7 @@ func (in *Installer) touched() (files, dirs []string) {
 
 // kinds are the service kind directories, sorted.
 func kinds() []string {
-	out := make([]string, 0, len(service.Kinds))
-	for k := range service.Kinds {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(service.Kinds))
 }
 
 func (in *Installer) unitStates(ctx context.Context, units []string) []port.UnitState {

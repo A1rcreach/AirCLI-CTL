@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -450,20 +451,11 @@ func (m *Module) userInfo(ctx context.Context, u acct.User, recs map[string]acct
 	kind := r.Kind
 	if !managed {
 		kind = acct.KindHuman
-		if contains(groups, acct.BotsGroup) {
+		if slices.Contains(groups, acct.BotsGroup) {
 			kind = acct.KindBot
 		}
 	}
 	return api.UserInfo{Name: u.Name, UID: u.UID, Kind: kind, Managed: managed, Shell: u.Shell, Disabled: u.IsDisabled(), Groups: groups}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *Module) userRecords(ctx context.Context) (map[string]acct.Record, error) {
@@ -506,7 +498,7 @@ func (m *Module) userList(c *module.Call) (any, error) {
 		if p.Kind != "" && ui.Kind != p.Kind {
 			continue
 		}
-		if p.Group != "" && !contains(ui.Groups, p.Group) {
+		if p.Group != "" && !slices.Contains(ui.Groups, p.Group) {
 			continue
 		}
 		out = append(out, ui)

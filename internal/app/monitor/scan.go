@@ -9,6 +9,7 @@ import (
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -135,7 +136,7 @@ func (m *Module) unitRefs(ctx context.Context) []dm.UnitRef {
 // owner finds the item a path belongs to.
 func owner(items []dm.Item, p string) (dm.Item, bool) {
 	for _, it := range items {
-		if it.Kind != "" && dm.Under(p, it.Path) {
+		if it.Kind != "" && validate.Within(it.Path, p) {
 			return it, true
 		}
 	}
@@ -183,7 +184,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []service.Re
 				it, found = itemOf[svc], true
 			}
 			for _, o := range paths {
-				if (o.Source == dm.FromExe || o.Source == dm.FromCwd) && dm.Under(o.Path, root) {
+				if (o.Source == dm.FromExe || o.Source == dm.FromCwd) && validate.Within(root, o.Path) {
 					where[p.PID] = o.Path
 					if !found {
 						it, found = owner(items, o.Path)

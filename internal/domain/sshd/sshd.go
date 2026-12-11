@@ -3,8 +3,9 @@ package sshd
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -49,11 +50,7 @@ func Normalize(key, value string) (string, string, error) {
 
 // Render produces drop-in content from managed settings.
 func Render(settings map[string]string) string {
-	keys := make([]string, 0, len(settings))
-	for k := range settings {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(settings))
 	var b strings.Builder
 	b.WriteString("# Managed by airctl (sshd set). Do not edit.\n")
 	for _, k := range keys {

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
@@ -25,7 +26,7 @@ func (r *Root) check(abs string) error {
 		return &fsx.UnsafeError{Path: abs, Msg: "not a normalized absolute path"}
 	}
 	for _, a := range r.Allowed {
-		if abs == a || strings.HasPrefix(abs, a+"/") {
+		if validate.Within(a, abs) {
 			return nil
 		}
 	}

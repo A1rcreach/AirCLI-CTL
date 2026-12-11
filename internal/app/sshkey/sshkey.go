@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -305,7 +306,7 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		status := map[api.Op]string{api.OpSSHKeyDisable: sshkey.StatusDisabled, api.OpSSHKeyEnable: sshkey.StatusActive, api.OpSSHKeyRevoke: sshkey.StatusRevoked}[which]
 		id, err := m.edit(c, which, u, p, func(f *sshkey.File) ([]string, []string, error) {
 			fp := p.Fingerprint
-			active := contains(f.Active(), fp)
+			active := slices.Contains(f.Active(), fp)
 			switch which {
 			case api.OpSSHKeyEnable:
 				return []string{fp}, nil, f.Enable(fp)
@@ -335,15 +336,6 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		}
 		return api.OpResult{OpID: id, Message: fmt.Sprintf("key %s of %s %s", p.Fingerprint, u.Name, status)}, nil
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *Module) rotate(c *module.Call) (any, error) {

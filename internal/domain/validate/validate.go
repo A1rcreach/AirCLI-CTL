@@ -134,9 +134,12 @@ func AbsPath(s string) error {
 	return NoControl(s, "path")
 }
 
-// Within reports whether p equals base or lies under it (both normalized).
+// Within reports whether p equals base or lies under it, lexically
+// (both are cleaned first; "/" contains every absolute path). It is the
+// one "is this path under that directory" test of the code base.
 func Within(base, p string) bool {
-	return p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")
+	p, base = path.Clean(p), path.Clean(base)
+	return p == base || base == "/" || strings.HasPrefix(p, base+"/")
 }
 
 // Version validates a release version ("1.2.3", "1.2.3-rc1", "dev").

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 )
 
 // Category is the column an item belongs to.
@@ -132,21 +133,15 @@ func Key(k FindingKind, subject, detail string) string {
 // Own names airctl's own top-level directories.
 var Own = map[string]bool{".system": true, "backups": true}
 
-// Under reports whether p is dir or below it (lexically).
-func Under(p, dir string) bool {
-	p, dir = path.Clean(p), path.Clean(dir)
-	return p == dir || dir == "/" || strings.HasPrefix(p, dir+"/")
-}
-
 // Covering returns the registered service whose directory or
 // Monitor.Paths covers p ("" when none).
 func Covering(p string, services []service.Record, root string) string {
 	for _, r := range services {
-		if Under(p, service.TargetDir(root, r.Spec)) {
+		if validate.Within(service.TargetDir(root, r.Spec), p) {
 			return r.Name()
 		}
 		for _, mp := range r.Spec.Monitor.Paths {
-			if Under(p, mp) {
+			if validate.Within(mp, p) {
 				return r.Name()
 			}
 		}
@@ -191,7 +186,7 @@ func allowed(p string) bool {
 		return true // pseudo targets (socket:[…], pipe:[…], anon_inode:…)
 	}
 	for _, a := range SystemAllow {
-		if Under(p, a) || strings.HasPrefix(p, a) && strings.HasSuffix(a, ":") {
+		if validate.Within(a, p) || strings.HasPrefix(p, a) && strings.HasSuffix(a, ":") {
 			return true
 		}
 	}
@@ -209,20 +204,20 @@ func ExternalDeps(item Item, observed []ObservedPath, spec *service.Spec) []Exte
 		if !strings.HasPrefix(o.Path, "/") {
 			continue
 		}
-		if Under(p, item.Path) || allowed(p) {
+		if validate.Within(item.Path, p) || allowed(p) {
 			continue
 		}
 		d := ExternalDep{Item: item.Path, Path: p, Source: o.Source, Detail: o.Detail}
 		if spec != nil {
 			own := false
 			for _, mp := range spec.Monitor.Paths {
-				own = own || Under(p, mp)
+				own = own || validate.Within(mp, p)
 			}
 			if own {
 				continue
 			}
 			for _, ed := range spec.Monitor.ExternalDeps {
-				d.Declared = d.Declared || Under(p, ed)
+				d.Declared = d.Declared || validate.Within(ed, p)
 			}
 		}
 		k := string(d.Source) + "|" + d.Path
@@ -256,7 +251,7 @@ func EntryFindings(item Item, e Entry) []Finding {
 	var out []Finding
 	switch {
 	case e.Type == TypeLink:
-		if t := LinkTarget(e); !Under(t, item.Path) {
+		if t := LinkTarget(e); !validate.Within(item.Path, t) {
 			out = append(out, newFinding(KindSymlinkEscape, e.Path, "-> "+t, SevWarn))
 		}
 	case e.Mode&0o002 != 0 && !(e.Type == TypeDir && e.Mode&0o1000 != 0):
@@ -319,7 +314,7 @@ func UnitFindings(units []UnitRef, services []service.Record, root string) []Fin
 		}
 		var hit []string
 		for _, p := range append([]string{u.FragmentPath, u.WorkingDir}, firstArg(u.ExecStart)...) {
-			if p != "" && Under(p, root) {
+			if p != "" && validate.Within(root, p) {
 				hit = append(hit, p)
 			}
 		}

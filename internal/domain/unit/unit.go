@@ -7,8 +7,9 @@ package unit
 
 import (
 	"fmt"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -72,11 +73,7 @@ func Render(s service.Spec, o Options) ([]byte, error) {
 	if restartSec == 0 {
 		restartSec = 3
 	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(env))
 
 	var b strings.Builder
 	w := func(l string) { b.WriteString(l); b.WriteByte('\n') }

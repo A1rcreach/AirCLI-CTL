@@ -7,7 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -211,12 +212,7 @@ func (f *File) Active() []string {
 			set[l.key.Fingerprint] = true
 		}
 	}
-	out := make([]string, 0, len(set))
-	for fp := range set {
-		out = append(out, fp)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 func (f *File) find(fp string) int {

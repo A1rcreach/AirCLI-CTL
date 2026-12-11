@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -221,7 +222,7 @@ func (g *Graph) levels() {
 		}
 		l.Packages++
 		l.LOC += n.LOC
-		if !contains(l.Names, n.Layer) {
+		if !slices.Contains(l.Names, n.Layer) {
 			l.Names = append(l.Names, n.Layer)
 		}
 	}
@@ -230,15 +231,6 @@ func (g *Graph) levels() {
 		g.Levels = append(g.Levels, *l)
 	}
 	sort.Slice(g.Levels, func(i, j int) bool { return g.Levels[i].Level < g.Levels[j].Level })
-}
-
-func contains(s []string, x string) bool {
-	for _, v := range s {
-		if v == x {
-			return true
-		}
-	}
-	return false
 }
 
 // layout places every node: one plane per level on the z axis (sub-layers

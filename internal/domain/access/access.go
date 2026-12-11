@@ -5,6 +5,7 @@
 package access
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -128,10 +129,10 @@ func (g GroupGrant) CoversOp(op string) bool {
 // Selects reports whether the selector admits a service; the reason
 // explains a refusal.
 func (s ServiceSelector) Selects(f service.Facts) (bool, string) {
-	if len(s.Names) > 0 && !contains(s.Names, f.Name) {
+	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
 		return false, "service " + f.Name + " is not selected by the grant"
 	}
-	if len(s.Kinds) > 0 && !contains(s.Kinds, f.Kind) {
+	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
 		return false, "kind " + f.Kind + " is not selected by the grant"
 	}
 	if s.PlainOnly && !f.Plain {
@@ -160,16 +161,7 @@ func notPlainWhy(f service.Facts) string {
 // MemberOf reports whether the subject is in any of groups.
 func (s Subject) MemberOf(groups []string) bool {
 	for _, g := range s.Groups {
-		if contains(groups, g) {
-			return true
-		}
-	}
-	return false
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
+		if slices.Contains(groups, g) {
 			return true
 		}
 	}

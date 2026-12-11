@@ -7,9 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"path"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -156,12 +157,7 @@ type Approvals map[string]Approval
 
 // Kinds lists the kinds held, sorted.
 func (a Approvals) Kinds() []string {
-	out := make([]string, 0, len(a))
-	for k := range a {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(a))
 }
 
 // Bound reports whether an approval of kind exists and whether it is bound

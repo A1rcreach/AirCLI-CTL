@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2849
+      "loc": 2841
     },
     {
       "level": 0,
@@ -32,7 +32,7 @@
       ],
       "z": 90,
       "packages": 13,
-      "loc": 2874
+      "loc": 2850
     },
     {
       "level": 2,
@@ -53,7 +53,7 @@
       ],
       "z": 270,
       "packages": 29,
-      "loc": 5531
+      "loc": 5529
     },
     {
       "level": 4,
@@ -67,7 +67,7 @@
       ],
       "z": 360,
       "packages": 19,
-      "loc": 9501
+      "loc": 9537
     },
     {
       "level": 5,
@@ -330,15 +330,15 @@
       "group": "adapter",
       "module": "adapter/file",
       "doc": "Package file implements port.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
-      "loc": 223,
+      "loc": 224,
       "testLoc": 0,
       "files": [
         {
           "name": "file.go",
-          "loc": 223
+          "loc": 224
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 1,
       "x": -59.7,
       "y": 141.3,
@@ -396,12 +396,12 @@
       "group": "adapter",
       "module": "adapter/passwd",
       "doc": "Package passwd implements port.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
-      "loc": 278,
+      "loc": 274,
       "testLoc": 32,
       "files": [
         {
           "name": "passwd.go",
-          "loc": 278
+          "loc": 274
         }
       ],
       "imports": 6,
@@ -605,15 +605,15 @@
       "group": "adapter",
       "module": "adapter/treescan",
       "doc": "Package treescan implements port.TreeScanner on the dirwalk primitive: lstat/readlink only, no symlink following, no mount crossing, no file content.",
-      "loc": 93,
+      "loc": 94,
       "testLoc": 72,
       "files": [
         {
           "name": "treescan.go",
-          "loc": 93
+          "loc": 94
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": 131.4,
       "y": -79.2,
@@ -719,12 +719,12 @@
       "group": "app",
       "module": "app/account",
       "doc": "Package account implements login users (human and bot), sudo grants and airctl-owned groups.",
-      "loc": 779,
+      "loc": 771,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
-          "loc": 717
+          "loc": 709
         },
         {
           "name": "undo.go",
@@ -844,12 +844,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 534,
-      "testLoc": 111,
+      "loc": 592,
+      "testLoc": 145,
       "files": [
         {
           "name": "config.go",
-          "loc": 119
+          "loc": 181
         },
         {
           "name": "errors.go",
@@ -857,7 +857,7 @@
         },
         {
           "name": "install.go",
-          "loc": 339
+          "loc": 335
         },
         {
           "name": "units.go",
@@ -946,7 +946,7 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies, records deduplicated findings and notifies admins of new ones, and runs post-deploy health checks.",
-      "loc": 702,
+      "loc": 703,
       "testLoc": 0,
       "files": [
         {
@@ -963,7 +963,7 @@
         },
         {
           "name": "scan.go",
-          "loc": 320
+          "loc": 321
         }
       ],
       "imports": 10,
@@ -1002,12 +1002,12 @@
       "group": "app",
       "module": "app/policy",
       "doc": "Package policy owns the access policy: the admin lists and group grants (policy.show, policy.set_admin_*, policy.grant, policy.revoke), and resolves kernel credentials into subjects carrying their admin standing (system.whoami).",
-      "loc": 305,
+      "loc": 298,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 305
+          "loc": 298
         }
       ],
       "imports": 8,
@@ -1190,12 +1190,12 @@
       "group": "app",
       "module": "app/sshkey",
       "doc": "Package sshkey implements SSH key management.",
-      "loc": 633,
+      "loc": 625,
       "testLoc": 0,
       "files": [
         {
           "name": "sshkey.go",
-          "loc": 470
+          "loc": 462
         },
         {
           "name": "sweep.go",
@@ -1385,12 +1385,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 204,
+      "loc": 196,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 177
+          "loc": 169
         },
         {
           "name": "class.go",
@@ -1477,7 +1477,7 @@
       "group": "domain",
       "module": "domain/monitor",
       "doc": "Package monitor is the pure model of the /aircreach monitor: it classifies top-level entries against the service registry, decides which observed paths are external dependencies of an entry, turns observations into deduplicated findings, and judges a post-deploy health check.",
-      "loc": 498,
+      "loc": 493,
       "testLoc": 119,
       "files": [
         {
@@ -1486,10 +1486,10 @@
         },
         {
           "name": "monitor.go",
-          "loc": 391
+          "loc": 386
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 6,
       "x": -70.1,
       "y": 53,
@@ -1569,7 +1569,7 @@
       "group": "domain",
       "module": "domain/service",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 704,
+      "loc": 700,
       "testLoc": 194,
       "files": [
         {
@@ -1582,7 +1582,7 @@
         },
         {
           "name": "spec.go",
-          "loc": 325
+          "loc": 321
         },
         {
           "name": "validate.go",
@@ -1603,12 +1603,12 @@
       "group": "domain",
       "module": "domain/sshd",
       "doc": "Package sshd holds the allow-listed sshd settings airctl manages.",
-      "loc": 93,
+      "loc": 90,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 93
+          "loc": 90
         }
       ],
       "imports": 1,
@@ -1625,12 +1625,12 @@
       "group": "domain",
       "module": "domain/sshkey",
       "doc": "Package sshkey parses OpenSSH public keys and edits authorized_keys content.",
-      "loc": 299,
+      "loc": 295,
       "testLoc": 65,
       "files": [
         {
           "name": "sshkey.go",
-          "loc": 299
+          "loc": 295
         }
       ],
       "imports": 1,
@@ -1647,12 +1647,12 @@
       "group": "domain",
       "module": "domain/unit",
       "doc": "Package unit translates a service contract into a hardened systemd unit text.",
-      "loc": 144,
+      "loc": 141,
       "testLoc": 85,
       "files": [
         {
           "name": "unit.go",
-          "loc": 144
+          "loc": 141
         }
       ],
       "imports": 1,
@@ -1669,16 +1669,16 @@
       "group": "domain",
       "module": "domain/validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 156,
-      "testLoc": 0,
+      "loc": 159,
+      "testLoc": 17,
       "files": [
         {
           "name": "validate.go",
-          "loc": 156
+          "loc": 159
         }
       ],
       "imports": 1,
-      "importedBy": 16,
+      "importedBy": 19,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2098,12 +2098,12 @@
       "group": "tools",
       "module": "tools/archgraph",
       "doc": "Command archgraph regenerates the architecture view of airctl from the code: it reads the package graph with `go list -json`, assigns every package its layer from the archtest layer table (the same table the layering check uses), and writes graph.json and a self-contained 3D viewer (index.html) to docs/architecture/graph.",
-      "loc": 448,
+      "loc": 440,
       "testLoc": 127,
       "files": [
         {
           "name": "graph.go",
-          "loc": 332
+          "loc": 324
         },
         {
           "name": "main.go",
@@ -2336,6 +2336,10 @@
     },
     {
       "from": "internal/adapter/file",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/adapter/file",
       "to": "internal/port"
     },
     {
@@ -2509,6 +2513,10 @@
     {
       "from": "internal/adapter/treescan",
       "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/adapter/treescan",
+      "to": "internal/domain/validate"
     },
     {
       "from": "internal/adapter/treescan",
@@ -3227,6 +3235,10 @@
       "to": "internal/domain/service"
     },
     {
+      "from": "internal/domain/monitor",
+      "to": "internal/domain/validate"
+    },
+    {
       "from": "internal/domain/notify",
       "to": "internal/domain/service"
     },
@@ -3421,9 +3433,9 @@
   ],
   "stats": {
     "packages": 76,
-    "loc": 25184,
-    "testLoc": 5207,
-    "edges": 325,
+    "loc": 25186,
+    "testLoc": 5258,
+    "edges": 328,
     "violations": 0,
     "unassigned": 0
   }

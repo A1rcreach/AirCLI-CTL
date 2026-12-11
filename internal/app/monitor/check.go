@@ -122,7 +122,7 @@ func (m *Module) servicePIDs(rec service.Record, unit string) map[uint32]bool {
 	}
 	dir := service.TargetDir(m.Env.Layout.Root, rec.Spec)
 	for _, p := range ps {
-		if (unit != "" && p.Unit == unit) || (unit == "" && p.Exe != "" && dm.Under(p.Exe, dir)) {
+		if (unit != "" && p.Unit == unit) || (unit == "" && p.Exe != "" && validate.Within(dir, p.Exe)) {
 			out[p.PID] = true
 		}
 	}

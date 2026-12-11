@@ -11,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dirwalk"
@@ -71,7 +72,7 @@ func (Scanner) Walk(ctx context.Context, dir string, l port.ScanLimits, exclude 
 	}
 	skip := func(p string) bool {
 		for _, x := range exclude {
-			if monitor.Under(p, x) {
+			if validate.Within(x, p) {
 				return true
 			}
 		}

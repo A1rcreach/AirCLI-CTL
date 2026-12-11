@@ -1,4 +1,4 @@
-// Package scan implements port.TreeScanner on the dirwalk primitive:
+// Package treescan implements port.TreeScanner on the dirwalk primitive:
 // lstat/readlink only, no symlink following, no mount crossing, no file
 // content.
 package treescan

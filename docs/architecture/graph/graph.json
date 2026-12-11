@@ -307,12 +307,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/file",
-      "doc": "Package files implements port.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
+      "doc": "Package file implements port.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
       "loc": 223,
       "testLoc": 0,
       "files": [
         {
-          "name": "files.go",
+          "name": "file.go",
           "loc": 223
         }
       ],
@@ -356,7 +356,7 @@
       "testLoc": 32,
       "files": [
         {
-          "name": "accounts.go",
+          "name": "passwd.go",
           "loc": 278
         }
       ],
@@ -395,12 +395,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/proc",
-      "doc": "Package procs implements port.Processes and port.Ports on top of the /proc primitive (adapter/sys/procfs).",
+      "doc": "Package proc implements port.Processes and port.Ports on top of the /proc primitive (adapter/sys/procfs).",
       "loc": 91,
       "testLoc": 0,
       "files": [
         {
-          "name": "procs.go",
+          "name": "proc.go",
           "loc": 91
         }
       ],
@@ -472,12 +472,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/sshd",
-      "doc": "Package sshdcfg validates and reads the OpenSSH server configuration.",
+      "doc": "Package sshd validates and reads the OpenSSH server configuration.",
       "loc": 38,
       "testLoc": 0,
       "files": [
         {
-          "name": "sshdcfg.go",
+          "name": "sshd.go",
           "loc": 38
         }
       ],
@@ -494,12 +494,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/sshkeygen",
-      "doc": "Package keygen generates SSH key pairs with ssh-keygen.",
+      "doc": "Package sshkeygen generates SSH key pairs with ssh-keygen.",
       "loc": 26,
       "testLoc": 0,
       "files": [
         {
-          "name": "keygen.go",
+          "name": "sshkeygen.go",
           "loc": 26
         }
       ],
@@ -516,12 +516,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/systemdbus",
-      "doc": "Package systemd implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
+      "doc": "Package systemdbus implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
       "loc": 133,
       "testLoc": 157,
       "files": [
         {
-          "name": "systemd.go",
+          "name": "systemdbus.go",
           "loc": 133
         }
       ],
@@ -538,12 +538,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/systemdcreds",
-      "doc": "Package creds encrypts secrets with systemd-creds.",
+      "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
       "loc": 57,
       "testLoc": 0,
       "files": [
         {
-          "name": "creds.go",
+          "name": "systemdcreds.go",
           "loc": 57
         }
       ],
@@ -560,12 +560,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/treescan",
-      "doc": "Package scan implements port.TreeScanner on the dirwalk primitive: lstat/readlink only, no symlink following, no mount crossing, no file content.",
+      "doc": "Package treescan implements port.TreeScanner on the dirwalk primitive: lstat/readlink only, no symlink following, no mount crossing, no file content.",
       "loc": 91,
       "testLoc": 72,
       "files": [
         {
-          "name": "scan.go",
+          "name": "treescan.go",
           "loc": 91
         }
       ],
@@ -582,12 +582,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/treewatch",
-      "doc": "Package fswatch implements port.TreeWatcher over inotify: a shallow watch set (the root and directories up to a depth), re-armed as directories appear, are renamed or vanish.",
+      "doc": "Package treewatch implements port.TreeWatcher over inotify: a shallow watch set (the root and directories up to a depth), re-armed as directories appear, are renamed or vanish.",
       "loc": 147,
       "testLoc": 52,
       "files": [
         {
-          "name": "fswatch.go",
+          "name": "treewatch.go",
           "loc": 147
         }
       ],
@@ -604,12 +604,12 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/unitfile",
-      "doc": "Package unitfiles reads and writes unit files under /etc/systemd/system, verifies them with systemd-analyze and reads journald logs as JSON.",
+      "doc": "Package unitfile reads and writes unit files under /etc/systemd/system, verifies them with systemd-analyze and reads journald logs as JSON.",
       "loc": 135,
       "testLoc": 15,
       "files": [
         {
-          "name": "unitfiles.go",
+          "name": "unitfile.go",
           "loc": 135
         }
       ],
@@ -705,7 +705,7 @@
       "testLoc": 0,
       "files": [
         {
-          "name": "auditlog.go",
+          "name": "audit.go",
           "loc": 147
         }
       ],
@@ -1146,7 +1146,7 @@
       "testLoc": 0,
       "files": [
         {
-          "name": "keys.go",
+          "name": "sshkey.go",
           "loc": 470
         },
         {

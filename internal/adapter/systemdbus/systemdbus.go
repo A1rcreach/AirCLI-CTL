@@ -1,4 +1,4 @@
-// Package systemd implements port.Units on the systemd bus primitive
+// Package systemdbus implements port.Units on the systemd bus primitive
 // (adapter/sys/dbusx): it translates bus types into port types and bus
 // failures into API error codes. It never runs a command.
 package systemdbus

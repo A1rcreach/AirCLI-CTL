@@ -1,4 +1,4 @@
-// Package fswatch implements port.TreeWatcher over inotify: a shallow
+// Package treewatch implements port.TreeWatcher over inotify: a shallow
 // watch set (the root and directories up to a depth), re-armed as
 // directories appear, are renamed or vanish.
 package treewatch

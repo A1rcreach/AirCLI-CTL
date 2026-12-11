@@ -1,4 +1,4 @@
-// Package files implements port.Files over fsx, restricted to an allow-list
+// Package file implements port.Files over fsx, restricted to an allow-list
 // of path prefixes so a bug in a use case cannot write elsewhere as root.
 package file
 

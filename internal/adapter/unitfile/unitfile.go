@@ -1,4 +1,4 @@
-// Package unitfiles reads and writes unit files under /etc/systemd/system,
+// Package unitfile reads and writes unit files under /etc/systemd/system,
 // verifies them with systemd-analyze and reads journald logs as JSON.
 package unitfile
 

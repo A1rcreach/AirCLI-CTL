@@ -1,4 +1,4 @@
-// Package procs implements port.Processes and port.Ports on top of the
+// Package proc implements port.Processes and port.Ports on top of the
 // /proc primitive (adapter/sys/procfs).
 package proc
 

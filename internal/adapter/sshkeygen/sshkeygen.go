@@ -1,4 +1,4 @@
-// Package keygen generates SSH key pairs with ssh-keygen.
+// Package sshkeygen generates SSH key pairs with ssh-keygen.
 package sshkeygen
 
 import (

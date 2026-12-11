@@ -1,4 +1,4 @@
-// Package sshdcfg validates and reads the OpenSSH server configuration.
+// Package sshd validates and reads the OpenSSH server configuration.
 package sshd
 
 import (

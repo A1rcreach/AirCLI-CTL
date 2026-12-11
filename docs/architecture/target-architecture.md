@@ -1,5 +1,8 @@
 # airctl 目标架构与重构计划（分析 + 规划，2026-12-11）
 
+> **⚠ 已被取代（2026-12-11）**：本文的目标架构、分层（L1–L4 + 未编号的契约/store/authz）与授权设计已由 **`redesign-v2.md`**（及 `redesign-v2-modules.md`、`redesign-v2-schema.md`）取代。v2 不兼容本文的包结构、API v1 与 schema v1。本文只保留为历史分析（Python 版现状、D-Bus 选型、S0–S6 实施记录），**实现以 v2 为准**。
+
+
 > 范围：只做分析和规划，不含实现代码。基线是分支 `security/privileged-broker`（commit `22842e7`）。
 > 证据里的路径都相对仓库根目录；依赖图用 `ast` 扫描 `airctl_pkg/` 全部 import 得到（脚本见附录 A）。
 >

@@ -1,0 +1,215 @@
+# airctl 架构重设计 v2：SQLite schema v2、API v2 op 表、CLI 命令面
+
+> 总纲见 `redesign-v2.md`，模块细节见 `redesign-v2-modules.md`。
+> schema v2 是**全新库**：不从 v1 升级、不带迁移代码（`meta.schema_version='2'`，守护进程遇到别的值拒绝启动）。v1 数据在部署时按手动迁移清单重建。
+
+## 1. SQLite schema v2
+
+位置不变：`/aircreach/.system/state/airctl.db`（root 0600，目录 0700，WAL，`foreign_keys=ON`）。只有 `adapter/sqlite` 能打开它。
+
+```sql
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- schema_version=2, instance_id
+
+-- 策略 ------------------------------------------------------------------
+CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);         -- admin_users / admin_groups（JSON 数组）
+CREATE TABLE policy_grants(
+  id INTEGER PRIMARY KEY,
+  grp TEXT NOT NULL,
+  ops TEXT NOT NULL,                 -- JSON 数组：精确 op 或 "service.*"
+  selector TEXT NOT NULL,            -- JSON：{"names":[],"kinds":[],"plain_only":true}
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX policy_grants_grp ON policy_grants(grp);
+
+-- 服务 ------------------------------------------------------------------
+CREATE TABLE services(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  spec TEXT NOT NULL,                -- v2 契约 JSON；不可能含秘密（只有 secret:// 引用）
+  revision INTEGER NOT NULL,         -- CAS，不是版本号
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE approvals(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE artifact_originals(     -- adopt 时保存的外部 unit 原文（restore 的撤销材料）
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE drift_state(
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL,
+  drift TEXT NOT NULL,               -- JSON []DriftItem
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
+
+-- 秘密（只有引用与元数据） ------------------------------------------------
+CREATE TABLE secrets(
+  name TEXT PRIMARY KEY,             -- secret://<name> 中的 name
+  current INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE secret_versions(
+  name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  path TEXT NOT NULL,                -- state/secrets/<name>/v<N>.cred
+  cipher_sha256 TEXT NOT NULL,       -- 密文摘要
+  state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(name, version));
+CREATE TABLE secret_bindings(        -- 由 services 写入时同步维护（同一事务）
+  secret TEXT NOT NULL REFERENCES secrets(name),
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  credential TEXT NOT NULL,
+  PRIMARY KEY(secret, service, credential));
+
+-- 账号与密钥（与 v1 同义） --------------------------------------------------
+CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
+CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+
+-- 监控 ------------------------------------------------------------------
+CREATE TABLE monitor_items(
+  path TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  service TEXT NOT NULL DEFAULT '',
+  uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  gone_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE monitor_findings(
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,                 -- 去重键
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  declared INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE monitor_scans(
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
+  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
+  complete INTEGER NOT NULL DEFAULT 0,
+  entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '');
+
+-- 通知 ------------------------------------------------------------------
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY,
+  topic TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  audience TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
+CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_reads(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  user TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, user));
+CREATE TABLE notification_deliveries(  -- 非 inbox 通道的投递记录（首版恒空）
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, channel));
+
+-- journal / 审计 / 事件 ----------------------------------------------------
+CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
+  state TEXT NOT NULL, plan TEXT NOT NULL,          -- 敏感 op 只存 Redacted 计划
+  undo TEXT NOT NULL DEFAULT '[]',
+  staging TEXT NOT NULL DEFAULT '',                 -- state/staging/<id>（Begin 后才创建）
+  principal_uid INTEGER NOT NULL, principal TEXT NOT NULL, -- "user" 或 "internal:reconciler"
+  error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX operations_state ON operations(state);
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL,
+  request_sha256 TEXT NOT NULL,                     -- 敏感 op：Redacted 请求的摘要
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
+  outcome TEXT NOT NULL, code TEXT NOT NULL, op_id TEXT NOT NULL,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+  subject TEXT NOT NULL, data TEXT NOT NULL);
+```
+
+v1 → v2 对照（只给手动迁移参考，没有代码）：`unit_backups` → `artifact_originals`；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
+
+文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/v<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
+
+## 2. API v2 op 表
+
+类别列即 `app/policy` 内置类别；★ = 新增 op；S = Sensitive；W = 写；资源列是资源载入器载入的东西。
+
+| op | 类别 | W | S | 资源 |
+|---|---|---|---|---|
+| system.whoami / system.health / status.get / events.list | PublicRead | | | none |
+| service.create ★语义变更 | ServiceOp | W | | service（Proposed） |
+| service.update ★ | ServiceOp | W | | service（现有 + Proposed） |
+| service.delete / install / uninstall / start / stop / restart / enable ★ / disable | ServiceOp | W | | service |
+| service.list / show ★ / status / logs | PublicRead（Scope 裁剪） | | | service 或 none |
+| service.unit | AdminOnly | | | service |
+| service.backup | ServiceOp | W | | service |
+| service.adopt / restore / register | AdminOnly（不可下放） | W | | service |
+| service.approve_run_as / revoke_run_as / approve_sandbox / revoke_sandbox | AdminOnly（不可下放） | W | | service |
+| service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
+| reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
+| reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
+| reconcile.status ★ | PublicRead | | | none |
+| reconcile.correct ★ | InternalOnly | W | | service |
+| monitor.items ★ / monitor.findings ★ | AdminOnly | | | none |
+| monitor.scan ★ | AdminOnly | W（只写 monitor_*） | | none |
+| monitor.check ★ | ServiceOp | | | service |
+| secret.set ★ / secret.rotate ★ | AdminOnly（不可下放） | W | S | secret |
+| secret.list ★ / secret.show ★ | AdminOnly | | | secret |
+| secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
+| notify.list ★ / notify.count ★ | PublicRead（Scope=own/full） | | | none |
+| notify.mark_read ★ / mark_unread ★ / mark_all_read ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
+| user.* / group.* | AdminOnly（list/show 为 PublicRead） | W | | user/group |
+| key.list | PublicRead | | | user |
+| key.add / disable / enable / revoke / rotate | SelfOrAdmin | W | | key |
+| key.generate / key.cleanup | AdminOnly | W | | user |
+| sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
+| apt.install | AdminOnly | W | | system |
+| audit.list / verify / anchor | AdminOnly | | | system |
+| policy.show / set_admin_groups / set_admin_users ★ | AdminOnly（不可下放） | W | | system |
+| policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
+| policy.explain ★ | PublicRead（只能解释自己；admin 可 `--as`） | | | 任意 |
+
+`notify.mark_*` 与 `monitor.scan` 只写自己的表，不进 journal（没有外部副作用），但仍走单写锁与审计。
+
+## 3. CLI 命令面（v2 新增/变化部分）
+
+```
+airctl service create NAME --kind K [--backend systemd] --exec ARG... [--workdir D] [--env K=V]... [--env-path K=REL]...
+                           [--run-user U --run-group G] [--restart R] [--rw-path REL]... [--hardening strict|relaxed]
+                           [--credential NAME=secret://REF[,deliver=file|env:KEY|arg:N]]...
+                           [--monitor-path P]... [--port N]... [--container C]... [--external-dep P]...
+                           [--depends-on NAME]...           # 预留：只存储展示
+airctl service update NAME --from-file spec.json            # 整体替换（CAS）
+airctl service show NAME [--json]                           # 契约 + Facts + 漂移摘要
+airctl service set-desired NAME [--state running|stopped] [--enabled true|false] [--policy report|apply|auto]
+airctl reconcile plan [NAME...] | apply PLAN_ID | status
+airctl monitor items [--unregistered|--registered] | findings [--open] | scan | check NAME
+airctl secret set NAME [--from-stdin] | rotate NAME [--from-stdin] | list | show NAME | delete NAME | prune NAME
+airctl notify list [--unread] [--topic T] [--severity S] | read ID...|--all | unread ID... | count
+airctl policy show | set-admin-groups G... | set-admin-users U... | grant GROUP --ops OP... [--service N]... [--kind K]... [--allow-privileged]
+             | revoke ID | explain [--as USER] OP [RESOURCE]
+airctl ui [--port N]                                        # 本地通知页（无特权，127.0.0.1）
+airctl user create NAME --kind human|bot|system
+```
+
+退出码：0 成功；1 业务失败/warn（`monitor check` 的 warn）；2 拒绝或 fail（`monitor check` 的 fail）；3 连接/协议错误。

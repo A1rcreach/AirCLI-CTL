@@ -20,14 +20,17 @@
 | Manager | `ResetFailedUnit(s)` | 早于 v200 | 清除失败的临时单元（apt install）；验收测试用它清 StartLimit 计数 |
 | Manager 信号 | `JobRemoved(u id, o job, s unit, s result)` | 早于 v200 | job 完成 |
 | Manager 信号 | `UnitNew` / `UnitRemoved` / `Reloading` | 早于 v200 | |
+| Manager 信号 | `UnitFilesChanged()` | 早于 v200 | 启用状态变化 → 触发 reconcile |
 | Properties 信号 | `PropertiesChanged` on unit 路径 | 早于 v200 | 状态订阅 |
-| Unit 属性 | `Id LoadState ActiveState SubState FragmentPath UnitFileState InvocationID` | ≤ v232 | |
+| Unit 属性 | `Id LoadState ActiveState SubState FragmentPath UnitFileState InvocationID DropInPaths` | ≤ v232 | DropInPaths：reconcile 检查覆盖片段 |
 | Service 属性 | `MainPID ExecMainStatus Result NRestarts User Group WorkingDirectory ExecStart` | NRestarts v235 | |
 
 不在 D-Bus 上的两件事仍用 argv 执行，只取结构化结果：
 
 - `systemd-analyze verify FILE`：只看退出码；
 - `journalctl -u UNIT -o json --no-pager -n N`：逐行 JSON。
+
+JobRemoved 除了关联自己发起的作业，也按 unit 转发给 reconcile 的订阅者（`unit.job` 事件）。
 
 要点：先订阅 `JobRemoved` 再调用 `StartUnit`，按返回的 job 路径关联结果；`PropertiesChanged` 按单元对象路径精确匹配，不轮询。D-Bus 错误名映射为 `AIR-NOTFOUND`（`org.freedesktop.systemd1.NoSuchUnit`）、`AIR-DENIED`（`org.freedesktop.DBus.Error.AccessDenied`）、其余 `AIR-UNIT`。
 

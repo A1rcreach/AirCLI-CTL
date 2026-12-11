@@ -29,7 +29,11 @@ airctl service unit NAME                        # unit 全文（仅管理员）
 airctl service backup NAME                      # 以服务身份打包到 <root>/backups/NAME/
 airctl service adopt UNIT --name NAME --kind K  # 收编外部 unit（仅管理员）
 airctl service restore NAME                     # 还原收编前的原 unit（仅管理员）
-airctl service register NAME --kind K --target PATH [--unit U] [--port P]... [--path P]... [--container C]... [--note T]   # 只登记不管理（仅管理员）
+airctl service register NAME --kind K --target PATH [--unit U] [--port P]... [--path P]... [--container C]... [--note T]   # 只登记不管理（仅管理员）；--port 进期望状态
+airctl service set-desired NAME [--state running|stopped] [--enabled=BOOL] [--port P]... [--no-ports] [--depends-on X]... [--policy report|apply|auto]
+                                                # 只改给出的字段；depends_on 只存不判定
+airctl reconcile plan [NAME...]                 # 期望 vs 实际；管理员的输出带计划 ID
+airctl reconcile apply PLAN-ID                  # 仅管理员；实际状态变了就拒绝
 airctl service run-as approve NAME --user U --group G --reason TEXT    # 仅管理员
 airctl service run-as revoke NAME
 airctl service sandbox approve NAME --reason TEXT                      # NoNewPrivileges=no 例外，仅管理员
@@ -91,4 +95,4 @@ airctl daemon                                   # 隐藏，由 systemd 启动
 
 旧数据不提供导入命令，部署时按 `docs/operations/manual-migration.md` 手动迁移。
 
-删除（不再提供）：`install --type binary`（任意 URL 下载执行，攻击面大于价值）、`migrate`、`plan`、`reconcile`、`ssh export/migrate/adopt-all-users`、`config`。理由见 `docs/architecture/target-architecture.md` §1.3 D2/D4。
+删除（不再提供）：`install --type binary`（任意 URL 下载执行，攻击面大于价值）、`migrate`、旧的 `plan`/`reconcile`（新的 `reconcile plan/apply` 见上，设计见 `ARCHITECTURE.md`）、`ssh export/migrate/adopt-all-users`、`config`。理由见 `docs/architecture/target-architecture.md` §1.3 D2/D4。

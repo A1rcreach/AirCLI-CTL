@@ -7,7 +7,7 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- schem
 CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);         -- admin_groups, admin_users (JSON)
 CREATE TABLE services(
   name TEXT PRIMARY KEY, kind TEXT NOT NULL, origin TEXT NOT NULL,      -- managed|adopted|registered
-  unit TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL,                    -- spec JSON
+  unit TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL,                    -- spec JSON（含 desired，见下）
   revision INTEGER NOT NULL, state TEXT NOT NULL,                       -- prepared|installed|removed
   unit_digest TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -35,6 +35,14 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
+
+spec JSON 里的期望状态（没有旧的顶层 `ports` 字段，也没有 spec 版本号）：
+
+```json
+"desired": {"state": "running", "enabled": true, "ports": [8080], "depends_on": [], "policy": "report"}
+```
+
+`desired` 不参与 `spec_digest`（批准不因改期望状态失效）。reconcile 计划只在内存里，不入库；每次修正是 `operations` 里一条 `type='reconcile.apply'`，并在审计里多一条 `op='reconcile.correct'`。
 
 ## 审计链
 

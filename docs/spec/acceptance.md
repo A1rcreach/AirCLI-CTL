@@ -47,12 +47,21 @@
 | F-KEY-2 | key generate/cleanup |
 | F-SSHD-1 | sshd set 白名单键；非法值 sshd -t 失败自动还原 |
 | F-APT-1 | 管理员 apt install 以临时单元运行（harness 用假 apt-get 包装验证调用路径） |
-| F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive |
+| F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive（另有 `unit.job`、`unit.files`、`reconcile.*` 事件） |
 | F-HLT-1 | `health` 计数正确 |
 | F-REL-1 | `admin install` → ops、布局、单元、socket；升级到新版本 → `admin rollback` 回到上一个 Go 发布物（链接、单元逐字节）；再回滚首次安装 → 卸载（数据保留）；`admin uninstall` |
+
+## reconcile（期望 vs 实际，真实 systemd；harness 里循环间隔 3 秒）
+
+| ID | 场景 |
+|---|---|
+| R-1 | 绕过 airctl 经 D-Bus 停掉服务 → `reconcile plan` 出现 `state` 偏差（start/low/report），report 策略下不动；改为 `auto` 后收敛回 active；经 D-Bus disable 后自动重新 enable；有 `reconcile.drift`、`reconcile.corrected` 事件和 `reconcile.correct` 审计；airctl 自己的 stop 不算偏差 |
+| R-2 | drop-in 把运行身份改成 alice → `run_as.user/group`、`process.uid`、`unit.dropins` 为 high/report；auto 下从不修改，经 D-Bus 停掉后也不自动启动（start 被 blocked） |
+| R-3 | 期望端口没在监听 → medium；被其他进程（测试进程）占用 → high 且写明占用者 pid；auto 下不启动 |
+| R-4 | `apply` 策略：自身不动；非管理员的计划没有 ID、`reconcile apply` 被拒（AIR-DENIED）；计划后经 D-Bus 改了状态 → apply 返回 AIR-CONFLICT；重新计划后 apply 成功；计划单次使用 |
 
 ## 崩溃恢复
 
 | ID | 场景 |
 |---|---|
-| CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、policy）没有 prepared/applied 点，测试标记跳过 |
+| CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |

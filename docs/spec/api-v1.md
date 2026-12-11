@@ -35,7 +35,7 @@
 |---|---|---|---|
 | `system.whoami` | anyone | `{}` | 返回 uid、user、groups、role |
 | `system.health` | anyone | `{}` | 计数：操作、失败、未完成、漂移、审计链状态 |
-| `status.get` | anyone | `{}` | 服务 + live + 漂移 |
+| `status.get` | anyone | `{}` | 服务 + live + 漂移字段名 + 监听端口 |
 | `events.list` | anyone | `{since, limit, follow}` | follow=true 时流式 |
 | `service.create` | anyone | spec 字段 | 只建记录与目录（目录 root:ops 2770） |
 | `service.delete` | anyone* | `{name}` | unit 未安装才允许 |
@@ -50,7 +50,10 @@
 | `service.backup` | anyone* | `{name}` | 以服务运行身份降权打包 |
 | `service.adopt` | admin | `{unit, name, kind}` | 备份原 unit（sha256 入库）后改为托管 |
 | `service.restore` | admin | `{name}` | 只从库里登记的备份恢复，核对 sha256 |
-| `service.register` | admin | `{name, kind, target, unit, ports, paths, containers, note}` | 只登记 |
+| `service.register` | admin | `{name, kind, target, unit, ports, paths, containers, note}` | 只登记；`ports` 写入期望状态（只报告） |
+| `service.set_desired` | anyone* | `{name, desired:{state, enabled, ports, depends_on, policy}}` | 改期望状态；`auto` 只允许普通 ops 服务，登记服务只能 `report` |
+| `reconcile.plan` | anyone | `{services}` | 只读；返回 `{id, digest, created_at, expires_at, services:[{name, unit, origin, policy, drift:[{field, expected, actual, action, risk, permit, blocked}]}], drifted, executable}`；只有管理员的计划有 `id` |
+| `reconcile.apply` | admin | `{plan_id}` | 计划单次使用、15 分钟过期；实际状态指纹变了 → `AIR-CONFLICT`；只执行 `permit` 为 apply/auto 且未 blocked 的动作；返回 `{plan_id, applied:[{service, op_id, actions}], message}` |
 | `service.approve_run_as` | admin | `{name, user, group, reason}` | 绑定当前 spec 摘要 |
 | `service.revoke_run_as` | admin | `{name}` | |
 | `service.approve_sandbox` | admin | `{name, reason}` | |

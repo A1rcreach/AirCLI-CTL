@@ -41,7 +41,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --target PATH [--unit U] [--port P]… [--path P]… [--container C]… --note "…"`（只登记不管理，ports/paths/containers 用 installs.json 里的值） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
-每个服务做完后：`airctl service status NAME` 无 drift；`airctl service list --all` 里旧 unit 的分类正确。
+每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项）；需要的话用 `airctl service set-desired NAME --port P… --policy apply|auto` 补上期望端口和策略（默认 report，旧数据里没有对应字段）；`airctl service list --all` 里旧 unit 的分类正确。
 
 ## 4. 没有命令的登记动作（直接写库）
 

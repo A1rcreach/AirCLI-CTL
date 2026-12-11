@@ -42,7 +42,61 @@
 
 ## systemd
 
-只通过 D-Bus（godbus），只用 systemd 255 已有的接口（清单：`docs/spec/systemd-dbus.md`）：作业用 JobRemoved 信号关联结果，状态变化用 PropertiesChanged 订阅，apt 在 `StartTransientUnit` 的临时单元里运行。
+只通过 D-Bus（godbus），只用 systemd 255 已有的接口（清单：`docs/spec/systemd-dbus.md`）：作业用 JobRemoved 信号关联结果，状态变化用 PropertiesChanged 订阅，unit 文件启用状态变化用 UnitFilesChanged，apt 在 `StartTransientUnit` 的临时单元里运行。
+
+## reconcile：期望状态 vs 实际状态
+
+思路取自 Terraform 的 plan/apply 和 Kubernetes 的收敛循环，但只在本机、只做少量安全动作。
+
+**期望状态**（`internal/domain/service/desired.go`，纯数据 + 校验，存在服务 spec 的 `desired` 字段里）：
+
+| 字段 | 含义 |
+|---|---|
+| `state` | `running` / `stopped`（登记的外部服务没有 unit 时为空） |
+| `enabled` | 是否开机启用 |
+| `ports` | 必须在监听的 TCP 端口（1–65535，去重，最多 32 个） |
+| `depends_on` | **只预留**：可存、可显示，不参与偏差判定，不做依赖编排或依赖校验 |
+| `policy` | `report`（默认）/ `apply` / `auto` |
+
+运行身份（user:group）不单独声明，就是 spec 里已经批准过的 `user`/`group`（默认 ops:ops）。`desired` 不进 spec 摘要，所以改期望状态不会让运行身份/沙箱批准失效。airctl 自己的 start/stop/restart/disable/install 在提交时同步改写 `desired`（"意图"），因此只有绕过 airctl 的改动才算偏差。
+
+**观测**（platform 适配器，经 `app/ports`）：
+
+- D-Bus 单元属性：`LoadState ActiveState SubState UnitFileState MainPID User Group ExecStart DropInPaths`；
+- `/proc/<MainPID>/status` 的真实 uid/gid、`/proc/<pid>/cgroup` 推出所属 unit（`platform/procfs`）；
+- `/proc/net/tcp{,6}` 的 LISTEN 行 → socket inode → `/proc/*/fd` → 进程与 unit（谁占着端口）；
+- 磁盘上的 unit 文件与库里登记的摘要比较。
+
+**比较**（`internal/domain/reconcile`，纯函数 `Diff(Target, Observed) []Drift`）。每条偏差是 `{field, expected, actual, action, risk, permit, blocked}`：
+
+| field | 例子 | action / risk |
+|---|---|---|
+| `unit.file` | unit 文件缺失 / 被改 / 读不了 | reinstall 或 investigate / high |
+| `unit.load` `unit` | 加载失败 / 登记的 unit 不存在 | investigate / high |
+| `unit.dropins` | `<unit>.d/` 下出现覆盖片段 | investigate / high |
+| `exec_start` | 运行命令与 spec 不同 | investigate / high |
+| `run_as.user` `run_as.group` `run_as.account` | unit 配置的身份不对 / 账户不存在 | investigate / high |
+| `process.uid` `process.gid` | 主进程实际 uid/gid 不对 | investigate / high |
+| `state` | 应运行却 inactive（start/low）或 failed（start/medium）；应停却在跑（stop/medium）；过渡态不判 | |
+| `enabled` | 应启用却 disabled（enable/low）；masked 等（investigate） ；不应启用却 enabled（disable/low） | |
+| `port:N` | 没在监听（medium）；被别的进程占着（high）；systemd 自己（PID 1 / init.scope）持有的激活 socket 视为中性 | investigate |
+| `container:C` | 登记的容器没在跑 | investigate / medium |
+
+任何 high 偏差都会把同一服务的 start/enable 标成 `blocked`：airctl 不会去启动一个它无法担保文件、覆盖、命令或身份的 unit。
+
+**策略与放行**（`permit`）：
+
+- `report`：只报告、发事件（`reconcile.drift` / `reconcile.converged`），计入 `health` 的 drift；
+- `apply`：管理员 `reconcile plan` 拿到计划 ID，`reconcile apply <id>` 执行。计划只存在守护进程内存里，单次使用，15 分钟过期，绑定每个服务"实际状态指纹"（去掉 PID 等易变量后的 sha256）；执行前重新观测，指纹不同就 `AIR-CONFLICT` 拒绝；
+- `auto`：只用于"普通 ops 服务"（airctl 托管、ops:ops、非 system、没有任何批准例外），只做 low 风险的 start（从 inactive）和 enable。身份不对、端口被别人占、failed 等一律只报告。登记/收编的外部对象永远不自动改（登记只能 report，收编不能 auto）。
+
+**执行**：每次修正（apply 或 auto）都是一个 journal 操作 `reconcile.apply`：Begin（带服务 revision 校验）→ 先持久化撤销步骤 → Prepared → D-Bus 动作（先 enable/disable 再 start/stop）→ Applied → 重新读状态核对 → Commit 同时写一条 `reconcile.correct` 审计（auto 记为 uid 0 "airctld (auto policy)"）。崩溃恢复一律回滚。auto 每服务 10 分钟最多 3 次，超过发一次 `reconcile.suppressed` 后只报告。
+
+**触发**（`internal/app/reconcile/loop.go`）：启动时一次；每 `reconcile_interval_seconds`（默认 60）一次；任何非 `reconcile.*` 事件（D-Bus PropertiesChanged → `unit.state`、JobRemoved → `unit.job`、UnitFilesChanged → `unit.files`、airctl 自己的写操作）都会触发一次，250 ms 去抖；以及任何人手动 `reconcile plan`（只读）。
+
+**分层**：纯比较在 `domain/reconcile`，观测在 `platform/{systemd,procfs,unitfiles}`，循环、计划、执行在 `app/reconcile`（和 `app/service` 互不引用，由 `app/modules` 接线：service 的 drift 显示和 system 的 health 计数都调用 reconcile 模块的函数），守护进程只负责 `go Run(ctx, interval)`。
+
+不覆盖：`depends_on` 不判定不编排；计划在守护进程重启后丢失；不做 stop/disable 的自动执行；不修改 unit 文件或身份（这些只能人工处理后再 `service install`/`restore`）。
 
 ## 布局
 

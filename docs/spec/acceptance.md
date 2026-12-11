@@ -1,0 +1,57 @@
+# 验收场景清单
+
+每条场景都有一个同名测试（`test/acceptance`，在 harness 里以真实 systemd + 多用户运行；标 `unit` 的在 `go test` 里以 fake 运行）。用户：`ops`(61000)、`alice`(61001)、`bob`(61002)、`adm1`(61003，sudo 组)。
+
+## 安全回归（上一轮发现）
+
+| ID | 发现 | 场景 |
+|---|---|---|
+| SEC-C1a | C1 | alice 执行 `user sudo grant alice` → AIR-DENIED，sudo 组成员不变，审计有 deny 记录 |
+| SEC-C1b | C1 | 请求里加 `confirm_root:true`、`uid:0` 等字段 → AIR-INVALID（未知字段） |
+| SEC-C1c | C1 | `whoami` 对 alice/ops/adm1/root 分别返回 anyone/anyone/admin/admin，ops 无额外权限 |
+| SEC-C2 | C2 | `service restore` 只用库里登记的备份；把备份文件改一字节 → AIR-UNSAFE，unit 不变 |
+| SEC-C3 | C3 | 备份目录树里预置指向 /etc 的符号链接 → 备份不跟随，/etc 未被改属主 |
+| SEC-C4 | C4 | bob 把 `~/.ssh` 链到 `/etc/sudoers.d`，管理员给 bob 加密钥 → AIR-UNSAFE，目标目录不变；alice 给自己加密钥 → 文件属主 alice、0600 |
+| SEC-C5 | C5 | `key add` 只写入请求那一把：新文件 = live − remove + add；请求里塞第二把 → AIR-INVALID |
+| SEC-C6a | C6 | 根目录去掉 sticky → 守护进程拒绝服务（启动自检失败），恢复后正常 |
+| SEC-C6b | C6 | ops 不能改名/替换 `<root>/.system` |
+| SEC-H1a | H1 | 非管理员 `service run-as approve` → AIR-DENIED |
+| SEC-H1b | H1 | 批准后改 spec（exec_start）→ install 被拒（摘要不符） |
+| SEC-H1c | H1 | 管理员批准 run-as 为 root / sudo 组成员 / uid 0 组 → AIR-UNSAFE |
+| SEC-H2 | H2 | ops/alice 读写 `airctl.db` → 权限拒绝（文件 root 0600，目录 0700） |
+| SEC-H3 | H3 | 管理员 `group add-member sudo|disk|docker alice` → AIR-UNSAFE；非 airctl 建的组 → AIR-DENIED |
+| SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-UNSAFE，链接目标未被创建/改动（unit：openat2 RESOLVE_NO_SYMLINKS） |
+| SEC-M2 | M2 | 带运行身份例外的服务，exec 二进制或服务目录组/他人可写 → install 被拒 |
+| SEC-M3 | M3 | 环境变量含 TOKEN 的 unit 写成 0600；`service unit` 只给管理员；`service logs` 输出里的 token 被替换为 `***` |
+| SEC-L1 | L1 | 备份暂存目录为 root:root 0700，打包在降权子进程里完成 |
+| SEC-D3 | D3 | 系统里没有 airctl 相关的 sudoers 规则；客户端不经 sudo 直接得到正确身份 |
+| SEC-AUD | 审计 | 篡改审计表任意一行 → `audit verify` 报出 seq；`audit anchor` 写入 journald |
+
+## 功能
+
+| ID | 场景 |
+|---|---|
+| F-SVC-1 | alice `service create demo` → 目录 root:ops 2770；`service install demo` → unit 写入、enabled、active |
+| F-SVC-2 | stop/start/restart 走 D-Bus，状态在 `service status` 与 `events` 中可见 |
+| F-SVC-3 | `service uninstall` → unit 删除，记录保留；`service delete` → 记录删除 |
+| F-SVC-4 | `service list --all` 列出外部单元并分类（managed/adopted/registered/external） |
+| F-SVC-5 | 管理员 `service adopt` 外部单元 → 原文备份入库；`service restore` 还原原文 |
+| F-SVC-6 | `service backup demo` → `<root>/backups/demo/*.tar.gz`，root:ops 0640 |
+| F-SVC-7 | `service logs` 读出 JSON 日志 |
+| F-USR-1 | 管理员 create/disable/enable/delete 用户；`--kind bot` 进 bots 组 |
+| F-USR-2 | 管理员 sudo grant/revoke：sudo 组 + sudoers drop-in（visudo 校验） |
+| F-GRP-1 | 管理员建组、加减成员、删组 |
+| F-KEY-1 | key add/disable/enable/revoke/rotate；最后一把 active 保护；外部密钥只读 |
+| F-KEY-2 | key generate/cleanup |
+| F-SSHD-1 | sshd set 白名单键；非法值 sshd -t 失败自动还原 |
+| F-APT-1 | 管理员 apt install 以临时单元运行（harness 用假 apt-get 包装验证调用路径） |
+| F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive |
+| F-HLT-1 | `health` 计数正确 |
+| F-IMP-1 | `import-legacy` 导入 Python 版 installs.json + broker 状态 |
+| F-REL-1 | `admin install` → 布局、单元、socket；`admin rollback` 恢复被替换的旧制品（逐字节） |
+
+## 崩溃恢复
+
+| ID | 场景 |
+|---|---|
+| CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与库一致 |

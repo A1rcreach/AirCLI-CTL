@@ -257,7 +257,7 @@ func TestSetDesiredRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "sys"}, nil)
-	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "auto" }); Code(err) != api.CodeDenied {
+	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "auto" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("auto on privileged: %v", err)
 	}
 	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "apply" }); err != nil {
@@ -273,5 +273,76 @@ func TestSetDesiredRules(t *testing.T) {
 	f := fields(plan(t, w, "alice", "ext"), "ext")
 	if f["unit"].Permit != "report" || f["port:9000"].Permit != "report" {
 		t.Fatalf("registration drift %+v", f)
+	}
+}
+
+func countEvents(t *testing.T, w *World, kind, subject string) int {
+	t.Helper()
+	var evs []api.Event
+	w.Must("alice", api.OpEvents, api.EventsParams{Limit: 10000}, &evs)
+	n := 0
+	for _, e := range evs {
+		if e.Kind == kind && e.Subject == subject {
+			n++
+		}
+	}
+	return n
+}
+
+// Drift is persisted per service; an unchanged drift is news once, even
+// across 100 passes and a daemon restart; convergence is news once too.
+func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
+	w := New(t)
+	w.Grant("bob", "service.*")
+	installed(t, w, "web")
+	ctx := context.Background()
+	w.Pass(ctx)
+	var st api.ReconcileStatusResult
+	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)
+	if len(st.Services) != 1 || st.Drifted != 0 || st.Services[0].CheckedAt == 0 {
+		t.Fatalf("in sync status %+v", st)
+	}
+	_, _ = w.Units.Stop(ctx, "web.service")
+	for i := 0; i < 100; i++ {
+		w.Pass(ctx)
+	}
+	if n := countEvents(t, w, "reconcile.drift", "web"); n != 1 {
+		t.Fatalf("drift events %d after 100 unchanged passes", n)
+	}
+	w.Restart()
+	w.Pass(ctx)
+	if n := countEvents(t, w, "reconcile.drift", "web"); n != 1 {
+		t.Fatalf("drift events %d after restart", n)
+	}
+	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{Services: []string{"web"}}, &st)
+	if st.Drifted != 1 || st.Services[0].Drift[0].Field != "state" || st.Services[0].Since > st.Services[0].CheckedAt {
+		t.Fatalf("status %+v", st)
+	}
+	_, _ = w.Units.Start(ctx, "web.service")
+	w.Pass(ctx)
+	w.Pass(ctx)
+	if n := countEvents(t, w, "reconcile.converged", "web"); n != 1 {
+		t.Fatalf("converged events %d", n)
+	}
+	if err := w.As("bob", api.OpReconcileStatus, api.ReconcilePlanParams{Services: []string{"nope"}}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("unknown service: %v", err)
+	}
+	// deleting the service drops its drift state
+	w.Must("bob", api.OpServiceUninstall, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpServiceDelete, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)
+	if len(st.Services) != 0 {
+		t.Fatalf("drift outlived the service: %+v", st)
+	}
+}
+
+// A nohup registration is observed (report only): no matching process is
+// drift; reconcile never acts on it.
+func TestReconcileObservesNohup(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "loop", Kind: "workspace", Backend: "nohup", Paths: []string{"/opt/loop"}}, nil)
+	d := fields(plan(t, w, "alice", "loop"), "loop")
+	if d["process"].Actual != "not found" || d["process"].Permit != "report" || len(d) != 1 {
+		t.Fatalf("nohup drift %+v", d)
 	}
 }

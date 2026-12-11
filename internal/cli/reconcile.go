@@ -34,6 +34,25 @@ func (e *env) renderPlan(r api.PlanResult) {
 	}
 }
 
+func (e *env) renderStatus(r api.ReconcileStatusResult) {
+	var rows [][]string
+	for _, s := range r.Services {
+		since := time.Unix(s.Since, 0).Format(time.RFC3339)
+		if len(s.Drift) == 0 {
+			rows = append(rows, []string{s.Name, "-", "in sync", "", since})
+		}
+		for _, d := range s.Drift {
+			rows = append(rows, []string{s.Name, d.Field, d.Actual, d.Expected, since})
+		}
+	}
+	if len(rows) == 0 {
+		fmt.Fprintln(e.out, "no reconciled services")
+		return
+	}
+	e.table("SERVICE\tFIELD\tACTUAL\tEXPECTED\tSINCE", rows)
+	fmt.Fprintf(e.out, "%d of %d service(s) drifted\n", r.Drifted, len(r.Services))
+}
+
 func (e *env) reconcileCmd() *cobra.Command {
 	plan := &cobra.Command{Use: "plan [NAME...]", Short: "compare desired and actual state (an admin's plan can be applied)",
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -57,7 +76,12 @@ func (e *env) reconcileCmd() *cobra.Command {
 				fmt.Fprintln(e.out, r.Message)
 			})
 		}})
-	return group("reconcile", "desired vs actual state", plan, apply)
+	status := &cobra.Command{Use: "status [NAME...]", Short: "drift found by the convergence loop's last pass (no new observation)",
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.ReconcileStatusResult
+			return e.call(api.OpReconcileStatus, api.ReconcilePlanParams{Services: a}, &r, func() { e.renderStatus(r) })
+		}}
+	return group("reconcile", "desired vs actual state", plan, apply, status)
 }
 
 func desiredString(d *api.DesiredState) string {

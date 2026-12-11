@@ -37,7 +37,6 @@ type Module struct {
 
 	mu         sync.Mutex
 	plans      map[string]storedPlan
-	last       map[string]string      // service → last reported drift summary
 	hist       map[string][]time.Time // service → recent auto corrections
 	suppressed map[string]bool
 
@@ -51,7 +50,9 @@ func (m *Module) Defs() []kit.OpDef {
 		return kit.ServiceResource(tx, params.(*api.ReconcileCorrectParams).Name, m.Env.Ops())
 	}
 	return []kit.OpDef{
+		{Op: api.OpServiceSetDesired, Resource: m.desiredResource, Handler: m.setDesired},
 		{Op: api.OpReconcilePlan, Resource: kit.NoResource, Handler: m.plan},
+		{Op: api.OpReconcileStatus, Resource: kit.NoResource, Handler: m.status},
 		{Op: api.OpReconcileApply, Resource: m.planResource, Handler: m.apply},
 		{Op: api.OpReconcileCorrect, Resource: one, Handler: m.correctOp},
 	}
@@ -80,10 +81,11 @@ func (m *Module) planResource(_ context.Context, tx port.Tx, _ access.Subject, p
 	return r, nil
 }
 
-// Recoverers: an unfinished correction is rolled back (its undo restores
+// Recoverers: an unfinished desired-state change is rolled back (it only
+// touches the database); an unfinished correction is rolled back (its undo restores
 // the unit state observed before); the next pass re-plans.
 func (m *Module) Recoverers() map[string]journal.Recoverer {
-	return map[string]journal.Recoverer{string(api.OpReconcileApply): {}, string(api.OpReconcileCorrect): {}}
+	return map[string]journal.Recoverer{string(api.OpServiceSetDesired): {}, string(api.OpReconcileApply): {}, string(api.OpReconcileCorrect): {}}
 }
 
 func (m *Module) publish(ctx context.Context, kind, subject, data string) {

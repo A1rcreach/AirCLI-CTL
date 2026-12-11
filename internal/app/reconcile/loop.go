@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Auto corrections per service are rate limited so a unit that keeps
@@ -57,57 +59,111 @@ func (m *Module) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Pass observes every reconciled service once: drift changes become
-// reconcile.drift / reconcile.converged events, and corrections the auto
-// policy permits are executed.
+// Pass observes every reconciled service once and persists the drift
+// found (drift_state). Only a changed drift fingerprint is news: it
+// becomes a reconcile.drift / reconcile.converged event and a
+// notification. Corrections the auto policy permits are handed to
+// Correct (the single policy entry).
 func (m *Module) Pass(ctx context.Context) {
 	subs, _, err := m.snapshot(ctx, nil)
 	if err != nil {
 		m.logErr("reconcile pass", "err", err)
 		return
 	}
+	now := m.Env.Now().Unix()
+	var news []change
+	err = m.Store.Write(ctx, func(tx port.Tx) error {
+		news = nil
+		prev, err := tx.ListDrift()
+		if err != nil {
+			return err
+		}
+		known := map[string]dr.State{}
+		for _, st := range prev {
+			known[st.Service] = st
+		}
+		for _, s := range subs {
+			name := s.rec.Name()
+			fp := dr.DriftFingerprint(s.drift)
+			old, seen := known[name]
+			delete(known, name)
+			st := dr.State{Service: name, Fingerprint: fp, Drift: s.drift, Since: old.Since, CheckedAt: now}
+			if !seen || old.Fingerprint != fp {
+				st.Since = now
+				if fp != "" || (seen && old.Fingerprint != "") {
+					news = append(news, change{name: name, drift: s.drift})
+				}
+			}
+			if err := tx.PutDrift(st); err != nil {
+				return err
+			}
+		}
+		for name := range known { // no longer reconciled
+			if err := tx.DeleteDrift(name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		m.logErr("reconcile pass", "err", err)
+		return
+	}
+	for _, c := range news {
+		m.announce(ctx, c)
+	}
 	m.mu.Lock()
-	if m.last == nil {
-		m.last, m.hist, m.suppressed = map[string]string{}, map[string][]time.Time{}, map[string]bool{}
-	}
-	present := map[string]bool{}
-	type ev struct{ kind, subject, data string }
-	var events []ev
-	var auto []subject
-	for _, s := range subs {
-		name := s.rec.Name()
-		present[name] = true
-		sum := dr.Summary(s.drift)
-		prev, seen := m.last[name]
-		switch {
-		case sum == prev:
-		case sum != "":
-			events = append(events, ev{"reconcile.drift", name, sum})
-		case seen:
-			events = append(events, ev{"reconcile.converged", name, ""})
-		}
-		m.last[name] = sum
-		if len(actions(s.drift, dr.PermitAuto)) > 0 {
-			auto = append(auto, s)
-		}
-	}
-	for name := range m.last {
-		if !present[name] {
-			delete(m.last, name)
-		}
+	if m.hist == nil {
+		m.hist, m.suppressed = map[string][]time.Time{}, map[string]bool{}
 	}
 	m.mu.Unlock()
-	for _, e := range events {
-		m.publish(ctx, e.kind, e.subject, e.data)
-	}
-	for _, s := range auto {
-		if m.Correct == nil || !m.budget(ctx, s.rec.Name()) {
+	for _, s := range subs {
+		acts := actions(s.drift, dr.PermitAuto)
+		if len(acts) == 0 || m.Correct == nil || !m.budget(ctx, s.rec.Name()) {
 			continue
 		}
-		if err := m.Correct(ctx, s.rec.Name(), actions(s.drift, dr.PermitAuto)); err != nil {
+		if err := m.Correct(ctx, s.rec.Name(), acts); err != nil {
 			m.logErr("auto correction", "service", s.rec.Name(), "err", err)
 		}
 	}
+}
+
+type change struct {
+	name  string
+	drift []dr.Drift
+}
+
+// announce publishes a drift change as an event and a notification for
+// the admins (drift text never carries secrets: it is built from the
+// contract and observations, not from env values).
+func (m *Module) announce(ctx context.Context, c change) {
+	d := notify.Draft{Topic: "reconcile.drift", Subject: c.name, Audience: notify.Audience{Kind: notify.Admins},
+		DedupeKey: "reconcile.drift:" + c.name}
+	if len(c.drift) == 0 {
+		m.publish(ctx, "reconcile.converged", c.name, "")
+		d.Topic, d.Severity, d.Title, d.DedupeKey = "reconcile.converged", notify.Info, c.name+" converged", "reconcile.converged:"+c.name
+	} else {
+		sum := dr.Summary(c.drift)
+		m.publish(ctx, "reconcile.drift", c.name, sum)
+		d.Severity, d.Title, d.Body = severity(c.drift), c.name+" drifted from its desired state", truncate(sum, notify.MaxBody)
+	}
+	m.Env.Notify(ctx, d)
+}
+
+func severity(ds []dr.Drift) notify.Severity {
+	for _, d := range ds {
+		if d.Risk == dr.RiskHigh {
+			return notify.Error
+		}
+	}
+	return notify.Warn
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
 }
 
 // budget rate-limits automatic corrections per service: a unit that

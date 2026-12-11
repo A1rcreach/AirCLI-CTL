@@ -83,6 +83,23 @@ func eventSeen(t *testing.T, kind, subject string) bool {
 	}
 }
 
+func eventCount(t *testing.T, kind, subject string) int {
+	var since int64
+	n := 0
+	for {
+		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--since", fmt.Sprint(since), "-n", "1000"))
+		if len(evs) == 0 {
+			return n
+		}
+		for _, e := range evs {
+			if e.Kind == kind && e.Subject == subject {
+				n++
+			}
+		}
+		since = evs[len(evs)-1].Seq
+	}
+}
+
 func removeSvc(t *testing.T, name string) {
 	t.Cleanup(func() {
 		_ = os.RemoveAll("/etc/systemd/system/" + name + ".service.d")
@@ -107,6 +124,18 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 		t.Fatalf("state drift %+v", d)
 	}
 	stays(t, "report policy", func() bool { a, _ := unitState(t, "r1.service"); return a == "inactive" })
+	// the loop persisted the drift and reported it once although it saw
+	// it on every pass since
+	st := decode[api.ReconcileStatusResult](t, ok(t, "alice", "reconcile", "status", "r1"))
+	if st.Drifted != 1 || len(st.Services) != 1 || st.Services[0].Drift[0].Field != "state" {
+		t.Fatalf("reconcile status %+v", st)
+	}
+	// (install itself may have shown a transient drift: count from here)
+	n0 := eventCount(t, "reconcile.drift", "r1")
+	stays(t, "report policy", func() bool { a, _ := unitState(t, "r1.service"); return a == "inactive" })
+	if n := eventCount(t, "reconcile.drift", "r1"); n0 == 0 || n != n0 {
+		t.Fatalf("drift events %d then %d for an unchanged drift", n0, n)
+	}
 	ok(t, "alice", "service", "set-desired", "r1", "--policy", "auto", "--yes")
 	waitFor(t, "r1 active again", func() bool { a, _ := unitState(t, "r1.service"); return a == "active" })
 	if r := planOf(t, "alice", "r1"); r.Drifted != 0 {

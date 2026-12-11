@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -164,6 +165,12 @@ type Publisher interface {
 	Publish(ctx context.Context, kind, subject, data string)
 }
 
+// Notifier is how any module produces a notification (implemented by
+// app/notify and injected by core; modules never import app/notify).
+type Notifier interface {
+	Notify(ctx context.Context, d notify.Draft)
+}
+
 // Env is configuration shared by the use-case modules.
 type Env struct {
 	Layout   layout.Layout
@@ -171,6 +178,14 @@ type Env struct {
 	OpsGroup string
 	Now      func() time.Time
 	Events   Publisher
+	Notifier Notifier
+}
+
+// Notify hands a draft to the notifier, if one is wired.
+func (e Env) Notify(ctx context.Context, d notify.Draft) {
+	if e.Notifier != nil {
+		e.Notifier.Notify(ctx, d)
+	}
 }
 
 // Ops is the ops identity plain services run as.

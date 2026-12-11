@@ -33,7 +33,7 @@ var Classes = map[api.Op]Class{
 	api.OpServiceRegister: AdminOnly, api.OpServiceApproveRunAs: AdminOnly, api.OpServiceRevokeRunAs: AdminOnly,
 	api.OpServiceApproveSandbox: AdminOnly, api.OpServiceRevokeSandbox: AdminOnly,
 
-	api.OpReconcilePlan: PublicRead, api.OpReconcileApply: ServiceOp, api.OpReconcileCorrect: InternalOnly,
+	api.OpReconcilePlan: PublicRead, api.OpReconcileStatus: PublicRead, api.OpReconcileApply: ServiceOp, api.OpReconcileCorrect: InternalOnly,
 
 	api.OpUserCreate: AdminOnly, api.OpUserDelete: AdminOnly, api.OpUserDisable: AdminOnly, api.OpUserEnable: AdminOnly,
 	api.OpUserList: PublicRead, api.OpUserShow: PublicRead, api.OpUserGrantSudo: AdminOnly, api.OpUserRevokeSudo: AdminOnly,

@@ -171,3 +171,33 @@ func TestExecutableAndSummary(t *testing.T) {
 		t.Errorf("summary %q", s)
 	}
 }
+
+func TestTargetFrom(t *testing.T) {
+	r := service.Record{Origin: service.OriginManaged, Installed: true, Revision: 4, ArtifactDigest: "d",
+		Spec: service.Spec{Name: "web", Kind: "server", Run: service.RunIdentity{User: "ops", Group: "ops"},
+			Exec:    service.Exec{Argv: []string{"run", "-v"}},
+			Unit:    service.UnitConfig{Name: "web.service"},
+			Monitor: service.MonitorScope{Ports: []int{80}, Containers: []string{"c"}},
+			Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyAuto}}}
+	tg := TargetFrom(r, service.Facts{Plain: true}, Resolved{UID: 7, GID: 8}, "/aircreach")
+	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
+		tg.Ports[0] != 80 || tg.Containers[0] != "c" || !tg.Plain || tg.Unit != "web.service" {
+		t.Fatalf("%+v", tg)
+	}
+	r.Origin, r.Installed = service.OriginRegistered, false
+	if tg := TargetFrom(r, service.Facts{}, Resolved{UID: 7, GID: 8}, "/aircreach"); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
+		t.Fatalf("registered: %+v", tg)
+	}
+	r.Spec.Backend, r.Spec.Unit.Name, r.Spec.Run, r.Spec.Monitor = service.BackendNohup, "", service.RunIdentity{}, service.MonitorScope{}
+	tg = TargetFrom(r, service.Facts{}, Resolved{UID: -1, GID: -1}, "/aircreach")
+	if !tg.Process || tg.User != "" {
+		t.Fatalf("nohup: %+v", tg)
+	}
+	ds := Diff(tg, Observed{})
+	if len(ds) != 1 || ds[0].Field != "process" || ds[0].Permit != PermitReport {
+		t.Fatalf("nohup without process: %+v", ds)
+	}
+	if ds := Diff(tg, Observed{Process: &Process{PID: 3}}); len(ds) != 0 {
+		t.Fatalf("nohup with process: %+v", ds)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 )
@@ -57,6 +58,7 @@ type Tx interface {
 	ServiceRepo
 	ApprovalRepo
 	OriginalRepo
+	DriftRepo
 	AccountRepo
 	KeyRepo
 	PolicyRepo
@@ -88,6 +90,14 @@ type OriginalRepo interface {
 	GetOriginal(svc string) (service.ArtifactOriginal, error)
 	PutOriginal(o service.ArtifactOriginal) error
 	DeleteOriginal(svc string) error
+}
+
+// DriftRepo keeps the last drift found per service. Owned by app/reconcile.
+type DriftRepo interface {
+	GetDrift(svc string) (reconcile.State, error)
+	ListDrift() ([]reconcile.State, error)
+	PutDrift(s reconcile.State) error
+	DeleteDrift(svc string) error
 }
 
 // AccountRepo stores managed users and groups. Owned by app/account.

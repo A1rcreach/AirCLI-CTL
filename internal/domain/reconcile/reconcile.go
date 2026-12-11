@@ -69,6 +69,9 @@ type Target struct {
 	Containers  []string
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
+	// Process: the service is a bare process (nohup backend); a missing
+	// process is drift.
+	Process bool
 }
 
 // Process is a live process.
@@ -213,6 +216,9 @@ func Diff(t Target, o Observed) []Drift {
 			add("enabled", "disabled", fs, ActDisable, RiskLow)
 		}
 	}
+	if t.Process && o.Process == nil {
+		add("process", "running", "not found", ActInvestigate, RiskMedium)
+	}
 	ports := append([]int(nil), t.Ports...)
 	sort.Ints(ports)
 	for _, p := range ports {
@@ -340,4 +346,49 @@ func Summary(ds []Drift) string {
 		parts = append(parts, fmt.Sprintf("%s=%s (want %s; %s, %s risk, %s)", d.Field, d.Actual, d.Expected, d.Action, d.Risk, d.Permit))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// Resolved are the numeric ids of a run identity (-1 = does not exist).
+type Resolved struct{ UID, GID int64 }
+
+// TargetFrom builds the desired side of a service from its contract,
+// facts and resolved run identity. Installed managed/adopted services are
+// Rendered: their artifact digest, argv and identity are checked. The
+// expected argv is the rendered one (binary resolved against the service
+// directory under root).
+func TargetFrom(r service.Record, f service.Facts, ids Resolved, root string) Target {
+	s := r.Spec
+	t := Target{Name: s.Name, Origin: r.Origin, Unit: s.Unit.Name, Revision: r.Revision, UnitDigest: r.ArtifactDigest,
+		Desired: s.Desired, Ports: s.Monitor.Ports, Containers: s.Monitor.Containers, UID: -1, GID: -1,
+		Rendered: r.Origin != service.OriginRegistered && r.Installed, Plain: f.Plain}
+	if t.Rendered && len(s.Exec.Argv) > 0 {
+		t.ExecStart = append([]string{service.BinaryPath(root, s)}, s.Exec.Argv[1:]...)
+	}
+	// Rendered services and registrations that name their identity are
+	// checked for it.
+	if s.Run.User != "" && (t.Rendered || r.Origin == service.OriginRegistered) {
+		t.User, t.Group, t.UID, t.GID = s.Run.User, s.Run.Group, ids.UID, ids.GID
+	}
+	t.Process = s.Backend == service.BackendNohup
+	return t
+}
+
+// State is the persisted drift of one service: what was last found,
+// since when it has been unchanged, and when it was last checked.
+type State struct {
+	Service     string
+	Fingerprint string // DriftFingerprint of Drift
+	Drift       []Drift
+	Since       int64
+	CheckedAt   int64
+}
+
+// DriftFingerprint identifies a drift report: reports with the same
+// fingerprint are the same news ("" = no drift).
+func DriftFingerprint(ds []Drift) string {
+	if len(ds) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(Summary(ds)))
+	return hex.EncodeToString(sum[:])
 }

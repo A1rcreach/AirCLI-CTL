@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -54,6 +55,11 @@ CREATE TABLE approvals(
 CREATE TABLE artifact_originals(
   service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
   unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE drift_state(
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL,
+  drift TEXT NOT NULL,
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
@@ -294,6 +300,61 @@ func (t *txn) PutOriginal(b service.ArtifactOriginal) error {
 
 func (t *txn) DeleteOriginal(svc string) error {
 	_, err := t.exec(`DELETE FROM artifact_originals WHERE service=?`, svc)
+	return err
+}
+
+// ---- drift ----
+
+func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
+	var st reconcile.State
+	var raw string
+	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt); err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal([]byte(raw), &st.Drift); err != nil {
+		return st, fmt.Errorf("drift_state %s: %w", st.Service, err)
+	}
+	return st, nil
+}
+
+func (t *txn) GetDrift(svc string) (reconcile.State, error) {
+	st, err := scanDrift(t.tx.QueryRow(`SELECT service,fingerprint,drift,since,checked_at FROM drift_state WHERE service=?`, svc))
+	return st, notFound(err)
+}
+
+func (t *txn) ListDrift() ([]reconcile.State, error) {
+	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at FROM drift_state ORDER BY service`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []reconcile.State
+	for rows.Next() {
+		st, err := scanDrift(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutDrift(st reconcile.State) error {
+	if st.Drift == nil {
+		st.Drift = []reconcile.Drift{}
+	}
+	b, err := json.Marshal(st.Drift)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`INSERT INTO drift_state(service,fingerprint,drift,since,checked_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(service) DO UPDATE SET fingerprint=excluded.fingerprint, drift=excluded.drift, since=excluded.since, checked_at=excluded.checked_at`,
+		st.Service, st.Fingerprint, string(b), st.Since, st.CheckedAt)
+	return err
+}
+
+func (t *txn) DeleteDrift(svc string) error {
+	_, err := t.exec(`DELETE FROM drift_state WHERE service=?`, svc)
 	return err
 }
 

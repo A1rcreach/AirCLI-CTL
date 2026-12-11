@@ -36,6 +36,8 @@ const (
 
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
+	// OpReconcileStatus reads the persisted drift of the last pass.
+	OpReconcileStatus Op = "reconcile.status"
 	// OpReconcileCorrect is issued only by the daemon's reconciler (an
 	// internal subject); policy refuses it to every external caller.
 	OpReconcileCorrect Op = "reconcile.correct"
@@ -124,6 +126,7 @@ var Ops = map[Op]Spec{
 
 	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
 	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
+	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
 	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Write: true},
 
 	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
@@ -490,6 +493,21 @@ type PlanResult struct {
 	Services   []ServicePlan `json:"services"`
 	Drifted    int           `json:"drifted"`
 	Executable int           `json:"executable"` // items an apply would run
+}
+
+// DriftStatus is the persisted drift of one service: unchanged since
+// Since, last confirmed at CheckedAt.
+type DriftStatus struct {
+	Name      string      `json:"name"`
+	Drift     []DriftItem `json:"drift"`
+	Since     int64       `json:"since"`
+	CheckedAt int64       `json:"checked_at"`
+}
+
+// ReconcileStatusResult is the drift state the convergence loop keeps.
+type ReconcileStatusResult struct {
+	Services []DriftStatus `json:"services"`
+	Drifted  int           `json:"drifted"`
 }
 
 // Correction is what one apply did to one service.

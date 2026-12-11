@@ -43,8 +43,7 @@ type Module struct {
 var writeOps = []api.Op{api.OpServiceCreate, api.OpServiceUpdate, api.OpServiceDelete, api.OpServiceInstall,
 	api.OpServiceStart, api.OpServiceStop, api.OpServiceRestart, api.OpServiceEnable, api.OpServiceDisable,
 	api.OpServiceUninstall, api.OpServiceBackup, api.OpServiceAdopt, api.OpServiceRestore, api.OpServiceRegister,
-	api.OpServiceApproveRunAs, api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox,
-	api.OpServiceSetDesired}
+	api.OpServiceApproveRunAs, api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox}
 
 // Defs returns the module's operations.
 func (m *Module) Defs() []kit.OpDef {
@@ -73,7 +72,6 @@ func (m *Module) Defs() []kit.OpDef {
 		{Op: api.OpServiceRevokeRunAs, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
 		{Op: api.OpServiceApproveSandbox, Resource: one, Handler: m.approveSandbox},
 		{Op: api.OpServiceRevokeSandbox, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
-		{Op: api.OpServiceSetDesired, Resource: one, Handler: m.setDesired},
 		{Op: api.OpStatus, Resource: kit.NoResource, Handler: m.statusAll},
 	}
 }

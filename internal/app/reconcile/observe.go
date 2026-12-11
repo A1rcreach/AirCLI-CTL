@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"path"
 	"sort"
 
@@ -41,12 +40,8 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 			return err
 		}
 		for _, r := range recs {
-			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-				if _, err := tx.GetApproval(r.Name(), k); err == nil {
-					approvals[r.Name()] = append(approvals[r.Name()], k)
-				} else if !errors.Is(err, port.ErrNotFound) {
-					return err
-				}
+			if approvals[r.Name()], err = approvalKinds(tx, r.Name()); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -118,50 +113,27 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	return out, len(recs), nil
 }
 
+// resolve returns the numeric ids of a run identity (-1 = missing).
+func (m *Module) resolve(run svc.RunIdentity) dr.Resolved {
+	ids := dr.Resolved{UID: -1, GID: -1}
+	if run.User == "" {
+		return ids
+	}
+	if u, err := m.Accounts.User(run.User); err == nil {
+		ids.UID = int64(u.UID)
+	}
+	if g, err := m.Accounts.Group(run.Group); err == nil {
+		ids.GID = int64(g.GID)
+	}
+	return ids
+}
+
 func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
 	spec := r.Spec
-	t := dr.Target{Name: spec.Name, Origin: r.Origin, Unit: spec.Unit.Name, Revision: r.Revision, UnitDigest: r.ArtifactDigest,
-		Desired: spec.Desired, Ports: spec.Monitor.Ports, Containers: spec.Monitor.Containers, UID: -1, GID: -1,
-		Rendered: r.Origin != svc.OriginRegistered && r.Installed,
-		Plain:    svc.Classify(r, approvals, m.Env.Ops()).Plain}
-	if t.Rendered {
-		t.ExecStart = append([]string{svc.BinaryPath(m.Env.Layout.Root, spec)}, spec.Exec.Argv[1:]...)
-		t.User, t.Group = spec.Run.User, spec.Run.Group
-		if u, err := m.Accounts.User(t.User); err == nil {
-			t.UID = int64(u.UID)
-		}
-		if g, err := m.Accounts.Group(t.Group); err == nil {
-			t.GID = int64(g.GID)
-		}
-	}
-	var o dr.Observed
-	if spec.Unit.Name != "" {
-		b, err := m.Backends.For(spec.Backend)
-		if err != nil {
-			return subject{}, err
-		}
-		ob, err := b.Observe(ctx, spec)
-		if err != nil {
-			return subject{}, err
-		}
-		o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
-		if !ob.Present {
-			o.LoadState = "not-found"
-		}
-		o.ExecStart, o.User, o.Group, o.MainPID = ob.ExecStart, ob.User, ob.Group, ob.MainPID
-		o.DropIns = unitDropIns(spec.Unit.Name, ob.DropIns)
-		if ob.MainPID > 0 && m.Procs != nil {
-			if pi, err := m.Procs.Process(ob.MainPID); err == nil {
-				o.Process = &dr.Process{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
-			}
-		}
-		if t.Rendered {
-			if ob.ArtifactDigest != "" {
-				o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
-			} else {
-				o.UnitFile = dr.FileMissing
-			}
-		}
+	t := dr.TargetFrom(r, svc.Classify(r, approvals, m.Env.Ops()), m.resolve(spec.Run), m.Env.Layout.Root)
+	o, err := m.observed(ctx, spec, t)
+	if err != nil {
+		return subject{}, err
 	}
 	if len(spec.Monitor.Ports) > 0 {
 		o.Listeners = map[int][]dr.Owner{}
@@ -178,6 +150,46 @@ func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, 
 		}
 	}
 	return subject{rec: r, target: t, obs: o, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o)}, nil
+}
+
+// observed converts the backend's observation into the domain's (the
+// domain does not know ports). Services without a unit or process to
+// watch have only their monitor scope observed.
+func (m *Module) observed(ctx context.Context, spec svc.Spec, t dr.Target) (dr.Observed, error) {
+	var o dr.Observed
+	if spec.Unit.Name == "" && !t.Process {
+		return o, nil
+	}
+	b, err := m.Backends.For(spec.Backend)
+	if err != nil {
+		return o, err
+	}
+	ob, err := b.Observe(ctx, spec)
+	if err != nil {
+		return o, err
+	}
+	o.ActiveState, o.SubState, o.UnitFileState = ob.ActiveState, ob.SubState, ob.UnitFileState
+	o.ExecStart, o.User, o.Group, o.MainPID = ob.ExecStart, ob.User, ob.Group, ob.MainPID
+	if spec.Unit.Name != "" {
+		o.LoadState = ob.LoadState
+		if !ob.Present {
+			o.LoadState = "not-found"
+		}
+		o.DropIns = unitDropIns(spec.Unit.Name, ob.DropIns)
+		if t.Rendered {
+			if ob.ArtifactDigest != "" {
+				o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
+			} else {
+				o.UnitFile = dr.FileMissing
+			}
+		}
+	}
+	if ob.MainPID > 0 && m.Procs != nil {
+		if pi, err := m.Procs.Process(ob.MainPID); err == nil {
+			o.Process = &dr.Process{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
+		}
+	}
+	return o, nil
 }
 
 // unitDropIns keeps drop-ins specific to the unit (<dir>/<unit>.d/*.conf);

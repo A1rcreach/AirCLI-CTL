@@ -272,3 +272,7 @@ var redactRe = regexp.MustCompile(`(?i)((?:token|secret|passw(?:or)?d?|apikey|ap
 
 // Redact replaces secret-looking values in a log line with ***.
 func Redact(line string) string { return redactRe.ReplaceAllString(line, "${1}***") }
+
+// CarriesSecret reports whether text holds a secret-looking value (the
+// same pattern Redact masks).
+func CarriesSecret(text string) bool { return redactRe.MatchString(text) }

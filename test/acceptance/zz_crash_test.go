@@ -390,7 +390,16 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				if st != "committed" && st != "rolled_back" {
 					t.Fatalf("after recovery the operation is %q", st)
 				}
-				h := decode[api.HealthResult](t, ok(t, "adm1", "health"))
+				// the restarted loop may legitimately be running a new
+				// correction (recovery rolled the unit back to stopped):
+				// recovery left nothing unfinished once that settles
+				var h api.HealthResult
+				for i := 0; i < 50; i++ {
+					if h = decode[api.HealthResult](t, ok(t, "adm1", "health")); h.Unfinished == 0 {
+						break
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
 				if h.Unfinished != 0 || h.AuditChain != "ok" {
 					t.Fatalf("%+v", h)
 				}

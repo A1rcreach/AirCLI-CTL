@@ -43,7 +43,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K [--unit U] [--backend nohup] [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；没有 unit、靠 nohup/screen 跑的进程用 `--backend nohup`，按可执行文件路径观测，永不启停） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
-每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service list --all` 里旧 unit 的分类正确。
+每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示守护进程循环最近一次保存的漂移，表 `drift_state` 无需迁移，首轮循环自动写入）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service list --all` 里旧 unit 的分类正确。
 
 ### 3.1 服务操作授权（策略收紧）
 

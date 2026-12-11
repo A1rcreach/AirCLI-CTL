@@ -1,0 +1,599 @@
+// Package store implements ports.Store on SQLite (modernc.org/sqlite, pure
+// Go). The database lives in the root-only state directory and is opened
+// by the daemon only.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
+
+	_ "modernc.org/sqlite" // driver
+)
+
+// SchemaVersion is the current schema version.
+const SchemaVersion = 1
+
+var migrations = []string{
+	// v1
+	`CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE services(
+  name TEXT PRIMARY KEY, kind TEXT NOT NULL, origin TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL, revision INTEGER NOT NULL,
+  state TEXT NOT NULL, unit_digest TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE approvals(
+  service TEXT NOT NULL, kind TEXT NOT NULL, spec_digest TEXT NOT NULL,
+  user TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL,
+  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE unit_backups(service TEXT PRIMARY KEY, unit TEXT NOT NULL, sha256 TEXT NOT NULL,
+  path TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
+  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
+  principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX operations_state ON operations(state);
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  op_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+  subject TEXT NOT NULL, data TEXT NOT NULL);`,
+}
+
+// DB is the SQLite store.
+type DB struct{ db *sql.DB }
+
+// Open opens (and migrates) the database at path.
+func Open(path string) (*DB, error) {
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &DB{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *DB) Close() error { return s.db.Close() }
+
+// Version returns the schema version stored in meta.
+func (s *DB) Version() (int, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&v)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(v)
+}
+
+// Snapshot writes a consistent copy of the database to dst (VACUUM INTO).
+func (s *DB) Snapshot(dst string) error {
+	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
+	return err
+}
+
+func (s *DB) migrate() error {
+	var have int
+	row := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`)
+	var n int
+	if err := row.Scan(&n); err != nil {
+		return err
+	}
+	if n == 1 {
+		v, err := s.Version()
+		if err != nil {
+			return err
+		}
+		have = v
+	}
+	if have > len(migrations) {
+		return fmt.Errorf("database schema v%d is newer than this binary (v%d)", have, len(migrations))
+	}
+	for i := have; i < len(migrations); i++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration v%d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, strconv.Itoa(i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Read runs fn in a transaction that is rolled back afterwards.
+func (s *DB) Read(ctx context.Context, fn func(ports.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return fn(&txn{tx: tx})
+}
+
+// Write runs fn in a transaction committed when fn returns nil.
+func (s *DB) Write(ctx context.Context, fn func(ports.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(&txn{tx: tx}); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+type txn struct{ tx *sql.Tx }
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ports.ErrNotFound
+	}
+	return err
+}
+
+func (t *txn) exec(q string, a ...any) (int64, error) {
+	r, err := t.tx.Exec(q, a...)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
+// ---- services ----
+
+const svcCols = `name,kind,origin,unit,spec,revision,state,unit_digest,note,created_at,updated_at`
+
+func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
+	var r service.Record
+	var spec string
+	if err := sc.Scan(&r.Name, &r.Kind, &r.Origin, &r.Unit, &spec, &r.Revision, &r.State, &r.UnitDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		return r, notFound(err)
+	}
+	if err := json.Unmarshal([]byte(spec), &r.Spec); err != nil {
+		return r, fmt.Errorf("corrupt spec for %s: %w", r.Name, err)
+	}
+	return r, nil
+}
+
+func (t *txn) GetService(name string) (service.Record, error) {
+	return scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
+}
+
+func (t *txn) ListServices() ([]service.Record, error) {
+	rows, err := t.tx.Query(`SELECT ` + svcCols + ` FROM services ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []service.Record
+	for rows.Next() {
+		r, err := scanService(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutService(r service.Record, expect int64) error {
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return err
+	}
+	if expect == 0 {
+		_, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			r.Name, r.Kind, r.Origin, r.Unit, string(spec), 1, r.State, r.UnitDigest, r.Note, r.CreatedAt, r.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("%w: service %s exists", ports.ErrConflict, r.Name)
+		}
+		return nil
+	}
+	n, err := t.exec(`UPDATE services SET kind=?,origin=?,unit=?,spec=?,revision=?,state=?,unit_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
+		r.Kind, r.Origin, r.Unit, string(spec), expect+1, r.State, r.UnitDigest, r.Note, r.UpdatedAt, r.Name, expect)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: service %s revision changed", ports.ErrConflict, r.Name)
+	}
+	return nil
+}
+
+func (t *txn) DeleteService(name string, expect int64) error {
+	n, err := t.exec(`DELETE FROM services WHERE name=? AND revision=?`, name, expect)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: service %s revision changed", ports.ErrConflict, name)
+	}
+	_, err = t.exec(`DELETE FROM approvals WHERE service=?`, name)
+	return err
+}
+
+// ---- approvals / backups ----
+
+func (t *txn) GetApproval(svc, kind string) (service.Approval, error) {
+	var a service.Approval
+	err := t.tx.QueryRow(`SELECT service,kind,spec_digest,user,grp,reason,approved_by_uid,approved_by,created_at FROM approvals WHERE service=? AND kind=?`, svc, kind).
+		Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.User, &a.Group, &a.Reason, &a.ApprovedByUID, &a.ApprovedBy, &a.CreatedAt)
+	return a, notFound(err)
+}
+
+func (t *txn) PutApproval(a service.Approval) error {
+	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,user,grp,reason,approved_by_uid,approved_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)
+ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,user=excluded.user,grp=excluded.grp,reason=excluded.reason,approved_by_uid=excluded.approved_by_uid,approved_by=excluded.approved_by,created_at=excluded.created_at`,
+		a.Service, a.Kind, a.SpecDigest, a.User, a.Group, a.Reason, a.ApprovedByUID, a.ApprovedBy, a.CreatedAt)
+	return err
+}
+
+func (t *txn) DeleteApproval(svc, kind string) error {
+	_, err := t.exec(`DELETE FROM approvals WHERE service=? AND kind=?`, svc, kind)
+	return err
+}
+
+func (t *txn) GetUnitBackup(svc string) (service.UnitBackup, error) {
+	var b service.UnitBackup
+	err := t.tx.QueryRow(`SELECT service,unit,sha256,path,created_at FROM unit_backups WHERE service=?`, svc).
+		Scan(&b.Service, &b.Unit, &b.SHA256, &b.Path, &b.CreatedAt)
+	return b, notFound(err)
+}
+
+func (t *txn) PutUnitBackup(b service.UnitBackup) error {
+	_, err := t.exec(`INSERT INTO unit_backups(service,unit,sha256,path,created_at) VALUES(?,?,?,?,?)`, b.Service, b.Unit, b.SHA256, b.Path, b.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("%w: unit backup for %s exists", ports.ErrConflict, b.Service)
+	}
+	return nil
+}
+
+func (t *txn) DeleteUnitBackup(svc string) error {
+	_, err := t.exec(`DELETE FROM unit_backups WHERE service=?`, svc)
+	return err
+}
+
+// ---- groups / users ----
+
+func (t *txn) ListGroups() ([]string, error) {
+	rows, err := t.tx.Query(`SELECT name FROM groups ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) HasGroup(name string) (bool, error) {
+	var n int
+	err := t.tx.QueryRow(`SELECT count(*) FROM groups WHERE name=?`, name).Scan(&n)
+	return n == 1, err
+}
+
+func (t *txn) AddGroup(name string, ts int64) error {
+	_, err := t.exec(`INSERT INTO groups(name,created_at) VALUES(?,?) ON CONFLICT(name) DO NOTHING`, name, ts)
+	return err
+}
+
+func (t *txn) RemoveGroup(name string) error {
+	_, err := t.exec(`DELETE FROM groups WHERE name=?`, name)
+	return err
+}
+
+func (t *txn) ListUsers() ([]account.Record, error) {
+	rows, err := t.tx.Query(`SELECT name,kind,created_at FROM users ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []account.Record
+	for rows.Next() {
+		var r account.Record
+		if err := rows.Scan(&r.Name, &r.Kind, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) GetUser(name string) (account.Record, error) {
+	var r account.Record
+	err := t.tx.QueryRow(`SELECT name,kind,created_at FROM users WHERE name=?`, name).Scan(&r.Name, &r.Kind, &r.CreatedAt)
+	return r, notFound(err)
+}
+
+func (t *txn) PutUser(r account.Record) error {
+	_, err := t.exec(`INSERT INTO users(name,kind,created_at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind`, r.Name, r.Kind, r.CreatedAt)
+	return err
+}
+
+func (t *txn) DeleteUser(name string) error {
+	_, err := t.exec(`DELETE FROM users WHERE name=?`, name)
+	return err
+}
+
+// ---- keys ----
+
+const keyCols = `user,fingerprint,name,public_key,status,added_by,created_at,updated_at`
+
+func scanKey(sc interface{ Scan(...any) error }) (sshkey.Record, error) {
+	var r sshkey.Record
+	err := sc.Scan(&r.User, &r.Fingerprint, &r.Name, &r.PublicKey, &r.Status, &r.AddedBy, &r.CreatedAt, &r.UpdatedAt)
+	return r, notFound(err)
+}
+
+func (t *txn) ListKeys(user string) ([]sshkey.Record, error) {
+	q := `SELECT ` + keyCols + ` FROM ssh_keys`
+	args := []any{}
+	if user != "" {
+		q += ` WHERE user=?`
+		args = append(args, user)
+	}
+	rows, err := t.tx.Query(q+` ORDER BY user, created_at, fingerprint`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []sshkey.Record
+	for rows.Next() {
+		r, err := scanKey(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) GetKey(user, fp string) (sshkey.Record, error) {
+	return scanKey(t.tx.QueryRow(`SELECT `+keyCols+` FROM ssh_keys WHERE user=? AND fingerprint=?`, user, fp))
+}
+
+func (t *txn) PutKey(r sshkey.Record) error {
+	_, err := t.exec(`INSERT INTO ssh_keys(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(user,fingerprint) DO UPDATE SET name=excluded.name,public_key=excluded.public_key,status=excluded.status,added_by=excluded.added_by,updated_at=excluded.updated_at`,
+		r.User, r.Fingerprint, r.Name, r.PublicKey, r.Status, r.AddedBy, r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+func (t *txn) DeleteKey(user, fp string) error {
+	_, err := t.exec(`DELETE FROM ssh_keys WHERE user=? AND fingerprint=?`, user, fp)
+	return err
+}
+
+func (t *txn) DeleteKeys(user string) error {
+	_, err := t.exec(`DELETE FROM ssh_keys WHERE user=?`, user)
+	return err
+}
+
+// ---- policy ----
+
+func (t *txn) GetPolicy() (ports.Policy, error) {
+	p := ports.Policy{AdminGroups: []string{"sudo"}, AdminUsers: []string{}}
+	rows, err := t.tx.Query(`SELECT key,value FROM policy`)
+	if err != nil {
+		return p, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return p, err
+		}
+		var list []string
+		if err := json.Unmarshal([]byte(v), &list); err != nil {
+			return p, err
+		}
+		switch k {
+		case "admin_groups":
+			p.AdminGroups = list
+		case "admin_users":
+			p.AdminUsers = list
+		}
+	}
+	return p, rows.Err()
+}
+
+func (t *txn) SetPolicy(p ports.Policy) error {
+	for k, v := range map[string][]string{"admin_groups": p.AdminGroups, "admin_users": p.AdminUsers} {
+		if v == nil {
+			v = []string{}
+		}
+		b, _ := json.Marshal(v)
+		if _, err := t.exec(`INSERT INTO policy(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, string(b)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- operations ----
+
+const opCols = `id,type,subject,state,plan,undo,principal_uid,error,created_at,updated_at`
+
+func scanOp(sc interface{ Scan(...any) error }) (ports.Operation, error) {
+	var o ports.Operation
+	err := sc.Scan(&o.ID, &o.Type, &o.Subject, &o.State, &o.Plan, &o.Undo, &o.PrincipalUID, &o.Error, &o.CreatedAt, &o.UpdatedAt)
+	return o, notFound(err)
+}
+
+func (t *txn) InsertOp(o ports.Operation) error {
+	_, err := t.exec(`INSERT INTO operations(`+opCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		o.ID, o.Type, o.Subject, o.State, o.Plan, o.Undo, o.PrincipalUID, o.Error, o.CreatedAt, o.UpdatedAt)
+	return err
+}
+
+func (t *txn) UpdateOp(o ports.Operation) error {
+	n, err := t.exec(`UPDATE operations SET state=?,plan=?,undo=?,error=?,updated_at=? WHERE id=?`, o.State, o.Plan, o.Undo, o.Error, o.UpdatedAt, o.ID)
+	if err == nil && n != 1 {
+		err = ports.ErrNotFound
+	}
+	return err
+}
+
+func (t *txn) GetOp(id string) (ports.Operation, error) {
+	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE id=?`, id))
+}
+
+func (t *txn) UnfinishedOps() ([]ports.Operation, error) {
+	rows, err := t.tx.Query(`SELECT ` + opCols + ` FROM operations WHERE state NOT IN ('committed','rolled_back') ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ports.Operation
+	for rows.Next() {
+		o, err := scanOp(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) CountOps() (ports.OpCounts, error) {
+	var c ports.OpCounts
+	err := t.tx.QueryRow(`SELECT count(*),
+  coalesce(sum(state='committed'),0), coalesce(sum(state='rolled_back'),0),
+  coalesce(sum(state NOT IN ('committed','rolled_back')),0) FROM operations`).Scan(&c.Total, &c.Committed, &c.RolledBack, &c.Unfinished)
+	return c, err
+}
+
+// ---- audit ----
+
+const auditCols = `seq,ts,uid,pid,user,op,request_sha256,decision,reason,outcome,code,op_id,prev_hash,hash`
+
+func scanAudit(sc interface{ Scan(...any) error }) (audit.Entry, error) {
+	var e audit.Entry
+	err := sc.Scan(&e.Seq, &e.TS, &e.UID, &e.PID, &e.User, &e.Op, &e.Request, &e.Decision, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.PrevHash, &e.Hash)
+	return e, err
+}
+
+func (t *txn) AuditHead() (int64, string, error) {
+	var seq int64
+	var hash string
+	err := t.tx.QueryRow(`SELECT seq,hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&seq, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, audit.Genesis, nil
+	}
+	return seq, hash, err
+}
+
+func (t *txn) AppendAudit(e audit.Entry) (audit.Entry, error) {
+	seq, prev, err := t.AuditHead()
+	if err != nil {
+		return e, err
+	}
+	e.Seq = seq + 1
+	e.PrevHash = prev
+	e.Hash = audit.ComputeHash(e)
+	_, err = t.exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.Seq, e.TS, e.UID, e.PID, e.User, e.Op, e.Request, e.Decision, e.Reason, e.Outcome, e.Code, e.OpID, e.PrevHash, e.Hash)
+	return e, err
+}
+
+func (t *txn) queryAudit(q string, a ...any) ([]audit.Entry, error) {
+	rows, err := t.tx.Query(q, a...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []audit.Entry
+	for rows.Next() {
+		e, err := scanAudit(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) ListAudit(limit int) ([]audit.Entry, error) {
+	out, err := t.queryAudit(`SELECT `+auditCols+` FROM audit ORDER BY seq DESC LIMIT ?`, limit)
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, err
+}
+
+func (t *txn) AllAudit() ([]audit.Entry, error) {
+	return t.queryAudit(`SELECT ` + auditCols + ` FROM audit ORDER BY seq`)
+}
+
+// ---- events ----
+
+func (t *txn) AppendEvent(e ports.Event) (ports.Event, error) {
+	r, err := t.tx.Exec(`INSERT INTO events(ts,kind,subject,data) VALUES(?,?,?,?)`, e.TS, e.Kind, e.Subject, e.Data)
+	if err != nil {
+		return e, err
+	}
+	e.Seq, err = r.LastInsertId()
+	return e, err
+}
+
+func (t *txn) ListEvents(since int64, limit int) ([]ports.Event, error) {
+	rows, err := t.tx.Query(`SELECT seq,ts,kind,subject,data FROM events WHERE seq>? ORDER BY seq LIMIT ?`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ports.Event
+	for rows.Next() {
+		var e ports.Event
+		if err := rows.Scan(&e.Seq, &e.TS, &e.Kind, &e.Subject, &e.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// Exec runs raw SQL; only for tests that simulate tampering.
+func (s *DB) Exec(q string, a ...any) error {
+	_, err := s.db.Exec(q, a...)
+	return err
+}

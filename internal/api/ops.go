@@ -1,0 +1,435 @@
+package api
+
+// Op names one API operation.
+type Op string
+
+const (
+	OpWhoami       Op = "system.whoami"
+	OpHealth       Op = "system.health"
+	OpImportLegacy Op = "system.import_legacy"
+	OpStatus       Op = "status.get"
+	OpEvents       Op = "events.list"
+
+	OpServiceCreate         Op = "service.create"
+	OpServiceDelete         Op = "service.delete"
+	OpServiceInstall        Op = "service.install"
+	OpServiceStart          Op = "service.start"
+	OpServiceStop           Op = "service.stop"
+	OpServiceRestart        Op = "service.restart"
+	OpServiceDisable        Op = "service.disable"
+	OpServiceUninstall      Op = "service.uninstall"
+	OpServiceList           Op = "service.list"
+	OpServiceStatus         Op = "service.status"
+	OpServiceLogs           Op = "service.logs"
+	OpServiceUnit           Op = "service.unit"
+	OpServiceBackup         Op = "service.backup"
+	OpServiceAdopt          Op = "service.adopt"
+	OpServiceRestore        Op = "service.restore"
+	OpServiceRegister       Op = "service.register"
+	OpServiceApproveRunAs   Op = "service.approve_run_as"
+	OpServiceRevokeRunAs    Op = "service.revoke_run_as"
+	OpServiceApproveSandbox Op = "service.approve_sandbox"
+	OpServiceRevokeSandbox  Op = "service.revoke_sandbox"
+
+	OpUserCreate     Op = "user.create"
+	OpUserDelete     Op = "user.delete"
+	OpUserDisable    Op = "user.disable"
+	OpUserEnable     Op = "user.enable"
+	OpUserList       Op = "user.list"
+	OpUserShow       Op = "user.show"
+	OpUserGrantSudo  Op = "user.grant_sudo"
+	OpUserRevokeSudo Op = "user.revoke_sudo"
+
+	OpGroupCreate       Op = "group.create"
+	OpGroupDelete       Op = "group.delete"
+	OpGroupAddMember    Op = "group.add_member"
+	OpGroupRemoveMember Op = "group.remove_member"
+	OpGroupList         Op = "group.list"
+
+	OpKeyList     Op = "key.list"
+	OpKeyAdd      Op = "key.add"
+	OpKeyDisable  Op = "key.disable"
+	OpKeyEnable   Op = "key.enable"
+	OpKeyRevoke   Op = "key.revoke"
+	OpKeyRotate   Op = "key.rotate"
+	OpKeyGenerate Op = "key.generate"
+	OpKeyCleanup  Op = "key.cleanup"
+
+	OpSshdShow Op = "sshd.show"
+	OpSshdSet  Op = "sshd.set"
+
+	OpAptInstall Op = "apt.install"
+
+	OpAuditList   Op = "audit.list"
+	OpAuditVerify Op = "audit.verify"
+	OpAuditAnchor Op = "audit.anchor"
+
+	OpPolicyShow           Op = "policy.show"
+	OpPolicySetAdminGroups Op = "policy.set_admin_groups"
+)
+
+// Spec describes an operation's params type and nature.
+type Spec struct {
+	New    func() any // returns a pointer to a zero params value
+	Write  bool       // mutates state; must have a journal recoverer
+	Stream bool       // may send several responses
+}
+
+func p[T any]() func() any { return func() any { return new(T) } }
+
+// Ops is the complete operation table. Anything not listed is rejected.
+var Ops = map[Op]Spec{
+	OpWhoami:       {New: p[Empty]()},
+	OpHealth:       {New: p[Empty]()},
+	OpImportLegacy: {New: p[ImportLegacyParams](), Write: true},
+	OpStatus:       {New: p[Empty]()},
+	OpEvents:       {New: p[EventsParams](), Stream: true},
+
+	OpServiceCreate:         {New: p[ServiceCreateParams](), Write: true},
+	OpServiceDelete:         {New: p[NameParams](), Write: true},
+	OpServiceInstall:        {New: p[NameParams](), Write: true},
+	OpServiceStart:          {New: p[NameParams](), Write: true},
+	OpServiceStop:           {New: p[NameParams](), Write: true},
+	OpServiceRestart:        {New: p[NameParams](), Write: true},
+	OpServiceDisable:        {New: p[NameParams](), Write: true},
+	OpServiceUninstall:      {New: p[NameParams](), Write: true},
+	OpServiceList:           {New: p[ServiceListParams]()},
+	OpServiceStatus:         {New: p[NameParams]()},
+	OpServiceLogs:           {New: p[ServiceLogsParams]()},
+	OpServiceUnit:           {New: p[NameParams]()},
+	OpServiceBackup:         {New: p[NameParams](), Write: true},
+	OpServiceAdopt:          {New: p[ServiceAdoptParams](), Write: true},
+	OpServiceRestore:        {New: p[NameParams](), Write: true},
+	OpServiceRegister:       {New: p[ServiceRegisterParams](), Write: true},
+	OpServiceApproveRunAs:   {New: p[ApproveRunAsParams](), Write: true},
+	OpServiceRevokeRunAs:    {New: p[NameParams](), Write: true},
+	OpServiceApproveSandbox: {New: p[ApproveSandboxParams](), Write: true},
+	OpServiceRevokeSandbox:  {New: p[NameParams](), Write: true},
+
+	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
+	OpUserDelete:     {New: p[NameParams](), Write: true},
+	OpUserDisable:    {New: p[NameParams](), Write: true},
+	OpUserEnable:     {New: p[NameParams](), Write: true},
+	OpUserList:       {New: p[UserListParams]()},
+	OpUserShow:       {New: p[NameParams]()},
+	OpUserGrantSudo:  {New: p[NameParams](), Write: true},
+	OpUserRevokeSudo: {New: p[NameParams](), Write: true},
+
+	OpGroupCreate:       {New: p[NameParams](), Write: true},
+	OpGroupDelete:       {New: p[NameParams](), Write: true},
+	OpGroupAddMember:    {New: p[GroupMemberParams](), Write: true},
+	OpGroupRemoveMember: {New: p[GroupMemberParams](), Write: true},
+	OpGroupList:         {New: p[Empty]()},
+
+	OpKeyList:     {New: p[KeyListParams]()},
+	OpKeyAdd:      {New: p[KeyAddParams](), Write: true},
+	OpKeyDisable:  {New: p[KeyRefParams](), Write: true},
+	OpKeyEnable:   {New: p[KeyRefParams](), Write: true},
+	OpKeyRevoke:   {New: p[KeyRefParams](), Write: true},
+	OpKeyRotate:   {New: p[KeyRotateParams](), Write: true},
+	OpKeyGenerate: {New: p[KeyGenerateParams](), Write: true},
+	OpKeyCleanup:  {New: p[UserParams](), Write: true},
+
+	OpSshdShow: {New: p[Empty]()},
+	OpSshdSet:  {New: p[SshdSetParams](), Write: true},
+
+	OpAptInstall: {New: p[AptInstallParams](), Write: true},
+
+	OpAuditList:   {New: p[AuditListParams]()},
+	OpAuditVerify: {New: p[Empty]()},
+	OpAuditAnchor: {New: p[Empty]()},
+
+	OpPolicyShow:           {New: p[Empty]()},
+	OpPolicySetAdminGroups: {New: p[PolicyGroupsParams](), Write: true},
+}
+
+// UserTarget is implemented by params that act on one user's resources,
+// so the "self" rule can compare it with the caller.
+type UserTarget interface{ TargetUser() string }
+
+// ---- params ----
+
+type Empty struct{}
+
+type NameParams struct {
+	Name string `json:"name"`
+}
+
+type UserParams struct {
+	User string `json:"user"`
+}
+
+func (p *UserParams) TargetUser() string { return p.User }
+
+type ImportLegacyParams struct {
+	Root string `json:"root"`
+}
+
+type EventsParams struct {
+	Since  int64 `json:"since"`
+	Limit  int   `json:"limit"`
+	Follow bool  `json:"follow"`
+}
+
+type ServiceCreateParams struct {
+	Name             string            `json:"name"`
+	Kind             string            `json:"kind"`
+	Description      string            `json:"description"`
+	ExecStart        []string          `json:"exec_start"`
+	Directories      []string          `json:"directories"`
+	WorkingDirectory string            `json:"working_directory"`
+	EnvironmentPaths map[string]string `json:"environment_paths"`
+	Environment      map[string]string `json:"environment"`
+	Restart          string            `json:"restart"`
+}
+
+type ServiceListParams struct {
+	All bool `json:"all"`
+}
+
+type ServiceLogsParams struct {
+	Name  string `json:"name"`
+	Lines int    `json:"lines"`
+}
+
+type ServiceAdoptParams struct {
+	Unit string `json:"unit"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type ServiceRegisterParams struct {
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"`
+	Target     string   `json:"target"`
+	Unit       string   `json:"unit"`
+	Ports      []int    `json:"ports"`
+	Paths      []string `json:"paths"`
+	Containers []string `json:"containers"`
+	Note       string   `json:"note"`
+}
+
+type ApproveRunAsParams struct {
+	Name   string `json:"name"`
+	User   string `json:"user"`
+	Group  string `json:"group"`
+	Reason string `json:"reason"`
+}
+
+type ApproveSandboxParams struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+type UserCreateParams struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type UserListParams struct {
+	Kind  string `json:"kind"`
+	Group string `json:"group"`
+}
+
+type GroupMemberParams struct {
+	Group string `json:"group"`
+	User  string `json:"user"`
+}
+
+type KeyListParams struct {
+	User string `json:"user"`
+}
+
+type KeyAddParams struct {
+	User      string `json:"user"`
+	PublicKey string `json:"public_key"`
+	Name      string `json:"name"`
+}
+
+func (p *KeyAddParams) TargetUser() string { return p.User }
+
+type KeyRefParams struct {
+	User        string `json:"user"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+func (p *KeyRefParams) TargetUser() string { return p.User }
+
+type KeyRotateParams struct {
+	User           string `json:"user"`
+	OldFingerprint string `json:"old_fingerprint"`
+	PublicKey      string `json:"public_key"`
+}
+
+func (p *KeyRotateParams) TargetUser() string { return p.User }
+
+type KeyGenerateParams struct {
+	User string `json:"user"`
+	Name string `json:"name"`
+}
+
+type SshdSetParams struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+type AptInstallParams struct {
+	Package string `json:"package"`
+}
+
+type AuditListParams struct {
+	Limit int `json:"limit"`
+}
+
+type PolicyGroupsParams struct {
+	Groups []string `json:"groups"`
+}
+
+// ---- results ----
+
+type WhoamiResult struct {
+	UID    uint32   `json:"uid"`
+	User   string   `json:"user"`
+	Groups []string `json:"groups"`
+	Role   string   `json:"role"`
+}
+
+type HealthResult struct {
+	Operations   int64  `json:"operations"`
+	Failed       int64  `json:"failed"`
+	Unfinished   int64  `json:"unfinished"`
+	Drift        int    `json:"drift"`
+	AuditRecords int64  `json:"audit_records"`
+	AuditChain   string `json:"audit_chain"`
+	Services     int    `json:"services"`
+}
+
+type ServiceInfo struct {
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	Origin      string   `json:"origin"`
+	Unit        string   `json:"unit"`
+	State       string   `json:"state"`
+	Revision    int64    `json:"revision"`
+	RunAs       string   `json:"run_as"`
+	Privileged  bool     `json:"privileged"`
+	ActiveState string   `json:"active_state,omitempty"`
+	SubState    string   `json:"sub_state,omitempty"`
+	FileState   string   `json:"unit_file_state,omitempty"`
+	NRestarts   uint32   `json:"n_restarts,omitempty"`
+	Drift       []string `json:"drift,omitempty"`
+	Target      string   `json:"target,omitempty"`
+	Note        string   `json:"note,omitempty"`
+}
+
+type UnitInfo struct {
+	Name        string `json:"name"`
+	Class       string `json:"class"` // managed|adopted|registered|external
+	ActiveState string `json:"active_state"`
+	SubState    string `json:"sub_state"`
+	FileState   string `json:"unit_file_state"`
+}
+
+type ServiceListResult struct {
+	Services []ServiceInfo `json:"services"`
+	Units    []UnitInfo    `json:"units,omitempty"`
+}
+
+type StatusResult struct {
+	Services []ServiceInfo `json:"services"`
+	Drift    int           `json:"drift"`
+	Ports    []int         `json:"listening_ports"`
+}
+
+type OpResult struct {
+	OpID    string `json:"op_id"`
+	Message string `json:"message"`
+	Detail  any    `json:"detail,omitempty"`
+}
+
+type LogsResult struct {
+	Lines []string `json:"lines"`
+}
+
+type UnitTextResult struct {
+	Unit string `json:"unit"`
+	Text string `json:"text"`
+}
+
+type Event struct {
+	Seq     int64  `json:"seq"`
+	TS      int64  `json:"ts"`
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+	Data    string `json:"data"`
+}
+
+type UserInfo struct {
+	Name     string    `json:"name"`
+	UID      uint32    `json:"uid"`
+	Kind     string    `json:"kind"`
+	Managed  bool      `json:"managed"`
+	Shell    string    `json:"shell"`
+	Disabled bool      `json:"disabled"`
+	Groups   []string  `json:"groups"`
+	Keys     []KeyInfo `json:"keys,omitempty"`
+}
+
+type GroupInfo struct {
+	Name    string   `json:"name"`
+	GID     uint32   `json:"gid"`
+	Managed bool     `json:"managed"`
+	Members []string `json:"members"`
+}
+
+type KeyInfo struct {
+	Fingerprint string `json:"fingerprint"`
+	Type        string `json:"type"`
+	Comment     string `json:"comment"`
+	Name        string `json:"name"`
+	Status      string `json:"status"` // active|disabled|revoked|external
+	Live        bool   `json:"live"`
+	Managed     bool   `json:"managed"`
+}
+
+type KeyGenerateResult struct {
+	OpID        string `json:"op_id"`
+	Fingerprint string `json:"fingerprint"`
+	PublicKey   string `json:"public_key"`
+	PrivatePath string `json:"private_key_path"`
+}
+
+type SshdResult struct {
+	Settings map[string]string `json:"settings"`
+	Managed  map[string]string `json:"managed"`
+}
+
+type AuditRecord struct {
+	Seq      int64  `json:"seq"`
+	TS       int64  `json:"ts"`
+	UID      uint32 `json:"uid"`
+	PID      int32  `json:"pid"`
+	User     string `json:"user"`
+	Op       string `json:"op"`
+	Request  string `json:"request_sha256"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+	Outcome  string `json:"outcome"`
+	Code     string `json:"code"`
+	OpID     string `json:"op_id"`
+	PrevHash string `json:"prev_hash"`
+	Hash     string `json:"hash"`
+}
+
+type AuditVerifyResult struct {
+	Records int64  `json:"records"`
+	OK      bool   `json:"ok"`
+	BadSeq  int64  `json:"bad_seq,omitempty"`
+	Head    string `json:"head"`
+	Message string `json:"message"`
+}
+
+type PolicyResult struct {
+	AdminGroups []string `json:"admin_groups"`
+	AdminUsers  []string `json:"admin_users"`
+}

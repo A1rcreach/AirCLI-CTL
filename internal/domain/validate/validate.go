@@ -1,0 +1,128 @@
+// Package validate holds pure input validation rules shared by the domain.
+package validate
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+)
+
+var (
+	userRe    = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	serviceRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	unitRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,250}\.service$`)
+	pkgRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{0,127}$`)
+	fpRe      = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	labelRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
+)
+
+// Error is a validation failure (mapped to AIR-INVALID by the app layer).
+type Error struct{ Msg string }
+
+func (e *Error) Error() string { return e.Msg }
+
+func errf(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
+
+// UserName validates a POSIX account or group name.
+func UserName(s, what string) error {
+	if !userRe.MatchString(s) {
+		return errf("invalid %s %q", what, s)
+	}
+	return nil
+}
+
+// ServiceName validates an airctl service name.
+func ServiceName(s string) error {
+	if !serviceRe.MatchString(s) {
+		return errf("invalid service name %q (lowercase letters, digits, '-')", s)
+	}
+	return nil
+}
+
+// UnitName validates a systemd service unit name.
+func UnitName(s string) error {
+	if !unitRe.MatchString(s) || strings.Contains(s, "..") {
+		return errf("invalid unit name %q", s)
+	}
+	return nil
+}
+
+// Package validates a Debian package name.
+func Package(s string) error {
+	if !pkgRe.MatchString(s) {
+		return errf("invalid package name %q", s)
+	}
+	return nil
+}
+
+// Fingerprint validates an OpenSSH SHA256 fingerprint.
+func Fingerprint(s string) error {
+	if !fpRe.MatchString(s) {
+		return errf("invalid fingerprint %q", s)
+	}
+	return nil
+}
+
+// Label validates a short human label (key names etc.).
+func Label(s, what string) error {
+	if !labelRe.MatchString(s) {
+		return errf("invalid %s %q", what, s)
+	}
+	return nil
+}
+
+// Text validates a single-line free text (1..max runes, no control chars).
+func Text(s, what string, max int) error {
+	t := strings.TrimSpace(s)
+	if t == "" || len([]rune(t)) > max {
+		return errf("%s must be 1..%d characters", what, max)
+	}
+	return NoControl(s, what)
+}
+
+// NoControl rejects control characters.
+func NoControl(s, what string) error {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return errf("%s contains control characters", what)
+		}
+	}
+	return nil
+}
+
+// RelPath validates a relative path inside a service directory: no absolute
+// path, no "..", no empty or "." components (unless allowDot and s == ".").
+func RelPath(s string, allowDot bool) error {
+	if s == "." && allowDot {
+		return nil
+	}
+	if s == "" || strings.HasPrefix(s, "/") || len(s) > 255 {
+		return errf("invalid relative path %q", s)
+	}
+	if err := NoControl(s, "path"); err != nil {
+		return err
+	}
+	if path.Clean(s) != s {
+		return errf("path %q is not normalized", s)
+	}
+	for _, c := range strings.Split(s, "/") {
+		if c == "" || c == "." || c == ".." {
+			return errf("invalid path component in %q", s)
+		}
+	}
+	return nil
+}
+
+// AbsPath validates a normalized absolute path.
+func AbsPath(s string) error {
+	if !strings.HasPrefix(s, "/") || path.Clean(s) != s || len(s) > 1024 {
+		return errf("invalid absolute path %q", s)
+	}
+	return NoControl(s, "path")
+}
+
+// Within reports whether p equals base or lies under it (both normalized).
+func Within(base, p string) bool {
+	return p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")
+}

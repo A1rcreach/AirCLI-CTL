@@ -1,0 +1,146 @@
+// Package api is the v1 contract shared by the airctl client and the airctld
+// daemon: framing, request/response envelopes, operation names, typed params
+// and error codes. It depends on the standard library only.
+package api
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+)
+
+// Version is the protocol version carried in every request.
+const Version = 1
+
+// MaxFrame bounds a single frame (request or response).
+const MaxFrame = 4 << 20
+
+// Request is one client call.
+type Request struct {
+	V      int             `json:"v"`
+	ID     string          `json:"id"`
+	Op     Op              `json:"op"`
+	Params json.RawMessage `json:"params"`
+}
+
+// Response answers one request. Streaming operations send several responses
+// with More=true and finish with More=false.
+type Response struct {
+	ID     string          `json:"id"`
+	OK     bool            `json:"ok"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
+	More   bool            `json:"more,omitempty"`
+}
+
+// Code is a stable machine-readable error code.
+type Code string
+
+const (
+	CodeInvalid  Code = "AIR-INVALID"
+	CodeDenied   Code = "AIR-DENIED"
+	CodeNotFound Code = "AIR-NOTFOUND"
+	CodeConflict Code = "AIR-CONFLICT"
+	CodeUnsafe   Code = "AIR-UNSAFE"
+	CodeUnit     Code = "AIR-UNIT"
+	CodeExec     Code = "AIR-EXEC"
+	CodeInternal Code = "AIR-INTERNAL"
+)
+
+// ExitCode maps an error code to the CLI exit status.
+func (c Code) ExitCode() int {
+	switch c {
+	case CodeInvalid:
+		return 2
+	case CodeDenied, CodeUnsafe:
+		return 3
+	case CodeNotFound:
+		return 4
+	case CodeConflict:
+		return 5
+	default:
+		return 1
+	}
+}
+
+// Error is the structured error carried on the wire and used inside the daemon.
+type Error struct {
+	Code    Code   `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+
+// Errorf builds an *Error.
+func Errorf(code Code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// AsError converts any error into an *Error (unknown errors become AIR-INTERNAL).
+func AsError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		return e
+	}
+	return &Error{Code: CodeInternal, Message: err.Error()}
+}
+
+// WriteFrame writes one length-prefixed JSON frame.
+func WriteFrame(w io.Writer, v any) error {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if len(body) > MaxFrame {
+		return Errorf(CodeInvalid, "frame too large: %d bytes", len(body))
+	}
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(body)))
+	if _, err := w.Write(append(hdr[:], body...)); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ReadFrame reads one frame into raw bytes, enforcing MaxFrame.
+func ReadFrame(r io.Reader) ([]byte, error) {
+	var hdr [4]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return nil, err
+	}
+	n := binary.BigEndian.Uint32(hdr[:])
+	if n > MaxFrame {
+		return nil, Errorf(CodeInvalid, "frame too large: %d bytes", n)
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		return nil, err
+	}
+	return buf, nil
+}
+
+// DecodeStrict decodes JSON rejecting unknown fields and trailing data.
+func DecodeStrict(raw []byte, dst any) error {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		raw = []byte("{}")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return Errorf(CodeInvalid, "invalid params: %v", err)
+	}
+	if dec.More() {
+		return Errorf(CodeInvalid, "invalid params: trailing data")
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		return Errorf(CodeInvalid, "invalid params: trailing data")
+	}
+	return nil
+}

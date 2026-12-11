@@ -2,7 +2,7 @@
 # Static checks and unit tests (no root needed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unformatted=$(gofmt -l cmd internal test 2>/dev/null || true)
+unformatted=$(gofmt -l cmd internal test tools 2>/dev/null || true)
 if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
 go vet ./...
 go vet -tags crashtest ./...

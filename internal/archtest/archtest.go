@@ -1,7 +1,8 @@
 // Package archtest enforces the layering rules of the code base by parsing
 // Go sources (and docs/architecture for the version rule). It is used from
-// tests (see archtest_test.go). The rules are those of
-// docs/architecture/architecture.md §2.3.
+// tests (see archtest_test.go). The layer table lives in layers.go and is
+// shared with tools/archgraph; docs/architecture/architecture.md §2
+// explains it.
 package archtest
 
 import (
@@ -22,46 +23,15 @@ import (
 // Module is the module path.
 const Module = "github.com/A1rcreach/AirCLI-CTL"
 
-// allow maps a package prefix (relative to the module) to the internal
-// prefixes it may import. The longest matching key wins. A package that
-// matches no key is a violation.
-var allow = map[string][]string{
-	// L0 contract
-	"internal/api": {},
-
-	// L1 domain (pure). validate is the domain's own base.
-	"internal/domain/validate": {},
-	"internal/domain":          {"internal/domain"},
-
-	// L2 ports (interfaces + data types only)
-	"internal/port": {"internal/domain"},
-
-	// L3a system primitives
-	"internal/adapter/sys": {},
-	// L3b adapters (implement ports; siblings never import each other)
-	"internal/adapter": {"internal/port", "internal/domain", "internal/adapter/sys"},
-
-	// L4 application
-	"internal/app/kit":     {"internal/api", "internal/domain", "internal/port"},
-	"internal/app/journal": {"internal/domain", "internal/port", "internal/app/kit"},
-	"internal/app/policy":  {"internal/api", "internal/domain", "internal/port", "internal/app/kit"},
-	"internal/app":         {"internal/api", "internal/domain", "internal/port", "internal/app/kit", "internal/app/journal"},
-	"internal/app/core":    {"internal/api", "internal/domain", "internal/port", "internal/app"},
-
-	// L5 entry
-	"internal/daemon": {"internal/api", "internal/app/core"},
-
-	// L6 clients
-	"internal/apiclient": {"internal/api"},
-	"internal/cli":       {"internal/api", "internal/apiclient"},
-	"internal/webui":     {"internal/api", "internal/apiclient"},
-
-	// composition root and test support
-	"cmd":               {"internal"},
-	"internal/testkit":  {"internal"},
-	"internal/archtest": {},
-	"test":              {"internal"},
-}
+// allow is the import rule of every layer row, keyed by prefix (derived
+// from Layers, the single layer table).
+var allow = func() map[string][]string {
+	m := make(map[string][]string, len(Layers))
+	for _, l := range Layers {
+		m[l.Prefix] = l.Allow
+	}
+	return m
+}()
 
 // transitional lists the packages still awaiting their phase of the
 // redesign, with the extra imports they keep until then. Every entry is
@@ -173,7 +143,7 @@ func Check(root string) ([]Violation, error) {
 		if !strings.HasSuffix(p, ".go") {
 			return nil
 		}
-		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "test/") {
+		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "test/") && !strings.HasPrefix(rel, "tools/") {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
@@ -204,8 +174,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 	testkit := strings.HasPrefix(pkg, "internal/testkit")
 	for _, im := range f.Imports {
 		ip, _ := strconv.Unquote(im.Path.Value)
-		if ip == "os/exec" && pkg != "internal/adapter/sys/execx" && !testkit && !(isTest && strings.HasPrefix(pkg, "test")) {
-			add("exec", "os/exec may only be imported by internal/adapter/sys/execx (and test support)")
+		if ip == "os/exec" && pkg != "internal/adapter/sys/execx" && !testkit && !devTool(pkg) && !(isTest && strings.HasPrefix(pkg, "test")) {
+			add("exec", "os/exec may only be imported by internal/adapter/sys/execx (and test support, dev tools)")
 		}
 		if isPure(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {

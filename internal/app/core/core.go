@@ -1,4 +1,4 @@
-// Package core composes the application (L4.4). It is the only app package
+// Package core composes the application (L4.3). It is the only app package
 // that knows every module: it builds them, joins them through small
 // function values, and owns the Dispatcher — the single path from a
 // request to a handler (decode → load resource → policy.Evaluate once →

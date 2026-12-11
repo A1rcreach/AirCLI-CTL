@@ -1,6 +1,6 @@
 # airctl 架构（总纲）
 
-> 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**设计已定稿，待逐阶段实施**
+> 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**已实施（P-1…P8 全部提交，见 §5）**；对实现的审查见 `review.md`，由代码生成的分层 3D 视图见 `graph/`
 >
 > 配套文档：
 > - `modules.md`：每个模块的职责、包路径、Go 接口、依赖规则、验收标准；
@@ -60,72 +60,31 @@
 | 层 | 名称 | 一句话职责 | 包（子包） | 可 import（internal） | archtest 怎么管 |
 |---|---|---|---|---|---|
 | **L0** | 契约 contract | 客户端与守护进程唯一共享的东西：op 名、请求/响应类型、错误码、帧格式、严格解码 | `internal/api` | 无（只标准库） | allow=`{}`；禁止第三方 import |
-| **L1** | 领域 domain | 纯模型与纯规则：spec 契约及校验、systemd 单元渲染、reconcile 比对、访问模型、secret 引用语法、监控/通知模型、sshkey/sshd 解析 | `internal/domain/{validate, layout, access, service, unit, reconcile, secretref, monitor, notify, logredact, account, sshkey, sshd, audit}` | `internal/domain`（同层 DAG；`validate` 是子层底座，不 import 任何 domain） | 禁止 import `os`、`os/exec`、`net`、`syscall`、`database/sql`、`golang.org/x/sys`、`godbus`、`modernc`；不得 import `api` |
+| **L1** | 领域 domain | 纯模型与纯规则：spec 契约及校验、systemd 单元渲染、reconcile 比对、访问模型、secret 引用语法、监控/通知模型、sshkey/sshd 解析 | `internal/domain/{validate, layout, access, service, unit, reconcile, secretref, monitor, notify, account, sshkey, sshd, audit}` | `internal/domain`（同层 DAG；`validate` 是子层底座，不 import 任何 domain） | 禁止 import `os`、`os/exec`、`net`、`syscall`、`database/sql`、`golang.org/x/sys`、`godbus`、`modernc`；不得 import `api` |
 | **L2** | 端口 port | 应用层需要的外部能力，**只有接口和数据类型**，由 L4 拥有语义、由 L3 实现 | `internal/port`（按关注点分文件：`repo.go`、`units.go`、`backend.go`、`files.go`、`accounts.go`、`creds.go`、`watch.go`、`procs.go`、`channel.go`、`clock.go`…） | `internal/domain` | 同 L1 的标准库黑名单；AST 检查：除构造错误外不得有函数体超过 3 条语句 |
-| **L3a** | 系统原语 sys | 对内核/总线的最薄封装，不懂业务 | `internal/adapter/sys/{fsx, execx, dbusx, procfs, inotify}` | 无 internal | 唯一允许 `os/exec`（仅 `execx`）、`godbus`（仅 `dbusx`）、`unix.Inotify*`（仅 `inotify`） |
+| **L3a** | 系统原语 sys | 对内核/总线的最薄封装，不懂业务 | `internal/adapter/sys/{fsx, execx, dbusx, procfs, inotify, dirwalk}` | 无 internal | 唯一允许 `os/exec`（仅 `execx`）、`godbus`（仅 `dbusx`）、`unix.Inotify*`（仅 `inotify`） |
 | **L3b** | 适配器 adapter | 实现 L2 端口；SQLite 就是其中一个适配器 | `internal/adapter/{sqlite, systemd, backend/systemd, backend/nohup, creds, files, accounts, privdrop, fswatch, scan, procs, docker, journald, sshdcfg, keygen, dpkg, channel/email}` | `internal/port`、`internal/domain`、`internal/adapter/sys` | 同级适配器互不 import；`modernc` 只在 `sqlite` |
 | **L4** | 应用 app | 用例编排、唯一策略入口、journal、审计出口 | 子层见 §2.2 | `api`、`domain`、`port`（**不可** import `adapter`） | 见 §2.3 allow-map |
 | **L5** | 入口 entry | 进程入口：传输、对端身份、帧、限流、socket 激活、sd_notify | `internal/daemon` | `api`、`app/core` | 只能看见 `core` 的门面 |
 | **L6** | 客户端 client | 把人的输入翻译成 API 请求，把响应渲染出来；没有业务判断 | `internal/apiclient`、`internal/cli`、`internal/webui` | `api`、`apiclient`（cli/webui 可 import apiclient） | 不得 import domain/port/adapter/app |
 | — | 组合根 | 读配置、构造适配器、注入 app、选择角色（client/daemon/ui/install/__privdrop/__credexec） | `cmd/airctl` | 全部 internal | 唯一能同时看见 adapter 和 app 的地方 |
-| — | 测试支撑 | 假适配器、架构测试 | `internal/testkit/*`、`internal/archtest`、`test/*` | testkit/test：全部；archtest：无 | 不进发布物（build tag 校验） |
+| — | 测试与工具 | 假适配器、架构测试、架构视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | testkit/test：全部；archtest：无；tools：只 `internal/archtest` | 不进发布物：层表里没有生产行列出它们（archtest 强制），`tools/archgraph` 的测试再用 `go list -deps ./cmd/airctl` 核对 |
 
 ### 2.2 L4 内部子层
 
 | 子层 | 包 | 职责 | 可 import |
 |---|---|---|---|
 | L4.0 底座 | `app/kit` | `Call`、`Grant`、`Handler`、`OpDef`、错误映射、`Notifier`/`Publisher` 接口（模块间协作只经由这里的接口） | api、domain、port |
-| L4.0 底座 | `app/journal` | 操作状态机、撤销步骤注册表、恢复、崩溃注入点、staging 目录清扫 | domain、port、app/kit |
+| L4.0 底座 | `app/journal` | 操作状态机、撤销步骤执行（现为 `undo.go` 里按步骤种类的封闭 switch，见 `review.md` H2）、恢复、崩溃注入点、staging 目录清扫 | domain、port、app/kit |
 | L4.1 策略 | `app/policy` | 唯一授权求值器：内置规则 + 组授权；不读请求 JSON，只看 `access.Request` | api、domain、port、app/kit |
 | L4.2 用例模块 | `app/{identity, service, backendsel, reconcile, monitor, secret, notify, account, keys, sshd, system, auditlog, install}` | 一个模块 = 一组 op（或本地 install 用例），互不 import | api、domain、port、app/kit、app/journal |
 | L4.3 聚合 | `app/core` | 唯一知道全部模块的地方：拼 op 表、自检、`Dispatcher`（解析主体 → 载事实 → 策略 → 调用 → 审计）、后台循环调度（reconcile、monitor、notify 清理） | api、domain、port、app（全部子包） |
 
 > `app/backendsel` 只负责"按 spec.Backend 选出 `port.Backend` 实例"并持有能力表；后端本身在 L3b。
 
-### 2.3 新的 archtest allow-map（精确版，替换 `internal/archtest/archtest.go` 现有 `allow`）
+### 2.3 层表与 archtest 规则
 
-```go
-// allow maps a package prefix (relative to the module) to the internal
-// prefixes it may import. The longest matching key wins. A package that
-// matches no key is a violation.
-var allow = map[string][]string{
-	// L0 contract
-	"internal/api": {},
-
-	// L1 domain (pure). validate is the domain's own base.
-	"internal/domain/validate": {},
-	"internal/domain":          {"internal/domain"},
-
-	// L2 ports (interfaces + data types only)
-	"internal/port": {"internal/domain"},
-
-	// L3a system primitives
-	"internal/adapter/sys": {},
-	// L3b adapters (implement ports; siblings never import each other)
-	"internal/adapter": {"internal/port", "internal/domain", "internal/adapter/sys"},
-
-	// L4 application
-	"internal/app/kit":     {"internal/api", "internal/domain", "internal/port"},
-	"internal/app/journal": {"internal/domain", "internal/port", "internal/app/kit"},
-	"internal/app/policy":  {"internal/api", "internal/domain", "internal/port", "internal/app/kit"},
-	"internal/app":         {"internal/api", "internal/domain", "internal/port", "internal/app/kit", "internal/app/journal"},
-	"internal/app/core":    {"internal/api", "internal/domain", "internal/port", "internal/app"},
-
-	// L5 entry
-	"internal/daemon": {"internal/api", "internal/app/core"},
-
-	// L6 clients
-	"internal/apiclient": {"internal/api"},
-	"internal/cli":       {"internal/api", "internal/apiclient"},
-	"internal/webui":     {"internal/api", "internal/apiclient"},
-
-	// composition root and test support
-	"cmd":               {"internal"},
-	"internal/testkit":  {"internal"},
-	"internal/archtest": {},
-	"test":              {"internal"},
-}
-```
+层表的**唯一来源**是 `internal/archtest/layers.go` 里的 `Layers`：每行是"包前缀、层号、子层序、层名、可 import 的内部前缀"，最长前缀匹配。`archtest` 的 layer 规则和架构视图生成器 `tools/archgraph` 都只读这张表，本文不再抄一份代码。除 §2.1 各行外，表里还有两类不编号的行：组合根 `cmd`（可 import 全部 `internal`），测试与工具 `internal/testkit`、`internal/archtest`、`test`、`tools`（`tools` 只能 import `internal/archtest`；没有任何生产行列出它们，所以 airctl 二进制不可能链接到它们）。
 
 要点：
 - `"internal/adapter"` 的列表里**不含** `"internal/adapter"` 本身（只含 `adapter/sys`），所以 L3b 适配器之间互不 import 由 allow-map 自动保证。
@@ -137,8 +96,8 @@ archtest 规则全集（每条都有 `testdata/bad/...` 反例）：
 | 规则 ID | 内容 |
 |---|---|
 | `layer` | 上表；未登记的包即违规 |
-| `exec` | `os/exec` 只在 `internal/adapter/sys/execx` 与 `internal/testkit` |
-| `thirdparty` | `github.com/godbus/dbus` 只在 `adapter/sys/dbusx`；`modernc.org/sqlite` 只在 `adapter/sqlite`；`golang.org/x/sys/unix` 只在 `adapter/sys/*`、`daemon`（SO_PEERCRED）；`cobra` 只在 `cli`、`cmd` |
+| `exec` | `os/exec` 只在 `internal/adapter/sys/execx`、`internal/testkit`、`test/` 的测试文件，以及开发工具 `tools/`（不进二进制） |
+| `thirdparty` | `github.com/godbus/dbus` 只在 `adapter/sys/dbusx`；`modernc.org/sqlite` 只在 `adapter/sqlite`；`golang.org/x/sys/unix` 只在 `adapter/sys/*`、`daemon`（SO_PEERCRED）、`cli`（终端回显）；`cobra` 只在 `cli`、`cmd` |
 | `pure` | L1/L2 禁止 import `os`、`os/exec`、`net`、`syscall`、`database/sql`、`golang.org/x/sys`、任何第三方包；AST：调用 `time.Now` 视为违规（时间经 `port.Clock` 注入） |
 | `systemctl` | 任何字符串字面量含 `systemctl` 即违规 |
 | `shell` | 字面量含 `sh -c`/`bash -c`，或 argv 复合字面量同时含 shell 名与 `-c` |
@@ -159,7 +118,7 @@ cmd/airctl：new(sqlite.DB) / new(systemd.Manager) / backend.NewSystemd(...) →
 
 - **端口由应用拥有**：端口的方法集合、错误语义（`port.ErrNotFound`、`port.ErrConflict`、`port.ErrUnsupported`）、数据类型都按用例需要定义；适配器不能往端口里"塞"自己方便的方法。新增方法必须先有用例需要。
 - **端口放在独立的 L2 包而不是 `app/ports`**：这样适配器 import 的是一个比自己低的层（L2），不是"上面那层里的一个子包"，分层图上没有向上的箭头。语义所有权写在每个接口的注释里（`// Owned by app/<module>`）。
-- **大 `Tx` 接口拆分**：旧的 `ports.Tx` 一个接口 40+ 方法，现按聚合拆为 `ServiceRepo`、`ApprovalRepo`、`AccountRepo`、`KeyRepo`、`PolicyRepo`、`SecretRepo`、`NotificationRepo`、`MonitorRepo`、`DriftRepo`、`OpRepo`、`AuditRepo`、`EventRepo`；`port.Tx` 只是这些的组合。用例模块的 `Deps` 只声明自己用到的那几个仓库接口，便于假实现。
+- **大 `Tx` 接口拆分**：旧的 `ports.Tx` 一个接口 40+ 方法，现按聚合拆为 `ServiceRepo`、`ApprovalRepo`、`OriginalRepo`、`AccountRepo`、`KeyRepo`、`PolicyRepo`、`SecretRepo`、`NotificationRepo`、`MonitorRepo`、`DriftRepo`、`OpRepo`、`AuditRepo`、`EventRepo`（13 个，共 66 个方法）；`port.Tx` 只是这些的组合。**现状**：用例模块仍然持有 `port.Store`，回调里拿到的是完整 `port.Tx`；只有 `app/policy` 按窄接口 `PolicyRepo` 声明依赖。按模块收窄仓库接口是待办（`review.md` H1）。
 
 ### 2.5 一个请求的完整路径
 
@@ -251,7 +210,7 @@ daemon.handleConn
 | `domain/service.Spec`（扁平字段 + Registration-only 字段混在一起） | **重写** | 改为契约：`Run`、`Exec`、`Unit`、`Credentials`、`Monitor`、`Desired`、`DependsOn` 分组；`Origin` 决定哪些组必填 |
 | `domain/service.RenderUnit` | **搬到 `domain/unit`** | 渲染是 systemd 后端的翻译规则，不是服务模型本身 |
 | `domain/service.HasSecret`、`SecretValues`、按正则把 unit 写成 0600 | **删除** | 秘密不再进 spec/unit；改为校验时**拒绝**疑似秘密的明文环境变量与参数，强制走 `Credentials` |
-| `domain/service.Redact` | **保留但移到 `domain/logredact`** | 服务自己打印到日志的秘密仍需尽力脱敏；不再依赖"已知秘密值"（守护进程不持有明文） |
+| `domain/service.Redact` | **保留在 `domain/service`**（原计划拆到 `domain/logredact`，实施时未拆） | 服务自己打印到日志的秘密仍需尽力脱敏；不再依赖"已知秘密值"（守护进程不持有明文） |
 | `app/effects` | **并入 `app/journal/undo`** | 撤销步骤执行属于 journal，不是一个独立"模块" |
 | `internal/release` | **重写为 `app/install`（L4 本地用例）**（P8 已完成） | 现在直接 import platform/store，绕过端口；改为只用端口，由 `cmd/airctl admin` 调用 |
 | `app/system/events.go` 的事件发布 | **保留，接口移到 `kit.Publisher`** | 事件流仍需要；与通知明确分开 |

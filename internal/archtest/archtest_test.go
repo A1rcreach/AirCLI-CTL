@@ -38,11 +38,16 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/api/bad.go:version":             false, // V2 identifier and comment
 		"docs/architecture/x.md:version":          false,
 		"internal/app/service/bad.go:backend":     false, // units instead of port.Backend
+		"tools/x/bad.go:layer":                    false, // a dev tool imports an adapter
+		"cmd/usetool/bad.go:layer":                false, // the binary imports a dev tool
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule
 		if _, ok := want[k]; ok {
 			want[k] = true
+		}
+		if x.File == "tools/x/bad.go" && x.Rule == "exec" {
+			t.Errorf("dev tools may import os/exec: %s", x)
 		}
 	}
 	for k, seen := range want {
@@ -67,6 +72,58 @@ func TestVersionMarker(t *testing.T) {
 	} {
 		if got := HasVersionMarker(s); got != want {
 			t.Errorf("HasVersionMarker(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestLayerTable(t *testing.T) {
+	seen := map[string]bool{}
+	for _, l := range Layers {
+		if seen[l.Prefix] {
+			t.Errorf("prefix %s listed twice", l.Prefix)
+		}
+		seen[l.Prefix] = true
+		if l.Name == "" || l.Level < SupportLevel || l.Level > RootLevel {
+			t.Errorf("bad row %+v", l)
+		}
+		for _, a := range l.Allow {
+			if lt, ok := LayerOf(a); ok && lt.Level >= 0 && l.Level >= 0 && l.Level != RootLevel && lt.Level > l.Level {
+				t.Errorf("%s (L%d) may import the higher layer %s (L%d)", l.Prefix, l.Level, a, lt.Level)
+			}
+		}
+	}
+	for pkg, want := range map[string]string{
+		"internal/api": "L0 契约", "internal/domain/validate": "L1 领域底座", "internal/domain/service": "L1 领域",
+		"internal/adapter/sys/fsx": "L3a 系统原语", "internal/adapter/backend/nohup": "L3b 适配器",
+		"internal/app/service": "L4.2 用例模块", "internal/app/core": "L4.3 聚合", "cmd/airctl": "组合根",
+		"tools/archgraph": "测试与工具",
+	} {
+		if l, ok := LayerOf(pkg); !ok || l.Name != want {
+			t.Errorf("LayerOf(%s) = %q, %v; want %q", pkg, l.Name, ok, want)
+		}
+	}
+	if _, ok := LayerOf("internal/nowhere"); ok {
+		t.Error("unknown package has a layer")
+	}
+	for _, c := range []struct {
+		from, to string
+		ok       bool
+	}{
+		{"internal/app/service", "internal/port", true},
+		{"internal/app/service", "internal/app/kit", true},
+		{"internal/app/service", "internal/app/policy", false},
+		{"internal/app/service", "internal/app/secret", false},
+		{"internal/adapter/files", "internal/adapter/sys/fsx", true},
+		{"internal/adapter/files", "internal/adapter/sqlite", false},
+		{"internal/domain/service", "internal/port", false},
+		{"internal/daemon", "internal/app/core", true},
+		{"internal/daemon", "internal/app/service", false},
+		{"cmd/airctl", "tools/archgraph", false},
+		{"tools/archgraph", "internal/archtest", true},
+		{"internal/nowhere", "internal/api", false},
+	} {
+		if got := Allowed(c.from, c.to); got != c.ok {
+			t.Errorf("Allowed(%s, %s) = %v, want %v", c.from, c.to, got, c.ok)
 		}
 	}
 }

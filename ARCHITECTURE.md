@@ -24,6 +24,8 @@
 
 ## 分层（`internal/archtest` 强制）
 
+层表的唯一来源是 `internal/archtest/layers.go`（`Layers`），archtest 与 `tools/archgraph` 共用。由代码生成的 3D 分层视图在 `docs/architecture/graph/index.html`，重新生成：`go run ./tools/archgraph`。实现审查见 `docs/architecture/review.md`。
+
 | 层 | 包 | 可依赖 |
 |---|---|---|
 | L0 契约 | `internal/api` | 无 |
@@ -36,6 +38,7 @@
 | L5 入口 | `internal/daemon` | api、app/core |
 | L6 客户端 | `internal/apiclient`、`internal/cli`、`internal/webui` | api（cli/webui 另可 apiclient） |
 | 组合根 | `cmd/airctl` | 全部 |
+| 测试与工具 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/archgraph` | testkit/test 全部；tools 只 archtest；生产代码不得 import 它们 |
 
 附加规则：`app/service`、`app/reconcile` 只经 `port.Backend` 触达运行时（不直接用 units/unit 文件）；`app/monitor` 只读，不得引用会改主机的端口（Backend、Files、Accounts、KeyGen、Creds、Sshd、UnitFiles 等）；代码、schema、API、CLI、注释、文件名里不得出现版本标记（archtest 的 version 规则），发布物自身的版本号（`airctl-<release>`）除外。过渡表（`transitional`）已清空。
 
@@ -70,5 +73,5 @@
 
 ## 测试
 
-- `scripts/check.sh`：gofmt、vet、staticcheck、单元测试与 `internal/testkit/world`（全假端口的端到端用例）、archtest。
+- `scripts/check.sh`：gofmt、vet、staticcheck、单元测试与 `internal/testkit/world`（全假端口的端到端用例）、archtest、`tools/archgraph`（包/层/依赖与已提交的视图不一致时失败）。
 - `scripts/harness-test.sh`：在私有命名空间里起真实 systemd，以多个真实账户跑 `test/acceptance`（`//go:build harness`），包括每个写操作 × 每个 journal 状态点的崩溃恢复（`crashtest` 构建）与生成密钥孤儿用例。

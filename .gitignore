@@ -2,3 +2,6 @@
 /dist-go/
 /.harness-bin/
 /release-artifacts/
+
+# accidental `go build ./cmd/airctl` output
+/airctl

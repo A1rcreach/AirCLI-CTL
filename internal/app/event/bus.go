@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -60,9 +59,9 @@ type subscriber struct {
 
 // Bus persists events and fans them out.
 type Bus struct {
-	repo port.UnitOfWork[port.EventRepo]
-	now  func() time.Time
-	log  *slog.Logger
+	repo  port.UnitOfWork[port.EventRepo]
+	clock port.Clock
+	log   *slog.Logger
 
 	mu   sync.Mutex
 	subs []subscriber
@@ -72,8 +71,8 @@ type Bus struct {
 var _ Publisher = (*Bus)(nil)
 
 // NewBus builds a bus over the event repository.
-func NewBus(repo port.UnitOfWork[port.EventRepo], now func() time.Time, log *slog.Logger) *Bus {
-	return &Bus{repo: repo, now: now, log: log}
+func NewBus(repo port.UnitOfWork[port.EventRepo], clock port.Clock, log *slog.Logger) *Bus {
+	return &Bus{repo: repo, clock: clock, log: log}
 }
 
 // Subscribe registers fn for the events match selects. fn runs on the
@@ -89,7 +88,7 @@ func (b *Bus) Subscribe(match Filter, fn func(context.Context, Event)) {
 // because the fact it reports already happened.
 func (b *Bus) Publish(ctx context.Context, k Kind, subject, data string) {
 	err := b.repo.Write(context.WithoutCancel(ctx), func(r port.EventRepo) error {
-		_, err := r.AppendEvent(port.Event{TS: b.now().Unix(), Kind: string(k), Subject: subject, Data: data})
+		_, err := r.AppendEvent(port.Event{TS: b.clock.Now().Unix(), Kind: string(k), Subject: subject, Data: data})
 		return err
 	})
 	if err != nil {

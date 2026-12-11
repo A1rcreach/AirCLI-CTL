@@ -7,10 +7,8 @@
 package webui
 
 import (
-	"crypto/rand"
 	"crypto/subtle"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,19 +46,17 @@ const (
 type Server struct {
 	Dial func() (Caller, error)
 
+	tokens Tokens
+
 	mu      sync.Mutex
 	token   string // one-time; "" once used
 	session string
 	host    string // expected Host header (127.0.0.1:port)
 }
 
-func random() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return hex.EncodeToString(b)
-}
+// Tokens mints the one-time link and the session cookie (port.IDs in
+// the composition root; webui does not build random values itself).
+type Tokens interface{ Token() string }
 
 // Listen checks the address is 127.0.0.1 (any port; 0 = random) and
 // listens there.
@@ -77,8 +73,8 @@ func Listen(addr string) (net.Listener, error) {
 
 // New prepares a server for a listener and returns it with the one-time
 // login URL to print.
-func New(l net.Listener, dial func() (Caller, error)) (*Server, string) {
-	s := &Server{Dial: dial, token: random(), host: l.Addr().String()}
+func New(l net.Listener, tokens Tokens, dial func() (Caller, error)) (*Server, string) {
+	s := &Server{Dial: dial, tokens: tokens, token: tokens.Token(), host: l.Addr().String()}
 	return s, "http://" + s.host + "/login?t=" + s.token
 }
 
@@ -136,7 +132,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.token = ""
-	s.session = random()
+	s.session = s.tokens.Token()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

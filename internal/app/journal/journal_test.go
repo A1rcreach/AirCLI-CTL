@@ -3,9 +3,9 @@ package journal
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -18,7 +18,7 @@ func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 func setup(t *testing.T) (*Journal, Scope[port.AccountRepo], *recEffects, port.Store) {
 	db := teststore.New(t)
 	fx := &recEffects{}
-	j := New(db, noFiles{}, "/x", time.Now)
+	j := New(db, noFiles{}, "/x", &fakes.Clock{}, &fakes.IDs{})
 	for _, k := range []string{"t.one", "t.two"} {
 		Compensate(j, k, func(_ context.Context, p string) error { fx.steps = append(fx.steps, k+":"+p); return nil })
 	}

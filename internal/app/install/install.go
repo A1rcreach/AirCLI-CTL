@@ -18,7 +18,6 @@ import (
 	"io"
 	"path"
 	"sort"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -62,7 +61,7 @@ type Installer struct {
 	Release    string // the release being installed (the running binary's)
 	Binary     []byte // the running binary's content
 	Out        io.Writer
-	Now        func() time.Time
+	Clock      port.Clock
 }
 
 func (in *Installer) say(format string, a ...any) { fmt.Fprintf(in.Out, format+"\n", a...) }
@@ -151,7 +150,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	files, dirs := in.touched()
-	m, err := in.Snapshots.Take(in.Release, in.Now(), files, dirs, in.unitStates(ctx, []string{SocketUnit, ServiceUnit}))
+	m, err := in.Snapshots.Take(in.Release, in.Clock.Now(), files, dirs, in.unitStates(ctx, []string{SocketUnit, ServiceUnit}))
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}

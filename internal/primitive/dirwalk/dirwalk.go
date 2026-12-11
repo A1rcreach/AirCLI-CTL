@@ -132,7 +132,9 @@ func List(dir string) ([]Entry, error) {
 type Limits struct {
 	MaxDepth   int
 	MaxEntries int
-	Deadline   time.Time
+	// Stop ends the walk as incomplete once it is closed or receives (a
+	// time budget is a timer's channel); nil never stops.
+	Stop <-chan time.Time
 }
 
 // Walk visits every entry below dir. It does not descend into symlinks,
@@ -161,6 +163,20 @@ type walker struct {
 	dev      uint64
 	n        int
 	complete bool
+	halted   bool
+}
+
+// stopped reports whether the stop signal fired (it stays fired).
+func (w *walker) stopped() bool {
+	if w.halted {
+		return true
+	}
+	select {
+	case <-w.l.Stop:
+		w.halted = true
+	default:
+	}
+	return w.halted
 }
 
 // dir walks an open directory and closes it.
@@ -174,7 +190,7 @@ func (w *walker) dir(fd int, p string, depth int) error {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
-		if (w.l.MaxEntries > 0 && w.n >= w.l.MaxEntries) || (!w.l.Deadline.IsZero() && time.Now().After(w.l.Deadline)) {
+		if (w.l.MaxEntries > 0 && w.n >= w.l.MaxEntries) || w.stopped() {
 			w.complete = false
 			return nil
 		}

@@ -43,6 +43,8 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/adapter/foo/code.go:error-code": false, // AIR-* outside api
 		"internal/app/journal/bad.go:layer":       false, // journal sees a domain package
 		"internal/app/svc/tx.go:unit-of-work":     false, // a module reaches the whole transaction
+		"internal/app/svc3/bad.go:clock":          false, // time.Now outside the clock adapter
+		"internal/app/svc3/bad.go:ids":            false, // crypto/rand outside the ids adapter
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
@@ -14,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -61,7 +61,7 @@ func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
 	st := store{f.store}
-	f.d = &Dispatcher{Policy: st, Audit: st, Resolver: resolver{}, Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	f.d = &Dispatcher{Policy: st, Audit: st, Resolver: resolver{}, Clock: &fakes.Clock{}, IDs: &fakes.IDs{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Evaluator: func(r port.PolicyRepo) authz.Evaluator { return counting{authz.New(r), &f.evals} },
 	}
 	pub, r := access.PublicRead, module.Read

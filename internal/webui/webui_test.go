@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 )
 
 type fakeCaller struct{ ops *[]api.Op }
@@ -26,7 +27,7 @@ func setup(t *testing.T) (*Server, string, *[]api.Op) {
 	}
 	t.Cleanup(func() { l.Close() })
 	var ops []api.Op
-	s, link := New(l, func() (Caller, error) { return fakeCaller{&ops}, nil })
+	s, link := New(l, &fakes.IDs{}, func() (Caller, error) { return fakeCaller{&ops}, nil })
 	return s, link, &ops
 }
 

@@ -12,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/webui"
 )
 
@@ -25,7 +27,7 @@ func uiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			srv, link := webui.New(l, webui.Socket(socket))
+			srv, link := webui.New(l, ids.Random{Clock: clock.System{}}, webui.Socket(socket))
 			fmt.Fprintf(cmd.OutOrStdout(), "open %s\n(the link works once; Ctrl-C stops the page)\n", link)
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

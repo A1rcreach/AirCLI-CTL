@@ -43,7 +43,7 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	var out bytes.Buffer
 	acc := fakes.NewAccounts(fs)
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Now: time.Now}
+		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &fakes.Clock{}}
 	ctx := context.Background()
 	if _, err := in.Install(ctx); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())

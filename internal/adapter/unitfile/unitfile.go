@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path"
 	"strconv"
 	"time"
@@ -22,8 +21,9 @@ import (
 
 // Store implements port.UnitFiles.
 type Store struct {
-	UnitDir    string // /etc/systemd/system
-	ScratchDir string // root-only dir for verification copies
+	UnitDir    string   // /etc/systemd/system
+	ScratchDir string   // root-only dir for verification copies
+	IDs        port.IDs // names the verification copies
 }
 
 var _ port.UnitFiles = (*Store)(nil)
@@ -79,7 +79,7 @@ func (s *Store) Verify(ctx context.Context, unit string, data []byte) error {
 		return err
 	}
 	defer d.Close()
-	sub := fmt.Sprintf("verify-%d-%d", os.Getpid(), time.Now().UnixNano())
+	sub := "verify-" + s.IDs.New()
 	vd, _, err := d.EnsureDir(sub, 0o700, 0, 0)
 	if err != nil {
 		return err

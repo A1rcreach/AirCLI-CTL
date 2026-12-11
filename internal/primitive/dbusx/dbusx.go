@@ -115,17 +115,16 @@ type Conn struct {
 
 	mu       sync.Mutex
 	waiters  map[dbus.ObjectPath]chan string
-	finished map[dbus.ObjectPath]finishedJob // JobRemoved seen before the caller registered
+	finished map[dbus.ObjectPath]string // JobRemoved seen before the caller registered: job → result
+	order    []dbus.ObjectPath          // finished jobs, oldest first (bounded by maxFinished)
 	watchers map[int]*watcher
 	nextW    int
 	sigs     chan *dbus.Signal
 	closed   chan struct{}
 }
 
-type finishedJob struct {
-	result string
-	at     time.Time
-}
+// maxFinished bounds the results kept for jobs nobody waited for yet.
+const maxFinished = 256
 
 type watcher struct {
 	paths map[dbus.ObjectPath]string // path → unit name
@@ -155,7 +154,7 @@ func Dial(addr string) (*Conn, error) {
 		return nil, fmt.Errorf("connect D-Bus: %w", err)
 	}
 	m := &Conn{conn: conn, timeout: 5 * time.Minute,
-		waiters: map[dbus.ObjectPath]chan string{}, finished: map[dbus.ObjectPath]finishedJob{},
+		waiters: map[dbus.ObjectPath]chan string{}, finished: map[dbus.ObjectPath]string{},
 		watchers: map[int]*watcher{}, sigs: make(chan *dbus.Signal, 256), closed: make(chan struct{})}
 	if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(mgrPath), dbus.WithMatchInterface(mgrIface), dbus.WithMatchMember("JobRemoved")); err != nil {
 		conn.Close()
@@ -223,12 +222,11 @@ func (m *Conn) handle(s *dbus.Signal) {
 			delete(m.waiters, job)
 			ch <- result
 		} else {
-			now := time.Now()
-			m.finished[job] = finishedJob{result, now}
-			for p, f := range m.finished {
-				if now.Sub(f.at) > 10*time.Minute {
-					delete(m.finished, p)
-				}
+			m.finished[job] = result
+			m.order = append(m.order, job)
+			for len(m.order) > maxFinished {
+				delete(m.finished, m.order[0])
+				m.order = m.order[1:]
 			}
 		}
 		m.mu.Unlock()
@@ -276,10 +274,10 @@ func (m *Conn) job(ctx context.Context, method string, args ...any) (JobResult, 
 	}
 	ch := make(chan string, 1)
 	m.mu.Lock()
-	if f, ok := m.finished[job]; ok {
-		delete(m.finished, job)
+	if r, ok := m.finished[job]; ok {
+		delete(m.finished, job) // its order entry ages out on its own
 		m.mu.Unlock()
-		return jobResult(method, args, f.result)
+		return jobResult(method, args, r)
 	}
 	m.waiters[job] = ch
 	m.mu.Unlock()

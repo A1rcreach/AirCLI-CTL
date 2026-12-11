@@ -195,7 +195,8 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 ## 4. 横切约定
 
 - **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
-- **时间**一律注入；L1/L2 不读时钟。
+- **时间**一律注入 `port.Clock`；只有 `adapter/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
+- **ID** 一律来自 `port.IDs`（`New()` 时间有序的 ID，`Token()` 256 位令牌）；只有 `adapter/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。webui 经组合根注入令牌源。
 - **日志**：`log/slog` → journald；不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
 - **后台循环**由 `wiring.Scheduler` 启动：审计锚定、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
@@ -338,7 +339,7 @@ internal/
   primitive/                L3a 原语
     dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/
   adapter/                  L3b 适配器（按技术命名）
-    backend/{systemd,nohup}/ channel/email/ docker/ dpkg/ file/ journald/ passwd/ privdrop/ proc/
+    backend/{systemd,nohup}/ channel/email/ clock/ docker/ ids/ dpkg/ file/ journald/ passwd/ privdrop/ proc/
     snapshot/ sqlite/ sshd/ sshkeygen/ systemdbus/ systemdcreds/ treescan/ treewatch/ unitfile/
   app/
     module/ journal/ event/ L4.0 底座

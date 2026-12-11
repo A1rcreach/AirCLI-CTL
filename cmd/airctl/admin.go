@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/snapshot"
@@ -74,7 +75,7 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 	acc := &passwd.System{}
 	in := &install.Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Config: cfg, ConfigPath: config,
 		Files: &file.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
-		Release: version, Binary: self, Out: cmd.OutOrStdout(), Now: time.Now}
+		Release: version, Binary: self, Out: cmd.OutOrStdout(), Clock: clock.System{}}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 	defer cancel()
 	return fn(ctx, in)

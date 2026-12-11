@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Call is one authorized invocation. Grant is the only proof of
@@ -72,13 +73,17 @@ type Env struct {
 	Layout   layout.Layout
 	OpsUser  string
 	OpsGroup string
-	Now      func() time.Time
+	Clock    port.Clock
+	IDs      port.IDs
 	Events   event.Publisher
 	Notifier Notifier
 	// CredExec is the airctl binary units run as the credential launcher
 	// (its stable path, not a versioned one).
 	CredExec string
 }
+
+// Now reads the injected clock.
+func (e Env) Now() time.Time { return e.Clock.Now() }
 
 // Notify hands a draft to the notifier, if one is wired.
 func (e Env) Notify(ctx context.Context, d notify.Draft) {

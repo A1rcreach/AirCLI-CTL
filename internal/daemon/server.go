@@ -11,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Server is the socket transport: it accepts connections, reads kernel
@@ -19,6 +20,7 @@ import (
 type Server struct {
 	Dispatcher *dispatch.Dispatcher
 	Log        *slog.Logger
+	Clock      port.Clock
 
 	// IdleTimeout closes idle connections; MaxPerUID bounds connections per uid.
 	IdleTimeout time.Duration
@@ -83,7 +85,7 @@ func (s *Server) handleConn(ctx context.Context, c *net.UnixConn) {
 	}
 	reply := func(r api.Response) bool { return api.WriteFrame(c, r) == nil }
 	for {
-		_ = c.SetReadDeadline(time.Now().Add(s.IdleTimeout))
+		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
 		raw, err := api.ReadFrame(c)
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !isTimeout(err) {

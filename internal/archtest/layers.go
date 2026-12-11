@@ -55,7 +55,7 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 4, "L4.4 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},

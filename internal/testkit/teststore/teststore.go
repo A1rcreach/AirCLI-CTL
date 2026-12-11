@@ -5,9 +5,9 @@ package teststore
 import (
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 )
@@ -17,7 +17,7 @@ var OpsOps = install.OpsGrant
 
 // Seed is the seed a fresh install uses, with ops group "ops".
 func Seed() sqlite.Seed {
-	return sqlite.Seed{AdminGroups: []string{"sudo"}, OpsGroup: "ops", OpsOps: OpsOps, Now: time.Now().Unix()}
+	return sqlite.Seed{AdminGroups: []string{"sudo"}, OpsGroup: "ops", OpsOps: OpsOps, Now: fakes.Start.Unix()}
 }
 
 // Open opens a store at path (created and seeded if absent).

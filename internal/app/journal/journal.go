@@ -11,13 +11,10 @@ package journal
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -139,15 +136,16 @@ type Journal struct {
 	store        port.Store
 	files        port.Files
 	backupRoot   string // <state>/backups
-	now          func() time.Time
+	clock        port.Clock
+	ids          port.IDs
 	recoverers   map[string]Recoverer
 	compensators map[string]Compensator
 }
 
 // New builds a journal over store, keeping backups under backupRoot. It
 // registers the file compensators it owns itself (see files.go).
-func New(store port.Store, files port.Files, backupRoot string, now func() time.Time) *Journal {
-	j := &Journal{store: store, files: files, backupRoot: backupRoot, now: now,
+func New(store port.Store, files port.Files, backupRoot string, clock port.Clock, ids port.IDs) *Journal {
+	j := &Journal{store: store, files: files, backupRoot: backupRoot, clock: clock, ids: ids,
 		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}}
 	j.registerFiles()
 	return j
@@ -176,12 +174,6 @@ func (o *Op) ID() string { return o.rec.ID }
 // Record returns the persisted operation.
 func (o *Op) Record() port.Operation { return o.rec }
 
-func newID() string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return time.Now().UTC().Format("20060102T150405") + "-" + hex.EncodeToString(b[:])
-}
-
 func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
 	if _, ok := j.recoverers[typ]; !ok {
 		return nil, fmt.Errorf("operation type %s has no recoverer", typ)
@@ -190,8 +182,8 @@ func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, pl
 	if err != nil {
 		return nil, err
 	}
-	now := j.now().Unix()
-	o := &Op{j: j, rec: port.Operation{ID: newID(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
+	now := j.clock.Now().Unix()
+	o := &Op{j: j, rec: port.Operation{ID: j.ids.New(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
 	err = j.store.Write(ctx, func(tx port.Tx) error {
 		if check != nil {
 			if err := check(tx); err != nil {
@@ -222,7 +214,7 @@ func (o *Op) BackupDir() (string, error) {
 func (o *Op) save(ctx context.Context, changes ...Change) error {
 	ub, _ := json.Marshal(o.undo)
 	o.rec.Undo = string(ub)
-	o.rec.UpdatedAt = o.j.now().Unix()
+	o.rec.UpdatedAt = o.j.clock.Now().Unix()
 	return o.j.store.Write(ctx, func(tx port.Tx) error {
 		if err := tx.UpdateOp(o.rec); err != nil {
 			return err

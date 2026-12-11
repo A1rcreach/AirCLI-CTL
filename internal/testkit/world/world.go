@@ -11,11 +11,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
@@ -132,7 +133,7 @@ func (w *World) start() {
 	w.DB = db
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	app, err := wiring.Build(wiring.Deps{
-		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
+		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts,
 		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
@@ -148,7 +149,7 @@ func (w *World) start() {
 	if !w.Opts.RealPeer {
 		app.Dispatcher.Resolver = asUID{app.Dispatcher.Resolver, w}
 	}
-	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, MaxPerUID: w.Opts.MaxPerUID}
+	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID}
 	l, err := daemon.Listen(w.sock, 0o600)
 	if err != nil {
 		t.Fatal(err)

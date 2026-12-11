@@ -1,8 +1,6 @@
 package reconcile
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"regexp"
 	"time"
 
@@ -21,7 +19,7 @@ type storedPlan struct {
 
 const maxPlans = 32
 
-var planIDRe = regexp.MustCompile(`^p-[0-9a-f]{16}$`)
+var planIDRe = regexp.MustCompile(`^p-[0-9A-Za-z-]{1,64}$`) // "p-" + port.IDs.New()
 
 func (m *Module) ttl() time.Duration {
 	if m.PlanTTL > 0 {
@@ -63,9 +61,7 @@ func (m *Module) plan(c *module.Call) (any, error) {
 		res.Services = append(res.Services, sp)
 	}
 	if c.Grant.Full() {
-		var b [8]byte
-		_, _ = rand.Read(b[:])
-		res.ID = "p-" + hex.EncodeToString(b[:])
+		res.ID = "p-" + m.Env.IDs.New()
 		exp := now.Add(m.ttl())
 		res.ExpiresAt = exp.Unix()
 		m.mu.Lock()

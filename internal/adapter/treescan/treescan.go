@@ -65,7 +65,9 @@ func (Scanner) Items(_ context.Context, root string) ([]monitor.Item, error) {
 func (Scanner) Walk(ctx context.Context, dir string, l port.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
 	lim := dirwalk.Limits{MaxDepth: l.MaxDepth, MaxEntries: l.MaxEntries}
 	if l.Budget > 0 {
-		lim.Deadline = time.Now().Add(l.Budget)
+		t := time.NewTimer(l.Budget)
+		defer t.Stop()
+		lim.Stop = t.C
 	}
 	skip := func(p string) bool {
 		for _, x := range exclude {

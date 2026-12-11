@@ -9,7 +9,6 @@ import (
 	"os/signal"
 
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -17,9 +16,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/channel/email"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
@@ -59,6 +60,8 @@ type app struct {
 }
 
 func wire(cfg install.Config, log *slog.Logger) (*app, error) {
+	clk := clock.System{}
+	gen := ids.Random{Clock: clk}
 	l := layout.Layout{Root: cfg.Root}
 	fs := &file.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
 	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
@@ -70,7 +73,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		AdminGroups: []string{"sudo"},
 		OpsGroup:    cfg.OpsGroup,
 		OpsOps:      install.OpsGrant,
-		Now:         time.Now().Unix(),
+		Now:         clk.Now().Unix(),
 	})
 	if err != nil {
 		return nil, err
@@ -88,11 +91,11 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
 	backends := backend.NewRegistry(
-		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()}, FS: fs},
+		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}, FS: fs},
 		&nohup.Backend{Root: cfg.Root},
 	)
 	a, err := wiring.Build(wiring.Deps{
-		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Now: time.Now, Log: log,
+		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends,
 		Accounts:   &passwd.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
@@ -116,7 +119,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log}
+	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
 	return &app{server: srv, core: a, units: units, db: db}, nil
 }
 

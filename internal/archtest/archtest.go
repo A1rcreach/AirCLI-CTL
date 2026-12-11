@@ -60,6 +60,12 @@ var thirdParty = map[string][]string{
 	"github.com/spf13/cobra": {"internal/cli", "cmd"},
 }
 
+// randomPkgs build random values; identifiers come from port.IDs.
+var randomPkgs = map[string]bool{"crypto/rand": true, "math/rand": true, "math/rand/v2": true}
+
+// clockReads are the time functions that read the wall clock.
+var clockReads = map[string]bool{"Now": true, "Since": true, "Until": true}
+
 // pureForbidden are standard packages L1/L2 may not import.
 var pureForbidden = map[string]bool{"os": true, "os/exec": true, "net": true, "syscall": true, "database/sql": true}
 
@@ -183,6 +189,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 		add("layer", "package "+pkg+" is not in the layer table")
 	}
 	testkit := strings.HasPrefix(pkg, "internal/testkit")
+	// production is code linked into airctl (not tests, test support or dev tools)
+	production := !isTest && !testkit && !strings.HasPrefix(pkg, "test") && !devTool(pkg) && pkg != "internal/archtest"
 	for _, im := range f.Imports {
 		ip, _ := strconv.Unquote(im.Path.Value)
 		if ip == "os/exec" && pkg != "internal/primitive/execx" && !testkit && !devTool(pkg) && !(isTest && strings.HasPrefix(pkg, "test")) {
@@ -194,6 +202,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
+		}
+		if randomPkgs[ip] && production && pkg != "internal/adapter/ids" {
+			add("ids", ip+" may only be imported by internal/adapter/ids; inject port.IDs")
 		}
 		if pkg == "internal/api" && isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 			add("thirdparty", "the API contract imports the standard library only, not "+ip)
@@ -240,6 +251,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.SelectorExpr:
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
 				add("pure", "L1/L2 must not read the clock (time.Now); inject port.Clock")
+			}
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/adapter/clock" {
+				add("clock", "time."+x.Sel.Name+" reads the clock; inject port.Clock (only internal/adapter/clock calls time.Now)")
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
 				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)

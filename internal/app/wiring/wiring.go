@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/account"
@@ -41,7 +40,8 @@ type Deps struct {
 	Layout     layout.Layout
 	OpsUser    string
 	OpsGroup   string
-	Now        func() time.Time
+	Clock      port.Clock
+	IDs        port.IDs
 	Log        *slog.Logger
 	Store      port.Store
 	Files      port.Files
@@ -81,18 +81,15 @@ type App struct {
 // Build assembles the application from the module contracts (see
 // assemble.go) and checks the operation tables.
 func Build(d Deps) (*App, error) {
-	if d.Now == nil {
-		d.Now = time.Now
-	}
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	bus := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Now, d.Log)
-	j := journal.New(d.Store, d.Files, d.Layout.OpBackups(), d.Now)
+	bus := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Clock, d.Log)
+	j := journal.New(d.Store, d.Files, d.Layout.OpBackups(), d.Clock, d.IDs)
 	// env gives a module the shared settings and a publisher limited to
 	// the event sources its contract declares.
 	env := func(c module.Contract, r *registry) module.Env {
-		e := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now,
+		e := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, IDs: d.IDs,
 			Events: bus.For(c.Emits...), CredExec: d.CredExec}
 		if slices.Contains(c.Requires, "notify.notifier") {
 			e.Notifier = need[module.Notifier](r, "notify.notifier")
@@ -193,7 +190,7 @@ func Build(d Deps) (*App, error) {
 	}
 	pol := built["policy"].(*policy.Module)
 	disp := &dispatch.Dispatcher{Policy: scope(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
-		Resolver: pol, Audit: built["audit"].(*audit.Module), Now: d.Now, Log: d.Log}
+		Resolver: pol, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
 	defs, err := tables(append(opTables(parts, built), disp.Explain())...)
 	if err != nil {
 		return nil, err

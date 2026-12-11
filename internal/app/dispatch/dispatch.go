@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
@@ -54,7 +53,8 @@ type Dispatcher struct {
 	Policy   port.Reader[port.PolicyRepo]
 	Resolver Resolver
 	Audit    Recorder
-	Now      func() time.Time
+	Clock    port.Clock
+	IDs      port.IDs
 	Log      *slog.Logger
 	// Evaluator builds the evaluator over one read of the policy (nil:
 	// authz.New). Tests substitute it to count evaluations.
@@ -246,7 +246,7 @@ func (d *Dispatcher) safeCall(h module.Handler, c *module.Call) (res any, err er
 func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) {
 	sum := sha256.Sum256(raw)
 	entry := audit.Entry{
-		TS: d.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
+		TS: d.Clock.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
 		Request: hex.EncodeToString(sum[:]), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
 		Outcome: "ok", OpID: opID,
 	}

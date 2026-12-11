@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,6 +23,16 @@ func ids(args []string) ([]int64, error) {
 	return out, nil
 }
 
+// title is a notification's title in the reader's language: the catalog
+// text of notify.<topic> with its subject, or the stored title when the
+// topic has no catalog entry.
+func (e *env) title(n api.NotificationInfo) string {
+	if s, ok := e.cat.Lookup("notify." + n.Topic); ok {
+		return strings.ReplaceAll(s, "{subject}", n.Subject)
+	}
+	return n.Title
+}
+
 func (e *env) notifyCmd() *cobra.Command {
 	var p api.NotifyListParams
 	list := &cobra.Command{Use: "list", Short: "your notifications, newest first", Args: cobra.NoArgs,
@@ -38,7 +49,7 @@ func (e *env) notifyCmd() *cobra.Command {
 					if n.Count > 1 {
 						count = fmt.Sprintf(" (x%d)", n.Count)
 					}
-					rows = append(rows, []string{mark + strconv.FormatInt(n.ID, 10), n.Severity, n.Topic, n.Title + count,
+					rows = append(rows, []string{mark + strconv.FormatInt(n.ID, 10), n.Severity, n.Topic, e.title(n) + count,
 						time.Unix(n.LastAt, 0).Format(time.DateTime)})
 				}
 				e.table("ID\tSEV\tTOPIC\tTITLE\tLAST", rows)
@@ -53,7 +64,9 @@ func (e *env) notifyCmd() *cobra.Command {
 	read := &cobra.Command{Use: "read ID...|--all", Short: "mark notifications read",
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.NotifyMarkResult
-			done := func() { fmt.Fprintf(e.out, "%d marked read\n", r.Changed) }
+			done := func() {
+				fmt.Fprintln(e.out, e.cat.T("cli.notify.marked_read", map[string]string{"n": strconv.FormatInt(r.Changed, 10)}))
+			}
 			if all {
 				if len(a) > 0 {
 					return usagef("give ids or --all, not both")
@@ -77,12 +90,16 @@ func (e *env) notifyCmd() *cobra.Command {
 				return err
 			}
 			var r api.NotifyMarkResult
-			return e.call(api.OpNotifyUnread, api.NotifyIDsParams{IDs: n}, &r, func() { fmt.Fprintf(e.out, "%d marked unread\n", r.Changed) })
+			return e.call(api.OpNotifyUnread, api.NotifyIDsParams{IDs: n}, &r, func() {
+				fmt.Fprintln(e.out, e.cat.T("cli.notify.marked_unread", map[string]string{"n": strconv.FormatInt(r.Changed, 10)}))
+			})
 		}}
 	count := &cobra.Command{Use: "count", Short: "how many notifications (and unread)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.NotifyCountResult
-			return e.call(api.OpNotifyCount, api.Empty{}, &r, func() { fmt.Fprintf(e.out, "%d unread of %d\n", r.Unread, r.Total) })
+			return e.call(api.OpNotifyCount, api.Empty{}, &r, func() {
+				fmt.Fprintln(e.out, e.cat.T("cli.notify.count", map[string]string{"unread": strconv.FormatInt(int64(r.Unread), 10), "total": strconv.FormatInt(int64(r.Total), 10)}))
+			})
 		}}
 	return group("notify", "your notification inbox", list, read, unread, count)
 }

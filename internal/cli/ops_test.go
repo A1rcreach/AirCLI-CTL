@@ -26,7 +26,7 @@ func opOf(path []string) api.Op {
 // One name per concept: every command is named after its operation and
 // every operation a user can issue has a command.
 func TestCommandsMatchOperations(t *testing.T) {
-	root := NewRoot(io.Discard, strings.NewReader(""))
+	root := NewRoot(io.Discard, strings.NewReader(""), "en")
 	seen := map[api.Op]bool{}
 	var walk func(c *cobra.Command, path []string)
 	walk = func(c *cobra.Command, path []string) {

@@ -31,6 +31,7 @@ var Layers = []Layer{
 	// L0: the wire contract and the error kinds every layer reports.
 	{"internal/fault", 0, 0, "L0 错误种类", nil},
 	{"internal/api", 0, 1, "L0 契约", nil},
+	{"internal/i18n", 0, 2, "L0 消息目录", nil},
 
 	// L1 domain (pure). validate is the domain's own base.
 	{"internal/domain/validate", 1, 0, "L1 领域底座", []string{"internal/fault"}},
@@ -59,8 +60,8 @@ var Layers = []Layer{
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
-	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient"}},
-	{"internal/webui", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient"}},
+	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n"}},
+	{"internal/webui", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},

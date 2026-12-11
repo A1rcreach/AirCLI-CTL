@@ -200,6 +200,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `port.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
 - **配置**：`/etc/airctl/config.json` 必须是单个 JSON 对象；空文件、未知字段、重复字段、尾随数据、缺少必填字段（`root`、`ops_user`、`ops_group`、`unit_dir`、`sshd_config_dir`、`sshd`、`ssh_unit`、`apt_get`、`socket`）、类型或取值错误一律拒绝启动，错误一次列出全部问题并写明字段（`app/install.ParseConfig`）。环境分文件（§12）尚未实现。
 - **通用小工具**：不建 `common`/`utils` 包。切片与映射操作一律用标准库 `slices`、`maps`（原先 4 份手写 `contains`、去重排序、取有序键都已换掉）；"路径是否在目录之下"只有 `domain/validate.Within` 一个实现（`monitor.Under` 已删除），领域、用例与适配器共用；文件系统路径操作在 `primitive/fsx`。
+- **国际化**：L0 `internal/i18n` 是唯一的消息目录（嵌入 `catalog/en.json`、`catalog/zh-CN.json`，扁平键值，`{name}` 命名占位符，只用标准库）。键空间：`err.*`（每个 `api.Code` 一条，`Code.MessageKey()`）、`cli.*`（命令帮助按命令路径 `cli.cmd.airctl.<路径>`、确认提示、通知计数）、`notify.<topic>`（通知标题，占位符 `{subject}`）、`web.*`。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为"本地化标题（AIR-码）：守护进程的详情"。本地页面经 `GET /api/i18n/{lang}` 取同一目录渲染通知标题。测试保证每个键在每种语言都有、占位符一致、每个命令与每个错误码都有文案。
 - **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`adapter/systemdbus` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
 - **后台循环**由 `wiring.Scheduler` 启动：审计锚定、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
@@ -335,6 +336,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 cmd/airctl/                 组合根；credexec/ 是 __credexec 进程入口
 internal/
   api/                      L0 线协议：op 表、类型、AIR-* 码、帧
+  i18n/                     L0 消息目录（嵌入的 en、zh-CN）
   fault/                    L0 错误种类
   domain/                   L1 纯领域
     access/ account/ audit/ layout/ monitor/ notify/ reconcile/ secretref/ service/ sshd/ sshkey/ unit/ validate/

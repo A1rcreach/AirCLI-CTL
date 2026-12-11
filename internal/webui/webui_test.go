@@ -113,3 +113,17 @@ func TestActionsBecomeNotifyOps(t *testing.T) {
 		}
 	}
 }
+
+// The page reads the same catalog as the CLI.
+func TestCatalogServed(t *testing.T) {
+	s, link, _ := setup(t)
+	u, _ := url.Parse(link)
+	ck := do(s, "GET", u.RequestURI(), "", "", nil).Result().Cookies()[0].Value
+	w := do(s, "GET", "/api/i18n/zh-CN", ck, "", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"web.notify.title":"通知"`) {
+		t.Fatalf("zh-CN catalog: %d %s", w.Code, w.Body.String()[:min(200, w.Body.Len())])
+	}
+	if w := do(s, "GET", "/api/i18n/xx", "", "", nil); w.Code == http.StatusOK {
+		t.Fatal("catalog served without a session")
+	}
+}

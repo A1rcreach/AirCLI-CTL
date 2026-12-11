@@ -62,10 +62,10 @@ func (e *env) reconcileCmd() *cobra.Command {
 	apply := e.yesFlag(&cobra.Command{Use: "apply PLAN-ID", Short: "run the plan's permitted corrections if the state is unchanged (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if !e.yes {
-				fmt.Fprintf(e.out, "apply plan %s? [y/N] ", a[0])
+				fmt.Fprintf(e.out, "apply plan %s? %s ", a[0], e.cat.T("cli.confirm.suffix", nil))
 				line, _ := bufio.NewReader(e.in).ReadString('\n')
 				if l := strings.ToLower(strings.TrimSpace(line)); l != "y" && l != "yes" {
-					return usagef("not confirmed (use --yes)")
+					return usagef("%s", e.cat.T("cli.confirm.refused", nil))
 				}
 			}
 			var r api.ApplyResult

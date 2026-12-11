@@ -10,18 +10,19 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2841
+      "loc": 2842
     },
     {
       "level": 0,
       "label": "L0 契约 api",
       "names": [
         "L0 契约",
+        "L0 消息目录",
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 2,
-      "loc": 1095
+      "packages": 3,
+      "loc": 1259
     },
     {
       "level": 1,
@@ -87,7 +88,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 1674
+      "loc": 1754
     },
     {
       "level": 7,
@@ -97,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 555
+      "loc": 557
     }
   ],
   "nodes": [
@@ -109,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 410,
+      "loc": 412,
       "testLoc": 18,
       "files": [
         {
@@ -130,7 +131,7 @@
         },
         {
           "name": "main.go",
-          "loc": 22
+          "loc": 24
         },
         {
           "name": "ui.go",
@@ -671,7 +672,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1032,
+      "loc": 1043,
       "testLoc": 79,
       "files": [
         {
@@ -680,13 +681,13 @@
         },
         {
           "name": "wire.go",
-          "loc": 147
+          "loc": 158
         }
       ],
       "imports": 0,
       "importedBy": 21,
-      "x": 0,
-      "y": 0,
+      "x": 70,
+      "y": 29.6,
       "z": 12
     },
     {
@@ -1276,7 +1277,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 442,
+      "loc": 443,
       "testLoc": 136,
       "files": [
         {
@@ -1285,7 +1286,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 99
+          "loc": 100
         }
       ],
       "imports": 0,
@@ -1302,8 +1303,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1364,
-      "testLoc": 55,
+      "loc": 1437,
+      "testLoc": 117,
       "files": [
         {
           "name": "commands.go",
@@ -1315,7 +1316,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 88
+          "loc": 105
         },
         {
           "name": "reconcile.go",
@@ -1323,7 +1324,7 @@
         },
         {
           "name": "root.go",
-          "loc": 170
+          "loc": 226
         },
         {
           "name": "secret.go",
@@ -1338,7 +1339,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 1,
       "x": 35,
       "y": 14.8,
@@ -1704,6 +1705,28 @@
       "x": 38,
       "y": 0,
       "z": 0
+    },
+    {
+      "id": "internal/i18n",
+      "layer": "L0 消息目录",
+      "level": 0,
+      "sub": 2,
+      "group": "i18n",
+      "module": "i18n",
+      "doc": "Package i18n is the message catalog shared by the CLI, the local web page and notification rendering: one embedded JSON file per locale (catalog/\u003clocale\u003e.json, a flat key → text map).",
+      "loc": 153,
+      "testLoc": 55,
+      "files": [
+        {
+          "name": "i18n.go",
+          "loc": 153
+        }
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": 0,
+      "y": 0,
+      "z": 24
     },
     {
       "id": "internal/port",
@@ -2076,15 +2099,15 @@
       "group": "webui",
       "module": "webui",
       "doc": "Package webui is the local notification page behind `airctl ui`.",
-      "loc": 203,
-      "testLoc": 115,
+      "loc": 210,
+      "testLoc": 129,
       "files": [
         {
           "name": "webui.go",
-          "loc": 203
+          "loc": 210
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 1,
       "x": -35,
       "y": -14.8,
@@ -3207,6 +3230,10 @@
       "to": "internal/apiclient"
     },
     {
+      "from": "internal/cli",
+      "to": "internal/i18n"
+    },
+    {
       "from": "internal/daemon",
       "to": "internal/api"
     },
@@ -3427,15 +3454,19 @@
       "to": "internal/apiclient"
     },
     {
+      "from": "internal/webui",
+      "to": "internal/i18n"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
-    "packages": 76,
-    "loc": 25186,
-    "testLoc": 5258,
-    "edges": 328,
+    "packages": 77,
+    "loc": 25433,
+    "testLoc": 5389,
+    "edges": 330,
     "violations": 0,
     "unassigned": 0
   }

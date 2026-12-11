@@ -15,6 +15,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
 // ExitUnavailable is the exit status when the daemon cannot be reached.
@@ -26,12 +27,66 @@ type env struct {
 	yes    bool
 	out    io.Writer
 	in     io.Reader
+	cat    *i18n.Catalog
+}
+
+// LangFlag is the persistent flag that selects the message language. The
+// composition root reads it before the tree is built (help texts are
+// localized at construction); see Language.
+const LangFlag = "lang"
+
+// Language picks the message locale: --lang, then AIRCTL_LANG, then the
+// POSIX locale variables (LC_ALL, LC_MESSAGES, LANG); the catalog's
+// fallback (en) otherwise. getenv is os.Getenv in the binary.
+func Language(args []string, getenv func(string) string) string {
+	flag := ""
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, "--"+LangFlag+"="); ok {
+			flag = v
+		} else if a == "--"+LangFlag && i+1 < len(args) {
+			flag = args[i+1]
+		}
+	}
+	return i18n.Resolve(flag, getenv("AIRCTL_LANG"), getenv("LC_ALL"), getenv("LC_MESSAGES"), getenv("LANG"))
+}
+
+// Localize replaces every command's short help with the catalog text of
+// its key, cli.cmd.<command path with dots> (commands without a key keep
+// their text).
+func Localize(root *cobra.Command, lang string) {
+	cat := i18n.For(lang)
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		if s, ok := cat.Lookup(commandKey(c)); ok {
+			c.Short = s
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
+}
+
+func commandKey(c *cobra.Command) string {
+	return "cli.cmd." + strings.ReplaceAll(c.CommandPath(), " ", ".")
+}
+
+// ErrorText renders an error for the terminal: API errors get the
+// catalog title of their code, then the daemon's detail.
+func ErrorText(err error, lang string) string {
+	var ae *api.Error
+	if !errors.As(err, &ae) {
+		return err.Error()
+	}
+	cat := i18n.For(lang)
+	detail := strings.TrimPrefix(err.Error(), string(ae.Code)+": ")
+	return cat.T("cli.error", map[string]string{"title": cat.T(ae.Code.MessageKey(), nil), "code": string(ae.Code), "detail": detail})
 }
 
 // NewRoot builds the command tree. Extra local commands (daemon, admin)
 // are added by the composition root.
-func NewRoot(out io.Writer, in io.Reader) *cobra.Command {
-	e := &env{out: out, in: in}
+func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
+	e := &env{out: out, in: in, cat: i18n.For(lang)}
 	root := &cobra.Command{
 		Use:           "airctl",
 		Short:         "AirCreach server control (talks to airctld)",
@@ -41,6 +96,7 @@ func NewRoot(out io.Writer, in io.Reader) *cobra.Command {
 	root.SetOut(out)
 	root.PersistentFlags().StringVar(&e.socket, "socket", apiclient.DefaultSocket, "daemon socket")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
+	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
 		e.whoami(), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(),
@@ -121,10 +177,10 @@ func (e *env) confirm(prompt string) error {
 	if e.yes {
 		return nil
 	}
-	fmt.Fprintf(e.out, "%s [y/N] ", prompt)
+	fmt.Fprintf(e.out, "%s %s ", prompt, e.cat.T("cli.confirm.suffix", nil))
 	line, _ := bufio.NewReader(e.in).ReadString('\n')
 	if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-		return usagef("not confirmed (use --yes)")
+		return usagef("%s", e.cat.T("cli.confirm.refused", nil))
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // MaxFrame bounds a single frame (request or response).
@@ -50,6 +51,16 @@ const (
 	// CodeUnsupported: the service's backend cannot do this (nohup is observe-only).
 	CodeUnsupported Code = "AIR-UNSUPPORTED"
 )
+
+// Codes lists every error code (the message catalog has an err.* text
+// for each, see MessageKey).
+var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported}
+
+// MessageKey is the catalog key of the code's user-facing title:
+// "err." + the code without its prefix, lower case.
+func (c Code) MessageKey() string {
+	return "err." + strings.ToLower(strings.TrimPrefix(string(c), string(CodeInvalid[:4])))
+}
 
 // ExitCode maps an error code to the CLI exit status.
 func (c Code) ExitCode() int {

@@ -17,10 +17,12 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
 //go:embed static/index.html static/app.js
@@ -107,6 +109,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := static.ReadFile("static/app.js")
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(b)
+	case strings.HasPrefix(r.URL.Path, "/api/i18n/") && r.Method == http.MethodGet:
+		// the shared message catalog (same embedded files as the CLI);
+		// an unsupported locale gets the fallback catalog
+		h.Set("Content-Type", "application/json")
+		_, _ = w.Write(i18n.For(i18n.Resolve(strings.TrimPrefix(r.URL.Path, "/api/i18n/"))).JSON())
 	case r.URL.Path == "/api/list" && r.Method == http.MethodGet:
 		q := r.URL.Query()
 		before, _ := strconv.ParseInt(q.Get("before"), 10, 64)

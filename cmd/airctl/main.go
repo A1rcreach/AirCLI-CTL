@@ -11,12 +11,14 @@ import (
 var version = "dev"
 
 func main() {
-	root := cli.NewRoot(os.Stdout, os.Stdin)
+	lang := cli.Language(os.Args[1:], os.Getenv)
+	root := cli.NewRoot(os.Stdout, os.Stdin, lang)
 	root.Version = version
 	addLocalCommands(root)
+	cli.Localize(root, lang)
 	err := root.Execute()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "airctl:", err)
+		fmt.Fprintln(os.Stderr, "airctl:", cli.ErrorText(err, lang))
 	}
 	os.Exit(cli.ExitCode(err))
 }

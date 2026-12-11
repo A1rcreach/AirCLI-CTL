@@ -106,8 +106,8 @@ func Check(root string) ([]Violation, error) {
 		}
 		for _, im := range f.Imports {
 			ip, _ := strconv.Unquote(im.Path.Value)
-			if ip == "os/exec" && !isTest && pkgRel != "internal/platform/execx" {
-				out = append(out, Violation{rel, "exec", "os/exec may only be imported by internal/platform/execx"})
+			if ip == "os/exec" && !isTest && pkgRel != "internal/platform/execx" && !strings.HasPrefix(pkgRel, "internal/testkit") {
+				out = append(out, Violation{rel, "exec", "os/exec may only be imported by internal/platform/execx (and test support)"})
 			}
 			if !strings.HasPrefix(ip, Module+"/") || isTest && pkgRel == "internal/archtest" {
 				continue

@@ -17,6 +17,7 @@
 | Manager | `ListUnitsByPatterns(as states, as patterns)` | v230 | service list --all |
 | Manager | `ListUnitFilesByPatterns(as states, as patterns)` | v230 | 未加载的 unit 文件 |
 | Manager | `StartTransientUnit(s name, s mode, a(sv) props, a(sa(sv)) aux) → o` | v206 | apt install |
+| Manager | `ResetFailedUnit(s)` | 早于 v200 | 清除失败的临时单元（apt install） |
 | Manager 信号 | `JobRemoved(u id, o job, s unit, s result)` | 早于 v200 | job 完成 |
 | Manager 信号 | `UnitNew` / `UnitRemoved` / `Reloading` | 早于 v200 | |
 | Properties 信号 | `PropertiesChanged` on unit 路径 | 早于 v200 | 状态订阅 |

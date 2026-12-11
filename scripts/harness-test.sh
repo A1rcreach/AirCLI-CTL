@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Builds the harness-tagged tests and runs them inside test/harness (real
+# systemd in private namespaces). Needs passwordless sudo. KEEP=1 leaves
+# the harness running afterwards.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BIN=$PWD/.harness-bin
+mkdir -p "$BIN"
+H=test/harness/harness.sh
+pkgs=$(grep -rl --include='*_test.go' '^//go:build harness' internal test 2>/dev/null | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
+trap '[ "${KEEP:-}" = 1 ] || $H down' EXIT
+$H down >/dev/null 2>&1 || true
+$H up >/dev/null
+rc=0
+for p in $pkgs; do
+  n=$(basename "$p")
+  go test -c -race -tags harness -o "$BIN/$n.test" "$p"
+  echo "== $p"
+  if ! $H exec "$BIN/$n.test" -test.count=1 -test.v -test.run "${RUN:-.}" "$@"; then rc=1; fi
+done
+exit $rc

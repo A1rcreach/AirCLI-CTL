@@ -126,3 +126,19 @@ func AbsPath(s string) error {
 func Within(base, p string) bool {
 	return p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")
 }
+
+// Version validates a release version ("1.2.3", "1.2.3-rc1", "dev").
+func Version(s string) error {
+	if s == "" || len(s) > 64 {
+		return errf("invalid version %q", s)
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '+') {
+			return errf("invalid version %q", s)
+		}
+	}
+	if s[0] == '.' || s[0] == '-' {
+		return errf("invalid version %q", s)
+	}
+	return nil
+}

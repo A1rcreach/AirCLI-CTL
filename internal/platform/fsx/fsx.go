@@ -514,3 +514,20 @@ func (d *Dir) SetEntryOwnerMode(name string, mode uint32, uid, gid int) error {
 	}
 	return nil
 }
+
+// Symlink atomically points name at target (temp link + renameat).
+func (d *Dir) Symlink(target, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf(".%s.airctl-%d", name, os.Getpid())
+	_ = unix.Unlinkat(d.fd, tmp, 0)
+	if err := unix.Symlinkat(target, d.fd, tmp); err != nil {
+		return wrap(d.join(tmp), err)
+	}
+	if err := unix.Renameat(d.fd, tmp, d.fd, name); err != nil {
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return wrap(d.join(name), err)
+	}
+	return unix.Fsync(d.fd)
+}

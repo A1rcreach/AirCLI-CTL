@@ -1,4 +1,4 @@
-package main
+package release
 
 import (
 	"bytes"
@@ -33,7 +33,7 @@ func DefaultConfig() Config {
 		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock"}
 }
 
-func (c Config) validate() error {
+func (c Config) Validate() error {
 	for _, p := range []string{c.Root, c.UnitDir, c.SshdConfig, c.SshdBinary, c.AptGet, c.Socket} {
 		if err := validate.AbsPath(p); err != nil {
 			return err
@@ -51,11 +51,21 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
-	c := DefaultConfig()
+	c, err := parseConfig(b)
+	if err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+func decodeStrict(b []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		return Config{}, fmt.Errorf("config %s: %w", path, err)
+	if err := dec.Decode(v); err != nil {
+		return err
 	}
-	return c, c.validate()
+	if dec.More() {
+		return fmt.Errorf("trailing data")
+	}
+	return nil
 }

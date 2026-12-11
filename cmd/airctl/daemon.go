@@ -28,6 +28,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/sshdcfg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/unitfiles"
+	"github.com/A1rcreach/AirCLI-CTL/internal/release"
 	"github.com/A1rcreach/AirCLI-CTL/internal/store"
 )
 
@@ -36,7 +37,7 @@ func daemonCmd() *cobra.Command {
 	c := &cobra.Command{Use: "daemon", Short: "run airctld (started by systemd)", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runDaemon(config, listen) }}
 	c.Flags().StringVar(&listen, "listen", "", "listen on this socket path instead of socket activation")
-	c.Flags().StringVar(&config, "config", ConfigPath, "configuration file")
+	c.Flags().StringVar(&config, "config", release.ConfigPath, "configuration file")
 	_ = c.Flags().MarkHidden("config")
 	return c
 }
@@ -49,7 +50,7 @@ type app struct {
 	db     *store.DB
 }
 
-func wire(cfg Config, log *slog.Logger) (*app, error) {
+func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
 	fs := &files.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
 	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch()} {
@@ -100,7 +101,7 @@ func runDaemon(configPath, listen string) error {
 		return fmt.Errorf("airctl daemon must run as root")
 	}
 	syscall.Umask(0o077)
-	cfg, err := LoadConfig(configPath)
+	cfg, err := release.LoadConfig(configPath)
 	if err != nil {
 		return err
 	}

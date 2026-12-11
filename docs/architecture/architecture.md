@@ -198,6 +198,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 - **时间**一律注入 `port.Clock`；只有 `adapter/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
 - **ID** 一律来自 `port.IDs`（`New()` 时间有序的 ID，`Token()` 256 位令牌）；只有 `adapter/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。webui 经组合根注入令牌源。
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `port.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
+- **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`adapter/systemdbus` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
 - **后台循环**由 `wiring.Scheduler` 启动：审计锚定、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
 
@@ -337,7 +338,7 @@ internal/
     access/ account/ audit/ layout/ monitor/ notify/ reconcile/ secretref/ service/ sshd/ sshkey/ unit/ validate/
   port/                     L2 端口（按消费方拆分）
   primitive/                L3a 原语
-    dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/
+    dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/ retry/
   adapter/                  L3b 适配器（按技术命名）
     backend/{systemd,nohup}/ channel/email/ clock/ docker/ ids/ dpkg/ file/ journald/ passwd/ privdrop/ proc/
     snapshot/ sqlite/ sshd/ sshkeygen/ systemdbus/ systemdcreds/ treescan/ treewatch/ unitfile/

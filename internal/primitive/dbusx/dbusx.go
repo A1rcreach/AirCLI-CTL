@@ -187,6 +187,10 @@ func (m *Conn) Close() error {
 	return m.conn.Close()
 }
 
+// Connected reports whether the bus connection is still up (false after
+// the bus dropped it, e.g. dbus-daemon restarted, or after Close).
+func (m *Conn) Connected() bool { return m.conn.Connected() }
+
 func (m *Conn) mgr() dbus.BusObject { return m.conn.Object(busName, mgrPath) }
 
 func (m *Conn) dispatch() {

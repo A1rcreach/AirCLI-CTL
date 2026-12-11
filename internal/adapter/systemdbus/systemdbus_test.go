@@ -155,3 +155,22 @@ func TestTransientUnit(t *testing.T) {
 		t.Fatalf("log %v", log)
 	}
 }
+
+// A dropped bus connection is replaced on the next call.
+func TestReconnectsAfterDrop(t *testing.T) {
+	f, m := setup(t)
+	ctx := context.Background()
+	f.Add(&fakesystemd.Unit{Name: "demo.service", User: "ops", Group: "ops"})
+	old := m.c
+	_ = old.Close() // what the bus does when dbus-daemon restarts
+	if _, err := m.Status(ctx, "demo.service"); err != nil {
+		t.Fatalf("status after drop: %v", err)
+	}
+	if m.c == old || !m.c.Connected() {
+		t.Fatal("not reconnected")
+	}
+	_ = m.c.Close()
+	if r, err := m.Start(ctx, "demo.service"); err != nil || r != "done" {
+		t.Fatalf("start after drop: %v %v", r, err)
+	}
+}

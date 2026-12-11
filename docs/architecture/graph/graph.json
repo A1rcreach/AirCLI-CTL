@@ -52,8 +52,8 @@
         "L3b 适配器"
       ],
       "z": 270,
-      "packages": 28,
-      "loc": 5382
+      "packages": 29,
+      "loc": 5531
     },
     {
       "level": 4,
@@ -97,7 +97,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 553
+      "loc": 555
     }
   ],
   "nodes": [
@@ -109,12 +109,12 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 408,
+      "loc": 410,
       "testLoc": 18,
       "files": [
         {
           "name": "admin.go",
-          "loc": 107
+          "loc": 109
         },
         {
           "name": "credexec.go",
@@ -140,7 +140,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 35,
+      "imports": 36,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -484,8 +484,8 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1245,
-      "testLoc": 190,
+      "loc": 1273,
+      "testLoc": 229,
       "files": [
         {
           "name": "monitor.go",
@@ -497,13 +497,13 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 915
+          "loc": 943
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 3,
       "x": -79.2,
       "y": -131.4,
@@ -561,15 +561,15 @@
       "group": "adapter",
       "module": "adapter/systemdbus",
       "doc": "Package systemdbus implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
-      "loc": 133,
-      "testLoc": 157,
+      "loc": 209,
+      "testLoc": 176,
       "files": [
         {
           "name": "systemdbus.go",
-          "loc": 133
+          "loc": 209
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 1,
       "x": 59.7,
       "y": -141.3,
@@ -1787,12 +1787,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 551,
+      "loc": 555,
       "testLoc": 12,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 551
+          "loc": 555
         }
       ],
       "external": [
@@ -1800,7 +1800,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 34,
+      "x": 38,
       "y": 0,
       "z": 270
     },
@@ -1825,8 +1825,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 17,
-      "y": 29.4,
+      "x": 23.7,
+      "y": 29.7,
       "z": 270
     },
     {
@@ -1847,8 +1847,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -17,
-      "y": 29.4,
+      "x": -8.5,
+      "y": 37,
       "z": 270
     },
     {
@@ -1876,8 +1876,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": -34,
-      "y": 0,
+      "x": -34.2,
+      "y": 16.5,
       "z": 270
     },
     {
@@ -1901,8 +1901,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -17,
-      "y": -29.4,
+      "x": -34.2,
+      "y": -16.5,
       "z": 270
     },
     {
@@ -1923,8 +1923,30 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 17,
-      "y": -29.4,
+      "x": -8.5,
+      "y": -37,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/retry",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package retry runs an operation a bounded number of times with exponential backoff.",
+      "loc": 41,
+      "testLoc": 39,
+      "files": [
+        {
+          "name": "retry.go",
+          "loc": 41
+        }
+      ],
+      "imports": 0,
+      "importedBy": 3,
+      "x": 23.7,
+      "y": -29.7,
       "z": 270
     },
     {
@@ -2234,6 +2256,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/primitive/retry"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/webui"
     },
     {
@@ -2429,6 +2455,10 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/adapter/sqlite",
+      "to": "internal/primitive/retry"
+    },
+    {
       "from": "internal/adapter/sshd",
       "to": "internal/domain/sshd"
     },
@@ -2459,6 +2489,10 @@
     {
       "from": "internal/adapter/systemdbus",
       "to": "internal/primitive/dbusx"
+    },
+    {
+      "from": "internal/adapter/systemdbus",
+      "to": "internal/primitive/retry"
     },
     {
       "from": "internal/adapter/systemdcreds",
@@ -3386,10 +3420,10 @@
     }
   ],
   "stats": {
-    "packages": 75,
-    "loc": 25033,
-    "testLoc": 5110,
-    "edges": 322,
+    "packages": 76,
+    "loc": 25184,
+    "testLoc": 5207,
+    "edges": 325,
     "violations": 0,
     "unassigned": 0
   }

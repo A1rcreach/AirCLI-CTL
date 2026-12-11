@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 )
 
 func adminCmd() *cobra.Command {
@@ -84,16 +85,17 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 // postInstall waits for the daemon and reports health.
 func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	var c *apiclient.Client
-	var err error
-	for i := 0; i < 100; i++ {
-		if c, err = apiclient.Dial(cfg.Socket); err == nil {
-			if err = c.Call(api.OpSystemWhoami, struct{}{}, &api.WhoamiResult{}); err == nil {
-				break
-			}
+	// the daemon starts on the first connection; give it about 20 s
+	wait := retry.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
+	err := retry.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
+		if c, err = apiclient.Dial(cfg.Socket); err != nil {
+			return err
+		}
+		if err = c.Call(api.OpSystemWhoami, struct{}{}, &api.WhoamiResult{}); err != nil {
 			c.Close()
 		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("daemon did not answer after install: %w", err)
 	}

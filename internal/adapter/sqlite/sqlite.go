@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
@@ -19,8 +20,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 
-	_ "modernc.org/sqlite" // driver
+	driver "modernc.org/sqlite"
 )
 
 // schema creates a fresh database. There is no schema version and no
@@ -214,9 +216,35 @@ func (s *DB) create(seed Seed) error {
 	return tx.Commit()
 }
 
+// busyRetry bounds starting a transaction while another connection holds
+// the write lock: busy_timeout (5 s) already waits inside SQLite; this
+// adds 3 more tries with backoff before giving up.
+var busyRetry = retry.Policy{Attempts: 4, Base: 50 * time.Millisecond, Max: 500 * time.Millisecond}
+
+// busy reports SQLITE_BUSY or SQLITE_LOCKED (any extended code).
+func busy(err error) bool {
+	var se *driver.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	c := se.Code() & 0xff
+	return c == 5 || c == 6
+}
+
+// begin starts a transaction (BEGIN IMMEDIATE, from the DSN), retrying
+// while the database is busy. Only BEGIN is retried: fn never runs twice.
+func (s *DB) begin(ctx context.Context) (*sql.Tx, error) {
+	var tx *sql.Tx
+	err := retry.Do(ctx, busyRetry, busy, func() (err error) {
+		tx, err = s.db.BeginTx(ctx, nil)
+		return err
+	})
+	return tx, err
+}
+
 // Read runs fn in a transaction that is rolled back afterwards.
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -226,7 +254,7 @@ func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
 
 // Write runs fn in a transaction committed when fn returns nil.
 func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}

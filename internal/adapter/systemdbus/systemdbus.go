@@ -6,10 +6,13 @@ package systemdbus
 import (
 	"context"
 	"errors"
+	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dbusx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 )
 
 // mapErr turns a bus failure into an error of the matching kind.
@@ -27,10 +30,22 @@ func mapErr(err error) error {
 	return fault.New(fault.Unit, "%s", ue.Msg)
 }
 
-// Manager is port.Units over a systemd bus connection.
-type Manager struct{ c *dbusx.Conn }
+// Manager is port.Units over a systemd bus connection. When the bus
+// drops the connection (dbus-daemon restart) the next call reconnects,
+// with bounded retries; read-only calls that fail because the
+// connection dropped mid-call are retried on the new connection, calls
+// that change units are not (the job may already have been queued).
+type Manager struct {
+	addr string
+
+	mu sync.Mutex
+	c  *dbusx.Conn
+}
 
 var _ port.Units = (*Manager)(nil)
+
+// redial bounds reconnecting: 4 tries over about 1.5 s.
+var redial = retry.Policy{Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second}
 
 // Dial connects to the bus at addr ("" = system bus).
 func Dial(addr string) (*Manager, error) {
@@ -38,58 +53,116 @@ func Dial(addr string) (*Manager, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return &Manager{c}, nil
+	return &Manager{addr: addr, c: c}, nil
 }
 
 // Close closes the connection.
-func (m *Manager) Close() error { return m.c.Close() }
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.c.Close()
+}
+
+// live returns a connected bus connection, reconnecting if the bus
+// dropped the previous one.
+func (m *Manager) live(ctx context.Context) (*dbusx.Conn, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.c.Connected() {
+		return m.c, nil
+	}
+	err := retry.Do(ctx, redial, func(error) bool { return true }, func() error {
+		c, err := dbusx.Dial(m.addr)
+		if err == nil {
+			_ = m.c.Close()
+			m.c = c
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fault.New(fault.Unit, "reconnect to systemd: %w", err)
+	}
+	return m.c, nil
+}
+
+// call runs one bus call on a live connection. idempotent calls are
+// retried (bounded) when the connection dropped during the call.
+func (m *Manager) call(ctx context.Context, idempotent bool, fn func(*dbusx.Conn) error) error {
+	attempts := 1
+	if idempotent {
+		attempts = redial.Attempts
+	}
+	var c *dbusx.Conn
+	return retry.Do(ctx, retry.Policy{Attempts: attempts, Base: redial.Base, Max: redial.Max},
+		func(error) bool { return c != nil && !c.Connected() },
+		func() error {
+			var err error
+			if c, err = m.live(ctx); err != nil {
+				c = nil
+				return err
+			}
+			return fn(c)
+		})
+}
 
 func job(r dbusx.JobResult, err error) (port.JobResult, error) {
 	return port.JobResult(r), mapErr(err)
 }
 
 // Reload reloads unit files.
-func (m *Manager) Reload(ctx context.Context) error { return mapErr(m.c.Reload(ctx)) }
+func (m *Manager) Reload(ctx context.Context) error {
+	return mapErr(m.call(ctx, true, func(c *dbusx.Conn) error { return c.Reload(ctx) }))
+}
 
 // Start starts a unit and waits for the job.
 func (m *Manager) Start(ctx context.Context, unit string) (port.JobResult, error) {
-	return job(m.c.Start(ctx, unit))
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Start(ctx, unit); return err })
+	return job(r, err)
 }
 
 // Stop stops a unit and waits for the job.
 func (m *Manager) Stop(ctx context.Context, unit string) (port.JobResult, error) {
-	return job(m.c.Stop(ctx, unit))
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Stop(ctx, unit); return err })
+	return job(r, err)
 }
 
 // Restart restarts a unit and waits for the job.
 func (m *Manager) Restart(ctx context.Context, unit string) (port.JobResult, error) {
-	return job(m.c.Restart(ctx, unit))
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Restart(ctx, unit); return err })
+	return job(r, err)
 }
 
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
 func (m *Manager) ReloadOrRestart(ctx context.Context, unit string) (port.JobResult, error) {
-	return job(m.c.ReloadOrRestart(ctx, unit))
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.ReloadOrRestart(ctx, unit); return err })
+	return job(r, err)
 }
 
 // Enable enables a unit file and reloads.
 func (m *Manager) Enable(ctx context.Context, unit string) error {
-	return mapErr(m.c.Enable(ctx, unit))
+	return mapErr(m.call(ctx, false, func(c *dbusx.Conn) error { return c.Enable(ctx, unit) }))
 }
 
 // Disable disables a unit file and reloads.
 func (m *Manager) Disable(ctx context.Context, unit string) error {
-	return mapErr(m.c.Disable(ctx, unit))
+	return mapErr(m.call(ctx, false, func(c *dbusx.Conn) error { return c.Disable(ctx, unit) }))
 }
 
 // Status returns structured unit properties.
 func (m *Manager) Status(ctx context.Context, unit string) (port.UnitStatus, error) {
-	s, err := m.c.Status(ctx, unit)
+	var s dbusx.UnitStatus
+	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { s, err = c.Status(ctx, unit); return err })
 	return port.UnitStatus(s), mapErr(err)
 }
 
 // List returns loaded units and unit files matching pattern.
 func (m *Manager) List(ctx context.Context, pattern string) ([]port.UnitListEntry, error) {
-	es, err := m.c.List(ctx, pattern)
+	var es []dbusx.UnitListEntry
+	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { es, err = c.List(ctx, pattern); return err })
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -104,7 +177,8 @@ var kinds = map[string]string{dbusx.EventChanged: port.UnitChanged, dbusx.EventJ
 
 // Watch subscribes to state changes of units until ctx ends.
 func (m *Manager) Watch(ctx context.Context, units []string) (<-chan port.UnitEvent, error) {
-	in, err := m.c.Watch(ctx, units)
+	var in <-chan dbusx.Event
+	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { in, err = c.Watch(ctx, units); return err })
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -123,11 +197,13 @@ func (m *Manager) Watch(ctx context.Context, units []string) (<-chan port.UnitEv
 
 // RunTransient runs argv as a transient oneshot service and waits for it.
 func (m *Manager) RunTransient(ctx context.Context, name string, argv []string, env []string) (port.JobResult, int32, error) {
-	r, code, err := m.c.RunTransient(ctx, name, argv, env)
+	var r dbusx.JobResult
+	var code int32
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, code, err = c.RunTransient(ctx, name, argv, env); return err })
 	return port.JobResult(r), code, mapErr(err)
 }
 
 // ResetFailed clears a unit's failed state and start-rate counter.
 func (m *Manager) ResetFailed(ctx context.Context, unit string) error {
-	return mapErr(m.c.ResetFailed(ctx, unit))
+	return mapErr(m.call(ctx, false, func(c *dbusx.Conn) error { return c.ResetFailed(ctx, unit) }))
 }

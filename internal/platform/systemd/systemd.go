@@ -474,3 +474,11 @@ func ObjectPath(unit string) dbus.ObjectPath {
 	}
 	return dbus.ObjectPath(b.String())
 }
+
+// ResetFailed clears a unit's failed state and start-rate counter.
+func (m *Manager) ResetFailed(ctx context.Context, unit string) error {
+	if err := m.mgr().CallWithContext(ctx, mgrIface+".ResetFailedUnit", 0, unit).Err; err != nil {
+		return mapErr("ResetFailedUnit", err)
+	}
+	return nil
+}

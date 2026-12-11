@@ -1,8 +1,10 @@
 // Package release installs, upgrades, uninstalls and rolls back airctl on
 // a host. It runs locally as root (airctl admin …), never through the
-// daemon. Every install first snapshots everything it is about to change —
-// including the Python implementation's artifacts — so rollback restores
-// the previous installation byte for byte.
+// daemon. Every install first snapshots the files it is about to change
+// (binary link, units, configuration, layout modes), so rollback restores
+// the previous Go release byte for byte — or, after a first install,
+// leaves the host uninstalled. It knows nothing about other software that
+// may be on the host; migrating from it is a manual, documented step.
 package release
 
 import (
@@ -15,15 +17,12 @@ import (
 	"io"
 	"os"
 	"path"
-	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/ports"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
-	"github.com/A1rcreach/AirCLI-CTL/internal/platform/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
 )
 
@@ -44,8 +43,6 @@ type Installer struct {
 	Self       string // the running binary (/proc/self/exe)
 	Out        io.Writer
 	Now        func() time.Time
-	// Visudo validates the sudoers tree after legacy rules are removed.
-	Visudo string
 }
 
 func (in *Installer) say(format string, a ...any) { fmt.Fprintf(in.Out, format+"\n", a...) }
@@ -63,7 +60,6 @@ func (in *Installer) unitPath(u string) string { return path.Join(in.Config.Unit
 
 // touched lists every file the install may replace or create.
 func (in *Installer) touched() (files, dirs []string) {
-	files = append(files, LegacyFiles...)
 	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Version))
 	l := in.layout()
 	dirs = []string{l.Root, l.System(), l.State(), l.Archives(), LibDir, EtcDir}
@@ -106,12 +102,9 @@ func (in *Installer) Install(ctx context.Context) (*Manifest, error) {
 	if err := in.Config.Validate(); err != nil {
 		return nil, err
 	}
-	if _, err := in.Accounts.User(in.Config.OpsUser); err != nil {
-		return nil, fmt.Errorf("ops user %s: %w", in.Config.OpsUser, err)
-	}
-	opsGroup, err := in.Accounts.Group(in.Config.OpsGroup)
+	opsGroup, err := in.ensureOps(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("ops group %s: %w", in.Config.OpsGroup, err)
+		return nil, err
 	}
 	self, err := os.ReadFile(in.Self)
 	if err != nil {
@@ -121,25 +114,11 @@ func (in *Installer) Install(ctx context.Context) (*Manifest, error) {
 
 	// 1. snapshot everything about to change
 	files, dirs := in.touched()
-	units := append(append([]string{}, LegacyUnits...), SocketUnit, ServiceUnit)
-	m, err := in.snapshots().prepare(in, files, dirs, in.unitStates(ctx, units))
+	m, err := in.snapshots().prepare(in, files, dirs, in.unitStates(ctx, []string{SocketUnit, ServiceUnit}))
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
 	in.say("snapshot %s (%d paths)", m.ID, len(m.Entries))
-
-	// 2. retire the legacy broker and its sudoers rules (D3)
-	if err := in.stopLegacy(ctx); err != nil {
-		return m, err
-	}
-	for _, f := range LegacyFiles {
-		if err := fsx.RemoveAt(f); err != nil {
-			return m, err
-		}
-	}
-	if _, err := execx.Run(ctx, []string{in.Visudo, "-cq"}, execx.Options{}); err != nil {
-		return m, fmt.Errorf("sudoers no longer valid after removing legacy rules: %w", err)
-	}
 
 	// 3. layout
 	if err := in.ensureLayout(int(opsGroup.GID)); err != nil {
@@ -201,6 +180,31 @@ func (in *Installer) Install(ctx context.Context) (*Manifest, error) {
 	return m, nil
 }
 
+// ensureOps creates the shared ops account on a fresh host: a no-login
+// user whose primary group is the ops group.
+func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
+	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, ports.ErrNotFound) {
+		if err := in.Accounts.CreateUser(ctx, in.Config.OpsUser); err != nil {
+			return account.Group{}, fmt.Errorf("create ops user: %w", err)
+		}
+		if err := in.Accounts.SetShell(ctx, in.Config.OpsUser, account.NoLoginShell); err != nil {
+			return account.Group{}, err
+		}
+		in.say("created user %s", in.Config.OpsUser)
+	} else if err != nil {
+		return account.Group{}, err
+	}
+	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, ports.ErrNotFound) {
+		if err := in.Accounts.CreateGroup(ctx, in.Config.OpsGroup); err != nil {
+			return account.Group{}, err
+		}
+		if err := in.Accounts.AddMember(ctx, in.Config.OpsGroup, in.Config.OpsUser); err != nil {
+			return account.Group{}, err
+		}
+	}
+	return in.Accounts.Group(in.Config.OpsGroup)
+}
+
 func parseConfig(b []byte) (Config, error) {
 	c := DefaultConfig()
 	if err := decodeStrict(b, &c); err != nil {
@@ -220,34 +224,6 @@ func (s *Snapshots) prepare(in *Installer, files, dirs []string, units []UnitSta
 		}
 	}
 	return s.Take(in.Version, in.Now(), files, dirs, units)
-}
-
-func (in *Installer) stopLegacy(ctx context.Context) error {
-	var list []string
-	list = append(list, LegacyUnits...)
-	if ents, err := in.Units.List(ctx, LegacyUnitGlob); err == nil {
-		for _, e := range ents {
-			list = append(list, e.Name)
-		}
-	}
-	for _, u := range list {
-		st, err := in.Units.Status(ctx, u)
-		if err != nil || st.LoadState == "not-found" {
-			continue
-		}
-		if _, err := in.Units.Stop(ctx, u); err != nil {
-			return err
-		}
-		if err := in.Units.Disable(ctx, u); err != nil && !strings.Contains(err.Error(), "not found") {
-			return err
-		}
-		in.say("stopped legacy unit %s", u)
-	}
-	return nil
-}
-
-func renameInto(d *fsx.Dir, name, sub string) error {
-	return unix.Renameat(d.FD(), name, d.FD(), sub+"/"+name)
 }
 
 func ensureDirAt(abs string, mode uint32) error {
@@ -325,7 +301,8 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 }
 
 // Rollback restores the installation captured by snapshot id ("" = the
-// newest). The daemon's database is moved aside, not deleted.
+// newest): the previous Go release, or no release at all after a first
+// install. Data and the database are never touched.
 func (in *Installer) Rollback(ctx context.Context, id string) (*Manifest, error) {
 	if os.Geteuid() != 0 {
 		return nil, errors.New("admin rollback must run as root")
@@ -347,15 +324,6 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*Manifest, error)
 			}
 		}
 		_ = in.Units.Disable(ctx, u)
-	}
-	// Rolling back to a pre-Go installation: the database belongs to the
-	// release being removed. Between Go versions it stays (same schema).
-	for _, e := range m.Entries {
-		if e.Path == in.unitPath(ServiceUnit) && e.Kind == KindAbsent {
-			if err := in.asideDB(m.ID); err != nil {
-				return m, err
-			}
-		}
 	}
 	// directories first (owners/modes), then files and links
 	for _, pass := range []bool{true, false} {
@@ -388,37 +356,4 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*Manifest, error)
 	}
 	in.say("rolled back to the installation before %s", m.ID)
 	return m, nil
-}
-
-// asideDB moves the database (and journal material) into
-// <state>/rolled-back-<id>/ so a later install starts from a clean import.
-func (in *Installer) asideDB(id string) error {
-	l := in.layout()
-	st, err := fsx.OpenDir(l.State())
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	aside := "rolled-back-" + id
-	moved := false
-	for _, n := range []string{"airctl.db", "airctl.db-wal", "airctl.db-shm", path.Base(l.OpBackups())} {
-		if _, err := st.Lstat(n); err != nil {
-			continue
-		}
-		if !moved {
-			d, _, err := st.EnsureDir(aside, 0o700, 0, 0)
-			if err != nil {
-				return err
-			}
-			d.Close()
-			moved = true
-		}
-		if err := renameInto(st, n, aside); err != nil {
-			return err
-		}
-	}
-	if moved {
-		in.say("database moved to %s", path.Join(l.State(), aside))
-	}
-	return nil
 }

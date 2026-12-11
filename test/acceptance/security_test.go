@@ -1,0 +1,321 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+const (
+	keyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl a@x"
+	keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEzQ3ZqRa5F0xg0O2SrrUanU1RyPKlkiHdvYA4j5LBIr b@x"
+)
+
+func auditHas(t *testing.T, op, decision string) bool {
+	recs := decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "list", "-n", "50"))
+	for _, r := range recs {
+		if r.Op == op && r.Decision == decision {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSEC_C1a_NonAdminCannotGrantSudo(t *testing.T) {
+	before := must("getent", "group", "sudo")
+	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
+	if after := must("getent", "group", "sudo"); after != before {
+		t.Fatalf("sudo group changed: %s -> %s", before, after)
+	}
+	if !auditHas(t, "user.grant_sudo", "deny") {
+		t.Fatal("no deny audit record")
+	}
+}
+
+func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
+	for _, params := range []string{`{"name":"alice","confirm_root":true}`, `{"name":"alice","uid":0}`} {
+		r := raw(t, "alice", `{"v":2,"id":"1","op":"user.grant_sudo","params":`+params+`}`)
+		if r.OK || r.Error == nil || r.Error.Code != api.CodeInvalid {
+			t.Fatalf("%s: %+v", params, r)
+		}
+	}
+}
+
+func TestSEC_C1c_WhoamiRoles(t *testing.T) {
+	for user, role := range map[string]string{"alice": "anyone", "ops": "anyone", "adm1": "admin", "root": "admin"} {
+		w := decode[api.WhoamiResult](t, ok(t, user, "whoami"))
+		if w.Role != role || w.User != user {
+			t.Errorf("%s: %+v", user, w)
+		}
+	}
+}
+
+func TestSEC_C2_RestoreOnlyRegisteredBackup(t *testing.T) {
+	orig := "[Unit]\nDescription=external c2\n[Service]\nExecStart=/usr/bin/sleep infinity\n"
+	writeUnit(t, "extc2.service", orig)
+	ok(t, "adm1", "service", "create", "extc2", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	ok(t, "adm1", "service", "adopt", "extc2.service", "--name", "extc2", "--kind", "server", "--yes")
+	ok(t, "adm1", "service", "install", "extc2", "--yes")
+	installed := readFile(t, "/etc/systemd/system/extc2.service")
+	backups, _ := filepath.Glob(root + "/.system/state/unit-backups/extc2-*.service")
+	if len(backups) != 1 {
+		t.Fatalf("backups %v", backups)
+	}
+	good := readFile(t, backups[0])
+	if err := os.WriteFile(backups[0], append([]byte(good), 'X'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deny(t, api.CodeUnsafe, "adm1", "service", "restore", "extc2", "--yes")
+	if readFile(t, "/etc/systemd/system/extc2.service") != installed {
+		t.Fatal("unit changed by a refused restore")
+	}
+	_ = os.WriteFile(backups[0], []byte(good), 0o600)
+	ok(t, "adm1", "service", "restore", "extc2", "--yes")
+	if got := readFile(t, "/etc/systemd/system/extc2.service"); got != orig {
+		t.Fatalf("restored %q", got)
+	}
+}
+
+func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
+	ok(t, "alice", "service", "create", "c3", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data", "--yes")
+	link := root + "/server/c3/data/etc"
+	must("ln", "-s", "/etc", link)
+	must("chown", "-h", "ops:ops", link)
+	before := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow")
+	ok(t, "alice", "service", "backup", "c3", "--yes")
+	if after := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow"); after != before {
+		t.Fatalf("/etc changed: %s -> %s", before, after)
+	}
+	arch, _ := filepath.Glob(root + "/backups/c3/*.tar.gz")
+	if len(arch) != 1 {
+		t.Fatalf("archives %v", arch)
+	}
+	list := must("tar", "-tvzf", arch[0])
+	if !strings.Contains(list, "etc -> /etc") || strings.Contains(list, "shadow") {
+		t.Fatalf("archive followed the link:\n%s", list)
+	}
+}
+
+func TestSEC_C4_KeysWrittenAsTheUser(t *testing.T) {
+	must("rm", "-rf", "/home/bob/.ssh")
+	must("runuser", "-u", "bob", "--", "ln", "-s", "/etc/sudoers.d", "/home/bob/.ssh")
+	before := must("ls", "-la", "/etc/sudoers.d")
+	deny(t, api.CodeUnsafe, "adm1", "key", "add", "bob", "--key", keyA, "--yes")
+	if after := must("ls", "-la", "/etc/sudoers.d"); after != before {
+		t.Fatalf("/etc/sudoers.d changed:\n%s", after)
+	}
+	must("rm", "/home/bob/.ssh")
+	ok(t, "alice", "key", "add", "alice", "--key", keyA, "--name", "laptop", "--yes")
+	if m, o := stat(t, "/home/alice/.ssh/authorized_keys"); m != 0o600 || o != "alice:alice" {
+		t.Fatalf("authorized_keys %o %s", m, o)
+	}
+}
+
+func TestSEC_C5_KeyAddWritesExactlyOneKey(t *testing.T) {
+	ak := "/home/alice/.ssh/authorized_keys"
+	_ = as("alice", "key", "add", "alice", "--key", keyA, "--yes") // CONFLICT if already present
+	extra := "# my own line\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI own@x\n"
+	f, _ := os.OpenFile(ak, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(extra)
+	f.Close()
+	live := readFile(t, ak)
+	ok(t, "alice", "key", "add", "alice", "--key", keyB, "--name", "b", "--yes")
+	after := readFile(t, ak)
+	if !strings.HasPrefix(after, strings.TrimRight(live, "\n")) && !strings.Contains(after, "own@x") {
+		t.Fatalf("live content lost:\n%s", after)
+	}
+	if strings.Count(after, "AAAAIEzQ3") != 1 {
+		t.Fatalf("key b not added exactly once:\n%s", after)
+	}
+	deny(t, api.CodeInvalid, "alice", "key", "add", "alice", "--key", keyA+"\n"+keyB, "--yes")
+}
+
+func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
+	m := units(t)
+	ctx := context.Background()
+	must("chmod", "-t", root)
+	_, _ = m.Restart(ctx, "airctl.service")
+	r := as("alice", "whoami")
+	must("chmod", "+t", root)
+	if r.Code == 0 {
+		t.Fatalf("daemon served with an unsealed root: %s", r)
+	}
+	_ = m.ResetFailed(ctx, "airctl.service")
+	if _, err := m.Restart(ctx, "airctl.service"); err != nil {
+		t.Fatal(err)
+	}
+	ok(t, "alice", "whoami")
+}
+
+func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {
+	for _, u := range []string{"ops", "alice"} {
+		if out, err := sh("runuser", "-u", u, "--", "mv", root+"/.system", root+"/x"); err == nil {
+			t.Fatalf("%s renamed .system: %s", u, out)
+		}
+		if out, err := sh("runuser", "-u", u, "--", "mkdir", root+"/.system/x"); err == nil {
+			t.Fatalf("%s wrote into .system: %s", u, out)
+		}
+	}
+}
+
+func TestSEC_H1_RunAsApprovals(t *testing.T) {
+	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svch1")
+	ok(t, "adm1", "service", "create", "h1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	deny(t, api.CodeDenied, "alice", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes") // H1a
+	for _, ug := range [][2]string{{"root", "root"}, {"adm1", "adm1"}, {"svch1", "root"}, {"svch1", "sudo"}} {                              // H1c
+		deny(t, api.CodeUnsafe, "adm1", "service", "run-as", "approve", "h1", "--user", ug[0], "--group", ug[1], "--reason", "x", "--yes")
+	}
+	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "own uid", "--yes")
+	// H1b: changing the spec after approval invalidates it
+	ok(t, "adm1", "service", "create", "h1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "1000", "--yes")
+	must("chown", "root:root", root+"/server/h1")
+	must("chmod", "0755", root+"/server/h1")
+	r := as("adm1", "service", "install", "h1", "--yes")
+	if r.Code == 0 {
+		t.Fatalf("install with stale approval: %s", r)
+	}
+	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
+	ok(t, "adm1", "service", "install", "h1", "--yes")
+	var ps string
+	for i := 0; i < 50; i++ {
+		if ps = must("ps", "-eo", "user:20,args"); strings.Contains(ps, "svch1                /usr/bin/sleep 1000") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !strings.Contains(ps, "svch1                /usr/bin/sleep 1000") {
+		t.Fatalf("h1 not running as svch1:\n%s", ps)
+	}
+	deny(t, api.CodeDenied, "alice", "service", "stop", "h1", "--yes")
+}
+
+func TestSEC_H2_DatabaseIsRootOnly(t *testing.T) {
+	if m, o := stat(t, dbPath); m != 0o600 || o != "root:root" {
+		t.Fatalf("db %o %s", m, o)
+	}
+	if m, _ := stat(t, root+"/.system/state"); m != 0o700 {
+		t.Fatalf("state %o", m)
+	}
+	for _, u := range []string{"ops", "alice"} {
+		if _, err := sh("runuser", "-u", u, "--", "cat", dbPath); err == nil {
+			t.Fatalf("%s read the db", u)
+		}
+	}
+}
+
+func TestSEC_H3_PrivilegedGroups(t *testing.T) {
+	for _, g := range []string{"sudo", "disk", "docker"} {
+		deny(t, api.CodeUnsafe, "adm1", "group", "add-member", g, "alice", "--yes")
+	}
+	must("groupadd", "-f", "foreign")
+	deny(t, api.CodeDenied, "adm1", "group", "add-member", "foreign", "alice", "--yes")
+}
+
+func TestSEC_M2_ExceptionTreeMustBeSealed(t *testing.T) {
+	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svcm2")
+	ok(t, "adm1", "service", "create", "m2", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	ok(t, "adm1", "service", "run-as", "approve", "m2", "--user", "svcm2", "--group", "svcm2", "--reason", "x", "--yes")
+	deny(t, api.CodeUnsafe, "adm1", "service", "install", "m2", "--yes") // dir is 2770 root:ops
+}
+
+func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
+	ok(t, "alice", "service", "create", "m3", "--kind", "server", "--exec-start", "/usr/bin/printenv", "--exec-start", "API_TOKEN",
+		"--env", "API_TOKEN=s3cr3t-value", "--restart", "no", "--yes")
+	ok(t, "alice", "service", "install", "m3", "--yes")
+	if m, _ := stat(t, "/etc/systemd/system/m3.service"); m != 0o600 {
+		t.Fatalf("unit mode %o", m)
+	}
+	deny(t, api.CodeDenied, "alice", "service", "unit", "m3")
+	ok(t, "adm1", "service", "unit", "m3")
+	var logs api.LogsResult
+	for i := 0; i < 50; i++ {
+		logs = decode[api.LogsResult](t, ok(t, "alice", "service", "logs", "m3"))
+		if strings.Contains(strings.Join(logs.Lines, "\n"), "***") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	all := strings.Join(logs.Lines, "\n")
+	if strings.Contains(all, "s3cr3t") || !strings.Contains(all, "***") {
+		t.Fatalf("logs not redacted: %q", all)
+	}
+}
+
+func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
+	ok(t, "alice", "service", "create", "l1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data", "--yes")
+	must("runuser", "-u", "ops", "--", "touch", root+"/server/l1/data/f")
+	must("chmod", "000", root+"/server/l1/data/f") // unreadable for ops → the drop is real
+	r := as("alice", "service", "backup", "l1", "--yes")
+	if r.Code == 0 {
+		t.Fatalf("backup read a file the service user cannot read: %s", r)
+	}
+	if left, _ := filepath.Glob(root + "/backups/l1/.*"); len(left) != 0 {
+		t.Fatalf("staging left behind: %v", left)
+	}
+	must("chmod", "640", root+"/server/l1/data/f")
+	ok(t, "alice", "service", "backup", "l1", "--yes")
+	if m, _ := stat(t, root+"/.system/state/scratch"); m != 0o700 {
+		t.Fatalf("scratch %o", m)
+	}
+}
+
+func TestSEC_D3_NoSudoersRules(t *testing.T) {
+	out, _ := sh("grep", "-rl", "airctl", "/etc/sudoers", "/etc/sudoers.d")
+	if strings.TrimSpace(out) != "" {
+		t.Fatalf("sudoers mentions airctl: %s", out)
+	}
+	w := decode[api.WhoamiResult](t, ok(t, "bob", "whoami"))
+	if w.User != "bob" {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
+	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "verify"))
+	if !v.OK {
+		t.Fatalf("chain broken before tamper: %+v", v)
+	}
+	d := db(t)
+	var orig string
+	if err := d.QueryRow(`SELECT user FROM audit WHERE seq=3`).Scan(&orig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE audit SET user='mallory' WHERE seq=3`); err != nil {
+		t.Fatal(err)
+	}
+	r := as("adm1", "audit", "verify")
+	_, _ = d.Exec(`UPDATE audit SET user=? WHERE seq=3`, orig)
+	if !strings.Contains(r.Out+r.Err, `"bad_seq": 3`) && !strings.Contains(r.Out+r.Err, `"bad_seq":3`) {
+		t.Fatalf("tamper not located: %s", r)
+	}
+	ok(t, "adm1", "audit", "anchor")
+	if out := must("journalctl", "MESSAGE_ID=airctl-audit-anchor", "-o", "cat", "--no-pager"); !strings.Contains(out, "airctl audit head") {
+		t.Fatalf("no anchor in journal: %q", out)
+	}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func writeUnit(t *testing.T, name, text string) {
+	t.Helper()
+	if err := os.WriteFile("/etc/systemd/system/"+name, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := units(t).Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

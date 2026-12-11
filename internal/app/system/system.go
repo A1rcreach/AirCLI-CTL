@@ -1,6 +1,6 @@
 // Package system implements daemon-level use cases: health, the event
-// stream, apt installs in transient units, the control-plane self-check
-// and the one-time import of legacy (Python airctl) data.
+// stream, apt installs in transient units and the control-plane
+// self-check.
 package system
 
 import (
@@ -30,31 +30,26 @@ type Module struct {
 	AptGet   string // /usr/bin/apt-get
 	// Drift returns (services with drift, services) for health.
 	Drift func(ctx context.Context) (int, int, error)
-	// Import performs the legacy import (see legacy.go).
-	Legacy *Legacy
 }
 
 // Handlers returns the module's operations.
 func (m *Module) Handlers() kit.Handlers {
 	return kit.Handlers{
-		api.OpHealth:       m.health,
-		api.OpEvents:       m.Events.handle,
-		api.OpAptInstall:   m.apt,
-		api.OpImportLegacy: m.importLegacy,
+		api.OpHealth:     m.health,
+		api.OpEvents:     m.Events.handle,
+		api.OpAptInstall: m.apt,
 	}
 }
 
 // Recoverers: apt installs cannot be undone; a crashed install is committed
 // if the package ended up installed and rolled back (nothing to undo)
-// otherwise. A crashed import rolls back (it writes the database only, in
-// the commit transaction).
+// otherwise.
 func (m *Module) Recoverers() map[string]journal.Recoverer {
 	return map[string]journal.Recoverer{
 		string(api.OpAptInstall): {Verify: func(ctx context.Context, op ports.Operation) (bool, func(ports.Tx) error, error) {
 			ok, err := m.Packages.Installed(ctx, op.Subject)
 			return err == nil && ok, nil, err
 		}},
-		string(api.OpImportLegacy): {},
 	}
 }
 

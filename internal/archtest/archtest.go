@@ -38,6 +38,7 @@ var allow = map[string][]string{
 	"internal/testkit":        {"internal"},
 	"internal/archtest":       {},
 	"cmd":                     {"internal"},
+	"test":                    {"internal"}, // harness suites (string/shell rules still apply)
 }
 
 // Violation is one broken rule.
@@ -92,7 +93,7 @@ func Check(root string) ([]Violation, error) {
 		if !strings.HasSuffix(p, ".go") {
 			return nil
 		}
-		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") {
+		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "test/") {
 			return nil
 		}
 		isTest := strings.HasSuffix(p, "_test.go")

@@ -36,8 +36,8 @@ up() {
     exec env AIRCTL_HARNESS_REPO='"$REPO"' unshare --pid --fork --mount --net --uts --ipc --cgroup --propagation private \
       bash '"$HERE"'/inner.sh' >"$HDIR/console.log" 2>&1 &
   local i p=""
-  for i in $(seq 1 100); do
-    p=$(sudo -n bash -c 'for q in $(cat '"$CG"'/cgroup.procs); do if [ "$(cat /proc/$q/comm 2>/dev/null)" = systemd ]; then echo $q; break; fi; done' || true)
+  for i in $(seq 1 300); do
+    p=$(sudo -n bash -c 'for q in $(find '"$CG"' -name cgroup.procs -exec cat {} +); do if [ "$(cat /proc/$q/comm 2>/dev/null)" = systemd ]; then echo $q; break; fi; done' || true)
     [ -n "$p" ] && break
     sleep 0.1
   done

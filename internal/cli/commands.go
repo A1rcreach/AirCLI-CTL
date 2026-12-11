@@ -520,16 +520,6 @@ func (e *env) policyCmd() *cobra.Command {
 	return group("policy", "admin policy", show, set)
 }
 
-func (e *env) importLegacy() *cobra.Command {
-	var root string
-	c := e.yesFlag(&cobra.Command{Use: "import-legacy", Short: "one-time import of the Python airctl data (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpImportLegacy, api.ImportLegacyParams{Root: root}, fmt.Sprintf("import legacy data from %s?", root))
-		}})
-	c.Flags().StringVar(&root, "root", "/aircreach", "legacy airctl root")
-	return c
-}
-
 func sortRows(rows [][]string) {
 	for i := 1; i < len(rows); i++ {
 		for j := i; j > 0 && rows[j][0] < rows[j-1][0]; j-- {

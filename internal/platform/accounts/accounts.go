@@ -21,9 +21,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/platform/fsx"
 )
 
-// SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME),
-// the same names the previous implementation wrote, so imported grants
-// stay manageable.
+// SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME).
 const SudoersPrefix = "airctl-"
 
 // System is the live account database.

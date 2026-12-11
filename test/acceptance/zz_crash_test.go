@@ -1,0 +1,324 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// CR-*: every write operation type × every journal state point. The
+// daemon is the crashtest build; it SIGKILLs itself when it reaches the
+// state named in /run/airctl-crashpoint. systemd brings it back on the next
+// connection, recovery runs before it serves, and then:
+//   - the operation is committed or rolled_back (nothing unfinished),
+//   - the audit chain still verifies,
+//   - live state agrees with the outcome (per-case check).
+
+const crashFile = "/run/airctl-crashpoint"
+
+const keyC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x"
+
+type crashCase struct {
+	op    api.Op
+	setup func(t *testing.T)
+	run   []string // CLI args, run as adm1
+	// check verifies live state for the outcome (committed or not).
+	check func(t *testing.T, committed bool)
+}
+
+func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
+
+func fpOf(t *testing.T, user, comment string) string {
+	for _, k := range decode[[]api.KeyInfo](t, ok(t, "adm1", "key", "list", user)) {
+		if k.Comment == comment {
+			return k.Fingerprint
+		}
+	}
+	return ""
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+func userExists(u string) bool { _, err := sh("id", u); return err == nil }
+
+func waitDaemon(t *testing.T) {
+	t.Helper()
+	m := units(t)
+	for i := 0; i < 100; i++ {
+		_ = m.ResetFailed(context.Background(), "airctl.service")
+		if as("adm1", "whoami").Code == 0 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatal("daemon did not come back")
+}
+
+func lastOpState(t *testing.T, op api.Op) string {
+	var s string
+	if err := db(t).QueryRow(`SELECT state FROM operations WHERE type=? ORDER BY created_at DESC, rowid DESC LIMIT 1`, string(op)).Scan(&s); err != nil {
+		t.Fatalf("op %s: %v", op, err)
+	}
+	return s
+}
+
+func crashCases(t *testing.T) []crashCase {
+	svcCreated := func() {
+		q("service", "create", "cr", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data")
+	}
+	reset := func(u string) { _ = units(t).ResetFailed(context.Background(), u) } // repeated restarts hit StartLimitBurst
+	svcInstalled := func() { reset("cr.service"); svcCreated(); q("service", "install", "cr"); q("service", "start", "cr") }
+	unitFile := "/etc/systemd/system/cr.service"
+	active := func() string { a, _ := unitState(t, "cr.service"); return a }
+	extOrig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
+	extFresh := func(t *testing.T) {
+		reset("crx.service")
+		q("service", "restore", "crx")
+		q("service", "uninstall", "crx")
+		q("service", "delete", "crx")
+		writeUnit(t, "crx.service", extOrig)
+		q("service", "create", "crx", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity")
+	}
+	user := func() { q("user", "create", "cru") }
+	keysBase := func() { user(); q("key", "add", "cru", "--key", keyB, "--name", "b") }
+	shell := func() string { return strings.TrimSpace(must("getent", "passwd", "cru")) }
+	sudoFile := "/etc/sudoers.d/airctl-cru"
+	return []crashCase{
+		{api.OpServiceCreate, func(t *testing.T) { q("service", "uninstall", "cr"); q("service", "delete", "cr") },
+			[]string{"service", "create", "cr", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data"},
+			func(t *testing.T, c bool) {
+				if exists(root+"/server/cr/data") != c {
+					t.Errorf("service dir present=%v, committed=%v", !c, c)
+				}
+			}},
+		{api.OpServiceInstall, func(t *testing.T) { svcCreated(); q("service", "uninstall", "cr") },
+			[]string{"service", "install", "cr"},
+			func(t *testing.T, c bool) {
+				if exists(unitFile) != c || (active() == "active") != c {
+					t.Errorf("unit present=%v active=%s, committed=%v", exists(unitFile), active(), c)
+				}
+			}},
+		{api.OpServiceStop, func(t *testing.T) { svcInstalled() }, []string{"service", "stop", "cr"}, nil},
+		{api.OpServiceStart, func(t *testing.T) { svcInstalled(); q("service", "stop", "cr") }, []string{"service", "start", "cr"}, nil},
+		{api.OpServiceRestart, func(t *testing.T) { svcInstalled() }, []string{"service", "restart", "cr"}, nil},
+		{api.OpServiceDisable, func(t *testing.T) { svcInstalled() }, []string{"service", "disable", "cr"}, nil},
+		{api.OpServiceBackup, func(t *testing.T) { svcCreated() }, []string{"service", "backup", "cr"},
+			func(t *testing.T, c bool) {
+				if left, _ := filepath.Glob(root + "/backups/cr/.*"); len(left) != 0 {
+					t.Errorf("partial archives left: %v", left)
+				}
+			}},
+		{api.OpServiceUninstall, func(t *testing.T) { svcInstalled() }, []string{"service", "uninstall", "cr"},
+			func(t *testing.T, c bool) {
+				if exists(unitFile) == c {
+					t.Errorf("unit present=%v, committed=%v", exists(unitFile), c)
+				}
+			}},
+		{api.OpServiceDelete, func(t *testing.T) { svcCreated(); q("service", "uninstall", "cr") }, []string{"service", "delete", "cr"}, nil},
+		{api.OpServiceAdopt, extFresh, []string{"service", "adopt", "crx.service", "--name", "crx", "--kind", "server"},
+			func(t *testing.T, c bool) {
+				if readFile(t, "/etc/systemd/system/crx.service") != extOrig {
+					t.Error("adopt changed the unit")
+				}
+			}},
+		{api.OpServiceRestore, func(t *testing.T) {
+			extFresh(t)
+			ok(t, "adm1", "service", "adopt", "crx.service", "--name", "crx", "--kind", "server", "--yes")
+			ok(t, "adm1", "service", "install", "crx", "--yes")
+			if readFile(t, "/etc/systemd/system/crx.service") == extOrig {
+				t.Fatal("setup: install did not replace the adopted unit")
+			}
+		}, []string{"service", "restore", "crx"},
+			func(t *testing.T, c bool) {
+				if (readFile(t, "/etc/systemd/system/crx.service") == extOrig) != c {
+					t.Errorf("original restored=%v, committed=%v", !c, c)
+				}
+			}},
+		{api.OpServiceRegister, func(t *testing.T) { q("service", "delete", "crreg") },
+			[]string{"service", "register", "crreg", "--kind", "server", "--target", root + "/server/crreg"}, nil},
+		{api.OpServiceApproveRunAs, func(t *testing.T) {
+			_, _ = sh("useradd", "-M", "-s", "/usr/sbin/nologin", "svccr")
+			svcCreated()
+			q("service", "uninstall", "cr")
+			q("service", "run-as", "revoke", "cr")
+		}, []string{"service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash"}, nil},
+		{api.OpServiceRevokeRunAs, func(t *testing.T) {
+			q("service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash")
+		}, []string{"service", "run-as", "revoke", "cr"}, nil},
+		{api.OpServiceApproveSandbox, func(t *testing.T) { q("service", "sandbox", "revoke", "cr") },
+			[]string{"service", "sandbox", "approve", "cr", "--reason", "crash"}, nil},
+		{api.OpServiceRevokeSandbox, func(t *testing.T) { q("service", "sandbox", "approve", "cr", "--reason", "crash") },
+			[]string{"service", "sandbox", "revoke", "cr"}, nil},
+		{api.OpUserCreate, func(t *testing.T) { q("user", "delete", "cru") }, []string{"user", "create", "cru"},
+			func(t *testing.T, c bool) {
+				if userExists("cru") != c {
+					t.Errorf("user exists=%v, committed=%v", !c, c)
+				}
+			}},
+		{api.OpUserDelete, func(t *testing.T) { user() }, []string{"user", "delete", "cru"},
+			func(t *testing.T, c bool) {
+				if userExists("cru") == c {
+					t.Errorf("user exists=%v, committed=%v", userExists("cru"), c)
+				}
+			}},
+		{api.OpUserDisable, func(t *testing.T) { user(); q("user", "enable", "cru") }, []string{"user", "disable", "cru"},
+			func(t *testing.T, c bool) {
+				if strings.HasSuffix(shell(), "nologin") != c {
+					t.Errorf("shell %s, committed=%v", shell(), c)
+				}
+			}},
+		{api.OpUserEnable, func(t *testing.T) { user(); q("user", "disable", "cru") }, []string{"user", "enable", "cru"},
+			func(t *testing.T, c bool) {
+				if strings.HasSuffix(shell(), "/bin/bash") != c {
+					t.Errorf("shell %s, committed=%v", shell(), c)
+				}
+			}},
+		{api.OpUserGrantSudo, func(t *testing.T) { user(); q("user", "sudo", "revoke", "cru") }, []string{"user", "sudo", "grant", "cru"},
+			func(t *testing.T, c bool) {
+				inSudo := strings.Contains(must("id", "-nG", "cru"), "sudo")
+				if exists(sudoFile) != c || inSudo != c {
+					t.Errorf("drop-in=%v sudo=%v, committed=%v", exists(sudoFile), inSudo, c)
+				}
+				must("visudo", "-cq")
+			}},
+		{api.OpUserRevokeSudo, func(t *testing.T) { user(); q("user", "sudo", "grant", "cru") }, []string{"user", "sudo", "revoke", "cru"},
+			func(t *testing.T, c bool) {
+				if exists(sudoFile) == c {
+					t.Errorf("drop-in=%v, committed=%v", exists(sudoFile), c)
+				}
+				must("visudo", "-cq")
+			}},
+		{api.OpGroupCreate, func(t *testing.T) { q("group", "delete", "crg") }, []string{"group", "create", "crg"},
+			func(t *testing.T, c bool) {
+				if _, err := sh("getent", "group", "crg"); (err == nil) != c {
+					t.Errorf("group exists=%v, committed=%v", err == nil, c)
+				}
+			}},
+		{api.OpGroupDelete, func(t *testing.T) { q("group", "create", "crg") }, []string{"group", "delete", "crg"}, nil},
+		{api.OpGroupAddMember, func(t *testing.T) { user(); q("group", "create", "crg"); q("group", "remove-member", "crg", "cru") },
+			[]string{"group", "add-member", "crg", "cru"},
+			func(t *testing.T, c bool) {
+				if strings.Contains(must("getent", "group", "crg"), "cru") != c {
+					t.Errorf("membership != committed(%v)", c)
+				}
+			}},
+		{api.OpGroupRemoveMember, func(t *testing.T) { user(); q("group", "create", "crg"); q("group", "add-member", "crg", "cru") },
+			[]string{"group", "remove-member", "crg", "cru"}, nil},
+		{api.OpKeyAdd, func(t *testing.T) {
+			keysBase()
+			if fp := fpOf(t, "cru", "a@x"); fp != "" {
+				q("key", "revoke", "cru", fp)
+			}
+		}, []string{"key", "add", "cru", "--key", keyA, "--name", "a"},
+			func(t *testing.T, c bool) {
+				ak := readFile(t, "/home/cru/.ssh/authorized_keys")
+				if strings.Contains(ak, "AAAAIOMqq") != c || !strings.Contains(ak, "AAAAIEzQ3") {
+					t.Errorf("authorized_keys (committed=%v):\n%s", c, ak)
+				}
+			}},
+		{api.OpKeyDisable, func(t *testing.T) {
+			keysBase()
+			q("key", "add", "cru", "--key", keyA, "--name", "a")
+			q("key", "enable", "cru", fpOf(t, "cru", "a@x"))
+		},
+			[]string{"key", "disable", "cru", "@a@x"}, nil},
+		{api.OpKeyEnable, func(t *testing.T) {
+			keysBase()
+			q("key", "add", "cru", "--key", keyA, "--name", "a")
+			q("key", "disable", "cru", fpOf(t, "cru", "a@x"))
+		},
+			[]string{"key", "enable", "cru", "@a@x"}, nil},
+		{api.OpKeyRevoke, func(t *testing.T) { keysBase(); q("key", "add", "cru", "--key", keyA, "--name", "a") },
+			[]string{"key", "revoke", "cru", "@a@x"}, nil},
+		{api.OpKeyRotate, func(t *testing.T) {
+			keysBase()
+			if fp := fpOf(t, "cru", "c@x"); fp != "" {
+				q("key", "revoke", "cru", fp)
+			}
+			q("key", "add", "cru", "--key", keyA, "--name", "a")
+		}, []string{"key", "rotate", "cru", "--old", "@a@x", "--key", keyC}, nil},
+		{api.OpKeyGenerate, func(t *testing.T) { user() }, []string{"key", "generate", "cru", "--name", "g"}, nil},
+		{api.OpKeyCleanup, func(t *testing.T) { user(); q("key", "generate", "cru", "--name", "g") }, []string{"key", "cleanup", "cru"},
+			func(t *testing.T, c bool) {
+				left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/*")
+				if c && len(left) != 0 {
+					t.Errorf("committed cleanup left %v", left)
+				}
+			}},
+		{api.OpSshdSet, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
+			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
+		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
+		{api.OpPolicySetAdminGroups, nil, []string{"policy", "set-admin-groups", "sudo"}, nil},
+	}
+}
+
+func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
+	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
+	waitDaemon(t)
+	seen := map[api.Op]bool{}
+	hit := 0
+	for i, c := range crashCases(t) {
+		seen[c.op] = true
+		for _, state := range []string{"planned", "prepared", "applied"} {
+			name := fmt.Sprintf("%s/%s", c.op, state)
+			t.Run(name, func(t *testing.T) {
+				if c.setup != nil {
+					c.setup(t)
+				}
+				args := make([]string, 0, len(c.run)+1)
+				for _, a := range c.run {
+					switch {
+					case a == "%n":
+						a = fmt.Sprint(3 + i%5 + len(state))
+					case strings.HasPrefix(a, "@"):
+						a = fpOf(t, "cru", a[1:])
+					}
+					args = append(args, a)
+				}
+				if err := os.WriteFile(crashFile, []byte(string(c.op)+":"+state), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				r := as("adm1", append(args, "--yes")...)
+				crashed := !exists(crashFile)
+				_ = os.Remove(crashFile)
+				if !crashed {
+					if r.Code != 0 {
+						t.Fatalf("operation failed before reaching %s: %s", state, r)
+					}
+					t.Skipf("%s has no %s step (database-only operation)", c.op, state)
+				}
+				hit++
+				if r.Code == 0 {
+					t.Fatalf("client reported success although the daemon died: %s", r)
+				}
+				waitDaemon(t)
+				st := lastOpState(t, c.op)
+				if st != "committed" && st != "rolled_back" {
+					t.Fatalf("after recovery the operation is %q", st)
+				}
+				h := decode[api.HealthResult](t, ok(t, "adm1", "health"))
+				if h.Unfinished != 0 || h.AuditChain != "ok" {
+					t.Fatalf("%+v", h)
+				}
+				if c.check != nil {
+					c.check(t, st == "committed")
+				}
+				t.Logf("recovered: %s", st)
+			})
+		}
+	}
+	for op, spec := range api.Ops {
+		if spec.Write && !seen[op] {
+			t.Errorf("write operation %s has no crash case", op)
+		}
+	}
+	t.Logf("%d crash points exercised", hit)
+}

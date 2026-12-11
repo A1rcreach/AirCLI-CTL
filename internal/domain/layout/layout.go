@@ -49,9 +49,6 @@ func (l Layout) Keys() string { return path.Join(l.State(), "generated-keys") }
 // Scratch is a root-only scratch directory.
 func (l Layout) Scratch() string { return path.Join(l.State(), "scratch") }
 
-// Legacy holds artifacts replaced by admin install.
-func (l Layout) Legacy() string { return path.Join(l.State(), "legacy") }
-
 // Archives is the service archive directory.
 func (l Layout) Archives() string { return path.Join(l.Root, "backups") }
 

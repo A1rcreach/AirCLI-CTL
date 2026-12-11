@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,23 +23,21 @@ func adminCmd() *cobra.Command {
 	var config string
 	c.PersistentFlags().StringVar(&config, "config", release.ConfigPath, "configuration file")
 	_ = c.PersistentFlags().MarkHidden("config")
-	var noImport bool
 	install := &cobra.Command{Use: "install", Short: "install or upgrade to this binary", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withInstaller(cmd, config, func(ctx context.Context, in *release.Installer) error {
 				if _, err := in.Install(ctx); err != nil {
 					return err
 				}
-				return postInstall(ctx, cmd.OutOrStdout(), in.Config, !noImport)
+				return postInstall(ctx, cmd.OutOrStdout(), in.Config)
 			})
 		}}
-	install.Flags().BoolVar(&noImport, "no-import", false, "do not import legacy data")
 	uninstall := &cobra.Command{Use: "uninstall", Short: "stop and remove the units and command link; keep data", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withInstaller(cmd, config, func(ctx context.Context, in *release.Installer) error { return in.Uninstall(ctx) })
 		}}
 	var snap string
-	rollback := &cobra.Command{Use: "rollback", Short: "restore the installation before the last install (Python artifacts included)", Args: cobra.NoArgs,
+	rollback := &cobra.Command{Use: "rollback", Short: "go back to the previous release (or uninstalled, after a first install)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withInstaller(cmd, config, func(ctx context.Context, in *release.Installer) error {
 				_, err := in.Rollback(ctx, snap)
@@ -72,14 +69,14 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 		return err
 	}
 	in := &release.Installer{Units: units, Accounts: &accounts.System{}, Config: cfg, ConfigPath: config,
-		Version: version, Self: self, Out: cmd.OutOrStdout(), Now: time.Now, Visudo: "/usr/sbin/visudo"}
+		Version: version, Self: self, Out: cmd.OutOrStdout(), Now: time.Now}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 	defer cancel()
 	return fn(ctx, in)
 }
 
-// postInstall waits for the daemon, imports legacy data once and reports health.
-func postInstall(ctx context.Context, out io.Writer, cfg release.Config, doImport bool) error {
+// postInstall waits for the daemon and reports health.
+func postInstall(ctx context.Context, out io.Writer, cfg release.Config) error {
 	var c *apiclient.Client
 	var err error
 	for i := 0; i < 100; i++ {
@@ -98,17 +95,6 @@ func postInstall(ctx context.Context, out io.Writer, cfg release.Config, doImpor
 	var h api.HealthResult
 	if err := c.Call(api.OpHealth, struct{}{}, &h); err != nil {
 		return err
-	}
-	inventory := path.Join(cfg.Root, "inventory", "installs.json")
-	if ok, _ := fsx.Exists(inventory); doImport && ok && h.Services == 0 {
-		var r api.OpResult
-		if err := c.Call(api.OpImportLegacy, api.ImportLegacyParams{Root: cfg.Root}, &r); err != nil {
-			return fmt.Errorf("legacy import: %w", err)
-		}
-		fmt.Fprintln(out, "legacy import:", r.Message)
-		if err := c.Call(api.OpHealth, struct{}{}, &h); err != nil {
-			return err
-		}
 	}
 	fmt.Fprintf(out, "health: services=%d drift=%d unfinished=%d audit=%s\n", h.Services, h.Drift, h.Unfinished, h.AuditChain)
 	return nil

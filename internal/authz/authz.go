@@ -67,7 +67,7 @@ const (
 // "anyone*" operations in the spec are Anyone here; the use case then
 // requires admin for privileged services based on the stored record.
 var Rules = map[api.Op]Rule{
-	api.OpWhoami: Anyone, api.OpHealth: Anyone, api.OpImportLegacy: Admin,
+	api.OpWhoami: Anyone, api.OpHealth: Anyone,
 	api.OpStatus: Anyone, api.OpEvents: Anyone,
 
 	api.OpServiceCreate: Anyone, api.OpServiceDelete: Anyone, api.OpServiceInstall: Anyone,

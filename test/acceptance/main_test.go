@@ -1,0 +1,227 @@
+//go:build harness
+
+// Package acceptance runs every scenario of docs/spec/acceptance.md against
+// a real installation: real systemd (PID 1 of the harness namespaces),
+// real accounts, sshd, visudo and journald, the daemon installed with
+// `airctl admin install`, and the CLI run as different Unix users.
+// It must run as root inside test/harness (scripts/harness-test.sh).
+package acceptance
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/platform/systemd"
+)
+
+const (
+	root    = "/aircreach"
+	dbPath  = root + "/.system/state/airctl.db"
+	aptLog  = "/run/fake-apt.log"
+	fakeApt = "/usr/local/sbin/fake-apt-get"
+)
+
+var binDir string // directory with airctl, airctl-next, airctl-crash
+
+func sh(argv ...string) (string, error) {
+	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	return string(out), err
+}
+
+func must(argv ...string) string {
+	out, err := sh(argv...)
+	if err != nil {
+		panic(fmt.Sprintf("%v: %v\n%s", argv, err, out))
+	}
+	return out
+}
+
+func TestMain(m *testing.M) {
+	if h := os.Getenv("AIRCTL_ACCEPT_RAW"); h != "" {
+		os.Exit(rawHelper(h))
+	}
+	if os.Geteuid() != 0 {
+		fmt.Println("acceptance: skipped (must run as root inside test/harness)")
+		os.Exit(0)
+	}
+	exe, _ := os.Executable()
+	binDir = filepath.Dir(exe)
+	setup()
+	os.Exit(m.Run())
+}
+
+func setup() {
+	must("groupadd", "-f", "docker")
+	for _, u := range []string{"alice", "bob", "adm1"} {
+		must("useradd", "-m", "-s", "/bin/bash", u)
+	}
+	must("gpasswd", "-a", "adm1", "sudo")
+	must("mkdir", "-p", "/etc/airctl", "/usr/local/sbin")
+	// apt-get stand-in: records argv, fails for "failpkg".
+	if err := os.WriteFile(fakeApt, []byte("#!/bin/bash\necho \"$*\" >> "+aptLog+"\n[ \"${@: -1}\" != failpkg ]\n"), 0o755); err != nil {
+		panic(err)
+	}
+	cfg := map[string]any{"root": root, "ops_user": "ops", "ops_group": "ops", "unit_dir": "/etc/systemd/system",
+		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": "ssh.service",
+		"apt_get": fakeApt, "socket": "/run/airctl/api.sock"}
+	b, _ := json.Marshal(cfg)
+	if err := os.WriteFile("/etc/airctl/config.json", b, 0o644); err != nil {
+		panic(err)
+	}
+	exe, _ := os.Executable()
+	must("install", "-m", "0755", exe, helper)
+	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
+}
+
+// helper is a copy of the test binary every user can execute.
+const helper = "/usr/local/bin/airctl-accept-helper"
+
+// result of one CLI run.
+type result struct {
+	Out, Err string
+	Code     int
+}
+
+func (r result) String() string {
+	return fmt.Sprintf("exit %d\nstdout: %s\nstderr: %s", r.Code, r.Out, r.Err)
+}
+
+// Has reports whether stderr names the API error code.
+func (r result) Has(code api.Code) bool { return strings.Contains(r.Err, string(code)) }
+
+// as runs `airctl --json ARGS` as user ("root" runs it directly).
+func as(user string, args ...string) result {
+	argv := append([]string{"/usr/local/bin/airctl", "--json"}, args...)
+	if user != "root" {
+		argv = append([]string{"runuser", "-u", user, "--"}, argv...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err := cmd.Run()
+	code := 0
+	if x, ok := err.(*exec.ExitError); ok {
+		code = x.ExitCode()
+	} else if err != nil {
+		code = -1
+	}
+	return result{o.String(), e.String(), code}
+}
+
+// ok runs as() and fails the test unless it exits 0.
+func ok(t *testing.T, user string, args ...string) result {
+	t.Helper()
+	r := as(user, args...)
+	if r.Code != 0 {
+		t.Fatalf("%s %v: %s", user, args, r)
+	}
+	return r
+}
+
+// deny asserts the command fails with code.
+func deny(t *testing.T, code api.Code, user string, args ...string) result {
+	t.Helper()
+	r := as(user, args...)
+	if r.Code == 0 || !r.Has(code) {
+		t.Fatalf("%s %v: want %s, got %s", user, args, code, r)
+	}
+	return r
+}
+
+func decode[T any](t *testing.T, r result) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(r.Out), &v); err != nil {
+		t.Fatalf("decode %T: %v\n%s", v, err, r.Out)
+	}
+	return v
+}
+
+func units(t *testing.T) *systemd.Manager {
+	t.Helper()
+	m, err := systemd.Dial("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	return m
+}
+
+func unitState(t *testing.T, unit string) (active, file string) {
+	st, err := units(t).Status(context.Background(), unit)
+	if err != nil {
+		return "", ""
+	}
+	return st.ActiveState, st.UnitFileState
+}
+
+func stat(t *testing.T, p string) (mode os.FileMode, owner string) {
+	t.Helper()
+	out, err := sh("stat", "-c", "%a %U:%G", p)
+	if err != nil {
+		t.Fatalf("stat %s: %v %s", p, err, out)
+	}
+	var m uint32
+	f := strings.Fields(out)
+	fmt.Sscanf(f[0], "%o", &m)
+	return os.FileMode(m), f[1]
+}
+
+func db(t *testing.T) *sql.DB {
+	t.Helper()
+	d, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+// rawHelper sends one raw request frame as the invoking user (used through
+// runuser) and prints the response JSON.
+func rawHelper(frame string) int {
+	c, err := apiclient.Dial(apiclient.DefaultSocket)
+	if err != nil {
+		fmt.Println(err)
+		return 6
+	}
+	defer c.Close()
+	resp, err := c.Raw(json.RawMessage(frame))
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	b, _ := json.Marshal(resp)
+	fmt.Println(string(b))
+	return 0
+}
+
+func raw(t *testing.T, user, frame string) api.Response {
+	t.Helper()
+	cmd := exec.Command("runuser", "-u", user, "--", "env", "AIRCTL_ACCEPT_RAW="+frame, helper)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("raw helper: %v %s", err, out)
+	}
+	var r api.Response
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("raw response %q: %v", out, err)
+	}
+	return r
+}

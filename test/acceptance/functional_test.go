@@ -1,0 +1,265 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+func createDemo(t *testing.T, name string) {
+	ok(t, "alice", "service", "create", name, "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity",
+		"--dir", "data", "--yes")
+}
+
+func TestF_SVC_1to3_Lifecycle(t *testing.T) {
+	createDemo(t, "demo")
+	if m, o := stat(t, root+"/server/demo"); m != 0o2770 || o != "root:ops" {
+		t.Fatalf("service dir %o %s", m, o)
+	}
+	ok(t, "alice", "service", "install", "demo", "--yes")
+	if a, f := unitState(t, "demo.service"); a != "active" || f != "enabled" {
+		t.Fatalf("after install: %s %s", a, f)
+	}
+	// F-SVC-2
+	ok(t, "alice", "service", "stop", "demo", "--yes")
+	if a, _ := unitState(t, "demo.service"); a != "inactive" {
+		t.Fatalf("after stop: %s", a)
+	}
+	ok(t, "alice", "service", "start", "demo", "--yes")
+	ok(t, "alice", "service", "restart", "demo", "--yes")
+	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "demo"))
+	if st.ActiveState != "active" || st.State != "installed" {
+		t.Fatalf("%+v", st)
+	}
+	// F-SVC-3
+	ok(t, "alice", "service", "uninstall", "demo", "--yes")
+	if _, err := os.Stat("/etc/systemd/system/demo.service"); err == nil {
+		t.Fatal("unit kept after uninstall")
+	}
+	st = decode[api.ServiceInfo](t, ok(t, "alice", "service", "status", "demo"))
+	if st.State != "prepared" {
+		t.Fatalf("record after uninstall: %+v", st)
+	}
+	ok(t, "alice", "service", "delete", "demo", "--yes")
+	deny(t, api.CodeNotFound, "alice", "service", "status", "demo")
+}
+
+func TestF_SVC_4_ListAllClassifies(t *testing.T) {
+	r := decode[api.ServiceListResult](t, ok(t, "bob", "service", "list", "--all"))
+	class := map[string]string{}
+	for _, u := range r.Units {
+		class[u.Name] = u.Class
+	}
+	if class["dbus.service"] != "external" {
+		t.Fatalf("dbus.service class %q", class["dbus.service"])
+	}
+	if class["airctl.service"] == "managed" {
+		t.Fatal("airctl itself listed as managed")
+	}
+}
+
+func TestF_SVC_5_AdoptRestore(t *testing.T) {
+	orig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
+	writeUnit(t, "ext5.service", orig)
+	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--kind", "server", "--exec-start", "/usr/bin/true", "--yes")
+	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	deny(t, api.CodeConflict, "adm1", "service", "install", "ext5", "--yes") // never over an unadopted unit
+	deny(t, api.CodeDenied, "alice", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
+	ok(t, "adm1", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
+	ok(t, "adm1", "service", "install", "ext5", "--yes")
+	if readFile(t, "/etc/systemd/system/ext5.service") == orig {
+		t.Fatal("unit not replaced")
+	}
+	ok(t, "adm1", "service", "restore", "ext5", "--yes")
+	if readFile(t, "/etc/systemd/system/ext5.service") != orig {
+		t.Fatal("original not restored")
+	}
+}
+
+func TestF_SVC_6_Backup(t *testing.T) {
+	createDemo(t, "bk")
+	ok(t, "alice", "service", "backup", "bk", "--yes")
+	arch, _ := filepath.Glob(root + "/backups/bk/*.tar.gz")
+	if len(arch) != 1 {
+		t.Fatalf("%v", arch)
+	}
+	if m, o := stat(t, arch[0]); m != 0o640 || o != "root:ops" {
+		t.Fatalf("archive %o %s", m, o)
+	}
+}
+
+func TestF_SVC_7_Logs(t *testing.T) {
+	ok(t, "alice", "service", "create", "lg", "--kind", "server", "--exec-start", "/usr/bin/echo", "--exec-start", "hello-from-lg",
+		"--restart", "no", "--yes")
+	ok(t, "alice", "service", "install", "lg", "--yes")
+	for i := 0; i < 50; i++ {
+		l := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "lg"))
+		if strings.Contains(strings.Join(l.Lines, "\n"), "hello-from-lg") {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("log line not found")
+}
+
+func TestF_USR_1_2_Users(t *testing.T) {
+	deny(t, api.CodeDenied, "alice", "user", "create", "carol", "--yes")
+	ok(t, "adm1", "user", "create", "carol", "--yes")
+	ok(t, "adm1", "user", "create", "robo", "--kind", "bot", "--yes")
+	if g := must("id", "-nG", "robo"); !strings.Contains(g, "bots") {
+		t.Fatalf("robo groups %s", g)
+	}
+	ok(t, "adm1", "user", "disable", "carol", "--yes")
+	if s := must("getent", "passwd", "carol"); !strings.HasSuffix(strings.TrimSpace(s), "nologin") {
+		t.Fatalf("disabled shell: %s", s)
+	}
+	ok(t, "adm1", "user", "enable", "carol", "--yes")
+	// F-USR-2
+	ok(t, "adm1", "user", "sudo", "grant", "carol", "--yes")
+	if g := must("id", "-nG", "carol"); !strings.Contains(g, "sudo") {
+		t.Fatalf("carol groups %s", g)
+	}
+	if _, err := os.Stat("/etc/sudoers.d/airctl-carol"); err != nil {
+		t.Fatal(err)
+	}
+	must("visudo", "-cq")
+	ok(t, "adm1", "user", "sudo", "revoke", "carol", "--yes")
+	if _, err := os.Stat("/etc/sudoers.d/airctl-carol"); err == nil {
+		t.Fatal("drop-in kept")
+	}
+	ok(t, "adm1", "user", "delete", "carol", "--yes")
+	if _, err := sh("id", "carol"); err == nil {
+		t.Fatal("carol still exists")
+	}
+	deny(t, api.CodeDenied, "adm1", "user", "delete", "bob", "--yes") // not created by airctl
+}
+
+func TestF_GRP_1_Groups(t *testing.T) {
+	ok(t, "adm1", "group", "create", "team", "--yes")
+	ok(t, "adm1", "group", "add-member", "team", "alice", "--yes")
+	if g := must("getent", "group", "team"); !strings.Contains(g, "alice") {
+		t.Fatal(g)
+	}
+	ok(t, "adm1", "group", "remove-member", "team", "alice", "--yes")
+	ok(t, "adm1", "group", "delete", "team", "--yes")
+	if _, err := sh("getent", "group", "team"); err == nil {
+		t.Fatal("group kept")
+	}
+}
+
+func TestF_KEY_1_2_Keys(t *testing.T) {
+	ok(t, "adm1", "user", "create", "kuser", "--yes")
+	ok(t, "adm1", "key", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
+	keys := decode[[]api.KeyInfo](t, ok(t, "kuser", "key", "list", "kuser"))
+	if len(keys) != 1 {
+		t.Fatalf("%+v", keys)
+	}
+	fp := keys[0].Fingerprint
+	deny(t, api.CodeConflict, "kuser", "key", "disable", "kuser", fp, "--yes") // last active key
+	ok(t, "kuser", "key", "add", "kuser", "--key", keyB, "--name", "b", "--yes")
+	ok(t, "kuser", "key", "disable", "kuser", fp, "--yes")
+	ok(t, "kuser", "key", "enable", "kuser", fp, "--yes")
+	ok(t, "kuser", "key", "rotate", "kuser", "--old", fp,
+		"--key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x", "--yes")
+	ak := readFile(t, "/home/kuser/.ssh/authorized_keys")
+	if strings.Contains(ak, "AAAAIOMqq") || !strings.Contains(ak, "AAAAIA3Rd") {
+		t.Fatalf("rotate:\n%s", ak)
+	}
+	// external keys are listed read-only
+	f, _ := os.OpenFile("/home/kuser/.ssh/authorized_keys", os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl5qbcsU8lG9M5KZp6Eo5cZ4pR2I2pXx3Yxw0hE2qZr ext@x\n")
+	f.Close()
+	for _, k := range decode[[]api.KeyInfo](t, ok(t, "kuser", "key", "list", "kuser")) {
+		if k.Comment == "ext@x" {
+			if k.Managed {
+				t.Fatal("external key marked managed")
+			}
+			deny(t, api.CodeDenied, "kuser", "key", "revoke", "kuser", k.Fingerprint, "--yes")
+		}
+	}
+	// F-KEY-2
+	g := decode[api.KeyGenerateResult](t, ok(t, "adm1", "key", "generate", "kuser", "--name", "gen", "--yes"))
+	if m, o := stat(t, g.PrivatePath); m != 0o600 || o != "root:root" {
+		t.Fatalf("private key %o %s", m, o)
+	}
+	ok(t, "adm1", "key", "cleanup", "kuser", "--yes")
+	if _, err := os.Stat(g.PrivatePath); err == nil {
+		t.Fatal("private key kept after cleanup")
+	}
+}
+
+func TestF_SSHD_1(t *testing.T) {
+	ok(t, "adm1", "sshd", "set", "PasswordAuthentication", "no", "--yes")
+	dropin := "/etc/ssh/sshd_config.d/10-airctl.conf"
+	before := readFile(t, dropin)
+	if !strings.Contains(before, "PasswordAuthentication no") {
+		t.Fatal(before)
+	}
+	deny(t, api.CodeInvalid, "adm1", "sshd", "set", "Match", "all", "--yes")
+	deny(t, api.CodeDenied, "alice", "sshd", "set", "PasswordAuthentication", "yes", "--yes")
+	// a value sshd -t rejects is rolled back
+	r := as("adm1", "sshd", "set", "MaxAuthTries", "-5", "--yes")
+	if r.Code == 0 {
+		t.Fatalf("invalid value accepted: %s", r)
+	}
+	if readFile(t, dropin) != before {
+		t.Fatal("drop-in not restored")
+	}
+	must("/usr/sbin/sshd", "-t")
+	show := ok(t, "bob", "sshd", "show")
+	if !strings.Contains(strings.ToLower(show.Out), "passwordauthentication") {
+		t.Fatal(show.Out)
+	}
+}
+
+func TestF_APT_1(t *testing.T) {
+	deny(t, api.CodeDenied, "alice", "apt", "install", "jq", "--yes")
+	_ = os.Remove(aptLog)
+	ok(t, "adm1", "apt", "install", "jq", "--yes")
+	if l := readFile(t, aptLog); !strings.Contains(l, "install -y --no-install-recommends -- jq") {
+		t.Fatalf("apt-get argv %q", l)
+	}
+	if r := as("adm1", "apt", "install", "failpkg", "--yes"); r.Code == 0 {
+		t.Fatalf("failed apt reported success: %s", r)
+	}
+}
+
+func TestF_EVT_1_Follow(t *testing.T) {
+	createDemo(t, "ev")
+	ok(t, "alice", "service", "install", "ev", "--yes")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "runuser", "-u", "bob", "--", "/usr/local/bin/airctl", "--json", "events", "--follow", "-n", "0")
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	time.Sleep(500 * time.Millisecond)
+	ok(t, "alice", "service", "stop", "ev", "--yes")
+	sc := bufio.NewScanner(out)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, "ev.service") && strings.Contains(line, "inactive") {
+			return
+		}
+	}
+	t.Fatal("no inactive event for ev.service")
+}
+
+func TestF_HLT_1_Health(t *testing.T) {
+	h := decode[api.HealthResult](t, ok(t, "bob", "health"))
+	list := decode[api.ServiceListResult](t, ok(t, "bob", "service", "list"))
+	if h.Services != len(list.Services) || h.Unfinished != 0 || h.AuditChain != "ok" {
+		t.Fatalf("%+v vs %d services", h, len(list.Services))
+	}
+}

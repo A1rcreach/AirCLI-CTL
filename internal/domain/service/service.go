@@ -350,7 +350,24 @@ func TextDigest(text []byte) string {
 
 var redactRe = regexp.MustCompile(`(?i)((?:token|secret|passw(?:or)?d?|apikey|api_key|auth|credential)[A-Za-z_]*["']?\s*[=:]\s*["']?|(?:-{1,2}(?:token|secret|password|key|auth)[= ]))([^\s"',;]+)`)
 
-// Redact replaces secret-looking values in a log line with ***.
-func Redact(line string) string {
+// SecretValues returns the values of the spec's secret-looking environment
+// variables (at least 4 bytes long, so redaction cannot shred normal text).
+func SecretValues(s Spec) []string {
+	var out []string
+	for k, v := range s.Environment {
+		if secretRe.MatchString(k) && len(v) >= 4 {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+// Redact replaces secret-looking values in a log line with ***, and every
+// occurrence of the given known secret values.
+func Redact(line string, secrets ...string) string {
+	for _, v := range secrets {
+		line = strings.ReplaceAll(line, v, "***")
+	}
 	return redactRe.ReplaceAllString(line, "${1}***")
 }

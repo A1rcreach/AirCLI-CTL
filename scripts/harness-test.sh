@@ -8,6 +8,10 @@ BIN=$PWD/.harness-bin
 mkdir -p "$BIN"
 H=test/harness/harness.sh
 pkgs=$(grep -rl --include='*_test.go' '^//go:build harness' internal test 2>/dev/null | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
+# Release binaries the acceptance suite installs: base, upgrade, crashtest.
+CGO_ENABLED=0 go build -ldflags "-X main.version=1.0.0" -o "$BIN/airctl" ./cmd/airctl
+CGO_ENABLED=0 go build -ldflags "-X main.version=1.1.0" -o "$BIN/airctl-next" ./cmd/airctl
+CGO_ENABLED=0 go build -tags crashtest -ldflags "-X main.version=1.0.0-crash" -o "$BIN/airctl-crash" ./cmd/airctl
 trap '[ "${KEEP:-}" = 1 ] || $H down' EXIT
 $H down >/dev/null 2>&1 || true
 $H up >/dev/null

@@ -11,18 +11,6 @@ const (
 	ServiceUnit = "airctl.service"
 )
 
-// Legacy artifacts of the Python implementation, replaced at install.
-var (
-	LegacyUnits    = []string{"airctl-broker.socket"}
-	LegacyUnitGlob = "airctl-broker@*.service"
-	LegacyFiles    = []string{
-		"/etc/systemd/system/airctl-broker.socket",
-		"/etc/systemd/system/airctl-broker@.service",
-		"/etc/sudoers.d/airctl",     // ALL ALL=(ops) NOPASSWD rule (D3: removed)
-		"/etc/sudoers.d/ops-airctl", // v1 wildcard rule
-	}
-)
-
 // RenderSocket renders airctl.socket. Everyone may connect: identity comes
 // from SO_PEERCRED and authorization happens in the daemon.
 func RenderSocket(socket string) string {
@@ -50,7 +38,9 @@ func RenderService(binary, config string) (string, error) {
 	return "[Unit]\n" +
 		"Description=airctl daemon (airctld)\n" +
 		"Requires=" + SocketUnit + "\n" +
-		"After=" + SocketUnit + " dbus.service\n\n" +
+		"After=" + SocketUnit + " dbus.service\n" +
+		"StartLimitIntervalSec=60\n" +
+		"StartLimitBurst=10\n\n" +
 		"[Service]\n" +
 		"Type=notify\n" +
 		"NotifyAccess=main\n" +

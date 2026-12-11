@@ -72,3 +72,11 @@ func TestRedact(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactKnownSecretValues(t *testing.T) {
+	sp := Spec{Environment: map[string]string{"API_TOKEN": "s3cr3t-value", "MODE": "prod", "DB_PASSWORD": "x"}}
+	got := Redact("value is s3cr3t-value in prod", SecretValues(sp)...)
+	if got != "value is *** in prod" {
+		t.Fatal(got)
+	}
+}

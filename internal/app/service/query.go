@@ -231,9 +231,10 @@ func (m *Module) logs(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	secrets := svc.SecretValues(rec.Spec)
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
-		out = append(out, svc.Redact(l))
+		out = append(out, svc.Redact(l, secrets...))
 	}
 	return api.LogsResult{Lines: out}, nil
 }

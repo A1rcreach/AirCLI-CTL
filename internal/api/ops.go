@@ -4,11 +4,10 @@ package api
 type Op string
 
 const (
-	OpWhoami       Op = "system.whoami"
-	OpHealth       Op = "system.health"
-	OpImportLegacy Op = "system.import_legacy"
-	OpStatus       Op = "status.get"
-	OpEvents       Op = "events.list"
+	OpWhoami Op = "system.whoami"
+	OpHealth Op = "system.health"
+	OpStatus Op = "status.get"
+	OpEvents Op = "events.list"
 
 	OpServiceCreate         Op = "service.create"
 	OpServiceDelete         Op = "service.delete"
@@ -79,11 +78,10 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpWhoami:       {New: p[Empty]()},
-	OpHealth:       {New: p[Empty]()},
-	OpImportLegacy: {New: p[ImportLegacyParams](), Write: true},
-	OpStatus:       {New: p[Empty]()},
-	OpEvents:       {New: p[EventsParams](), Stream: true},
+	OpWhoami: {New: p[Empty]()},
+	OpHealth: {New: p[Empty]()},
+	OpStatus: {New: p[Empty]()},
+	OpEvents: {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams](), Write: true},
 	OpServiceDelete:         {New: p[NameParams](), Write: true},
@@ -160,10 +158,6 @@ type UserParams struct {
 }
 
 func (p *UserParams) TargetUser() string { return p.User }
-
-type ImportLegacyParams struct {
-	Root string `json:"root"`
-}
 
 type EventsParams struct {
 	Since  int64 `json:"since"`

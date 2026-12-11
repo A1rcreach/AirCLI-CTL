@@ -75,16 +75,8 @@ func Build(d Deps) (*Set, error) {
 	key := &keys.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen}
 	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
 	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
-	unitText := func(unit string) string {
-		b, _, err := d.UnitFiles.Read(unit)
-		if err != nil {
-			return ""
-		}
-		return string(b)
-	}
 	sys := &system.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, Files: d.Files, Accounts: d.Accounts,
-		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: svc.DriftCount,
-		Legacy: &system.Legacy{Env: env, Files: d.Files, Accounts: d.Accounts, UnitText: unitText}}
+		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: svc.DriftCount}
 
 	h, rec, err := Tables(ident, audit, svc, key, acc, ssh, sys)
 	if err != nil {

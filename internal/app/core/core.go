@@ -133,7 +133,7 @@ func Build(d Deps) (*App, error) {
 		return err
 	}
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: events, Audit: audit, Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Notify: note, Notifier: note, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
+		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Notify: note, Notifier: note, Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
 	return &App{Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 

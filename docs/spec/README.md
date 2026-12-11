@@ -1,6 +1,6 @@
 # airctl 规格
 
-本目录是 Go 版 airctl 的规格，实现与验收测试都以它为准。上位文档是 `docs/architecture/architecture.md`（与本目录冲突时以它为准，本目录在 P8 按它重写）。已定决定 D1–D9 如下：
+本目录是 Go 版 airctl 的规格，实现与验收测试都以它为准。上位文档是 `docs/architecture/architecture.md`（与本目录冲突时以它为准；本目录已在 P8 按它与现有代码重写，操作表与命令树由代码生成）。已定决定 D1–D9 如下：
 
 | # | 决定 |
 |---|---|

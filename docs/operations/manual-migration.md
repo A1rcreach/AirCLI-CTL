@@ -11,7 +11,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
 | `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as approve` / `sandbox approve`（旧批准绑定的是旧 spec，不能沿用） |
 | `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 表 `policy` | `airctl policy set-admin-groups …`、`airctl policy set-admin-users …` |
-| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_grants`（安装时种一条：`ops` 组可对普通服务 start/stop/restart/backup） | 按需 `airctl policy grant GROUP --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_grants`（建库时种一条：`ops` 组可对普通服务 start/stop/restart/backup 与 `monitor.check`） | 按需 `airctl policy grant GROUP --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
@@ -31,7 +31,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 3. 导出旧数据的只读副本：`airctl list --json > /root/migration/services.json`（旧版命令），并复制 §1 表里全部文件到 `/root/migration/`。
 4. 停旧 broker：`systemctl disable --now airctl-broker.socket`，确认没有 `airctl-broker@*.service` 实例在跑。
 5. 删除旧规则与单元：`rm /etc/sudoers.d/airctl /etc/sudoers.d/ops-airctl`（存在才删），`visudo -c`；`rm /etc/systemd/system/airctl-broker.socket /etc/systemd/system/airctl-broker@.service`；`systemctl daemon-reload`。
-6. 安装：`./airctl-<ver>-linux-amd64 admin install`。它会建（或复用）ops、把 `/aircreach` 布局定型到新权限（根 3771、分类目录 3770 root:ops、`.system` 0755、`state` 0700）、装单元并启动，最后打印 health。
+6. 安装：`./airctl-<ver>-linux-amd64 admin install`。它会建（或复用）ops、把 `/aircreach` 布局定型到新权限（根 3771、分类目录 3770 root:ops、`.system` 0755、`state` 与 `state/secrets` 0700）、装单元并启动，最后打印 health。守护进程第一次启动时建库并播种管理组 `sudo` 与 `ops` 组的服务操作授权。安装前会对将被改动的每个路径做快照（`state/releases/`），`airctl admin rollback` 可逐字节还原。
 7. 冒烟：普通用户 `airctl whoami`（角色 anyone）、管理员 `airctl whoami`（admin）、`airctl audit verify`、`airctl policy show`（应有 `ops` 组的种子授权）。
 
 ## 3. 重建服务（按 installs.json 的 type 分三类）
@@ -75,6 +75,14 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 2. 对每个未登记条目二选一：属于某个服务 → 在该服务的 `--monitor-path` 里声明（或用 `service register` 登记）；确属遗留 → 由人工处理（监控只报告，从不删除或修改）。
 3. 对 `external_dep` 发现：服务确实需要的外部路径用 `--external-dep` 声明（之后标 declared、不再 warn）；不该有的依赖交给服务负责人。
 4. 每个服务部署后跑 `airctl monitor check NAME`：退出码 0 通过、1 警告、2 失败。
+
+### 3.4 通知（无迁移数据）
+
+旧版的告警（`alerts`、`airctl.audit_gap` 规则）不迁移。新版的收件箱就是表 `notifications`：监控发现（warn 及以上）、通道投递失败、启动时的 journal 恢复结果都会通知管理员。
+
+1. 管理员 `airctl notify list --unread`、`airctl notify read --all`；`airctl whoami` 显示未读数。
+2. 浏览器查看：在服务器上 `airctl ui`（只监听 127.0.0.1，打印一次性登录链接），本机经 `ssh -L <端口>:127.0.0.1:<端口>` 转发后打开链接。
+3. 外发通道在 `/etc/airctl/config.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了守护进程会拒绝启动），保持为空。
 
 ## 4. 没有命令的登记动作（直接写库）
 

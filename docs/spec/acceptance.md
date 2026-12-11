@@ -65,3 +65,15 @@
 | ID | 场景 |
 |---|---|
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
+| CR-KEYGEN | `key generate` 在生成密钥对之后、写 journal 之前（`key.generate:staged` 崩溃点）`kill -9`：重启后启动清扫删掉这对孤儿文件（`key.orphan_removed` 事件），没有对应的操作记录，`key list` 里没有它（`TestCR_KeygenOrphan`） |
+
+## 服务契约、密钥材料、监控、通知（P3–P7）
+
+| ID | 场景 |
+|---|---|
+| F-SVC-8 | 服务契约（spec）字段、依赖与端口在 `service show` 中如实反映（`TestF_SVC_8_Contract`） |
+| F-SVC-9 | nohup 后端只观测：状态可读，start/stop 返回 AIR-UNSUPPORTED（`TestF_SVC_9_NohupObserveOnly`） |
+| P-1 | group grant：ops 组对普通服务可 start/stop，对带例外的服务被拒；撤销后立即失效（`TestP_PolicyGrants`） |
+| S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
+| M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |
+| N-1 | 监控发现通知进 adm1 收件箱、bob 看不到；`whoami` 显示未读数；`notify read --all` 后为 0；`airctl ui`：无令牌 401、一次性链接 303、复用 401、页面进程以调用者身份运行（`TestN_1_…`） |

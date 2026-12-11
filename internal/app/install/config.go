@@ -10,6 +10,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// OpsGrant are the operations the ops group may perform on plain
+// services; the daemon seeds this group grant when it creates the
+// database.
+var OpsGrant = []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"}
+
 // ConfigPath is the daemon configuration (root:root, sealed).
 const ConfigPath = "/etc/airctl/config.json"
 

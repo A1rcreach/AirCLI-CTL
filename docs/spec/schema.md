@@ -1,42 +1,128 @@
 # SQLite schema 与操作日志
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，WAL，`foreign_keys=ON`，`busy_timeout=5000`。只有守护进程打开它（`admin install/rollback` 在守护进程停止时操作文件）。
+位置 `<root>/.system/state/airctl.db`，root:root 0600，WAL，`foreign_keys=ON`，`busy_timeout=5000`。只有守护进程打开它。库在第一次启动时按下面的 DDL 一次建好并播种（admin 组、ops 组对普通服务的 group grant）；没有 schema 版本号，也没有迁移机制：结构变化时按 `docs/operations/manual-migration.md` 手动处理。DDL 原文在 `internal/adapter/sqlite/sqlite.go`，以代码为准。
 
 ```sql
-CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- schema_version, instance_id
-CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);         -- admin_groups, admin_users (JSON)
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE policy_grants(
+  id INTEGER PRIMARY KEY,
+  grp TEXT NOT NULL,
+  ops TEXT NOT NULL,
+  selector TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX policy_grants_grp ON policy_grants(grp);
 CREATE TABLE services(
-  name TEXT PRIMARY KEY, kind TEXT NOT NULL, origin TEXT NOT NULL,      -- managed|adopted|registered
-  unit TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL,                    -- spec JSON（含 desired，见下）
-  revision INTEGER NOT NULL, state TEXT NOT NULL,                       -- prepared|installed|removed
-  unit_digest TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE approvals(
-  service TEXT NOT NULL, kind TEXT NOT NULL,                            -- run_as|sandbox
-  spec_digest TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '',
-  reason TEXT NOT NULL, approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL, PRIMARY KEY(service, kind));
-CREATE TABLE unit_backups(service TEXT PRIMARY KEY, unit TEXT NOT NULL, sha256 TEXT NOT NULL,
-  path TEXT NOT NULL, created_at INTEGER NOT NULL);
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE artifact_originals(
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE drift_state(
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL,
+  drift TEXT NOT NULL,
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
+CREATE TABLE secrets(
+  name TEXT PRIMARY KEY,
+  current INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE secret_versions(
+  name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  cipher_sha256 TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(name, version));
+CREATE TABLE secret_bindings(
+  secret TEXT NOT NULL REFERENCES secrets(name),
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  credential TEXT NOT NULL,
+  PRIMARY KEY(secret, service, credential));
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
-CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
-  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,  -- active|disabled|revoked ; added_by = 操作者用户名
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
-CREATE TABLE operations(
-  id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
-  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '{}',
+CREATE TABLE monitor_items(
+  path TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  service TEXT NOT NULL DEFAULT '',
+  uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  gone_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE monitor_findings(
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  declared INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE monitor_scans(
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
+  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
+  complete INTEGER NOT NULL DEFAULT 0,
+  entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '');
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY,
+  topic TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  audience TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
+CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_reads(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  user TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, user));
+CREATE TABLE notification_deliveries(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, channel));
+CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
+  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
   principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL, pid INTEGER NOT NULL,
-  user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL, decision TEXT NOT NULL,
-  reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL, op_id TEXT NOT NULL,
-  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX operations_state ON operations(state);
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  op_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-spec JSON 里的期望状态（没有旧的顶层 `ports` 字段，也没有 spec 版本号）：
+spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
 
 ```json
 "desired": {"state": "running", "enabled": true, "ports": [8080], "depends_on": [], "policy": "report"}
@@ -64,3 +150,12 @@ planned ──▶ prepared ──▶ applied ──▶ committed
   - `planned`：没有副作用 → `rolled_back`；
   - `prepared` / `applied`：核对 live；live 已等于目标 → 补提交；否则按 `undo` 还原 → `rolled_back`。
 - 每个写用例必须注册 Recoverer；架构测试检查"写操作表 = Recoverer 表"。
+
+## 监控与通知表
+
+- `monitor_items`：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
+- `monitor_findings`：去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；连续两次完整扫描都不再出现才标记 resolved。
+- `monitor_scans`：每次扫描（full/incremental）的开始、结束、是否完整、条目数。
+- `notifications`：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 user/group/admins。
+- `notification_reads`：按读者记已读。
+- `notification_deliveries`：每个外发通道的投递结果。

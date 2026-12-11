@@ -69,7 +69,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	db, err := sqlite.Open(l.DB(), sqlite.Seed{
 		AdminGroups: []string{"sudo"},
 		OpsGroup:    cfg.OpsGroup,
-		OpsOps:      []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"},
+		OpsOps:      install.OpsGrant,
 		Now:         time.Now().Unix(),
 	})
 	if err != nil {

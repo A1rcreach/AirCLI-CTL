@@ -404,6 +404,7 @@ func (m *Module) generate(c *kit.Call) (any, error) {
 		_ = m.Files.Remove(priv + ".pub")
 		return nil, err
 	}
+	journal.Crashpoint(string(api.OpKeyGenerate), journal.Staged)
 	k, err := sshkey.ParseSingle(pub)
 	if err != nil {
 		return nil, err

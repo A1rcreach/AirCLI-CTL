@@ -461,3 +461,46 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	}
 	t.Logf("%d crash points exercised", hit)
 }
+
+// A crash after a key pair is generated but before its operation is
+// journaled leaves an orphan pair; the startup sweep removes it and
+// nothing references it.
+func TestCR_KeygenOrphan(t *testing.T) {
+	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
+	waitDaemon(t)
+	q("user", "create", "cru")
+	q("key", "cleanup", "cru")
+	before := lastOpCount(t, api.OpKeyGenerate)
+	if err := os.WriteFile(crashFile, []byte(string(api.OpKeyGenerate)+":staged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := asIn("adm1", "", "key", "generate", "cru", "--name", "orph", "--yes")
+	crashed := !exists(crashFile)
+	_ = os.Remove(crashFile)
+	if !crashed || r.Code == 0 {
+		t.Fatalf("daemon did not crash at key.generate:staged: %s", r)
+	}
+	waitDaemon(t)
+	left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/orph-*")
+	if len(left) != 0 {
+		t.Fatalf("orphan key files survived restart: %v", left)
+	}
+	if n := lastOpCount(t, api.OpKeyGenerate); n != before {
+		t.Fatalf("an operation was journaled (%d -> %d)", before, n)
+	}
+	if out := ok(t, "adm1", "key", "list", "cru"); strings.Contains(out.Out, "orph") {
+		t.Fatalf("orphan key listed: %s", out)
+	}
+	var n int
+	if err := db(t).QueryRow(`SELECT count(*) FROM events WHERE kind='key.orphan_removed' AND subject='cru'`).Scan(&n); err != nil || n < 2 {
+		t.Fatalf("orphan events %d %v", n, err)
+	}
+}
+
+func lastOpCount(t *testing.T, op api.Op) int {
+	var n int
+	if err := db(t).QueryRow(`SELECT count(*) FROM operations WHERE type=?`, string(op)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

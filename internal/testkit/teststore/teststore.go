@@ -7,11 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 )
 
 // OpsOps are the service operations the seeded ops group grant covers.
-var OpsOps = []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"}
+var OpsOps = install.OpsGrant
 
 // Seed is the seed a fresh install uses, with ops group "ops".
 func Seed() sqlite.Seed {

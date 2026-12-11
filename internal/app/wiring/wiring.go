@@ -1,8 +1,7 @@
-// Package core composes the application (L4.3). It is the only app package
+// Package wiring is the composition root (L4.4). It is the only app package
 // that knows every module: it builds them, joins them through small
-// function values, and owns the Dispatcher — the single path from a
-// request to a handler (decode → load resource → policy.Evaluate once →
-// handler → audit) — and the Scheduler of background loops.
+// function values, hands the operation table to the Dispatcher
+// (app/dispatch) and owns the Scheduler of background loops.
 package wiring
 
 import (
@@ -16,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -82,7 +82,7 @@ func Build(d Deps) (*App, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	events := &system.Events{Store: d.Store, Now: d.Now, Log: d.Log}
+	events := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Now, d.Log)
 	env := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events, CredExec: d.CredExec}
 	note := &notify.Module{Env: env, Store: d.Store, Channels: d.Channels, Log: d.Log,
 		Members: func(g string) ([]string, error) {
@@ -98,11 +98,7 @@ func Build(d Deps) (*App, error) {
 		Accounts: d.Accounts, Procs: d.Procs, Containers: d.Containers, Log: d.Log}
 	// Every event except reconcile's own asks for a pass: unit signals
 	// (unit.*), desired-state and lifecycle changes (service.*).
-	events.OnPublish = func(kind string) {
-		if !strings.HasPrefix(kind, "reconcile.") {
-			rec.Trigger()
-		}
-	}
+	events.Subscribe(event.Except("reconcile"), func(context.Context, event.Event) { rec.Trigger() })
 	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends, Files: d.Files,
 		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields,
 		HostUnits: func(ctx context.Context) ([]port.UnitListEntry, error) { return d.Units.List(ctx, "*.service") }}
@@ -112,7 +108,7 @@ func Build(d Deps) (*App, error) {
 	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
 	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	sys := &system.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, Files: d.Files, Accounts: d.Accounts,
-		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: rec.DriftCount}
+		Packages: d.Packages, Log: events, AptGet: d.AptGet, Drift: rec.DriftCount}
 
 	mon := &monitor.Module{Env: env, Store: d.Store, Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs,
 		Mounts: d.Mounts, Units: d.Units, Log: d.Log}
@@ -201,4 +197,23 @@ func tables(mods ...opsProvider) (map[api.Op]module.OpDef, map[string]journal.Re
 		return nil, nil, fmt.Errorf("operation tables disagree: %s", strings.Join(problems, "; "))
 	}
 	return defs, rec, nil
+}
+
+// scoped is a UnitOfWork over the repositories R a consumer is granted.
+type scoped[R any] struct {
+	store port.Store
+	view  func(port.Tx) R
+}
+
+func (s scoped[R]) Read(ctx context.Context, fn func(R) error) error {
+	return s.store.Read(ctx, func(tx port.Tx) error { return fn(s.view(tx)) })
+}
+
+func (s scoped[R]) Write(ctx context.Context, fn func(R) error) error {
+	return s.store.Write(ctx, func(tx port.Tx) error { return fn(s.view(tx)) })
+}
+
+// scope narrows the store to the repositories view selects.
+func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
+	return scoped[R]{store, view}
 }

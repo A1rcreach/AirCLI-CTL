@@ -251,6 +251,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 				if HasVersionMarker(s) {
 					add("version", fmt.Sprintf("version marker in string %q", s))
 				}
+				if strings.Contains(s, "AIR-") && pkg != "internal/api" && !isTest {
+					add("error-code", "AIR-* codes are defined only in internal/api; return a fault kind instead")
+				}
 				if strings.Contains(s, "systemctl") {
 					add("systemctl", "systemd is managed over D-Bus; the string \"systemctl\" is forbidden")
 				}

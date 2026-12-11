@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -21,7 +21,7 @@ import (
 type Scheduler struct {
 	Log       *slog.Logger
 	Journal   *journal.Journal
-	Events    *system.Events
+	Events    *event.Bus
 	Audit     *audit.Module
 	Units     port.Units
 	Watched   func(context.Context) ([]string, error)

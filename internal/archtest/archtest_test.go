@@ -33,13 +33,15 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/port/bad.go:port-shape":         false,
 		"internal/app/svc2/bad.go:secret-literal": false,
 		"internal/app/svc2/bad.go:policy-entry":   false,
-		"internal/daemon/bad.go:layer":            false, // daemon sees only api and core
+		"internal/daemon/bad.go:layer":            false, // daemon sees only api, dispatch and wiring
 		"cmd/tool/bad.go:shell":                   false,
 		"internal/api/bad.go:version":             false, // V2 identifier and comment
 		"docs/architecture/x.md:version":          false,
 		"internal/app/service/bad.go:backend":     false, // units instead of port.Backend
 		"tools/x/bad.go:layer":                    false, // a dev tool imports an adapter
 		"cmd/usetool/bad.go:layer":                false, // the binary imports a dev tool
+		"internal/adapter/foo/code.go:error-code": false, // AIR-* outside api
+		"internal/app/journal/bad.go:layer":       false, // journal sees a domain package
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

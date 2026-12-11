@@ -49,7 +49,7 @@ func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, bo
 }
 
 // visible is the WHERE fragment of what a reader may see.
-func visible(r port.Reader) (string, []any) {
+func visible(r port.NotifyReader) (string, []any) {
 	conds := []string{`(n.audience_kind='user' AND n.audience=?)`}
 	args := []any{r.User}
 	if len(r.Groups) > 0 {
@@ -64,7 +64,7 @@ func visible(r port.Reader) (string, []any) {
 	return "(" + strings.Join(conds, " OR ") + ")", args
 }
 
-func (t *txn) ListNotifications(r port.Reader, f port.NotifyFilter) ([]port.NotifyView, error) {
+func (t *txn) ListNotifications(r port.NotifyReader, f port.NotifyFilter) ([]port.NotifyView, error) {
 	where, args := visible(r)
 	q := `SELECT ` + notCols + `, COALESCE(rd.read_at,0) FROM notifications n
 		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.user=? WHERE ` + where
@@ -104,7 +104,7 @@ func (t *txn) ListNotifications(r port.Reader, f port.NotifyFilter) ([]port.Noti
 	return out, rows.Err()
 }
 
-func (t *txn) CountNotifications(r port.Reader) (int64, int64, error) {
+func (t *txn) CountNotifications(r port.NotifyReader) (int64, int64, error) {
 	where, args := visible(r)
 	var total, unread int64
 	err := t.tx.QueryRow(`SELECT COUNT(*), COALESCE(SUM(CASE WHEN rd.read_at IS NULL THEN 1 ELSE 0 END),0) FROM notifications n
@@ -114,7 +114,7 @@ func (t *txn) CountNotifications(r port.Reader) (int64, int64, error) {
 
 // visibleIDs keeps the ids the reader may see (others are silently
 // ignored: no existence leak).
-func (t *txn) visibleIDs(r port.Reader, ids []int64) ([]int64, error) {
+func (t *txn) visibleIDs(r port.NotifyReader, ids []int64) ([]int64, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -140,7 +140,7 @@ func (t *txn) visibleIDs(r port.Reader, ids []int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
-func (t *txn) MarkRead(r port.Reader, ids []int64, at int64) (int64, error) {
+func (t *txn) MarkRead(r port.NotifyReader, ids []int64, at int64) (int64, error) {
 	ok, err := t.visibleIDs(r, ids)
 	if err != nil {
 		return 0, err
@@ -156,7 +156,7 @@ func (t *txn) MarkRead(r port.Reader, ids []int64, at int64) (int64, error) {
 	return n, nil
 }
 
-func (t *txn) MarkUnread(r port.Reader, ids []int64) (int64, error) {
+func (t *txn) MarkUnread(r port.NotifyReader, ids []int64) (int64, error) {
 	ok, err := t.visibleIDs(r, ids)
 	if err != nil {
 		return 0, err
@@ -172,7 +172,7 @@ func (t *txn) MarkUnread(r port.Reader, ids []int64) (int64, error) {
 	return n, nil
 }
 
-func (t *txn) MarkAllRead(r port.Reader, at int64) (int64, error) {
+func (t *txn) MarkAllRead(r port.NotifyReader, at int64) (int64, error) {
 	where, args := visible(r)
 	return t.exec(`INSERT INTO notification_reads(notification_id,user,read_at)
 		SELECT n.id, ?, ? FROM notifications n WHERE `+where+` AND NOT EXISTS

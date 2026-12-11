@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -124,7 +125,7 @@ func (m *Module) revoke(kind string) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		m.publish(c.Ctx, "service."+kind+"_revoked", name, "")
+		m.publish(c.Ctx, event.Kind("service."+kind+"_revoked"), name, "")
 		return api.OpResult{OpID: id, Message: kind + " approval revoked for " + name}, nil
 	}
 }

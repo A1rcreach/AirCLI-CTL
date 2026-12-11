@@ -36,9 +36,9 @@ type NotifyView struct {
 	ReadAt int64
 }
 
-// Reader is who reads notifications: a user, their groups, and whether
-// they see the admins audience.
-type Reader struct {
+// NotifyReader is who reads the inbox: a user, their groups, and
+// whether they see the admins audience.
+type NotifyReader struct {
 	User   string
 	Groups []string
 	Admin  bool

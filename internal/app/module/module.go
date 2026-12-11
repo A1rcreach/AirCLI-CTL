@@ -1,4 +1,4 @@
-// Package kit holds what every application module shares: the call
+// Package module holds what every application module shares: the call
 // context (with its authorization Grant), the operation definition
 // (resource loader + handler), error mapping to API codes, and the small
 // interfaces modules collaborate through.
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
@@ -110,11 +111,6 @@ func Stale(g access.Grant, current int64) error {
 	return nil
 }
 
-// Publisher records an event and wakes followers.
-type Publisher interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
-
 // Notifier is how any module produces a notification (implemented by
 // app/notify and injected by core; modules never import app/notify).
 type Notifier interface {
@@ -127,7 +123,7 @@ type Env struct {
 	OpsUser  string
 	OpsGroup string
 	Now      func() time.Time
-	Events   Publisher
+	Events   event.Publisher
 	Notifier Notifier
 	// CredExec is the airctl binary units run as the credential launcher
 	// (its stable path, not a versioned one).

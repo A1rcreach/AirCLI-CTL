@@ -130,8 +130,8 @@ func (m *Module) members(g string) ([]string, error) {
 	return m.Members(g)
 }
 
-func reader(c *module.Call) port.Reader {
-	return port.Reader{User: c.Subject.Name(), Groups: c.Subject.Groups, Admin: c.Grant.Full()}
+func reader(c *module.Call) port.NotifyReader {
+	return port.NotifyReader{User: c.Subject.Name(), Groups: c.Subject.Groups, Admin: c.Grant.Full()}
 }
 
 // Unread counts the subject's unread notifications (for whoami).
@@ -139,7 +139,7 @@ func (m *Module) Unread(ctx context.Context, s access.Subject, admin bool) int64
 	var unread int64
 	_ = m.Store.Read(ctx, func(tx port.Tx) error {
 		var err error
-		_, unread, err = tx.CountNotifications(port.Reader{User: s.Name(), Groups: s.Groups, Admin: admin})
+		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.Name(), Groups: s.Groups, Admin: admin})
 		return err
 	})
 	return unread

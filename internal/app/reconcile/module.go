@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -88,7 +89,7 @@ func (m *Module) Recoverers() map[string]journal.Recoverer {
 	return map[string]journal.Recoverer{string(api.OpServiceSetDesired): {}, string(api.OpReconcileApply): {}, string(api.OpReconcileCorrect): {}}
 }
 
-func (m *Module) publish(ctx context.Context, kind, subject, data string) {
+func (m *Module) publish(ctx context.Context, kind event.Kind, subject, data string) {
 	if m.Env.Events != nil {
 		m.Env.Events.Publish(ctx, kind, subject, data)
 	}

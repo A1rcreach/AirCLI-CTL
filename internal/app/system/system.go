@@ -27,7 +27,7 @@ type Module struct {
 	Files    port.Files
 	Accounts port.Accounts
 	Packages port.Packages
-	Events   *Events
+	Log      EventLog
 	AptGet   string // /usr/bin/apt-get
 	// Drift returns (services with drift, services) for health.
 	Drift func(ctx context.Context) (int, int, error)
@@ -37,7 +37,7 @@ type Module struct {
 func (m *Module) Defs() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpHealth, Resource: module.NoResource, Handler: m.health},
-		{Op: api.OpEvents, Resource: module.NoResource, Handler: m.Events.handle},
+		{Op: api.OpEvents, Resource: module.NoResource, Handler: m.events},
 		{Op: api.OpAptInstall, Resource: module.SystemResource, Handler: m.apt},
 	}
 }
@@ -109,7 +109,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	if err := op.Commit(c.Ctx, nil); err != nil {
 		return fail(err)
 	}
-	m.Events.Publish(c.Ctx, "apt.installed", pkg, unit)
+	m.Env.Events.Publish(c.Ctx, "apt.installed", pkg, unit)
 	return api.OpResult{OpID: op.ID(), Message: "package " + pkg + " installed (unit " + unit + ")"}, nil
 }
 

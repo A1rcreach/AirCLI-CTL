@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -228,7 +229,7 @@ func (m *Module) edit(c *module.Call, op api.Op, u acct.User, plan any,
 		return fail(err)
 	}
 	if m.Env.Events != nil {
-		m.Env.Events.Publish(c.Ctx, string(op), u.Name, strings.Join(append(add, remove...), ","))
+		m.Env.Events.Publish(c.Ctx, event.Kind(op), u.Name, strings.Join(append(add, remove...), ","))
 	}
 	return o.ID(), nil
 }

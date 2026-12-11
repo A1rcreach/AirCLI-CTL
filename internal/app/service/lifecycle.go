@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -331,7 +332,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		}
 		after, _ := b.Observe(c.Ctx, s)
 		verb := strings.TrimPrefix(string(which), "service.")
-		m.publish(c.Ctx, "service."+verb, name, after.ActiveState+"/"+after.SubState)
+		m.publish(c.Ctx, event.Kind("service."+verb), name, after.ActiveState+"/"+after.SubState)
 		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s %s: %s/%s (%s)", verb, unitName, after.ActiveState, after.SubState, after.UnitFileState)}, nil
 	}
 }

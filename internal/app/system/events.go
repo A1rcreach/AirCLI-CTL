@@ -2,8 +2,6 @@ package system
 
 import (
 	"context"
-	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -11,47 +9,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// Events stores events and wakes followers (implements kit.Publisher).
-type Events struct {
-	Store port.Store
-	Now   func() time.Time
-	Log   *slog.Logger
-	// OnPublish, when set, is told the kind of every published event.
-	OnPublish func(kind string)
-
-	mu   sync.Mutex
-	wake chan struct{}
-}
-
-var _ module.Publisher = (*Events)(nil)
-
-func (e *Events) waiter() <-chan struct{} {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.wake == nil {
-		e.wake = make(chan struct{})
-	}
-	return e.wake
-}
-
-// Publish appends an event and wakes followers.
-func (e *Events) Publish(ctx context.Context, kind, subject, data string) {
-	err := e.Store.Write(context.WithoutCancel(ctx), func(tx port.Tx) error {
-		_, err := tx.AppendEvent(port.Event{TS: e.Now().Unix(), Kind: kind, Subject: subject, Data: data})
-		return err
-	})
-	if err != nil && e.Log != nil {
-		e.Log.Error("event", "err", err)
-	}
-	e.mu.Lock()
-	if e.wake != nil {
-		close(e.wake)
-		e.wake = nil
-	}
-	e.mu.Unlock()
-	if e.OnPublish != nil {
-		e.OnPublish(kind)
-	}
+// EventLog is the recorded event stream system.events reads (app/event.Bus).
+type EventLog interface {
+	Since(ctx context.Context, seq int64, limit int) ([]port.Event, error)
+	Changed() <-chan struct{}
 }
 
 func toAPI(es []port.Event) []api.Event {
@@ -62,31 +23,21 @@ func toAPI(es []port.Event) []api.Event {
 	return out
 }
 
-func (e *Events) since(ctx context.Context, seq int64, limit int) ([]port.Event, error) {
-	var es []port.Event
-	err := e.Store.Read(ctx, func(tx port.Tx) error {
-		var err error
-		es, err = tx.ListEvents(seq, limit)
-		return err
-	})
-	return es, err
-}
-
 // handle implements events.list (streams when follow=true).
-func (e *Events) handle(c *module.Call) (any, error) {
+func (m *Module) events(c *module.Call) (any, error) {
 	p := c.Params.(*api.EventsParams)
 	limit := p.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
 	if !p.Follow {
-		es, err := e.since(c.Ctx, p.Since, limit)
+		es, err := m.Log.Since(c.Ctx, p.Since, limit)
 		return toAPI(es), err
 	}
 	seq := p.Since
 	for {
-		w := e.waiter()
-		es, err := e.since(c.Ctx, seq, 1000)
+		w := m.Log.Changed()
+		es, err := m.Log.Since(c.Ctx, seq, 1000)
 		if err != nil {
 			return nil, err
 		}
@@ -106,56 +57,6 @@ func (e *Events) handle(c *module.Call) (any, error) {
 			if err := c.Emit([]api.Event{}); err != nil {
 				return nil, err
 			}
-		}
-	}
-}
-
-// WatchUnits subscribes to the units returned by units() and records
-// state changes as unit.state, finished jobs as unit.job and unit file
-// changes as unit.files events; it re-subscribes when the set of units
-// changes (checked whenever an event is published, and every minute).
-func (e *Events) WatchUnits(ctx context.Context, u port.Units, units func(context.Context) ([]string, error)) {
-	var cancel context.CancelFunc = func() {}
-	current := ""
-	for {
-		list, err := units(ctx)
-		if err == nil {
-			key := ""
-			for _, n := range list {
-				key += n + ","
-			}
-			if key != current {
-				cancel()
-				var wctx context.Context
-				wctx, cancel = context.WithCancel(ctx)
-				ch, werr := u.Watch(wctx, list)
-				if werr != nil {
-					if e.Log != nil {
-						e.Log.Error("watch units", "err", werr)
-					}
-				} else {
-					current = key
-					go func() {
-						for ev := range ch {
-							switch ev.Kind {
-							case port.UnitJob:
-								e.Publish(ctx, "unit.job", ev.Unit, ev.Result)
-							case port.UnitFilesEvent:
-								e.Publish(ctx, "unit.files", "", "")
-							default:
-								e.Publish(ctx, "unit.state", ev.Unit, ev.ActiveState+"/"+ev.SubState)
-							}
-						}
-					}()
-				}
-			}
-		}
-		select {
-		case <-ctx.Done():
-			cancel()
-			return
-		case <-e.waiter():
-		case <-time.After(time.Minute):
 		}
 	}
 }

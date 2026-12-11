@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -104,7 +105,7 @@ func forgetUser(tx port.Tx, name string) error {
 	return err
 }
 
-func (m *Module) publish(ctx context.Context, kind, subject, data string) {
+func (m *Module) publish(ctx context.Context, kind event.Kind, subject, data string) {
 	if m.Env.Events != nil {
 		m.Env.Events.Publish(ctx, kind, subject, data)
 	}
@@ -339,7 +340,7 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err := op.Commit(c.Ctx, nil); err != nil {
 			return fail(err)
 		}
-		m.publish(c.Ctx, string(which), name, want)
+		m.publish(c.Ctx, event.Kind(which), name, want)
 		return api.OpResult{OpID: op.ID(), Message: "user " + name + " shell set to " + want}, nil
 	}
 }
@@ -672,7 +673,7 @@ func (m *Module) member(which api.Op) module.Handler {
 		if err := op.Commit(c.Ctx, nil); err != nil {
 			return fail(err)
 		}
-		m.publish(c.Ctx, string(which), p.Group, p.User)
+		m.publish(c.Ctx, event.Kind(which), p.Group, p.User)
 		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s: %s %s", which, p.Group, p.User)}, nil
 	}
 }

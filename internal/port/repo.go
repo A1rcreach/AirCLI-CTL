@@ -48,6 +48,22 @@ type OpCounts struct {
 }
 
 // Store runs transactions.
+// Reader runs fn in one read transaction over the repositories R a
+// consumer was granted.
+type Reader[R any] interface {
+	Read(ctx context.Context, fn func(R) error) error
+}
+
+// UnitOfWork runs fn in one transaction over the repositories R a
+// consumer was granted (a module sees only its own repositories, never
+// the whole Tx; the composition root scopes the Store to R).
+type UnitOfWork[R any] interface {
+	Reader[R]
+	Write(ctx context.Context, fn func(R) error) error
+}
+
+// Store is the transaction runner over all state. Only the composition
+// root holds it; it scopes it to each consumer as a UnitOfWork.
 type Store interface {
 	Read(ctx context.Context, fn func(Tx) error) error
 	Write(ctx context.Context, fn func(Tx) error) error
@@ -154,11 +170,11 @@ type NotificationRepo interface {
 	// UpsertNotification inserts, or for an existing dedupe key bumps
 	// count/last_at and clears read marks (unread again for everyone).
 	UpsertNotification(n notify.Notification) (notify.Notification, bool, error)
-	ListNotifications(r Reader, f NotifyFilter) ([]NotifyView, error)
-	CountNotifications(r Reader) (total, unread int64, err error)
-	MarkRead(r Reader, ids []int64, at int64) (int64, error)
-	MarkUnread(r Reader, ids []int64) (int64, error)
-	MarkAllRead(r Reader, at int64) (int64, error)
+	ListNotifications(r NotifyReader, f NotifyFilter) ([]NotifyView, error)
+	CountNotifications(r NotifyReader) (total, unread int64, err error)
+	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)
+	MarkUnread(r NotifyReader, ids []int64) (int64, error)
+	MarkAllRead(r NotifyReader, at int64) (int64, error)
 	RecordDelivery(id int64, channel, state, errText string, at int64) error
 	PruneNotifications(before int64) (int64, error)
 }

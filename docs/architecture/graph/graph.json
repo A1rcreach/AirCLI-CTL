@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2756
+      "loc": 2774
     },
     {
       "level": 0,
@@ -21,7 +21,7 @@
       ],
       "z": 0,
       "packages": 2,
-      "loc": 1091
+      "loc": 1089
     },
     {
       "level": 1,
@@ -32,7 +32,7 @@
       ],
       "z": 90,
       "packages": 13,
-      "loc": 2765
+      "loc": 2793
     },
     {
       "level": 2,
@@ -67,7 +67,7 @@
       ],
       "z": 360,
       "packages": 18,
-      "loc": 8798
+      "loc": 9306
     },
     {
       "level": 5,
@@ -627,12 +627,12 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1031,
+      "loc": 1029,
       "testLoc": 79,
       "files": [
         {
           "name": "ops.go",
-          "loc": 887
+          "loc": 885
         },
         {
           "name": "wire.go",
@@ -640,7 +640,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 21,
+      "importedBy": 20,
       "x": 0,
       "y": 0,
       "z": 12
@@ -675,12 +675,12 @@
       "group": "app",
       "module": "app/account",
       "doc": "Package account implements login users (human and bot), sudo grants and airctl-owned groups.",
-      "loc": 771,
+      "loc": 775,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
-          "loc": 709
+          "loc": 713
         },
         {
           "name": "undo.go",
@@ -700,16 +700,16 @@
       "sub": 2,
       "group": "app",
       "module": "app/audit",
-      "doc": "Package auditlog exposes the tamper-evident audit chain (list, verify) and anchors its head in journald so a rewrite of the database is visible.",
-      "loc": 125,
+      "doc": "Package audit records and exposes the tamper-evident audit chain (record, list, verify) and anchors its head in journald so a rewrite of the database is visible.",
+      "loc": 147,
       "testLoc": 0,
       "files": [
         {
           "name": "auditlog.go",
-          "loc": 125
+          "loc": 147
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
       "x": 27.9,
       "y": 110.5,
@@ -722,20 +722,20 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 344,
-      "testLoc": 193,
+      "loc": 352,
+      "testLoc": 211,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 275
+          "loc": 285
         },
         {
           "name": "explain.go",
-          "loc": 69
+          "loc": 67
         }
       ],
       "imports": 7,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 55.1,
       "y": 141.7,
       "z": 396
@@ -748,12 +748,12 @@
       "group": "app",
       "module": "app/event",
       "doc": "Package event is the machine event stream: a typed publish/subscribe bus (observer pattern) that persists every event and wakes followers.",
-      "loc": 190,
+      "loc": 212,
       "testLoc": 46,
       "files": [
         {
           "name": "bus.go",
-          "loc": 130
+          "loc": 152
         },
         {
           "name": "units.go",
@@ -773,13 +773,13 @@
       "sub": 2,
       "group": "app",
       "module": "app/identity",
-      "doc": "Package identity resolves kernel credentials into subjects and owns the admin lists and group grants (whoami, policy.show, policy.set_admin_*, policy.grant, policy.revoke).",
-      "loc": 279,
+      "doc": "Package identity resolves kernel credentials into subjects and owns the admin lists and group grants (system.whoami, policy.show, policy.set_admin_*, policy.grant, policy.revoke).",
+      "loc": 305,
       "testLoc": 0,
       "files": [
         {
           "name": "identity.go",
-          "loc": 279
+          "loc": 305
         }
       ],
       "imports": 8,
@@ -830,8 +830,8 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 451,
-      "testLoc": 110,
+      "loc": 503,
+      "testLoc": 111,
       "files": [
         {
           "name": "crash_off.go",
@@ -847,11 +847,11 @@
         },
         {
           "name": "journal.go",
-          "loc": 333
+          "loc": 385
         }
       ],
       "imports": 1,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -863,13 +863,21 @@
       "sub": 0,
       "group": "app",
       "module": "app/module",
-      "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation definition (resource loader + handler), error mapping to API codes, and the small interfaces modules collaborate through.",
-      "loc": 141,
+      "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
+      "loc": 167,
       "testLoc": 0,
       "files": [
         {
+          "name": "contract.go",
+          "loc": 24
+        },
+        {
           "name": "module.go",
-          "loc": 141
+          "loc": 91
+        },
+        {
+          "name": "op.go",
+          "loc": 52
         }
       ],
       "imports": 8,
@@ -886,16 +894,16 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies, records deduplicated findings and notifies admins of new ones, and runs post-deploy health checks.",
-      "loc": 696,
+      "loc": 708,
       "testLoc": 0,
       "files": [
         {
           "name": "check.go",
-          "loc": 142
+          "loc": 130
         },
         {
           "name": "module.go",
-          "loc": 157
+          "loc": 186
         },
         {
           "name": "query.go",
@@ -903,7 +911,7 @@
         },
         {
           "name": "scan.go",
-          "loc": 325
+          "loc": 320
         }
       ],
       "imports": 10,
@@ -919,16 +927,16 @@
       "sub": 2,
       "group": "app",
       "module": "app/notify",
-      "doc": "Package notify is the inbox: other modules hand in drafts through kit.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 245,
+      "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
+      "loc": 263,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 245
+          "loc": 263
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": -109.7,
       "y": -31.1,
@@ -942,19 +950,19 @@
       "group": "app",
       "module": "app/policy",
       "doc": "Package policy is the single authorization point (L4.1).",
-      "loc": 271,
-      "testLoc": 86,
+      "loc": 182,
+      "testLoc": 93,
       "files": [
         {
           "name": "builtin.go",
-          "loc": 93
+          "loc": 23
         },
         {
           "name": "policy.go",
-          "loc": 178
+          "loc": 159
         }
       ],
-      "imports": 4,
+      "imports": 3,
       "importedBy": 2,
       "x": 70,
       "y": 29.6,
@@ -968,7 +976,7 @@
       "group": "app",
       "module": "app/reconcile",
       "doc": "Package reconcile is the desired-vs-actual use case: it observes every reconciled service through the ports (the service backends, /proc), compares with the pure domain/reconcile.Diff, offers plans bound to the observed state (reconcile.plan / reconcile.apply), and runs the convergence loop (periodic and signal-triggered) that reports drift and applies the corrections the auto policy permits.",
-      "loc": 1040,
+      "loc": 1007,
       "testLoc": 0,
       "files": [
         {
@@ -976,20 +984,16 @@
           "loc": 246
         },
         {
-          "name": "desired.go",
-          "loc": 90
-        },
-        {
           "name": "loop.go",
-          "loc": 195
+          "loc": 196
         },
         {
           "name": "module.go",
-          "loc": 102
+          "loc": 136
         },
         {
           "name": "observe.go",
-          "loc": 255
+          "loc": 259
         },
         {
           "name": "plan.go",
@@ -997,7 +1001,7 @@
         },
         {
           "name": "status.go",
-          "loc": 47
+          "loc": 65
         }
       ],
       "imports": 11,
@@ -1014,19 +1018,19 @@
       "group": "app",
       "module": "app/secret",
       "doc": "Package secret is the secret use case: the database keeps only references and metadata; each version's value is encrypted with systemd-creds into its own file, delivered to services by systemd (LoadCredentialEncrypted=), rotated as a first-class operation, and never appears in units, audit, events, journal plans or responses.",
-      "loc": 577,
+      "loc": 587,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 509
+          "loc": 519
         },
         {
           "name": "sweep.go",
           "loc": 68
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 1,
       "x": -27.9,
       "y": -110.5,
@@ -1040,7 +1044,7 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, run-as/sandbox exceptions, backups and status.",
-      "loc": 1933,
+      "loc": 2059,
       "testLoc": 62,
       "files": [
         {
@@ -1048,20 +1052,28 @@
           "loc": 86
         },
         {
+          "name": "desired.go",
+          "loc": 48
+        },
+        {
           "name": "exceptions.go",
           "loc": 364
         },
         {
           "name": "lifecycle.go",
-          "loc": 442
+          "loc": 439
         },
         {
           "name": "module.go",
-          "loc": 322
+          "loc": 332
+        },
+        {
+          "name": "provided.go",
+          "loc": 73
         },
         {
           "name": "query.go",
-          "loc": 321
+          "loc": 319
         },
         {
           "name": "spec.go",
@@ -1094,7 +1106,7 @@
           "loc": 121
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 81.8,
       "y": -79.4,
@@ -1107,17 +1119,17 @@
       "sub": 2,
       "group": "app",
       "module": "app/sshkey",
-      "doc": "Package keys implements SSH key management.",
-      "loc": 594,
+      "doc": "Package sshkey implements SSH key management.",
+      "loc": 633,
       "testLoc": 0,
       "files": [
         {
           "name": "keys.go",
-          "loc": 457
+          "loc": 470
         },
         {
           "name": "sweep.go",
-          "loc": 101
+          "loc": 127
         },
         {
           "name": "undo.go",
@@ -1138,7 +1150,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 211,
+      "loc": 217,
       "testLoc": 0,
       "files": [
         {
@@ -1147,7 +1159,7 @@
         },
         {
           "name": "system.go",
-          "loc": 149
+          "loc": 155
         }
       ],
       "imports": 8,
@@ -1164,16 +1176,20 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 293,
-      "testLoc": 11,
+      "loc": 552,
+      "testLoc": 131,
       "files": [
         {
+          "name": "assemble.go",
+          "loc": 126
+        },
+        {
           "name": "scheduler.go",
-          "loc": 74
+          "loc": 93
         },
         {
           "name": "wiring.go",
-          "loc": 219
+          "loc": 333
         }
       ],
       "imports": 21,
@@ -1190,12 +1206,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 414,
-      "testLoc": 133,
+      "loc": 423,
+      "testLoc": 134,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 315
+          "loc": 324
         },
         {
           "name": "layers.go",
@@ -1295,16 +1311,20 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 176,
+      "loc": 204,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 176
+          "loc": 177
+        },
+        {
+          "name": "class.go",
+          "loc": 27
         }
       ],
       "imports": 1,
-      "importedBy": 15,
+      "importedBy": 18,
       "x": 80.9,
       "y": 34.2,
       "z": 102
@@ -1326,7 +1346,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": 53,
       "y": 70.1,
       "z": 102
@@ -1348,7 +1368,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 5,
+      "importedBy": 4,
       "x": 10.8,
       "y": 87.2,
       "z": 102
@@ -1370,7 +1390,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 8,
+      "importedBy": 9,
       "x": -34.2,
       "y": 80.9,
       "z": 102
@@ -1676,7 +1696,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 38,
+      "importedBy": 37,
       "x": 0,
       "y": 0,
       "z": 180
@@ -1930,15 +1950,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 244,
+      "loc": 253,
       "testLoc": 1773,
       "files": [
         {
           "name": "world.go",
-          "loc": 244
+          "loc": 253
         }
       ],
-      "imports": 14,
+      "imports": 15,
       "importedBy": 0,
       "x": -28,
       "y": 22.5,
@@ -2452,6 +2472,10 @@
     },
     {
       "from": "internal/app/audit",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/audit",
       "to": "internal/domain/audit"
     },
     {
@@ -2560,6 +2584,10 @@
     },
     {
       "from": "internal/app/module",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/module",
       "to": "internal/domain/access"
     },
     {
@@ -2577,10 +2605,6 @@
     {
       "from": "internal/app/module",
       "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/module",
-      "to": "internal/port"
     },
     {
       "from": "internal/app/monitor",
@@ -2636,6 +2660,10 @@
     },
     {
       "from": "internal/app/notify",
+      "to": "internal/domain/account"
+    },
+    {
+      "from": "internal/app/notify",
       "to": "internal/domain/notify"
     },
     {
@@ -2645,10 +2673,6 @@
     {
       "from": "internal/app/notify",
       "to": "internal/port"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/api"
     },
     {
       "from": "internal/app/policy",
@@ -2725,6 +2749,10 @@
     {
       "from": "internal/app/secret",
       "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/secret",
+      "to": "internal/domain/layout"
     },
     {
       "from": "internal/app/secret",
@@ -2808,6 +2836,10 @@
     },
     {
       "from": "internal/app/sshd",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/sshd",
       "to": "internal/domain/sshd"
     },
     {
@@ -2876,7 +2908,7 @@
     },
     {
       "from": "internal/app/system",
-      "to": "internal/domain/audit"
+      "to": "internal/domain/access"
     },
     {
       "from": "internal/app/system",
@@ -3136,6 +3168,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/app/dispatch"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/app/wiring"
     },
     {
@@ -3181,9 +3217,9 @@
   ],
   "stats": {
     "packages": 72,
-    "loc": 23920,
-    "testLoc": 4694,
-    "edges": 296,
+    "loc": 24472,
+    "testLoc": 4841,
+    "edges": 300,
     "violations": 0,
     "unassigned": 0
   }

@@ -48,7 +48,7 @@ func roundTrip(t *testing.T, c net.Conn, req any) (api.Response, error) {
 }
 
 func whoami(id string) api.Request {
-	return api.Request{ID: id, Op: api.OpWhoami, Params: json.RawMessage(`{}`)}
+	return api.Request{ID: id, Op: api.OpSystemWhoami, Params: json.RawMessage(`{}`)}
 }
 
 func lastAudit(t *testing.T, w *world.World) api.AuditRecord {

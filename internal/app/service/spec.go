@@ -187,7 +187,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	check := func(tx port.Tx) error {
+	check := func(tx Repo) error {
 		if _, err := tx.GetService(s.Name); err == nil {
 			return fault.New(fault.Conflict, "service %s was created concurrently", s.Name)
 		} else if !errors.Is(err, fault.NotFound) {
@@ -214,7 +214,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		return tx.PutService(svc.Record{Spec: s, Origin: svc.OriginManaged, CreatedAt: now, UpdatedAt: now}, 0)
 	})
 	if err != nil {
@@ -283,7 +283,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		rec.Spec = s
 		rec.UpdatedAt = m.Env.Now().Unix()
 		return tx.PutService(rec, rec.Revision)

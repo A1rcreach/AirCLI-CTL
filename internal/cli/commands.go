@@ -27,7 +27,7 @@ func (e *env) whoami() *cobra.Command {
 	return &cobra.Command{Use: "whoami", Short: "show caller identity and role", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.WhoamiResult
-			return e.call(api.OpWhoami, api.Empty{}, &r, func() {
+			return e.call(api.OpSystemWhoami, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "user: %s (uid %d)\nrole: %s\ngroups: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, strings.Join(r.Groups, ","), r.Unread)
 			})
 		}}
@@ -38,7 +38,7 @@ func (e *env) status() *cobra.Command {
 	c := &cobra.Command{Use: "status", Short: "managed services, live state and drift", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.StatusResult
-			if err := e.call(api.OpStatus, api.Empty{}, &r, func() {
+			if err := e.call(api.OpSystemStatus, api.Empty{}, &r, func() {
 				e.renderServices(r.Services)
 				fmt.Fprintf(e.out, "drift: %d  listening ports: %v\n", r.Drift, r.Ports)
 			}); err != nil || !watch {
@@ -52,7 +52,7 @@ func (e *env) status() *cobra.Command {
 
 func (e *env) health() *cobra.Command {
 	return &cobra.Command{Use: "health", Short: "structured health counters (JSON)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return e.call(api.OpHealth, api.Empty{}, nil, nil) }}
+		RunE: func(*cobra.Command, []string) error { return e.call(api.OpSystemHealth, api.Empty{}, nil, nil) }}
 }
 
 func (e *env) printEvent(ev api.Event) {
@@ -70,7 +70,7 @@ func (e *env) follow(since int64) error {
 		return err
 	}
 	defer c.Close()
-	return c.Stream(api.OpEvents, api.EventsParams{Since: since, Follow: true}, func(raw json.RawMessage, more bool) error {
+	return c.Stream(api.OpSystemEvents, api.EventsParams{Since: since, Follow: true}, func(raw json.RawMessage, more bool) error {
 		var evs []api.Event
 		if err := json.Unmarshal(raw, &evs); err != nil {
 			return err
@@ -92,7 +92,7 @@ func (e *env) events() *cobra.Command {
 				return e.follow(since)
 			}
 			var evs []api.Event
-			return e.call(api.OpEvents, api.EventsParams{Since: since, Limit: limit}, &evs, func() {
+			return e.call(api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit}, &evs, func() {
 				for _, ev := range evs {
 					e.printEvent(ev)
 				}
@@ -151,8 +151,8 @@ func (e *env) userCmd() *cobra.Command {
 		name(api.OpUserEnable, "enable", "enable login (admin)"),
 		name(api.OpUserDelete, "delete", "delete user and home (admin)"),
 		group("sudo", "sudo grants",
-			name(api.OpUserGrantSudo, "grant", "grant passwordless sudo (admin)"),
-			name(api.OpUserRevokeSudo, "revoke", "revoke sudo (admin)")),
+			name(api.OpUserSudoGrant, "grant", "grant passwordless sudo (admin)"),
+			name(api.OpUserSudoRevoke, "revoke", "revoke sudo (admin)")),
 	)
 }
 

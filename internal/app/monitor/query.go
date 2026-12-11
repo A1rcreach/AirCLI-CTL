@@ -16,7 +16,7 @@ func (m *Module) items(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "category must be registered, unregistered or system")
 	}
 	res := api.MonitorItemsResult{Registered: []api.MonitorItem{}, Unregistered: []api.MonitorItem{}, System: []api.MonitorItem{}}
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		items, err := tx.ListItems(false)
 		if err != nil {
 			return err
@@ -57,7 +57,7 @@ func scanInfo(s port.MonitorScan) api.MonitorScanInfo {
 func (m *Module) findings(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorFindingsParams)
 	res := api.MonitorFindingsResult{Findings: []api.MonitorFinding{}}
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		fs, err := tx.ListFindings(p.Open)
 		for _, f := range fs {
 			res.Findings = append(res.Findings, api.MonitorFinding{ID: f.ID, Kind: string(f.Kind), Subject: f.Subject, Detail: f.Detail,

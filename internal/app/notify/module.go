@@ -1,5 +1,5 @@
 // Package notify is the inbox: other modules hand in drafts through
-// kit.Notifier; notifications are stored (deduplicated), delivered to the
+// module.Notifier; notifications are stored (deduplicated), delivered to the
 // enabled channels, and read and marked by their audience through the
 // notify.* operations. It imports no producer module.
 package notify
@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -22,30 +23,63 @@ import (
 // Retention is how long notifications are kept after their last update.
 const Retention = 90 * 24 * time.Hour
 
+// Contract declares the module to the composition root.
+var Contract = module.Contract{
+	Module:   "notify",
+	Owns:     []string{"NotificationRepo"},
+	Requires: []module.Name{"identity.admins"},
+	Provides: []module.Name{"notify.notifier"},
+	Emits:    []string{"notify"},
+}
+
+// InboxContract declares the read side: unread counts for whoami. It is
+// a separate component so identity (which notify needs for the admins
+// audience) can show them without a cycle.
+var InboxContract = module.Contract{
+	Module:   "notify.inbox",
+	Provides: []module.Name{"notify.inbox"},
+}
+
+// Repo is what the module persists: notifications, reads, deliveries.
+type Repo = port.NotificationRepo
+
+// Admins lists the admin users (audience "admins").
+type Admins interface {
+	Admins(ctx context.Context) ([]string, error)
+}
+
+// Groups resolves a group's members (audience "group:<name>").
+type Groups interface {
+	Group(name string) (account.Group, error)
+}
+
 // Module is the notify use-case module.
 type Module struct {
-	Env   module.Env
-	Store port.Store
-	// Members resolves a group's members (wired by core from the
-	// accounts port; the module itself holds no host port).
-	Members  func(group string) ([]string, error)
+	Env      module.Env
+	Store    port.UnitOfWork[Repo]
+	Admins   Admins
+	Groups   Groups
 	Channels []port.NotifyChannel
 	Log      *slog.Logger
 }
 
 var _ module.Notifier = (*Module)(nil)
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
-	self := func(_ context.Context, _ port.Tx, s access.Subject, _ any) (access.Resource, error) {
+// Inbox is the read side of the module.
+type Inbox struct{ Store port.Reader[Repo] }
+
+// Ops is the module's operation table: everyone reads and marks their own
+// inbox (marks are Local: they touch only notification_reads).
+func (m *Module) Ops() []module.OpDef {
+	self := func(_ context.Context, s access.Subject, _ any) (access.Resource, error) {
 		return access.Resource{Kind: access.Notification, Name: s.Name(), Owner: s.Name()}, nil
 	}
 	return []module.OpDef{
-		{Op: api.OpNotifyList, Resource: self, Handler: m.list},
-		{Op: api.OpNotifyCount, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyMarkRead, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyMarkUnread, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyMarkAllRead, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyList, Class: access.PublicRead, Effect: module.Read, Resource: self, Handler: m.list},
+		{Op: api.OpNotifyCount, Class: access.PublicRead, Effect: module.Read, Resource: self, Handler: m.count},
+		{Op: api.OpNotifyRead, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.markAll},
 	}
 }
 
@@ -67,7 +101,7 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft) {
 	now := m.Env.Now().Unix()
 	var n dn.Notification
 	var fresh bool
-	err := m.Store.Write(context.WithoutCancel(ctx), func(tx port.Tx) error {
+	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
 		var err error
 		n, fresh, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now})
 		return err
@@ -86,7 +120,7 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft) {
 			state, msg = "failed", err.Error()
 			m.Env.Events.Publish(ctx, "notify.delivery_failed", ch.ID(), msg)
 		}
-		_ = m.Store.Write(context.WithoutCancel(ctx), func(tx port.Tx) error {
+		_ = m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
 			return tx.RecordDelivery(n.ID, ch.ID(), state, msg, now)
 		})
 	}
@@ -99,20 +133,11 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 	case dn.User:
 		users = []string{a.Value}
 	case dn.Group:
-		users, _ = m.members(a.Value)
+		if g, err := m.Groups.Group(a.Value); err == nil {
+			users = g.Members
+		}
 	case dn.Admins:
-		_ = m.Store.Read(ctx, func(tx port.Tx) error {
-			p, err := tx.GetPolicy()
-			if err != nil {
-				return err
-			}
-			users = append(users, p.AdminUsers...)
-			for _, g := range p.AdminGroups {
-				ms, _ := m.members(g)
-				users = append(users, ms...)
-			}
-			return nil
-		})
+		users, _ = m.Admins.Admins(ctx)
 	}
 	slices.Sort(users)
 	users = slices.Compact(users)
@@ -123,21 +148,14 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 	return out
 }
 
-func (m *Module) members(g string) ([]string, error) {
-	if m.Members == nil {
-		return nil, nil
-	}
-	return m.Members(g)
-}
-
 func reader(c *module.Call) port.NotifyReader {
 	return port.NotifyReader{User: c.Subject.Name(), Groups: c.Subject.Groups, Admin: c.Grant.Full()}
 }
 
 // Unread counts the subject's unread notifications (for whoami).
-func (m *Module) Unread(ctx context.Context, s access.Subject, admin bool) int64 {
+func (in *Inbox) Unread(ctx context.Context, s access.Subject, admin bool) int64 {
 	var unread int64
-	_ = m.Store.Read(ctx, func(tx port.Tx) error {
+	_ = in.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.Name(), Groups: s.Groups, Admin: admin})
 		return err
@@ -168,7 +186,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "bad topic")
 	}
 	res := api.NotifyListResult{Notifications: []api.NotificationInfo{}}
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		vs, err := tx.ListNotifications(reader(c), f)
 		for _, v := range vs {
 			res.Notifications = append(res.Notifications, api.NotificationInfo{ID: v.ID, Topic: v.Topic, Severity: string(v.Severity),
@@ -182,7 +200,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 
 func (m *Module) count(c *module.Call) (any, error) {
 	var res api.NotifyCountResult
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
 		res.Total, res.Unread, err = tx.CountNotifications(reader(c))
 		return err
@@ -197,7 +215,7 @@ func (m *Module) mark(read bool) module.Handler {
 			return nil, fault.New(fault.Invalid, "give 1..500 notification ids")
 		}
 		var res api.NotifyMarkResult
-		err := m.Store.Write(c.Ctx, func(tx port.Tx) error {
+		err := m.Store.Write(c.Ctx, func(tx Repo) error {
 			var err error
 			if read {
 				res.Changed, err = tx.MarkRead(reader(c), p.IDs, m.Env.Now().Unix())
@@ -212,7 +230,7 @@ func (m *Module) mark(read bool) module.Handler {
 
 func (m *Module) markAll(c *module.Call) (any, error) {
 	var res api.NotifyMarkResult
-	err := m.Store.Write(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error
 		res.Changed, err = tx.MarkAllRead(reader(c), m.Env.Now().Unix())
 		return err
@@ -222,7 +240,7 @@ func (m *Module) markAll(c *module.Call) (any, error) {
 
 // Prune drops notifications past the retention.
 func (m *Module) Prune(ctx context.Context) error {
-	return m.Store.Write(ctx, func(tx port.Tx) error {
+	return m.Store.Write(ctx, func(tx Repo) error {
 		_, err := tx.PruneNotifications(m.Env.Now().Add(-Retention).Unix())
 		return err
 	})

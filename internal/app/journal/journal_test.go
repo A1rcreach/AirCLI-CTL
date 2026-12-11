@@ -15,7 +15,7 @@ type noFiles struct{ port.Files }
 
 func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 
-func setup(t *testing.T) (*Journal, *recEffects, port.Store) {
+func setup(t *testing.T) (*Journal, Scope[port.AccountRepo], *recEffects, port.Store) {
 	db := teststore.New(t)
 	fx := &recEffects{}
 	j := New(db, noFiles{}, "/x", time.Now)
@@ -23,16 +23,17 @@ func setup(t *testing.T) (*Journal, *recEffects, port.Store) {
 		Compensate(j, k, func(_ context.Context, p string) error { fx.steps = append(fx.steps, k+":"+p); return nil })
 	}
 	j.Recoverer("a", Recoverer{})
-	j.Recoverer("b", Recoverer{Verify: func(context.Context, port.Operation) (bool, func(port.Tx) error, error) {
-		return true, func(tx port.Tx) error { return tx.AddGroup("committed-by-recovery", 1) }, nil
+	s := NewScope(j, func(tx port.Tx) port.AccountRepo { return tx })
+	j.Recoverer("b", Recoverer{Verify: func(context.Context, port.Operation) (bool, Change, error) {
+		return true, s.Change(func(r port.AccountRepo) error { return r.AddGroup("committed-by-recovery", 1) }), nil
 	}})
-	return j, fx, db
+	return j, s, fx, db
 }
 
 func TestAbortReplaysUndoInReverse(t *testing.T) {
-	j, fx, _ := setup(t)
+	_, s, fx, _ := setup(t)
 	ctx := context.Background()
-	op, err := j.Begin(ctx, "a", "s", 1, map[string]string{"x": "y"}, nil)
+	op, err := s.Begin(ctx, "a", "s", 1, map[string]string{"x": "y"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,14 +49,14 @@ func TestAbortReplaysUndoInReverse(t *testing.T) {
 }
 
 func TestRecoverRollsBackOrCommits(t *testing.T) {
-	j, fx, db := setup(t)
+	j, s, fx, db := setup(t)
 	ctx := context.Background()
-	a, _ := j.Begin(ctx, "a", "s1", 1, nil, nil)
+	a, _ := s.Begin(ctx, "a", "s1", 1, nil, nil)
 	a.Undo(ctx, NewStep("t.one", "u"))
 	a.Applied(ctx)
-	b, _ := j.Begin(ctx, "b", "s2", 1, nil, nil)
+	b, _ := s.Begin(ctx, "b", "s2", 1, nil, nil)
 	b.Applied(ctx)
-	c, _ := j.Begin(ctx, "b", "s3", 1, nil, nil) // planned: never verified, rolled back
+	c, _ := s.Begin(ctx, "b", "s3", 1, nil, nil) // planned: never verified, rolled back
 	_ = c
 	rep, err := j.Recover(ctx)
 	if err != nil {
@@ -75,28 +76,28 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := j.Begin(ctx, "unknown", "x", 1, nil, nil); err == nil {
+	if _, err := s.Begin(ctx, "unknown", "x", 1, nil, nil); err == nil {
 		t.Fatal("op type without recoverer accepted")
 	}
 }
 
 func TestIllegalTransitionsAndUnknownCompensator(t *testing.T) {
-	j, _, _ := setup(t)
+	j, s, _, _ := setup(t)
 	ctx := context.Background()
-	op, _ := j.Begin(ctx, "a", "s", 1, nil, nil)
+	op, _ := s.Begin(ctx, "a", "s", 1, nil, nil)
 	if err := op.Applied(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := op.Prepared(ctx); err == nil {
 		t.Fatal("applied → prepared accepted")
 	}
-	if err := op.Commit(ctx, nil); err != nil {
+	if err := op.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := op.Commit(ctx, nil); err == nil {
+	if err := op.Commit(ctx); err == nil {
 		t.Fatal("committed → committed accepted")
 	}
-	op2, _ := j.Begin(ctx, "a", "s", 1, nil, nil)
+	op2, _ := s.Begin(ctx, "a", "s", 1, nil, nil)
 	op2.Undo(ctx, NewStep("t.unregistered", 1))
 	if err := op2.Abort(ctx, nil); err == nil {
 		t.Fatal("step without compensator replayed silently")

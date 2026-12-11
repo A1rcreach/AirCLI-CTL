@@ -71,7 +71,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 		t.Fatal("report policy changed the unit")
 	}
 	var h api.HealthResult
-	w.Must("bob", api.OpHealth, api.Empty{}, &h)
+	w.Must("bob", api.OpSystemHealth, api.Empty{}, &h)
 	if h.Drift != 1 {
 		t.Fatalf("health drift %d", h.Drift)
 	}
@@ -130,7 +130,7 @@ func TestReconcileAutoRateLimited(t *testing.T) {
 		t.Fatalf("auto corrections %d, want 3 per window", starts)
 	}
 	var evs []api.Event
-	w.Must("bob", api.OpEvents, api.EventsParams{Limit: 1000}, &evs)
+	w.Must("bob", api.OpSystemEvents, api.EventsParams{Limit: 1000}, &evs)
 	n := 0
 	for _, e := range evs {
 		if e.Kind == "reconcile.suppressed" {
@@ -279,7 +279,7 @@ func TestSetDesiredRules(t *testing.T) {
 func countEvents(t *testing.T, w *World, kind, subject string) int {
 	t.Helper()
 	var evs []api.Event
-	w.Must("alice", api.OpEvents, api.EventsParams{Limit: 10000}, &evs)
+	w.Must("alice", api.OpSystemEvents, api.EventsParams{Limit: 10000}, &evs)
 	n := 0
 	for _, e := range evs {
 		if e.Kind == kind && e.Subject == subject {

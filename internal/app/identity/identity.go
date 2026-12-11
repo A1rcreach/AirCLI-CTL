@@ -1,6 +1,7 @@
 // Package identity resolves kernel credentials into subjects and owns the
-// admin lists and group grants (whoami, policy.show, policy.set_admin_*,
-// policy.grant, policy.revoke). It never decides roles: policy does.
+// admin lists and group grants (system.whoami, policy.show,
+// policy.set_admin_*, policy.grant, policy.revoke). It never decides
+// roles: policy does.
 package identity
 
 import (
@@ -19,18 +20,52 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root.
+var Contract = module.Contract{
+	Module:   "identity",
+	Owns:     []string{"PolicyRepo"},
+	Requires: []module.Name{"notify.inbox"},
+	Provides: []module.Name{"identity.resolver", "identity.admins"},
+}
+
+// Repo is what the module persists: the admin lists and group grants.
+type Repo = port.PolicyRepo
+
+// Inbox counts a subject's unread notifications (for whoami).
+type Inbox interface {
+	Unread(ctx context.Context, s access.Subject, admin bool) int64
+}
+
 // Module is the identity use-case module.
 type Module struct {
 	Env      module.Env
-	Store    port.Store
+	Store    port.UnitOfWork[Repo]
+	Journal  journal.Scope[Repo]
 	Accounts port.Accounts
-	Journal  *journal.Journal
+	Inbox    Inbox
 	// Delegable reports whether an op may be named by a group grant
-	// (wired to the policy table by app/core).
-	// Unread counts a subject's unread notifications (wired by app/core
-	// to app/notify; nil = not shown).
-	Unread    func(ctx context.Context, s access.Subject, admin bool) int64
+	// (the composition root derives it from the operation table).
 	Delegable func(op string) bool
+}
+
+// Admins returns the admin users and the members of the admin groups
+// (notification audience "admins").
+func (m *Module) Admins(ctx context.Context) ([]string, error) {
+	var users []string
+	err := m.Store.Read(ctx, func(r Repo) error {
+		p, err := r.GetPolicy()
+		if err != nil {
+			return err
+		}
+		users = append(users, p.AdminUsers...)
+		for _, g := range p.AdminGroups {
+			if gr, err := m.Accounts.Group(g); err == nil {
+				users = append(users, gr.Members...)
+			}
+		}
+		return nil
+	})
+	return users, err
 }
 
 // Resolve maps uid/gid/pid to a subject using the account database.
@@ -58,25 +93,18 @@ func (m *Module) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.
 	return s, nil
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
+// Ops is the module's operation table. Its writes only touch the
+// database: an unfinished one is rolled back.
+func (m *Module) Ops() []module.OpDef {
+	sys, j := module.SystemResource, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpWhoami, Resource: module.NoResource, Handler: m.whoami},
-		{Op: api.OpPolicyShow, Resource: module.SystemResource, Handler: m.policyShow},
-		{Op: api.OpPolicySetAdminGroups, Resource: module.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
-		{Op: api.OpPolicySetAdminUsers, Resource: module.SystemResource, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
-		{Op: api.OpPolicyGrant, Resource: module.SystemResource, Handler: m.grant},
-		{Op: api.OpPolicyRevoke, Resource: module.SystemResource, Handler: m.revoke},
+		{Op: api.OpSystemWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
+		{Op: api.OpPolicyShow, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.policyShow},
+		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
+		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
+		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.grant},
+		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.revoke},
 	}
-}
-
-// Recoverers returns journal recoverers for the module's write types.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	out := map[string]journal.Recoverer{}
-	for _, op := range []api.Op{api.OpPolicySetAdminGroups, api.OpPolicySetAdminUsers, api.OpPolicyGrant, api.OpPolicyRevoke} {
-		out[string(op)] = journal.Recoverer{}
-	}
-	return out
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {
@@ -85,9 +113,7 @@ func (m *Module) whoami(c *module.Call) (any, error) {
 		role = "admin"
 	}
 	r := api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Groups: c.Subject.Groups, Role: role}
-	if m.Unread != nil {
-		r.Unread = m.Unread(c.Ctx, c.Subject, c.Grant.Full())
-	}
+	r.Unread = m.Inbox.Unread(c.Ctx, c.Subject, c.Grant.Full())
 	return r, nil
 }
 
@@ -98,7 +124,7 @@ func grantAPI(g access.GroupGrant) api.GroupGrant {
 
 func (m *Module) policyShow(c *module.Call) (any, error) {
 	var res api.PolicyResult
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		pol, err := tx.GetPolicy()
 		if err != nil {
 			return err
@@ -169,7 +195,7 @@ func (m *Module) setAdmins(which api.Op) module.Handler {
 			names = []string{}
 		}
 		var cur port.Policy
-		if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; cur, err = tx.GetPolicy(); return err }); err != nil {
+		if err := m.Store.Read(c.Ctx, func(tx Repo) error { var err error; cur, err = tx.GetPolicy(); return err }); err != nil {
 			return nil, err
 		}
 		next := cur
@@ -187,7 +213,7 @@ func (m *Module) setAdmins(which api.Op) module.Handler {
 			return nil, err
 		}
 		c.OpID = op.ID()
-		if err := op.Commit(c.Ctx, func(tx port.Tx) error {
+		if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 			pol, err := tx.GetPolicy()
 			if err != nil {
 				return err
@@ -247,7 +273,7 @@ func (m *Module) grant(c *module.Call) (any, error) {
 	}
 	c.OpID = op.ID()
 	var id int64
-	if err := op.Commit(c.Ctx, func(tx port.Tx) error { var err error; id, err = tx.AddGrant(g); return err }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { var err error; id, err = tx.AddGrant(g); return err }); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
 	return api.PolicyGrantResult{ID: id}, nil
@@ -263,7 +289,7 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	if err := op.Commit(c.Ctx, func(tx port.Tx) error { return tx.DeleteGrant(p.ID) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.DeleteGrant(p.ID) }); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
 	return api.OpResult{OpID: op.ID(), Message: "grant revoked"}, nil

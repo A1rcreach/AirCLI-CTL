@@ -293,7 +293,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ra
 			req.Name = a[0]
-			return e.write(api.OpServiceApproveRunAs, req, fmt.Sprintf("approve %s to run as %s:%s?", a[0], ra.User, ra.Group))
+			return e.write(api.OpServiceRunAsApprove, req, fmt.Sprintf("approve %s to run as %s:%s?", a[0], ra.User, ra.Group))
 		}})
 	raApprove.Flags().StringVar(&ra.User, "user", "", "run-as user (must be the contract's)")
 	raApprove.Flags().StringVar(&ra.Group, "group", "", "run-as group (must be the contract's)")
@@ -303,7 +303,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := sb
 			req.Name = a[0]
-			return e.write(api.OpServiceApproveSandbox, req, fmt.Sprintf("approve relaxed hardening for %s?", a[0]))
+			return e.write(api.OpServiceSandboxApprove, req, fmt.Sprintf("approve relaxed hardening for %s?", a[0]))
 		}})
 	sbApprove.Flags().StringVar(&sb.Reason, "reason", "", "reason")
 
@@ -323,7 +323,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceRestore, "restore", "restore the original unit of an adopted service (admin)", "restore"),
 		register,
 		e.setDesired(),
-		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRevokeRunAs, "revoke", "revoke the run-as exception", "revoke run-as for")),
-		group("sandbox", "sandbox exceptions", sbApprove, name(api.OpServiceRevokeSandbox, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
+		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),
+		group("sandbox", "sandbox exceptions", sbApprove, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
 	)
 }

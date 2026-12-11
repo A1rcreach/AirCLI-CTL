@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -30,47 +31,60 @@ import (
 // MaxValue bounds a secret value.
 const MaxValue = 64 << 10
 
-// Consumer re-delivers credentials to an installed service during a
-// rotation (implemented by app/service, wired by core).
-type Consumer interface {
-	Redeliver(ctx context.Context, op *journal.Op, service string, override map[string]string) (func(port.Tx) error, error)
+// Contract declares the module to the composition root. Rotation needs
+// the service module to re-deliver credentials; the service module in
+// turn resolves credentials through the Resolver, a separate read-side
+// component, so the two never depend on each other in a cycle.
+var Contract = module.Contract{
+	Module:   "secret",
+	Owns:     []string{"SecretRepo"},
+	Requires: []module.Name{"service.redeliverer", "notify.notifier"},
+	Emits:    []string{"secret"},
+}
+
+// ResolverContract declares the read side: credential references →
+// encrypted files, for unit rendering.
+var ResolverContract = module.Contract{
+	Module:   "secret.resolver",
+	Provides: []module.Name{"secret.resolver"},
+}
+
+// Repo is what the module persists: secrets and their versions.
+type Repo = port.SecretRepo
+
+// Redeliverer re-delivers credentials to an installed service during a
+// rotation: it re-renders the service on the override and returns the
+// database change to commit with the rotation (all or nothing).
+type Redeliverer interface {
+	Redeliver(ctx context.Context, op *journal.Op, service string, override map[string]string) (journal.Change, error)
 }
 
 // Module is the secret use-case module.
 type Module struct {
 	Env      module.Env
-	Store    port.Store
-	Journal  *journal.Journal
+	Store    port.UnitOfWork[Repo]
+	Journal  journal.Scope[Repo]
 	Creds    port.Creds
 	Files    port.Files
-	Services Consumer
+	Services Redeliverer
 }
 
-var writeOps = []api.Op{api.OpSecretSet, api.OpSecretRotate, api.OpSecretDelete, api.OpSecretPrune}
-
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
+// Ops is the module's operation table. Every write rolls back an
+// unfinished operation (its undo removes the version file it wrote and
+// re-delivers the old one).
+func (m *Module) Ops() []module.OpDef {
+	admin, j := access.AdminOnly, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpSecretSet, Resource: resource, Handler: m.set},
-		{Op: api.OpSecretRotate, Resource: resource, Handler: m.rotate},
-		{Op: api.OpSecretList, Resource: module.NoResource, Handler: m.list},
-		{Op: api.OpSecretShow, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Resource: resource, Handler: m.prune},
+		{Op: api.OpSecretSet, Class: admin, Effect: j, Resource: resource, Handler: m.set},
+		{Op: api.OpSecretRotate, Class: admin, Effect: j, Resource: resource, Handler: m.rotate},
+		{Op: api.OpSecretList, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.list},
+		{Op: api.OpSecretShow, Class: admin, Effect: module.Read, Resource: resource, Handler: m.show},
+		{Op: api.OpSecretDelete, Class: admin, Effect: j, Resource: resource, Handler: m.delete},
+		{Op: api.OpSecretPrune, Class: admin, Effect: j, Resource: resource, Handler: m.prune},
 	}
 }
 
-// Recoverers: every write rolls back an unfinished operation (its undo
-// removes the version file it wrote and re-delivers the old one).
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	out := map[string]journal.Recoverer{}
-	for _, op := range writeOps {
-		out[string(op)] = journal.Recoverer{}
-	}
-	return out
-}
-
-func resource(_ context.Context, _ port.Tx, _ access.Subject, params any) (access.Resource, error) {
+func resource(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.SecretSetParams:
@@ -93,7 +107,7 @@ func (m *Module) load(ctx context.Context, name string) (port.SecretMeta, []port
 	var meta port.SecretMeta
 	var vs []port.SecretVersion
 	var bs []port.SecretBinding
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if meta, err = tx.GetSecret(name); err != nil {
 			if errors.Is(err, fault.NotFound) {
@@ -121,8 +135,8 @@ func checkValue(v []byte) error {
 }
 
 // unchanged fails Begin if the secret moved (or, for a new one, exists).
-func unchanged(name string, revision int64) func(port.Tx) error {
-	return func(tx port.Tx) error {
+func unchanged(name string, revision int64) func(Repo) error {
+	return func(tx Repo) error {
 		cur, err := tx.GetSecret(name)
 		switch {
 		case revision == 0 && err == nil:
@@ -225,7 +239,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		if err := tx.PutSecret(port.SecretMeta{Name: p.Name, Current: 1, Note: p.Note, CreatedBy: c.Subject.Name(), CreatedAt: now}, 0); err != nil {
 			return err
 		}
@@ -268,21 +282,19 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	var commits []func(port.Tx) error
+	var redelivered []journal.Change
 	for _, s := range services {
-		fn, err := m.Services.Redeliver(c.Ctx, op, s, map[string]string{p.Name: ver.Path})
+		ch, err := m.Services.Redeliver(c.Ctx, op, s, map[string]string{p.Name: ver.Path})
 		if err != nil {
 			return fail(fmt.Errorf("redeliver %s to %s: %w", p.Name, s, err))
 		}
-		if fn != nil {
-			commits = append(commits, fn)
-		}
+		redelivered = append(redelivered, ch)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		vs, err := tx.ListVersions(p.Name)
 		if err != nil {
 			return err
@@ -302,16 +314,8 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 		if p.Note != "" {
 			meta.Note = p.Note
 		}
-		if err := tx.PutSecret(meta, meta.Revision); err != nil {
-			return err
-		}
-		for _, fn := range commits {
-			if err := fn(tx); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+		return tx.PutSecret(meta, meta.Revision)
+	}, redelivered...)
 	if err != nil {
 		return fail(err)
 	}
@@ -352,7 +356,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		if bs, err := tx.Bindings(name); err != nil || len(bs) > 0 {
 			return errors.Join(err, fault.New(fault.Conflict, "secret %s became referenced", name))
 		}
@@ -391,7 +395,7 @@ func (m *Module) prune(c *module.Call) (any, error) {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		for _, v := range gone {
 			v.State = port.SecretRetired
 			if err := tx.PutVersion(v); err != nil {
@@ -439,7 +443,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 
 func (m *Module) list(c *module.Call) (any, error) {
 	res := api.SecretListResult{Secrets: []api.SecretInfo{}}
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		all, err := tx.ListSecrets()
 		if err != nil {
 			return err
@@ -460,11 +464,17 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return res, err
 }
 
-// Paths implements service.SecretPaths: credential name → encrypted file
-// of the secret's current version (or override[secret]).
-func (m *Module) Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error) {
+// Resolver is the read side of the module (see ResolverContract).
+type Resolver struct {
+	Store  port.Reader[Repo]
+	Layout layout.Layout
+}
+
+// Paths implements service.SecretResolver: credential name → encrypted
+// file of the secret's current version (or override[secret]).
+func (r *Resolver) Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error) {
 	out := map[string]string{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := r.Store.Read(ctx, func(tx Repo) error {
 		for _, c := range creds {
 			ref, err := secretref.Parse(c.Ref)
 			if err != nil {
@@ -481,7 +491,7 @@ func (m *Module) Paths(ctx context.Context, creds []svc.Credential, override map
 			if err != nil {
 				return err
 			}
-			out[c.Name] = m.versionPath(ref.Name, meta.Current)
+			out[c.Name] = secretref.VersionPath(r.Layout.State(), secretref.Ref{Name: ref.Name}, meta.Current)
 		}
 		return nil
 	})

@@ -46,7 +46,7 @@
 | `audit.anchor` | admin-only |  | `{}` |
 | `audit.list` | admin-only |  | `{limit}` |
 | `audit.verify` | admin-only |  | `{}` |
-| `events.list` | public-read | 流式 | `{since, limit, follow}` |
+| `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `group.add_member` | admin-only | 写（journal） | `{group, user}` |
 | `group.create` | admin-only | 写（journal） | `{name}` |
 | `group.delete` | admin-only | 写（journal） | `{name}` |
@@ -66,9 +66,9 @@
 | `monitor.scan` | admin-only | 本地写 | `{}` |
 | `notify.count` | public-read |  | `{}` |
 | `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.mark_all_read` | self-or-admin | 本地写 | `{}` |
-| `notify.mark_read` | self-or-admin | 本地写 | `{ids}` |
-| `notify.mark_unread` | self-or-admin | 本地写 | `{ids}` |
+| `notify.read_all` | self-or-admin | 本地写 | `{}` |
+| `notify.read` | self-or-admin | 本地写 | `{ids}` |
+| `notify.unread` | self-or-admin | 本地写 | `{ids}` |
 | `policy.explain` | public-read |  | `{as, op, resource}` |
 | `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
 | `policy.revoke` | admin-only | 写（journal） | `{id}` |
@@ -86,8 +86,8 @@
 | `secret.set` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
 | `service.adopt` | admin-only | 写（journal） | `{unit, name, kind}` |
-| `service.approve_run_as` | admin-only | 写（journal） | `{name, user, group, reason}` |
-| `service.approve_sandbox` | admin-only | 写（journal） | `{name, reason}` |
+| `service.run_as.approve` | admin-only | 写（journal） | `{name, user, group, reason}` |
+| `service.sandbox.approve` | admin-only | 写（journal） | `{name, reason}` |
 | `service.backup` | service-op | 写（journal） | `{name}` |
 | `service.create` | service-op | 写（journal） | `{name, kind, description, backend, run, exec, unit, credentials, monitor, desired, depends_on}` |
 | `service.delete` | service-op | 写（journal） | `{name}` |
@@ -99,8 +99,8 @@
 | `service.register` | admin-only | 写（journal） | `{name, kind, backend, unit, run, ports, paths, containers, external_deps, note}` |
 | `service.restart` | service-op | 写（journal） | `{name}` |
 | `service.restore` | admin-only | 写（journal） | `{name}` |
-| `service.revoke_run_as` | admin-only | 写（journal） | `{name}` |
-| `service.revoke_sandbox` | admin-only | 写（journal） | `{name}` |
+| `service.run_as.revoke` | admin-only | 写（journal） | `{name}` |
+| `service.sandbox.revoke` | admin-only | 写（journal） | `{name}` |
 | `service.set_desired` | service-op | 写（journal） | `{name, desired}` |
 | `service.show` | public-read |  | `{name}` |
 | `service.start` | service-op | 写（journal） | `{name}` |
@@ -111,16 +111,16 @@
 | `service.update` | service-op | 写（journal） | `{spec, revision}` |
 | `sshd.set` | admin-only | 写（journal） | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
-| `status.get` | public-read |  | `{}` |
+| `system.status` | public-read |  | `{}` |
 | `system.health` | public-read |  | `{}` |
 | `system.whoami` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |
 | `user.disable` | admin-only | 写（journal） | `{name}` |
 | `user.enable` | admin-only | 写（journal） | `{name}` |
-| `user.grant_sudo` | admin-only | 写（journal） | `{name}` |
+| `user.sudo.grant` | admin-only | 写（journal） | `{name}` |
 | `user.list` | public-read |  | `{kind, group}` |
-| `user.revoke_sudo` | admin-only | 写（journal） | `{name}` |
+| `user.sudo.revoke` | admin-only | 写（journal） | `{name}` |
 | `user.show` | public-read |  | `{name}` |
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。

@@ -6,7 +6,9 @@ package event
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -127,4 +129,24 @@ func (b *Bus) Since(ctx context.Context, seq int64, limit int) ([]port.Event, er
 		return err
 	})
 	return es, err
+}
+
+// For returns a publisher that may publish only events of the given
+// sources (a module's Contract.Emits). Publishing another source is a
+// wiring bug and panics: the contract is the module's declaration of
+// what it emits.
+func (b *Bus) For(sources ...string) Publisher {
+	return scoped{b, sources}
+}
+
+type scoped struct {
+	bus     *Bus
+	sources []string
+}
+
+func (s scoped) Publish(ctx context.Context, k Kind, subject, data string) {
+	if !slices.Contains(s.sources, k.Source()) {
+		panic(fmt.Sprintf("event %s published outside the declared sources %v", k, s.sources))
+	}
+	s.bus.Publish(ctx, k, subject, data)
 }

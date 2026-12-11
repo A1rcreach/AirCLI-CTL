@@ -19,12 +19,7 @@ const (
 )
 
 func (m *Module) services(ctx context.Context) ([]service.Record, error) {
-	var recs []service.Record
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
-		var err error
-		recs, err = tx.ListServices()
-		return err
-	})
+	recs, _, err := m.Services.Records(ctx)
 	return recs, err
 }
 
@@ -241,7 +236,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []service.Re
 func (m *Module) failed(ctx context.Context, info api.MonitorScanInfo, cause error) (api.MonitorScanInfo, error) {
 	info.Complete, info.Error = false, cause.Error()
 	info.FinishedAt = m.stamp()
-	_ = m.Store.Write(ctx, func(tx port.Tx) error { _, err := tx.AddScan(scanRow(info)); return err })
+	_ = m.Store.Write(ctx, func(tx Repo) error { _, err := tx.AddScan(scanRow(info)); return err })
 	return info, cause
 }
 
@@ -257,7 +252,7 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	fs = dm.Dedupe(fs)
 	info.Findings = len(fs)
 	var fresh []dm.Finding
-	err := m.Store.Write(ctx, func(tx port.Tx) error {
+	err := m.Store.Write(ctx, func(tx Repo) error {
 		fresh = fresh[:0]
 		if err := tx.PutItems(items, info.StartedAt, true); err != nil {
 			return err

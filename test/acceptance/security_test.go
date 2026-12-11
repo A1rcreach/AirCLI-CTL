@@ -34,14 +34,14 @@ func TestSEC_C1a_NonAdminCannotGrantSudo(t *testing.T) {
 	if after := must("getent", "group", "sudo"); after != before {
 		t.Fatalf("sudo group changed: %s -> %s", before, after)
 	}
-	if !auditHas(t, "user.grant_sudo", "deny") {
+	if !auditHas(t, "user.sudo.grant", "deny") {
 		t.Fatal("no deny audit record")
 	}
 }
 
 func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 	for _, params := range []string{`{"name":"alice","confirm_root":true}`, `{"name":"alice","uid":0}`} {
-		r := raw(t, "alice", `{"id":"1","op":"user.grant_sudo","params":`+params+`}`)
+		r := raw(t, "alice", `{"id":"1","op":"user.sudo.grant","params":`+params+`}`)
 		if r.OK || r.Error == nil || r.Error.Code != api.CodeInvalid {
 			t.Fatalf("%s: %+v", params, r)
 		}

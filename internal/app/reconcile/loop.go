@@ -6,7 +6,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Auto corrections per service are rate limited so a unit that keeps
@@ -31,16 +30,17 @@ func (m *Module) Trigger() {
 	}
 }
 
-// Run is the convergence loop: one pass at start, then every interval and
-// after every trigger (debounced), until ctx ends.
-func (m *Module) Run(ctx context.Context, interval time.Duration) {
+// Run is the convergence loop: pass runs once at start, then every
+// interval and after every trigger (debounced), until ctx ends. The
+// composition root's pass is Pass plus issuing its corrections.
+func (m *Module) Run(ctx context.Context, interval time.Duration, pass func(context.Context)) {
 	if interval <= 0 {
 		interval = time.Minute
 	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		m.Pass(ctx)
+		pass(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -62,17 +62,18 @@ func (m *Module) Run(ctx context.Context, interval time.Duration) {
 // Pass observes every reconciled service once and persists the drift
 // found (drift_state). Only a changed drift fingerprint is news: it
 // becomes a reconcile.drift / reconcile.converged event and a
-// notification. Corrections the auto policy permits are handed to
-// Correct (the single policy entry).
-func (m *Module) Pass(ctx context.Context) {
+// notification. It returns the corrections the auto policy permits
+// (within the rate budget); the caller issues them through the single
+// policy entry.
+func (m *Module) Pass(ctx context.Context) []Correction {
 	subs, _, err := m.snapshot(ctx, nil)
 	if err != nil {
 		m.logErr("reconcile pass", "err", err)
-		return
+		return nil
 	}
 	now := m.Env.Now().Unix()
 	var news []change
-	err = m.Store.Write(ctx, func(tx port.Tx) error {
+	err = m.Store.Write(ctx, func(tx Repo) error {
 		news = nil
 		prev, err := tx.ListDrift()
 		if err != nil {
@@ -107,7 +108,7 @@ func (m *Module) Pass(ctx context.Context) {
 	})
 	if err != nil {
 		m.logErr("reconcile pass", "err", err)
-		return
+		return nil
 	}
 	for _, c := range news {
 		m.announce(ctx, c)
@@ -117,15 +118,15 @@ func (m *Module) Pass(ctx context.Context) {
 		m.hist, m.suppressed = map[string][]time.Time{}, map[string]bool{}
 	}
 	m.mu.Unlock()
+	var want []Correction
 	for _, s := range subs {
 		acts := actions(s.drift, dr.PermitAuto)
-		if len(acts) == 0 || m.Correct == nil || !m.budget(ctx, s.rec.Name()) {
+		if len(acts) == 0 || !m.budget(ctx, s.rec.Name()) {
 			continue
 		}
-		if err := m.Correct(ctx, s.rec.Name(), acts); err != nil {
-			m.logErr("auto correction", "service", s.rec.Name(), "err", err)
-		}
+		want = append(want, Correction{Service: s.rec.Name(), Actions: acts})
 	}
+	return want
 }
 
 type change struct {

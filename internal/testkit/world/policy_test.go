@@ -31,7 +31,7 @@ func TestPolicyMatrix(t *testing.T) {
 	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
 
 	type row struct {
 		user string
@@ -101,7 +101,7 @@ func TestPolicyMatrix(t *testing.T) {
 
 func TestPolicyGrantValidation(t *testing.T) {
 	w := New(t)
-	for _, ops := range [][]string{{"user.create"}, {"policy.grant"}, {"reconcile.correct"}, {"service.approve_run_as"}, {"*"}} {
+	for _, ops := range [][]string{{"user.create"}, {"policy.grant"}, {"reconcile.correct"}, {"service.run_as.approve"}, {"*"}} {
 		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: ops}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("grant %v: %v", ops, err)
 		}

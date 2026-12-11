@@ -14,7 +14,7 @@ import (
 // operation is open. Each removal is published as secret.orphan_removed.
 func (m *Module) Sweep(ctx context.Context) error {
 	keep := map[string]bool{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		all, err := tx.ListSecrets()
 		if err != nil {
 			return err

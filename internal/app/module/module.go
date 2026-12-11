@@ -1,22 +1,19 @@
 // Package module holds what every application module shares: the call
-// context (with its authorization Grant), the operation definition
-// (resource loader + handler), error mapping to API codes, and the small
-// interfaces modules collaborate through.
+// context (with its authorization Grant), the operation table entry
+// (OpDef), the contract a module declares to the composition root
+// (Contract), and the small interfaces modules collaborate through.
 package module
 
 import (
 	"context"
-	"errors"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Call is one authorized invocation. Grant is the only proof of
@@ -37,69 +34,22 @@ type Call struct {
 type Handler func(c *Call) (any, error)
 
 // ResourceLoader loads the facts policy needs about the target of a
-// request, inside the dispatcher's read transaction, before evaluation.
-// The subject is passed so a request naming nobody can target the
-// caller's own resources (e.g. "my keys"); loaders never decide access.
-type ResourceLoader func(ctx context.Context, tx port.Tx, s access.Subject, params any) (access.Resource, error)
-
-// OpDef defines one operation of a module.
-type OpDef struct {
-	Op       api.Op
-	Resource ResourceLoader
-	Handler  Handler
-}
+// request, before evaluation, through the module's own repositories (or
+// another module's provided query). The subject is passed so a request
+// naming nobody can target the caller's own resources ("my keys");
+// loaders never decide access. A write handler re-checks the revision it
+// was authorized at (Stale), so the loader's read need not share the
+// handler's transaction.
+type ResourceLoader func(ctx context.Context, s access.Subject, params any) (access.Resource, error)
 
 // NoResource is the loader of operations about nothing in particular.
-func NoResource(context.Context, port.Tx, access.Subject, any) (access.Resource, error) {
+func NoResource(context.Context, access.Subject, any) (access.Resource, error) {
 	return access.Resource{Kind: access.None}, nil
 }
 
 // SystemResource is the loader of host-wide operations.
-func SystemResource(context.Context, port.Tx, access.Subject, any) (access.Resource, error) {
+func SystemResource(context.Context, access.Subject, any) (access.Resource, error) {
 	return access.Resource{Kind: access.System}, nil
-}
-
-// ServiceFacts loads the facts of a stored service (nil when absent).
-func ServiceFacts(tx port.Tx, name string, ops service.Identity) (*service.Facts, error) {
-	rec, err := tx.GetService(name)
-	if errors.Is(err, fault.NotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	kinds, err := Approvals(tx, name)
-	if err != nil {
-		return nil, err
-	}
-	f := service.Classify(rec, kinds, ops)
-	return &f, nil
-}
-
-// Approvals lists the approval kinds a service holds.
-func Approvals(tx port.Tx, name string) ([]string, error) {
-	var out []string
-	for _, k := range []string{service.ApprovalRunAs, service.ApprovalSandbox} {
-		if _, err := tx.GetApproval(name, k); err == nil {
-			out = append(out, k)
-		} else if !errors.Is(err, fault.NotFound) {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-// ServiceResource builds the resource of an operation on one service.
-func ServiceResource(tx port.Tx, name string, ops service.Identity) (access.Resource, error) {
-	f, err := ServiceFacts(tx, name, ops)
-	if err != nil {
-		return access.Resource{}, err
-	}
-	r := access.Resource{Kind: access.Service, Name: name, Service: f}
-	if f != nil {
-		r.Revision = f.Revision
-	}
-	return r, nil
 }
 
 // Stale reports a write whose target moved between authorization and

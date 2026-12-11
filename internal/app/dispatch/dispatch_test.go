@@ -38,21 +38,39 @@ type fixture struct {
 	calls int
 }
 
+type identity struct{}
+
+func (identity) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
+	return access.Subject{UID: uid, GID: gid, PID: pid, User: "tester"}, nil
+}
+
+func (identity) Lookup(context.Context, string) (access.Subject, error) { return access.Subject{}, nil }
+
+// store adapts the test store to the narrow views the dispatcher holds.
+type store struct{ s port.Store }
+
+func (s store) Read(ctx context.Context, fn func(port.PolicyRepo) error) error {
+	return s.s.Read(ctx, func(tx port.Tx) error { return fn(tx) })
+}
+
+func (s store) Record(ctx context.Context, e audit.Entry) error {
+	return s.s.Write(ctx, func(tx port.Tx) error { _, err := tx.AppendAudit(e); return err })
+}
+
 func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
-	f.d = &Dispatcher{Store: f.store, Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Resolve: func(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
-			return access.Subject{UID: uid, GID: gid, PID: pid, User: "tester"}, nil
-		},
-		Policy: func(r port.PolicyRepo) policy.Evaluator { return counting{policy.New(r), &f.evals} },
+	st := store{f.store}
+	f.d = &Dispatcher{Policy: st, Audit: st, Identity: identity{}, Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Evaluator: func(r port.PolicyRepo) policy.Evaluator { return counting{policy.New(r), &f.evals} },
 	}
+	pub, r := access.PublicRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{
-		api.OpWhoami: {Op: api.OpWhoami, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
+		api.OpSystemWhoami: {Op: api.OpSystemWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			f.calls++
 			return api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User}, nil
 		}},
-		api.OpEvents: {Op: api.OpEvents, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
+		api.OpSystemEvents: {Op: api.OpSystemEvents, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			for i := 1; i <= 3; i++ {
 				if err := c.Emit([]api.Event{{Seq: int64(i)}}); err != nil {
 					return nil, err
@@ -60,12 +78,12 @@ func setup(t *testing.T, uid uint32) *fixture {
 			}
 			return []api.Event{}, nil
 		}},
-		api.OpAuditVerify: {Op: api.OpAuditVerify, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
+		api.OpAuditVerify: {Op: api.OpAuditVerify, Class: access.AdminOnly, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
 			return nil, nil
 		}},
-		api.OpHealth: {Op: api.OpHealth, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
-		api.OpReconcileCorrect: {Op: api.OpReconcileCorrect, Resource: module.NoResource, Handler: func(*module.Call) (any, error) {
+		api.OpSystemHealth: {Op: api.OpSystemHealth, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
+		api.OpReconcileCorrect: {Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Resource: module.NoResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
 			return nil, nil
 		}},
@@ -179,7 +197,7 @@ func TestInternalOnly(t *testing.T) {
 func TestStreamAndPanicIsolation(t *testing.T) {
 	f := setup(t, 0)
 	s := session(t, f, 0)
-	r := f.call(t, s, map[string]any{"id": "1", "op": "events.list", "params": map[string]any{"follow": true}})
+	r := f.call(t, s, map[string]any{"id": "1", "op": "system.events", "params": map[string]any{"follow": true}})
 	if len(r) != 4 || !r[0].More || r[3].More || r[0].ID != "1" {
 		t.Fatalf("stream %+v", r)
 	}

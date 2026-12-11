@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -188,7 +190,7 @@ func crashCases(t *testing.T) []crashCase {
 			}},
 		{api.OpServiceRegister, func(t *testing.T) { q("service", "delete", "crreg") },
 			[]string{"service", "register", "crreg", "--kind", "server", "--monitor-path", root + "/server/crreg"}, nil},
-		{api.OpServiceApproveRunAs, func(t *testing.T) {
+		{api.OpServiceRunAsApprove, func(t *testing.T) {
 			_, _ = sh("useradd", "-M", "-s", "/usr/sbin/nologin", "svccr")
 			q("service", "uninstall", "cr")
 			q("service", "run-as", "revoke", "cr")
@@ -196,17 +198,17 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "delete", "cr")
 			q("service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svccr", "--run-group", "svccr")
 		}, []string{"service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash"}, nil},
-		{api.OpServiceRevokeRunAs, func(t *testing.T) {
+		{api.OpServiceRunAsRevoke, func(t *testing.T) {
 			q("service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash")
 		}, []string{"service", "run-as", "revoke", "cr"}, nil},
-		{api.OpServiceApproveSandbox, func(t *testing.T) {
+		{api.OpServiceSandboxApprove, func(t *testing.T) {
 			q("service", "sandbox", "revoke", "cr")
 			if r := updateSpec(t, "adm1", "cr", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); r.Code != 0 {
 				t.Fatalf("setup: %s", r)
 			}
 		},
 			[]string{"service", "sandbox", "approve", "cr", "--reason", "crash"}, nil},
-		{api.OpServiceRevokeSandbox, func(t *testing.T) { q("service", "sandbox", "approve", "cr", "--reason", "crash") },
+		{api.OpServiceSandboxRevoke, func(t *testing.T) { q("service", "sandbox", "approve", "cr", "--reason", "crash") },
 			[]string{"service", "sandbox", "revoke", "cr"}, nil},
 		{api.OpUserCreate, func(t *testing.T) { q("user", "delete", "cru") }, []string{"user", "create", "cru"},
 			func(t *testing.T, c bool) {
@@ -232,7 +234,7 @@ func crashCases(t *testing.T) []crashCase {
 					t.Errorf("shell %s, committed=%v", shell(), c)
 				}
 			}},
-		{api.OpUserGrantSudo, func(t *testing.T) { user(); q("user", "sudo", "revoke", "cru") }, []string{"user", "sudo", "grant", "cru"},
+		{api.OpUserSudoGrant, func(t *testing.T) { user(); q("user", "sudo", "revoke", "cru") }, []string{"user", "sudo", "grant", "cru"},
 			func(t *testing.T, c bool) {
 				inSudo := strings.Contains(must("id", "-nG", "cru"), "sudo")
 				if exists(sudoFile) != c || inSudo != c {
@@ -240,7 +242,7 @@ func crashCases(t *testing.T) []crashCase {
 				}
 				must("visudo", "-cq")
 			}},
-		{api.OpUserRevokeSudo, func(t *testing.T) { user(); q("user", "sudo", "grant", "cru") }, []string{"user", "sudo", "revoke", "cru"},
+		{api.OpUserSudoRevoke, func(t *testing.T) { user(); q("user", "sudo", "grant", "cru") }, []string{"user", "sudo", "revoke", "cru"},
 			func(t *testing.T, c bool) {
 				if exists(sudoFile) == c {
 					t.Errorf("drop-in=%v, committed=%v", exists(sudoFile), c)
@@ -454,8 +456,12 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 			})
 		}
 	}
-	for op, spec := range api.Ops {
-		if spec.Write && !spec.Local && !seen[op] {
+	app, err := wiring.Build(wiring.Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for op, def := range app.Ops {
+		if def.Effect == module.Journaled && !seen[op] {
 			t.Errorf("write operation %s has no crash case", op)
 		}
 	}

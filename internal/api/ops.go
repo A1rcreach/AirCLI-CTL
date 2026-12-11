@@ -4,10 +4,10 @@ package api
 type Op string
 
 const (
-	OpWhoami Op = "system.whoami"
-	OpHealth Op = "system.health"
-	OpStatus Op = "status.get"
-	OpEvents Op = "events.list"
+	OpSystemWhoami Op = "system.whoami"
+	OpSystemHealth Op = "system.health"
+	OpSystemStatus Op = "system.status"
+	OpSystemEvents Op = "system.events"
 
 	OpServiceCreate         Op = "service.create"
 	OpServiceUpdate         Op = "service.update"
@@ -28,10 +28,10 @@ const (
 	OpServiceAdopt          Op = "service.adopt"
 	OpServiceRestore        Op = "service.restore"
 	OpServiceRegister       Op = "service.register"
-	OpServiceApproveRunAs   Op = "service.approve_run_as"
-	OpServiceRevokeRunAs    Op = "service.revoke_run_as"
-	OpServiceApproveSandbox Op = "service.approve_sandbox"
-	OpServiceRevokeSandbox  Op = "service.revoke_sandbox"
+	OpServiceRunAsApprove   Op = "service.run_as.approve"
+	OpServiceRunAsRevoke    Op = "service.run_as.revoke"
+	OpServiceSandboxApprove Op = "service.sandbox.approve"
+	OpServiceSandboxRevoke  Op = "service.sandbox.revoke"
 	OpServiceSetDesired     Op = "service.set_desired"
 
 	OpReconcilePlan  Op = "reconcile.plan"
@@ -48,11 +48,11 @@ const (
 	// internal subject); policy refuses it to every external caller.
 	OpReconcileCorrect Op = "reconcile.correct"
 
-	OpNotifyList        Op = "notify.list"
-	OpNotifyCount       Op = "notify.count"
-	OpNotifyMarkRead    Op = "notify.mark_read"
-	OpNotifyMarkUnread  Op = "notify.mark_unread"
-	OpNotifyMarkAllRead Op = "notify.mark_all_read"
+	OpNotifyList    Op = "notify.list"
+	OpNotifyCount   Op = "notify.count"
+	OpNotifyRead    Op = "notify.read"
+	OpNotifyUnread  Op = "notify.unread"
+	OpNotifyReadAll Op = "notify.read_all"
 
 	OpMonitorItems    Op = "monitor.items"
 	OpMonitorFindings Op = "monitor.findings"
@@ -65,8 +65,8 @@ const (
 	OpUserEnable     Op = "user.enable"
 	OpUserList       Op = "user.list"
 	OpUserShow       Op = "user.show"
-	OpUserGrantSudo  Op = "user.grant_sudo"
-	OpUserRevokeSudo Op = "user.revoke_sudo"
+	OpUserSudoGrant  Op = "user.sudo.grant"
+	OpUserSudoRevoke Op = "user.sudo.revoke"
 
 	OpGroupCreate       Op = "group.create"
 	OpGroupDelete       Op = "group.delete"
@@ -100,14 +100,12 @@ const (
 	OpPolicyExplain        Op = "policy.explain"
 )
 
-// Spec describes an operation's params type and nature.
+// Spec describes an operation on the wire: its params type and framing.
+// Its policy class and effect are declared by the owning module's
+// operation table (app/module.OpDef).
 type Spec struct {
-	New   func() any // returns a pointer to a zero params value
-	Write bool       // mutates state; must have a journal recoverer unless Local
-	// Local writes touch only the module's own bookkeeping tables (no
-	// host effect): serialized and audited, but not journaled.
-	Local  bool
-	Stream bool // may send several responses
+	New    func() any // returns a pointer to a zero params value
+	Stream bool       // may send several responses
 	// Sensitive params carry a secret value: they implement Redactor and
 	// only their redacted form is ever hashed, logged or journaled.
 	Sensitive bool
@@ -117,97 +115,97 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpWhoami: {New: p[Empty]()},
-	OpHealth: {New: p[Empty]()},
-	OpStatus: {New: p[Empty]()},
-	OpEvents: {New: p[EventsParams](), Stream: true},
+	OpSystemWhoami: {New: p[Empty]()},
+	OpSystemHealth: {New: p[Empty]()},
+	OpSystemStatus: {New: p[Empty]()},
+	OpSystemEvents: {New: p[EventsParams](), Stream: true},
 
-	OpServiceCreate:         {New: p[ServiceCreateParams](), Write: true},
-	OpServiceUpdate:         {New: p[ServiceUpdateParams](), Write: true},
-	OpServiceEnable:         {New: p[NameParams](), Write: true},
+	OpServiceCreate:         {New: p[ServiceCreateParams]()},
+	OpServiceUpdate:         {New: p[ServiceUpdateParams]()},
+	OpServiceEnable:         {New: p[NameParams]()},
 	OpServiceShow:           {New: p[NameParams]()},
-	OpServiceDelete:         {New: p[NameParams](), Write: true},
-	OpServiceInstall:        {New: p[NameParams](), Write: true},
-	OpServiceStart:          {New: p[NameParams](), Write: true},
-	OpServiceStop:           {New: p[NameParams](), Write: true},
-	OpServiceRestart:        {New: p[NameParams](), Write: true},
-	OpServiceDisable:        {New: p[NameParams](), Write: true},
-	OpServiceUninstall:      {New: p[NameParams](), Write: true},
+	OpServiceDelete:         {New: p[NameParams]()},
+	OpServiceInstall:        {New: p[NameParams]()},
+	OpServiceStart:          {New: p[NameParams]()},
+	OpServiceStop:           {New: p[NameParams]()},
+	OpServiceRestart:        {New: p[NameParams]()},
+	OpServiceDisable:        {New: p[NameParams]()},
+	OpServiceUninstall:      {New: p[NameParams]()},
 	OpServiceList:           {New: p[ServiceListParams]()},
 	OpServiceStatus:         {New: p[NameParams]()},
 	OpServiceLogs:           {New: p[ServiceLogsParams]()},
 	OpServiceUnit:           {New: p[NameParams]()},
-	OpServiceBackup:         {New: p[NameParams](), Write: true},
-	OpServiceAdopt:          {New: p[ServiceAdoptParams](), Write: true},
-	OpServiceRestore:        {New: p[NameParams](), Write: true},
-	OpServiceRegister:       {New: p[ServiceRegisterParams](), Write: true},
-	OpServiceApproveRunAs:   {New: p[ApproveRunAsParams](), Write: true},
-	OpServiceRevokeRunAs:    {New: p[NameParams](), Write: true},
-	OpServiceApproveSandbox: {New: p[ApproveSandboxParams](), Write: true},
-	OpServiceRevokeSandbox:  {New: p[NameParams](), Write: true},
-	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams](), Write: true},
+	OpServiceBackup:         {New: p[NameParams]()},
+	OpServiceAdopt:          {New: p[ServiceAdoptParams]()},
+	OpServiceRestore:        {New: p[NameParams]()},
+	OpServiceRegister:       {New: p[ServiceRegisterParams]()},
+	OpServiceRunAsApprove:   {New: p[ApproveRunAsParams]()},
+	OpServiceRunAsRevoke:    {New: p[NameParams]()},
+	OpServiceSandboxApprove: {New: p[ApproveSandboxParams]()},
+	OpServiceSandboxRevoke:  {New: p[NameParams]()},
+	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams]()},
 
-	OpSecretSet:    {New: p[SecretSetParams](), Write: true, Sensitive: true},
-	OpSecretRotate: {New: p[SecretSetParams](), Write: true, Sensitive: true},
+	OpSecretSet:    {New: p[SecretSetParams](), Sensitive: true},
+	OpSecretRotate: {New: p[SecretSetParams](), Sensitive: true},
 	OpSecretList:   {New: p[Empty]()},
 	OpSecretShow:   {New: p[NameParams]()},
-	OpSecretDelete: {New: p[NameParams](), Write: true},
-	OpSecretPrune:  {New: p[NameParams](), Write: true},
+	OpSecretDelete: {New: p[NameParams]()},
+	OpSecretPrune:  {New: p[NameParams]()},
 
 	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
-	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
+	OpReconcileApply:   {New: p[ReconcileApplyParams]()},
 	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
-	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Write: true},
+	OpReconcileCorrect: {New: p[ReconcileCorrectParams]()},
 
-	OpNotifyList:        {New: p[NotifyListParams]()},
-	OpNotifyCount:       {New: p[Empty]()},
-	OpNotifyMarkRead:    {New: p[NotifyIDsParams](), Write: true, Local: true},
-	OpNotifyMarkUnread:  {New: p[NotifyIDsParams](), Write: true, Local: true},
-	OpNotifyMarkAllRead: {New: p[Empty](), Write: true, Local: true},
+	OpNotifyList:    {New: p[NotifyListParams]()},
+	OpNotifyCount:   {New: p[Empty]()},
+	OpNotifyRead:    {New: p[NotifyIDsParams]()},
+	OpNotifyUnread:  {New: p[NotifyIDsParams]()},
+	OpNotifyReadAll: {New: p[Empty]()},
 
 	OpMonitorItems:    {New: p[MonitorItemsParams]()},
 	OpMonitorFindings: {New: p[MonitorFindingsParams]()},
-	OpMonitorScan:     {New: p[Empty](), Write: true, Local: true},
+	OpMonitorScan:     {New: p[Empty]()},
 	OpMonitorCheck:    {New: p[MonitorCheckParams]()},
 
-	OpUserCreate:     {New: p[UserCreateParams](), Write: true},
-	OpUserDelete:     {New: p[NameParams](), Write: true},
-	OpUserDisable:    {New: p[NameParams](), Write: true},
-	OpUserEnable:     {New: p[NameParams](), Write: true},
+	OpUserCreate:     {New: p[UserCreateParams]()},
+	OpUserDelete:     {New: p[NameParams]()},
+	OpUserDisable:    {New: p[NameParams]()},
+	OpUserEnable:     {New: p[NameParams]()},
 	OpUserList:       {New: p[UserListParams]()},
 	OpUserShow:       {New: p[NameParams]()},
-	OpUserGrantSudo:  {New: p[NameParams](), Write: true},
-	OpUserRevokeSudo: {New: p[NameParams](), Write: true},
+	OpUserSudoGrant:  {New: p[NameParams]()},
+	OpUserSudoRevoke: {New: p[NameParams]()},
 
-	OpGroupCreate:       {New: p[NameParams](), Write: true},
-	OpGroupDelete:       {New: p[NameParams](), Write: true},
-	OpGroupAddMember:    {New: p[GroupMemberParams](), Write: true},
-	OpGroupRemoveMember: {New: p[GroupMemberParams](), Write: true},
+	OpGroupCreate:       {New: p[NameParams]()},
+	OpGroupDelete:       {New: p[NameParams]()},
+	OpGroupAddMember:    {New: p[GroupMemberParams]()},
+	OpGroupRemoveMember: {New: p[GroupMemberParams]()},
 	OpGroupList:         {New: p[Empty]()},
 
 	OpKeyList:     {New: p[KeyListParams]()},
-	OpKeyAdd:      {New: p[KeyAddParams](), Write: true},
-	OpKeyDisable:  {New: p[KeyRefParams](), Write: true},
-	OpKeyEnable:   {New: p[KeyRefParams](), Write: true},
-	OpKeyRevoke:   {New: p[KeyRefParams](), Write: true},
-	OpKeyRotate:   {New: p[KeyRotateParams](), Write: true},
-	OpKeyGenerate: {New: p[KeyGenerateParams](), Write: true},
-	OpKeyCleanup:  {New: p[UserParams](), Write: true},
+	OpKeyAdd:      {New: p[KeyAddParams]()},
+	OpKeyDisable:  {New: p[KeyRefParams]()},
+	OpKeyEnable:   {New: p[KeyRefParams]()},
+	OpKeyRevoke:   {New: p[KeyRefParams]()},
+	OpKeyRotate:   {New: p[KeyRotateParams]()},
+	OpKeyGenerate: {New: p[KeyGenerateParams]()},
+	OpKeyCleanup:  {New: p[UserParams]()},
 
 	OpSshdShow: {New: p[Empty]()},
-	OpSshdSet:  {New: p[SshdSetParams](), Write: true},
+	OpSshdSet:  {New: p[SshdSetParams]()},
 
-	OpAptInstall: {New: p[AptInstallParams](), Write: true},
+	OpAptInstall: {New: p[AptInstallParams]()},
 
 	OpAuditList:   {New: p[AuditListParams]()},
 	OpAuditVerify: {New: p[Empty]()},
 	OpAuditAnchor: {New: p[Empty]()},
 
 	OpPolicyShow:           {New: p[Empty]()},
-	OpPolicySetAdminGroups: {New: p[PolicyGroupsParams](), Write: true},
-	OpPolicySetAdminUsers:  {New: p[PolicyUsersParams](), Write: true},
-	OpPolicyGrant:          {New: p[PolicyGrantParams](), Write: true},
-	OpPolicyRevoke:         {New: p[PolicyRevokeParams](), Write: true},
+	OpPolicySetAdminGroups: {New: p[PolicyGroupsParams]()},
+	OpPolicySetAdminUsers:  {New: p[PolicyUsersParams]()},
+	OpPolicyGrant:          {New: p[PolicyGrantParams]()},
+	OpPolicyRevoke:         {New: p[PolicyRevokeParams]()},
 	OpPolicyExplain:        {New: p[PolicyExplainParams]()},
 }
 

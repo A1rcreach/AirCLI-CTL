@@ -156,7 +156,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 | op | 类别 | W | S | 资源 |
 |---|---|---|---|---|
-| system.whoami / system.health / status.get / events.list | PublicRead | | | none |
+| system.whoami / system.health / system.status / system.events | PublicRead | | | none |
 | service.create ★语义变更 | ServiceOp | W | | service（Proposed） |
 | service.update ★ | ServiceOp | W | | service（现有 + Proposed） |
 | service.delete / install / uninstall / start / stop / restart / enable ★ / disable | ServiceOp | W | | service |
@@ -164,7 +164,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
 | service.adopt / restore / register | AdminOnly（不可下放） | W | | service |
-| service.approve_run_as / revoke_run_as / approve_sandbox / revoke_sandbox | AdminOnly（不可下放） | W | | service |
+| service.run_as.approve / revoke_run_as / approve_sandbox / revoke_sandbox | AdminOnly（不可下放） | W | | service |
 | service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
 | reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
@@ -177,7 +177,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | secret.list ★ / secret.show ★ | AdminOnly | | | secret |
 | secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
 | notify.list ★ / notify.count ★ | PublicRead（Scope=own/full） | | | none |
-| notify.mark_read ★ / mark_unread ★ / mark_all_read ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
+| notify.read ★ / mark_unread ★ / mark_all_read ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
 | user.* / group.* | AdminOnly（list/show 为 PublicRead） | W | | user/group |
 | key.list | PublicRead | | | user |
 | key.add / disable / enable / revoke / rotate | SelfOrAdmin | W | | key |

@@ -127,7 +127,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 		call(t, w, "alice", api.OpServiceShow, api.NameParams{Name: "agent"}),
 		call(t, w, "alice", api.OpServiceUnit, api.NameParams{Name: "agent"}),
 		call(t, w, "alice", api.OpAuditList, api.AuditListParams{Limit: 1000}),
-		call(t, w, "alice", api.OpEvents, api.EventsParams{Limit: 1000}))
+		call(t, w, "alice", api.OpSystemEvents, api.EventsParams{Limit: 1000}))
 	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "agent/token"}, nil)
@@ -274,7 +274,7 @@ func TestServiceAccountWithCredential(t *testing.T) {
 	if err != nil || u.UID >= 1000 || u.Shell != "/usr/sbin/nologin" {
 		t.Fatalf("service account %+v %v", u, err)
 	}
-	for _, op := range []api.Op{api.OpUserEnable, api.OpUserGrantSudo} {
+	for _, op := range []api.Op{api.OpUserEnable, api.OpUserSudoGrant} {
 		if err := w.As("alice", op, api.NameParams{Name: "komari-agent"}, nil); Code(err) != api.CodeInvalid {
 			t.Fatalf("%s on a service account: %v", op, err)
 		}
@@ -291,7 +291,7 @@ func TestServiceAccountWithCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = w.Files.SetOwnerMode("/aircreach/agents/komari-agent", 0o755, 0, 0)
-	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
+	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "komari-agent"}, nil)
 	unit, _, _ := w.UnitFiles.Read("komari-agent.service")
 	for _, want := range []string{"User=komari-agent", "LoadCredentialEncrypted=token:", `"--env" "AGENT_TOKEN=token"`} {

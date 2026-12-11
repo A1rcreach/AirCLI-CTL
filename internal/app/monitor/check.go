@@ -8,11 +8,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -40,24 +38,14 @@ func (m *Module) check(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Invalid, "window must be 0..%d seconds", int(MaxWindow/time.Second))
 		}
 	}
-	var rec service.Record
-	var drift []reconcile.Drift
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
-		var err error
-		if rec, err = tx.GetService(p.Name); err != nil {
-			return err
-		}
-		st, err := tx.GetDrift(p.Name)
-		if err == nil {
-			drift = st.Drift
-		} else if !errors.Is(err, fault.NotFound) {
-			return err
-		}
-		return nil
-	})
+	rec, err := m.Services.Record(c.Ctx, p.Name)
 	if errors.Is(err, fault.NotFound) {
 		return nil, fault.New(fault.NotFound, "service %s not found", p.Name)
 	}
+	if err != nil {
+		return nil, err
+	}
+	drift, err := m.Drift.Drift(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}

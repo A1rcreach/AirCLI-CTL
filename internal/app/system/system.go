@@ -11,74 +11,80 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root. It owns no
+// table: health reads the other modules' provided queries.
+var Contract = module.Contract{
+	Module:   "system",
+	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "event.log"},
+	Emits:    []string{"apt"},
+}
+
+// OpStats counts journal operations.
+type OpStats interface {
+	Counts(ctx context.Context) (port.OpCounts, error)
+}
+
+// AuditChain verifies the audit chain.
+type AuditChain interface {
+	Verify(ctx context.Context) (api.AuditVerifyResult, error)
+}
+
+// DriftCount counts services with drift (and reconciled services).
+type DriftCount interface {
+	DriftCount(ctx context.Context) (drifted, services int, err error)
+}
+
 // Module is the system use-case module.
 type Module struct {
 	Env      module.Env
-	Store    port.Store
-	Journal  *journal.Journal
+	Journal  journal.Scope[struct{}]
 	Units    port.Units
-	Files    port.Files
-	Accounts port.Accounts
 	Packages port.Packages
+	Stats    OpStats
+	Audit    AuditChain
+	Drift    DriftCount
 	Log      EventLog
 	AptGet   string // /usr/bin/apt-get
-	// Drift returns (services with drift, services) for health.
-	Drift func(ctx context.Context) (int, int, error)
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
+// Ops is the module's operation table. apt installs cannot be
+// undone: a crashed install is committed if the package ended up
+// installed and rolled back (nothing to undo) otherwise.
+func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpHealth, Resource: module.NoResource, Handler: m.health},
-		{Op: api.OpEvents, Resource: module.NoResource, Handler: m.events},
-		{Op: api.OpAptInstall, Resource: module.SystemResource, Handler: m.apt},
-	}
-}
-
-// Recoverers: apt installs cannot be undone; a crashed install is committed
-// if the package ended up installed and rolled back (nothing to undo)
-// otherwise.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	return map[string]journal.Recoverer{
-		string(api.OpAptInstall): {Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
-			ok, err := m.Packages.Installed(ctx, op.Subject)
-			return err == nil && ok, nil, err
-		}},
+		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
+		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
+		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
+			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
+				ok, err := m.Packages.Installed(ctx, op.Subject)
+				return err == nil && ok, journal.Change{}, err
+			}}},
 	}
 }
 
 func (m *Module) health(c *module.Call) (any, error) {
-	var counts port.OpCounts
-	var entries []audit.Entry
-	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
-		var err error
-		if counts, err = tx.CountOps(); err != nil {
-			return err
-		}
-		entries, err = tx.AllAudit()
-		return err
-	}); err != nil {
+	counts, err := m.Stats.Counts(c.Ctx)
+	if err != nil {
 		return nil, err
 	}
-	bad, _ := audit.Verify(entries)
-	res := api.HealthResult{Operations: counts.Total, Failed: counts.RolledBack, Unfinished: counts.Unfinished,
-		AuditRecords: int64(len(entries)), AuditChain: "ok"}
-	if bad != 0 {
-		res.AuditChain = fmt.Sprintf("broken at seq %d", bad)
+	chain, err := m.Audit.Verify(c.Ctx)
+	if err != nil {
+		return nil, err
 	}
-	if m.Drift != nil {
-		d, n, err := m.Drift(c.Ctx)
-		if err != nil {
-			return nil, err
-		}
-		res.Drift, res.Services = d, n
+	res := api.HealthResult{Operations: counts.Total, Failed: counts.RolledBack, Unfinished: counts.Unfinished,
+		AuditRecords: chain.Records, AuditChain: "ok"}
+	if !chain.OK {
+		res.AuditChain = fmt.Sprintf("broken at seq %d", chain.BadSeq)
+	}
+	if res.Drift, res.Services, err = m.Drift.DriftCount(c.Ctx); err != nil {
+		return nil, err
 	}
 	return res, nil
 }
@@ -106,7 +112,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, nil); err != nil {
+	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	m.Env.Events.Publish(c.Ctx, "apt.installed", pkg, unit)

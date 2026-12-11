@@ -42,6 +42,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"cmd/usetool/bad.go:layer":                false, // the binary imports a dev tool
 		"internal/adapter/foo/code.go:error-code": false, // AIR-* outside api
 		"internal/app/journal/bad.go:layer":       false, // journal sees a domain package
+		"internal/app/svc/tx.go:unit-of-work":     false, // a module reaches the whole transaction
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

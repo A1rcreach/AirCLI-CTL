@@ -35,11 +35,11 @@ func update(t *testing.T, w *World, user, name string, mut func(*api.ServiceSpec
 func TestWhoami(t *testing.T) {
 	w := New(t)
 	var r api.WhoamiResult
-	w.Must("alice", api.OpWhoami, struct{}{}, &r)
+	w.Must("alice", api.OpSystemWhoami, struct{}{}, &r)
 	if r.Role != "admin" || r.User != "alice" {
 		t.Fatalf("%+v", r)
 	}
-	w.Must("bob", api.OpWhoami, struct{}{}, &r)
+	w.Must("bob", api.OpSystemWhoami, struct{}{}, &r)
 	if r.Role == "admin" {
 		t.Fatalf("bob is admin: %+v", r)
 	}
@@ -179,13 +179,13 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("install without approval: %v", err)
 	}
-	if err := w.As("bob", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "x"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "x"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob approved run-as: %v", err)
 	}
-	if err := w.As("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "ops", Group: "ops", Reason: "x"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "ops", Group: "ops", Reason: "x"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("approved an identity the contract does not name: %v", err)
 	}
-	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "needs own uid"}, nil)
+	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "needs own uid"}, nil)
 	// changing what runs after approval invalidates it
 	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/bin/other"} }); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/aircreach/server/api/run"} }); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
+	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
 	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080}; s.Description = "api" }); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob stopped privileged service: %v", err)
 	}
-	if err := w.As("alice", api.OpServiceRevokeRunAs, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpServiceRunAsRevoke, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("revoked while installed: %v", err)
 	}
 }
@@ -234,7 +234,7 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 	if err := create(w, "alice", "jit", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.As("alice", api.OpServiceApproveSandbox, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpServiceSandboxApprove, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("approved strict hardening: %v", err)
 	}
 	if err := update(t, w, "alice", "jit", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); err != nil {
@@ -243,7 +243,7 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("relaxed install without approval: %v", err)
 	}
-	w.Must("alice", api.OpServiceApproveSandbox, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil)
+	w.Must("alice", api.OpServiceSandboxApprove, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil)
 	_ = w.Files.SetOwnerMode("/aircreach/server/jit", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil)
 	unit, _, _ := w.UnitFiles.Read("jit.service")

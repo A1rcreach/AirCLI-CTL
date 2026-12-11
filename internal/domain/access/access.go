@@ -1,7 +1,7 @@
 // Package access is the pure access model: who asks (Subject), about what
 // (Resource), the question (Request), the answer (Decision) and the proof
 // handed to a use case (Grant). Group grants extend the built-in rules.
-// The only evaluator is app/policy, called once per request by app/core.
+// The only evaluator is app/policy, called once per request by app/dispatch.
 package access
 
 import (
@@ -62,6 +62,7 @@ type Resource struct {
 type Request struct {
 	Subject  Subject
 	Op       string
+	Class    Class // from the operation's definition
 	Write    bool
 	Resource Resource
 }

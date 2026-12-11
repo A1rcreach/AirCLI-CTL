@@ -20,7 +20,7 @@ import (
 func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[string]svc.Approval, error) {
 	var recs []svc.Record
 	apps := map[string]map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if recs, err = tx.ListServices(); err != nil {
 			return err
@@ -40,12 +40,13 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[stri
 	return recs, apps, err
 }
 
-// drift returns the drifted fields per service (nil when not wired).
-func (m *Module) drift(ctx context.Context) map[string][]string {
-	if m.Drift == nil {
-		return nil
+// drift returns the drifted fields per service among recs.
+func (m *Module) drift(ctx context.Context, recs []svc.Record, apps map[string]map[string]svc.Approval) map[string][]string {
+	ks := make(map[string][]string, len(apps))
+	for n, a := range apps {
+		ks[n] = kinds(a)
 	}
-	d, err := m.Drift(ctx)
+	d, err := m.Drift.DriftFields(ctx, recs, ks)
 	if err != nil {
 		return map[string][]string{}
 	}
@@ -88,7 +89,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	drift := m.drift(c.Ctx)
+	drift := m.drift(c.Ctx, recs, apps)
 	out := api.ServiceListResult{Services: []api.ServiceInfo{}}
 	byUnit := map[string]string{}
 	for _, r := range recs {
@@ -98,10 +99,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		}
 	}
 	if p.All {
-		if m.HostUnits == nil {
-			return nil, fault.Unsupported
-		}
-		units, err := m.HostUnits(c.Ctx)
+		units, err := m.HostUnits.List(c.Ctx, "*.service")
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +121,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx)), nil
+	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]map[string]svc.Approval{name: apps})), nil
 }
 
 // show returns the contract, its facts and whether the installed artifact
@@ -135,7 +133,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 		return nil, err
 	}
 	f := svc.Classify(rec, kinds(apps), m.Env.Ops())
-	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx)), Spec: SpecToAPI(rec.Spec),
+	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]map[string]svc.Approval{name: apps})), Spec: SpecToAPI(rec.Spec),
 		Plain: f.Plain, Approvals: f.Approvals}
 	if rec.Origin != svc.OriginRegistered {
 		if b, err := m.backend(rec); err == nil {
@@ -169,7 +167,7 @@ func (m *Module) statusAll(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	drift := m.drift(c.Ctx)
+	drift := m.drift(c.Ctx, recs, apps)
 	res := api.StatusResult{Services: []api.ServiceInfo{}, Ports: []int{}}
 	for _, r := range recs {
 		si := m.info(c.Ctx, r, apps[r.Name()], drift)
@@ -309,7 +307,7 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, nil); err != nil {
+	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "service.backup", name, final)

@@ -12,7 +12,7 @@ import (
 )
 
 func notifyAdmins(w *World, key string) {
-	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "test.topic", Severity: dn.Warn, Subject: "s",
+	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "test.topic", Severity: dn.Warn, Subject: "s",
 		Title: "something happened", Body: "details", Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key})
 }
 
@@ -41,16 +41,16 @@ func TestNotifyInbox(t *testing.T) {
 	}
 	id := list(t, w, "alice")[0].ID
 	var m api.NotifyMarkResult
-	w.Must("alice", api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: []int64{id}}, &m)
+	w.Must("alice", api.OpNotifyRead, api.NotifyIDsParams{IDs: []int64{id}}, &m)
 	if m.Changed != 1 || unread(t, w, "alice") != 0 || unread(t, w, "dave") != 1 {
 		t.Fatalf("read marks are per reader: %+v", m)
 	}
-	w.Must("bob", api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: []int64{id, 9999}}, &m)
+	w.Must("bob", api.OpNotifyRead, api.NotifyIDsParams{IDs: []int64{id, 9999}}, &m)
 	if m.Changed != 0 || len(list(t, w, "bob")) != 0 {
 		t.Fatal("bob touched an admins notification")
 	}
 	var who api.WhoamiResult
-	w.Must("dave", api.OpWhoami, api.Empty{}, &who)
+	w.Must("dave", api.OpSystemWhoami, api.Empty{}, &who)
 	if who.Unread != 1 {
 		t.Fatalf("whoami unread %d", who.Unread)
 	}
@@ -68,7 +68,7 @@ func TestNotifyInbox(t *testing.T) {
 	if dedup == nil || len(list(t, w, "alice")) != 2 {
 		t.Fatalf("dedupe: %+v", list(t, w, "alice"))
 	}
-	w.Must("alice", api.OpNotifyMarkAllRead, api.Empty{}, &m)
+	w.Must("alice", api.OpNotifyReadAll, api.Empty{}, &m)
 	if unread(t, w, "alice") != 0 {
 		t.Fatal("mark all read")
 	}
@@ -76,13 +76,13 @@ func TestNotifyInbox(t *testing.T) {
 	if unread(t, w, "alice") != 1 {
 		t.Fatal("a repeated notification must be unread again")
 	}
-	w.Must("alice", api.OpNotifyMarkUnread, api.NotifyIDsParams{IDs: []int64{id}}, &m)
+	w.Must("alice", api.OpNotifyUnread, api.NotifyIDsParams{IDs: []int64{id}}, &m)
 	if unread(t, w, "alice") != 2 {
 		t.Fatal("mark unread")
 	}
 
 	// user and group audiences
-	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "for bob",
+	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "for bob",
 		Audience: dn.Audience{Kind: dn.User, Value: "bob"}})
 	if l := list(t, w, "bob"); len(l) != 1 || l[0].Audience != "user:bob" {
 		t.Fatalf("user audience: %+v", l)
@@ -91,7 +91,7 @@ func TestNotifyInbox(t *testing.T) {
 		t.Fatal("a user's notification is not the admins'")
 	}
 	// secrets never get in
-	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "x",
+	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "x",
 		Body: "password=hunter2hunter2", Audience: dn.Audience{Kind: dn.Admins}})
 	if strings.Contains(listTitles(list(t, w, "alice")), "x|") {
 		t.Fatal("secret-looking notification stored")

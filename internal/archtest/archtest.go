@@ -58,6 +58,12 @@ var thirdParty = map[string][]string{
 // pureForbidden are standard packages L1/L2 may not import.
 var pureForbidden = map[string]bool{"os": true, "os/exec": true, "net": true, "syscall": true, "database/sql": true}
 
+// useCase reports whether pkg is an L4.2 use-case module.
+func useCase(pkg string) bool {
+	l, ok := LayerOf(pkg)
+	return ok && l.Level == 4 && l.Sub == 2
+}
+
 func isPure(pkg string) bool {
 	return pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/") || pkg == "internal/domain" || strings.HasPrefix(pkg, "internal/domain/")
 }
@@ -232,6 +238,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Units" || x.Sel.Name == "UnitFiles") && backendOnly[pkg] {
 				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)
+			}
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
+				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)

@@ -14,6 +14,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -34,17 +36,42 @@ const (
 // DefaultLimits bound a full scan.
 var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 * time.Second}
 
+// Contract declares the module to the composition root.
+var Contract = module.Contract{
+	Module:   "monitor",
+	Owns:     []string{"MonitorRepo"},
+	Requires: []module.Name{"service.query", "reconcile.drift", "notify.notifier"},
+	Emits:    []string{"monitor"},
+}
+
+// Repo is what the module persists: items, findings and scans.
+type Repo = port.MonitorRepo
+
+// Services is what the monitor reads from the service module.
+type Services interface {
+	Records(ctx context.Context) ([]service.Record, map[string][]string, error)
+	Record(ctx context.Context, name string) (service.Record, error)
+	Resource(ctx context.Context, name string) (access.Resource, error)
+}
+
+// Drift is the drift the last reconcile pass recorded for a service.
+type Drift interface {
+	Drift(ctx context.Context, name string) ([]reconcile.Drift, error)
+}
+
 // Module is the monitor use-case module.
 type Module struct {
-	Env     module.Env
-	Store   port.Store
-	Watcher port.TreeWatcher
-	Scanner port.TreeScanner
-	Procs   port.Processes
-	Mounts  port.ContainerMounts
-	Units   UnitReader
-	Log     *slog.Logger
-	Limits  port.ScanLimits
+	Env      module.Env
+	Store    port.UnitOfWork[Repo]
+	Services Services
+	Drift    Drift
+	Watcher  port.TreeWatcher
+	Scanner  port.TreeScanner
+	Procs    port.Processes
+	Mounts   port.ContainerMounts
+	Units    UnitReader
+	Log      *slog.Logger
+	Limits   port.ScanLimits
 	// Every is the full-scan period; Debounce delays an incremental scan
 	// after tree events.
 	Every    time.Duration
@@ -57,16 +84,18 @@ type Module struct {
 	last   int64
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
-	one := func(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-		return module.ServiceResource(tx, params.(*api.MonitorCheckParams).Name, m.Env.Ops())
+// Ops is the module's operation table (a scan writes only the module's
+// own tables: Local).
+func (m *Module) Ops() []module.OpDef {
+	one := func(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
+		return m.Services.Resource(ctx, params.(*api.MonitorCheckParams).Name)
 	}
+	admin, none := access.AdminOnly, module.NoResource
 	return []module.OpDef{
-		{Op: api.OpMonitorItems, Resource: module.NoResource, Handler: m.items},
-		{Op: api.OpMonitorFindings, Resource: module.NoResource, Handler: m.findings},
-		{Op: api.OpMonitorScan, Resource: module.NoResource, Handler: m.scanOp},
-		{Op: api.OpMonitorCheck, Resource: one, Handler: m.check},
+		{Op: api.OpMonitorItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
+		{Op: api.OpMonitorFindings, Class: admin, Effect: module.Read, Resource: none, Handler: m.findings},
+		{Op: api.OpMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
+		{Op: api.OpMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
 	}
 }
 

@@ -58,7 +58,7 @@ func (e *env) notifyCmd() *cobra.Command {
 				if len(a) > 0 {
 					return usagef("give ids or --all, not both")
 				}
-				return e.call(api.OpNotifyMarkAllRead, api.Empty{}, &r, done)
+				return e.call(api.OpNotifyReadAll, api.Empty{}, &r, done)
 			}
 			n, err := ids(a)
 			if err != nil {
@@ -67,7 +67,7 @@ func (e *env) notifyCmd() *cobra.Command {
 			if len(n) == 0 {
 				return usagef("give notification ids or --all")
 			}
-			return e.call(api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: n}, &r, done)
+			return e.call(api.OpNotifyRead, api.NotifyIDsParams{IDs: n}, &r, done)
 		}}
 	read.Flags().BoolVar(&all, "all", false, "mark everything read")
 	unread := &cobra.Command{Use: "unread ID...", Short: "mark notifications unread", Args: cobra.MinimumNArgs(1),
@@ -77,7 +77,7 @@ func (e *env) notifyCmd() *cobra.Command {
 				return err
 			}
 			var r api.NotifyMarkResult
-			return e.call(api.OpNotifyMarkUnread, api.NotifyIDsParams{IDs: n}, &r, func() { fmt.Fprintf(e.out, "%d marked unread\n", r.Changed) })
+			return e.call(api.OpNotifyUnread, api.NotifyIDsParams{IDs: n}, &r, func() { fmt.Fprintf(e.out, "%d marked unread\n", r.Changed) })
 		}}
 	count := &cobra.Command{Use: "count", Short: "how many notifications (and unread)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {

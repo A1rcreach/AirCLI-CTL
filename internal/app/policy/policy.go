@@ -1,8 +1,9 @@
 // Package policy is the single authorization point (L4.1). It answers,
 // exactly once per request, whether a subject may perform an operation on
 // a resource, by which rule, and with what visibility. It reads the admin
-// lists and group grants through port.PolicyRepo inside the dispatcher's
-// read transaction and never writes. Only app/core imports it.
+// lists and group grants through port.PolicyRepo and never writes. The
+// class of an operation comes with the request (from the module's op
+// table). Only app/dispatch evaluates.
 package policy
 
 import (
@@ -10,7 +11,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -46,8 +46,8 @@ func deny(rule, reason string) access.Decision {
 func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, []string) {
 	var trace []string
 	step := func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }
-	class, ok := Classes[api.Op(r.Op)]
-	if !ok {
+	class := r.Class
+	if class < access.PublicRead || class > access.InternalOnly {
 		step("no built-in class for %s", r.Op)
 		return deny("default-deny", "unknown operation"), trace
 	}
@@ -55,7 +55,7 @@ func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, 
 
 	if r.Subject.Internal != "" {
 		step("internal subject %s", r.Subject.Internal)
-		if class != InternalOnly {
+		if class != access.InternalOnly {
 			return deny("default-deny", "internal subjects may only perform internal operations"), trace
 		}
 		if f := r.Resource.Service; f == nil || !f.Plain {
@@ -63,7 +63,7 @@ func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, 
 		}
 		return access.Decision{Allow: true, Rule: "builtin:internal-auto", Reason: "internal correction of a plain service", Scope: access.ScopeFull}, trace
 	}
-	if class == InternalOnly {
+	if class == access.InternalOnly {
 		return deny("default-deny", r.Op+" is internal to the daemon"), trace
 	}
 
@@ -80,21 +80,21 @@ func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, 
 
 	own := r.Resource.Owner != "" && r.Resource.Owner == r.Subject.User
 	switch class {
-	case PublicRead:
+	case access.PublicRead:
 		scope := access.ScopePublic
 		if own {
 			scope = access.ScopeOwn
 		}
 		return access.Decision{Allow: true, Rule: "builtin:public-read", Reason: "readable by anyone", Scope: scope}, trace
-	case SelfOrAdmin:
+	case access.SelfOrAdmin:
 		if own {
 			step("resource owner %s is the subject", r.Resource.Owner)
 			return access.Decision{Allow: true, Rule: "builtin:self", Reason: "own resource", Scope: access.ScopeOwn}, trace
 		}
 		return deny("default-deny", "requires admin or the owner"), trace
-	case AdminOnly:
+	case access.AdminOnly:
 		return deny("default-deny", "requires admin"), trace
-	case ServiceOp:
+	case access.ServiceOp:
 		return p.grants(r, step, trace)
 	}
 	return deny("default-deny", "no rule"), trace
@@ -114,7 +114,7 @@ func (p *Policy) grants(r access.Request, step func(string, ...any), trace []str
 	}
 	reason := "no grant for group(s) " + strings.Join(r.Subject.Groups, ",")
 	for _, g := range all {
-		if !r.Subject.MemberOf([]string{g.Group}) || !g.CoversOp(r.Op) || NonDelegable[r.Op] {
+		if !r.Subject.MemberOf([]string{g.Group}) || !g.CoversOp(r.Op) {
 			continue
 		}
 		ok, why := true, ""
@@ -156,23 +156,4 @@ func isAdmin(s access.Subject, pol port.Policy) bool {
 		}
 	}
 	return s.MemberOf(pol.AdminGroups)
-}
-
-// SelfCheck verifies the class table covers exactly the operation table.
-func SelfCheck() error {
-	var problems []string
-	for op := range api.Ops {
-		if _, ok := Classes[op]; !ok {
-			problems = append(problems, "no policy class: "+string(op))
-		}
-	}
-	for op := range Classes {
-		if _, ok := api.Ops[op]; !ok {
-			problems = append(problems, "policy class for unknown op: "+string(op))
-		}
-	}
-	if len(problems) > 0 {
-		return fmt.Errorf("policy table disagrees with the API: %v", problems)
-	}
-	return nil
 }

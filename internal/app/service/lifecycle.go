@@ -40,9 +40,6 @@ func (m *Module) renderOptions(ctx context.Context, s svc.Spec, override map[str
 	if len(s.Credentials) == 0 {
 		return o, nil
 	}
-	if m.Secrets == nil {
-		return o, fmt.Errorf("service %s declares credentials, but no secret store is wired: %w", s.Name, fault.Unsupported)
-	}
 	paths, err := m.Secrets.Paths(ctx, s.Credentials, override)
 	if err != nil {
 		return o, err
@@ -80,7 +77,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		for k := range apps {
 			if err := tx.DeleteApproval(name, k); err != nil {
 				return err
@@ -236,7 +233,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if after.ActiveState != "active" && after.ActiveState != "activating" {
 		return fail(fault.New(fault.Unit, "unit %s is %s/%s after start", art.Name, after.ActiveState, after.SubState))
 	}
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		rec.Installed = true
 		rec.ArtifactDigest = art.Digest
 		rec.Spec.Desired.State, rec.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
@@ -327,7 +324,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		if err := op.Applied(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := op.Commit(c.Ctx, func(tx port.Tx) error { return m.recordIntent(tx, rec, which) }); err != nil {
+		if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return m.recordIntent(tx, rec, which) }); err != nil {
 			return fail(err)
 		}
 		after, _ := b.Observe(c.Ctx, s)
@@ -402,7 +399,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		rec.Installed = false
 		rec.ArtifactDigest = ""
 		rec.UpdatedAt = m.Env.Now().Unix()
@@ -419,7 +416,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 // desired state, in the commit of that command: start/restart → running,
 // stop → stopped, enable/disable → enabled or not. Only changes made
 // around airctl are drift.
-func (m *Module) recordIntent(tx port.Tx, rec svc.Record, which api.Op) error {
+func (m *Module) recordIntent(tx Repo, rec svc.Record, which api.Op) error {
 	d := rec.Spec.Desired
 	switch which {
 	case api.OpServiceStart, api.OpServiceRestart:

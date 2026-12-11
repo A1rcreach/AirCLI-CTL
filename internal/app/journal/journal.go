@@ -89,11 +89,49 @@ func Compensate[P any](j *Journal, kind string, fn func(ctx context.Context, p P
 	}
 }
 
+// Change is a database change deferred to an operation's commit. It is
+// made by a Scope (so it sees only that module's repositories) and runs
+// in the journal's transaction, atomically with the state change. An
+// operation may commit changes from several scopes (secret rotation
+// commits the secret's new version and each service's redelivery).
+type Change struct{ apply func(port.Tx) error }
+
 // Recoverer decides at recovery whether an unfinished operation already
 // reached its target (then commit runs in the same transaction as the
 // state change). A nil Verify means "always roll back".
 type Recoverer struct {
-	Verify func(ctx context.Context, op port.Operation) (done bool, commit func(port.Tx) error, err error)
+	Verify func(ctx context.Context, op port.Operation) (done bool, commit Change, err error)
+}
+
+// Scope is a module's view of the journal: Begin's check and the changes
+// it makes see only the repositories R the module owns. The composition
+// root builds one per module; modules never see the whole transaction.
+type Scope[R any] struct {
+	j    *Journal
+	view func(port.Tx) R
+}
+
+// NewScope views j through view (composition root only).
+func NewScope[R any](j *Journal, view func(port.Tx) R) Scope[R] { return Scope[R]{j, view} }
+
+// Begin records a planned operation; check runs in the same transaction
+// (to reserve objects or reject conflicts atomically).
+func (s Scope[R]) Begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(R) error) (*Op, error) {
+	var c func(port.Tx) error
+	if check != nil {
+		c = func(tx port.Tx) error { return check(s.view(tx)) }
+	}
+	return s.j.begin(ctx, typ, subject, uid, plan, c)
+}
+
+// Change defers fn to an operation's commit.
+func (s Scope[R]) Change(fn func(R) error) Change {
+	return Change{func(tx port.Tx) error { return fn(s.view(tx)) }}
+}
+
+// Commit finishes op with fn (and any further changes) in one transaction.
+func (s Scope[R]) Commit(ctx context.Context, op *Op, fn func(R) error, more ...Change) error {
+	return op.Commit(ctx, append([]Change{s.Change(fn)}, more...)...)
 }
 
 // Journal drives operations.
@@ -144,9 +182,7 @@ func newID() string {
 	return time.Now().UTC().Format("20060102T150405") + "-" + hex.EncodeToString(b[:])
 }
 
-// Begin records a planned operation. check runs in the same transaction
-// (to reserve objects / reject conflicts atomically).
-func (j *Journal) Begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
+func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
 	if _, ok := j.recoverers[typ]; !ok {
 		return nil, fmt.Errorf("operation type %s has no recoverer", typ)
 	}
@@ -183,7 +219,7 @@ func (o *Op) BackupDir() (string, error) {
 	return dir, nil
 }
 
-func (o *Op) save(ctx context.Context, fn func(port.Tx) error) error {
+func (o *Op) save(ctx context.Context, changes ...Change) error {
 	ub, _ := json.Marshal(o.undo)
 	o.rec.Undo = string(ub)
 	o.rec.UpdatedAt = o.j.now().Unix()
@@ -191,8 +227,13 @@ func (o *Op) save(ctx context.Context, fn func(port.Tx) error) error {
 		if err := tx.UpdateOp(o.rec); err != nil {
 			return err
 		}
-		if fn != nil {
-			return fn(tx)
+		for _, c := range changes {
+			if c.apply == nil {
+				continue
+			}
+			if err := c.apply(tx); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -201,7 +242,7 @@ func (o *Op) save(ctx context.Context, fn func(port.Tx) error) error {
 // Undo persists undo steps; call it BEFORE performing the matching effect.
 func (o *Op) Undo(ctx context.Context, steps ...Step) error {
 	o.undo = append(o.undo, steps...)
-	return o.save(ctx, nil)
+	return o.save(ctx)
 }
 
 // Prepared marks that all undo material is in place.
@@ -209,7 +250,7 @@ func (o *Op) Prepared(ctx context.Context) error {
 	if err := o.to(Prepared); err != nil {
 		return err
 	}
-	if err := o.save(ctx, nil); err != nil {
+	if err := o.save(ctx); err != nil {
 		return err
 	}
 	crashpoint(o.rec.Type, Prepared)
@@ -221,20 +262,20 @@ func (o *Op) Applied(ctx context.Context) error {
 	if err := o.to(Applied); err != nil {
 		return err
 	}
-	if err := o.save(ctx, nil); err != nil {
+	if err := o.save(ctx); err != nil {
 		return err
 	}
 	crashpoint(o.rec.Type, Applied)
 	return nil
 }
 
-// Commit finishes the operation; fn's database changes commit atomically
-// with the state change.
-func (o *Op) Commit(ctx context.Context, fn func(port.Tx) error) error {
+// Commit finishes the operation; the changes commit atomically with the
+// state change.
+func (o *Op) Commit(ctx context.Context, changes ...Change) error {
 	if err := o.to(Committed); err != nil {
 		return err
 	}
-	return o.save(ctx, fn)
+	return o.save(ctx, changes...)
 }
 
 // Abort replays undo in reverse and records rolled_back. It returns cause
@@ -257,7 +298,7 @@ func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error)
 		msg += " | undo: " + undoErr.Error()
 	}
 	o.rec.Error = msg
-	saveErr = o.save(context.WithoutCancel(ctx), nil)
+	saveErr = o.save(context.WithoutCancel(ctx))
 	return undoErr, saveErr
 }
 
@@ -274,6 +315,17 @@ func (j *Journal) replay(ctx context.Context, steps []Step) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Counts counts operations by outcome (system.health).
+func (j *Journal) Counts(ctx context.Context) (port.OpCounts, error) {
+	var c port.OpCounts
+	err := j.store.Read(ctx, func(tx port.Tx) error {
+		var err error
+		c, err = tx.CountOps()
+		return err
+	})
+	return c, err
 }
 
 // RecoveryReport summarizes one recovery run.

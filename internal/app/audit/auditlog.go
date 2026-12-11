@@ -1,5 +1,6 @@
-// Package auditlog exposes the tamper-evident audit chain (list, verify)
-// and anchors its head in journald so a rewrite of the database is visible.
+// Package audit records and exposes the tamper-evident audit chain
+// (record, list, verify) and anchors its head in journald so a rewrite of
+// the database is visible.
 package audit
 
 import (
@@ -10,24 +11,45 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root.
+var Contract = module.Contract{
+	Module:   "audit",
+	Owns:     []string{"AuditRepo"},
+	Provides: []module.Name{"audit.recorder", "audit.chain"},
+}
+
+// Repo is what the module persists: the audit chain.
+type Repo = port.AuditRepo
+
 // Module is the audit use-case module.
 type Module struct {
-	Store  port.Store
+	Store  port.UnitOfWork[Repo]
 	Anchor port.Anchor
 	Log    *slog.Logger
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	sys := module.SystemResource
 	return []module.OpDef{
-		{Op: api.OpAuditList, Resource: module.SystemResource, Handler: m.list},
-		{Op: api.OpAuditVerify, Resource: module.SystemResource, Handler: m.verify},
-		{Op: api.OpAuditAnchor, Resource: module.SystemResource, Handler: m.anchor},
+		{Op: api.OpAuditList, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpAuditVerify, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
+		{Op: api.OpAuditAnchor, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.anchor},
 	}
+}
+
+// Record appends an entry to the chain (the dispatcher's single audit
+// exit point).
+func (m *Module) Record(ctx context.Context, e audit.Entry) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		_, err := r.AppendAudit(e)
+		return err
+	})
 }
 
 func toRecord(e audit.Entry) api.AuditRecord {
@@ -43,7 +65,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		limit = 100
 	}
 	var es []audit.Entry
-	err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
 		es, err = tx.ListAudit(limit)
 		return err
@@ -58,7 +80,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 // Verify checks the whole chain.
 func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 	var es []audit.Entry
-	if err := m.Store.Read(ctx, func(tx port.Tx) error {
+	if err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		es, err = tx.AllAudit()
 		return err
@@ -81,7 +103,7 @@ func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }
 func (m *Module) AnchorNow(ctx context.Context) (int64, string, error) {
 	var seq int64
 	var hash string
-	if err := m.Store.Read(ctx, func(tx port.Tx) error {
+	if err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		seq, hash, err = tx.AuditHead()
 		return err
@@ -110,7 +132,7 @@ func (m *Module) Run(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			var seq int64
-			_ = m.Store.Read(ctx, func(tx port.Tx) error { var err error; seq, _, err = tx.AuditHead(); return err })
+			_ = m.Store.Read(ctx, func(tx Repo) error { var err error; seq, _, err = tx.AuditHead(); return err })
 			if seq == last {
 				continue
 			}

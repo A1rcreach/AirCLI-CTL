@@ -168,11 +168,11 @@ func (s *Server) mark(w http.ResponseWriter, r *http.Request) {
 	var out api.NotifyMarkResult
 	switch {
 	case r.URL.Path == "/api/read" && b.All:
-		s.call(w, api.OpNotifyMarkAllRead, api.Empty{}, &out)
+		s.call(w, api.OpNotifyReadAll, api.Empty{}, &out)
 	case r.URL.Path == "/api/read":
-		s.call(w, api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: b.IDs}, &out)
+		s.call(w, api.OpNotifyRead, api.NotifyIDsParams{IDs: b.IDs}, &out)
 	default:
-		s.call(w, api.OpNotifyMarkUnread, api.NotifyIDsParams{IDs: b.IDs}, &out)
+		s.call(w, api.OpNotifyUnread, api.NotifyIDsParams{IDs: b.IDs}, &out)
 	}
 }
 

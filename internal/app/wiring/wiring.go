@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -68,13 +70,15 @@ type Deps struct {
 
 // App is the composed application.
 type App struct {
+	// Ops is the merged operation table every module declared.
+	Ops        map[api.Op]module.OpDef
 	Dispatcher *dispatch.Dispatcher
 	Scheduler  *Scheduler
 	Journal    *journal.Journal
 }
 
-// Build wires every module and checks that the operation, policy and
-// recoverer tables agree.
+// Build assembles the application from the module contracts (see
+// assemble.go) and checks the operation tables.
 func Build(d Deps) (*App, error) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -82,97 +86,214 @@ func Build(d Deps) (*App, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	events := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Now, d.Log)
-	env := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events, CredExec: d.CredExec}
-	note := &notify.Module{Env: env, Store: d.Store, Channels: d.Channels, Log: d.Log,
-		Members: func(g string) ([]string, error) {
-			gr, err := d.Accounts.Group(g)
-			return gr.Members, err
-		}}
-	env.Notifier = note
+	bus := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Now, d.Log)
 	j := journal.New(d.Store, d.Files, d.Layout.OpBackups(), d.Now)
-
-	ident := &identity.Module{Env: env, Store: d.Store, Accounts: d.Accounts, Journal: j, Delegable: policy.Delegable, Unread: note.Unread}
-	audit := &audit.Module{Store: d.Store, Anchor: d.Anchor, Log: d.Log}
-	rec := &reconcile.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends,
-		Accounts: d.Accounts, Procs: d.Procs, Containers: d.Containers, Log: d.Log}
-	// Every event except reconcile's own asks for a pass: unit signals
-	// (unit.*), desired-state and lifecycle changes (service.*).
-	events.Subscribe(event.Except("reconcile"), func(context.Context, event.Event) { rec.Trigger() })
-	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends, Files: d.Files,
-		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields,
-		HostUnits: func(ctx context.Context) ([]port.UnitListEntry, error) { return d.Units.List(ctx, "*.service") }}
-	sec := &secret.Module{Env: env, Store: d.Store, Journal: j, Creds: d.Creds, Files: d.Files, Services: svc}
-	svc.Secrets = sec
-	key := &sshkey.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen}
-	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
-	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
-	sys := &system.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, Files: d.Files, Accounts: d.Accounts,
-		Packages: d.Packages, Log: events, AptGet: d.AptGet, Drift: rec.DriftCount}
-
-	mon := &monitor.Module{Env: env, Store: d.Store, Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs,
-		Mounts: d.Mounts, Units: d.Units, Log: d.Log}
-
-	disp := &dispatch.Dispatcher{Store: d.Store, Resolve: ident.Resolve, Lookup: ident.Lookup, Now: d.Now, Log: d.Log}
-	mods := []opsProvider{ident, audit, svc, sec, key, acc, ssh, sys, rec, mon, note, disp.Explain()}
-	defs, recov, err := tables(mods...)
+	// env gives a module the shared settings and a publisher limited to
+	// the event sources its contract declares.
+	env := func(c module.Contract, r *registry) module.Env {
+		e := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now,
+			Events: bus.For(c.Emits...), CredExec: d.CredExec}
+		if slices.Contains(c.Requires, "notify.notifier") {
+			e.Notifier = need[module.Notifier](r, "notify.notifier")
+		}
+		return e
+	}
+	var delegable func(op string) bool
+	parts := []part{
+		{module.Contract{Module: "journal", Owns: []string{"OpRepo"}, Provides: []module.Name{"journal.stats"}},
+			func(*registry) any { return j }},
+		{module.Contract{Module: "event", Owns: []string{"EventRepo"}, Provides: []module.Name{"event.log"}},
+			func(*registry) any { return bus }},
+		{audit.Contract, func(*registry) any {
+			return &audit.Module{Store: scope(d.Store, func(tx port.Tx) audit.Repo { return tx }), Anchor: d.Anchor, Log: d.Log}
+		}},
+		{notify.InboxContract, func(*registry) any {
+			return &notify.Inbox{Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx })}
+		}},
+		{identity.Contract, func(r *registry) any {
+			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) identity.Repo { return tx }), Accounts: d.Accounts,
+				Inbox: need[identity.Inbox](r, "notify.inbox"), Delegable: func(op string) bool { return delegable(op) }}
+		}},
+		{notify.Contract, func(r *registry) any {
+			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
+				Admins: need[notify.Admins](r, "identity.admins"), Groups: d.Accounts, Channels: d.Channels, Log: d.Log}
+		}},
+		{secret.ResolverContract, func(*registry) any {
+			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
+		}},
+		{reconcile.ObserverContract, func(r *registry) any {
+			return &reconcile.Observer{Env: env(reconcile.ObserverContract, r), Backends: d.Backends, Accounts: d.Accounts,
+				Procs: d.Procs, Containers: d.Containers}
+		}},
+		{service.Contract, func(r *registry) any {
+			return &service.Module{Env: env(service.Contract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) service.Repo { return tx }), Backends: d.Backends, Files: d.Files,
+				Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
+				Drift:   need[service.DriftObserver](r, "reconcile.observer"),
+				Secrets: need[service.SecretResolver](r, "secret.resolver")}
+		}},
+		{secret.Contract, func(r *registry) any {
+			return &secret.Module{Env: env(secret.Contract, r), Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) secret.Repo { return tx }), Creds: d.Creds, Files: d.Files,
+				Services: need[secret.Redeliverer](r, "service.redeliverer")}
+		}},
+		{sshkey.Contract, func(r *registry) any {
+			return &sshkey.Module{Env: env(sshkey.Contract, r), Store: scope(d.Store, func(tx port.Tx) sshkey.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) sshkey.Repo { return tx }), Accounts: d.Accounts, Dropped: d.Dropped,
+				Files: d.Files, KeyGen: d.KeyGen}
+		}},
+		{account.Contract, func(r *registry) any {
+			return &account.Module{Env: env(account.Contract, r), Store: scope(d.Store, func(tx port.Tx) account.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) account.Repo { return tx }), Accounts: d.Accounts,
+				Keys: need[account.Keys](r, "sshkey.describer")}
+		}},
+		{sshd.Contract, func(r *registry) any {
+			return &sshd.Module{Env: env(sshd.Contract, r), Journal: journal.NewScope(j, nothing), Sshd: d.Sshd, Files: d.Files,
+				Units: d.Units, Unit: d.SshUnit}
+		}},
+		{reconcile.Contract, func(r *registry) any {
+			return &reconcile.Module{Env: env(reconcile.Contract, r), Store: scope(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) reconcile.Repo { return tx }), Backends: d.Backends,
+				Services: need[reconcile.Services](r, "service.query"), Observer: need[*reconcile.Observer](r, "reconcile.observer"), Log: d.Log}
+		}},
+		{monitor.Contract, func(r *registry) any {
+			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
+				Services: need[monitor.Services](r, "service.query"), Drift: need[monitor.Drift](r, "reconcile.drift"),
+				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+		}},
+		{system.Contract, func(r *registry) any {
+			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
+				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
+				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet}
+		}},
+	}
+	built, err := assemble(parts)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkContracts(parts); err != nil {
+		return nil, err
+	}
+	ident := built["identity"].(*identity.Module)
+	disp := &dispatch.Dispatcher{Policy: scope(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
+		Identity: ident, Audit: built["audit"].(*audit.Module), Now: d.Now, Log: d.Log}
+	defs, err := tables(append(opTables(parts, built), disp.Explain())...)
 	if err != nil {
 		return nil, err
 	}
 	disp.SetOps(defs)
-	for typ, r := range recov {
-		j.Recoverer(typ, r)
-	}
-	for _, m := range mods {
-		if c, ok := m.(compensating); ok {
-			c.RegisterCompensators(j)
+	classes := map[string]access.Class{}
+	for op, def := range defs {
+		classes[string(op)] = def.Class
+		if def.Effect == module.Journaled {
+			j.Recoverer(string(op), def.Recover)
 		}
 	}
-	// The reconciler asks for corrections like any caller: through the
-	// dispatcher, as an internal subject, decided by policy.
-	rec.Correct = func(ctx context.Context, name string, actions []string) error {
-		_, err := disp.Internal(ctx, access.Internal("reconciler"), api.OpReconcileCorrect,
-			&api.ReconcileCorrectParams{Name: name, Actions: actions})
-		return err
+	delegable = func(op string) bool { return policy.Delegable(classes, op) }
+	for _, p := range parts {
+		v := built[p.contract.Module]
+		if c, ok := v.(compensating); ok {
+			c.RegisterCompensators(j)
+		}
+		if len(p.contract.Subscribes) > 0 {
+			bus.Subscribe(sources(p.contract.Subscribes), v.(subscriber).On)
+		}
 	}
-	sched := &Scheduler{Log: d.Log, Journal: j, Events: events, Audit: audit, Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Notify: note, Notifier: note, Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
-	return &App{Dispatcher: disp, Scheduler: sched, Journal: j}, nil
+	svc := built["service"].(*service.Module)
+	rec := built["reconcile"].(*reconcile.Module)
+	sec := built["secret"].(*secret.Module)
+	key := built["sshkey"].(*sshkey.Module)
+	note := built["notify"].(*notify.Module)
+	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
+		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: note,
+		Daemon: bus.For("daemon"), Dispatcher: disp,
+		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
+	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 
-type opsProvider interface{ Defs() []module.OpDef }
+// nothing is the view of a module that owns no table.
+func nothing(port.Tx) struct{} { return struct{}{} }
+
+// opTables collects the operation tables of the built parts.
+func opTables(parts []part, built map[string]any) [][]module.OpDef {
+	var out [][]module.OpDef
+	for _, p := range parts {
+		if o, ok := built[p.contract.Module].(interface{ Ops() []module.OpDef }); ok {
+			out = append(out, o.Ops())
+		}
+	}
+	return out
+}
+
+// sources matches the events of the listed sources.
+func sources(list []string) event.Filter {
+	return func(k event.Kind) bool { return slices.Contains(list, k.Source()) }
+}
+
+// subscriber reacts to the events its contract subscribes to.
+type subscriber interface {
+	On(ctx context.Context, e event.Event)
+}
 
 // compensating modules record undo steps of their own kinds.
 type compensating interface{ RegisterCompensators(*journal.Journal) }
 
-type recovering interface {
-	Recoverers() map[string]journal.Recoverer
+// checkContracts enforces what the contracts declare beyond dependencies:
+// every repository has exactly one owner, and every subscribed event
+// source is emitted by some part (or is the unit signal source).
+func checkContracts(parts []part) error {
+	var problems []string
+	owner := map[string]string{}
+	emitted := map[string]bool{event.UnitState.Source(): true, "daemon": true}
+	for _, p := range parts {
+		for _, r := range p.contract.Owns {
+			if o, dup := owner[r]; dup {
+				problems = append(problems, fmt.Sprintf("%s is owned by both %s and %s", r, o, p.contract.Module))
+			}
+			owner[r] = p.contract.Module
+		}
+		for _, s := range p.contract.Emits {
+			emitted[s] = true
+		}
+	}
+	for _, p := range parts {
+		for _, s := range p.contract.Subscribes {
+			if !emitted[s] {
+				problems = append(problems, fmt.Sprintf("%s subscribes to %s, which nothing emits", p.contract.Module, s))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("module contracts: %s", strings.Join(problems, "; "))
+	}
+	return nil
 }
 
-// tables merges the modules' operations and enforces: every API operation
-// has exactly one definition and a policy class, and journaled write
-// operations (Write and not Local) are exactly those with a recoverer.
-func tables(mods ...opsProvider) (map[api.Op]module.OpDef, map[string]journal.Recoverer, error) {
+// tables merges the operation tables and enforces: every API operation
+// has exactly one complete definition with a valid class and effect, and
+// only journaled operations declare a recoverer.
+func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 	defs := map[api.Op]module.OpDef{}
-	rec := map[string]journal.Recoverer{}
 	var problems []string
-	for _, m := range mods {
-		for _, d := range m.Defs() {
+	for _, tab := range tabs {
+		for _, d := range tab {
 			if _, dup := defs[d.Op]; dup {
 				problems = append(problems, "duplicate definition: "+string(d.Op))
 			}
 			if d.Resource == nil || d.Handler == nil {
 				problems = append(problems, "incomplete definition: "+string(d.Op))
 			}
-			defs[d.Op] = d
-		}
-		if r, ok := m.(recovering); ok {
-			for k, v := range r.Recoverers() {
-				if _, dup := rec[k]; dup {
-					problems = append(problems, "duplicate recoverer: "+k)
-				}
-				rec[k] = v
+			if d.Class.String() == "invalid" {
+				problems = append(problems, "no policy class: "+string(d.Op))
 			}
+			if d.Effect.String() == "invalid" {
+				problems = append(problems, "no effect: "+string(d.Op))
+			}
+			if d.Effect != module.Journaled && d.Recover.Verify != nil {
+				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))
+			}
+			defs[d.Op] = d
 		}
 	}
 	for op := range api.Ops {
@@ -185,18 +306,11 @@ func tables(mods ...opsProvider) (map[api.Op]module.OpDef, map[string]journal.Re
 			problems = append(problems, "definition for unknown op: "+string(op))
 		}
 	}
-	for op, spec := range api.Ops {
-		if _, ok := rec[string(op)]; (spec.Write && !spec.Local) != ok {
-			problems = append(problems, fmt.Sprintf("%s: write=%v but recoverer=%v", op, spec.Write, ok))
-		}
-	}
-	if err := policy.SelfCheck(); err != nil {
-		problems = append(problems, err.Error())
-	}
 	if len(problems) > 0 {
-		return nil, nil, fmt.Errorf("operation tables disagree: %s", strings.Join(problems, "; "))
+		sort.Strings(problems)
+		return nil, fmt.Errorf("operation tables disagree: %s", strings.Join(problems, "; "))
 	}
-	return defs, rec, nil
+	return defs, nil
 }
 
 // scoped is a UnitOfWork over the repositories R a consumer is granted.

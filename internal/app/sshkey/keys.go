@@ -1,4 +1,4 @@
-// Package keys implements SSH key management. Every authorized_keys read or
+// Package sshkey implements SSH key management. Every authorized_keys read or
 // write happens in a child running as the key owner (no root writes into
 // home directories), and every change is checked to differ from the live
 // file by exactly the declared keys (C5).
@@ -25,22 +25,36 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root. It reacts to
+// user.deleted by forgetting the user's key records.
+var Contract = module.Contract{
+	Module:     "sshkey",
+	Owns:       []string{"KeyRepo"},
+	Provides:   []module.Name{"sshkey.describer"},
+	Emits:      []string{"key"},
+	Subscribes: []string{"user"},
+}
+
+// Repo is what the module persists: key records.
+type Repo = port.KeyRepo
+
 // Module is the key use-case module.
 type Module struct {
 	Env      module.Env
-	Store    port.Store
-	Journal  *journal.Journal
+	Store    port.UnitOfWork[Repo]
+	Journal  journal.Scope[Repo]
 	Accounts port.Accounts
 	Dropped  port.Dropped
 	Files    port.Files
 	KeyGen   port.KeyGen
 }
 
-// Defs returns the module's operations. Key operations are about the
-// keys of one user: the resource owner is that user (the caller when the
-// request names nobody).
-func (m *Module) Defs() []module.OpDef {
-	owner := func(_ context.Context, _ port.Tx, subj access.Subject, params any) (access.Resource, error) {
+// Ops is the module's operation table. Key operations are about the keys
+// of one user: the resource owner is that user (the caller when the
+// request names nobody). Key file edits roll back to the saved file;
+// cleanup (deleting staged private keys) is verified.
+func (m *Module) Ops() []module.OpDef {
+	owner := func(_ context.Context, subj access.Subject, params any) (access.Resource, error) {
 		var name string
 		switch p := params.(type) {
 		case *api.KeyListParams:
@@ -61,30 +75,29 @@ func (m *Module) Defs() []module.OpDef {
 		}
 		return access.Resource{Kind: access.Key, Name: name, Owner: name}, nil
 	}
+	self, admin, j := access.SelfOrAdmin, access.AdminOnly, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpKeyList, Resource: owner, Handler: m.list},
-		{Op: api.OpKeyAdd, Resource: owner, Handler: m.add},
-		{Op: api.OpKeyDisable, Resource: owner, Handler: m.toggle(api.OpKeyDisable)},
-		{Op: api.OpKeyEnable, Resource: owner, Handler: m.toggle(api.OpKeyEnable)},
-		{Op: api.OpKeyRevoke, Resource: owner, Handler: m.toggle(api.OpKeyRevoke)},
-		{Op: api.OpKeyRotate, Resource: owner, Handler: m.rotate},
-		{Op: api.OpKeyGenerate, Resource: owner, Handler: m.generate},
-		{Op: api.OpKeyCleanup, Resource: owner, Handler: m.cleanup},
+		{Op: api.OpKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpKeyAdd, Class: self, Effect: j, Resource: owner, Handler: m.add},
+		{Op: api.OpKeyDisable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyDisable)},
+		{Op: api.OpKeyEnable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyEnable)},
+		{Op: api.OpKeyRevoke, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpKeyRevoke)},
+		{Op: api.OpKeyRotate, Class: self, Effect: j, Resource: owner, Handler: m.rotate},
+		{Op: api.OpKeyGenerate, Class: admin, Effect: j, Resource: owner, Handler: m.generate},
+		{Op: api.OpKeyCleanup, Class: admin, Effect: j, Resource: owner, Handler: m.cleanup,
+			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
+				ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
+				return err == nil && !ok, journal.Change{}, err
+			}}},
 	}
 }
 
-// Recoverers: key file edits roll back to the saved file; cleanup (deleting
-// staged private keys) is verified.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	r := map[string]journal.Recoverer{}
-	for _, op := range []api.Op{api.OpKeyAdd, api.OpKeyDisable, api.OpKeyEnable, api.OpKeyRevoke, api.OpKeyRotate, api.OpKeyGenerate} {
-		r[string(op)] = journal.Recoverer{}
+// On forgets the key records of a deleted user (user.deleted).
+func (m *Module) On(ctx context.Context, e event.Event) {
+	if e.Kind != "user.deleted" {
+		return
 	}
-	r[string(api.OpKeyCleanup)] = journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
-		ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
-		return err == nil && !ok, nil, err
-	}}
-	return r
+	_ = m.Store.Write(ctx, func(r Repo) error { return r.DeleteKeys(e.Subject) })
 }
 
 // target resolves a user whose keys airctl may manage.
@@ -120,7 +133,7 @@ func (m *Module) live(ctx context.Context, u acct.User) (*sshkey.File, string, e
 
 func (m *Module) records(ctx context.Context, user string) (map[string]sshkey.Record, error) {
 	out := map[string]sshkey.Record{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		rs, err := tx.ListKeys(user)
 		for _, r := range rs {
 			out[r.Fingerprint] = r
@@ -177,7 +190,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 
 // edit applies mutate to the live file as one journaled operation.
 func (m *Module) edit(c *module.Call, op api.Op, u acct.User, plan any,
-	mutate func(f *sshkey.File) (add, remove []string, err error), commit func(tx port.Tx, now int64) error, extraUndo ...journal.Step) (string, error) {
+	mutate func(f *sshkey.File) (add, remove []string, err error), commit func(tx Repo, now int64) error, extraUndo ...journal.Step) (string, error) {
 	before, content, err := m.live(c.Ctx, u)
 	if err != nil {
 		return "", err
@@ -225,7 +238,7 @@ func (m *Module) edit(c *module.Call, op api.Op, u acct.User, plan any,
 		return fail(err)
 	}
 	ts := m.Env.Now().Unix()
-	if err := o.Commit(c.Ctx, func(tx port.Tx) error { return commit(tx, ts) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, o, func(tx Repo) error { return commit(tx, ts) }); err != nil {
 		return fail(err)
 	}
 	if m.Env.Events != nil {
@@ -256,7 +269,7 @@ func (m *Module) add(c *module.Call) (any, error) {
 			}
 			return []string{k.Fingerprint}, nil, f.Add(k)
 		},
-		func(tx port.Tx, now int64) error {
+		func(tx Repo, now int64) error {
 			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(),
 				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
 		})
@@ -271,7 +284,7 @@ func (m *Module) managedKey(ctx context.Context, user, fp string) (sshkey.Record
 		return sshkey.Record{}, err
 	}
 	var r sshkey.Record
-	err := m.Store.Read(ctx, func(tx port.Tx) error { var err error; r, err = tx.GetKey(user, fp); return err })
+	err := m.Store.Read(ctx, func(tx Repo) error { var err error; r, err = tx.GetKey(user, fp); return err })
 	if errors.Is(err, fault.NotFound) {
 		return r, fault.New(fault.Denied, "key %s of %s was not added through airctl (external keys are read-only)", fp, user)
 	}
@@ -313,7 +326,7 @@ func (m *Module) toggle(which api.Op) module.Handler {
 				}
 				return nil, []string{fp}, f.Remove(fp)
 			}
-		}, func(tx port.Tx, now int64) error {
+		}, func(tx Repo, now int64) error {
 			rec.Status, rec.UpdatedAt = status, now
 			return tx.PutKey(rec)
 		})
@@ -360,7 +373,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 			}
 			return []string{k.Fingerprint}, []string{old.Fingerprint}, f.Remove(old.Fingerprint)
 		},
-		func(tx port.Tx, now int64) error {
+		func(tx Repo, now int64) error {
 			old.Status, old.UpdatedAt = sshkey.StatusRevoked, now
 			if err := tx.PutKey(old); err != nil {
 				return err
@@ -413,7 +426,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 	}
 	id, err := m.edit(c, api.OpKeyGenerate, u, map[string]string{"fingerprint": k.Fingerprint, "private": priv},
 		func(f *sshkey.File) ([]string, []string, error) { return []string{k.Fingerprint}, nil, f.Add(k) },
-		func(tx port.Tx, now int64) error {
+		func(tx Repo, now int64) error {
 			return tx.PutKey(sshkey.Record{User: u.Name, Fingerprint: k.Fingerprint, Name: label, PublicKey: k.Line(),
 				Status: sshkey.StatusActive, AddedBy: sshkey.AddedByAirctl, CreatedAt: now, UpdatedAt: now})
 		},
@@ -450,7 +463,7 @@ func (m *Module) cleanup(c *module.Call) (any, error) {
 	if err := o.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := o.Commit(c.Ctx, nil); err != nil {
+	if err := o.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	return api.OpResult{OpID: o.ID(), Message: "staged private keys of " + p.User + " deleted"}, nil

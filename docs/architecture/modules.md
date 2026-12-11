@@ -906,14 +906,14 @@ type Module struct {
 }
 
 func (m *Module) Notify(ctx context.Context, d notify.Draft) // 存库 → 新的才投递到已启用通道；通道失败只记事件，不影响生产者
-func (m *Module) Defs() []kit.OpDef // notify.list / notify.count / notify.mark_read / notify.mark_unread / notify.mark_all_read
+func (m *Module) Defs() []kit.OpDef // notify.list / notify.count / notify.read / notify.unread / notify.mark_all_read
 ```
 
 可见性：普通用户看到受众为 `user=<自己>` 或 `group∈自己的组` 的通知；admin 另外看到 `admins` 受众的全部通知（Scope=full 由 policy 给出，模块据 Scope 选择查询）。已读/未读按"用户 × 通知"记录，一个人标已读不影响别人。
 
 ### 6.4 API / CLI / 页面
 
-- op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.mark_read {ids}`、`notify.mark_unread {ids}`、`notify.mark_all_read`。生产通知没有外部 op（只由内部模块产生）。
+- op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.mark_read {ids}`、`notify.mark_unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
 - CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl whoami` 顺带显示未读数。
 - 页面（L6 `internal/webui`，`airctl ui` 子命令）：以调用者身份运行的无特权进程，监听 `127.0.0.1:<随机端口>`，启动时打印带一次性 token 的 URL；token 换成 `HttpOnly; SameSite=Strict` cookie；页面由 `embed` 内嵌的 HTML + 少量原生 JS 组成，功能：未读/全部切换、按 topic/severity 过滤、单条/全部标已读、标未读、20s 轮询未读数。页面后端只把请求翻译成上面的 op，经 `apiclient` 以调用者身份发给守护进程，所以**授权仍在守护进程里的唯一策略入口**。远程访问用 `ssh -L`。
 
@@ -930,11 +930,11 @@ func (m *Module) Defs() []kit.OpDef // notify.list / notify.count / notify.mark_
 ### 6.7 验收标准
 
 1. 生产一条 `admins` 受众通知：admin A、admin B 都看到未读；A 标已读后 A 的 `notify.count` 未读 -1，B 不变。
-2. 普通用户 U 看不到 `admins` 受众通知；`notify.mark_read` 传入该 ID → 影响行数 0（不报错，不泄露存在性）。
+2. 普通用户 U 看不到 `admins` 受众通知；`notify.read` 传入该 ID → 影响行数 0（不报错，不泄露存在性）。
 3. 去重：同 DedupeKey 连续 Notify 50 次 → 1 行，`count=50`；已读后再次 Notify → 重新变未读。
 4. `email` 通道在配置里启用 → 守护进程启动失败，日志说明 not implemented。
 5. CLI `notify list --json` 输出与 `notify.list` 响应一致；`notify read --all` 后 `count` 未读为 0。
-6. webui：不带 token 访问 → 401；token 只能用一次；非 127.0.0.1 监听的配置被拒绝；页面里 "标已读" 发出的是 `notify.mark_read`（用假 apiclient 断言）。
+6. webui：不带 token 访问 → 401；token 只能用一次；非 127.0.0.1 监听的配置被拒绝；页面里 "标已读" 发出的是 `notify.read`（用假 apiclient 断言）。
 7. 通道 Deliver 失败（假通道返回错误）→ 通知仍入库，生产者调用不返回错误，事件表有一条 `notify.delivery_failed`。
 
 ---

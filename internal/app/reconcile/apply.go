@@ -181,16 +181,16 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 		return "", err
 	}
 	plan := map[string]any{"unit": unit, "actions": acts, "reason": reason, "fingerprint": s.fp}
-	op, err := m.Journal.Begin(ctx, string(opType), s.rec.Name(), uid, plan, func(tx port.Tx) error {
-		cur, err := tx.GetService(s.rec.Name())
-		if err != nil {
-			return err
-		}
-		if cur.Revision != s.rec.Revision {
-			return fault.New(fault.Conflict, "service %s changed since it was observed", s.rec.Name())
-		}
-		return nil
-	})
+	// Journaled writes are serialized by the dispatcher, so the record
+	// cannot move between this check and Begin.
+	cur, err := m.Services.Facts(ctx, s.rec.Name())
+	if err != nil {
+		return "", err
+	}
+	if cur == nil || cur.Revision != s.rec.Revision {
+		return "", fault.New(fault.Conflict, "service %s changed since it was observed", s.rec.Name())
+	}
+	op, err := m.Journal.Begin(ctx, string(opType), s.rec.Name(), uid, plan, nil)
 	if err != nil {
 		return "", err
 	}
@@ -238,7 +238,7 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 			return fail(fault.New(fault.Unit, "%s %s did not converge: %s/%s (%s)", a, unit, st.ActiveState, st.SubState, st.UnitFileState))
 		}
 	}
-	if err := op.Commit(ctx, nil); err != nil {
+	if err := op.Commit(ctx); err != nil {
 		return fail(err)
 	}
 	m.publish(ctx, "reconcile.corrected", s.rec.Name(), strings.Join(acts, ",")+" ("+reason+")")

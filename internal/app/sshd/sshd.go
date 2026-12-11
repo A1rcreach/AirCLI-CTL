@@ -8,15 +8,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root.
+var Contract = module.Contract{Module: "sshd", Emits: []string{"sshd"}}
+
 // Module is the sshd use-case module.
 type Module struct {
 	Env     module.Env
-	Journal *journal.Journal
+	Journal journal.Scope[struct{}]
 	Sshd    port.Sshd
 	Files   port.Files
 	Units   port.Units
@@ -24,17 +28,13 @@ type Module struct {
 	Unit string
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
+// Ops is the module's operation table. A crashed change rolls back to
+// the saved drop-in.
+func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSshdShow, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpSshdShow, Class: access.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
+		{Op: api.OpSshdSet, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.set},
 	}
-}
-
-// Recoverers: a crashed change rolls back to the saved drop-in.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	return map[string]journal.Recoverer{string(api.OpSshdSet): {}}
 }
 
 func (m *Module) managed() (map[string]string, error) {
@@ -111,7 +111,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, nil); err != nil {
+	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	if m.Env.Events != nil {

@@ -22,19 +22,37 @@ import (
 // SudoGroup is the group a sudo grant adds.
 const SudoGroup = "sudo"
 
+// Contract declares the module to the composition root. Deleting a user
+// publishes user.deleted; the key module forgets that user's keys.
+var Contract = module.Contract{
+	Module:   "account",
+	Owns:     []string{"AccountRepo"},
+	Requires: []module.Name{"sshkey.describer"},
+	Emits:    []string{"user", "group"},
+}
+
+// Repo is what the module persists: the users and groups airctl manages.
+type Repo = port.AccountRepo
+
+// Keys describes a user's keys for user.show.
+type Keys interface {
+	Describe(ctx context.Context, user acct.User) ([]api.KeyInfo, error)
+}
+
 // Module is the account use-case module.
 type Module struct {
 	Env      module.Env
-	Store    port.Store
-	Journal  *journal.Journal
+	Store    port.UnitOfWork[Repo]
+	Journal  journal.Scope[Repo]
 	Accounts port.Accounts
-	// Keys describes a user's keys for user.show (provided by the key module).
-	Keys func(ctx context.Context, user acct.User) ([]api.KeyInfo, error)
+	Keys     Keys
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
-	user := func(_ context.Context, _ port.Tx, _ access.Subject, params any) (access.Resource, error) {
+// Ops is the module's operation table. Deletions are irreversible and
+// verified against the live state at recovery; everything else rolls
+// back.
+func (m *Module) Ops() []module.OpDef {
+	user := func(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 		var name string
 		switch p := params.(type) {
 		case *api.NameParams:
@@ -44,7 +62,7 @@ func (m *Module) Defs() []module.OpDef {
 		}
 		return access.Resource{Kind: access.User, Name: name, Owner: name}, nil
 	}
-	group := func(_ context.Context, _ port.Tx, _ access.Subject, params any) (access.Resource, error) {
+	group := func(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 		var name string
 		switch p := params.(type) {
 		case *api.NameParams:
@@ -54,50 +72,36 @@ func (m *Module) Defs() []module.OpDef {
 		}
 		return access.Resource{Kind: access.Group, Name: name}, nil
 	}
+	admin, pub, j := access.AdminOnly, access.PublicRead, module.Journaled
+	deleted := func(gone func(name string) bool, forget func(Repo, string) error) journal.Recoverer {
+		return journal.Recoverer{Verify: func(_ context.Context, op port.Operation) (bool, journal.Change, error) {
+			if !gone(op.Subject) {
+				return false, journal.Change{}, nil
+			}
+			return true, m.Journal.Change(func(r Repo) error { return forget(r, op.Subject) }), nil
+		}}
+	}
+	userGone := func(n string) bool { _, err := m.Accounts.User(n); return errors.Is(err, fault.NotFound) }
+	groupGone := func(n string) bool { _, err := m.Accounts.Group(n); return errors.Is(err, fault.NotFound) }
 	return []module.OpDef{
-		{Op: api.OpUserCreate, Resource: user, Handler: m.userCreate},
-		{Op: api.OpUserDelete, Resource: user, Handler: m.userDelete},
-		{Op: api.OpUserDisable, Resource: user, Handler: m.userShell(api.OpUserDisable)},
-		{Op: api.OpUserEnable, Resource: user, Handler: m.userShell(api.OpUserEnable)},
-		{Op: api.OpUserList, Resource: module.NoResource, Handler: m.userList},
-		{Op: api.OpUserShow, Resource: user, Handler: m.userShow},
-		{Op: api.OpUserGrantSudo, Resource: user, Handler: m.grantSudo},
-		{Op: api.OpUserRevokeSudo, Resource: user, Handler: m.revokeSudo},
-		{Op: api.OpGroupCreate, Resource: group, Handler: m.groupCreate},
-		{Op: api.OpGroupDelete, Resource: group, Handler: m.groupDelete},
-		{Op: api.OpGroupAddMember, Resource: group, Handler: m.member(api.OpGroupAddMember)},
-		{Op: api.OpGroupRemoveMember, Resource: group, Handler: m.member(api.OpGroupRemoveMember)},
-		{Op: api.OpGroupList, Resource: module.NoResource, Handler: m.groupList},
+		{Op: api.OpUserCreate, Class: admin, Effect: j, Resource: user, Handler: m.userCreate},
+		{Op: api.OpUserDelete, Class: admin, Effect: j, Resource: user, Handler: m.userDelete, Recover: deleted(userGone, forgetUser)},
+		{Op: api.OpUserDisable, Class: admin, Effect: j, Resource: user, Handler: m.userShell(api.OpUserDisable)},
+		{Op: api.OpUserEnable, Class: admin, Effect: j, Resource: user, Handler: m.userShell(api.OpUserEnable)},
+		{Op: api.OpUserList, Class: pub, Effect: module.Read, Resource: module.NoResource, Handler: m.userList},
+		{Op: api.OpUserShow, Class: pub, Effect: module.Read, Resource: user, Handler: m.userShow},
+		{Op: api.OpUserSudoGrant, Class: admin, Effect: j, Resource: user, Handler: m.grantSudo},
+		{Op: api.OpUserSudoRevoke, Class: admin, Effect: j, Resource: user, Handler: m.revokeSudo},
+		{Op: api.OpGroupCreate, Class: admin, Effect: j, Resource: group, Handler: m.groupCreate},
+		{Op: api.OpGroupDelete, Class: admin, Effect: j, Resource: group, Handler: m.groupDelete,
+			Recover: deleted(groupGone, func(r Repo, n string) error { return r.RemoveGroup(n) })},
+		{Op: api.OpGroupAddMember, Class: admin, Effect: j, Resource: group, Handler: m.member(api.OpGroupAddMember)},
+		{Op: api.OpGroupRemoveMember, Class: admin, Effect: j, Resource: group, Handler: m.member(api.OpGroupRemoveMember)},
+		{Op: api.OpGroupList, Class: pub, Effect: module.Read, Resource: module.NoResource, Handler: m.groupList},
 	}
 }
 
-// Recoverers: deletions are irreversible and verified against live state;
-// everything else rolls back.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	r := map[string]journal.Recoverer{}
-	for _, op := range []api.Op{api.OpUserCreate, api.OpUserDisable, api.OpUserEnable, api.OpUserGrantSudo,
-		api.OpUserRevokeSudo, api.OpGroupCreate, api.OpGroupAddMember, api.OpGroupRemoveMember} {
-		r[string(op)] = journal.Recoverer{}
-	}
-	r[string(api.OpUserDelete)] = journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
-		if _, err := m.Accounts.User(op.Subject); errors.Is(err, fault.NotFound) {
-			return true, func(tx port.Tx) error { return forgetUser(tx, op.Subject) }, nil
-		}
-		return false, nil, nil
-	}}
-	r[string(api.OpGroupDelete)] = journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, func(port.Tx) error, error) {
-		if _, err := m.Accounts.Group(op.Subject); errors.Is(err, fault.NotFound) {
-			return true, func(tx port.Tx) error { return tx.RemoveGroup(op.Subject) }, nil
-		}
-		return false, nil, nil
-	}}
-	return r
-}
-
-func forgetUser(tx port.Tx, name string) error {
-	if err := tx.DeleteKeys(name); err != nil {
-		return err
-	}
+func forgetUser(tx Repo, name string) error {
 	err := tx.DeleteUser(name)
 	if errors.Is(err, fault.NotFound) {
 		return nil
@@ -123,7 +127,7 @@ func (m *Module) managedUser(ctx context.Context, p *module.Call, name string) (
 		return acct.User{}, acct.Record{}, fault.New(fault.Conflict, "refusing to change your own account")
 	}
 	var rec acct.Record
-	err := m.Store.Read(ctx, func(tx port.Tx) error { var err error; rec, err = tx.GetUser(name); return err })
+	err := m.Store.Read(ctx, func(tx Repo) error { var err error; rec, err = tx.GetUser(name); return err })
 	if errors.Is(err, fault.NotFound) {
 		return acct.User{}, acct.Record{}, fault.New(fault.Denied, "user %s is not managed by airctl", name)
 	}
@@ -184,7 +188,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	if _, err := m.Accounts.Group(p.Name); err == nil {
 		return nil, fault.New(fault.Conflict, "a group named %s already exists", p.Name)
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserCreate), p.Name, c.Subject.UID, p, func(tx port.Tx) error {
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserCreate), p.Name, c.Subject.UID, p, func(tx Repo) error {
 		if _, err := tx.GetUser(p.Name); err == nil {
 			return fault.New(fault.Conflict, "user %s already recorded", p.Name)
 		}
@@ -253,7 +257,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 		}
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		if createBots {
 			if err := tx.AddGroup(acct.BotsGroup, now); err != nil {
 				return err
@@ -298,7 +302,7 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 	if _, err := m.Accounts.User(name); err == nil {
 		return fail(fmt.Errorf("user %s still exists after userdel", name))
 	}
-	if err := op.Commit(c.Ctx, func(tx port.Tx) error { return forgetUser(tx, name) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return forgetUser(tx, name) }); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "user.deleted", name, "")
@@ -337,7 +341,7 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err := op.Applied(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := op.Commit(c.Ctx, nil); err != nil {
+		if err := op.Commit(c.Ctx); err != nil {
 			return fail(err)
 		}
 		m.publish(c.Ctx, event.Kind(which), name, want)
@@ -353,7 +357,7 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 		return nil, err
 	}
 	content := []byte(name + " ALL=(ALL) NOPASSWD:ALL\n")
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserGrantSudo), name, c.Subject.UID, nil, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserSudoGrant), name, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +388,7 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, nil); err != nil {
+	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "user.sudo_granted", name, "")
@@ -396,7 +400,7 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 	if _, _, err := m.managedUser(c.Ctx, c, name); err != nil {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserRevokeSudo), name, c.Subject.UID, nil, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserSudoRevoke), name, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +433,7 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, nil); err != nil {
+	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "user.sudo_revoked", name, "")
@@ -460,7 +464,7 @@ func contains(list []string, s string) bool {
 
 func (m *Module) userRecords(ctx context.Context) (map[string]acct.Record, error) {
 	out := map[string]acct.Record{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		rs, err := tx.ListUsers()
 		for _, r := range rs {
 			out[r.Name] = r
@@ -521,8 +525,8 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 		return nil, err
 	}
 	ui := m.userInfo(c.Ctx, u, recs)
-	if m.Keys != nil && m.loginUser(u) && c.Grant.Decision.Scope != access.ScopePublic {
-		if ks, err := m.Keys(c.Ctx, u); err == nil {
+	if m.loginUser(u) && c.Grant.Decision.Scope != access.ScopePublic {
+		if ks, err := m.Keys.Describe(c.Ctx, u); err == nil {
 			ui.Keys = ks
 		}
 	}
@@ -539,7 +543,7 @@ func (m *Module) managedGroup(ctx context.Context, name string) error {
 		return fault.New(fault.Unsafe, "group %s is privileged and never managed through airctl", name)
 	}
 	var ok bool
-	if err := m.Store.Read(ctx, func(tx port.Tx) error { var err error; ok, err = tx.HasGroup(name); return err }); err != nil {
+	if err := m.Store.Read(ctx, func(tx Repo) error { var err error; ok, err = tx.HasGroup(name); return err }); err != nil {
 		return err
 	}
 	if !ok {
@@ -577,7 +581,7 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, func(tx port.Tx) error { return tx.AddGroup(name, m.Env.Now().Unix()) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.AddGroup(name, m.Env.Now().Unix()) }); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "group.created", name, "")
@@ -614,7 +618,7 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, func(tx port.Tx) error { return tx.RemoveGroup(name) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.RemoveGroup(name) }); err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "group.deleted", name, "")
@@ -670,7 +674,7 @@ func (m *Module) member(which api.Op) module.Handler {
 		if err := op.Applied(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := op.Commit(c.Ctx, nil); err != nil {
+		if err := op.Commit(c.Ctx); err != nil {
 			return fail(err)
 		}
 		m.publish(c.Ctx, event.Kind(which), p.Group, p.User)
@@ -680,7 +684,7 @@ func (m *Module) member(which api.Op) module.Handler {
 
 func (m *Module) groupList(c *module.Call) (any, error) {
 	managed := map[string]bool{}
-	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error {
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		gs, err := tx.ListGroups()
 		for _, g := range gs {
 			managed[g] = true

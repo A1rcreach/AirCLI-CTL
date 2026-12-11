@@ -17,13 +17,13 @@ import (
 )
 
 // dbOnly runs a DB-only write as a journaled operation.
-func (m *Module) dbOnly(c *module.Call, op api.Op, subject string, plan any, check func(port.Tx) error, commit func(port.Tx) error) (string, error) {
+func (m *Module) dbOnly(c *module.Call, op api.Op, subject string, plan any, check func(Repo) error, commit func(Repo) error) (string, error) {
 	o, err := m.Journal.Begin(c.Ctx, string(op), subject, c.Subject.UID, plan, check)
 	if err != nil {
 		return "", err
 	}
 	c.OpID = o.ID()
-	if err := o.Commit(c.Ctx, commit); err != nil {
+	if err := m.Journal.Commit(c.Ctx, o, commit); err != nil {
 		return "", o.Abort(c.Ctx, err)
 	}
 	return o.ID(), nil
@@ -61,7 +61,7 @@ func (m *Module) approveRunAs(c *module.Call) (any, error) {
 		return nil, err
 	}
 	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceApproveRunAs, p.Name, p, unchanged(rec), func(tx port.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceRunAsApprove, p.Name, p, unchanged(rec), func(tx Repo) error {
 		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(s),
 			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
 	})
@@ -89,7 +89,7 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
 	}
 	now := m.Env.Now().Unix()
-	id, err := m.dbOnly(c, api.OpServiceApproveSandbox, p.Name, p, unchanged(rec), func(tx port.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceSandboxApprove, p.Name, p, unchanged(rec), func(tx Repo) error {
 		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalSandbox, SpecDigest: svc.Digest(rec.Spec),
 			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
 	})
@@ -103,9 +103,9 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 // revoke deletes an approval. An installed service would keep running
 // with the revoked exception, so it must be uninstalled first.
 func (m *Module) revoke(kind string) module.Handler {
-	op := api.OpServiceRevokeRunAs
+	op := api.OpServiceRunAsRevoke
 	if kind == svc.ApprovalSandbox {
-		op = api.OpServiceRevokeSandbox
+		op = api.OpServiceSandboxRevoke
 	}
 	return func(c *module.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
@@ -119,7 +119,7 @@ func (m *Module) revoke(kind string) module.Handler {
 		if rec.Installed {
 			return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it before revoking", name)
 		}
-		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx port.Tx) error {
+		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx Repo) error {
 			return tx.DeleteApproval(name, kind)
 		})
 		if err != nil {
@@ -147,7 +147,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 	}
 	now := m.Env.Now().Unix()
 	rec := svc.Record{Spec: s, Origin: svc.OriginRegistered, Note: p.Note, CreatedAt: now, UpdatedAt: now}
-	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx port.Tx) error {
+	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx Repo) error {
 		if err := m.unitUnclaimed(tx, p.Unit, p.Name); err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 }
 
 // unitUnclaimed refuses a unit already bound to another service record.
-func (m *Module) unitUnclaimed(tx port.Tx, unit, self string) error {
+func (m *Module) unitUnclaimed(tx Repo, unit, self string) error {
 	if unit == "" {
 		return nil
 	}
@@ -220,7 +220,7 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 	}
 	sum := svc.TextDigest(orig.Body)
 	backup := m.originalPath(p.Name, sum)
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceAdopt), p.Name, c.Subject.UID, p, func(tx port.Tx) error {
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceAdopt), p.Name, c.Subject.UID, p, func(tx Repo) error {
 		if err := unchanged(rec)(tx); err != nil {
 			return err
 		}
@@ -248,7 +248,7 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	now := m.Env.Now().Unix()
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		rec.Origin = svc.OriginAdopted
 		rec.Spec.Unit.Name = p.Unit
 		rec.UpdatedAt = now
@@ -282,7 +282,7 @@ func (m *Module) restore(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Conflict, "service %s is not adopted", name)
 	}
 	var orig svc.ArtifactOriginal
-	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; orig, err = tx.GetOriginal(name); return err }); err != nil {
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error { var err error; orig, err = tx.GetOriginal(name); return err }); err != nil {
 		return nil, err
 	}
 	text, _, err := m.Files.ReadFile(m.originalPath(name, orig.SHA256), 1<<20)
@@ -345,7 +345,7 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+	err = m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
 		rec.Origin = svc.OriginManaged
 		rec.Spec.Unit.Name = svc.UnitName(name)
 		rec.Installed = false

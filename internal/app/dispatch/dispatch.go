@@ -33,20 +33,34 @@ type Session struct{ subject access.Subject }
 // Subject returns who the session is.
 func (s *Session) Subject() access.Subject { return s.subject }
 
-// Dispatcher is the single path from a request to a handler and the
-// single audit exit point. Policy is evaluated exactly once per request.
+// Identity resolves kernel credentials and user names into subjects.
+type Identity interface {
+	Resolve(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)
+	Lookup(ctx context.Context, name string) (access.Subject, error)
+}
+
+// Recorder appends to the audit chain.
+type Recorder interface {
+	Record(ctx context.Context, e audit.Entry) error
+}
+
+// Dispatcher is the single path from a request to a handler (decode →
+// load resource → policy.Evaluate once → handler) and the single audit
+// exit point.
 type Dispatcher struct {
-	Store   port.Store
-	Resolve func(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)
-	Lookup  func(ctx context.Context, name string) (access.Subject, error)
-	Now     func() time.Time
-	Log     *slog.Logger
-	// Policy builds the evaluator over one read transaction (nil:
+	// Policy is a read-only view of the admin lists and group grants
+	// (owned by app/identity) for the evaluator.
+	Policy   port.Reader[port.PolicyRepo]
+	Identity Identity
+	Audit    Recorder
+	Now      func() time.Time
+	Log      *slog.Logger
+	// Evaluator builds the evaluator over one read of the policy (nil:
 	// policy.New). Tests substitute it to count evaluations.
-	Policy func(port.PolicyRepo) policy.Evaluator
+	Evaluator func(port.PolicyRepo) policy.Evaluator
 
 	defs    map[api.Op]module.OpDef
-	writeMu sync.Mutex // serializes write use cases
+	writeMu sync.Mutex // serializes journaled use cases
 }
 
 // SetOps installs the operation table (wiring builds it from every
@@ -56,7 +70,7 @@ func (d *Dispatcher) SetOps(defs map[api.Op]module.OpDef) { d.defs = defs }
 // Open resolves a connection's peer into a session. A peer without an
 // account is rejected and audited.
 func (d *Dispatcher) Open(ctx context.Context, p Peer) (*Session, error) {
-	s, err := d.Resolve(ctx, p.UID, p.GID, p.PID)
+	s, err := d.Identity.Resolve(ctx, p.UID, p.GID, p.PID)
 	if err != nil {
 		d.Log.Error("resolve peer", "uid", p.UID, "err", err)
 		d.audit(ctx, access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}, "", nil,
@@ -151,28 +165,27 @@ func (d *Dispatcher) Internal(ctx context.Context, s access.Subject, op api.Op, 
 	return d.run(ctx, s, op, params, raw, nil)
 }
 
-// decide loads the resource and evaluates policy, in one read transaction.
-func (d *Dispatcher) decide(ctx context.Context, s access.Subject, op api.Op, params any) (access.Request, access.Decision, error) {
-	def := d.defs[op]
-	r := access.Request{Subject: s, Op: string(op), Write: api.Ops[op].Write}
+// decide loads the resource and evaluates policy once.
+func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.OpDef, params any) (access.Request, access.Decision, error) {
+	r := access.Request{Subject: s, Op: string(def.Op), Class: def.Class, Write: def.Effect.Write()}
+	res, err := def.Resource(ctx, s, params)
+	if err != nil {
+		return r, access.Decision{}, err
+	}
+	r.Resource = res
 	var dec access.Decision
-	err := d.Store.Read(ctx, func(tx port.Tx) error {
-		res, err := def.Resource(ctx, tx, s, params)
-		if err != nil {
-			return err
-		}
-		r.Resource = res
-		dec = d.evaluator(tx).Evaluate(ctx, r)
+	err = d.Policy.Read(ctx, func(p port.PolicyRepo) error {
+		dec = d.evaluator(p).Evaluate(ctx, r)
 		return nil
 	})
 	return r, dec, err
 }
 
-func (d *Dispatcher) evaluator(tx port.Tx) policy.Evaluator {
-	if d.Policy != nil {
-		return d.Policy(tx)
+func (d *Dispatcher) evaluator(p port.PolicyRepo) policy.Evaluator {
+	if d.Evaluator != nil {
+		return d.Evaluator(p)
 	}
-	return policy.New(tx)
+	return policy.New(p)
 }
 
 func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error) (any, error) {
@@ -180,7 +193,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	if !ok {
 		return nil, api.Errorf(api.CodeInvalid, "unknown operation %q", op)
 	}
-	r, dec, err := d.decide(ctx, s, op, params)
+	r, dec, err := d.decide(ctx, s, def, params)
 	if err != nil {
 		e := toAPI(err)
 		d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")
@@ -198,7 +211,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	call := &module.Call{Ctx: ctx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit}
 	// Journaled writes are serialized; Local writes (own bookkeeping
 	// tables only) rely on the store's single writer and may run long.
-	serial := r.Write && !api.Ops[op].Local
+	serial := def.Effect == module.Journaled
 	if serial {
 		d.writeMu.Lock()
 	}
@@ -245,10 +258,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 		}
 		entry.Reason = dec.Reason + ": " + msg
 	}
-	if err := d.Store.Write(context.WithoutCancel(ctx), func(tx port.Tx) error {
-		_, err := tx.AppendAudit(entry)
-		return err
-	}); err != nil {
+	if err := d.Audit.Record(context.WithoutCancel(ctx), entry); err != nil {
 		d.Log.Error("AUDIT WRITE FAILED", "err", err, "op", op, "uid", s.UID)
 	}
 }

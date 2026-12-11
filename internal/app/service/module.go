@@ -23,67 +23,88 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// Module is the service use-case module.
-type Module struct {
-	Env      module.Env
-	Store    port.Store
-	Journal  *journal.Journal
-	Backends port.Backends
-	Files    port.Files
-	Accounts port.Accounts
-	Dropped  port.Dropped
-	Ports    port.Ports
-	// HostUnits lists the host's service units for "service list --all"
-	// (wired by the composition root; nil = not available).
-	HostUnits func(ctx context.Context) ([]port.UnitListEntry, error)
-	// Drift returns the drifted fields per service (wired to the
-	// reconcile module by the composition root).
-	Drift func(ctx context.Context) (map[string][]string, error)
-	// Secrets resolves credentials when a unit is rendered.
-	Secrets SecretPaths
+// Contract declares the module to the composition root.
+var Contract = module.Contract{
+	Module:   "service",
+	Owns:     []string{"ServiceRepo", "ApprovalRepo", "OriginalRepo"},
+	Requires: []module.Name{"secret.resolver", "reconcile.observer"},
+	Provides: []module.Name{"service.query", "service.redeliverer"},
+	Emits:    []string{"service"},
 }
 
-// SecretPaths resolves credential references to the encrypted file of
-// each credential (implemented by app/secret, wired by core). override
-// maps a secret name to the file to use instead of its current version.
-type SecretPaths interface {
+// Repo is what the module persists: service records, approvals and the
+// originals of adopted units.
+type Repo interface {
+	port.ServiceRepo
+	port.ApprovalRepo
+	port.OriginalRepo
+}
+
+// SecretResolver resolves credential references to the encrypted file of
+// each credential. override maps a secret name to the file to use instead
+// of its current version.
+type SecretResolver interface {
 	Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error)
 }
 
-// writeOps are the module's write operations (each has a recoverer).
-var writeOps = []api.Op{api.OpServiceCreate, api.OpServiceUpdate, api.OpServiceDelete, api.OpServiceInstall,
-	api.OpServiceStart, api.OpServiceStop, api.OpServiceRestart, api.OpServiceEnable, api.OpServiceDisable,
-	api.OpServiceUninstall, api.OpServiceBackup, api.OpServiceAdopt, api.OpServiceRestore, api.OpServiceRegister,
-	api.OpServiceApproveRunAs, api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox}
+// DriftObserver compares records with the live state (for status/list).
+type DriftObserver interface {
+	DriftFields(ctx context.Context, recs []svc.Record, approvals map[string][]string) (map[string][]string, error)
+}
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
-	one := m.resource
+// UnitLister lists the host's service units ("service list --all").
+type UnitLister interface {
+	List(ctx context.Context, pattern string) ([]port.UnitListEntry, error)
+}
+
+// Module is the service use-case module.
+type Module struct {
+	Env       module.Env
+	Store     port.UnitOfWork[Repo]
+	Journal   journal.Scope[Repo]
+	Backends  port.Backends
+	Files     port.Files
+	Accounts  port.Accounts
+	Dropped   port.Dropped
+	Ports     port.Ports
+	HostUnits UnitLister
+	Drift     DriftObserver
+	Secrets   SecretResolver
+}
+
+// Ops is the module's operation table. Every write rolls back an
+// unfinished operation; undo material is complete before each side
+// effect, so rollback restores the previous live state.
+func (m *Module) Ops() []module.OpDef {
+	one, none := m.resource, module.NoResource
+	svcOp, pub, admin := access.ServiceOp, access.PublicRead, access.AdminOnly
+	r, j := module.Read, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpServiceCreate, Resource: m.createResource, Handler: m.create},
-		{Op: api.OpServiceUpdate, Resource: m.updateResource, Handler: m.update},
-		{Op: api.OpServiceDelete, Resource: one, Handler: m.delete},
-		{Op: api.OpServiceInstall, Resource: one, Handler: m.install},
-		{Op: api.OpServiceStart, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
-		{Op: api.OpServiceStop, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
-		{Op: api.OpServiceRestart, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
-		{Op: api.OpServiceEnable, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
-		{Op: api.OpServiceDisable, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
-		{Op: api.OpServiceUninstall, Resource: one, Handler: m.uninstall},
-		{Op: api.OpServiceList, Resource: module.NoResource, Handler: m.list},
-		{Op: api.OpServiceShow, Resource: one, Handler: m.show},
-		{Op: api.OpServiceStatus, Resource: one, Handler: m.status},
-		{Op: api.OpServiceLogs, Resource: one, Handler: m.logs},
-		{Op: api.OpServiceUnit, Resource: one, Handler: m.unit},
-		{Op: api.OpServiceBackup, Resource: one, Handler: m.backup},
-		{Op: api.OpServiceAdopt, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRestore, Resource: one, Handler: m.restore},
-		{Op: api.OpServiceRegister, Resource: one, Handler: m.register},
-		{Op: api.OpServiceApproveRunAs, Resource: one, Handler: m.approveRunAs},
-		{Op: api.OpServiceRevokeRunAs, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
-		{Op: api.OpServiceApproveSandbox, Resource: one, Handler: m.approveSandbox},
-		{Op: api.OpServiceRevokeSandbox, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
-		{Op: api.OpStatus, Resource: module.NoResource, Handler: m.statusAll},
+		{Op: api.OpServiceCreate, Class: svcOp, Effect: j, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceUpdate, Class: svcOp, Effect: j, Resource: m.updateResource, Handler: m.update},
+		{Op: api.OpServiceSetDesired, Class: svcOp, Effect: j, Resource: one, Handler: m.setDesired},
+		{Op: api.OpServiceDelete, Class: svcOp, Effect: j, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceInstall, Class: svcOp, Effect: j, Resource: one, Handler: m.install},
+		{Op: api.OpServiceStart, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
+		{Op: api.OpServiceStop, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
+		{Op: api.OpServiceRestart, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceEnable, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
+		{Op: api.OpServiceDisable, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
+		{Op: api.OpServiceUninstall, Class: svcOp, Effect: j, Resource: one, Handler: m.uninstall},
+		{Op: api.OpServiceBackup, Class: svcOp, Effect: j, Resource: one, Handler: m.backup},
+		{Op: api.OpServiceList, Class: pub, Effect: r, Resource: none, Handler: m.list},
+		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
+		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
+		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
+		{Op: api.OpServiceAdopt, Class: admin, Effect: j, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceRestore, Class: admin, Effect: j, Resource: one, Handler: m.restore},
+		{Op: api.OpServiceRegister, Class: admin, Effect: j, Resource: one, Handler: m.register},
+		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: j, Resource: one, Handler: m.approveRunAs},
+		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: j, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
+		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: j, Resource: one, Handler: m.approveSandbox},
+		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: j, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}
 }
 
@@ -108,14 +129,14 @@ func targetName(params any) string {
 	return ""
 }
 
-func (m *Module) resource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-	return module.ServiceResource(tx, targetName(params), m.Env.Ops())
+func (m *Module) resource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
+	return m.Resource(ctx, targetName(params))
 }
 
 // createResource adds the facts the proposed contract would have.
-func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+func (m *Module) createResource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
-	r, err := module.ServiceResource(tx, p.Name, m.Env.Ops())
+	r, err := m.Resource(ctx, p.Name)
 	if err != nil {
 		return r, err
 	}
@@ -132,9 +153,9 @@ func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject,
 // updateResource loads the existing service and adds the facts of the
 // replacement contract (approvals carried over: the policy sees whether
 // the result is still plain).
-func (m *Module) updateResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+func (m *Module) updateResource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
-	r, err := module.ServiceResource(tx, p.Spec.Name, m.Env.Ops())
+	r, err := m.Resource(ctx, p.Spec.Name)
 	if err != nil || r.Service == nil {
 		return r, err
 	}
@@ -148,17 +169,6 @@ func (m *Module) updateResource(_ context.Context, tx port.Tx, _ access.Subject,
 	return r, nil
 }
 
-// Recoverers returns recoverers for every write operation of the module.
-// Every type rolls back an unfinished operation; undo material is complete
-// before each side effect, so rollback restores the previous live state.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	out := map[string]journal.Recoverer{}
-	for _, op := range writeOps {
-		out[string(op)] = journal.Recoverer{}
-	}
-	return out
-}
-
 func (m *Module) backend(rec svc.Record) (port.Backend, error) {
 	return m.Backends.For(rec.Spec.Backend)
 }
@@ -169,7 +179,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 	}
 	var rec svc.Record
 	apps := map[string]svc.Approval{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
+	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if rec, err = tx.GetService(name); err != nil {
 			if errors.Is(err, fault.NotFound) {
@@ -204,7 +214,7 @@ func storedSecret(rec svc.Record) error {
 // (startup self-check). It never fails the startup.
 func (m *Module) CheckStored(ctx context.Context) error {
 	var recs []svc.Record
-	if err := m.Store.Read(ctx, func(tx port.Tx) error {
+	if err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		recs, err = tx.ListServices()
 		return err
@@ -219,7 +229,7 @@ func (m *Module) CheckStored(ctx context.Context) error {
 	return nil
 }
 
-func approvals(tx port.Tx, name string) (map[string]svc.Approval, error) {
+func approvals(tx port.ApprovalRepo, name string) (map[string]svc.Approval, error) {
 	apps := map[string]svc.Approval{}
 	for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
 		a, err := tx.GetApproval(name, k)
@@ -248,8 +258,8 @@ func (m *Module) plain(rec svc.Record, apps map[string]svc.Approval) bool {
 }
 
 // unchanged returns a Begin check that fails if the record moved.
-func unchanged(rec svc.Record) func(port.Tx) error {
-	return func(tx port.Tx) error {
+func unchanged(rec svc.Record) func(Repo) error {
+	return func(tx Repo) error {
 		cur, err := tx.GetService(rec.Name())
 		if err != nil {
 			return err

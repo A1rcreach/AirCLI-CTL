@@ -85,7 +85,7 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	var err error
 	for i := 0; i < 100; i++ {
 		if c, err = apiclient.Dial(cfg.Socket); err == nil {
-			if err = c.Call(api.OpWhoami, struct{}{}, &api.WhoamiResult{}); err == nil {
+			if err = c.Call(api.OpSystemWhoami, struct{}{}, &api.WhoamiResult{}); err == nil {
 				break
 			}
 			c.Close()
@@ -97,7 +97,7 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	}
 	defer c.Close()
 	var h api.HealthResult
-	if err := c.Call(api.OpHealth, struct{}{}, &h); err != nil {
+	if err := c.Call(api.OpSystemHealth, struct{}{}, &h); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "health: services=%d drift=%d unfinished=%d audit=%s\n", h.Services, h.Drift, h.Unfinished, h.AuditChain)

@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -29,26 +30,45 @@ func reconciled(r svc.Record) bool {
 	return r.Origin == svc.OriginRegistered || r.Installed
 }
 
+// Observer compares service records with the live state (backends,
+// /proc, containers). It holds no service dependency: callers pass the
+// records.
+type Observer struct {
+	Env        module.Env
+	Backends   port.Backends
+	Accounts   port.Accounts
+	Procs      port.Processes
+	Containers port.Containers
+}
+
 // snapshot observes the named services (all reconciled ones when names is
 // empty) and computes their drift. total is the number of records.
 func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, error) {
-	var recs []svc.Record
-	approvals := map[string][]string{}
-	err := m.Store.Read(ctx, func(tx port.Tx) error {
-		var err error
-		if recs, err = tx.ListServices(); err != nil {
-			return err
-		}
-		for _, r := range recs {
-			if approvals[r.Name()], err = approvalKinds(tx, r.Name()); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	recs, approvals, err := m.Services.Records(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
+	subs, err := m.Observer.observeAll(ctx, recs, approvals, names)
+	return subs, len(recs), err
+}
+
+// DriftFields returns the drifted field names per reconciled service among
+// recs (for service status/list).
+func (o *Observer) DriftFields(ctx context.Context, recs []svc.Record, approvals map[string][]string) (map[string][]string, error) {
+	subs, err := o.observeAll(ctx, recs, approvals, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, s := range subs {
+		for _, d := range s.drift {
+			out[s.rec.Name()] = append(out[s.rec.Name()], d.Field)
+		}
+	}
+	return out, nil
+}
+
+func (m *Observer) observeAll(ctx context.Context, recs []svc.Record, approvals map[string][]string, names []string) ([]subject, error) {
 	byName := map[string]svc.Record{}
 	for _, r := range recs {
 		byName[r.Name()] = r
@@ -64,14 +84,14 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 		seen := map[string]bool{}
 		for _, n := range names {
 			if err := validate.ServiceName(n); err != nil {
-				return nil, 0, err
+				return nil, err
 			}
 			r, ok := byName[n]
 			if !ok {
-				return nil, 0, fault.New(fault.NotFound, "service %s is not registered", n)
+				return nil, fault.New(fault.NotFound, "service %s is not registered", n)
 			}
 			if !reconciled(r) {
-				return nil, 0, fault.New(fault.Conflict, "service %s is not installed; there is nothing to reconcile", n)
+				return nil, fault.New(fault.Conflict, "service %s is not installed; there is nothing to reconcile", n)
 			}
 			if !seen[n] {
 				seen[n] = true
@@ -90,7 +110,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	if needPorts {
 		ls, err := m.Procs.Listeners()
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		for _, l := range ls {
 			listeners[l.Port] = append(listeners[l.Port], dr.Owner{PID: l.PID, UID: l.UID, Unit: l.Unit})
@@ -106,15 +126,15 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	for _, r := range sel {
 		s, err := m.observe(ctx, r, approvals[r.Name()], listeners, containers)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		out = append(out, s)
 	}
-	return out, len(recs), nil
+	return out, nil
 }
 
 // resolve returns the numeric ids of a run identity (-1 = missing).
-func (m *Module) resolve(run svc.RunIdentity) dr.Resolved {
+func (m *Observer) resolve(run svc.RunIdentity) dr.Resolved {
 	ids := dr.Resolved{UID: -1, GID: -1}
 	if run.User == "" {
 		return ids
@@ -128,7 +148,7 @@ func (m *Module) resolve(run svc.RunIdentity) dr.Resolved {
 	return ids
 }
 
-func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
+func (m *Observer) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
 	spec := r.Spec
 	t := dr.TargetFrom(r, svc.Classify(r, approvals, m.Env.Ops()), m.resolve(spec.Run), m.Env.Layout.Root, m.Env.CredExec)
 	o, err := m.observed(ctx, spec, t)
@@ -155,7 +175,7 @@ func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, 
 // observed converts the backend's observation into the domain's (the
 // domain does not know ports). Services without a unit or process to
 // watch have only their monitor scope observed.
-func (m *Module) observed(ctx context.Context, spec svc.Spec, t dr.Target) (dr.Observed, error) {
+func (m *Observer) observed(ctx context.Context, spec svc.Spec, t dr.Target) (dr.Observed, error) {
 	var o dr.Observed
 	if spec.Unit.Name == "" && !t.Process {
 		return o, nil
@@ -221,22 +241,6 @@ func scope(subs []subject) []string {
 		out[i] = s.rec.Name()
 	}
 	return out
-}
-
-// DriftFields returns the drifted field names per reconciled service (for
-// service status/list).
-func (m *Module) DriftFields(ctx context.Context) (map[string][]string, error) {
-	subs, _, err := m.snapshot(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]string{}
-	for _, s := range subs {
-		for _, d := range s.drift {
-			out[s.rec.Name()] = append(out[s.rec.Name()], d.Field)
-		}
-	}
-	return out, nil
 }
 
 // DriftCount returns (services with drift, services) for health.

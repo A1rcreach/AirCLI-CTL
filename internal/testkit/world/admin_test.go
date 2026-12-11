@@ -31,11 +31,11 @@ func TestUserAndGroupAdministration(t *testing.T) {
 	w.Must("alice", api.OpUserEnable, api.NameParams{Name: "carol"}, nil)
 
 	// sudo grant writes a validated drop-in; revoke removes it
-	w.Must("alice", api.OpUserGrantSudo, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpUserSudoGrant, api.NameParams{Name: "carol"}, nil)
 	if b, ok, _ := w.Accounts.ReadSudoers("carol"); !ok || !strings.Contains(string(b), "carol") {
 		t.Fatalf("drop-in: %q %v", b, ok)
 	}
-	w.Must("alice", api.OpUserRevokeSudo, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpUserSudoRevoke, api.NameParams{Name: "carol"}, nil)
 	if _, ok, _ := w.Accounts.ReadSudoers("carol"); ok {
 		t.Fatal("drop-in survived revoke")
 	}
@@ -202,7 +202,7 @@ func TestHealthAndCrashRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	var h api.HealthResult
-	w.Must("bob", api.OpHealth, struct{}{}, &h)
+	w.Must("bob", api.OpSystemHealth, struct{}{}, &h)
 	if h.Services != 1 || h.Unfinished != 0 || h.AuditChain != "ok" {
 		t.Fatalf("%+v", h)
 	}

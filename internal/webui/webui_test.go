@@ -102,7 +102,7 @@ func TestActionsBecomeNotifyOps(t *testing.T) {
 	do(s, "POST", "/api/read", ck, `{"all":true}`, json)
 	do(s, "GET", "/api/list?unread=1", ck, "", nil)
 	do(s, "GET", "/api/count", ck, "", nil)
-	want := []api.Op{api.OpNotifyMarkRead, api.OpNotifyMarkUnread, api.OpNotifyMarkAllRead, api.OpNotifyList, api.OpNotifyCount}
+	want := []api.Op{api.OpNotifyRead, api.OpNotifyUnread, api.OpNotifyReadAll, api.OpNotifyList, api.OpNotifyCount}
 	if len(*ops) != len(want) {
 		t.Fatalf("ops %v", *ops)
 	}

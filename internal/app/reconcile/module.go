@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -19,22 +21,57 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// Contract declares the module to the composition root. Unit signals,
+// service changes and identity/secret changes trigger a pass.
+var Contract = module.Contract{
+	Module:     "reconcile",
+	Owns:       []string{"DriftRepo"},
+	Requires:   []module.Name{"service.query", "reconcile.observer", "notify.notifier"},
+	Provides:   []module.Name{"reconcile.drift"},
+	Emits:      []string{"reconcile"},
+	Subscribes: []string{"unit", "service", "user", "group", "secret"},
+}
+
+// ObserverContract declares the observation component: it compares
+// records with the live state through the ports only, so the service
+// module can show drift without depending on this module.
+var ObserverContract = module.Contract{
+	Module:   "reconcile.observer",
+	Provides: []module.Name{"reconcile.observer"},
+}
+
+// Repo is what the module persists: the drift of the last pass.
+type Repo = port.DriftRepo
+
+// Services is what reconcile reads from the service module.
+type Services interface {
+	// Records lists every service record with its approval kinds.
+	Records(ctx context.Context) ([]svc.Record, map[string][]string, error)
+	// Resource loads the policy facts of one service.
+	Resource(ctx context.Context, name string) (access.Resource, error)
+	// Facts loads the facts of one service (nil when absent).
+	Facts(ctx context.Context, name string) (*svc.Facts, error)
+}
+
+// Correction is an automatic correction a pass wants: the composition
+// root issues it through the dispatcher (policy + audit) as the internal
+// reconciler subject.
+type Correction struct {
+	Service string
+	Actions []string
+}
+
 // Module is the reconcile use-case module.
 type Module struct {
-	Env        module.Env
-	Store      port.Store
-	Journal    *journal.Journal
-	Backends   port.Backends
-	Accounts   port.Accounts
-	Procs      port.Processes
-	Containers port.Containers
-	Log        *slog.Logger
+	Env      module.Env
+	Store    port.UnitOfWork[Repo]
+	Journal  journal.Scope[Repo]
+	Backends port.Backends
+	Services Services
+	Observer *Observer
+	Log      *slog.Logger
 	// PlanTTL is how long an admin's plan can be applied (default 15m).
 	PlanTTL time.Duration
-	// Correct asks for an automatic correction through the single policy
-	// entry (wired by app/core to a reconcile.correct request issued as
-	// the internal reconciler subject).
-	Correct func(ctx context.Context, name string, actions []string) error
 
 	mu         sync.Mutex
 	plans      map[string]storedPlan
@@ -45,23 +82,27 @@ type Module struct {
 	trigger chan struct{}
 }
 
-// Defs returns the module's operations.
-func (m *Module) Defs() []module.OpDef {
-	one := func(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
-		return module.ServiceResource(tx, params.(*api.ReconcileCorrectParams).Name, m.Env.Ops())
+// Ops is the module's operation table. An unfinished correction is
+// rolled back (its undo restores the unit state observed before); the
+// next pass re-plans.
+func (m *Module) Ops() []module.OpDef {
+	one := func(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
+		return m.Services.Resource(ctx, params.(*api.ReconcileCorrectParams).Name)
 	}
 	return []module.OpDef{
-		{Op: api.OpServiceSetDesired, Resource: m.desiredResource, Handler: m.setDesired},
-		{Op: api.OpReconcilePlan, Resource: module.NoResource, Handler: m.plan},
-		{Op: api.OpReconcileStatus, Resource: module.NoResource, Handler: m.status},
-		{Op: api.OpReconcileApply, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Resource: one, Handler: m.correctOp},
+		{Op: api.OpReconcilePlan, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
+		{Op: api.OpReconcileStatus, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
+		{Op: api.OpReconcileApply, Class: access.ServiceOp, Effect: module.Journaled, Resource: m.planResource, Handler: m.apply},
+		{Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Resource: one, Handler: m.correctOp},
 	}
 }
 
+// On asks for a pass (see Contract.Subscribes).
+func (m *Module) On(context.Context, event.Event) { m.Trigger() }
+
 // planResource loads the facts of every service a stored plan covers;
 // policy must permit each of them.
-func (m *Module) planResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+func (m *Module) planResource(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 	id := params.(*api.ReconcileApplyParams).PlanID
 	r := access.Resource{Kind: access.Service, Name: "plan " + id}
 	m.mu.Lock()
@@ -71,7 +112,7 @@ func (m *Module) planResource(_ context.Context, tx port.Tx, _ access.Subject, p
 		return r, nil
 	}
 	for _, name := range sp.scope {
-		f, err := module.ServiceFacts(tx, name, m.Env.Ops())
+		f, err := m.Services.Facts(ctx, name)
 		if err != nil {
 			return r, err
 		}
@@ -80,13 +121,6 @@ func (m *Module) planResource(_ context.Context, tx port.Tx, _ access.Subject, p
 		}
 	}
 	return r, nil
-}
-
-// Recoverers: an unfinished desired-state change is rolled back (it only
-// touches the database); an unfinished correction is rolled back (its undo restores
-// the unit state observed before); the next pass re-plans.
-func (m *Module) Recoverers() map[string]journal.Recoverer {
-	return map[string]journal.Recoverer{string(api.OpServiceSetDesired): {}, string(api.OpReconcileApply): {}, string(api.OpReconcileCorrect): {}}
 }
 
 func (m *Module) publish(ctx context.Context, kind event.Kind, subject, data string) {

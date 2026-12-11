@@ -23,7 +23,7 @@ func toAPI(es []port.Event) []api.Event {
 	return out
 }
 
-// handle implements events.list (streams when follow=true).
+// handle implements system.events (streams when follow=true).
 func (m *Module) events(c *module.Call) (any, error) {
 	p := c.Params.(*api.EventsParams)
 	limit := p.Limit

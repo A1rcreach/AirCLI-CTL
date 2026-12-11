@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -145,10 +146,7 @@ func (w *World) start() {
 	}
 	w.App = app
 	if !w.Opts.RealPeer {
-		resolve := app.Dispatcher.Resolve
-		app.Dispatcher.Resolve = func(ctx context.Context, _, gid uint32, pid int32) (access.Subject, error) {
-			return resolve(ctx, w.uid.Load(), gid, pid)
-		}
+		app.Dispatcher.Identity = asUID{app.Dispatcher.Identity, w}
 	}
 	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, MaxPerUID: w.Opts.MaxPerUID}
 	l, err := daemon.Listen(w.sock, 0o600)
@@ -165,7 +163,18 @@ func (w *World) start() {
 func (w *World) Sock() string { return w.sock }
 
 // Pass runs one reconcile pass synchronously.
-func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Reconcile.Pass(ctx) }
+func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Pass(ctx) }
+
+// asUID resolves every connection as the world's current user, standing
+// in for the kernel peer credentials of a real client.
+type asUID struct {
+	dispatch.Identity
+	w *World
+}
+
+func (a asUID) Resolve(ctx context.Context, _, gid uint32, pid int32) (access.Subject, error) {
+	return a.Identity.Resolve(ctx, a.w.uid.Load(), gid, pid)
+}
 
 // Stop stops the daemon (idempotent).
 func (w *World) Stop() {

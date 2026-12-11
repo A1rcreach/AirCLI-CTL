@@ -9,7 +9,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Sweep removes generated key pairs no stored key accounts for: a crash
@@ -18,6 +17,9 @@ import (
 // recovery, so no operation is open. Each removal is published as
 // key.orphan_removed.
 func (m *Module) Sweep(ctx context.Context) error {
+	if err := m.forgetDeleted(ctx); err != nil {
+		return err
+	}
 	root := m.Env.Layout.Keys()
 	users, err := m.Files.List(root)
 	if errors.Is(err, fault.NotFound) || isNotExist(err) {
@@ -75,7 +77,7 @@ func (m *Module) recorded(ctx context.Context, user, pub string) (bool, error) {
 		return false, nil
 	}
 	found := false
-	err = m.Store.Read(ctx, func(tx port.Tx) error {
+	err = m.Store.Read(ctx, func(tx Repo) error {
 		_, err := tx.GetKey(user, k.Fingerprint)
 		if errors.Is(err, fault.NotFound) {
 			return nil
@@ -98,4 +100,28 @@ func (m *Module) orphan(ctx context.Context, user, p string) error {
 
 func isNotExist(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fault.NotFound)
+}
+
+// forgetDeleted drops the key records of users that no longer exist. The
+// user.deleted event does this as it happens; a user deletion committed
+// by crash recovery publishes no event, so the startup sweep catches up.
+func (m *Module) forgetDeleted(ctx context.Context) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		recs, err := r.ListKeys("")
+		if err != nil {
+			return err
+		}
+		gone := map[string]bool{}
+		for _, k := range recs {
+			if _, err := m.Accounts.User(k.User); errors.Is(err, fault.NotFound) {
+				gone[k.User] = true
+			}
+		}
+		for u := range gone {
+			if err := r.DeleteKeys(u); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

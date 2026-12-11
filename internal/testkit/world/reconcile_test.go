@@ -219,7 +219,7 @@ func TestReconcilePorts(t *testing.T) {
 	w := New(t)
 	w.Grant("bob", "service.*")
 	installed(t, w, "net")
-	if err := desired(t, w, "bob", "net", func(d *api.DesiredState) { d.Ports = []int{8080, 8081}; d.DependsOn = []string{"db.service"} }); err != nil {
+	if err := update(t, w, "bob", "net", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080, 8081}; s.DependsOn = []string{"db.service"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Procs.Listen = []port.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "net.service"}, {Port: 8081, PID: 77, UID: 0, Unit: "squat.service"}}
@@ -234,7 +234,7 @@ func TestReconcilePorts(t *testing.T) {
 	}
 	var si api.ServiceInfo
 	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "net"}, &si)
-	if strings.Join(si.Desired.DependsOn, ",") != "db.service" || len(si.Drift) != 2 {
+	if strings.Join(si.DependsOn, ",") != "db.service" || len(si.Drift) != 2 {
 		t.Fatalf("status %+v", si)
 	}
 }
@@ -246,11 +246,14 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.State = "paused" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad state: %v", err)
 	}
-	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.Ports = []int{70000} }); Code(err) != api.CodeInvalid {
+	if err := update(t, w, "bob", "plain", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{70000} }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad port: %v", err)
 	}
 	// A system-kind service is not plain: no auto, and only admins.
-	if err := create(w, "alice", "sys", func(p *api.ServiceCreateParams) { p.Kind = "system" }); err != nil {
+	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) {
+		s.Kind = "system"
+		s.Exec.Argv = []string{"/aircreach/system/sys/run"}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "sys"}, nil)
@@ -263,7 +266,7 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := w.As("bob", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob on privileged: %v", err)
 	}
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Target: "/opt/ext", Unit: "ext.service", Ports: []int{9000}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}, Unit: "ext.service", Ports: []int{9000}}, nil)
 	if err := desired(t, w, "alice", "ext", func(d *api.DesiredState) { d.Policy = "apply" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("registration policy apply: %v", err)
 	}

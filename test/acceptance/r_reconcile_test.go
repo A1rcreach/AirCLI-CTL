@@ -174,11 +174,11 @@ func TestR_2_RunAsDriftOnlyReported(t *testing.T) {
 }
 
 func TestR_3_Ports(t *testing.T) {
-	ok(t, "alice", "service", "create", "r3", "--kind", "server", "--exec-start", helper, "--exec-start", "accept-listen",
-		"--exec-start", "18081", "--yes")
+	ok(t, "alice", "service", "create", "r3", "--kind", "server", "--exec", helper, "--exec", "accept-listen",
+		"--exec", "18081", "--port", "18081", "--port", "18082", "--yes")
 	removeSvc(t, "r3")
 	ok(t, "alice", "service", "install", "r3", "--yes")
-	ok(t, "alice", "service", "set-desired", "r3", "--port", "18081", "--port", "18082", "--policy", "auto", "--yes")
+	ok(t, "alice", "service", "set-desired", "r3", "--policy", "auto", "--yes")
 	waitFor(t, "r3 listening", func() bool {
 		_, has := driftOf(planOf(t, "alice", "r3"), "r3")["port:18081"]
 		return !has

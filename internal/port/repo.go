@@ -85,9 +85,9 @@ type ApprovalRepo interface {
 // OriginalRepo keeps the original text of adopted external units (undo
 // material for restore). Owned by app/service.
 type OriginalRepo interface {
-	GetUnitBackup(svc string) (service.UnitBackup, error)
-	PutUnitBackup(b service.UnitBackup) error
-	DeleteUnitBackup(svc string) error
+	GetOriginal(svc string) (service.ArtifactOriginal, error)
+	PutOriginal(o service.ArtifactOriginal) error
+	DeleteOriginal(svc string) error
 }
 
 // AccountRepo stores managed users and groups. Owned by app/account.

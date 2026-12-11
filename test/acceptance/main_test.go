@@ -160,6 +160,38 @@ func decode[T any](t *testing.T, r result) T {
 	return v
 }
 
+// updateSpec reads a service's contract, changes it and replaces it with
+// `service update --from-file` as user.
+func updateSpec(t *testing.T, user, name string, mut func(*api.ServiceSpec)) result {
+	t.Helper()
+	f, err := os.CreateTemp("/tmp", "airctl-spec-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	t.Cleanup(func() { os.Remove(f.Name()) })
+	writeSpec(t, f.Name(), name, mut)
+	return as(user, "service", "update", name, "--from-file", f.Name(), "--yes")
+}
+
+// writeSpec writes a service's current contract, changed by mut, to file
+// (readable by the unprivileged CLI users).
+func writeSpec(t *testing.T, file, name string, mut func(*api.ServiceSpec)) {
+	t.Helper()
+	cur := decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", name))
+	mut(&cur.Spec)
+	b, err := json.Marshal(cur.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func units(t *testing.T) *systemd.Manager {
 	t.Helper()
 	m, err := systemd.Dial("")

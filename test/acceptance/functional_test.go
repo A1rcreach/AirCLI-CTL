@@ -16,8 +16,8 @@ import (
 )
 
 func createDemo(t *testing.T, name string) {
-	ok(t, "alice", "service", "create", name, "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity",
-		"--dir", "data", "--yes")
+	ok(t, "alice", "service", "create", name, "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
+		"--rw-path", "data", "--yes")
 }
 
 func TestF_SVC_1to3_Lifecycle(t *testing.T) {
@@ -37,7 +37,7 @@ func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 	ok(t, "alice", "service", "start", "demo", "--yes")
 	ok(t, "alice", "service", "restart", "demo", "--yes")
 	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "demo"))
-	if st.ActiveState != "active" || st.State != "installed" {
+	if st.ActiveState != "active" || !st.Installed {
 		t.Fatalf("%+v", st)
 	}
 	// F-SVC-3
@@ -46,11 +46,78 @@ func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 		t.Fatal("unit kept after uninstall")
 	}
 	st = decode[api.ServiceInfo](t, ok(t, "alice", "service", "status", "demo"))
-	if st.State != "prepared" {
+	if st.Installed {
 		t.Fatalf("record after uninstall: %+v", st)
+	}
+	if st, err := units(t).Status(context.Background(), "demo.service"); err == nil && st.LoadState != "not-found" {
+		t.Fatalf("systemd still knows demo.service after uninstall: %+v", st)
 	}
 	ok(t, "alice", "service", "delete", "demo", "--yes")
 	deny(t, api.CodeNotFound, "alice", "service", "status", "demo")
+}
+
+// The service contract end to end on real systemd: update while
+// installed, show reports the stale unit, reinstall applies it, enable
+// and disable record intent, uninstall leaves systemd without the unit.
+func TestF_SVC_8_Contract(t *testing.T) {
+	createDemo(t, "ct")
+	deny(t, api.CodeConflict, "alice", "service", "create", "ct", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
+	ok(t, "alice", "service", "install", "ct", "--yes")
+	if r := updateSpec(t, "alice", "ct", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/usr/bin/sleep", "1001"} }); r.Code != 0 {
+		t.Fatalf("update: %s", r)
+	}
+	if sh := decode[api.ServiceShowResult](t, ok(t, "bob", "service", "show", "ct")); !sh.Stale || !sh.Plain {
+		t.Fatalf("show after update: %+v", sh)
+	}
+	ok(t, "alice", "service", "install", "ct", "--yes")
+	if !strings.Contains(readFile(t, "/etc/systemd/system/ct.service"), "1001") {
+		t.Fatal("reinstall did not apply the update")
+	}
+	if m, _ := stat(t, "/etc/systemd/system/ct.service"); m != 0o644 {
+		t.Fatalf("unit mode %o", m)
+	}
+	ok(t, "alice", "service", "disable", "ct", "--yes")
+	if _, f := unitState(t, "ct.service"); f != "disabled" {
+		t.Fatalf("after disable: %s", f)
+	}
+	ok(t, "alice", "service", "enable", "ct", "--yes")
+	if _, f := unitState(t, "ct.service"); f != "enabled" {
+		t.Fatalf("after enable: %s", f)
+	}
+	sh := decode[api.ServiceShowResult](t, ok(t, "bob", "service", "show", "ct"))
+	if sh.Stale || sh.Spec.Desired.Enabled == nil || !*sh.Spec.Desired.Enabled || len(sh.Info.Drift) != 0 {
+		t.Fatalf("show after enable: %+v", sh)
+	}
+	ok(t, "alice", "service", "stop", "ct", "--yes")
+	ok(t, "alice", "service", "uninstall", "ct", "--yes")
+	if st, err := units(t).Status(context.Background(), "ct.service"); err == nil && st.LoadState != "not-found" {
+		t.Fatalf("systemd still knows ct.service: %+v", st)
+	}
+	ok(t, "alice", "service", "delete", "ct", "--yes")
+}
+
+// A nohup service is observed by its executable path and never changed.
+func TestF_SVC_9_NohupObserveOnly(t *testing.T) {
+	dir := "/opt/nohup-acc"
+	must("mkdir", "-p", dir)
+	must("cp", "/usr/bin/sleep", dir+"/loop")
+	cmd := exec.Command(dir+"/loop", "300")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait(); _ = os.RemoveAll(dir) })
+	ok(t, "adm1", "service", "register", "nh", "--kind", "workspace", "--backend", "nohup", "--monitor-path", dir, "--yes")
+	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh"))
+	if st.Backend != "nohup" || st.ActiveState != "active" {
+		t.Fatalf("nohup status: %+v", st)
+	}
+	deny(t, api.CodeConflict, "adm1", "service", "stop", "nh", "--yes")
+	_ = cmd.Process.Kill()
+	_, _ = cmd.Process.Wait()
+	if st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh")); st.ActiveState != "inactive" {
+		t.Fatalf("after kill: %+v", st)
+	}
+	ok(t, "adm1", "service", "delete", "nh", "--yes")
 }
 
 func TestF_SVC_4_ListAllClassifies(t *testing.T) {
@@ -70,8 +137,8 @@ func TestF_SVC_4_ListAllClassifies(t *testing.T) {
 func TestF_SVC_5_AdoptRestore(t *testing.T) {
 	orig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	writeUnit(t, "ext5.service", orig)
-	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--kind", "server", "--exec-start", "/usr/bin/true", "--yes")
-	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
+	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	deny(t, api.CodeConflict, "adm1", "service", "install", "ext5", "--yes") // never over an unadopted unit
 	deny(t, api.CodeDenied, "alice", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
@@ -98,7 +165,7 @@ func TestF_SVC_6_Backup(t *testing.T) {
 }
 
 func TestF_SVC_7_Logs(t *testing.T) {
-	ok(t, "alice", "service", "create", "lg", "--kind", "server", "--exec-start", "/usr/bin/echo", "--exec-start", "hello-from-lg",
+	ok(t, "alice", "service", "create", "lg", "--kind", "server", "--exec", "/usr/bin/echo", "--exec", "hello-from-lg",
 		"--restart", "no", "--yes")
 	ok(t, "alice", "service", "install", "lg", "--yes")
 	for i := 0; i < 50; i++ {

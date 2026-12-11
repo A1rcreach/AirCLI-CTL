@@ -37,6 +37,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"cmd/tool/bad.go:shell":                   false,
 		"internal/api/bad.go:version":             false, // V2 identifier and comment
 		"docs/architecture/x.md:version":          false,
+		"internal/app/service/bad.go:backend":     false, // units instead of port.Backend
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

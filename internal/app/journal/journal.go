@@ -21,6 +21,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -35,37 +36,39 @@ const (
 
 // Step is one persisted undo action.
 type Step struct {
-	Kind   string   `json:"kind"`
-	Path   string   `json:"path,omitempty"`
-	Backup string   `json:"backup,omitempty"`
-	SHA256 string   `json:"sha256,omitempty"`
-	Mode   uint32   `json:"mode,omitempty"`
-	UID    int      `json:"uid,omitempty"`
-	GID    int      `json:"gid,omitempty"`
-	Unit   string   `json:"unit,omitempty"`
-	Name   string   `json:"name,omitempty"`
-	Group  string   `json:"group,omitempty"`
-	Shell  string   `json:"shell,omitempty"`
-	Home   string   `json:"home,omitempty"`
-	Paths  []string `json:"paths,omitempty"`
+	Kind    string   `json:"kind"`
+	Path    string   `json:"path,omitempty"`
+	Backup  string   `json:"backup,omitempty"`
+	SHA256  string   `json:"sha256,omitempty"`
+	Mode    uint32   `json:"mode,omitempty"`
+	UID     int      `json:"uid,omitempty"`
+	GID     int      `json:"gid,omitempty"`
+	Unit    string   `json:"unit,omitempty"`
+	Backend string   `json:"backend,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Group   string   `json:"group,omitempty"`
+	Shell   string   `json:"shell,omitempty"`
+	Home    string   `json:"home,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
 }
 
 // Step kinds.
 const (
-	RestoreFile  = "restore_file"  // Path ← Backup (Backup=="" → remove Path)
-	UnitsReload  = "units_reload"  //
-	UnitStop     = "unit_stop"     // Unit
-	UnitStart    = "unit_start"    // Unit
-	UnitEnable   = "unit_enable"   // Unit
-	UnitDisable  = "unit_disable"  // Unit
-	UserDelete   = "user_delete"   // Name
-	UserShell    = "user_shell"    // Name, Shell
-	GroupDelete  = "group_delete"  // Name
-	MemberRemove = "member_remove" // Group, Name
-	MemberAdd    = "member_add"    // Group, Name
-	KeysRestore  = "keys_restore"  // Name(user) UID GID Home Backup ("" → empty file)
-	RemoveDirs   = "remove_dirs"   // Paths (deepest first, only if empty)
-	RemoveFile   = "remove_file"   // Path
+	RestoreFile = "restore_file" // Path ← Backup (Backup=="" → remove Path)
+	// Service steps run through the service's backend (Backend, Unit).
+	ArtifactRestore = "artifact_restore" // Unit ← Backup (Backup=="" → remove airctl's artifact)
+	ServiceStop     = "service_stop"
+	ServiceStart    = "service_start"
+	ServiceEnable   = "service_enable"
+	ServiceDisable  = "service_disable"
+	UserDelete      = "user_delete"   // Name
+	UserShell       = "user_shell"    // Name, Shell
+	GroupDelete     = "group_delete"  // Name
+	MemberRemove    = "member_remove" // Group, Name
+	MemberAdd       = "member_add"    // Group, Name
+	KeysRestore     = "keys_restore"  // Name(user) UID GID Home Backup ("" → empty file)
+	RemoveDirs      = "remove_dirs"   // Paths (deepest first, only if empty)
+	RemoveFile      = "remove_file"   // Path
 )
 
 // Effects executes undo steps (implemented by the app wiring over ports).
@@ -296,6 +299,22 @@ func (o *Op) BackupFile(abs string) (Step, error) {
 	}
 	sum := sha256.Sum256(data)
 	return Step{Kind: RestoreFile, Path: abs, Backup: b, SHA256: hex.EncodeToString(sum[:]), Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
+}
+
+// BackupArtifact keeps a copy of a service artifact (the body the backend
+// uses now) and returns the step that reinstalls it. A nil body means
+// "no airctl artifact": the step removes it.
+func (o *Op) BackupArtifact(backend service.BackendKind, name string, body []byte) (Step, error) {
+	st := Step{Kind: ArtifactRestore, Backend: string(backend), Unit: name}
+	if body == nil {
+		return st, nil
+	}
+	b, err := o.SaveBackup(name, body)
+	if err != nil {
+		return Step{}, err
+	}
+	st.Backup, st.SHA256 = b, service.TextDigest(body)
+	return st, nil
 }
 
 // SaveBackup stores data under the backup directory and returns its path.

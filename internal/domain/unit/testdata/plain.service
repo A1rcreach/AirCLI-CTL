@@ -1,0 +1,35 @@
+# Managed by airctl. Do not edit; changes are overwritten.
+[Unit]
+Description=demo
+After=network.target
+
+[Service]
+Type=simple
+User=ops
+Group=ops
+SupplementaryGroups=
+Environment="HOME=/aircreach/server/web"
+Environment="MODE=prod"
+Environment="TMPDIR=/aircreach/server/web"
+Environment="XDG_CACHE_HOME=/aircreach/server/web/cache"
+WorkingDirectory=/aircreach/server/web/app
+ExecStart="/aircreach/server/web/bin/web" "--listen" "127.0.0.1:8080" "50%%$$x"
+Restart=on-failure
+RestartSec=3s
+UMask=0007
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/aircreach/server/web /aircreach/server/web/data
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

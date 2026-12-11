@@ -1,6 +1,5 @@
 // Package reconcile is the desired-vs-actual use case: it observes every
-// reconciled service through the ports (systemd over D-Bus, /proc, unit
-// files), compares with the pure domain/reconcile.Diff, offers plans bound
+// reconciled service through the ports (the service backends, /proc), compares with the pure domain/reconcile.Diff, offers plans bound
 // to the observed state (reconcile.plan / reconcile.apply), and runs the
 // convergence loop (periodic and signal-triggered) that reports drift and
 // applies the corrections the auto policy permits.
@@ -24,8 +23,7 @@ type Module struct {
 	Env        kit.Env
 	Store      port.Store
 	Journal    *journal.Journal
-	Units      port.Units
-	UnitFiles  port.UnitFiles
+	Backends   port.Backends
 	Accounts   port.Accounts
 	Procs      port.Processes
 	Containers port.Containers

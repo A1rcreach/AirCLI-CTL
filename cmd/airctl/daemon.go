@@ -14,6 +14,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
+	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
@@ -25,6 +27,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshdcfg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfiles"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/backendsel"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
@@ -73,10 +76,13 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	proc := procs.New("")
+	backends := backendsel.New(
+		&systemdbackend.Backend{Units: units, UnitFiles: &unitfiles.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()}, FS: fs},
+		&nohup.Backend{Root: cfg.Root},
+	)
 	a, err := core.Build(core.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Now: time.Now, Log: log,
-		Store: db, Files: fs, Units: units,
-		UnitFiles:  &unitfiles.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch()},
+		Store: db, Files: fs, Units: units, Backends: backends,
 		Accounts:   &accounts.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
 		KeyGen:     &keygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},

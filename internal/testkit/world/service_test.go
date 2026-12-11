@@ -7,13 +7,29 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-func create(w *World, user, name string, mut func(*api.ServiceCreateParams)) error {
-	p := api.ServiceCreateParams{Name: name, Kind: "server", ExecStart: []string{"/aircreach/server/" + name + "/run"},
-		Directories: []string{"data"}}
+func create(w *World, user, name string, mut func(*api.ServiceSpec)) error {
+	s := api.ServiceSpec{Name: name, Kind: "server",
+		Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}},
+		Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}
 	if mut != nil {
-		mut(&p)
+		mut(&s)
 	}
-	return w.As(user, api.OpServiceCreate, p, nil)
+	return w.As(user, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: s}, nil)
+}
+
+func show(t *testing.T, w *World, user, name string) api.ServiceShowResult {
+	t.Helper()
+	var r api.ServiceShowResult
+	w.Must(user, api.OpServiceShow, api.NameParams{Name: name}, &r)
+	return r
+}
+
+// update reads the current contract, changes it and replaces it.
+func update(t *testing.T, w *World, user, name string, mut func(*api.ServiceSpec)) error {
+	t.Helper()
+	r := show(t, w, "alice", name)
+	mut(&r.Spec)
+	return w.As(user, api.OpServiceUpdate, api.ServiceUpdateParams{Spec: r.Spec, Revision: r.Info.Revision}, nil)
 }
 
 func TestWhoami(t *testing.T) {
@@ -35,10 +51,16 @@ func TestServiceLifecycle(t *testing.T) {
 	if err := create(w, "bob", "web", nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := create(w, "bob", "web", nil); Code(err) != api.CodeConflict {
+		t.Fatalf("second create: %v", err)
+	}
 	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
-	unit, _, err := w.UnitFiles.Read("web.service")
+	unit, mode, err := w.UnitFiles.Read("web.service")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode != 0o644 {
+		t.Errorf("unit mode %o (units carry no secrets: 0644)", mode)
 	}
 	for _, want := range []string{"User=ops", "Group=ops", "NoNewPrivileges=yes", `ExecStart="/aircreach/server/web/run"`} {
 		if !strings.Contains(string(unit), want) {
@@ -47,11 +69,19 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 	var info api.ServiceInfo
 	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
-	if info.ActiveState != "active" || info.State != "installed" {
+	if info.ActiveState != "active" || !info.Installed || info.Backend != "systemd" {
 		t.Fatalf("%+v", info)
 	}
 	w.Must("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil)
 	w.Must("bob", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpServiceDisable, api.NameParams{Name: "web"}, nil)
+	if r := show(t, w, "bob", "web"); *r.Spec.Desired.Enabled || r.Info.FileState != "disabled" {
+		t.Fatalf("after disable: %+v", r.Info)
+	}
+	w.Must("bob", api.OpServiceEnable, api.NameParams{Name: "web"}, nil)
+	if r := show(t, w, "bob", "web"); !*r.Spec.Desired.Enabled || r.Info.FileState != "enabled" || !r.Plain || r.Stale {
+		t.Fatalf("after enable: %+v", r)
+	}
 	w.Must("bob", api.OpServiceUninstall, api.NameParams{Name: "web"}, nil)
 	if _, _, err := w.UnitFiles.Read("web.service"); err == nil {
 		t.Fatal("unit still present after uninstall")
@@ -62,11 +92,56 @@ func TestServiceLifecycle(t *testing.T) {
 	if len(list.Services) != 0 {
 		t.Fatalf("%+v", list)
 	}
-	// audit chain records every write and verifies
 	var v api.AuditVerifyResult
 	w.Must("alice", api.OpAuditVerify, struct{}{}, &v)
-	if !v.OK || v.Records < 6 {
+	if !v.OK || v.Records < 8 {
 		t.Fatalf("%+v", v)
+	}
+}
+
+func TestServiceUpdate(t *testing.T) {
+	w := New(t)
+	w.Grant("bob", "service.*")
+	if err := create(w, "bob", "web", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
+	// an installed service keeps its unit until the next install
+	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Exec.Argv = append(s.Exec.Argv, "--verbose") }); err != nil {
+		t.Fatal(err)
+	}
+	r := show(t, w, "bob", "web")
+	if !r.Stale || len(r.Spec.Exec.Argv) != 2 {
+		t.Fatalf("after update: %+v", r)
+	}
+	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
+	unit, _, _ := w.UnitFiles.Read("web.service")
+	if !strings.Contains(string(unit), `"--verbose"`) || show(t, w, "bob", "web").Stale {
+		t.Fatalf("reinstall did not apply the update:\n%s", unit)
+	}
+	// fixed fields
+	for _, mut := range []func(*api.ServiceSpec){
+		func(s *api.ServiceSpec) { s.Kind = "workspace" },
+		func(s *api.ServiceSpec) { s.Unit.Name = "other.service" },
+		func(s *api.ServiceSpec) { s.Backend = "nohup" },
+	} {
+		if err := update(t, w, "alice", "web", mut); Code(err) != api.CodeConflict {
+			t.Errorf("fixed field changed: %v", err)
+		}
+	}
+	// compare-and-swap on the revision
+	cur := show(t, w, "bob", "web")
+	if err := w.As("bob", api.OpServiceUpdate, api.ServiceUpdateParams{Spec: cur.Spec, Revision: cur.Info.Revision - 1}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("stale revision accepted: %v", err)
+	}
+	// a privileged result needs a grant that allows privileged services
+	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Kind = "server"; s.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
+		t.Fatalf("bob made the service privileged: %v", err)
+	}
+	// secrets never enter the contract
+	err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Exec.Env = map[string]string{"API_TOKEN": "hunter2"} })
+	if Code(err) != api.CodeUnsafe || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("secret env accepted or echoed: %v", err)
 	}
 }
 
@@ -86,8 +161,8 @@ func TestInstallFailureRollsBack(t *testing.T) {
 	}
 	var info api.ServiceInfo
 	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
-	if info.State != "prepared" {
-		t.Fatalf("state %q after failed install", info.State)
+	if info.Installed {
+		t.Fatal("installed after failed install")
 	}
 }
 
@@ -95,21 +170,37 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	w := New(t)
 	w.Grant("bob", "service.*")
 	w.Accounts.AddUser("svcuser")
-	if err := create(w, "alice", "api", nil); err != nil {
+	if err := create(w, "bob", "api", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); Code(err) != api.CodeDenied {
+		t.Fatalf("bob created a privileged service: %v", err)
+	}
+	if err := create(w, "alice", "api", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("install without approval: %v", err)
 	}
 	if err := w.As("bob", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "x"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob approved run-as: %v", err)
 	}
+	if err := w.As("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "ops", Group: "ops", Reason: "x"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("approved an identity the contract does not name: %v", err)
+	}
 	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "needs own uid"}, nil)
-	// changing the spec after approval invalidates it
-	if err := create(w, "alice", "api", func(p *api.ServiceCreateParams) { p.ExecStart = []string{"/bin/other"} }); err != nil {
+	// changing what runs after approval invalidates it
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/bin/other"} }); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied && Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("install with stale approval: %v", err)
 	}
+	// changing what is only watched does not
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/aircreach/server/api/run"} }); err != nil {
+		t.Fatal(err)
+	}
 	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080}; s.Description = "api" }); err != nil {
+		t.Fatal(err)
+	}
 	// SEC-M2: an exception service's tree must not be writable by ops
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeUnsafe {
 		t.Fatalf("install over ops-writable tree: %v", err)
@@ -120,21 +211,95 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	if !strings.Contains(string(unit), "User=svcuser") {
 		t.Fatalf("unit:\n%s", unit)
 	}
-	// bob cannot touch a privileged service
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob stopped privileged service: %v", err)
+	}
+	if err := w.As("alice", api.OpServiceRevokeRunAs, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("revoked while installed: %v", err)
 	}
 }
 
 func TestRunAsRefusesPrivilegedIdentities(t *testing.T) {
 	w := New(t)
-	if err := create(w, "alice", "x", nil); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct{ u, g string }{{"root", "root"}, {"alice", "alice"}, {"ops", "sudo"}, {"ops", "docker"}} {
-		err := w.As("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "x", User: c.u, Group: c.g, Reason: "r"}, nil)
-		if Code(err) != api.CodeUnsafe && Code(err) != api.CodeDenied {
+		err := create(w, "alice", "x", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: c.u, Group: c.g} })
+		if Code(err) != api.CodeUnsafe && Code(err) != api.CodeInvalid {
 			t.Errorf("run-as %s:%s accepted: %v", c.u, c.g, err)
 		}
+	}
+}
+
+func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "jit", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceApproveSandbox, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("approved strict hardening: %v", err)
+	}
+	if err := update(t, w, "alice", "jit", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("relaxed install without approval: %v", err)
+	}
+	w.Must("alice", api.OpServiceApproveSandbox, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil)
+	_ = w.Files.SetOwnerMode("/aircreach/server/jit", 0o755, 0, 0)
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil)
+	unit, _, _ := w.UnitFiles.Read("jit.service")
+	if !strings.Contains(string(unit), "NoNewPrivileges=no") {
+		t.Fatalf("unit:\n%s", unit)
+	}
+}
+
+func TestCredentialsCannotBeDeliveredYet(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
+		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent-token"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil); Code(err) != api.CodeUnsupported {
+		t.Fatalf("install with credentials: %v", err)
+	}
+}
+
+func TestDependsOnIsStoredNotEnforced(t *testing.T) {
+	w := New(t)
+	if err := create(w, "alice", "app", func(s *api.ServiceSpec) { s.DependsOn = []string{"nosuchdb"} }); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "app"}, nil)
+	if r := show(t, w, "alice", "app"); strings.Join(r.Spec.DependsOn, ",") != "nosuchdb" {
+		t.Fatalf("depends_on: %+v", r.Spec.DependsOn)
+	}
+	unit, _, _ := w.UnitFiles.Read("app.service")
+	if strings.Contains(string(unit), "nosuchdb") {
+		t.Fatalf("depends_on reached the unit:\n%s", unit)
+	}
+	var plan api.PlanResult
+	w.Must("alice", api.OpReconcilePlan, api.ReconcilePlanParams{Services: []string{"app"}}, &plan)
+	if len(plan.Services) != 1 || len(plan.Services[0].Drift) != 0 {
+		t.Fatalf("depends_on produced drift: %+v", plan)
+	}
+}
+
+func TestRegisteredServicesAreNeverChanged(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Unit: "ext.service", Paths: []string{"/opt/ext"}}, nil)
+	for _, op := range []api.Op{api.OpServiceStart, api.OpServiceStop, api.OpServiceInstall, api.OpServiceEnable} {
+		if err := w.As("alice", op, api.NameParams{Name: "ext"}, nil); Code(err) != api.CodeConflict {
+			t.Errorf("%s on a registration: %v", op, err)
+		}
+	}
+	// nohup: observe-only, no unit
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "loop", Kind: "workspace", Backend: "nohup", Paths: []string{"/opt/loop"}}, nil)
+	var info api.ServiceInfo
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "loop"}, &info)
+	if info.Backend != "nohup" || info.ActiveState != "inactive" || info.Target != "/opt/loop" {
+		t.Fatalf("%+v", info)
+	}
+	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "bad", Kind: "server", Backend: "nohup", Unit: "bad.service"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("nohup with a unit: %v", err)
 	}
 }

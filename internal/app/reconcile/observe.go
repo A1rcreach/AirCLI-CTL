@@ -27,7 +27,7 @@ type subject struct {
 // reconciled: installed managed/adopted services and registrations.
 // Prepared records have no runtime state to converge yet.
 func reconciled(r svc.Record) bool {
-	return r.Origin == svc.OriginRegistered || r.State == svc.StateInstalled
+	return r.Origin == svc.OriginRegistered || r.Installed
 }
 
 // snapshot observes the named services (all reconciled ones when names is
@@ -42,8 +42,8 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 		}
 		for _, r := range recs {
 			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-				if _, err := tx.GetApproval(r.Name, k); err == nil {
-					approvals[r.Name] = append(approvals[r.Name], k)
+				if _, err := tx.GetApproval(r.Name(), k); err == nil {
+					approvals[r.Name()] = append(approvals[r.Name()], k)
 				} else if !errors.Is(err, port.ErrNotFound) {
 					return err
 				}
@@ -56,7 +56,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	}
 	byName := map[string]svc.Record{}
 	for _, r := range recs {
-		byName[r.Name] = r
+		byName[r.Name()] = r
 	}
 	var sel []svc.Record
 	if len(names) == 0 {
@@ -84,12 +84,12 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 			}
 		}
 	}
-	sort.Slice(sel, func(i, j int) bool { return sel[i].Name < sel[j].Name })
+	sort.Slice(sel, func(i, j int) bool { return sel[i].Name() < sel[j].Name() })
 
 	var needPorts, needContainers bool
 	for _, r := range sel {
-		needPorts = needPorts || len(r.Spec.Desired.Ports) > 0
-		needContainers = needContainers || len(r.Spec.Containers) > 0
+		needPorts = needPorts || len(r.Spec.Monitor.Ports) > 0
+		needContainers = needContainers || len(r.Spec.Monitor.Containers) > 0
 	}
 	listeners := map[int][]dr.Owner{}
 	if needPorts {
@@ -109,7 +109,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 	}
 	out := make([]subject, 0, len(sel))
 	for _, r := range sel {
-		s, err := m.observe(ctx, r, approvals[r.Name], listeners, containers)
+		s, err := m.observe(ctx, r, approvals[r.Name()], listeners, containers)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -119,13 +119,14 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, int, 
 }
 
 func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
-	t := dr.Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.UnitDigest,
-		Desired: r.Spec.Desired, Containers: r.Spec.Containers, UID: -1, GID: -1,
-		Rendered: r.Origin != svc.OriginRegistered && r.State == svc.StateInstalled,
+	spec := r.Spec
+	t := dr.Target{Name: spec.Name, Origin: r.Origin, Unit: spec.Unit.Name, Revision: r.Revision, UnitDigest: r.ArtifactDigest,
+		Desired: spec.Desired, Ports: spec.Monitor.Ports, Containers: spec.Monitor.Containers, UID: -1, GID: -1,
+		Rendered: r.Origin != svc.OriginRegistered && r.Installed,
 		Plain:    svc.Classify(r, approvals, m.Env.Ops()).Plain}
 	if t.Rendered {
-		t.ExecStart = append([]string{svc.BinaryPath(m.Env.Layout.Root, r.Spec)}, r.Spec.ExecStart[1:]...)
-		t.User, t.Group = r.Spec.User, r.Spec.Group
+		t.ExecStart = append([]string{svc.BinaryPath(m.Env.Layout.Root, spec)}, spec.Exec.Argv[1:]...)
+		t.User, t.Group = spec.Run.User, spec.Run.Group
 		if u, err := m.Accounts.User(t.User); err == nil {
 			t.UID = int64(u.UID)
 		}
@@ -134,46 +135,45 @@ func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, 
 		}
 	}
 	var o dr.Observed
-	if r.Unit != "" {
-		st, err := m.Units.Status(ctx, r.Unit)
-		switch {
-		case err == nil:
-			o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = st.LoadState, st.ActiveState, st.SubState, st.UnitFileState
-			o.ExecStart, o.User, o.Group, o.MainPID = st.ExecStart, st.User, st.Group, st.MainPID
-			o.DropIns = unitDropIns(r.Unit, st.DropInPaths)
-			if st.MainPID > 0 && m.Procs != nil {
-				if pi, err := m.Procs.Process(st.MainPID); err == nil {
-					o.Process = &dr.Process{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
-				}
-			}
-		case errors.Is(err, port.ErrNotFound):
-			o.LoadState = "not-found"
-		default:
+	if spec.Unit.Name != "" {
+		b, err := m.Backends.For(spec.Backend)
+		if err != nil {
 			return subject{}, err
 		}
-	}
-	if t.Rendered {
-		text, _, err := m.UnitFiles.Read(r.Unit)
-		switch {
-		case err == nil:
-			o.UnitFile, o.UnitDigest = dr.FilePresent, svc.TextDigest(text)
-		case errors.Is(err, port.ErrNotFound):
-			o.UnitFile = dr.FileMissing
-		default:
-			o.UnitFile = dr.FileUnreadable
+		ob, err := b.Observe(ctx, spec)
+		if err != nil {
+			return subject{}, err
+		}
+		o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
+		if !ob.Present {
+			o.LoadState = "not-found"
+		}
+		o.ExecStart, o.User, o.Group, o.MainPID = ob.ExecStart, ob.User, ob.Group, ob.MainPID
+		o.DropIns = unitDropIns(spec.Unit.Name, ob.DropIns)
+		if ob.MainPID > 0 && m.Procs != nil {
+			if pi, err := m.Procs.Process(ob.MainPID); err == nil {
+				o.Process = &dr.Process{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
+			}
+		}
+		if t.Rendered {
+			if ob.ArtifactDigest != "" {
+				o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
+			} else {
+				o.UnitFile = dr.FileMissing
+			}
 		}
 	}
-	if len(r.Spec.Desired.Ports) > 0 {
+	if len(spec.Monitor.Ports) > 0 {
 		o.Listeners = map[int][]dr.Owner{}
-		for _, p := range r.Spec.Desired.Ports {
+		for _, p := range spec.Monitor.Ports {
 			if ows := listeners[p]; len(ows) > 0 {
 				o.Listeners[p] = ows
 			}
 		}
 	}
-	if len(r.Spec.Containers) > 0 {
+	if len(spec.Monitor.Containers) > 0 {
 		o.Containers = map[string]bool{}
-		for _, c := range r.Spec.Containers {
+		for _, c := range spec.Monitor.Containers {
 			o.Containers[c] = containers[c]
 		}
 	}
@@ -198,7 +198,7 @@ func unitDropIns(unit string, paths []string) []string {
 func digest(subs []subject) string {
 	h := sha256.New()
 	for _, s := range subs {
-		h.Write([]byte(s.rec.Name + "=" + s.fp + "\n"))
+		h.Write([]byte(s.rec.Name() + "=" + s.fp + "\n"))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -206,7 +206,7 @@ func digest(subs []subject) string {
 func scope(subs []subject) []string {
 	out := make([]string, len(subs))
 	for i, s := range subs {
-		out[i] = s.rec.Name
+		out[i] = s.rec.Name()
 	}
 	return out
 }
@@ -221,7 +221,7 @@ func (m *Module) DriftFields(ctx context.Context) (map[string][]string, error) {
 	out := map[string][]string{}
 	for _, s := range subs {
 		for _, d := range s.drift {
-			out[s.rec.Name] = append(out[s.rec.Name], d.Field)
+			out[s.rec.Name()] = append(out[s.rec.Name()], d.Field)
 		}
 	}
 	return out, nil

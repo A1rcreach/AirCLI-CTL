@@ -69,6 +69,10 @@ var transitional = map[string][]string{
 	"internal/release": {"internal/port", "internal/domain", "internal/adapter/sys/fsx"}, // P8: becomes app/install
 }
 
+// backendOnly are the service use cases: they reach runtimes only
+// through port.Backend, never through units or unit files directly.
+var backendOnly = map[string]bool{"internal/app/service": true, "internal/app/reconcile": true}
+
 // thirdParty restricts third-party (and x/sys) imports to the packages
 // listed (prefixes). Imports not listed here are free for L3+ and
 // forbidden for L0–L2 by the purity rule.
@@ -253,6 +257,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.SelectorExpr:
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
 				add("pure", "L1/L2 must not read the clock (time.Now); inject port.Clock")
+			}
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Units" || x.Sel.Name == "UnitFiles") && backendOnly[pkg] {
+				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/core" && pkg != "internal/app/policy" && !isTest {

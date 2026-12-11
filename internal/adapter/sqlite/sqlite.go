@@ -34,17 +34,26 @@ CREATE TABLE policy_grants(
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX policy_grants_grp ON policy_grants(grp);
 CREATE TABLE services(
-  name TEXT PRIMARY KEY, kind TEXT NOT NULL, origin TEXT NOT NULL,
-  unit TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL, revision INTEGER NOT NULL,
-  state TEXT NOT NULL, unit_digest TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE approvals(
-  service TEXT NOT NULL, kind TEXT NOT NULL, spec_digest TEXT NOT NULL,
-  user TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL,
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE unit_backups(service TEXT PRIMARY KEY, unit TEXT NOT NULL, sha256 TEXT NOT NULL,
-  path TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE artifact_originals(
+  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
+  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
@@ -173,16 +182,19 @@ func (t *txn) exec(q string, a ...any) (int64, error) {
 
 // ---- services ----
 
-const svcCols = `name,kind,origin,unit,spec,revision,state,unit_digest,note,created_at,updated_at`
+const svcCols = `name,kind,origin,backend,spec,revision,installed,artifact_digest,note,created_at,updated_at`
 
 func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 	var r service.Record
-	var spec string
-	if err := sc.Scan(&r.Name, &r.Kind, &r.Origin, &r.Unit, &spec, &r.Revision, &r.State, &r.UnitDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	var name, kind, backend, spec string
+	if err := sc.Scan(&name, &kind, &r.Origin, &backend, &spec, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return r, notFound(err)
 	}
 	if err := json.Unmarshal([]byte(spec), &r.Spec); err != nil {
-		return r, fmt.Errorf("corrupt spec for %s: %w", r.Name, err)
+		return r, fmt.Errorf("corrupt spec for %s: %w", name, err)
+	}
+	if r.Spec.Name != name || r.Spec.Kind != kind || string(r.Spec.Backend) != backend {
+		return r, fmt.Errorf("corrupt service row %s: columns disagree with the spec", name)
 	}
 	return r, nil
 }
@@ -213,21 +225,22 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 	if err != nil {
 		return err
 	}
+	s := r.Spec
 	if expect == 0 {
 		_, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-			r.Name, r.Kind, r.Origin, r.Unit, string(spec), 1, r.State, r.UnitDigest, r.Note, r.CreatedAt, r.UpdatedAt)
+			s.Name, s.Kind, string(r.Origin), string(s.Backend), string(spec), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt)
 		if err != nil {
-			return fmt.Errorf("%w: service %s exists", port.ErrConflict, r.Name)
+			return fmt.Errorf("%w: service %s exists", port.ErrConflict, s.Name)
 		}
 		return nil
 	}
-	n, err := t.exec(`UPDATE services SET kind=?,origin=?,unit=?,spec=?,revision=?,state=?,unit_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
-		r.Kind, r.Origin, r.Unit, string(spec), expect+1, r.State, r.UnitDigest, r.Note, r.UpdatedAt, r.Name, expect)
+	n, err := t.exec(`UPDATE services SET kind=?,origin=?,backend=?,spec=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
+		s.Kind, string(r.Origin), string(s.Backend), string(spec), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
 	if err != nil {
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, r.Name)
+		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, s.Name)
 	}
 	return nil
 }
@@ -240,23 +253,22 @@ func (t *txn) DeleteService(name string, expect int64) error {
 	if n != 1 {
 		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, name)
 	}
-	_, err = t.exec(`DELETE FROM approvals WHERE service=?`, name)
-	return err
+	return nil
 }
 
-// ---- approvals / backups ----
+// ---- approvals / originals ----
 
 func (t *txn) GetApproval(svc, kind string) (service.Approval, error) {
 	var a service.Approval
-	err := t.tx.QueryRow(`SELECT service,kind,spec_digest,user,grp,reason,approved_by_uid,approved_by,created_at FROM approvals WHERE service=? AND kind=?`, svc, kind).
-		Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.User, &a.Group, &a.Reason, &a.ApprovedByUID, &a.ApprovedBy, &a.CreatedAt)
+	err := t.tx.QueryRow(`SELECT service,kind,spec_digest,reason,approved_by_uid,approved_by,created_at FROM approvals WHERE service=? AND kind=?`, svc, kind).
+		Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.ApprovedByUID, &a.ApprovedBy, &a.CreatedAt)
 	return a, notFound(err)
 }
 
 func (t *txn) PutApproval(a service.Approval) error {
-	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,user,grp,reason,approved_by_uid,approved_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)
-ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,user=excluded.user,grp=excluded.grp,reason=excluded.reason,approved_by_uid=excluded.approved_by_uid,approved_by=excluded.approved_by,created_at=excluded.created_at`,
-		a.Service, a.Kind, a.SpecDigest, a.User, a.Group, a.Reason, a.ApprovedByUID, a.ApprovedBy, a.CreatedAt)
+	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,reason,approved_by_uid,approved_by,created_at) VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=excluded.reason,approved_by_uid=excluded.approved_by_uid,approved_by=excluded.approved_by,created_at=excluded.created_at`,
+		a.Service, a.Kind, a.SpecDigest, a.Reason, a.ApprovedByUID, a.ApprovedBy, a.CreatedAt)
 	return err
 }
 
@@ -265,23 +277,23 @@ func (t *txn) DeleteApproval(svc, kind string) error {
 	return err
 }
 
-func (t *txn) GetUnitBackup(svc string) (service.UnitBackup, error) {
-	var b service.UnitBackup
-	err := t.tx.QueryRow(`SELECT service,unit,sha256,path,created_at FROM unit_backups WHERE service=?`, svc).
+func (t *txn) GetOriginal(svc string) (service.ArtifactOriginal, error) {
+	var b service.ArtifactOriginal
+	err := t.tx.QueryRow(`SELECT service,unit,sha256,path,created_at FROM artifact_originals WHERE service=?`, svc).
 		Scan(&b.Service, &b.Unit, &b.SHA256, &b.Path, &b.CreatedAt)
 	return b, notFound(err)
 }
 
-func (t *txn) PutUnitBackup(b service.UnitBackup) error {
-	_, err := t.exec(`INSERT INTO unit_backups(service,unit,sha256,path,created_at) VALUES(?,?,?,?,?)`, b.Service, b.Unit, b.SHA256, b.Path, b.CreatedAt)
+func (t *txn) PutOriginal(b service.ArtifactOriginal) error {
+	_, err := t.exec(`INSERT INTO artifact_originals(service,unit,sha256,path,created_at) VALUES(?,?,?,?,?)`, b.Service, b.Unit, b.SHA256, b.Path, b.CreatedAt)
 	if err != nil {
-		return fmt.Errorf("%w: unit backup for %s exists", port.ErrConflict, b.Service)
+		return fmt.Errorf("%w: original artifact for %s exists", port.ErrConflict, b.Service)
 	}
 	return nil
 }
 
-func (t *txn) DeleteUnitBackup(svc string) error {
-	_, err := t.exec(`DELETE FROM unit_backups WHERE service=?`, svc)
+func (t *txn) DeleteOriginal(svc string) error {
+	_, err := t.exec(`DELETE FROM artifact_originals WHERE service=?`, svc)
 	return err
 }
 

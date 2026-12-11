@@ -13,7 +13,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 表 `policy` | `airctl policy set-admin-groups …`、`airctl policy set-admin-users …` |
 | （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_grants`（安装时种一条：`ops` 组可对普通服务 start/stop/restart/backup） | 按需 `airctl policy grant GROUP --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
-| `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `unit_backups` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
+| `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `key generate` 重新生成 |
 | `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`、`events`（新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
 | `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `key add`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT），见 §4 |
@@ -37,12 +37,13 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 | 旧 `type` / 状态 | 新做法 |
 |---|---|
-| 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec-start …（逐个参数）--dir … --workdir … --env-path K=REL … --restart …`，然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K` 再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
-| 有运行身份 / 沙箱例外的服务 | 同上，install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（或 `sandbox approve`）。旧批准不沿用。 |
-| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --target PATH [--unit U] [--port P]… [--path P]… [--container C]… --note "…"`（只登记不管理，ports/paths/containers 用 installs.json 里的值） |
+| 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K` 再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
+| 有运行身份 / 沙箱例外的服务 | 运行身份写进契约：create 时加 `--run-user U --run-group G`（沙箱例外：`--hardening relaxed`）；这样的契约不是普通服务，只有管理员或带 `--allow-privileged` 授权的组能创建。install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（身份必须与契约一致）或 `sandbox approve NAME --reason …`。旧批准不沿用。 |
+| 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-UNSAFE，且不回显值）。create 时先去掉这些变量；密钥改为 `--credential NAME=REF,deliver=env:KEY` 引用（secret 模块上线前 install 会报 AIR-UNSUPPORTED，先只建记录）。 |
+| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K [--unit U] [--backend nohup] [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；没有 unit、靠 nohup/screen 跑的进程用 `--backend nohup`，按可执行文件路径观测，永不启停） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
-每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项）；需要的话用 `airctl service set-desired NAME --port P… --policy apply|auto` 补上期望端口和策略（默认 report，旧数据里没有对应字段）；`airctl service list --all` 里旧 unit 的分类正确。
+每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service list --all` 里旧 unit 的分类正确。
 
 ### 3.1 服务操作授权（策略收紧）
 

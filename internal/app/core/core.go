@@ -38,8 +38,8 @@ type Deps struct {
 	Log        *slog.Logger
 	Store      port.Store
 	Files      port.Files
-	Units      port.Units
-	UnitFiles  port.UnitFiles
+	Units      port.Units // sshd, system and the unit-event watcher
+	Backends   port.Backends
 	Accounts   port.Accounts
 	Dropped    port.Dropped
 	KeyGen     port.KeyGen
@@ -72,11 +72,11 @@ func Build(d Deps) (*App, error) {
 	events := &system.Events{Store: d.Store, Now: d.Now, Log: d.Log}
 	env := kit.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events}
 	j := &journal.Journal{Store: d.Store, Files: d.Files, BackupRoot: d.Layout.OpBackups(), Now: d.Now,
-		Effects: &journal.Undoer{Units: d.Units, Files: d.Files, Accounts: d.Accounts, Dropped: d.Dropped}}
+		Effects: &journal.Undoer{Backends: d.Backends, Files: d.Files, Accounts: d.Accounts, Dropped: d.Dropped}}
 
 	ident := &identity.Module{Env: env, Store: d.Store, Accounts: d.Accounts, Journal: j, Delegable: policy.Delegable}
 	audit := &auditlog.Module{Store: d.Store, Anchor: d.Anchor, Log: d.Log}
-	rec := &reconcile.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, UnitFiles: d.UnitFiles,
+	rec := &reconcile.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends,
 		Accounts: d.Accounts, Procs: d.Procs, Containers: d.Containers, Log: d.Log}
 	// Every event except reconcile's own asks for a pass: unit signals
 	// (unit.*), desired-state and lifecycle changes (service.*).
@@ -85,8 +85,9 @@ func Build(d Deps) (*App, error) {
 			rec.Trigger()
 		}
 	}
-	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Units: d.Units, UnitFiles: d.UnitFiles, Files: d.Files,
-		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields}
+	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends, Files: d.Files,
+		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields,
+		HostUnits: func(ctx context.Context) ([]port.UnitListEntry, error) { return d.Units.List(ctx, "*.service") }}
 	key := &keys.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen}
 	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
 	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}

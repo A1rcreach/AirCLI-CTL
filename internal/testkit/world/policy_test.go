@@ -28,7 +28,7 @@ func TestPolicyMatrix(t *testing.T) {
 	w.Accounts.AddUser("svcuser")
 	installPlain(t, w, "web")
 	// a privileged (run-as) service
-	if err := create(w, "alice", "priv", nil); err != nil {
+	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceApproveRunAs, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
@@ -135,10 +135,13 @@ func TestGrantCoversProposedService(t *testing.T) {
 	if err := create(w, "bob", "mine", nil); err != nil {
 		t.Fatalf("granted create: %v", err)
 	}
-	if err := create(w, "bob", "ws", func(p *api.ServiceCreateParams) {
-		p.Kind = "workspace"
-		p.ExecStart = []string{"/aircreach/workspace/ws/run"}
+	if err := create(w, "bob", "ws", func(s *api.ServiceSpec) {
+		s.Kind = "workspace"
+		s.Exec.Argv = []string{"/aircreach/workspace/ws/run"}
 	}); Code(err) != api.CodeDenied {
+		t.Fatalf("create outside granted kinds: %v", err)
+	}
+	if err := create(w, "bob", "relaxed", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
 		t.Fatalf("create outside granted kinds: %v", err)
 	}
 }

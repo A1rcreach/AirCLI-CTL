@@ -34,10 +34,10 @@ func TestAbortReplaysUndoInReverse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op.Undo(ctx, Step{Kind: UnitStop, Unit: "u1"})
+	op.Undo(ctx, Step{Kind: ServiceStop, Unit: "u1"})
 	op.Undo(ctx, Step{Kind: RemoveFile, Path: "/f"})
 	op.Abort(ctx, nil)
-	if len(fx.steps) != 2 || fx.steps[0].Kind != RemoveFile || fx.steps[1].Kind != UnitStop {
+	if len(fx.steps) != 2 || fx.steps[0].Kind != RemoveFile || fx.steps[1].Kind != ServiceStop {
 		t.Fatalf("undo order %+v", fx.steps)
 	}
 	if op.Record().State != RolledBack {
@@ -49,7 +49,7 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 	j, fx, db := setup(t)
 	ctx := context.Background()
 	a, _ := j.Begin(ctx, "a", "s1", 1, nil, nil)
-	a.Undo(ctx, Step{Kind: UnitStop, Unit: "u"})
+	a.Undo(ctx, Step{Kind: ServiceStop, Unit: "u"})
 	a.Applied(ctx)
 	b, _ := j.Begin(ctx, "b", "s2", 1, nil, nil)
 	b.Applied(ctx)

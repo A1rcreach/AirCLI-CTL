@@ -1,6 +1,8 @@
-// Package service implements the service use cases: managed services
-// (create → install → lifecycle → uninstall → delete), adoption of external
-// units, registrations, run-as/sandbox exceptions, backups and status.
+// Package service implements the service use cases on the service
+// contract: managed services (create → install → lifecycle → uninstall →
+// delete), adoption of external units, registrations, run-as/sandbox
+// exceptions, backups and status. It drives runtimes only through
+// port.Backend; it never touches units or unit files directly.
 package service
 
 import (
@@ -21,33 +23,45 @@ import (
 
 // Module is the service use-case module.
 type Module struct {
-	Env       kit.Env
-	Store     port.Store
-	Journal   *journal.Journal
-	Units     port.Units
-	UnitFiles port.UnitFiles
-	Files     port.Files
-	Accounts  port.Accounts
-	Dropped   port.Dropped
-	Ports     port.Ports
+	Env      kit.Env
+	Store    port.Store
+	Journal  *journal.Journal
+	Backends port.Backends
+	Files    port.Files
+	Accounts port.Accounts
+	Dropped  port.Dropped
+	Ports    port.Ports
+	// HostUnits lists the host's service units for "service list --all"
+	// (wired by the composition root; nil = not available).
+	HostUnits func(ctx context.Context) ([]port.UnitListEntry, error)
 	// Drift returns the drifted fields per service (wired to the
 	// reconcile module by the composition root).
 	Drift func(ctx context.Context) (map[string][]string, error)
 }
+
+// writeOps are the module's write operations (each has a recoverer).
+var writeOps = []api.Op{api.OpServiceCreate, api.OpServiceUpdate, api.OpServiceDelete, api.OpServiceInstall,
+	api.OpServiceStart, api.OpServiceStop, api.OpServiceRestart, api.OpServiceEnable, api.OpServiceDisable,
+	api.OpServiceUninstall, api.OpServiceBackup, api.OpServiceAdopt, api.OpServiceRestore, api.OpServiceRegister,
+	api.OpServiceApproveRunAs, api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox,
+	api.OpServiceSetDesired}
 
 // Defs returns the module's operations.
 func (m *Module) Defs() []kit.OpDef {
 	one := m.resource
 	return []kit.OpDef{
 		{Op: api.OpServiceCreate, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceUpdate, Resource: m.updateResource, Handler: m.update},
 		{Op: api.OpServiceDelete, Resource: one, Handler: m.delete},
 		{Op: api.OpServiceInstall, Resource: one, Handler: m.install},
 		{Op: api.OpServiceStart, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
 		{Op: api.OpServiceStop, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
 		{Op: api.OpServiceRestart, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceEnable, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
 		{Op: api.OpServiceDisable, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
 		{Op: api.OpServiceUninstall, Resource: one, Handler: m.uninstall},
 		{Op: api.OpServiceList, Resource: kit.NoResource, Handler: m.list},
+		{Op: api.OpServiceShow, Resource: one, Handler: m.show},
 		{Op: api.OpServiceStatus, Resource: one, Handler: m.status},
 		{Op: api.OpServiceLogs, Resource: one, Handler: m.logs},
 		{Op: api.OpServiceUnit, Resource: one, Handler: m.unit},
@@ -89,24 +103,38 @@ func (m *Module) resource(_ context.Context, tx port.Tx, _ access.Subject, param
 	return kit.ServiceResource(tx, targetName(params), m.Env.Ops())
 }
 
-// createResource adds the facts of the proposed spec: identity carried
-// over from an existing record (approved identities are kept), otherwise
-// the ops identity; approvals carried over as well.
+// createResource adds the facts the proposed contract would have.
 func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
 	r, err := kit.ServiceResource(tx, p.Name, m.Env.Ops())
 	if err != nil {
 		return r, err
 	}
-	s := svc.Spec{Name: p.Name, Kind: p.Kind}
-	var approvals []string
-	var revision int64
-	if r.Service != nil {
-		s.User, s.Group = r.Service.RunUser, r.Service.RunGroup
-		approvals, revision = r.Service.Approvals, r.Service.Revision
+	s, err := specFromAPI(p.ServiceSpec)
+	if err != nil {
+		return r, err
 	}
-	s.Normalize(m.Env.OpsUser, m.Env.OpsGroup)
-	f := svc.Proposed(s, svc.OriginManaged, approvals, revision, m.Env.Ops())
+	s.Normalize(svc.OriginManaged, m.Env.Ops())
+	f := svc.Proposed(s, svc.OriginManaged, nil, 0, m.Env.Ops())
+	r.Proposed = &f
+	return r, nil
+}
+
+// updateResource loads the existing service and adds the facts of the
+// replacement contract (approvals carried over: the policy sees whether
+// the result is still plain).
+func (m *Module) updateResource(_ context.Context, tx port.Tx, _ access.Subject, params any) (access.Resource, error) {
+	p := params.(*api.ServiceUpdateParams)
+	r, err := kit.ServiceResource(tx, p.Spec.Name, m.Env.Ops())
+	if err != nil || r.Service == nil {
+		return r, err
+	}
+	s, err := specFromAPI(p.Spec)
+	if err != nil {
+		return r, err
+	}
+	s.Normalize(r.Service.Origin, m.Env.Ops())
+	f := svc.Proposed(s, r.Service.Origin, r.Service.Approvals, r.Service.Revision, m.Env.Ops())
 	r.Proposed = &f
 	return r, nil
 }
@@ -116,16 +144,15 @@ func (m *Module) createResource(_ context.Context, tx port.Tx, _ access.Subject,
 // before each side effect, so rollback restores the previous live state.
 func (m *Module) Recoverers() map[string]journal.Recoverer {
 	out := map[string]journal.Recoverer{}
-	for _, op := range []api.Op{api.OpServiceCreate, api.OpServiceDelete, api.OpServiceInstall, api.OpServiceStart,
-		api.OpServiceStop, api.OpServiceRestart, api.OpServiceDisable, api.OpServiceUninstall, api.OpServiceBackup,
-		api.OpServiceAdopt, api.OpServiceRestore, api.OpServiceRegister, api.OpServiceApproveRunAs,
-		api.OpServiceRevokeRunAs, api.OpServiceApproveSandbox, api.OpServiceRevokeSandbox, api.OpServiceSetDesired} {
+	for _, op := range writeOps {
 		out[string(op)] = journal.Recoverer{}
 	}
 	return out
 }
 
-func unitName(name string) string { return name + ".service" }
+func (m *Module) backend(rec svc.Record) (port.Backend, error) {
+	return m.Backends.For(rec.Spec.Backend)
+}
 
 func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]svc.Approval, error) {
 	if err := validate.ServiceName(name); err != nil {
@@ -141,39 +168,49 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 			}
 			return err
 		}
-		for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-			a, err := tx.GetApproval(name, k)
-			if err == nil {
-				apps[k] = a
-			} else if !errors.Is(err, port.ErrNotFound) {
-				return err
-			}
-		}
-		return nil
+		apps, err = approvals(tx, name)
+		return err
 	})
 	return rec, apps, err
+}
+
+func approvals(tx port.Tx, name string) (map[string]svc.Approval, error) {
+	apps := map[string]svc.Approval{}
+	for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
+		a, err := tx.GetApproval(name, k)
+		if err == nil {
+			apps[k] = a
+		} else if !errors.Is(err, port.ErrNotFound) {
+			return nil, err
+		}
+	}
+	return apps, nil
+}
+
+func kinds(apps map[string]svc.Approval) []string {
+	out := make([]string, 0, len(apps))
+	for k := range apps {
+		out = append(out, k)
+	}
+	return out
 }
 
 // plain reports whether a service is plain (see service.Facts). It is a
 // property of the service used for validation (auto policy) and display,
 // never an authorization decision.
 func (m *Module) plain(rec svc.Record, apps map[string]svc.Approval) bool {
-	kinds := make([]string, 0, len(apps))
-	for k := range apps {
-		kinds = append(kinds, k)
-	}
-	return svc.Classify(rec, kinds, m.Env.Ops()).Plain
+	return svc.Classify(rec, kinds(apps), m.Env.Ops()).Plain
 }
 
 // unchanged returns a Begin check that fails if the record moved.
 func unchanged(rec svc.Record) func(port.Tx) error {
 	return func(tx port.Tx) error {
-		cur, err := tx.GetService(rec.Name)
+		cur, err := tx.GetService(rec.Name())
 		if err != nil {
 			return err
 		}
 		if cur.Revision != rec.Revision {
-			return kit.Conflict("service %s changed concurrently (revision %d, expected %d)", rec.Name, cur.Revision, rec.Revision)
+			return kit.Conflict("service %s changed concurrently (revision %d, expected %d)", rec.Name(), cur.Revision, rec.Revision)
 		}
 		return nil
 	}

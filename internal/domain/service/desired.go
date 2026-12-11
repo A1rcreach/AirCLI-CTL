@@ -14,58 +14,43 @@ const (
 
 // Correction policies (what reconcile may do about drift).
 const (
-	PolicyReport = "report" // report and record events only (default)
+	PolicyReport = "report" // report only (default)
 	PolicyApply  = "apply"  // an admin applies a plan bound to the observed state
-	PolicyAuto   = "auto"   // the daemon runs safe corrections itself
+	PolicyAuto   = "auto"   // the reconciler corrects (managed plain services only)
 )
 
 // Policies lists the valid policies.
 var Policies = map[string]bool{PolicyReport: true, PolicyApply: true, PolicyAuto: true}
 
-// Desired is the declared runtime state of a service. The run identity is
-// Spec.User/Spec.Group; everything else reconcile compares lives here.
+// Desired is the runtime state reconcile converges to.
 type Desired struct {
-	// State is running|stopped; "" only for a registration without a unit.
-	State string `json:"state"`
-	// Enabled says whether the unit must be enabled; nil = not checked
-	// (registrations only).
-	Enabled *bool `json:"enabled"`
-	// Ports are TCP ports the service itself must be listening on.
-	Ports []int `json:"ports"`
-	// DependsOn is reserved: stored and shown, but not enforced, not
-	// ordered and not part of drift detection.
-	DependsOn []string `json:"depends_on"`
-	// Policy is report|apply|auto.
-	Policy string `json:"policy"`
+	State   string `json:"state"`   // running|stopped; "" only for a registration without a unit
+	Enabled *bool  `json:"enabled"` // nil = not checked (registrations)
+	Policy  string `json:"policy"`  // report|apply|auto
 }
 
 // Bool returns a pointer to b (for Desired.Enabled).
 func Bool(b bool) *bool { return &b }
 
-// Normalize fills defaults for a managed service: running, enabled, report.
-func (d *Desired) Normalize() {
-	if d.State == "" {
-		d.State = RunRunning
-	}
-	if d.Enabled == nil {
-		d.Enabled = Bool(true)
-	}
+func (d *Desired) normalize(origin Origin, hasUnit bool) {
 	if d.Policy == "" {
 		d.Policy = PolicyReport
 	}
-	if d.Ports == nil {
-		d.Ports = []int{}
+	if origin == OriginRegistered && !hasUnit {
+		return
 	}
-	if d.DependsOn == nil {
-		d.DependsOn = []string{}
+	if d.State == "" {
+		d.State = RunRunning
+	}
+	if d.Enabled == nil && origin != OriginRegistered {
+		d.Enabled = Bool(true)
 	}
 }
 
-// Validate checks the desired state of service name with the given origin.
-// Registrations are records of things airctl does not manage: they can
-// only be reported on. Whether "auto" is allowed also depends on approvals
-// (see Plain); the use case checks that.
-func (d Desired) Validate(name, origin string) error {
+// Validate checks the desired state for origin. Whether "auto" is allowed
+// also depends on the service being plain (see Facts); the use case checks
+// that against the classified facts.
+func (d Desired) Validate(origin Origin) error {
 	switch {
 	case d.State == RunRunning || d.State == RunStopped:
 	case d.State == "" && origin == OriginRegistered:
@@ -83,29 +68,6 @@ func (d Desired) Validate(name, origin string) error {
 	}
 	if d.Policy == PolicyAuto && origin != OriginManaged {
 		return &validate.Error{Msg: "policy auto is only for services airctl renders itself (origin managed)"}
-	}
-	if len(d.Ports) > 32 {
-		return &validate.Error{Msg: "at most 32 ports"}
-	}
-	seen := map[int]bool{}
-	for _, p := range d.Ports {
-		if p < 1 || p > 65535 || seen[p] {
-			return &validate.Error{Msg: fmt.Sprintf("invalid or duplicate port %d", p)}
-		}
-		seen[p] = true
-	}
-	// depends_on is reserved and not checked for meaning; only bounded
-	// so it stays plain printable data.
-	if len(d.DependsOn) > 16 {
-		return &validate.Error{Msg: "at most 16 depends_on entries"}
-	}
-	for _, r := range d.DependsOn {
-		if r == "" || len(r) > 255 {
-			return &validate.Error{Msg: "depends_on entries must be 1..255 bytes"}
-		}
-		if err := validate.NoControl(r, "depends_on"); err != nil {
-			return err
-		}
 	}
 	return nil
 }

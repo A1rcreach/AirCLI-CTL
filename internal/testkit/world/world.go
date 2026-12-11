@@ -13,9 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
+	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/backendsel"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/core"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -33,6 +37,7 @@ type World struct {
 	Layout     layout.Layout
 	DB         *sqlite.DB
 	DBPath     string
+	ProcRoot   string // the /proc the nohup backend reads
 	Files      *fakes.Files
 	Accounts   *fakes.Accounts
 	UnitFiles  *fakes.UnitFiles
@@ -101,6 +106,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Packages = &fakes.Packages{Installed_: map[string]bool{}}
 	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
+	w.ProcRoot = t.TempDir() // an empty /proc: no nohup process runs
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
 	w.start()
@@ -115,7 +121,9 @@ func (w *World) start() {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	app, err := core.Build(core.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Now: time.Now, Log: log,
-		Store: db, Files: w.Files, Units: w.Units, UnitFiles: w.UnitFiles, Accounts: w.Accounts,
+		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts,
+		Backends: backendsel.New(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
+			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get",

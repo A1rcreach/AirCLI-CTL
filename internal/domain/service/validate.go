@@ -1,0 +1,266 @@
+package service
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+)
+
+var (
+	envKeyRe    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	secretKeyRe = regexp.MustCompile(`(?i)token|secret|passw|apikey|api_key|auth|credential|private`)
+	// a flag naming a secret: --token, --api-key=…, -password …
+	secretFlagRe = regexp.MustCompile(`(?i)^-{1,2}[a-z0-9_-]*(token|secret|passw|apikey|api[_-]key|auth|credential|private)[a-z0-9_-]*(=|$)`)
+	credNameRe   = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
+	containerRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+)
+
+func invalid(format string, a ...any) error { return &validate.Error{Msg: fmt.Sprintf(format, a...)} }
+func unsafe(format string, a ...any) error {
+	return &validate.Error{Msg: fmt.Sprintf(format, a...), Unsafe: true}
+}
+
+// Validate checks a normalized spec for origin (the matrix of
+// docs/architecture/modules.md §1.3). Secret-looking plain values are
+// refused as unsafe without echoing the value.
+func (s Spec) Validate(origin Origin) error {
+	if err := validate.ServiceName(s.Name); err != nil {
+		return err
+	}
+	if s.Name == "airctl" || strings.HasPrefix(s.Name, "airctl-") {
+		return invalid("service names airctl and airctl-* are reserved")
+	}
+	if !Kinds[s.Kind] {
+		return invalid("invalid kind %q", s.Kind)
+	}
+	if s.Description != "" {
+		if err := validate.Text(s.Description, "description", 200); err != nil {
+			return err
+		}
+	}
+	switch origin {
+	case OriginManaged, OriginAdopted:
+		if s.Backend != BackendSystemd {
+			return invalid("backend %q cannot run a %s service (only systemd)", s.Backend, origin)
+		}
+		if err := s.Run.validate(); err != nil {
+			return err
+		}
+		if err := s.Exec.validate(); err != nil {
+			return err
+		}
+		if origin == OriginManaged && s.Unit.Name != UnitName(s.Name) {
+			return invalid("a managed service's unit is %s", UnitName(s.Name))
+		}
+		if origin == OriginAdopted {
+			if err := validate.UnitName(s.Unit.Name); err != nil {
+				return err
+			}
+		}
+		if err := s.Unit.validate(); err != nil {
+			return err
+		}
+		if err := validateCredentials(s.Credentials, len(s.Exec.Argv)); err != nil {
+			return err
+		}
+	case OriginRegistered:
+		if s.Backend != BackendSystemd && s.Backend != BackendNohup {
+			return invalid("invalid backend %q (systemd|nohup)", s.Backend)
+		}
+		if s.Run != (RunIdentity{}) {
+			if err := s.Run.validate(); err != nil {
+				return err
+			}
+		}
+		if len(s.Exec.Argv) > 0 || len(s.Exec.Env) > 0 || len(s.Exec.EnvPaths) > 0 || (s.Exec.WorkingDir != "" && s.Exec.WorkingDir != ".") {
+			return invalid("a registered service has no exec: airctl does not start it")
+		}
+		if s.Unit.Name != "" {
+			if err := validate.UnitName(s.Unit.Name); err != nil {
+				return err
+			}
+			if s.Backend == BackendNohup {
+				return invalid("a nohup service has no unit")
+			}
+		}
+		if s.Unit.Restart != "" || s.Unit.RestartSec != 0 || s.Unit.Hardening != "" || len(s.Unit.ReadWritePaths) > 0 {
+			return invalid("a registered service has no unit configuration: airctl does not render it")
+		}
+		if len(s.Credentials) > 0 {
+			return invalid("a registered service cannot receive credentials: airctl does not deliver to what it does not run")
+		}
+	default:
+		return invalid("invalid origin %q", origin)
+	}
+	if err := s.Monitor.validate(); err != nil {
+		return err
+	}
+	if err := s.Desired.Validate(origin); err != nil {
+		return err
+	}
+	return validateDependsOn(s.DependsOn)
+}
+
+func (r RunIdentity) validate() error {
+	if err := validate.UserName(r.User, "run user"); err != nil {
+		return err
+	}
+	return validate.UserName(r.Group, "run group")
+}
+
+func (e Exec) validate() error {
+	if len(e.Argv) == 0 || len(e.Argv) > 64 {
+		return invalid("exec argv must have 1..64 arguments")
+	}
+	for i, a := range e.Argv {
+		if err := validate.NoControl(a, "exec argument"); err != nil {
+			return err
+		}
+		if len(a) > 4096 || (i == 0 && a == "") {
+			return invalid("invalid exec argument %d", i)
+		}
+	}
+	if bin := e.Argv[0]; strings.HasPrefix(bin, "/") {
+		if err := validate.AbsPath(bin); err != nil {
+			return err
+		}
+	} else if err := validate.RelPath(bin, false); err != nil {
+		return invalid("exec argv[0] must be absolute or relative to the service directory")
+	}
+	for i := 1; i < len(e.Argv); i++ {
+		a := e.Argv[i]
+		if secretFlagRe.MatchString(a) || a == "-t" {
+			if strings.Contains(a, "=") || i+1 < len(e.Argv) {
+				return unsafe("exec argument %d passes a secret on the command line; use credentials (deliver arg:N)", i)
+			}
+		}
+	}
+	if err := validate.RelPath(e.WorkingDir, true); err != nil {
+		return err
+	}
+	for k, v := range e.EnvPaths {
+		if !EnvPathKeys[k] {
+			return invalid("unsupported env path key %q", k)
+		}
+		if err := validate.RelPath(v, true); err != nil {
+			return err
+		}
+	}
+	for k, v := range e.Env {
+		if !envKeyRe.MatchString(k) || EnvPathKeys[k] {
+			return invalid("invalid environment key %q", k)
+		}
+		if secretKeyRe.MatchString(k) {
+			return unsafe("environment variable %s looks like a secret; use credentials (deliver env:%s)", k, k)
+		}
+		if err := validate.NoControl(v, "environment value"); err != nil {
+			return err
+		}
+		if len(v) > 4096 {
+			return invalid("environment value of %s too long", k)
+		}
+	}
+	return nil
+}
+
+func (u UnitConfig) validate() error {
+	if !Restarts[u.Restart] {
+		return invalid("invalid restart %q", u.Restart)
+	}
+	if u.RestartSec < 1 || u.RestartSec > 600 {
+		return invalid("restart_sec must be 1..600")
+	}
+	if u.Hardening != HardeningStrict && u.Hardening != HardeningRelaxed {
+		return invalid("invalid hardening %q (strict|relaxed)", u.Hardening)
+	}
+	if len(u.ReadWritePaths) > 32 {
+		return invalid("at most 32 read_write_paths")
+	}
+	for _, p := range u.ReadWritePaths {
+		if err := validate.RelPath(p, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCredentials(cs []Credential, argc int) error {
+	if len(cs) > 16 {
+		return invalid("at most 16 credentials")
+	}
+	seen := map[string]bool{}
+	for _, c := range cs {
+		if !credNameRe.MatchString(c.Name) || seen[c.Name] {
+			return invalid("invalid or duplicate credential name %q", c.Name)
+		}
+		seen[c.Name] = true
+		if _, err := secretref.Parse(c.Ref); err != nil {
+			return invalid("credential %s: %v", c.Name, err)
+		}
+		switch {
+		case c.Deliver == "file":
+		case strings.HasPrefix(c.Deliver, "env:"):
+			k := strings.TrimPrefix(c.Deliver, "env:")
+			if !envKeyRe.MatchString(k) || EnvPathKeys[k] {
+				return invalid("credential %s: invalid environment key %q", c.Name, k)
+			}
+		case strings.HasPrefix(c.Deliver, "arg:"):
+			n, err := strconv.Atoi(strings.TrimPrefix(c.Deliver, "arg:"))
+			if err != nil || n < 1 || n >= argc {
+				return invalid("credential %s: arg index must name an existing argument (1..%d)", c.Name, argc-1)
+			}
+		default:
+			return invalid("credential %s: deliver must be file, env:KEY or arg:N", c.Name)
+		}
+	}
+	return nil
+}
+
+func (m MonitorScope) validate() error {
+	if len(m.Paths) > 64 || len(m.ExternalDeps) > 64 {
+		return invalid("at most 64 monitor paths and 64 external deps")
+	}
+	for _, p := range append(append([]string{}, m.Paths...), m.ExternalDeps...) {
+		if err := validate.AbsPath(p); err != nil {
+			return err
+		}
+	}
+	if len(m.Ports) > 32 {
+		return invalid("at most 32 ports")
+	}
+	seen := map[int]bool{}
+	for _, p := range m.Ports {
+		if p < 1 || p > 65535 || seen[p] {
+			return invalid("invalid or duplicate port %d", p)
+		}
+		seen[p] = true
+	}
+	if len(m.Containers) > 16 {
+		return invalid("at most 16 containers")
+	}
+	for _, c := range m.Containers {
+		if !containerRe.MatchString(c) {
+			return invalid("invalid container name %q", c)
+		}
+	}
+	return nil
+}
+
+func validateDependsOn(ds []string) error {
+	if len(ds) > 16 {
+		return invalid("at most 16 depends_on entries")
+	}
+	for _, r := range ds {
+		if r == "" || len(r) > 255 {
+			return invalid("depends_on entries must be 1..255 bytes")
+		}
+		if err := validate.NoControl(r, "depends_on"); err != nil {
+			return err
+		}
+	}
+	return nil
+}

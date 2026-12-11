@@ -143,9 +143,13 @@ func notPlainWhy(f service.Facts) string {
 	case len(f.Approvals) > 0:
 		return ": has " + strings.Join(f.Approvals, ", ") + " approval"
 	case f.Origin != service.OriginManaged:
-		return ": origin " + f.Origin
+		return ": origin " + string(f.Origin)
 	case f.Kind == "system":
 		return ": kind system"
+	case f.Backend != service.BackendSystemd:
+		return ": backend " + string(f.Backend)
+	case f.Hardening != service.HardeningStrict:
+		return ": hardening " + f.Hardening
 	default:
 		return ": runs as " + f.RunUser + ":" + f.RunGroup
 	}

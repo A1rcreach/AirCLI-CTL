@@ -53,7 +53,7 @@ func Executable(action string) bool {
 // Target is the desired side of one service.
 type Target struct {
 	Name     string
-	Origin   string
+	Origin   service.Origin
 	Unit     string
 	Revision int64
 	// Rendered is true for installed managed/adopted services: airctl
@@ -65,6 +65,7 @@ type Target struct {
 	User, Group string
 	UID, GID    int64
 	Desired     service.Desired
+	Ports       []int // TCP ports the service must listen on (monitor scope)
 	Containers  []string
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
@@ -212,7 +213,7 @@ func Diff(t Target, o Observed) []Drift {
 			add("enabled", "disabled", fs, ActDisable, RiskLow)
 		}
 	}
-	ports := append([]int(nil), t.Desired.Ports...)
+	ports := append([]int(nil), t.Ports...)
 	sort.Ints(ports)
 	for _, p := range ports {
 		field := "port:" + strconv.Itoa(p)

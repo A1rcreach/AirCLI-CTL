@@ -60,7 +60,7 @@ func TestSEC_C1c_WhoamiRoles(t *testing.T) {
 func TestSEC_C2_RestoreOnlyRegisteredBackup(t *testing.T) {
 	orig := "[Unit]\nDescription=external c2\n[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	writeUnit(t, "extc2.service", orig)
-	ok(t, "adm1", "service", "create", "extc2", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	ok(t, "adm1", "service", "create", "extc2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "adm1", "service", "adopt", "extc2.service", "--name", "extc2", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "install", "extc2", "--yes")
 	installed := readFile(t, "/etc/systemd/system/extc2.service")
@@ -84,7 +84,7 @@ func TestSEC_C2_RestoreOnlyRegisteredBackup(t *testing.T) {
 }
 
 func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
-	ok(t, "alice", "service", "create", "c3", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data", "--yes")
+	ok(t, "alice", "service", "create", "c3", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
 	link := root + "/server/c3/data/etc"
 	must("ln", "-s", "/etc", link)
 	must("chown", "-h", "ops:ops", link)
@@ -167,20 +167,23 @@ func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {
 
 func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svch1")
-	ok(t, "adm1", "service", "create", "h1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
-	deny(t, api.CodeDenied, "alice", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes") // H1a
-	for _, ug := range [][2]string{{"root", "root"}, {"adm1", "adm1"}, {"svch1", "root"}, {"svch1", "sudo"}} {                              // H1c
-		deny(t, api.CodeUnsafe, "adm1", "service", "run-as", "approve", "h1", "--user", ug[0], "--group", ug[1], "--reason", "x", "--yes")
+	h1 := []string{"service", "create", "h1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svch1", "--run-group", "ops", "--yes"}
+	deny(t, api.CodeDenied, "alice", h1...)                                                                    // H1a: a grant does not cover a privileged contract
+	for _, ug := range [][2]string{{"root", "root"}, {"adm1", "adm1"}, {"svch1", "root"}, {"svch1", "sudo"}} { // H1c
+		deny(t, api.CodeUnsafe, "adm1", "service", "create", "h1x", "--kind", "server", "--exec", "/usr/bin/sleep", "--run-user", ug[0], "--run-group", ug[1], "--yes")
 	}
+	ok(t, "adm1", h1...)
+	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes") // no approval yet
+	deny(t, api.CodeDenied, "alice", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "x", "--yes")
+	deny(t, api.CodeConflict, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes")
 	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "own uid", "--yes")
-	// H1b: changing the spec after approval invalidates it
-	ok(t, "adm1", "service", "create", "h1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "1000", "--yes")
+	// H1b: changing what runs after approval invalidates it
+	if r := updateSpec(t, "adm1", "h1", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/usr/bin/sleep", "1000"} }); r.Code != 0 {
+		t.Fatalf("update: %s", r)
+	}
 	must("chown", "root:root", root+"/server/h1")
 	must("chmod", "0755", root+"/server/h1")
-	r := as("adm1", "service", "install", "h1", "--yes")
-	if r.Code == 0 {
-		t.Fatalf("install with stale approval: %s", r)
-	}
+	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes")
 	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
 	ok(t, "adm1", "service", "install", "h1", "--yes")
 	var ps string
@@ -194,6 +197,7 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 		t.Fatalf("h1 not running as svch1:\n%s", ps)
 	}
 	deny(t, api.CodeDenied, "alice", "service", "stop", "h1", "--yes")
+	deny(t, api.CodeConflict, "adm1", "service", "run-as", "revoke", "h1", "--yes") // installed
 }
 
 func TestSEC_H2_DatabaseIsRootOnly(t *testing.T) {
@@ -220,17 +224,27 @@ func TestSEC_H3_PrivilegedGroups(t *testing.T) {
 
 func TestSEC_M2_ExceptionTreeMustBeSealed(t *testing.T) {
 	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svcm2")
-	ok(t, "adm1", "service", "create", "m2", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	ok(t, "adm1", "service", "create", "m2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svcm2", "--run-group", "svcm2", "--yes")
 	ok(t, "adm1", "service", "run-as", "approve", "m2", "--user", "svcm2", "--group", "svcm2", "--reason", "x", "--yes")
 	deny(t, api.CodeUnsafe, "adm1", "service", "install", "m2", "--yes") // dir is 2770 root:ops
 }
 
 func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
-	ok(t, "alice", "service", "create", "m3", "--kind", "server", "--exec-start", "/usr/bin/printenv", "--exec-start", "API_TOKEN",
-		"--env", "API_TOKEN=s3cr3t-value", "--restart", "no", "--yes")
+	// secrets never enter the contract, and the refusal does not echo them
+	for _, args := range [][]string{
+		{"--exec", "/usr/bin/printenv", "--env", "API_TOKEN=s3cr3t-value"},
+		{"--exec", "/usr/bin/agent", "--exec", "--token=s3cr3t-value"},
+	} {
+		r := deny(t, api.CodeUnsafe, "alice", append([]string{"service", "create", "m3x", "--kind", "server", "--yes"}, args...)...)
+		if strings.Contains(r.Err+r.Out, "s3cr3t") {
+			t.Fatalf("refusal echoed the secret: %s", r)
+		}
+	}
+	ok(t, "alice", "service", "create", "m3", "--kind", "server", "--exec", "/usr/bin/echo", "--exec", "password=s3cr3t-value",
+		"--restart", "no", "--yes")
 	ok(t, "alice", "service", "install", "m3", "--yes")
-	if m, _ := stat(t, "/etc/systemd/system/m3.service"); m != 0o600 {
-		t.Fatalf("unit mode %o", m)
+	if m, _ := stat(t, "/etc/systemd/system/m3.service"); m != 0o644 {
+		t.Fatalf("unit mode %o (units carry no secrets)", m)
 	}
 	deny(t, api.CodeDenied, "alice", "service", "unit", "m3")
 	ok(t, "adm1", "service", "unit", "m3")
@@ -249,7 +263,7 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 }
 
 func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
-	ok(t, "alice", "service", "create", "l1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data", "--yes")
+	ok(t, "alice", "service", "create", "l1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
 	must("runuser", "-u", "ops", "--", "touch", root+"/server/l1/data/f")
 	must("chmod", "000", root+"/server/l1/data/f") // unreadable for ops → the drop is real
 	r := as("alice", "service", "backup", "l1", "--yes")

@@ -64,7 +64,7 @@ func TestCreateSeedAndReopen(t *testing.T) {
 func TestServiceCAS(t *testing.T) {
 	db := open(t)
 	ctx := context.Background()
-	r := service.Record{Name: "demo", Kind: "server", Origin: "managed", Spec: service.Spec{Name: "demo"}, State: "prepared"}
+	r := service.Record{Origin: service.OriginManaged, Spec: service.Spec{Name: "demo", Kind: "server", Backend: service.BackendSystemd}}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

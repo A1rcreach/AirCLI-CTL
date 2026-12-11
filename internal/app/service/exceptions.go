@@ -27,48 +27,54 @@ func (m *Module) dbOnly(c *kit.Call, op api.Op, subject string, plan any, check 
 	return o.ID(), nil
 }
 
+func reason(r string) error {
+	if err := validate.Text(r, "reason", 300); err != nil || strings.TrimSpace(r) == "" {
+		return kit.Invalid("a reason is required")
+	}
+	return nil
+}
+
+// approveRunAs binds a run-as approval to the current contract. The admin
+// names the identity being approved; it must be the contract's.
 func (m *Module) approveRunAs(c *kit.Call) (any, error) {
 	p := c.Params.(*api.ApproveRunAsParams)
-	if err := validate.Text(p.Reason, "reason", 300); err != nil || strings.TrimSpace(p.Reason) == "" {
-		return nil, kit.Invalid("a reason is required")
+	if err := reason(p.Reason); err != nil {
+		return nil, err
 	}
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
+	s := rec.Spec
 	if rec.Origin != svc.OriginManaged {
 		return nil, kit.Conflict("run-as exceptions apply to managed services only")
 	}
-	if rec.State == svc.StateInstalled {
-		return nil, kit.Conflict("service %s is installed; uninstall, approve, then install", p.Name)
+	if s.Run.User != p.User || s.Run.Group != p.Group {
+		return nil, kit.Conflict("service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Run.User, s.Run.Group, p.User, p.Group)
+	}
+	if s.Run.User == m.Env.OpsUser && s.Run.Group == m.Env.OpsGroup {
+		return nil, kit.Invalid("service %s runs as the ops identity; there is nothing to approve", p.Name)
 	}
 	if err := m.checkRunAs(p.User, p.Group); err != nil {
 		return nil, err
 	}
-	spec := rec.Spec
-	spec.User, spec.Group = p.User, p.Group
 	now := m.Env.Now().Unix()
 	id, err := m.dbOnly(c, api.OpServiceApproveRunAs, p.Name, p, unchanged(rec), func(tx port.Tx) error {
-		rec.Spec = spec
-		rec.UpdatedAt = now
-		if err := tx.PutService(rec, rec.Revision); err != nil {
-			return err
-		}
-		// A sandbox approval was bound to the old spec; it is now stale.
-		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(spec),
-			User: p.User, Group: p.Group, Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
+		return tx.PutApproval(svc.Approval{Service: p.Name, Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(s),
+			Reason: p.Reason, ApprovedByUID: c.Subject.UID, ApprovedBy: c.Subject.User, CreatedAt: now})
 	})
 	if err != nil {
 		return nil, err
 	}
 	m.publish(c.Ctx, "service.run_as_approved", p.Name, p.User+":"+p.Group)
-	return api.OpResult{OpID: id, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current spec)"}, nil
+	return api.OpResult{OpID: id, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
+// approveSandbox approves the relaxed hardening of the current contract.
 func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 	p := c.Params.(*api.ApproveSandboxParams)
-	if err := validate.Text(p.Reason, "reason", 300); err != nil || strings.TrimSpace(p.Reason) == "" {
-		return nil, kit.Invalid("a reason is required")
+	if err := reason(p.Reason); err != nil {
+		return nil, err
 	}
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
@@ -77,8 +83,8 @@ func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 	if rec.Origin != svc.OriginManaged {
 		return nil, kit.Conflict("sandbox exceptions apply to managed services only")
 	}
-	if rec.State == svc.StateInstalled {
-		return nil, kit.Conflict("service %s is installed; uninstall, approve, then install", p.Name)
+	if rec.Spec.Unit.Hardening != svc.HardeningRelaxed {
+		return nil, kit.Invalid("service %s has strict hardening; there is nothing to approve", p.Name)
 	}
 	now := m.Env.Now().Unix()
 	id, err := m.dbOnly(c, api.OpServiceApproveSandbox, p.Name, p, unchanged(rec), func(tx port.Tx) error {
@@ -89,9 +95,11 @@ func (m *Module) approveSandbox(c *kit.Call) (any, error) {
 		return nil, err
 	}
 	m.publish(c.Ctx, "service.sandbox_approved", p.Name, "")
-	return api.OpResult{OpID: id, Message: "NoNewPrivileges=no approved for " + p.Name + " (bound to the current spec)"}, nil
+	return api.OpResult{OpID: id, Message: "relaxed hardening approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
+// revoke deletes an approval. An installed service would keep running
+// with the revoked exception, so it must be uninstalled first.
 func (m *Module) revoke(kind string) kit.Handler {
 	op := api.OpServiceRevokeRunAs
 	if kind == svc.ApprovalSandbox {
@@ -106,17 +114,10 @@ func (m *Module) revoke(kind string) kit.Handler {
 		if _, ok := apps[kind]; !ok {
 			return nil, kit.NotFound("service %s has no %s approval", name, kind)
 		}
-		if rec.State == svc.StateInstalled {
+		if rec.Installed {
 			return nil, kit.Conflict("service %s is installed; uninstall it before revoking", name)
 		}
 		id, err := m.dbOnly(c, op, name, map[string]string{"kind": kind}, unchanged(rec), func(tx port.Tx) error {
-			if kind == svc.ApprovalRunAs {
-				rec.Spec.User, rec.Spec.Group = m.Env.OpsUser, m.Env.OpsGroup
-				rec.UpdatedAt = m.Env.Now().Unix()
-				if err := tx.PutService(rec, rec.Revision); err != nil {
-					return err
-				}
-			}
 			return tx.DeleteApproval(name, kind)
 		})
 		if err != nil {
@@ -129,49 +130,21 @@ func (m *Module) revoke(kind string) kit.Handler {
 
 func (m *Module) register(c *kit.Call) (any, error) {
 	p := c.Params.(*api.ServiceRegisterParams)
-	if err := validate.ServiceName(p.Name); err != nil {
-		return nil, err
-	}
-	if !svc.Kinds[p.Kind] {
-		return nil, kit.Invalid("invalid kind %q", p.Kind)
-	}
-	if err := validate.AbsPath(p.Target); err != nil {
-		return nil, err
-	}
-	if p.Unit != "" {
-		if err := validate.UnitName(p.Unit); err != nil {
-			return nil, err
-		}
-	}
-	desired := svc.Desired{Ports: p.Ports, DependsOn: []string{}, Policy: svc.PolicyReport}
-	if desired.Ports == nil {
-		desired.Ports = []int{}
-	}
-	if p.Unit != "" {
-		desired.State = svc.RunRunning
-	}
-	if err := desired.Validate(p.Name, svc.OriginRegistered); err != nil {
-		return nil, err
-	}
-	for _, x := range p.Paths {
-		if err := validate.AbsPath(x); err != nil {
-			return nil, err
-		}
-	}
-	for _, x := range p.Containers {
-		if err := validate.Label(x, "container"); err != nil {
-			return nil, err
-		}
-	}
 	if p.Note != "" {
 		if err := validate.Text(p.Note, "note", 300); err != nil {
 			return nil, err
 		}
 	}
+	s := svc.Spec{Name: p.Name, Kind: p.Kind, Backend: svc.BackendKind(p.Backend),
+		Run:     svc.RunIdentity{User: p.Run.User, Group: p.Run.Group},
+		Unit:    svc.UnitConfig{Name: p.Unit},
+		Monitor: svc.MonitorScope{Paths: p.Paths, Ports: p.Ports, Containers: p.Containers, ExternalDeps: p.ExternalDeps}}
+	s.Normalize(svc.OriginRegistered, m.Env.Ops())
+	if err := m.checkSpec(s, svc.OriginRegistered, nil); err != nil {
+		return nil, err
+	}
 	now := m.Env.Now().Unix()
-	rec := svc.Record{Name: p.Name, Kind: p.Kind, Origin: svc.OriginRegistered, Unit: p.Unit, State: svc.StatePrepared,
-		Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Target: p.Target, Desired: desired, Paths: p.Paths, Containers: p.Containers},
-		Note: p.Note, CreatedAt: now, UpdatedAt: now}
+	rec := svc.Record{Spec: s, Origin: svc.OriginRegistered, Note: p.Note, CreatedAt: now, UpdatedAt: now}
 	id, err := m.dbOnly(c, api.OpServiceRegister, p.Name, p, nil, func(tx port.Tx) error {
 		if err := m.unitUnclaimed(tx, p.Unit, p.Name); err != nil {
 			return err
@@ -184,7 +157,7 @@ func (m *Module) register(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, "service.registered", p.Name, p.Target)
+	m.publish(c.Ctx, "service.registered", p.Name, strings.Join(s.Monitor.Paths, ","))
 	return api.OpResult{OpID: id, Message: "service " + p.Name + " registered"}, nil
 }
 
@@ -198,15 +171,19 @@ func (m *Module) unitUnclaimed(tx port.Tx, unit, self string) error {
 		return err
 	}
 	for _, r := range all {
-		if r.Unit == unit && r.Name != self {
-			return kit.Conflict("unit %s already belongs to service %s", unit, r.Name)
+		if r.UnitName() == unit && r.Name() != self {
+			return kit.Conflict("unit %s already belongs to service %s", unit, r.Name())
 		}
 	}
 	return nil
 }
 
-// adopt backs up an external unit's original text so that the next install
-// replaces it with the hardened rendering and restore can bring it back.
+func (m *Module) originalPath(name, sum string) string {
+	return path.Join(m.Env.Layout.UnitBackups(), name+"-"+sum[:16]+".service")
+}
+
+// adopt saves an external unit's original text so that the next install
+// replaces it with the rendered contract and restore can bring it back.
 func (m *Module) adopt(c *kit.Call) (any, error) {
 	p := c.Params.(*api.ServiceAdoptParams)
 	if err := validate.UnitName(p.Unit); err != nil {
@@ -215,31 +192,32 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 	if !strings.HasSuffix(p.Unit, ".service") || strings.HasPrefix(p.Unit, "airctl") {
 		return nil, kit.Invalid("only non-airctl .service units can be adopted")
 	}
-	rec, apps, err := m.load(c.Ctx, p.Name)
+	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Origin != svc.OriginManaged || rec.State == svc.StateInstalled {
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+		return nil, err
+	}
+	if rec.Origin != svc.OriginManaged || rec.Installed {
 		return nil, kit.Conflict("adopt needs a created, not yet installed managed service %s (service create first)", p.Name)
 	}
-	if rec.Kind != p.Kind {
-		return nil, kit.Conflict("service %s has kind %s", p.Name, rec.Kind)
+	if rec.Kind() != p.Kind {
+		return nil, kit.Conflict("service %s has kind %s", p.Name, rec.Kind())
 	}
-	_ = apps
-	st, err := m.Units.Status(c.Ctx, p.Unit)
+	b, err := m.backend(rec)
 	if err != nil {
 		return nil, err
 	}
-	frag := st.FragmentPath
-	if !allowedFragment(frag, m.UnitFiles.Dir()) || path.Base(frag) != p.Unit {
-		return nil, kit.Unsafe("unit %s comes from %q, which airctl does not adopt", p.Unit, frag)
+	orig, err := b.ReadArtifact(c.Ctx, p.Unit)
+	if errors.Is(err, port.ErrNotFound) {
+		return nil, kit.NotFound("unit %s does not exist", p.Unit)
 	}
-	text, _, err := m.Files.ReadFile(frag, 1<<20)
 	if err != nil {
-		return nil, err
+		return nil, kit.Unsafe("%v", err)
 	}
-	sum := svc.TextDigest(text)
-	backup := path.Join(m.Env.Layout.UnitBackups(), p.Name+"-"+sum[:16]+".service")
+	sum := svc.TextDigest(orig.Body)
+	backup := m.originalPath(p.Name, sum)
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceAdopt), p.Name, c.Subject.UID, p, func(tx port.Tx) error {
 		if err := unchanged(rec)(tx); err != nil {
 			return err
@@ -261,7 +239,7 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 		return fail(err)
 	}
 	_ = m.Files.Remove(backup)
-	if err := m.Files.CreateExcl(backup, text, layout.PrivateFileMode, 0, 0); err != nil {
+	if err := m.Files.CreateExcl(backup, orig.Body, layout.PrivateFileMode, 0, 0); err != nil {
 		return fail(err)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
@@ -270,7 +248,7 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 	now := m.Env.Now().Unix()
 	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Origin = svc.OriginAdopted
-		rec.Unit = p.Unit
+		rec.Spec.Unit.Name = p.Unit
 		rec.UpdatedAt = now
 		if rec.Spec.Desired.Policy == svc.PolicyAuto {
 			rec.Spec.Desired.Policy = svc.PolicyApply // auto is for units airctl renders from scratch
@@ -278,72 +256,70 @@ func (m *Module) adopt(c *kit.Call) (any, error) {
 		if err := tx.PutService(rec, rec.Revision); err != nil {
 			return err
 		}
-		return tx.PutUnitBackup(svc.UnitBackup{Service: p.Name, Unit: p.Unit, SHA256: sum, Path: frag, CreatedAt: now})
+		return tx.PutOriginal(svc.ArtifactOriginal{Service: p.Name, Unit: p.Unit, SHA256: sum, Path: orig.Path, CreatedAt: now})
 	})
 	if err != nil {
 		return fail(err)
 	}
 	m.publish(c.Ctx, "service.adopted", p.Name, p.Unit)
-	return api.OpResult{OpID: op.ID(), Message: "unit " + p.Unit + " adopted by " + p.Name + "; original backed up (sha256 " + sum[:16] + "…). Run service install to apply the managed unit."}, nil
+	return api.OpResult{OpID: op.ID(), Message: "unit " + p.Unit + " adopted by " + p.Name + "; original saved (sha256 " + sum[:16] + "…). Run service install to apply the managed unit."}, nil
 }
 
-func allowedFragment(frag, unitDir string) bool {
-	for _, d := range []string{unitDir, "/lib/systemd/system", "/usr/lib/systemd/system"} {
-		if path.Dir(frag) == d {
-			return true
-		}
-	}
-	return false
-}
-
-// restore puts back the original unit recorded at adoption; only the backup
-// registered in the database is used and its sha256 must match (C2).
+// restore puts back the original saved at adoption; only the original
+// recorded in the database is used and its sha256 must match (C2).
 func (m *Module) restore(c *kit.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+		return nil, err
+	}
 	if rec.Origin != svc.OriginAdopted {
 		return nil, kit.Conflict("service %s is not adopted", name)
 	}
-	var ub svc.UnitBackup
-	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; ub, err = tx.GetUnitBackup(name); return err }); err != nil {
+	var orig svc.ArtifactOriginal
+	if err := m.Store.Read(c.Ctx, func(tx port.Tx) error { var err error; orig, err = tx.GetOriginal(name); return err }); err != nil {
 		return nil, err
 	}
-	sum := ub.SHA256
-	backup := path.Join(m.Env.Layout.UnitBackups(), name+"-"+sum[:16]+".service")
-	text, _, err := m.Files.ReadFile(backup, 1<<20)
+	text, _, err := m.Files.ReadFile(m.originalPath(name, orig.SHA256), 1<<20)
 	if err != nil {
-		return nil, kit.Unsafe("registered backup of %s is unreadable: %v", ub.Unit, err)
+		return nil, kit.Unsafe("saved original of %s is unreadable: %v", orig.Unit, err)
 	}
-	if svc.TextDigest(text) != sum {
-		return nil, kit.Unsafe("backup of %s does not match the sha256 recorded at adoption; refusing to restore", ub.Unit)
+	if svc.TextDigest(text) != orig.SHA256 {
+		return nil, kit.Unsafe("saved original of %s does not match the sha256 recorded at adoption; refusing to restore", orig.Unit)
 	}
-	unit := ub.Unit
-	etcPath := path.Join(m.UnitFiles.Dir(), unit)
-	before, err := m.Units.Status(c.Ctx, unit)
-	if err != nil && !errors.Is(err, port.ErrNotFound) {
+	s := rec.Spec
+	b, err := m.backend(rec)
+	if err != nil {
 		return nil, err
 	}
-	wasActive := before.ActiveState == "active"
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceRestore), name, c.Subject.UID, map[string]any{"unit": unit, "revision": rec.Revision}, unchanged(rec))
+	before, err := b.Observe(c.Ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	cur, err := currentArtifact(c.Ctx, b, orig.Unit)
+	if err != nil {
+		return nil, err
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceRestore), name, c.Subject.UID, map[string]any{"unit": orig.Unit, "revision": rec.Revision}, unchanged(rec))
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	cur, err := op.BackupFile(etcPath)
+	back, err := op.BackupArtifact(s.Backend, orig.Unit, cur)
 	if err != nil {
 		return fail(err)
 	}
 	var undo []journal.Step
-	if wasActive {
-		undo = append(undo, journal.Step{Kind: journal.UnitStart, Unit: unit})
+	if before.Active() {
+		undo = append(undo, step(journal.ServiceStart, s))
 	}
-	undo = append(undo, journal.Step{Kind: journal.UnitsReload}, cur)
-	if wasActive {
-		undo = append(undo, journal.Step{Kind: journal.UnitStop, Unit: unit})
+	undo = append(undo, back)
+	if before.Active() {
+		undo = append(undo, step(journal.ServiceStop, s))
 	}
 	if err := op.Undo(c.Ctx, undo...); err != nil {
 		return fail(err)
@@ -351,24 +327,16 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if wasActive {
-		if _, err := m.Units.Stop(c.Ctx, unit); err != nil {
+	if before.Active() {
+		if _, err := b.Stop(c.Ctx, orig.Unit); err != nil {
 			return fail(err)
 		}
 	}
-	if path.Dir(ub.Path) == m.UnitFiles.Dir() {
-		err = m.UnitFiles.Write(unit, text, 0o644)
-	} else {
-		err = m.UnitFiles.Remove(unit) // the original lives in /lib; drop our override
-	}
-	if err != nil {
+	if err := b.Restore(c.Ctx, port.Original{Name: orig.Unit, Body: text, Path: orig.Path}); err != nil {
 		return fail(err)
 	}
-	if err := m.Units.Reload(c.Ctx); err != nil {
-		return fail(err)
-	}
-	if wasActive {
-		if _, err := m.Units.Start(c.Ctx, unit); err != nil {
+	if before.Active() {
+		if _, err := b.Start(c.Ctx, orig.Unit); err != nil {
 			return fail(err)
 		}
 	}
@@ -377,18 +345,18 @@ func (m *Module) restore(c *kit.Call) (any, error) {
 	}
 	err = op.Commit(c.Ctx, func(tx port.Tx) error {
 		rec.Origin = svc.OriginManaged
-		rec.Unit = unitName(name)
-		rec.State = svc.StatePrepared
-		rec.UnitDigest = ""
+		rec.Spec.Unit.Name = svc.UnitName(name)
+		rec.Installed = false
+		rec.ArtifactDigest = ""
 		rec.UpdatedAt = m.Env.Now().Unix()
 		if err := tx.PutService(rec, rec.Revision); err != nil {
 			return err
 		}
-		return tx.DeleteUnitBackup(name)
+		return tx.DeleteOriginal(name)
 	})
 	if err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "service.restored", name, unit)
-	return api.OpResult{OpID: op.ID(), Message: "original unit " + unit + " restored"}, nil
+	m.publish(c.Ctx, "service.restored", name, orig.Unit)
+	return api.OpResult{OpID: op.ID(), Message: "original unit " + orig.Unit + " restored"}, nil
 }

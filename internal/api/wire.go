@@ -44,6 +44,8 @@ const (
 	CodeUnit     Code = "AIR-UNIT"
 	CodeExec     Code = "AIR-EXEC"
 	CodeInternal Code = "AIR-INTERNAL"
+	// CodeUnsupported: the service's backend cannot do this (nohup is observe-only).
+	CodeUnsupported Code = "AIR-UNSUPPORTED"
 )
 
 // ExitCode maps an error code to the CLI exit status.

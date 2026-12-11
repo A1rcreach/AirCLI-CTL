@@ -11,8 +11,8 @@ func target() Target {
 	return Target{Name: "web", Origin: service.OriginManaged, Unit: "web.service", Revision: 3, Rendered: true,
 		UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/server/web/run", "--port", "8080"},
 		User: "ops", Group: "ops", UID: 1001, GID: 1001, Plain: true,
-		Desired: service.Desired{State: service.RunRunning, Enabled: service.Bool(true), Ports: []int{8080},
-			DependsOn: []string{"db.service"}, Policy: service.PolicyReport}}
+		Desired: service.Desired{State: service.RunRunning, Enabled: service.Bool(true), Policy: service.PolicyReport},
+		Ports:   []int{8080}}
 }
 
 func observed() Observed {
@@ -40,14 +40,14 @@ func TestDiff(t *testing.T) {
 		{"stopped outside airctl", nil, func(o *Observed) {
 			o.ActiveState, o.SubState, o.Process, o.Listeners = "inactive", "dead", nil, nil
 		}, []want{{"state", ActStart, RiskLow, PermitReport, false}, {"port:8080", ActInvestigate, RiskMedium, PermitReport, false}}},
-		{"stopped, policy auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Desired.Ports = nil },
+		{"stopped, policy auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process = "inactive", "dead", nil },
 			[]want{{"state", ActStart, RiskLow, PermitAuto, false}}},
 		{"stopped, policy auto, not plain", func(t *Target) {
-			t.Desired.Policy, t.Plain, t.Desired.Ports = service.PolicyAuto, false, nil
+			t.Desired.Policy, t.Plain, t.Ports = service.PolicyAuto, false, nil
 		}, func(o *Observed) { o.ActiveState, o.Process = "inactive", nil },
 			[]want{{"state", ActStart, RiskLow, PermitApply, false}}},
-		{"failed is medium and never auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Desired.Ports = nil },
+		{"failed is medium and never auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process = "failed", "failed", nil },
 			[]want{{"state", ActStart, RiskMedium, PermitApply, false}}},
 		{"transitional states are not drift", nil, func(o *Observed) { o.ActiveState = "activating" }, nil},
@@ -86,7 +86,7 @@ func TestDiff(t *testing.T) {
 			o.Listeners[8080] = append(o.Listeners[8080], Owner{PID: 1, Unit: "init.scope"})
 		}, nil},
 		{"port not listening", nil, func(o *Observed) { o.Listeners = nil }, []want{{"port:8080", ActInvestigate, RiskMedium, PermitReport, false}}},
-		{"high risk blocks start even under auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Desired.Ports = nil },
+		{"high risk blocks start even under auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process, o.User = "inactive", "dead", nil, "root" },
 			[]want{{"run_as.user", ActInvestigate, RiskHigh, PermitReport, false}, {"state", ActStart, RiskLow, PermitReport, true}}},
 		{"high risk does not block stop", func(t *Target) { t.Desired.State = service.RunStopped; t.Desired.Policy = service.PolicyApply },
@@ -94,7 +94,7 @@ func TestDiff(t *testing.T) {
 			[]want{{"unit.dropins", ActInvestigate, RiskHigh, PermitReport, false}, {"state", ActStop, RiskMedium, PermitApply, false}}},
 		{"registration: unit missing, never changed", func(t *Target) {
 			*t = Target{Name: "ext", Origin: service.OriginRegistered, Unit: "ext.service", UID: -1, GID: -1,
-				Desired: service.Desired{State: service.RunRunning, Ports: []int{9000}, Policy: service.PolicyReport}}
+				Ports: []int{9000}, Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyReport}}
 		}, func(o *Observed) { *o = Observed{LoadState: "not-found"} },
 			[]want{{"unit", ActInvestigate, RiskHigh, PermitReport, false}, {"port:9000", ActInvestigate, RiskMedium, PermitReport, false}}},
 		{"registration stopped: start is reported only", func(t *Target) {
@@ -104,7 +104,7 @@ func TestDiff(t *testing.T) {
 			[]want{{"state", ActStart, RiskLow, PermitReport, false}}},
 		{"registration without unit: containers and any listener", func(t *Target) {
 			*t = Target{Name: "comp", Origin: service.OriginRegistered, Containers: []string{"b", "a"},
-				Desired: service.Desired{Ports: []int{9001}, Policy: service.PolicyReport}}
+				Ports: []int{9001}, Desired: service.Desired{Policy: service.PolicyReport}}
 		}, func(o *Observed) {
 			*o = Observed{Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}, Containers: map[string]bool{"b": true}}
 		}, []want{{"container:a", ActInvestigate, RiskMedium, PermitReport, false}}},

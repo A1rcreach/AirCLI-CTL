@@ -10,6 +10,9 @@ const (
 	OpEvents Op = "events.list"
 
 	OpServiceCreate         Op = "service.create"
+	OpServiceUpdate         Op = "service.update"
+	OpServiceEnable         Op = "service.enable"
+	OpServiceShow           Op = "service.show"
 	OpServiceDelete         Op = "service.delete"
 	OpServiceInstall        Op = "service.install"
 	OpServiceStart          Op = "service.start"
@@ -95,6 +98,9 @@ var Ops = map[Op]Spec{
 	OpEvents: {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams](), Write: true},
+	OpServiceUpdate:         {New: p[ServiceUpdateParams](), Write: true},
+	OpServiceEnable:         {New: p[NameParams](), Write: true},
+	OpServiceShow:           {New: p[NameParams]()},
 	OpServiceDelete:         {New: p[NameParams](), Write: true},
 	OpServiceInstall:        {New: p[NameParams](), Write: true},
 	OpServiceStart:          {New: p[NameParams](), Write: true},
@@ -179,16 +185,65 @@ type EventsParams struct {
 	Follow bool  `json:"follow"`
 }
 
+// ServiceSpec is the service contract (docs/architecture/modules.md §1.3);
+// it carries only secret:// references, never secret values.
+type ServiceSpec struct {
+	Name        string              `json:"name"`
+	Kind        string              `json:"kind"`
+	Description string              `json:"description"`
+	Backend     string              `json:"backend"` // systemd (default) | nohup (registered only)
+	Run         RunIdentity         `json:"run"`
+	Exec        ServiceExec         `json:"exec"`
+	Unit        ServiceUnit         `json:"unit"`
+	Credentials []ServiceCredential `json:"credentials"`
+	Monitor     ServiceMonitor      `json:"monitor"`
+	Desired     DesiredState        `json:"desired"`
+	DependsOn   []string            `json:"depends_on"` // reserved: stored and shown, not enforced
+}
+
+type RunIdentity struct {
+	User  string `json:"user"`
+	Group string `json:"group"`
+}
+
+type ServiceExec struct {
+	Argv       []string          `json:"argv"`
+	WorkingDir string            `json:"working_dir"`
+	Env        map[string]string `json:"env"`
+	EnvPaths   map[string]string `json:"env_paths"`
+}
+
+type ServiceUnit struct {
+	Name           string   `json:"name"`
+	Restart        string   `json:"restart"`
+	RestartSec     int      `json:"restart_sec"`
+	Hardening      string   `json:"hardening"`
+	ReadWritePaths []string `json:"read_write_paths"`
+}
+
+type ServiceCredential struct {
+	Name    string `json:"name"`
+	Ref     string `json:"ref"`
+	Deliver string `json:"deliver"`
+}
+
+type ServiceMonitor struct {
+	Paths        []string `json:"paths"`
+	Ports        []int    `json:"ports"`
+	Containers   []string `json:"containers"`
+	ExternalDeps []string `json:"external_deps"`
+}
+
+// ServiceCreateParams creates a managed service from a contract.
 type ServiceCreateParams struct {
-	Name             string            `json:"name"`
-	Kind             string            `json:"kind"`
-	Description      string            `json:"description"`
-	ExecStart        []string          `json:"exec_start"`
-	Directories      []string          `json:"directories"`
-	WorkingDirectory string            `json:"working_directory"`
-	EnvironmentPaths map[string]string `json:"environment_paths"`
-	Environment      map[string]string `json:"environment"`
-	Restart          string            `json:"restart"`
+	ServiceSpec
+}
+
+// ServiceUpdateParams replaces the contract of a managed or adopted
+// service. Revision, when set, must be the current one (CAS).
+type ServiceUpdateParams struct {
+	Spec     ServiceSpec `json:"spec"`
+	Revision int64       `json:"revision"`
 }
 
 type ServiceListParams struct {
@@ -207,23 +262,23 @@ type ServiceAdoptParams struct {
 }
 
 type ServiceRegisterParams struct {
-	Name       string   `json:"name"`
-	Kind       string   `json:"kind"`
-	Target     string   `json:"target"`
-	Unit       string   `json:"unit"`
-	Ports      []int    `json:"ports"`
-	Paths      []string `json:"paths"`
-	Containers []string `json:"containers"`
-	Note       string   `json:"note"`
+	Name         string      `json:"name"`
+	Kind         string      `json:"kind"`
+	Backend      string      `json:"backend"` // systemd (default) | nohup
+	Unit         string      `json:"unit"`
+	Run          RunIdentity `json:"run"` // optional; checked by reconcile when set
+	Ports        []int       `json:"ports"`
+	Paths        []string    `json:"paths"`
+	Containers   []string    `json:"containers"`
+	ExternalDeps []string    `json:"external_deps"`
+	Note         string      `json:"note"`
 }
 
 // DesiredState is the declared runtime state of a service.
 type DesiredState struct {
-	State     string   `json:"state"`   // running|stopped ("" for a registration without unit)
-	Enabled   *bool    `json:"enabled"` // null = not checked (registrations)
-	Ports     []int    `json:"ports"`
-	DependsOn []string `json:"depends_on"` // reserved: stored and shown, not enforced
-	Policy    string   `json:"policy"`     // report|apply|auto
+	State   string `json:"state"`   // running|stopped ("" for a registration without unit)
+	Enabled *bool  `json:"enabled"` // null = not checked (registrations)
+	Policy  string `json:"policy"`  // report|apply|auto
 }
 
 // ServiceSetDesiredParams replaces the desired state of a service.
@@ -375,8 +430,9 @@ type ServiceInfo struct {
 	Name        string        `json:"name"`
 	Kind        string        `json:"kind"`
 	Origin      string        `json:"origin"`
+	Backend     string        `json:"backend"`
 	Unit        string        `json:"unit"`
-	State       string        `json:"state"`
+	Installed   bool          `json:"installed"`
 	Revision    int64         `json:"revision"`
 	RunAs       string        `json:"run_as"`
 	Privileged  bool          `json:"privileged"`
@@ -386,8 +442,22 @@ type ServiceInfo struct {
 	NRestarts   uint32        `json:"n_restarts,omitempty"`
 	Drift       []string      `json:"drift,omitempty"` // drifted fields (see reconcile.plan)
 	Desired     *DesiredState `json:"desired,omitempty"`
+	Ports       []int         `json:"ports,omitempty"`
+	DependsOn   []string      `json:"depends_on,omitempty"`
 	Target      string        `json:"target,omitempty"`
 	Note        string        `json:"note,omitempty"`
+}
+
+// ServiceShowResult is a service's contract, facts and live summary.
+type ServiceShowResult struct {
+	Info      ServiceInfo `json:"info"`
+	Spec      ServiceSpec `json:"spec"`
+	Plain     bool        `json:"plain"`
+	Approvals []string    `json:"approvals"`
+	// Artifact is what install would write now; Stale says it differs
+	// from the installed one (re-run install to apply).
+	ArtifactDigest string `json:"artifact_digest,omitempty"`
+	Stale          bool   `json:"stale"`
 }
 
 // DriftItem is one difference between desired and actual state.

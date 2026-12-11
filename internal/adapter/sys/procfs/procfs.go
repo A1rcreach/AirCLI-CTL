@@ -24,6 +24,7 @@ type ProcessInfo struct {
 	UID  uint32 // real uid
 	GID  uint32 // real gid
 	Unit string // systemd unit of its cgroup ("" = none)
+	Exe  string // resolved executable path (Processes only; "" if unreadable)
 }
 
 // Listener is one listening TCP socket and a process holding it (one
@@ -134,6 +135,30 @@ func (p *Proc) Process(pid uint32) (ProcessInfo, error) {
 		pi.Unit = UnitOfCgroup(string(cg))
 	}
 	return pi, nil
+}
+
+// Processes lists every live process with its executable path. Processes
+// that exit while being read are skipped.
+func (p *Proc) Processes() ([]ProcessInfo, error) {
+	ents, err := os.ReadDir(p.root())
+	if err != nil {
+		return nil, err
+	}
+	var out []ProcessInfo
+	for _, e := range ents {
+		pid, err := strconv.ParseUint(e.Name(), 10, 32)
+		if err != nil {
+			continue
+		}
+		pi, err := p.Process(uint32(pid))
+		if err != nil {
+			continue
+		}
+		pi.Exe, _ = os.Readlink(path.Join(p.root(), e.Name(), "exe"))
+		out = append(out, pi)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out, nil
 }
 
 // UnitOfCgroup returns the innermost .service or .scope unit named in a

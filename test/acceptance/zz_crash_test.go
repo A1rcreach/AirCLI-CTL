@@ -36,6 +36,8 @@ type crashCase struct {
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
+const crashSpec = "/tmp/airctl-crash-spec.json"
+
 func fpOf(t *testing.T, user, comment string) string {
 	for _, k := range decode[[]api.KeyInfo](t, ok(t, "adm1", "key", "list", user)) {
 		if k.Comment == comment {
@@ -72,7 +74,7 @@ func lastOpState(t *testing.T, op api.Op) string {
 
 func crashCases(t *testing.T) []crashCase {
 	svcCreated := func() {
-		q("service", "create", "cr", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data")
+		q("service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data")
 	}
 	reset := func(u string) { _ = units(t).ResetFailed(context.Background(), u) } // repeated restarts hit StartLimitBurst
 	svcInstalled := func() { reset("cr.service"); svcCreated(); q("service", "install", "cr"); q("service", "start", "cr") }
@@ -85,7 +87,7 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "uninstall", "crx")
 		q("service", "delete", "crx")
 		writeUnit(t, "crx.service", extOrig)
-		q("service", "create", "crx", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity")
+		q("service", "create", "crx", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	}
 	user := func() { q("user", "create", "cru") }
 	keysBase := func() { user(); q("key", "add", "cru", "--key", keyB, "--name", "b") }
@@ -93,7 +95,7 @@ func crashCases(t *testing.T) []crashCase {
 	sudoFile := "/etc/sudoers.d/airctl-cru"
 	return []crashCase{
 		{api.OpServiceCreate, func(t *testing.T) { q("service", "uninstall", "cr"); q("service", "delete", "cr") },
-			[]string{"service", "create", "cr", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--dir", "data"},
+			[]string{"service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data"},
 			func(t *testing.T, c bool) {
 				if exists(root+"/server/cr/data") != c {
 					t.Errorf("service dir present=%v, committed=%v", !c, c)
@@ -110,6 +112,28 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpServiceStart, func(t *testing.T) { svcInstalled(); q("service", "stop", "cr") }, []string{"service", "start", "cr"}, nil},
 		{api.OpServiceRestart, func(t *testing.T) { svcInstalled() }, []string{"service", "restart", "cr"}, nil},
 		{api.OpServiceDisable, func(t *testing.T) { svcInstalled() }, []string{"service", "disable", "cr"}, nil},
+		{api.OpServiceEnable, func(t *testing.T) { svcInstalled(); q("service", "disable", "cr") }, []string{"service", "enable", "cr"},
+			func(t *testing.T, c bool) {
+				if _, f := unitState(t, "cr.service"); (f == "enabled") != c {
+					t.Errorf("unit file state %s, committed=%v", f, c)
+				}
+			}},
+		{api.OpServiceUpdate, func(t *testing.T) {
+			q("service", "uninstall", "cr")
+			q("service", "delete", "cr")
+			_ = os.RemoveAll(root + "/server/cr/data2")
+			svcCreated()
+			writeSpec(t, crashSpec, "cr", func(s *api.ServiceSpec) { s.Unit.ReadWritePaths = append(s.Unit.ReadWritePaths, "data2") })
+		}, []string{"service", "update", "cr", "--from-file", crashSpec},
+			func(t *testing.T, c bool) {
+				if exists(root+"/server/cr/data2") != c {
+					t.Errorf("new directory present=%v, committed=%v", !c, c)
+				}
+				sh := decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", "cr"))
+				if (len(sh.Spec.Unit.ReadWritePaths) == 2) != c {
+					t.Errorf("contract %v, committed=%v", sh.Spec.Unit.ReadWritePaths, c)
+				}
+			}},
 		{api.OpServiceSetDesired, func(t *testing.T) { svcInstalled(); q("service", "set-desired", "cr", "--policy", "report") },
 			[]string{"service", "set-desired", "cr", "--policy", "apply"}, nil},
 		{api.OpReconcileApply, func(t *testing.T) {
@@ -156,17 +180,24 @@ func crashCases(t *testing.T) []crashCase {
 				}
 			}},
 		{api.OpServiceRegister, func(t *testing.T) { q("service", "delete", "crreg") },
-			[]string{"service", "register", "crreg", "--kind", "server", "--target", root + "/server/crreg"}, nil},
+			[]string{"service", "register", "crreg", "--kind", "server", "--monitor-path", root + "/server/crreg"}, nil},
 		{api.OpServiceApproveRunAs, func(t *testing.T) {
 			_, _ = sh("useradd", "-M", "-s", "/usr/sbin/nologin", "svccr")
-			svcCreated()
 			q("service", "uninstall", "cr")
 			q("service", "run-as", "revoke", "cr")
+			q("service", "sandbox", "revoke", "cr")
+			q("service", "delete", "cr")
+			q("service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svccr", "--run-group", "svccr")
 		}, []string{"service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash"}, nil},
 		{api.OpServiceRevokeRunAs, func(t *testing.T) {
 			q("service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash")
 		}, []string{"service", "run-as", "revoke", "cr"}, nil},
-		{api.OpServiceApproveSandbox, func(t *testing.T) { q("service", "sandbox", "revoke", "cr") },
+		{api.OpServiceApproveSandbox, func(t *testing.T) {
+			q("service", "sandbox", "revoke", "cr")
+			if r := updateSpec(t, "adm1", "cr", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); r.Code != 0 {
+				t.Fatalf("setup: %s", r)
+			}
+		},
 			[]string{"service", "sandbox", "approve", "cr", "--reason", "crash"}, nil},
 		{api.OpServiceRevokeSandbox, func(t *testing.T) { q("service", "sandbox", "approve", "cr", "--reason", "crash") },
 			[]string{"service", "sandbox", "revoke", "cr"}, nil},
@@ -281,7 +312,7 @@ func crashCases(t *testing.T) []crashCase {
 		// airctl makes the daemon's reconciler issue it (run is nil).
 		{api.OpReconcileCorrect, func(t *testing.T) {
 			reset("crauto.service")
-			q("service", "create", "crauto", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity")
+			q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 			q("service", "install", "crauto")
 			q("service", "start", "crauto")
 			q("service", "set-desired", "crauto", "--policy", "auto")

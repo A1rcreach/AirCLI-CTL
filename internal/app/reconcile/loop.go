@@ -75,7 +75,7 @@ func (m *Module) Pass(ctx context.Context) {
 	var events []ev
 	var auto []subject
 	for _, s := range subs {
-		name := s.rec.Name
+		name := s.rec.Name()
 		present[name] = true
 		sum := dr.Summary(s.drift)
 		prev, seen := m.last[name]
@@ -101,11 +101,11 @@ func (m *Module) Pass(ctx context.Context) {
 		m.publish(ctx, e.kind, e.subject, e.data)
 	}
 	for _, s := range auto {
-		if m.Correct == nil || !m.budget(ctx, s.rec.Name) {
+		if m.Correct == nil || !m.budget(ctx, s.rec.Name()) {
 			continue
 		}
-		if err := m.Correct(ctx, s.rec.Name, actions(s.drift, dr.PermitAuto)); err != nil {
-			m.logErr("auto correction", "service", s.rec.Name, "err", err)
+		if err := m.Correct(ctx, s.rec.Name(), actions(s.drift, dr.PermitAuto)); err != nil {
+			m.logErr("auto correction", "service", s.rec.Name(), "err", err)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -62,37 +63,37 @@ func (m *Module) apply(c *kit.Call) (any, error) {
 			c.OpID = opID
 		}
 		if err != nil {
-			return nil, kit.Errorf(api.AsError(kit.Map(err)).Code, "correcting %s (after %d earlier corrections): %v", s.rec.Name, len(res.Applied), kit.Map(err))
+			return nil, kit.Errorf(api.AsError(kit.Map(err)).Code, "correcting %s (after %d earlier corrections): %v", s.rec.Name(), len(res.Applied), kit.Map(err))
 		}
-		res.Applied = append(res.Applied, api.Correction{Service: s.rec.Name, OpID: opID, Actions: acts})
+		res.Applied = append(res.Applied, api.Correction{Service: s.rec.Name(), OpID: opID, Actions: acts})
 	}
 	res.Message = fmt.Sprintf("%d service(s) corrected; %d item(s) are report-only", len(res.Applied), reported)
 	return res, nil
 }
 
-func undoOf(action, unit string) journal.Step {
+func undoOf(action string, spec svc.Spec) journal.Step {
+	kind := journal.ServiceEnable
 	switch action {
 	case dr.ActStart:
-		return journal.Step{Kind: journal.UnitStop, Unit: unit}
+		kind = journal.ServiceStop
 	case dr.ActStop:
-		return journal.Step{Kind: journal.UnitStart, Unit: unit}
+		kind = journal.ServiceStart
 	case dr.ActEnable:
-		return journal.Step{Kind: journal.UnitDisable, Unit: unit}
-	default:
-		return journal.Step{Kind: journal.UnitEnable, Unit: unit}
+		kind = journal.ServiceDisable
 	}
+	return journal.Step{Kind: kind, Backend: string(spec.Backend), Unit: spec.Unit.Name}
 }
 
-func verify(st port.UnitStatus, action string) bool {
+func verify(o port.Observation, action string) bool {
 	switch action {
 	case dr.ActStart:
-		return st.ActiveState == "active" || st.ActiveState == "activating"
+		return o.ActiveState == "active" || o.ActiveState == "activating"
 	case dr.ActStop:
-		return st.ActiveState == "inactive" || st.ActiveState == "failed"
+		return o.ActiveState == "inactive" || o.ActiveState == "failed"
 	case dr.ActEnable:
-		return st.UnitFileState == "enabled"
+		return o.UnitFileState == "enabled"
 	default:
-		return st.UnitFileState == "disabled"
+		return o.UnitFileState == "disabled"
 	}
 }
 
@@ -137,15 +138,20 @@ func (m *Module) correctOp(c *kit.Call) (any, error) {
 // record must not have moved) → undo persisted → act → verify live state →
 // commit. Failures roll back. The dispatcher audits the request.
 func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subject, acts []string, reason string) (string, error) {
-	unit := s.rec.Unit
+	spec := s.rec.Spec
+	unit := spec.Unit.Name
+	b, err := m.Backends.For(spec.Backend)
+	if err != nil {
+		return "", err
+	}
 	plan := map[string]any{"unit": unit, "actions": acts, "reason": reason, "fingerprint": s.fp}
-	op, err := m.Journal.Begin(ctx, string(opType), s.rec.Name, uid, plan, func(tx port.Tx) error {
-		cur, err := tx.GetService(s.rec.Name)
+	op, err := m.Journal.Begin(ctx, string(opType), s.rec.Name(), uid, plan, func(tx port.Tx) error {
+		cur, err := tx.GetService(s.rec.Name())
 		if err != nil {
 			return err
 		}
 		if cur.Revision != s.rec.Revision {
-			return kit.Conflict("service %s changed since it was observed", s.rec.Name)
+			return kit.Conflict("service %s changed since it was observed", s.rec.Name())
 		}
 		return nil
 	})
@@ -154,12 +160,12 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 	}
 	fail := func(cause error) (string, error) {
 		err := op.Abort(ctx, cause)
-		m.publish(ctx, "reconcile.failed", s.rec.Name, cause.Error())
+		m.publish(ctx, "reconcile.failed", s.rec.Name(), cause.Error())
 		return op.ID(), err
 	}
 	undo := make([]journal.Step, 0, len(acts))
 	for _, a := range acts {
-		undo = append(undo, undoOf(a, unit))
+		undo = append(undo, undoOf(a, spec))
 	}
 	if err := op.Undo(ctx, undo...); err != nil {
 		return fail(err)
@@ -170,13 +176,13 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 	for _, a := range acts {
 		switch a {
 		case dr.ActStart:
-			_, err = m.Units.Start(ctx, unit)
+			_, err = b.Start(ctx, unit)
 		case dr.ActStop:
-			_, err = m.Units.Stop(ctx, unit)
+			_, err = b.Stop(ctx, unit)
 		case dr.ActEnable:
-			err = m.Units.Enable(ctx, unit)
+			err = b.SetEnabled(ctx, unit, true)
 		case dr.ActDisable:
-			err = m.Units.Disable(ctx, unit)
+			err = b.SetEnabled(ctx, unit, false)
 		default:
 			err = fmt.Errorf("action %s is not executable", a)
 		}
@@ -187,7 +193,7 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 	if err := op.Applied(ctx); err != nil {
 		return fail(err)
 	}
-	st, err := m.Units.Status(ctx, unit)
+	st, err := b.Observe(ctx, spec)
 	if err != nil {
 		return fail(err)
 	}
@@ -199,6 +205,6 @@ func (m *Module) correct(ctx context.Context, opType api.Op, uid uint32, s subje
 	if err := op.Commit(ctx, nil); err != nil {
 		return fail(err)
 	}
-	m.publish(ctx, "reconcile.corrected", s.rec.Name, strings.Join(acts, ",")+" ("+reason+")")
+	m.publish(ctx, "reconcile.corrected", s.rec.Name(), strings.Join(acts, ",")+" ("+reason+")")
 	return op.ID(), nil
 }

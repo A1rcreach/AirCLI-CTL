@@ -51,7 +51,7 @@ func (m *Module) plan(c *kit.Call) (any, error) {
 	now := m.Env.Now()
 	res := api.PlanResult{Digest: digest(subs), CreatedAt: now.Unix(), Services: []api.ServicePlan{}}
 	for _, s := range subs {
-		sp := api.ServicePlan{Name: s.rec.Name, Unit: s.rec.Unit, Origin: s.rec.Origin, Policy: s.target.Desired.Policy, Drift: driftAPI(s.drift)}
+		sp := api.ServicePlan{Name: s.rec.Name(), Unit: s.rec.UnitName(), Origin: string(s.rec.Origin), Policy: s.target.Desired.Policy, Drift: driftAPI(s.drift)}
 		if len(s.drift) > 0 {
 			res.Drifted++
 		}

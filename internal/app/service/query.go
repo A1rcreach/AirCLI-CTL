@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -24,10 +25,10 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]map[stri
 			return err
 		}
 		for _, r := range recs {
-			apps[r.Name] = map[string]svc.Approval{}
+			apps[r.Name()] = map[string]svc.Approval{}
 			for _, k := range []string{svc.ApprovalRunAs, svc.ApprovalSandbox} {
-				if a, err := tx.GetApproval(r.Name, k); err == nil {
-					apps[r.Name][k] = a
+				if a, err := tx.GetApproval(r.Name(), k); err == nil {
+					apps[r.Name()][k] = a
 				} else if !errors.Is(err, port.ErrNotFound) {
 					return err
 				}
@@ -52,23 +53,29 @@ func (m *Module) drift(ctx context.Context) map[string][]string {
 
 // info builds the API view of a record including live state and drift.
 func (m *Module) info(ctx context.Context, r svc.Record, apps map[string]svc.Approval, drift map[string][]string) api.ServiceInfo {
-	si := api.ServiceInfo{Name: r.Name, Kind: r.Kind, Origin: r.Origin, Unit: r.Unit, State: r.State, Revision: r.Revision,
-		Privileged: !m.plain(r, apps), Target: svc.TargetDir(m.Env.Layout.Root, r.Spec), Note: r.Note,
-		Drift: drift[r.Name]}
-	d := toAPI(r.Spec.Desired)
-	si.Desired = &d
-	if r.Spec.User != "" {
-		si.RunAs = r.Spec.User + ":" + r.Spec.Group
+	s := r.Spec
+	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Backend: string(s.Backend), Unit: s.Unit.Name,
+		Installed: r.Installed, Revision: r.Revision, Privileged: !m.plain(r, apps), Note: r.Note, Drift: drift[s.Name],
+		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
+	if r.Origin == svc.OriginRegistered {
+		si.Target = strings.Join(s.Monitor.Paths, ",")
+	} else {
+		si.Target = svc.TargetDir(m.Env.Layout.Root, s)
 	}
-	if r.Unit != "" {
-		st, err := m.Units.Status(ctx, r.Unit)
+	d := desiredToAPI(s.Desired)
+	si.Desired = &d
+	if s.Run.User != "" {
+		si.RunAs = s.Run.User + ":" + s.Run.Group
+	}
+	if b, err := m.backend(r); err == nil {
+		o, err := b.Observe(ctx, s)
 		switch {
-		case err == nil:
-			si.ActiveState, si.SubState, si.FileState, si.NRestarts = st.ActiveState, st.SubState, st.UnitFileState, st.NRestarts
-		case errors.Is(err, port.ErrNotFound):
+		case err != nil:
+			si.ActiveState = "unknown"
+		case s.Unit.Name != "" && !o.Present:
 			si.ActiveState = "not-found"
 		default:
-			si.ActiveState = "unknown"
+			si.ActiveState, si.SubState, si.FileState, si.NRestarts = o.ActiveState, o.SubState, o.UnitFileState, o.NRestarts
 		}
 	}
 	return si
@@ -84,13 +91,16 @@ func (m *Module) list(c *kit.Call) (any, error) {
 	out := api.ServiceListResult{Services: []api.ServiceInfo{}}
 	byUnit := map[string]string{}
 	for _, r := range recs {
-		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name], drift))
-		if r.Unit != "" {
-			byUnit[r.Unit] = r.Origin
+		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name()], drift))
+		if r.UnitName() != "" {
+			byUnit[r.UnitName()] = string(r.Origin)
 		}
 	}
 	if p.All {
-		units, err := m.Units.List(c.Ctx, "*.service")
+		if m.HostUnits == nil {
+			return nil, kit.Map(port.ErrUnsupported)
+		}
+		units, err := m.HostUnits(c.Ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -115,6 +125,28 @@ func (m *Module) status(c *kit.Call) (any, error) {
 	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx)), nil
 }
 
+// show returns the contract, its facts and whether the installed artifact
+// is behind the contract.
+func (m *Module) show(c *kit.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	rec, apps, err := m.load(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	f := svc.Classify(rec, kinds(apps), m.Env.Ops())
+	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx)), Spec: SpecToAPI(rec.Spec),
+		Plain: f.Plain, Approvals: f.Approvals}
+	if rec.Origin != svc.OriginRegistered {
+		if b, err := m.backend(rec); err == nil {
+			if art, err := m.render(b, rec.Spec); err == nil {
+				res.ArtifactDigest = art.Digest
+				res.Stale = rec.Installed && art.Digest != rec.ArtifactDigest
+			}
+		}
+	}
+	return res, nil
+}
+
 // WatchedUnits returns units of services with a unit (for the event watcher).
 func (m *Module) WatchedUnits(ctx context.Context) ([]string, error) {
 	recs, _, err := m.records(ctx)
@@ -123,8 +155,8 @@ func (m *Module) WatchedUnits(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, r := range recs {
-		if r.Unit != "" && (r.State == svc.StateInstalled || r.Origin != svc.OriginManaged) {
-			out = append(out, r.Unit)
+		if r.UnitName() != "" && r.Spec.Backend == svc.BackendSystemd && (r.Installed || r.Origin != svc.OriginManaged) {
+			out = append(out, r.UnitName())
 		}
 	}
 	sort.Strings(out)
@@ -139,7 +171,7 @@ func (m *Module) statusAll(c *kit.Call) (any, error) {
 	drift := m.drift(c.Ctx)
 	res := api.StatusResult{Services: []api.ServiceInfo{}, Ports: []int{}}
 	for _, r := range recs {
-		si := m.info(c.Ctx, r, apps[r.Name], drift)
+		si := m.info(c.Ctx, r, apps[r.Name()], drift)
 		if len(si.Drift) > 0 {
 			res.Drift++
 		}
@@ -160,21 +192,24 @@ func (m *Module) logs(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rec.Unit == "" {
+	if rec.UnitName() == "" {
 		return nil, kit.Conflict("service %s has no unit", p.Name)
 	}
 	n := p.Lines
 	if n <= 0 || n > 5000 {
 		n = 100
 	}
-	lines, err := m.UnitFiles.Logs(c.Ctx, rec.Unit, n)
+	b, err := m.backend(rec)
 	if err != nil {
 		return nil, err
 	}
-	secrets := svc.SecretValues(rec.Spec)
+	lines, err := b.Logs(c.Ctx, rec.UnitName(), n)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
-		out = append(out, svc.Redact(l, secrets...))
+		out = append(out, svc.Redact(l))
 	}
 	return api.LogsResult{Lines: out}, nil
 }
@@ -185,11 +220,18 @@ func (m *Module) unit(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, _, err := m.UnitFiles.Read(rec.Unit)
+	if rec.UnitName() == "" {
+		return nil, kit.Conflict("service %s has no unit", name)
+	}
+	b, err := m.backend(rec)
 	if err != nil {
 		return nil, err
 	}
-	return api.UnitTextResult{Unit: rec.Unit, Text: string(text)}, nil
+	o, err := b.ReadArtifact(c.Ctx, rec.UnitName())
+	if err != nil {
+		return nil, err
+	}
+	return api.UnitTextResult{Unit: rec.UnitName(), Text: string(o.Body)}, nil
 }
 
 // backup archives the service directory, read by a child running as the
@@ -204,7 +246,7 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
-	user, group := rec.Spec.User, rec.Spec.Group
+	user, group := rec.Spec.Run.User, rec.Spec.Run.Group
 	if user == "" {
 		user, group = m.Env.OpsUser, m.Env.OpsGroup
 	}
@@ -271,4 +313,47 @@ func (m *Module) backup(c *kit.Call) (any, error) {
 	}
 	m.publish(c.Ctx, "service.backup", name, final)
 	return api.OpResult{OpID: op.ID(), Message: "archive " + final, Detail: map[string]string{"path": final}}, nil
+}
+
+func desiredToAPI(d svc.Desired) api.DesiredState {
+	return api.DesiredState{State: d.State, Enabled: d.Enabled, Policy: d.Policy}
+}
+
+// setDesired replaces the desired runtime state. It changes no artifact
+// and no approval (the desired state is not part of the contract digest);
+// reconcile compares against it from the next pass on.
+func (m *Module) setDesired(c *kit.Call) (any, error) {
+	p := c.Params.(*api.ServiceSetDesiredParams)
+	rec, apps, err := m.load(c.Ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := kit.Stale(c.Grant, rec.Revision); err != nil {
+		return nil, err
+	}
+	d := svc.Desired{State: p.Desired.State, Enabled: p.Desired.Enabled, Policy: p.Desired.Policy}
+	if rec.Origin == svc.OriginRegistered && rec.UnitName() == "" && d.State != "" {
+		return nil, kit.Invalid("service %s has no unit; its desired state cannot be %s", rec.Name(), d.State)
+	}
+	if err := d.Validate(rec.Origin); err != nil {
+		return nil, err
+	}
+	if d.Policy == svc.PolicyAuto && !m.plain(rec, apps) {
+		return nil, kit.Denied("policy auto is only for plain managed services (ops identity, strict hardening, no exceptions, not kind system)")
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceSetDesired), rec.Name(), c.Subject.UID, d, unchanged(rec))
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	err = op.Commit(c.Ctx, func(tx port.Tx) error {
+		rec.Spec.Desired = d
+		rec.UpdatedAt = m.Env.Now().Unix()
+		return tx.PutService(rec, rec.Revision)
+	})
+	if err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	m.publish(c.Ctx, "service.desired", rec.Name(), d.State+" policy="+d.Policy)
+	return api.OpResult{OpID: op.ID(), Message: "desired state of " + rec.Name() + " updated"}, nil
 }

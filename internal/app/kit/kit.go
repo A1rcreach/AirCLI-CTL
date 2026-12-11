@@ -124,9 +124,14 @@ func Map(err error) error {
 	}
 	var ve *validate.Error
 	if errors.As(err, &ve) {
+		if ve.Unsafe {
+			return api.Errorf(api.CodeUnsafe, "%s", ve.Msg)
+		}
 		return api.Errorf(api.CodeInvalid, "%s", ve.Msg)
 	}
 	switch {
+	case errors.Is(err, port.ErrUnsupported):
+		return api.Errorf(api.CodeUnsupported, "%v", err)
 	case errors.Is(err, port.ErrNotFound):
 		return api.Errorf(api.CodeNotFound, "%v", err)
 	case errors.Is(err, port.ErrConflict):

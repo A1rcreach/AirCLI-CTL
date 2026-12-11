@@ -27,11 +27,11 @@ func TestP_PolicyGrants(t *testing.T) {
 		t.Fatalf("seeded policy: %+v", pol)
 	}
 
-	ok(t, "alice", "service", "create", "pg1", "--kind", "server", "--exec-start", "/usr/bin/sleep", "--exec-start", "infinity", "--yes")
+	ok(t, "alice", "service", "create", "pg1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "alice", "service", "install", "pg1", "--yes")
 	// bob has no grant; ops holds the seeded start/stop/restart/backup grant
 	deny(t, api.CodeDenied, "bob", "service", "stop", "pg1", "--yes")
-	deny(t, api.CodeDenied, "bob", "service", "create", "pg2", "--kind", "server", "--exec-start", "/usr/bin/true", "--yes")
+	deny(t, api.CodeDenied, "bob", "service", "create", "pg2", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
 	ok(t, "ops", "service", "stop", "pg1", "--yes")
 	ok(t, "ops", "service", "start", "pg1", "--yes")
 	deny(t, api.CodeDenied, "ops", "service", "uninstall", "pg1", "--yes")

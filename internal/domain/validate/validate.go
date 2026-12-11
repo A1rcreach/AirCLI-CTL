@@ -17,8 +17,13 @@ var (
 	labelRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
 )
 
-// Error is a validation failure (mapped to AIR-INVALID by the app layer).
-type Error struct{ Msg string }
+// Error is a validation failure, mapped to AIR-INVALID by the app layer
+// (AIR-UNSAFE when Unsafe: the input is well-formed but would leak or
+// weaken something, e.g. a secret in a plain field).
+type Error struct {
+	Msg    string
+	Unsafe bool
+}
 
 func (e *Error) Error() string { return e.Msg }
 

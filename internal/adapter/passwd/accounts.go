@@ -1,4 +1,4 @@
-// Package accounts implements port.Accounts over /etc/passwd, /etc/group
+// Package passwd implements port.Accounts over /etc/passwd, /etc/group
 // and the shadow-utils commands (argv only, via execx).
 package passwd
 
@@ -250,15 +250,6 @@ func (s *System) SudoersPath(name string) string { return s.sudoersPath(name) }
 
 func (s *System) sudoersPath(name string) string {
 	return path.Join(s.etc(), "sudoers.d", SudoersPrefix+name)
-}
-
-// ReadSudoers reads the airctl drop-in for name.
-func (s *System) ReadSudoers(name string) ([]byte, bool, error) {
-	b, _, err := fsx.ReadFileAt(s.sudoersPath(name), 64<<10)
-	if fsx.IsNotExist(err) {
-		return nil, false, nil
-	}
-	return b, err == nil, err
 }
 
 // WriteSudoers validates content with visudo (on a private temp file) and

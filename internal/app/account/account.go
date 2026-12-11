@@ -41,11 +41,15 @@ type Keys interface {
 
 // Module is the account use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Journal  journal.Scope[Repo]
-	Accounts port.Accounts
-	Keys     Keys
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Journal journal.Scope[Repo]
+	// The host account ports this module changes, split by concern.
+	Directory port.Directory
+	Users     port.UserAdmin
+	Groups    port.GroupAdmin
+	Sudoers   port.Sudoers
+	Keys      Keys
 }
 
 // Ops is the module's operation table. Deletions are irreversible and
@@ -81,8 +85,8 @@ func (m *Module) Ops() []module.OpDef {
 			return true, m.Journal.Change(func(r Repo) error { return forget(r, op.Subject) }), nil
 		}}
 	}
-	userGone := func(n string) bool { _, err := m.Accounts.User(n); return errors.Is(err, fault.NotFound) }
-	groupGone := func(n string) bool { _, err := m.Accounts.Group(n); return errors.Is(err, fault.NotFound) }
+	userGone := func(n string) bool { _, err := m.Directory.User(n); return errors.Is(err, fault.NotFound) }
+	groupGone := func(n string) bool { _, err := m.Directory.Group(n); return errors.Is(err, fault.NotFound) }
 	return []module.OpDef{
 		{Op: api.OpUserCreate, Class: admin, Effect: j, Resource: user, Handler: m.userCreate},
 		{Op: api.OpUserDelete, Class: admin, Effect: j, Resource: user, Handler: m.userDelete, Recover: deleted(userGone, forgetUser)},
@@ -134,7 +138,7 @@ func (m *Module) managedUser(ctx context.Context, p *module.Call, name string) (
 	if err != nil {
 		return acct.User{}, acct.Record{}, err
 	}
-	u, err := m.Accounts.User(name)
+	u, err := m.Directory.User(name)
 	if err != nil {
 		return acct.User{}, rec, fault.New(fault.NotFound, "user %s does not exist", name)
 	}
@@ -155,7 +159,7 @@ func (m *Module) loginManaged(ctx context.Context, p *module.Call, name string) 
 }
 
 func (m *Module) isMember(group, user string) bool {
-	g, err := m.Accounts.Group(group)
+	g, err := m.Directory.Group(group)
 	if err != nil {
 		return false
 	}
@@ -182,10 +186,10 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	if acct.ReservedUsers[p.Name] || acct.PrivilegedGroups[p.Name] || p.Name == m.Env.OpsUser {
 		return nil, fault.New(fault.Denied, "user name %s is reserved", p.Name)
 	}
-	if _, err := m.Accounts.User(p.Name); err == nil {
+	if _, err := m.Directory.User(p.Name); err == nil {
 		return nil, fault.New(fault.Conflict, "user %s already exists", p.Name)
 	}
-	if _, err := m.Accounts.Group(p.Name); err == nil {
+	if _, err := m.Directory.Group(p.Name); err == nil {
 		return nil, fault.New(fault.Conflict, "a group named %s already exists", p.Name)
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpUserCreate), p.Name, c.Subject.UID, p, func(tx Repo) error {
@@ -201,7 +205,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
 	createBots := false
 	if kind == acct.KindBot {
-		if _, err := m.Accounts.Group(acct.BotsGroup); errors.Is(err, fault.NotFound) {
+		if _, err := m.Directory.Group(acct.BotsGroup); errors.Is(err, fault.NotFound) {
 			createBots = true
 		}
 	}
@@ -220,26 +224,26 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	if createBots {
-		if err := m.Accounts.CreateGroup(c.Ctx, acct.BotsGroup); err != nil {
+		if err := m.Groups.CreateGroup(c.Ctx, acct.BotsGroup); err != nil {
 			return fail(err)
 		}
 	}
-	create := m.Accounts.CreateUser
+	create := m.Users.CreateUser
 	if kind == acct.KindSystem {
-		create = m.Accounts.CreateSystemUser
+		create = m.Users.CreateSystemUser
 	}
 	if err := create(c.Ctx, p.Name); err != nil {
 		return fail(err)
 	}
 	if kind == acct.KindBot {
-		if err := m.Accounts.AddMember(c.Ctx, acct.BotsGroup, p.Name); err != nil {
+		if err := m.Groups.AddMember(c.Ctx, acct.BotsGroup, p.Name); err != nil {
 			return fail(err)
 		}
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	u, err := m.Accounts.User(p.Name)
+	u, err := m.Directory.User(p.Name)
 	if err != nil {
 		return fail(err)
 	}
@@ -250,7 +254,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	} else if u.UID < 1000 || u.Shell != acct.LoginShell {
 		return fail(fmt.Errorf("created user %s has uid %d shell %s; refusing", p.Name, u.UID, u.Shell))
 	}
-	groups, _ := m.Accounts.GroupsOf(p.Name)
+	groups, _ := m.Directory.GroupsOf(p.Name)
 	for _, g := range groups {
 		if acct.PrivilegedGroups[g] {
 			return fail(fmt.Errorf("created user %s landed in privileged group %s", p.Name, g))
@@ -293,13 +297,13 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := m.Accounts.DeleteUser(c.Ctx, name); err != nil {
+	if err := m.Users.DeleteUser(c.Ctx, name); err != nil {
 		return fail(err)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if _, err := m.Accounts.User(name); err == nil {
+	if _, err := m.Directory.User(name); err == nil {
 		return fail(fmt.Errorf("user %s still exists after userdel", name))
 	}
 	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return forgetUser(tx, name) }); err != nil {
@@ -335,7 +339,7 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err := op.Prepared(c.Ctx); err != nil {
 			return fail(err)
 		}
-		if err := m.Accounts.SetShell(c.Ctx, name, want); err != nil {
+		if err := m.Users.SetShell(c.Ctx, name, want); err != nil {
 			return fail(err)
 		}
 		if err := op.Applied(c.Ctx); err != nil {
@@ -349,7 +353,7 @@ func (m *Module) userShell(which api.Op) module.Handler {
 	}
 }
 
-func (m *Module) sudoersPath(name string) string { return m.Accounts.SudoersPath(name) }
+func (m *Module) sudoersPath(name string) string { return m.Sudoers.SudoersPath(name) }
 
 func (m *Module) grantSudo(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
@@ -377,11 +381,11 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := m.Accounts.WriteSudoers(c.Ctx, name, content); err != nil {
+	if err := m.Sudoers.WriteSudoers(c.Ctx, name, content); err != nil {
 		return fail(err)
 	}
 	if !m.isMember(SudoGroup, name) {
-		if err := m.Accounts.AddMember(c.Ctx, SudoGroup, name); err != nil {
+		if err := m.Groups.AddMember(c.Ctx, SudoGroup, name); err != nil {
 			return fail(err)
 		}
 	}
@@ -423,11 +427,11 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	if member {
-		if err := m.Accounts.RemoveMember(c.Ctx, SudoGroup, name); err != nil {
+		if err := m.Groups.RemoveMember(c.Ctx, SudoGroup, name); err != nil {
 			return fail(err)
 		}
 	}
-	if err := m.Accounts.RemoveSudoers(name); err != nil {
+	if err := m.Sudoers.RemoveSudoers(name); err != nil {
 		return fail(err)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
@@ -441,7 +445,7 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 }
 
 func (m *Module) userInfo(ctx context.Context, u acct.User, recs map[string]acct.Record) api.UserInfo {
-	groups, _ := m.Accounts.GroupsOf(u.Name)
+	groups, _ := m.Directory.GroupsOf(u.Name)
 	r, managed := recs[u.Name]
 	kind := r.Kind
 	if !managed {
@@ -489,7 +493,7 @@ func (m *Module) userList(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	users, err := m.Accounts.Users()
+	users, err := m.Directory.Users()
 	if err != nil {
 		return nil, err
 	}
@@ -516,7 +520,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 	if err := validate.UserName(name, "user"); err != nil {
 		return nil, err
 	}
-	u, err := m.Accounts.User(name)
+	u, err := m.Directory.User(name)
 	if err != nil {
 		return nil, fault.New(fault.NotFound, "user %s does not exist", name)
 	}
@@ -560,7 +564,7 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	if acct.PrivilegedGroups[name] || acct.ReservedUsers[name] || name == m.Env.OpsGroup {
 		return nil, fault.New(fault.Denied, "group name %s is reserved", name)
 	}
-	if _, err := m.Accounts.Group(name); err == nil {
+	if _, err := m.Directory.Group(name); err == nil {
 		return nil, fault.New(fault.Conflict, "group %s already exists", name)
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpGroupCreate), name, c.Subject.UID, nil, nil)
@@ -575,7 +579,7 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := m.Accounts.CreateGroup(c.Ctx, name); err != nil {
+	if err := m.Groups.CreateGroup(c.Ctx, name); err != nil {
 		return fail(err)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
@@ -593,11 +597,11 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 	if err := m.managedGroup(c.Ctx, name); err != nil {
 		return nil, err
 	}
-	g, err := m.Accounts.Group(name)
+	g, err := m.Directory.Group(name)
 	if err != nil {
 		return nil, fault.New(fault.NotFound, "group %s does not exist", name)
 	}
-	users, _ := m.Accounts.Users()
+	users, _ := m.Directory.Users()
 	for _, u := range users {
 		if u.GID == g.GID {
 			return nil, fault.New(fault.Conflict, "group %s is the primary group of %s", name, u.Name)
@@ -612,7 +616,7 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := m.Accounts.DeleteGroup(c.Ctx, name); err != nil {
+	if err := m.Groups.DeleteGroup(c.Ctx, name); err != nil {
 		return fail(err)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
@@ -634,7 +638,7 @@ func (m *Module) member(which api.Op) module.Handler {
 		if err := m.managedGroup(c.Ctx, p.Group); err != nil {
 			return nil, err
 		}
-		u, err := m.Accounts.User(p.User)
+		u, err := m.Directory.User(p.User)
 		if err != nil {
 			return nil, fault.New(fault.NotFound, "user %s does not exist", p.User)
 		}
@@ -664,9 +668,9 @@ func (m *Module) member(which api.Op) module.Handler {
 			return fail(err)
 		}
 		if add {
-			err = m.Accounts.AddMember(c.Ctx, p.Group, p.User)
+			err = m.Groups.AddMember(c.Ctx, p.Group, p.User)
 		} else {
-			err = m.Accounts.RemoveMember(c.Ctx, p.Group, p.User)
+			err = m.Groups.RemoveMember(c.Ctx, p.Group, p.User)
 		}
 		if err != nil {
 			return fail(err)
@@ -693,7 +697,7 @@ func (m *Module) groupList(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	gs, err := m.Accounts.Groups()
+	gs, err := m.Directory.Groups()
 	if err != nil {
 		return nil, err
 	}

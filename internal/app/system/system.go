@@ -45,7 +45,7 @@ type DriftCount interface {
 type Module struct {
 	Env      module.Env
 	Journal  journal.Scope[struct{}]
-	Units    port.Units
+	Units    port.TransientRunner
 	Packages port.Packages
 	Stats    OpStats
 	Audit    AuditChain

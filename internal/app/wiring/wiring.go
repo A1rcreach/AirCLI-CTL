@@ -112,7 +112,7 @@ func Build(d Deps) (*App, error) {
 		}},
 		{identity.Contract, func(r *registry) any {
 			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) identity.Repo { return tx }), Accounts: d.Accounts,
+				Journal: journal.NewScope(j, func(tx port.Tx) identity.Repo { return tx }), Directory: d.Accounts,
 				Inbox: need[identity.Inbox](r, "notify.inbox"), Delegable: func(op string) bool { return delegable(op) }}
 		}},
 		{notify.Contract, func(r *registry) any {
@@ -123,13 +123,13 @@ func Build(d Deps) (*App, error) {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
 		}},
 		{reconcile.ObserverContract, func(r *registry) any {
-			return &reconcile.Observer{Env: env(reconcile.ObserverContract, r), Backends: d.Backends, Accounts: d.Accounts,
+			return &reconcile.Observer{Env: env(reconcile.ObserverContract, r), Backends: d.Backends, Directory: d.Accounts,
 				Procs: d.Procs, Containers: d.Containers}
 		}},
 		{service.Contract, func(r *registry) any {
 			return &service.Module{Env: env(service.Contract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) service.Repo { return tx }), Backends: d.Backends, Files: d.Files,
-				Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
+				Directory: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
 				Drift:   need[service.DriftObserver](r, "reconcile.observer"),
 				Secrets: need[service.SecretResolver](r, "secret.resolver")}
 		}},
@@ -140,12 +140,13 @@ func Build(d Deps) (*App, error) {
 		}},
 		{sshkey.Contract, func(r *registry) any {
 			return &sshkey.Module{Env: env(sshkey.Contract, r), Store: scope(d.Store, func(tx port.Tx) sshkey.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) sshkey.Repo { return tx }), Accounts: d.Accounts, Dropped: d.Dropped,
+				Journal: journal.NewScope(j, func(tx port.Tx) sshkey.Repo { return tx }), Directory: d.Accounts, Dropped: d.Dropped,
 				Files: d.Files, KeyGen: d.KeyGen}
 		}},
 		{account.Contract, func(r *registry) any {
 			return &account.Module{Env: env(account.Contract, r), Store: scope(d.Store, func(tx port.Tx) account.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) account.Repo { return tx }), Accounts: d.Accounts,
+				Journal:   journal.NewScope(j, func(tx port.Tx) account.Repo { return tx }),
+				Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts,
 				Keys: need[account.Keys](r, "sshkey.describer")}
 		}},
 		{sshd.Contract, func(r *registry) any {

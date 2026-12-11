@@ -23,7 +23,7 @@ type Module struct {
 	Journal journal.Scope[struct{}]
 	Sshd    port.Sshd
 	Files   port.Files
-	Units   port.Units
+	Units   port.UnitControl
 	// Unit is the ssh service reloaded after a change ("ssh.service").
 	Unit string
 }

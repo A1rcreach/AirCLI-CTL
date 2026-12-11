@@ -51,8 +51,10 @@ func SnapshotDir(cfg Config) string {
 
 // Installer performs host-level release operations.
 type Installer struct {
-	Units      port.Units
-	Accounts   port.Accounts
+	Units      port.UnitControl
+	Directory  port.Directory
+	Users      port.UserAdmin
+	Groups     port.GroupAdmin
 	Files      port.Files
 	Snapshots  port.Snapshots
 	Config     Config // used when ConfigPath does not exist yet
@@ -212,26 +214,26 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 // ensureOps creates the shared ops account on a fresh host: a no-login
 // user whose primary group is the ops group.
 func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
-	if _, err := in.Accounts.User(in.Config.OpsUser); errors.Is(err, fault.NotFound) {
-		if err := in.Accounts.CreateUser(ctx, in.Config.OpsUser); err != nil {
+	if _, err := in.Directory.User(in.Config.OpsUser); errors.Is(err, fault.NotFound) {
+		if err := in.Users.CreateUser(ctx, in.Config.OpsUser); err != nil {
 			return account.Group{}, fmt.Errorf("create ops user: %w", err)
 		}
-		if err := in.Accounts.SetShell(ctx, in.Config.OpsUser, account.NoLoginShell); err != nil {
+		if err := in.Users.SetShell(ctx, in.Config.OpsUser, account.NoLoginShell); err != nil {
 			return account.Group{}, err
 		}
 		in.say("created user %s", in.Config.OpsUser)
 	} else if err != nil {
 		return account.Group{}, err
 	}
-	if _, err := in.Accounts.Group(in.Config.OpsGroup); errors.Is(err, fault.NotFound) {
-		if err := in.Accounts.CreateGroup(ctx, in.Config.OpsGroup); err != nil {
+	if _, err := in.Directory.Group(in.Config.OpsGroup); errors.Is(err, fault.NotFound) {
+		if err := in.Groups.CreateGroup(ctx, in.Config.OpsGroup); err != nil {
 			return account.Group{}, err
 		}
-		if err := in.Accounts.AddMember(ctx, in.Config.OpsGroup, in.Config.OpsUser); err != nil {
+		if err := in.Groups.AddMember(ctx, in.Config.OpsGroup, in.Config.OpsUser); err != nil {
 			return account.Group{}, err
 		}
 	}
-	return in.Accounts.Group(in.Config.OpsGroup)
+	return in.Directory.Group(in.Config.OpsGroup)
 }
 
 func (in *Installer) ensureDir(p string, mode uint32, gid int) error {

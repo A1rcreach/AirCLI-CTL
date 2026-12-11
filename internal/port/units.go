@@ -49,8 +49,10 @@ type UnitListEntry struct {
 	FileState   string
 }
 
-// Units is the systemd port (implemented over D-Bus).
-type Units interface {
+// The systemd port (implemented over D-Bus) is split by consumer.
+
+// UnitControl drives unit jobs (the systemd backend, sshd, install).
+type UnitControl interface {
 	Reload(ctx context.Context) error
 	Start(ctx context.Context, unit string) (JobResult, error)
 	Stop(ctx context.Context, unit string) (JobResult, error)
@@ -59,9 +61,27 @@ type Units interface {
 	Enable(ctx context.Context, unit string) error
 	Disable(ctx context.Context, unit string) error
 	Status(ctx context.Context, unit string) (UnitStatus, error)
+}
+
+// UnitObserver reads unit state and follows its changes (monitor, the
+// unit-event watcher, "service list --all").
+type UnitObserver interface {
+	Status(ctx context.Context, unit string) (UnitStatus, error)
 	List(ctx context.Context, pattern string) ([]UnitListEntry, error)
 	Watch(ctx context.Context, units []string) (<-chan UnitEvent, error)
+}
+
+// TransientRunner runs a command as a transient unit (apt.install).
+type TransientRunner interface {
 	RunTransient(ctx context.Context, name string, argv []string, env []string) (JobResult, int32, error)
+}
+
+// Units is everything the systemd adapter implements; only the
+// composition root holds it.
+type Units interface {
+	UnitControl
+	UnitObserver
+	TransientRunner
 }
 
 // UnitFiles reads/writes unit files and verifies them.

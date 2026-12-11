@@ -33,30 +33,30 @@ type userShell struct {
 // idempotent: it checks the live state first.
 func (m *Module) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoUserDelete, func(ctx context.Context, name string) error {
-		if _, err := m.Accounts.User(name); errors.Is(err, fault.NotFound) {
+		if _, err := m.Directory.User(name); errors.Is(err, fault.NotFound) {
 			return nil
 		}
-		return m.Accounts.DeleteUser(ctx, name)
+		return m.Users.DeleteUser(ctx, name)
 	})
 	journal.Compensate(j, undoUserShell, func(ctx context.Context, u userShell) error {
-		return m.Accounts.SetShell(ctx, u.User, u.Shell)
+		return m.Users.SetShell(ctx, u.User, u.Shell)
 	})
 	journal.Compensate(j, undoGroupDelete, func(ctx context.Context, name string) error {
-		if _, err := m.Accounts.Group(name); errors.Is(err, fault.NotFound) {
+		if _, err := m.Directory.Group(name); errors.Is(err, fault.NotFound) {
 			return nil
 		}
-		return m.Accounts.DeleteGroup(ctx, name)
+		return m.Groups.DeleteGroup(ctx, name)
 	})
 	journal.Compensate(j, undoMemberRemove, func(ctx context.Context, ms membership) error {
 		if !m.isMember(ms.Group, ms.User) {
 			return nil
 		}
-		return m.Accounts.RemoveMember(ctx, ms.Group, ms.User)
+		return m.Groups.RemoveMember(ctx, ms.Group, ms.User)
 	})
 	journal.Compensate(j, undoMemberAdd, func(ctx context.Context, ms membership) error {
 		if m.isMember(ms.Group, ms.User) {
 			return nil
 		}
-		return m.Accounts.AddMember(ctx, ms.Group, ms.User)
+		return m.Groups.AddMember(ctx, ms.Group, ms.User)
 	})
 }

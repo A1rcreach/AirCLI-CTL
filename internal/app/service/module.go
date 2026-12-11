@@ -52,11 +52,6 @@ type DriftObserver interface {
 	DriftFields(ctx context.Context, recs []svc.Record, approvals map[string][]string) (map[string][]string, error)
 }
 
-// UnitLister lists the host's service units ("service list --all").
-type UnitLister interface {
-	List(ctx context.Context, pattern string) ([]port.UnitListEntry, error)
-}
-
 // Module is the service use-case module.
 type Module struct {
 	Env       module.Env
@@ -64,10 +59,10 @@ type Module struct {
 	Journal   journal.Scope[Repo]
 	Backends  port.Backends
 	Files     port.Files
-	Accounts  port.Accounts
+	Directory port.Directory
 	Dropped   port.Dropped
 	Ports     port.Ports
-	HostUnits UnitLister
+	HostUnits port.UnitObserver
 	Drift     DriftObserver
 	Secrets   SecretResolver
 }
@@ -272,11 +267,11 @@ func unchanged(rec svc.Record) func(Repo) error {
 }
 
 func (m *Module) opsIDs() (int, int, error) {
-	u, err := m.Accounts.User(m.Env.OpsUser)
+	u, err := m.Directory.User(m.Env.OpsUser)
 	if err != nil {
 		return 0, 0, fmt.Errorf("ops user: %w", err)
 	}
-	g, err := m.Accounts.Group(m.Env.OpsGroup)
+	g, err := m.Directory.Group(m.Env.OpsGroup)
 	if err != nil {
 		return 0, 0, fmt.Errorf("ops group: %w", err)
 	}
@@ -297,21 +292,21 @@ func (m *Module) checkRunAs(user, group string) error {
 	if account.PrivilegedGroups[group] {
 		return fault.New(fault.Unsafe, "group %s is privileged", group)
 	}
-	u, err := m.Accounts.User(user)
+	u, err := m.Directory.User(user)
 	if err != nil {
 		return fault.New(fault.NotFound, "user %s does not exist", user)
 	}
 	if u.UID == 0 || u.GID == 0 {
 		return fault.New(fault.Unsafe, "user %s has uid or primary gid 0", user)
 	}
-	g, err := m.Accounts.Group(group)
+	g, err := m.Directory.Group(group)
 	if err != nil {
 		return fault.New(fault.NotFound, "group %s does not exist", group)
 	}
 	if g.GID == 0 {
 		return fault.New(fault.Unsafe, "group %s has gid 0", group)
 	}
-	groups, err := m.Accounts.GroupsOf(user)
+	groups, err := m.Directory.GroupsOf(user)
 	if err != nil {
 		return err
 	}

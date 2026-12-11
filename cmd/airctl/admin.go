@@ -71,7 +71,8 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 	if err != nil {
 		return err
 	}
-	in := &install.Installer{Units: units, Accounts: &passwd.System{}, Config: cfg, ConfigPath: config,
+	acc := &passwd.System{}
+	in := &install.Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Config: cfg, ConfigPath: config,
 		Files: &file.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
 		Release: version, Binary: self, Out: cmd.OutOrStdout(), Now: time.Now}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)

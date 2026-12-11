@@ -38,11 +38,11 @@ type Inbox interface {
 
 // Module is the identity use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Journal  journal.Scope[Repo]
-	Accounts port.Accounts
-	Inbox    Inbox
+	Env       module.Env
+	Store     port.UnitOfWork[Repo]
+	Journal   journal.Scope[Repo]
+	Directory port.Directory
+	Inbox     Inbox
 	// Delegable reports whether an op may be named by a group grant
 	// (the composition root derives it from the operation table).
 	Delegable func(op string) bool
@@ -59,7 +59,7 @@ func (m *Module) Admins(ctx context.Context) ([]string, error) {
 		}
 		users = append(users, p.AdminUsers...)
 		for _, g := range p.AdminGroups {
-			if gr, err := m.Accounts.Group(g); err == nil {
+			if gr, err := m.Directory.Group(g); err == nil {
 				users = append(users, gr.Members...)
 			}
 		}
@@ -75,7 +75,7 @@ func (m *Module) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.
 	if uid == 0 {
 		s.User = "root"
 	}
-	u, err := m.Accounts.UserByUID(uid)
+	u, err := m.Directory.UserByUID(uid)
 	if err != nil {
 		if uid != 0 {
 			return s, fmt.Errorf("uid %d has no account: %w", uid, err)
@@ -84,7 +84,7 @@ func (m *Module) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.
 		s.User = u.Name
 	}
 	if s.User != "" {
-		groups, err := m.Accounts.GroupsOf(s.User)
+		groups, err := m.Directory.GroupsOf(s.User)
 		if err != nil {
 			return s, err
 		}
@@ -175,7 +175,7 @@ func (m *Module) setAdmins(which api.Op) module.Handler {
 				if err := validate.UserName(n, "group"); err != nil {
 					return nil, err
 				}
-				if _, err := m.Accounts.Group(n); err != nil {
+				if _, err := m.Directory.Group(n); err != nil {
 					return nil, fault.New(fault.NotFound, "group %s does not exist", n)
 				}
 				if account.ReservedUsers[n] && n != "root" {
@@ -185,7 +185,7 @@ func (m *Module) setAdmins(which api.Op) module.Handler {
 				if err := validate.UserName(n, "user"); err != nil {
 					return nil, err
 				}
-				if _, err := m.Accounts.User(n); err != nil {
+				if _, err := m.Directory.User(n); err != nil {
 					return nil, fault.New(fault.NotFound, "user %s does not exist", n)
 				}
 			}
@@ -245,7 +245,7 @@ func (m *Module) grant(c *module.Call) (any, error) {
 	if err := validate.UserName(p.Group, "group"); err != nil {
 		return nil, err
 	}
-	if _, err := m.Accounts.Group(p.Group); err != nil {
+	if _, err := m.Directory.Group(p.Group); err != nil {
 		return nil, fault.New(fault.NotFound, "group %s does not exist", p.Group)
 	}
 	if len(p.Ops) == 0 || len(p.Ops) > 32 {
@@ -297,7 +297,7 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 
 // Lookup resolves a subject by user name (policy.explain --as).
 func (m *Module) Lookup(ctx context.Context, name string) (access.Subject, error) {
-	u, err := m.Accounts.User(name)
+	u, err := m.Directory.User(name)
 	if err != nil {
 		return access.Subject{}, fault.New(fault.NotFound, "user %s does not exist", name)
 	}

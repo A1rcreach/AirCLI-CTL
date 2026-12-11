@@ -113,7 +113,7 @@ func (m *Module) forgetDeleted(ctx context.Context) error {
 		}
 		gone := map[string]bool{}
 		for _, k := range recs {
-			if _, err := m.Accounts.User(k.User); errors.Is(err, fault.NotFound) {
+			if _, err := m.Directory.User(k.User); errors.Is(err, fault.NotFound) {
 				gone[k.User] = true
 			}
 		}

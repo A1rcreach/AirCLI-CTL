@@ -19,7 +19,7 @@ const (
 // events: state changes (unit.state), finished jobs (unit.job) and unit
 // file changes (unit.files). It re-subscribes when the set of units
 // changes (checked after every event and every minute).
-func (b *Bus) WatchUnits(ctx context.Context, u port.Units, units func(context.Context) ([]string, error)) {
+func (b *Bus) WatchUnits(ctx context.Context, u port.UnitObserver, units func(context.Context) ([]string, error)) {
 	cancel := context.CancelFunc(func() {})
 	current := ""
 	for {

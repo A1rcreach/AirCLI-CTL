@@ -244,7 +244,7 @@ func (a *Accounts) RemoveMember(ctx context.Context, group, user string) error {
 // SudoersPath returns the drop-in path.
 func (a *Accounts) SudoersPath(name string) string { return "/etc/sudoers.d/airctl-" + name }
 
-// ReadSudoers reads a drop-in.
+// ReadSudoers reads a drop-in (a test helper; airctl never reads it back).
 func (a *Accounts) ReadSudoers(name string) ([]byte, bool, error) {
 	b, _, err := a.FS.ReadFile(a.SudoersPath(name), 1<<16)
 	if errors.Is(err, os.ErrNotExist) {

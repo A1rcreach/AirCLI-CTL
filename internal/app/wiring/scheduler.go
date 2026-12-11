@@ -25,7 +25,7 @@ type Scheduler struct {
 	Journal   *journal.Journal
 	Events    *event.Bus
 	Audit     *audit.Module
-	Units     port.Units
+	Units     port.UnitObserver
 	Watched   func(context.Context) ([]string, error)
 	Reconcile *reconcile.Module
 	Monitor   *monitor.Module

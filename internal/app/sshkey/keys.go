@@ -40,13 +40,13 @@ type Repo = port.KeyRepo
 
 // Module is the key use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Journal  journal.Scope[Repo]
-	Accounts port.Accounts
-	Dropped  port.Dropped
-	Files    port.Files
-	KeyGen   port.KeyGen
+	Env       module.Env
+	Store     port.UnitOfWork[Repo]
+	Journal   journal.Scope[Repo]
+	Directory port.Directory
+	Dropped   port.Dropped
+	Files     port.Files
+	KeyGen    port.KeyGen
 }
 
 // Ops is the module's operation table. Key operations are about the keys
@@ -108,7 +108,7 @@ func (m *Module) target(name string) (acct.User, error) {
 	if acct.ReservedUsers[name] {
 		return acct.User{}, fault.New(fault.Denied, "keys of %s are not managed by airctl", name)
 	}
-	u, err := m.Accounts.User(name)
+	u, err := m.Directory.User(name)
 	if err != nil {
 		return acct.User{}, fault.New(fault.NotFound, "user %s does not exist", name)
 	}

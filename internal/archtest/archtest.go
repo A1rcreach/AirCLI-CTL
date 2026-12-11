@@ -43,7 +43,12 @@ var transitional = map[string][]string{}
 var backendOnly = map[string]bool{"internal/app/service": true, "internal/app/reconcile": true}
 
 // readOnly packages may not reference ports that change the host.
-var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends", "Files", "Accounts", "Dropped", "KeyGen", "Creds", "Sshd", "UnitFiles"}}
+// unitPorts are the systemd ports that drive units or their files; a
+// backendOnly package goes through port.Backend instead (it may still
+// observe host units through port.UnitObserver).
+var unitPorts = map[string]bool{"Units": true, "UnitControl": true, "TransientRunner": true, "UnitFiles": true}
+
+var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends", "Files", "Accounts", "Dropped", "KeyGen", "Creds", "Sshd", "UnitFiles", "UnitControl", "TransientRunner", "Units", "UserAdmin", "GroupAdmin", "Sudoers"}}
 
 // thirdParty restricts third-party (and x/sys) imports to the packages
 // listed (prefixes). Imports not listed here are free for L3+ and
@@ -236,7 +241,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
 				add("pure", "L1/L2 must not read the clock (time.Now); inject port.Clock")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Units" || x.Sel.Name == "UnitFiles") && backendOnly[pkg] {
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
 				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {

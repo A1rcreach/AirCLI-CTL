@@ -36,7 +36,7 @@ func reconciled(r svc.Record) bool {
 type Observer struct {
 	Env        module.Env
 	Backends   port.Backends
-	Accounts   port.Accounts
+	Directory  port.Directory
 	Procs      port.Processes
 	Containers port.Containers
 }
@@ -139,10 +139,10 @@ func (m *Observer) resolve(run svc.RunIdentity) dr.Resolved {
 	if run.User == "" {
 		return ids
 	}
-	if u, err := m.Accounts.User(run.User); err == nil {
+	if u, err := m.Directory.User(run.User); err == nil {
 		ids.UID = int64(u.UID)
 	}
-	if g, err := m.Accounts.Group(run.Group); err == nil {
+	if g, err := m.Directory.Group(run.Group); err == nil {
 		ids.GID = int64(g.GID)
 	}
 	return ids

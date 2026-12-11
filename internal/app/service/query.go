@@ -249,11 +249,11 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if user == "" {
 		user, group = m.Env.OpsUser, m.Env.OpsGroup
 	}
-	u, err := m.Accounts.User(user)
+	u, err := m.Directory.User(user)
 	if err != nil {
 		return nil, err
 	}
-	g, err := m.Accounts.Group(group)
+	g, err := m.Directory.Group(group)
 	if err != nil {
 		return nil, err
 	}

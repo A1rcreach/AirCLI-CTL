@@ -18,7 +18,7 @@ import (
 
 // Backend implements port.Backend over systemd.
 type Backend struct {
-	Units     port.Units
+	Units     port.UnitControl
 	UnitFiles port.UnitFiles
 	FS        port.Files // reads vendor unit fragments
 }

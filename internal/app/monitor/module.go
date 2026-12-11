@@ -19,12 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// UnitReader is the read half of port.Units the monitor uses.
-type UnitReader interface {
-	Status(ctx context.Context, unit string) (port.UnitStatus, error)
-	List(ctx context.Context, pattern string) ([]port.UnitListEntry, error)
-}
-
 // Defaults.
 const (
 	DefaultEvery    = 10 * time.Minute
@@ -69,7 +63,7 @@ type Module struct {
 	Scanner  port.TreeScanner
 	Procs    port.Processes
 	Mounts   port.ContainerMounts
-	Units    UnitReader
+	Units    port.UnitObserver
 	Log      *slog.Logger
 	Limits   port.ScanLimits
 	// Every is the full-scan period; Debounce delays an incremental scan

@@ -11,9 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from .. import settings
-from ..domain import kinds, manifest
+from ..domain import kinds
+from ..platform import manifest_store as manifest
 from ..domain.errors import AirctlError, StorageError, UnsafePathError, ValidationError
-from ..domain.service_spec import DirectoryNeed, ServiceSpec, probe_service
+from ..domain.service_spec import DirectoryNeed, ServiceSpec
+from ..platform.probes.service_probe import probe_service
 from ..domain.validation import validate_instance_name
 from ..platform import fs, privileges
 
@@ -48,15 +50,17 @@ def _record_for(ctx, name):
 
 
 def _backup_metadata(ctx, record):
-    registered = asdict(record)
+    # Phase 16 R-06：登记快照是新格式（身份 + spec/status 段），
+    # 不再是扁平 asdict；service_spec 仍是原来的 ServiceSpec 形状。
+    registered = record.as_dict()
     metadata = {"format": _METADATA_FORMAT, "version": _METADATA_VERSION,
                 "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "registration": registered, "service_spec": None}
     # The configured identity is the runtime identity for older records whose
     # manifest predates explicit user/group fields.
-    if record.kind == "server":
-        user = registered.get("user") or ctx.user
-        group = registered.get("group") or ctx.group
+    if kinds.supports_systemd(record.kind):
+        user = registered["spec"].get("user") or ctx.user
+        group = registered["spec"].get("group") or ctx.group
         spec = ServiceSpec(name=record.name, target=record.target, user=user,
                            group=group, directories=record.directories,
                            exec_start=tuple(record.exec_start),
@@ -132,17 +136,22 @@ def _validate_metadata(raw):
         raise StorageError("备份元数据 registration 结构无效。")
     if registration.get("kind") not in kinds.KINDS:
         raise StorageError("备份元数据登记类别无效。")
-    if not isinstance(registration.get("target"), str):
+    # Phase 16 R-06：登记快照是新格式（身份 + spec/status 段）；
+    # 目标/目录/环境路径/ExecStart 都在 spec 段里，状态在 status 段。
+    spec_dict = registration.get("spec")
+    if not isinstance(spec_dict, dict):
+        raise StorageError("备份元数据登记缺少 spec 段。")
+    if not isinstance(spec_dict.get("target"), str):
         raise StorageError("备份元数据登记目标无效。")
-    if not isinstance(registration.get("directories", []), list):
+    if not isinstance(spec_dict.get("directories", []), list):
         raise StorageError("备份元数据登记目录结构无效。")
-    for item in registration.get("directories", []):
+    for item in spec_dict.get("directories", []):
         if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
                 or not isinstance(item.get("purpose", ""), str)):
             raise StorageError("备份元数据登记目录项结构无效。")
-    if not isinstance(registration.get("environment_paths", {}), dict):
+    if not isinstance(spec_dict.get("environment_paths", {}), dict):
         raise StorageError("备份元数据登记环境路径结构无效。")
-    if not isinstance(registration.get("exec_start", []), list):
+    if not isinstance(spec_dict.get("exec_start", []), list):
         raise StorageError("备份元数据登记 ExecStart 结构无效。")
     try:
         validate_instance_name(registration["name"])
@@ -156,19 +165,19 @@ def _validate_metadata(raw):
             raise StorageError(f"备份元数据 ServiceSpec 无效：{exc}") from exc
         if parsed.name != registration["name"]:
             raise StorageError("备份元数据 ServiceSpec 与登记名称不一致。")
-        if registration.get("target") and parsed.target != registration["target"]:
+        if spec_dict.get("target") and parsed.target != spec_dict["target"]:
             raise StorageError("备份元数据 ServiceSpec 与登记目标不一致。")
         for key, actual in (("user", parsed.user), ("group", parsed.group)):
-            if registration.get(key) and registration[key] != actual:
+            if spec_dict.get(key) and spec_dict[key] != actual:
                 raise StorageError(f"备份元数据 ServiceSpec 与登记 {key} 不一致。")
-        if registration.get("directories") is not None:
+        if spec_dict.get("directories") is not None:
             expected = tuple((item["path"], item.get("purpose", ""))
-                             for item in registration["directories"])
+                             for item in spec_dict["directories"])
             actual = tuple((item.path, item.purpose) for item in parsed.directories)
             if expected != actual:
                 raise StorageError("备份元数据 ServiceSpec 与登记目录需求不一致。")
-        if registration.get("environment_paths") is not None and \
-                registration["environment_paths"] != parsed.environment_paths:
+        if spec_dict.get("environment_paths") is not None and \
+                spec_dict["environment_paths"] != parsed.environment_paths:
             raise StorageError("备份元数据 ServiceSpec 与登记环境路径不一致。")
     return data
 
@@ -297,6 +306,14 @@ def _normalize_stage(ctx, stage):
 def migrate_service(ctx, source, name, kind="server", *, recipe=None, confirmed_probe=None):
     if kind not in kinds.KINDS or kind == "container":
         raise ValidationError(f"此迁移命令不支持类别：{kind}")
+    if kind == "agents":
+        # migrate 暂不支持 agents：归一化会把目录树改成 root 所有、按
+        # 2770/2750 取权限，与 agents 普通目录（ops 所有、0755）冲突。
+        # 在复制/归一化发生之前就拒绝，不要等到暂存树已建好才失败。
+        raise ValidationError("migrate 暂不支持 agents 类别：归一化会把目录树改成 root 所有，"
+                              "与 agents 普通目录（ops 所有、0755）冲突；如需迁移请手动处理。")
+    # system/env 类迁移会把目录写进 .system，必须走 sudo 提权路径。
+    kinds.require_sudo_context(kind, is_root=privileges.is_root())
     name = validate_instance_name(name)
     if any(item.name == name for item in manifest.load_manifest(ctx)):
         raise StorageError(f"服务 {name!r} 已在清单登记，拒绝迁移覆盖。")
@@ -366,3 +383,64 @@ def migrate_service(ctx, source, name, kind="server", *, recipe=None, confirmed_
         if isinstance(exc, OSError):
             raise StorageError(f"迁移失败：{exc}") from exc
         raise
+
+# ---------------------------------------------------------------------------
+# Phase 7（L3）：归档 ServiceSpec 恢复（cmd_migrate 的 L4 层不再直接
+# 读 domain/kinds、domain/service_spec）
+# ---------------------------------------------------------------------------
+
+def archived_spec_for_restore(ctx, inspection, kind, name):
+    """归档里的 ServiceSpec 能否恢复到新登记。
+
+    返回 ServiceSpec（身份按当前配置重绑定；不创建、不启动 unit），
+    或 None（归档无完整规格，或类别不支持 systemd）。L4 只调这里。
+    """
+    from ..domain import kinds
+    from ..domain.service_spec import ServiceSpec
+
+    metadata = inspection.metadata
+    if not metadata or not metadata.get("service_spec"):
+        return None
+    archived_spec = ServiceSpec.from_dict(metadata["service_spec"])
+    archived_kind = (metadata.get("registration") or {}).get("kind")
+    if not (kinds.supports_systemd(kind)
+            and kinds.supports_systemd(archived_kind)):
+        return None
+    target = kinds.target_dir(ctx, kind, name)
+    return ServiceSpec(
+        name=name, target=str(target), user=ctx.user, group=ctx.group,
+        directories=archived_spec.directories,
+        exec_start=archived_spec.exec_start,
+        working_directory=archived_spec.working_directory,
+        environment_paths=archived_spec.environment_paths,
+        auth_check=archived_spec.auth_check,
+        worker_dir=archived_spec.worker_dir,
+        environment=archived_spec.environment,
+    )
+
+
+def migration_target_dir(ctx, kind, name):
+    """迁移目标目录（L4 不直接读 domain/kinds）。"""
+    from ..domain import kinds
+    return kinds.target_dir(ctx, kind, name)
+
+
+def migration_supports_systemd(kind):
+    """迁移类别是否支持 systemd（L4 展示判断）。"""
+    from ..domain import kinds
+    return kind in kinds.KINDS and kinds.supports_systemd(kind)
+
+def record_migrated_service(ctx, name, kind, target, directories, exec_start,
+                            working_directory, user, group, environment_paths,
+                            note):
+    """登记一次迁移的结果（L4 cmd_migrate 的写入口，不直接碰 manifest）。"""
+    from ..platform import manifest_store as manifest_mod
+    manifest_mod.record(ctx, name, kind, "migration", target,
+                        directories=[{"path": item.path, "purpose": item.purpose}
+                                     for item in directories],
+                        exec_start=exec_start,
+                        working_directory=working_directory,
+                        user=user, group=group,
+                        environment_paths=environment_paths,
+                        status="prepared",
+                        note=note)

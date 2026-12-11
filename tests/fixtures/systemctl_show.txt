@@ -1,0 +1,9 @@
+== komari-agent.service ==
+MainPID=19836
+ActiveState=active
+== 1panel-core.service ==
+MainPID=21292
+ActiveState=active
+== 1panel-agent.service ==
+MainPID=21298
+ActiveState=active

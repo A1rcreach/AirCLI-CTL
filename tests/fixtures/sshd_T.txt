@@ -1,0 +1,12 @@
+port 22
+usepam yes
+logingracetime 120
+maxauthtries 6
+clientaliveinterval 0
+permitrootlogin without-password
+pubkeyauthentication yes
+passwordauthentication no
+kbdinteractiveauthentication no
+x11forwarding yes
+strictmodes yes
+authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2

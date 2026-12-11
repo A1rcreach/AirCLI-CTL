@@ -1,12 +1,17 @@
-"""交互层：呈现配方探测结果、让用户确认目录和命令，再调用 service 用例。"""
+"""交互层（L4，Phase 7）：呈现配方探测结果、让用户确认目录和命令，
+再调用 service 用例。
+
+只经 services/registration 调 L3；不直接读 domain/kinds、domain/
+manifest（设计 §9.4 第 7 条）。输入解析用的纯校验函数（domain/
+validation、domain/service_spec）是例外——它们只解析用户输入的
+文本，不读任何运行时状态。
+"""
 import shlex
 from dataclasses import replace
 
-from ..domain import kinds
 from ..domain.errors import ValidationError
 from ..domain.service_spec import DirectoryNeed, validate_environment_paths
 from ..domain.validation import validate_instance_name, validate_relative_path
-from ..services import installer as installer_mod
 from ..services import registration
 
 
@@ -58,21 +63,19 @@ def add(ctx, args):
     interactive = missing_identity or not getattr(args, "yes", False)
     if missing_identity:
         print("== AirCLI 服务目录配置 ==")
-        for key, spec in kinds.KINDS.items():
-            print(f"  {key:<10} {spec.desc}")
+        for key, desc in registration.list_kinds():
+            print(f"  {key:<10} {desc}")
         kind = kind or _ask("类别", "server")
-        if kind not in kinds.KINDS:
+        if kind not in dict(registration.list_kinds()):
             raise ValidationError(f"未知类别：{kind}")
         name = name or _ask("服务名称")
-    if kind not in kinds.KINDS:
+    if kind not in dict(registration.list_kinds()):
         raise ValidationError(f"未知类别：{kind}")
     name = validate_instance_name(name)
-
-    if kind == "container":
-        print("Compose 本轮不作为重点；只读分析功能保留。")
-        return installer_mod.create_installer("compose").install(
-            ctx, name, file=getattr(args, "file", None),
-            yes=getattr(args, "yes", False))
+    # system/env 类必须在提权上下文（root）中安装；非提权上下文在这里
+    # 直接拒绝，不要等用户答完所有问题、确认之后才在建目录时失败。
+    # 交互式选了 system/env 但没用 sudo 时，请用 sudo airctl add --kind system 重新运行。
+    registration.enforce_sudo_context(kind)
 
     source = getattr(args, "source", None)
     recipe = getattr(args, "recipe", None)
@@ -84,6 +87,8 @@ def add(ctx, args):
     directory_arg = getattr(args, "directories", None)
     exec_arg = getattr(args, "exec_start", None)
     working_arg = getattr(args, "working_directory", None)
+    auth_arg = getattr(args, "auth_check", None)
+    worker_arg = getattr(args, "worker_dir", None)
     environment_arg = _parse_environment_paths(getattr(args, "environment_path", None))
     plan = registration.discover(
         ctx, name, kind=kind, source=source, recipe=recipe,
@@ -91,6 +96,8 @@ def add(ctx, args):
         exec_start=_argv_from_text(exec_arg) if exec_arg else None,
         working_directory=working_arg,
         environment_paths=environment_arg,
+        auth_check=_argv_from_text(auth_arg) if auth_arg else None,
+        worker_dir=worker_arg,
     )
     probe = plan["probe"]
     if probe:
@@ -132,7 +139,7 @@ def add(ctx, args):
         spec = replace(spec, directories=tuple(selected))
         plan["spec"] = spec
 
-    if interactive and kind == "server" and not spec.exec_start:
+    if interactive and registration.supports_systemd(kind) and not spec.exec_start:
         command = _ask("ExecStart argv（不经 shell；留空则仅准备目录）")
         if command:
             spec = replace(spec, exec_start=_argv_from_text(command))
@@ -145,6 +152,17 @@ def add(ctx, args):
             directories.append(DirectoryNeed(working, "systemd 工作目录"))
         spec = replace(spec, directories=tuple(directories), working_directory=working)
         plan["spec"] = spec
+
+    if interactive and spec.exec_start and not auth_arg:
+        auth = _ask("安装前认证检查 argv（不经 shell；留空则不检查）")
+        if auth:
+            spec = replace(spec, auth_check=_argv_from_text(auth))
+            plan["spec"] = spec
+    if interactive and spec.exec_start and not worker_arg:
+        worker = _ask("worker-dir（每记录可配）", spec.worker_dir)
+        if worker != spec.worker_dir:
+            spec = replace(spec, worker_dir=worker)
+            plan["spec"] = spec
 
     spec = plan["spec"]
     print("\n确认摘要")
@@ -159,6 +177,8 @@ def add(ctx, args):
         print("    XDG_* 未显式设置；应用可按 HOME 的常规约定选择目录")
     print(f"  工作目录：{spec.working_directory}")
     print(f"  ExecStart：{shlex.join(spec.exec_start) if spec.exec_start else '未配置；不会创建 systemd unit'}")
+    print(f"  认证检查：{shlex.join(spec.auth_check) if spec.auth_check else '未配置'}")
+    print(f"  worker-dir：{spec.worker_dir}")
     if not getattr(args, "yes", False) and not _ask_yn("按以上计划执行？", False):
         print("已取消，未创建任何目录。")
         return 1
@@ -166,8 +186,8 @@ def add(ctx, args):
     print(f"服务目录已就绪：{result['target']}")
     if result["unit"]:
         print(f"已通过 systemd adapter 安装并启动：{result['unit']}")
-    elif kind != "server":
-        print("该类别的目录已准备并登记；systemd 接入仅支持 server 类别。")
+    elif not registration.supports_systemd(kind):
+        print("该类别的目录已准备并登记；systemd 接入仅支持 server/agents 类别。")
     else:
         print("服务规格已登记；尚未配置 ExecStart，因此未创建 systemd unit。")
     return 0

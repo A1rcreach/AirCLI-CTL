@@ -1,0 +1,24 @@
+== 1panel-core.service ==
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/1panel-core.service
+MainPID=21292
+NRestarts=0
+NeedDaemonReload=yes
+== komari-agent.service ==
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/komari-agent.service
+MainPID=19836
+NRestarts=0
+NeedDaemonReload=yes
+== ssh.service ==
+LoadState=loaded
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/system/ssh.service
+MainPID=0
+NRestarts=0
+NeedDaemonReload=no

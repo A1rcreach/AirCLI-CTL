@@ -9,6 +9,10 @@ from .. import settings
 
 
 def create_skeleton(ctx, kind, name, directories=()):
+    # system/env 类安装必须走 sudo 提权路径：非提权上下文在这里直接拒绝，
+    # 不会走到后面的 root helper。这是 KindSpec.sudo 的强制执行点，
+    # 调用方（installer / registration）不再能绕过它。
+    kinds.require_sudo_context(kind, is_root=privileges.is_root())
     target = kinds.target_dir(ctx, kind, name)
     rels = [target.relative_to(ctx.root).as_posix()]
     for item in directories or ():
@@ -24,9 +28,14 @@ def create_skeleton(ctx, kind, name, directories=()):
         except ValueError as exc:
             raise ValidationError(f"目录越出服务目标：{candidate}") from exc
     if privileges.is_root():
+        # 目录属主与权限按 KindSpec 取：system/env 类 2750（root 所有、
+        # ops 只读），server/container/workspace 类 2770（root 所有），
+        # agents 类 0755（ops 所有，不带 setgid）。
+        # ensure_dir 还会按组件逐层再算一遍，这里是调用方显式表态。
+        spec = kinds.KINDS[kind]
         for rel in rels:
-            fs.ensure_dir(ctx.root / rel, root=ctx.root, owner="root", group=ctx.group,
-                          mode=settings.DIR_MODE_SHARED)
+            fs.ensure_dir(ctx.root / rel, root=ctx.root, owner=spec.owner, group=ctx.group,
+                          mode=spec.dir_mode)
     else:
         privileges.request_privileged(ctx, "fs.ensure_dirs",
                                       {"paths": rels, "group": ctx.group})

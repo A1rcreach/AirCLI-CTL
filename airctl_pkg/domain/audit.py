@@ -1,47 +1,87 @@
-"""对照 AirCLI 清单和宿主机运行态；所有外部命令均无 shell。"""
+"""清单认领与根外路径检查（L2 领域层）：纯函数，不碰 I/O。
+
+scan_strays 与 docker_available 跑 docker / systemctl / probe，是
+操作系统 I/O，已搬到 L3 的 services/audit_service.py（设计 §9.4
+第 1 条）；这里只剩认领规则本身。
+"""
 from pathlib import Path
 
-from .. import settings
-from ..platform import shell, systemd
-from . import manifest as manifest_mod
+
+def claimed_paths(records):
+    """所有记录认领的外部路径：paths 字段 + target。
+
+    target 可能在 /aircreach 内，也可能在外（如系统工具、1Panel
+    的二进制），认领逻辑只看路径本身，不看它在哪。
+    """
+    claimed = set()
+    for item in records:
+        for path in list(item.paths) + [item.target]:
+            if path:
+                claimed.add(path)
+    return claimed
 
 
-def scan_strays(ctx):
+def is_claimed(path, claimed):
+    """path 是否被认领：精确相等、在认领目录下、或软链解析后的
+    目标被认领。认领目录必须是真实目录，防止文件路径被当成目录前缀。"""
+    candidate = Path(path)
+    for entry in claimed:
+        entry_path = Path(entry)
+        if candidate == entry_path:
+            return True
+        try:
+            if entry_path.is_dir():
+                candidate.relative_to(entry_path)
+                return True
+        except (ValueError, OSError):
+            continue
+    try:
+        resolved = candidate.resolve(strict=False)
+    except OSError:
+        return False
+    if resolved != candidate:
+        for entry in claimed:
+            entry_path = Path(entry)
+            if resolved == entry_path:
+                return True
+            try:
+                if entry_path.is_dir():
+                    resolved.relative_to(entry_path)
+                    return True
+            except (ValueError, OSError):
+                continue
+    return False
+
+
+def scan_outside_dir(directory, claimed, allow_names=(), skip=None):
+    """检查一个根外的目录：逐项查认领，未认领的报问题。
+
+    allow_names 是系统自带、不用管的名字；skip(item) 为 True 的
+    项跳过（如 airctl 自己的命令软链）。不存在的目录返回空列表。
+    """
     problems = []
-    records = manifest_mod.load_manifest(ctx)
-    known = {item.name for item in records}
-    known_units = {item.service_unit for item in records if item.service_unit}
-
-    docker = shell.run(["docker", "ps", "-a", "--format", "{{.Names}} {{.Image}}"])
-    if docker.returncode == 0:
-        for line in docker.stdout.splitlines():
-            parts = line.split(maxsplit=1)
-            if parts and parts[0] not in known:
-                problems.append(f"容器 {parts[0]} 未在安装清单中登记")
-
-    for unit in systemd.list_managed_unit_files():
-        if unit not in known_units:
-            problems.append(f"AirCLI unit {unit} 未在清单登记")
-
-    opt_dir = Path("/opt")
-    if opt_dir.is_dir():
-        for item in sorted(opt_dir.iterdir()):
-            if item.name not in {"containerd", "inventory", "unified-monitoring-agent"}:
-                problems.append(f"{item} 位于 /aircreach 外，需核对是否有意保留")
-
-    bin_dir = settings.SYMLINK_DIR
-    if bin_dir.is_dir():
-        for item in sorted(bin_dir.iterdir()):
-            if item.name == ctx.command_name and item.is_symlink():
-                try:
-                    if item.resolve() == settings.CONTROL_ENTRY.resolve():
-                        continue
-                except OSError:
-                    pass
-            problems.append(f"{item} 位于 AirCLI 控制目录外，需核对")
+    directory = Path(directory)
+    if not directory.is_dir():
+        return problems
+    for item in sorted(directory.iterdir()):
+        if item.name in allow_names:
+            continue
+        if skip is not None and skip(item):
+            continue
+        if is_claimed(item, claimed):
+            continue
+        problems.append(f"{item} 位于 /aircreach 外，需核对是否有意保留")
     return problems
 
 
-def docker_available():
-    return shell.run(["docker", "ps", "-a", "--format", "{{.Names}}"]
-                     ).returncode == 0
+def check_outside_path(path, claimed):
+    """检查一个根外的路径（如 /etc/1panel）：不存在返回 None，
+    被认领返回 None，否则返回一条问题。"""
+    path = Path(path)
+    if not path.exists():
+        return None
+    if is_claimed(path, claimed):
+        return None
+    return f"{path} 位于 /aircreach 外，需核对是否有意保留"
+
+

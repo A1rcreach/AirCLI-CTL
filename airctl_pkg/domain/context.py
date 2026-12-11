@@ -1,10 +1,15 @@
-"""一次运行的全部输入；配置只在入口读取一次。"""
+"""一次运行的全部输入；配置只在入口读取一次。
+
+纯 frozen dataclass（L2）：只校验字段，不读文件。读 config.yaml
+是 L1（platform/config.py）的事，构造 Context 是 L3 入口
+（services/bootstrap.py::build_context）的事；本模块不 import
+platform（设计 §9.4 第 4 条）。
+"""
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import settings
 from .errors import ValidationError
-from ..platform import config as config_mod
 from .validation import validate_command_name, validate_root, validate_user_name
 
 
@@ -41,8 +46,14 @@ class Context:
         return self.pkg_dir / "airctl"
 
     @classmethod
-    def from_pkg_dir(cls, pkg_dir):
-        pkg_dir = Path(pkg_dir).resolve()
-        cfg = config_mod.load_config(pkg_dir)
-        return cls(root=Path(cfg["root"]), user=cfg["user"], group=cfg["group"],
-                   command_name=cfg["command_name"], pkg_dir=pkg_dir)
+    def from_dict(cls, values, pkg_dir):
+        """由已读出的配置值构造 Context（配置本身由调用方读出）。
+
+        from_pkg_dir 已搬到 services/bootstrap.py::build_context：
+        读 config.yaml 文件是 L1 的事，Context 不直接读文件。
+        """
+        values = dict(values or {})
+        return cls(root=Path(values["root"]), user=values["user"],
+                   group=values["group"],
+                   command_name=values["command_name"],
+                   pkg_dir=Path(pkg_dir).resolve())

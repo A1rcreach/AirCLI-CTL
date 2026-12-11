@@ -1,4 +1,4 @@
-# airctl 配置: 命令名可配置, 改名就是换个软链, 不用改代码
+# AirCLI 唯一配置来源
 command_name: airctl
 root: /aircreach
 user: ops

@@ -7,7 +7,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from ..domain import compose, kinds, manifest as manifest_mod
+from ..domain import kinds
+from ..platform import manifest_store as manifest_mod
 from ..domain.errors import UnsafePathError, ValidationError
 from ..domain.validation import validate_apt_package, validate_instance_name, validate_url
 from ..platform import fs, privileges, shell
@@ -122,66 +123,6 @@ class BinaryInstaller(BaseInstaller):
         return 0
 
 
-# 兼容现有调用接口；实际规则集中在 domain/compose.py。
-def analyze_compose_text(text, root):
-    return compose.analyze_compose_text(text, root)
-
-
-class ComposeInstaller(BaseInstaller):
-    type_name = "compose"
-    kind = "container"
-
-    def analyze(self, ctx, name, **kw):
-        compose_file = kw.get("file")
-        if not compose_file:
-            raise ValidationError("Compose 安装需要指定 --file。")
-        compose_file = Path(compose_file).expanduser().absolute()
-        if compose_file.is_symlink() or not compose_file.is_file():
-            raise UnsafePathError(f"Compose 文件必须是普通文件：{compose_file}")
-        target = kinds.target_dir(ctx, "container", name)
-        info = compose.analyze_compose_text(compose_file.read_text(encoding="utf-8"), target)
-        info.update({"target": str(target), "compose_file": str(compose_file),
-                     "note": "仅接受根目录内 bind mount；拒绝外部和 named volume"})
-        if info["bad"]:
-            raise ValidationError("拒绝 Compose 风险配置：" + ", ".join(info["bad"]))
-        if target.exists() and any(target.iterdir()):
-            raise ValidationError(f"目标目录已存在且非空，拒绝覆盖：{target}")
-        return info
-
-    def report(self, info):
-        print(f"镜像：{', '.join(info['images']) or '未声明'}")
-        print(f"端口：{', '.join(info['ports']) or '无'}")
-        print(f"目标：{info['target']}")
-        print("确认的容器内目录：" + (", ".join(info["directories"]) or "无"))
-        for host, container_path in info["vols"]:
-            print(f"  bind：{host} -> {container_path}")
-
-    def execute(self, ctx, name, info, **kw):
-        target = Path(info["target"])
-        scaffolder.create_skeleton(ctx, "container", name,
-                                   directories=info.get("directories", []))
-        compose_target = fs.safe_path(ctx.root, target / "docker-compose.yml")
-        if compose_target.exists() or compose_target.is_symlink():
-            raise UnsafePathError(f"Compose 目标文件已存在：{compose_target}")
-        shutil.copyfile(info["compose_file"], compose_target)
-        os.chmod(compose_target, 0o660)
-        try:
-            privileges.request_privileged(ctx, "compose.up", {"name": name})
-        except Exception as exc:
-            print(f"容器启动失败；Compose 文件保留在 {compose_target} 供检查：{exc}")
-            return 1
-        print(f"Compose 项目已启动：{name}")
-        return 0
-
-    def record(self, ctx, name, info):
-        manifest_mod.record(ctx, name, "container", "compose", info["target"],
-                            ports=info.get("ports", []),
-                            paths=[host for host, _ in info.get("vols", [])],
-                            directories=[{"path": path, "purpose": "Compose bind source"}
-                                         for path in info.get("directories", [])],
-                            note=info.get("note", ""))
-
-
 def create_installer(type_, **kw):
     if type_ == "apt":
         return AptInstaller()
@@ -192,6 +133,4 @@ def create_installer(type_, **kw):
         installer = BinaryInstaller()
         installer.kind = kind
         return installer
-    if type_ == "compose":
-        return ComposeInstaller()
     raise ValidationError(f"未知安装类型：{type_}")

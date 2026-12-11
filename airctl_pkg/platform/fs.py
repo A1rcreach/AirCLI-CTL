@@ -4,6 +4,7 @@ import stat
 import tempfile
 from pathlib import Path
 
+from .. import settings
 from ..domain.errors import FilesystemError, PathBoundaryError, UnsafePathError, ValidationError
 
 
@@ -12,6 +13,15 @@ def _absolute(path):
 
 
 def _reject_symlink_components(path):
+    return assert_no_symlink_components(path)
+
+
+def assert_no_symlink_components(path):
+    """公开的符号链接组件检查：path 本身与每个已存在组件都不得是 symlink。
+
+    供特权边界（platform/privileged_ops.py 的 root 校验）复用同一
+    规则：不存在的组件跳过（还不存在的东西不可能是链接），已存在
+    的组件是链接即拒绝。返回规范化后的绝对路径。"""
     path = _absolute(path)
     current = Path(path.anchor)
     for part in path.parts[1:]:
@@ -70,11 +80,14 @@ def ensure_dir(path, *, root, owner="root", group="ops", mode=0o2770):
             components.append(current)
         for directory in components:
             safe_path(root, directory)
+            # 权限按组件逐层取：.system 及其子目录一律 2750（root 所有、ops 只读），
+            # 其余用调用方给的 mode。init 重复跑也不会把已有的 .system 改回 2770。
+            component_mode = settings.mode_for_directory(root, directory, mode)
             try:
                 info = directory.lstat()
             except FileNotFoundError:
                 # 只创建当前层；不隐式创建和修改 AirCLI 根目录之外的父目录。
-                directory.mkdir(mode=mode)
+                directory.mkdir(mode=component_mode)
                 info = directory.lstat()
             if not stat.S_ISDIR(info.st_mode):
                 raise UnsafePathError(f"目录路径组件不是实际目录：{directory}")
@@ -84,7 +97,7 @@ def ensure_dir(path, *, root, owner="root", group="ops", mode=0o2770):
                 raise PermissionError(
                     f"非 root 进程不能设置目标属主，现有属主为 {info.st_uid}:{info.st_gid}"
                 )
-            os.chmod(directory, mode, follow_symlinks=False)
+            os.chmod(directory, component_mode, follow_symlinks=False)
             safe_path(root, directory)
     except (KeyError, PermissionError, OSError) as exc:
         raise FilesystemError(
@@ -226,14 +239,18 @@ def normalize_tree(root, path, group):
         for directory in reversed(directories):
             safe_path(root, directory)
             os.chown(directory, 0, gid, follow_symlinks=False)
-            os.chmod(directory, 0o2770, follow_symlinks=False)
+            # 目录权限按路径取：.system 子树的迁移目标一律 2750，其余 2770。
+            os.chmod(directory, settings.mode_for_directory(root, directory, 0o2770),
+                     follow_symlinks=False)
     except Exception:
         # 迁移事务会由调用方删除暂存树；不要把失败后的 0700 锁态留给 ops。
         for directory in reversed(directories):
             try:
                 if stat.S_ISDIR(directory.lstat().st_mode):
                     os.chown(directory, 0, gid, follow_symlinks=False)
-                    os.chmod(directory, 0o2770, follow_symlinks=False)
+                    os.chmod(directory,
+                             settings.mode_for_directory(root, directory, 0o2770),
+                             follow_symlinks=False)
             except OSError:
                 continue
         raise

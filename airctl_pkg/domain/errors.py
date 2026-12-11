@@ -2,15 +2,24 @@
 
 
 class AirctlError(Exception):
-    """所有可预期的 AirCLI 操作错误基类。"""
+    """所有可预期的 AirCLI 操作错误基类。
+
+    safe_message：通用安全消息（可直接打印，不含路径与参数）。
+    safe_detail：补充的安全细节（同样可直接打印，如“锁定文件是
+    哪个”），由抛错处显式填；不填为空。message 是给人读的完整
+    原因，可能含路径与参数，CLI 不打印它（审计 reason 同样只取
+    safe_message + safe_detail，不取 message）。
+    """
 
     code = "AIR-000"
     safe_message = "操作失败。"
+    safe_detail = ""
 
-    def __init__(self, message=None, *, context=None):
+    def __init__(self, message=None, *, context=None, safe_detail=""):
         self.message = str(message if message is not None else self.safe_message)
         # Context passed here is explicitly considered safe and must not contain secrets.
         self.context = dict(context or {})
+        self.safe_detail = str(safe_detail or "")
         super().__init__(self.message)
 
 
@@ -74,6 +83,11 @@ class CommandError(AirctlError):
 class ServiceManagerError(AirctlError):
     code = "AIR-SERVICE-001"
     safe_message = "服务管理操作失败。"
+
+
+class PlanStaleError(ValidationError):
+    code = "AIR-PLAN-001"
+    safe_message = "计划已过期或与内容不符，拒绝执行。"
 
 
 class ManifestError(AirctlError):

@@ -1,4 +1,5 @@
 """AirCLI 生命周期：安全安装控制面、初始化根目录与精确 sudo 权限。"""
+import grp
 import json
 import os
 import shutil
@@ -23,6 +24,27 @@ def _require_real_directory(path):
     return path
 
 
+def _control_gid(group):
+    return grp.getgrnam(group).gr_gid
+
+
+def _fix_control_tree(target, group):
+    """控制面定型：目录 2750、文件 0640、入口 0750，全部 root:管理组。
+
+    控制面在 .system 下面，按 .system 的规矩来（ops 只读），不能用 0755/0644
+    让 ops 改写 sudo 目标程序；同时 ops 组要能读可执行入口才能跑非提权命令。
+    """
+    gid = _control_gid(group)
+    for base, dirs, files in os.walk(target):
+        os.chown(base, 0, gid)
+        os.chmod(base, settings.CONTROL_DIR_MODE)
+        for filename in files:
+            file_path = Path(base) / filename
+            os.chown(file_path, 0, gid)
+            os.chmod(file_path, settings.CONTROL_ENTRY_MODE
+                     if file_path.name == "airctl" else settings.CONTROL_FILE_MODE)
+
+
 def _copy_control_files(source, stage, *, root, user, group, command_name):
     source = Path(source).resolve()
     entry = source / "airctl"
@@ -35,13 +57,7 @@ def _copy_control_files(source, stage, *, root, user, group, command_name):
     (stage / "config.yaml").write_text(
         config_mod.render_config(root=root, user=user, group=group,
                                  command_name=command_name), encoding="utf-8")
-    for base, dirs, files in os.walk(stage):
-        os.chown(base, 0, 0)
-        os.chmod(base, 0o755)
-        for filename in files:
-            file_path = Path(base) / filename
-            os.chown(file_path, 0, 0)
-            os.chmod(file_path, 0o755 if file_path.name == "airctl" else 0o644)
+    _fix_control_tree(stage, group)
 
 
 def _install_control_plane(ctx, *, root, user, group, command_name):
@@ -51,11 +67,13 @@ def _install_control_plane(ctx, *, root, user, group, command_name):
     if target.is_symlink() or (target.exists() and not target.is_dir()):
         raise UnsafePathError(f"控制目录已存在但不安全：{target}")
     if target.resolve(strict=False) == Path(ctx.pkg_dir).resolve(strict=False):
-        (target / "config.yaml").write_text(
+        # 已在控制面内运行 init：只重写配置，并按控制面规矩定型权限。
+        config_path = target / "config.yaml"
+        config_path.write_text(
             config_mod.render_config(root=root, user=user, group=group,
                                      command_name=command_name), encoding="utf-8")
-        os.chown(target / "config.yaml", 0, 0)
-        os.chmod(target / "config.yaml", 0o644)
+        os.chown(config_path, 0, _control_gid(group))
+        os.chmod(config_path, settings.CONTROL_FILE_MODE)
     else:
         stage = Path(tempfile.mkdtemp(prefix=".airctl-install-", dir=lib_parent))
         old = None
@@ -79,13 +97,7 @@ def _install_control_plane(ctx, *, root, user, group, command_name):
             if stage.exists() and not stage.is_symlink():
                 shutil.rmtree(stage)
     # 明确固定控制代码所有权，不能由 ops 改写 sudo 目标程序。
-    for base, dirs, files in os.walk(target):
-        os.chown(base, 0, 0)
-        os.chmod(base, 0o755)
-        for filename in files:
-            file_path = Path(base) / filename
-            os.chown(file_path, 0, 0)
-            os.chmod(file_path, 0o755 if file_path.name == "airctl" else 0o644)
+    _fix_control_tree(target, group)
 
 
 def _install_sudoers(user):
@@ -95,7 +107,21 @@ def _install_sudoers(user):
     destination = settings.SUDOERS_PATH
     if destination.is_symlink() or (destination.exists() and not destination.is_file()):
         raise UnsafePathError(f"sudoers 目标不是安全普通文件：{destination}")
-    content = f"{user} ALL=(root) NOPASSWD: {settings.CONTROL_ENTRY} _privileged\n"
+    content = (
+        # 第 1 行（旧）：管理用户以 root 跑唯一的 _privileged helper。
+        f"{user} ALL=(root) NOPASSWD: {settings.CONTROL_ENTRY} _privileged\n"
+        # 第 2 行（Phase 18）：调用身份开放——任何本地用户都能以
+        # 管理用户身份跑固定的 airctl 入口（NOPASSWD），内部执行
+        # 默认就是 ops。只放行这一个固定入口、只以 ops 身份跑，
+        # 不给其它命令、不给 root。_privileged 即使这样调也会在
+        # 入口内被 require_root() 拦住（ops 不是 root）；ops 的
+        # 能力边界是 airctl 自身的检查 + 特权 helper 的 RBAC 与
+        # action allowlist，没有直接 root、没有 shell、没有 docker 组。
+        # 风险写明：任何能登录本机的用户都能以 ops 身份执行 airctl
+        # 的全部命令——这正是设计（“谁都能吊起 ctl，内部默认 ops”），
+        # 不是漏洞；登录本身仍由 SSH/系统认证守门。
+        f"ALL ALL=({user}) NOPASSWD: {settings.CONTROL_ENTRY}\n"
+    )
     fd, temporary = tempfile.mkstemp(prefix=".airctl-sudoers-", dir=str(directory))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -115,6 +141,82 @@ def _install_sudoers(user):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def _observe_legacy_state(command_name):
+    """只读观测 v1 遗留物状态，不改动任何东西。
+
+    返回 dict：legacy_sudoers_present（/etc/sudoers.d/ops-airctl 是否存在）、
+    legacy_sudoers_is_symlink（是否为符号链接）、command_link_target
+    （/usr/local/bin/<命令名> 软链解析后的目标，不存在时为 None）。
+    """
+    legacy_sudoers = settings.LEGACY_SUDOERS_PATH
+    link = settings.SYMLINK_DIR / validate_command_name(command_name)
+    return {
+        "legacy_sudoers_present": legacy_sudoers.exists() or legacy_sudoers.is_symlink(),
+        "legacy_sudoers_is_symlink": legacy_sudoers.is_symlink(),
+        "command_link_target": (
+            str(link.resolve(strict=False)) if link.is_symlink() else None
+        ),
+    }
+
+
+def plan_legacy_cleanup(*, command_link_target, legacy_sudoers_present,
+                        legacy_sudoers_is_symlink):
+    """根据 init 前观测到的 v1 遗留状态，决定清理计划（纯函数，可单测）。
+
+    返回按执行顺序排列的动作名，目前只有 "remove_legacy_sudoers" 一种：
+    删掉 v1 的通配符 sudoers /etc/sudoers.d/ops-airctl——它允许 ops 以 root
+    跑任意 airctl 参数，升级后其中一段会指向新程序，是提权旁路。
+    旧程序目录 /aircreach/.system/airctl/ 不在清理之列：它现在就是新版
+    控制面，_install_control_plane 会把里面的旧代码换成新版。
+
+    状态异常时直接抛错（fail-closed）：调用方必须在动手改任何东西之前
+    先跑这个检查，不能装到一半才失败。
+    """
+    actions = []
+    if legacy_sudoers_present:
+        if legacy_sudoers_is_symlink:
+            raise UnsafePathError(
+                "v1 遗留 sudoers 是符号链接，拒绝删除，请先手动处理："
+                f"{settings.LEGACY_SUDOERS_PATH}"
+            )
+        actions.append("remove_legacy_sudoers")
+    if command_link_target is not None:
+        expected = str(settings.CONTROL_ENTRY.resolve(strict=False))
+        if command_link_target != expected:
+            raise UnsafePathError(
+                "命令软链指向未知位置，拒绝继续，请先手动处理："
+                f"{command_link_target}（应指向 {expected}）"
+            )
+    return tuple(actions)
+
+
+def _apply_legacy_cleanup(actions):
+    """执行清理计划。只删计划里的东西；执行前再复查一次，防止观测与
+    执行之间状态被换掉。调用方保证在调用它之前还没改过任何东西。"""
+    for action in actions:
+        if action == "remove_legacy_sudoers":
+            target = settings.LEGACY_SUDOERS_PATH
+            if target.is_symlink():
+                raise UnsafePathError(
+                    f"v1 遗留 sudoers 在清理前变成符号链接，拒绝删除：{target}"
+                )
+            if target.exists():
+                target.unlink()
+                print(f"已清理 v1 遗留 sudoers：{target}")
+        else:  # 防御：planner 只产出已知动作
+            raise ConfigurationError(f"未知的遗留清理动作：{action}")
+
+
+def _remove_legacy_sudoers():
+    """uninstall 也要清理 v1 遗留 sudoers：是符号链接就拒绝，不存在就跳过。"""
+    target = settings.LEGACY_SUDOERS_PATH
+    if target.is_symlink():
+        raise UnsafePathError(f"拒绝删除符号链接 sudoers：{target}")
+    if target.exists():
+        target.unlink()
+        print(f"已清理 v1 遗留 sudoers：{target}")
 
 
 def _install_command_link(command_name):
@@ -142,12 +244,22 @@ def do_init(ctx, root=None, *, user=None, group=None, command_name=None):
         raise ConfigurationError("AirCLI 管理用户和组不能是 root。")
     print(f"== airctl init: 根目录 {root}, 用户 {user}:{group} ==")
 
+    # 先做 v1 遗留清理检查：观测 → 计划 → 执行，全部发生在改动任何东西之前。
+    # 状态异常（遗留 sudoers 是符号链接、命令软链指向未知位置）直接报错退出，
+    # 不会留下一个一半新一半旧的系统。
+    _apply_legacy_cleanup(plan_legacy_cleanup(**_observe_legacy_state(command_name)))
+
     identity = users.ensure_user(user, group, str(root))
     fs.ensure_dir(root, root=root, owner="root", group=group,
                   mode=settings.DIR_MODE_SHARED)
     for relative in settings.TOP_LEVEL_DIRS:
-        fs.ensure_dir(root / relative, root=root, owner="root", group=group,
-                      mode=settings.DIR_MODE_SHARED)
+        # .system 及其子目录 2750（root 所有、ops 只读），其余 2770；
+        # agents 例外：普通服务器目录，ops 所有、0755。init 重复跑也
+        # 不能把 agents/ 改回 root 所有，否则智能体的工作目录就变了属主。
+        # ensure_dir 还会按组件逐层再算一遍，这里是调用方显式表态。
+        fs.ensure_dir(root / relative, root=root,
+                      owner=user if relative == "agents" else "root", group=group,
+                      mode=settings.mode_for_directory(root, root / relative))
     runtime = {
         "schema": 1,
         "user": user,
@@ -178,6 +290,8 @@ def do_uninstall(ctx, yes=False):
     if not yes and input("确认卸载 AirCLI 控制面? [y/N] ").strip().lower() not in ("y", "yes"):
         print("已取消。")
         return 1
+    # v1 遗留的通配符 sudoers 也要清掉（符号链接就拒绝，不动其他东西）。
+    _remove_legacy_sudoers()
     if settings.SUDOERS_PATH.is_symlink():
         raise UnsafePathError(f"拒绝删除符号链接 sudoers：{settings.SUDOERS_PATH}")
     if settings.SUDOERS_PATH.exists():

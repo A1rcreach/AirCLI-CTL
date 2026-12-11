@@ -1,12 +1,21 @@
-"""权限路由：root 操作仅经固定命令路径和 JSON action 协议。"""
-import json
+"""执行身份路由：任何人都能调用 airctl，内部执行默认是 ops。
+
+特权不在这里：root 操作只经 broker（airctl_pkg/broker），broker 按
+内核认证的原始调用方身份授权。本模块只负责两件事：
+
+1. 在切换到 ops 之前，以原始身份连上 broker（连接即身份）；
+2. 切换到 ops：root 进程内降权；其他用户经
+   `sudo -C 4 -u ops <entry> …` 重执行，并把已认证的 broker 连接作为
+   fd 3 交给子进程。ops 子进程收养该连接（见 broker/client.py）。
+"""
 import os
 import pwd
 import subprocess
+import sys
 
-from .. import settings
+from ..broker import client as broker_client
+from ..broker import deploy as broker_deploy
 from ..domain.errors import PermissionBoundaryError
-from . import shell
 
 
 def is_root():
@@ -22,76 +31,52 @@ def current_user():
     return pwd.getpwuid(os.geteuid()).pw_name
 
 
-def is_escalated():
-    # 不接受 CLI 参数或环境变量作为 root 身份证明。
-    return is_root()
+def handoff_is_safe():
+    scope = broker_deploy.ptrace_scope()
+    return scope is not None and scope >= 1
 
 
 def drop_to_ops(ctx):
     account = pwd.getpwnam(ctx.user)
     os.setgroups([account.pw_gid])
-    os.setgid(account.pw_gid)
-    os.setuid(account.pw_uid)
+    os.setresgid(account.pw_gid, account.pw_gid, account.pw_gid)
+    os.setresuid(account.pw_uid, account.pw_uid, account.pw_uid)
 
 
 def ensure_ops_context(ctx, argv):
-    """把本次 CLI 调用切换到管理用户 ops 的身份下执行（Phase 18）。
+    """把本次 CLI 调用切换到 ops 身份执行；返回 False 表示已在 ops 身份下。
 
-    调用身份是开放的：谁都能吊起 airctl（ubuntu、root、grok、cue、
-    以后的任何用户）。但内部执行默认一定是 ops：root 在本进程内降
-    到 ops；ops 直接跑；其他用户经 `sudo -u ops <entry> *argv` 重
-    新执行一次（嵌套 sudo 让特权 helper 看到的 SUDO_USER 是 ops，
-    RBAC 才能放行）。重执行后本进程以子进程的退出码退出
-    （SystemExit）；子进程里 current_user() 已是 ops，不会再重执行。
-
-    例外不在这里判断——调用方（interfaces/cli.py::main）负责：
-    _privileged 内部入口、init / uninstall、以及 _needs_sudo_context()
-    的命令（system/env add/install、apt install）不走这条路。
-
-    注意：SUDO_USER 在重执行后是原始调用方（如 ubuntu），审计用它
-    记 invoked_by（仅注释，永不参与任何权限判断——环境变量可伪造）。
+    重执行时本进程以子进程的退出码退出（SystemExit）。
     """
     if is_root():
-        if current_user() == "root":
-            try:
-                drop_to_ops(ctx)
-            except KeyError:
-                raise PermissionBoundaryError(f"管理用户 {ctx.user} 尚未初始化；先运行 airctl init。")
+        broker_client.establish()
+        try:
+            drop_to_ops(ctx)
+        except KeyError:
+            raise PermissionBoundaryError(
+                f"管理用户 {ctx.user} 尚未初始化；先运行 airctl init。") from None
+        broker_client.disable_ptrace()
         return False
     if current_user() == ctx.user:
+        broker_client.disable_ptrace()
+        broker_client.establish(adopt=True)
         return False
     entry = str(ctx.entry_path())
     if not os.path.isfile(entry):
         raise PermissionBoundaryError(f"无法找到 AirCLI 可执行文件：{entry}")
-    result = subprocess.run(["sudo", "-u", ctx.user, entry, *list(argv)], check=False)
+    connection = broker_client.establish()
+    command = ["sudo"]
+    pass_fds = ()
+    if connection is not None and not handoff_is_safe():
+        # ops 子进程从 exec 到 PR_SET_DUMPABLE=0 之间可被同 uid（ops，
+        # 即任何人）ptrace 取走 fd 3。没有 yama ptrace_scope≥1 就不交出
+        # 连接：子进程以 ops 身份连接，只拿得到 anyone 的权限（失败即关闭）。
+        print("警告：kernel.yama.ptrace_scope < 1，不把 broker 连接交给 ops "
+              "子进程；本次请求按 ops（anyone）身份授权。", file=sys.stderr)
+        connection = None
+    if connection is not None:
+        pass_fds = (broker_client.handoff_fd(connection),)
+        command += ["-C", str(broker_client.INHERITED_FD + 1)]
+    command += ["-u", ctx.user, entry, *list(argv)]
+    result = subprocess.run(command, check=False, pass_fds=pass_fds)
     raise SystemExit(result.returncode)
-
-
-def request_privileged(ctx, action, payload):
-    """调用 sudoers 中唯一的无参数 root helper；payload 由 root 端 action allowlist 再验证。
-
-    Phase 8（特权信任边界）：每个请求都在 payload 里显式带上调用方
-    的 root（取自 Context.root，唯一来源）。调用方 payload 里即使
-    已有 root 也一律被覆盖——客户端永不信任调用链上游拼进来的 root
-    值。root 侧收到后校验它与 helper 自身配置的根是否一致，不一致
-    就拒绝，不静默默认。
-    """
-    payload = dict(payload or {})
-    payload["root"] = str(ctx.root)
-    request = {"action": action, "payload": payload}
-    if is_root():
-        from .privileged_ops import dispatch
-        return dispatch(ctx, request)
-    result = shell.run(["sudo", str(settings.CONTROL_ENTRY), "_privileged"],
-                       input_text=json.dumps(request, ensure_ascii=False),
-                       timeout=300)
-    if result.returncode:
-        from ..domain.errors import CommandError
-        raise CommandError(["sudo", str(settings.CONTROL_ENTRY), "_privileged"],
-                           result.returncode, result.stdout, result.stderr)
-    if result.stdout.strip():
-        try:
-            return json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return {"output": result.stdout.strip()}
-    return {}

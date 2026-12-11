@@ -8,17 +8,25 @@ DEFAULT_COMMAND_NAME = "airctl"
 
 # 常规服务数据目录：root 管理，ops 组共享可写，并继承 setgid。
 DIR_MODE_SHARED = 0o2770
+# 根目录本身：同 SHARED 再加 sticky。根下的顶层目录（.system、server…）
+# 都是 root 所有；没有 sticky 时 ops 能把 root 的 .system 改名换成自己
+# 的目录——控制面入口、broker 状态都在里面（broker 以 root 执行它）。
+ROOT_DIR_MODE = 0o3771  # other 只能穿过（到控制面入口），不能列目录
 # .system 子树：root 所有、ops 只读（不可写），只有 sudo 能改。
 DIR_MODE_SYSTEM = 0o2750
+# .system 目录本身：other 只能穿过（x），不能列目录——任何本地用户都要
+# 以自己的身份执行控制面入口（先以原始身份连 broker，再 sudo -u ops）。
+SYSTEM_ROOT_DIR_MODE = 0o2751
 # agents 子树：普通服务器目录，ops 所有、0755，不带 setgid。智能体在
 # 整个服务器上工作，不只改 /aircreach，故不用 /aircreach 的 2770 规矩。
 DIR_MODE_AGENTS = 0o755
 FILE_MODE_SHARED = 0o660
-# 控制面在 .system 下面，按 .system 的规矩来：目录 2750、文件 0640，
-# 入口脚本 0750（ops 组可读可执行，才能跑非提权命令）。
-CONTROL_DIR_MODE = 0o2750
-CONTROL_FILE_MODE = 0o640
-CONTROL_ENTRY_MODE = 0o750
+# 控制面：root 所有、任何人可读可执行、只有 root 可写。调用身份开放
+# （任何本地用户都运行 airctl），代码本身不含秘密；秘密与授权依据都在
+# root 0700 的 .system/state 里。
+CONTROL_DIR_MODE = 0o2755
+CONTROL_FILE_MODE = 0o644
+CONTROL_ENTRY_MODE = 0o755
 
 # 控制面回到了 /aircreach/.system/airctl/：我们装的东西都在 /aircreach 里面，
 # 落到外面的只有 /usr/local/bin/airctl 软链和 /etc/sudoers.d/airctl 两样。
@@ -104,7 +112,9 @@ def mode_for_directory(root, path, default=DIR_MODE_SHARED):
     能把 .system 子树改成可写——init 重复跑也不会。
     """
     if Path(path) == Path(root):
-        return DIR_MODE_SHARED
+        return ROOT_DIR_MODE
+    if Path(path) == Path(root) / SYSTEM_DIR_NAME:
+        return SYSTEM_ROOT_DIR_MODE
     if is_system_path(root, path):
         return DIR_MODE_SYSTEM
     try:

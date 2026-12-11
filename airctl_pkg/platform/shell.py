@@ -17,6 +17,8 @@ def run(argv, *, check=False, input_text=None, timeout=120, cwd=None, env=None):
             capture_output=True,
             text=True,
             input=input_text,
+            # 不把调用方的 stdin（broker 里是客户端连接 socket）传给子进程。
+            stdin=subprocess.DEVNULL if input_text is None else None,
             timeout=timeout,
             cwd=cwd,
             env=env,

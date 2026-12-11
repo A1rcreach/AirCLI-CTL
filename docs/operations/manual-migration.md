@@ -1,0 +1,68 @@
+# 部署时手动迁移清单（Python 版 → Go 版）
+
+Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文件。本清单只是操作说明：维护窗口里由管理员按步骤手动迁移。步骤中凡是能用 `airctl` 命令完成的都用命令（走授权、journal 和审计链）；只有少数"把已有对象登记为 airctl 管理"的动作没有命令，用 `sqlite3` 在守护进程停止时直接写库，并在之后补一条审计锚点。
+
+> 前提：服务器 systemd 255；已备份整个 `/aircreach/.system/state`、`/aircreach/inventory`、`/etc/sudoers.d`、`/etc/systemd/system/airctl-broker*`。全程以 root 执行。
+
+## 1. 旧数据在哪里，对应新库的哪张表
+
+| 旧位置（服务器） | 内容 | 新位置 | 迁移方式 |
+|---|---|---|---|
+| `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
+| `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as approve` / `sandbox approve`（旧批准绑定的是旧 spec，不能沿用） |
+| `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 表 `policy` | `airctl policy set-admin-groups …`；管理用户无命令，见 §4 |
+| `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
+| `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `unit_backups` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
+| `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `state/generated-keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `key generate` 重新生成 |
+| `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`、`events`（新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
+| `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `ssh_keys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `key add`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT），见 §4 |
+| `/etc/sudoers.d/airctl-<user>` | 用户 sudo 授权 drop-in | 同名文件（新版沿用 `airctl-<user>` 命名） | 无需改文件；`user sudo revoke/grant` 可直接管理 |
+| `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
+| `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
+| `/etc/sudoers.d/airctl`（`ALL ALL=(ops) NOPASSWD`）、`/etc/sudoers.d/ops-airctl`（v1） | 旧提权规则 | 无（D3：不再有任何 airctl sudoers 规则） | 手动删除，见 §2 |
+| `/etc/systemd/system/airctl-broker.socket`、`airctl-broker@.service` | 旧 broker | `airctl.socket` + `airctl.service` | 手动停用并删除，见 §2 |
+
+## 2. 停旧版、装新版
+
+1. 只读预检：`busctl introspect org.freedesktop.systemd1 /org/freedesktop/systemd1` 确认 `docs/spec/systemd-dbus.md` 列的成员都在；`sha256sum -c airctl-<ver>-linux-amd64.sha256`。
+2. 冻结变更：通知用户窗口期内不要运行 airctl。
+3. 导出旧数据的只读副本：`airctl list --json > /root/migration/services.json`（旧版命令），并复制 §1 表里全部文件到 `/root/migration/`。
+4. 停旧 broker：`systemctl disable --now airctl-broker.socket`，确认没有 `airctl-broker@*.service` 实例在跑。
+5. 删除旧规则与单元：`rm /etc/sudoers.d/airctl /etc/sudoers.d/ops-airctl`（存在才删），`visudo -c`；`rm /etc/systemd/system/airctl-broker.socket /etc/systemd/system/airctl-broker@.service`；`systemctl daemon-reload`。
+6. 安装：`./airctl-<ver>-linux-amd64 admin install`。它会建（或复用）ops、把 `/aircreach` 布局定型到新权限（根 3771、分类目录 3770 root:ops、`.system` 0755、`state` 0700）、装单元并启动，最后打印 health。
+7. 冒烟：普通用户 `airctl whoami`（角色 anyone）、管理员 `airctl whoami`（admin）、`airctl audit verify`。
+
+## 3. 重建服务（按 installs.json 的 type 分三类）
+
+| 旧 `type` / 状态 | 新做法 |
+|---|---|
+| 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec-start …（逐个参数）--dir … --workdir … --env-path K=REL … --restart …`，然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K` 再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
+| 有运行身份 / 沙箱例外的服务 | 同上，install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（或 `sandbox approve`）。旧批准不沿用。 |
+| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --target PATH [--unit U] [--port P]… [--path P]… [--container C]… --note "…"`（只登记不管理，ports/paths/containers 用 installs.json 里的值） |
+| 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
+
+每个服务做完后：`airctl service status NAME` 无 drift；`airctl service list --all` 里旧 unit 的分类正确。
+
+## 4. 没有命令的登记动作（直接写库）
+
+只有这些动作需要直接写库：把**已存在的**组/用户/管理用户登记为 airctl 管理。
+
+1. `systemctl stop airctl.socket airctl.service`
+2. `cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-manual`
+3. 按需执行（`sqlite3 /aircreach/.system/state/airctl.db`）：
+   - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO groups(name, created_at) VALUES('<组>', strftime('%s','now'));`
+   - 旧版创建的登录用户 / bot（bot = bots 组成员）：`INSERT INTO users(name, kind, created_at) VALUES('<用户>', 'human'|'bot', strftime('%s','now'));`
+   - 管理用户（policy.json 的 admin_users）：`INSERT OR REPLACE INTO policy(key, value) VALUES('admin_users', '["<用户>"]');`（管理组用 §2 之后的 `policy set-admin-groups` 命令设置）
+4. `chmod 600 airctl.db; chown root:root airctl.db`，`systemctl start airctl.socket`
+5. `airctl audit anchor`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
+
+托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl key add USER --key "<原行>" --name <名>`（文件里已有同一把时 `key add` 会报 AIR-CONFLICT，不会重复写）。
+
+## 5. 回滚
+
+- 新版内部回滚：`airctl admin rollback`（回到上一个 Go 发布物；首次安装后回滚 = 卸载，数据保留）。
+- 回到 Python 版：新版不负责。按 §2 的反向手动操作：`airctl admin uninstall`，从 `/root/migration/` 放回 `/etc/sudoers.d/airctl`、两个 broker 单元和 `/usr/local/bin/airctl` 软链，`systemctl daemon-reload && systemctl enable --now airctl-broker.socket`。`admin install` 改过的目录权限（`.system` 0755 等）需按旧值手动改回（旧值：根 3771、分类目录 2770、`.system` 2711）。
+
+## 6. 观察期结束后的清理
+
+删除 `/aircreach/.system/airctl/`、旧 state 下的 `*.json`、`backups/`、`keys/`、`audit.jsonl`（已归档），`/aircreach/inventory/` 中旧版文件（已归档）。

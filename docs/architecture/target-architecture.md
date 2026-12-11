@@ -2,6 +2,8 @@
 
 > 范围：只做分析和规划，不含实现代码。基线是分支 `security/privileged-broker`（commit `22842e7`）。
 > 证据里的路径都相对仓库根目录；依赖图用 `ast` 扫描 `airctl_pkg/` 全部 import 得到（脚本见附录 A）。
+>
+> **实施状态（2026-12-11）**：S0–S6 已在本地完成，仓库只剩 Go 代码（Python 代码已删除，第 1 节对 Python 版的分析保留作背景；Python 版文档在 `docs/archive/python/`）。与本计划的差异：旧数据不导入（用户决定，改为 `docs/operations/manual-migration.md` 手动迁移）；S5 缩减为发布物、全新初始化、升级、回滚到上一个 Go 发布物或卸载。S7（服务器切换）未开始。当前结构速览见根目录 `ARCHITECTURE.md`。
 
 ## 0. 结论先说
 
@@ -128,7 +130,7 @@
 | P2 | helper 是"唯一 root 写入口"，用例在非特权侧 | 用例在 ops 侧就意味着权威状态也在 ops 侧（或者每步重新授权）；事务跨进程，做不了原子 | **用例下沉到 root 守护进程**。守护进程 = 唯一 root 写入口 + 唯一状态所有者 + 用例执行者；CLI 只是展示 |
 | P3 | 阶段 3："命令形状不变"，同时"不保留兼容" | 二者矛盾：保持旧命令形状就是兼容；而且现有命令面有重复（D4） | 重新定义 **CLI v1 命令规范**：好的形状保留，坏的直接改（合并 `bot` 到 `user --kind bot`，三个列表合成一个），不留别名。命令规范是验收测试的输入 |
 | P4 | 阶段 0：把约 514 个测试改写成与语言无关的契约测试 | 数字已过时（现在 937 个）；其中 358 处 `mock.patch` 打在 Python 内部函数上，是白盒单元测试，不可能语言无关 | 新写**黑盒验收测试**：80–150 个场景，从需求、威胁模型（C1–C6、H1–H3、M1–M3、L1）和 CLI v1 规范推导；运行时只依赖二进制、真实 systemd 和真实多用户命名空间。Python 单元测试不移植，作为"行为参考"阅读即可 |
-| P5 | 阶段 4：Go 切完之后再把存储换成 SQLite | 先用 JSON 写一遍 Go 的存储，再迁移到 SQLite，是写两次。而且没有 SQLite 的事务，A1/A2（原子提交、操作日志）做不成 | **存储在 Go 的第一天就是 SQLite**。旧 JSON 只做一次性导入（`airctl admin import-legacy`，切换时运行一次，之后删除） |
+| P5 | 阶段 4：Go 切完之后再把存储换成 SQLite | 先用 JSON 写一遍 Go 的存储，再迁移到 SQLite，是写两次。而且没有 SQLite 的事务，A1/A2（原子提交、操作日志）做不成 | **存储在 Go 的第一天就是 SQLite**。旧数据不导入（2026-12-11 决定：不做兼容），部署时按 `docs/operations/manual-migration.md` 手动迁移 |
 | P6 | DB 归 root，ops 只读 | 让 ops 直接读 DB 文件，会把 schema 变成公开接口；DB 里还有 unit 全文（可能含 token） | DB 是 **root 0600**，所有读都走 API。读接口按角色返回（unit 全文只给管理员） |
 | P7 | 阶段 0 先测 p95 基线 | 方向对，但现在每次调用的固定开销主要来自 Python 启动加 sudo | 保留，作为参考数据；不作为闸门 |
 | P8 | 协议要"显式 root" | broker 已证明请求里**不应该**有 root 字段（根目录来自守护进程自己的配置） | 去掉"显式 root"，改成"服务端配置决定根目录，请求中不得出现" |
@@ -209,7 +211,7 @@ internal/app/
   account/                  user（含 bot 种类）/group/sudo 授权
   sshkey/  sshd/            authorized_keys 增删、轮换；sshd drop-in 与 reload
   observe/                  status/drift/health/events 流
-  system/                   init 校验、自检、导入旧数据（一次性）
+  system/                   健康、事件流、apt 临时单元、控制面自检
 internal/journal/           operation 状态机：planned→backed_up→applied→verified→committed / rolled_back
 internal/domain/
   service/  unit/  account/  sshkey/  sshd/  manifest/  validate/
@@ -221,7 +223,7 @@ internal/platform/
   sshd/  docker/            sshd -t/-T；docker（argv，或 Engine API socket）
   privdrop/                 re-exec 自身降权执行
   execx/                    唯一的 os/exec 包装：argv、超时、stdin=/dev/null、环境白名单
-internal/release/           sudoers/unit 渲染、安装/升级/回滚、控制面封死检查
+internal/release/           unit 渲染、安装/升级/回滚（快照）、配置
 internal/testkit/           fakebus、fake systemd1、沙箱 fs、fake accounts
 test/acceptance/            黑盒场景（Go test 驱动二进制），在 harness 里跑
 test/harness/               root 命名空间 + 真实 systemd 的启动脚本
@@ -350,9 +352,9 @@ type JobResult string // done|canceled|timeout|failed|dependency|skipped
 | **S2 守护进程与传输** | listener(sd_listen_fds)、SO_PEERCRED、dispatch、审计出口、sd_notify、apiclient、`airctl whoami` | 真实 socket 上不同 uid 得到不同 principal；畸形帧、超大帧、未知字段都被拒绝且有审计；审计链篡改能被 `audit verify` 发现；`-race` 通过 |
 | **S3 systemd D-Bus 适配器** | §4 的 `Units` 实现、testkit 的假 systemd1、真实 systemd harness | 契约测试（私有 dbus-daemon）覆盖 start/stop/enable/status/watch/NoSuchUnit/job failed/信号先于返回；真实 systemd harness 里安装并启停一个测试 unit，Watch 收到 active→inactive；代码库里出现 `systemctl` 字符串会让架构测试失败 |
 | **S4 模块用例**（按模块逐个提交：service → account → sshkey/sshd → observe） | 每个模块：domain + app + 所需 platform 适配器 + CLI 命令 | 该模块的验收场景全过（多用户命名空间 + 真实 systemd）；每个写用例有 journal 崩溃恢复测试（在每个状态点 kill -9 后重启守护进程，最终状态一致） |
-| **S5 发布与切换工具** | `release`：sudoers（如果保留）与 unit 渲染、安装/升级/回滚脚本；`system import-legacy`（读旧 installs.json 与 broker state，一次性） | 在 harness 里：用旧 Python 版的真实数据 init → 导入 → 全部验收场景通过 → 回滚脚本恢复旧版本可运行；发布物带版本号和 sha256 |
+| **S5 发布物与安装工具** | `release`：静态单文件（版本号 + sha256）、socket/service 单元渲染、全新初始化（ops、布局）、升级、回滚到上一个 Go 发布物或卸载；手动迁移清单（文档，不写代码） | 在 harness 里：全新安装 → 全部验收场景 + 每个写操作 × 每个 journal 点的 kill -9 → 升级 → 回滚 → 回滚首次安装 = 卸载 |
 | **S6 删除 Python** | 删除 `airctl_pkg/`、Python 测试、旧文档里的过时部分（历史文档归档） | 仓库里没有 Python 运行时代码；README/ARCHITECTURE 只描述 Go 版；全部验收测试通过 |
-| **S7 服务器切换**（单独授权后才执行） | 维护窗口：只读预检 → 安装 → 导入 → 验收冒烟 → komari 迁移 | 在服务器上跑验收冒烟；回滚演练记录 |
+| **S7 服务器切换**（单独授权后才执行） | 维护窗口：只读预检 → 停旧版 → 安装 → 按手动迁移清单重建数据 → 验收冒烟 → komari 迁移 | 在服务器上跑验收冒烟；回滚演练记录 |
 
 **估计规模**：Go 代码约 1.2–1.6 万行（含测试），比现在少，因为删掉了事件/日志/AOP 框架和重复的探针。验收场景 80–150 个。
 
@@ -376,7 +378,7 @@ type JobResult string // done|canceled|timeout|failed|dependency|skipped
 
 ## 7. 剩余风险与不做的事
 
-- 一次性切换的风险：用 harness 演练"旧数据导入 + 回滚"，并在维护窗口执行来缓解。
+- 一次性切换的风险：用 harness 演练"安装 + 升级 + 回滚"，旧数据按手动清单迁移，并在维护窗口执行来缓解。
 - 真实 systemd harness 运行在共享内核上，与服务器的 Ubuntu systemd 版本不同（本机 257）。D-Bus 接口稳定，但切换后仍需在服务器做冒烟。
 - 守护进程以 root 长驻，攻击面比按需启动更大。用 systemd 沙箱收紧：`ProtectSystem=strict`，加最小 `ReadWritePaths` 和 `CapabilityBoundingSet`，`NoNewPrivileges` 不适用于它（它要 setuid 降权）。
 - 不做：分布式、HTTP 服务端、Prometheus/OTel、自建 vault、GitOps 自动 reconcile、两个运行时并存。

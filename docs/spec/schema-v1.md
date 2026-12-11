@@ -21,7 +21,7 @@ CREATE TABLE unit_backups(service TEXT PRIMARY KEY, unit TEXT NOT NULL, sha256 T
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
-  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,  -- active|disabled|revoked ; airctl|imported
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,  -- active|disabled|revoked ; added_by = 操作者用户名
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE operations(
   id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,

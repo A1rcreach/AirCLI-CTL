@@ -64,16 +64,15 @@ airctl audit anchor                             # 仅管理员：立即把链头
 airctl policy show                              # 仅管理员
 airctl policy set-admin-groups G[,G…]           # 仅管理员
 
-airctl import-legacy [--root /aircreach]        # 仅管理员：一次性导入 Python 版数据
 
-airctl admin install [--version-dir DIR]        # 仅 uid 0，本地执行：布局、单元、启用 socket
+airctl admin install                            # 仅 uid 0，本地执行：建 ops、布局、装二进制与单元、启用 socket；也用于升级
 airctl admin uninstall                          # 仅 uid 0：停用单元，保留数据
-airctl admin rollback                           # 仅 uid 0：回到上一个安装（含旧版 Python 制品）
+airctl admin rollback [--snapshot ID]           # 仅 uid 0：回到上一个 Go 发布物；首次安装之后回滚 = 卸载（数据保留）
 
 airctl daemon                                   # 隐藏，由 systemd 启动
 ```
 
-## 与 Python 版的差异（不保留别名）
+## 与 Python 版的差异（不保留别名，不导入旧数据）
 
 | Python 版 | v1 |
 |---|---|
@@ -89,5 +88,7 @@ airctl daemon                                   # 隐藏，由 systemd 启动
 | `add` | `service create` |
 | `service set-run-as`、`set-no-new-privileges` | `service run-as …`、`service sandbox …` |
 | `init`、`uninstall` | `admin install`、`admin uninstall` |
+
+旧数据不提供导入命令，部署时按 `docs/operations/manual-migration.md` 手动迁移。
 
 删除（不再提供）：`install --type binary`（任意 URL 下载执行，攻击面大于价值）、`migrate`、`plan`、`reconcile`、`ssh export/migrate/adopt-all-users`、`config`。理由见 `docs/architecture/target-architecture.md` §1.3 D2/D4。

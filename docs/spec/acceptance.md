@@ -1,6 +1,8 @@
 # 验收场景清单
 
-每条场景都有一个同名测试（`test/acceptance`，在 harness 里以真实 systemd + 多用户运行；标 `unit` 的在 `go test` 里以 fake 运行）。用户：`ops`(61000)、`alice`(61001)、`bob`(61002)、`adm1`(61003，sudo 组)。
+每条场景都有对应测试：`test/acceptance`（`//go:build harness`，在 harness 里以真实 systemd + 真实账户 + 多用户 CLI 运行，`scripts/harness-test.sh`）；标 `unit` 的在 `go test` 里运行。用户：`ops`（由 `admin install` 创建）、`alice`、`bob`、`adm1`（sudo 组）；uid 由 useradd 分配，不固定。
+
+测试名对照：`TestSEC_<ID>…`、`TestF_<ID>…`、`TestCR_CrashRecoveryEveryWriteOp`（子测试 `<op>/<state>`）。
 
 ## 安全回归（上一轮发现）
 
@@ -20,10 +22,10 @@
 | SEC-H1c | H1 | 管理员批准 run-as 为 root / sudo 组成员 / uid 0 组 → AIR-UNSAFE |
 | SEC-H2 | H2 | ops/alice 读写 `airctl.db` → 权限拒绝（文件 root 0600，目录 0700） |
 | SEC-H3 | H3 | 管理员 `group add-member sudo|disk|docker alice` → AIR-UNSAFE；非 airctl 建的组 → AIR-DENIED |
-| SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-UNSAFE，链接目标未被创建/改动（unit：openat2 RESOLVE_NO_SYMLINKS） |
+| SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-UNSAFE，链接目标未被创建/改动（unit：`internal/platform/fsx` 测试，openat2 RESOLVE_NO_SYMLINKS） |
 | SEC-M2 | M2 | 带运行身份例外的服务，exec 二进制或服务目录组/他人可写 → install 被拒 |
 | SEC-M3 | M3 | 环境变量含 TOKEN 的 unit 写成 0600；`service unit` 只给管理员；`service logs` 输出里的 token 被替换为 `***` |
-| SEC-L1 | L1 | 备份暂存目录为 root:root 0700，打包在降权子进程里完成 |
+| SEC-L1 | L1 | 打包在降权子进程里完成（服务用户读不到的文件 → 备份失败，不留暂存文件）；暂存是归档目录里的 root 0600 隐藏文件，完成后改 0640 root:ops 再原子改名；scratch 目录 root 0700 |
 | SEC-D3 | D3 | 系统里没有 airctl 相关的 sudoers 规则；客户端不经 sudo 直接得到正确身份 |
 | SEC-AUD | 审计 | 篡改审计表任意一行 → `audit verify` 报出 seq；`audit anchor` 写入 journald |
 
@@ -47,11 +49,10 @@
 | F-APT-1 | 管理员 apt install 以临时单元运行（harness 用假 apt-get 包装验证调用路径） |
 | F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive |
 | F-HLT-1 | `health` 计数正确 |
-| F-IMP-1 | `import-legacy` 导入 Python 版 installs.json + broker 状态 |
-| F-REL-1 | `admin install` → 布局、单元、socket；`admin rollback` 恢复被替换的旧制品（逐字节） |
+| F-REL-1 | `admin install` → ops、布局、单元、socket；升级到新版本 → `admin rollback` 回到上一个 Go 发布物（链接、单元逐字节）；再回滚首次安装 → 卸载（数据保留）；`admin uninstall` |
 
 ## 崩溃恢复
 
 | ID | 场景 |
 |---|---|
-| CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与库一致 |
+| CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、policy）没有 prepared/applied 点，测试标记跳过 |

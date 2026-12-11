@@ -35,7 +35,6 @@
 |---|---|---|---|
 | `system.whoami` | anyone | `{}` | 返回 uid、user、groups、role |
 | `system.health` | anyone | `{}` | 计数：操作、失败、未完成、漂移、审计链状态 |
-| `system.import_legacy` | admin | `{root}` | 一次性导入 Python 版清单与 broker 状态 |
 | `status.get` | anyone | `{}` | 服务 + live + 漂移 |
 | `events.list` | anyone | `{since, limit, follow}` | follow=true 时流式 |
 | `service.create` | anyone | spec 字段 | 只建记录与目录（目录 root:ops 2770） |

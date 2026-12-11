@@ -1,4 +1,0 @@
-gateway-homepage	ghcr.io/gethomepage/homepage:latest	Up 13 minutes (healthy)	127.0.0.1:3000->3000/tcp
-gateway-caddy	caddy:2-alpine	Up 13 minutes	
-gateway-authelia	authelia/authelia:4.39	Up 16 minutes (healthy)	127.0.0.1:9091->9091/tcp
-komari	ghcr.io/komari-monitor/komari:latest	Up 53 minutes	0.0.0.0:25774->25774/tcp, [::]:25774->25774/tcp

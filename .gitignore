@@ -1,5 +1,3 @@
-__pycache__/
-*.pyc
 /bin/
 /dist-go/
 /.harness-bin/

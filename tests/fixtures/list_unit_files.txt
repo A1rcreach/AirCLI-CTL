@@ -1,7 +1,0 @@
-1panel-agent.service enabled
-1panel-core.service enabled
-containerd.service enabled
-docker.service enabled
-komari-agent.service enabled
-ssh.service disabled
-systemd-resolved.service enabled

@@ -1,5 +1,0 @@
-# AirCLI 唯一配置来源
-command_name: airctl
-root: /aircreach
-user: ops
-group: ops

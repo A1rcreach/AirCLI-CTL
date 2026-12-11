@@ -1,4 +1,0 @@
-/gateway-homepage 35610 {"3000/tcp":[{"HostIp":"127.0.0.1","HostPort":"3000"}]}
-/gateway-caddy 34756 {}
-/gateway-authelia 33374 {"9091/tcp":[{"HostIp":"127.0.0.1","HostPort":"9091"}]}
-/komari 19282 {"25774/tcp":[{"HostIp":"0.0.0.0","HostPort":"25774"},{"HostIp":"::","HostPort":"25774"}]}

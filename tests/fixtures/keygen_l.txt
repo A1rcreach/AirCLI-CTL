@@ -1,2 +1,0 @@
-256 SHA256:6g75ieKBawK7IUQ51jFvNO5qjEICmqag6bG/1fow4+E aircreach-tokyo (ED25519)
-256 SHA256:5UTpZRHE5sncGSh8fAGNhvXNWmdrXIv/obN0PUJn2Hg muse-aircreach-ubuntu (ED25519)

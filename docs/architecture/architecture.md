@@ -3,9 +3,9 @@
 > 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**已实施**（P-1…P8 见 §5；审查 `review.md` 的全部发现已在本轮重构中处理，见该文件）。由代码生成的分层 3D 视图见 `graph/`（`go run ./tools/archgraph`，测试保证与代码一致）。
 >
 > 配套文档：
-> - `modules.md`：各模块的职责、op、验收标准（设计期文档，包名/op 名已按 §10 术语表更新）；
-> - `schema.md`：SQLite schema、API 操作表、CLI 命令面；
-> - §10 术语表（一个概念一个名字）、§11 目录树。
+> - `modules.md`：各模块的职责、op、验收标准（§1–§6 是设计期文档，§7–§8 已按代码校对，§9 起是规划中的设计）；
+> - `schema.md`：SQLite schema、API 操作表、CLI 命令面（含规划中的变更）；
+> - §10 术语表（一个概念一个名字）、§11 目录树、§12 规划中的基础能力（审计、备份、可观测性、环境隔离）。
 >
 > 基本立场（用户决定）：
 > - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容此前 Go 代码的包结构、op 名和 API。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md`）。
@@ -104,6 +104,7 @@
 | `port-shape` | `port` 里不得有超过 3 条语句的函数 |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
 
+规划中的规则（§12，实现时加入，各带正反例）：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）。
 ### 2.4 模块契约与装配
 
 ```
@@ -183,6 +184,8 @@ daemon.handleConn
 | `app/sshd` | `sshd.*` | — |
 | `app/system` | `system.health`、`system.events`、`apt.install` | — |
 | `app/audit` | `audit.*` | audit |
+| `app/backup`（规划） | `backup.*` | —（备份文件登记在目录里） |
+| `app/metrics`（规划） | `metrics.*` | — |
 
 op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外只有 `notify.read_all`（`notify read --all`）和内部 op `reconcile.correct`。
 
@@ -250,12 +253,12 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 7. 明确不做（非目标）
 
-- **备份**：不做部署前备份、不做自动/定时备份（用户决定"预部署备份不做"）。现有手动 `service.backup`（打包服务目录）原样迁移、不扩展（是否删除见 §9）。收编外部 unit 时保存原文仍保留，那是 adopt/restore 的撤销材料，不是备份功能。
+- **部署前备份**：不做（用户决定"预部署备份不做"）。现有手动 `service.backup`（打包服务目录）原样保留、不扩展。收编外部 unit 时保存原文仍保留，那是 adopt/restore 的撤销材料，不是备份功能。**控制面的定期备份**（数据库快照、保留策略）已改为纳入规划，见 §12 与 `modules.md` §10；它不是部署前备份，也不替代 `service.backup`。
 - **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库只有 `revision`（CAS 用），不做 spec 历史。
 - **依赖强制**：`depends_on` 只存储、校验格式、展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
 - **告警**：不做阈值、不做升级、不做外发；通知模块只是收件箱。
 - **email**：`channel/email` 只有接口槽和配置结构，启用即报 `AIR-UNSUPPORTED`。
-- 继续不做：HTTP 特权服务端、分布式、Prometheus/OTel、自建 vault、GitOps。
+- 继续不做：HTTP 特权服务端（守护进程只有 unix socket；§12 的指标端口只读、只听回环，不是特权服务端）、分布式（多机只做接口预留）、OTel、自建 vault、GitOps。Prometheus 文本指标已纳入规划（§12、`modules.md` §11）。
 
 ---
 
@@ -303,12 +306,17 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.*` | `airctl audit` | — |
 | 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status/health/events/whoami`、`airctl apt` | `apt` |
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
+| 备份（控制面：数据库 + 加密凭据，规划） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
+| 指标（规划） | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
+| 配置与环境（规划） | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
 | 后端（运行时策略） | `port`、`adapter/backend/{systemd,nohup}` | `port.Backend`、`backend.Registry` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
-重命名表（旧 → 新）见 `review.md` 末尾。
+说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
+
+重命名表（旧 → 新）见 `review.md` 末尾。待改名：表 `ssh_keys` → `sshkeys`（见 `schema.md` §4，代码任务另行完成）。
 
 ---
 
@@ -340,3 +348,57 @@ internal/
 test/{acceptance,harness}/  真机验收与崩溃套件
 tools/archgraph/            分层视图生成器
 ```
+
+规划新增（§12，尚未实现，实现时同步进上面的树和 `layers.go`）：
+
+```
+internal/
+  domain/{backup,metric,config}/        L1：备份元数据与保留策略、指标模型与文本编码、配置与环境规则
+  primitive/seal/                       L3a：流式 AES-256-GCM
+  adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
+  app/{backup,metrics}/                 L4.2：备份模块、指标模块
+deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
+```
+
+---
+
+## 12. 规划中的基础能力（审计、备份、可观测性、环境隔离）
+
+> 状态：**设计，未实现**。逐项细节在 `modules.md` §9–§12，表结构草图与 op/CLI 表在 `schema.md` §4。本节只回答：放在哪一层、依赖哪些接口、有什么新规则。
+
+### 12.1 总表
+
+| 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
+|---|---|---|---|---|
+| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.2 `app/audit`；L4.3 `app/dispatch` | `port.Clock`、`port.IDs`、`port.Anchor` | `audit.show`；`audit.list` 增加过滤 | 表 `audit` 增列与索引 |
+| 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.2 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`port.Creds`、`port.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
+| 可观测性 | L1 `domain/metric`；L4.2 `app/metrics`；L4.3 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
+| 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `port.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
+
+### 12.2 新增的基础端口与提供
+
+| 名字 | 层 | 说明 |
+|---|---|---|
+| `port.Auditor` | L2 | 分派器的审计出口：`Intent`、`Result`；取代 `dispatch.Recorder` |
+| `port.IDs` | L2 | 统一 ID 生成（请求 ID、操作 ID、备份 ID 共用），由基础框架任务提供实现，本规划只依赖接口 |
+| `port.StoreSnapshot` | L2 | 数据库一致快照；`adapter/sqlite` 的 `*DB` 已有 `Snapshot(dst)` |
+| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete`；本地实现，sftp 是槽位 |
+| `port.Environ` | L2 | 读环境变量 |
+| `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
+| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.2 提供 | 只读查询，供备份与指标使用 |
+
+### 12.3 几个贯穿的决定
+
+- **审计 fail-closed**：写操作先记意图，记不下就不执行（`modules.md` §9.4）。
+- **备份不进数据库**：恢复会替换整个库，备份的登记簿因此只能是目录本身；恢复要求守护进程已停止，不做维护模式（§10.5）。
+- **指标手写文本、守护进程内回环服务**：没有第三方依赖；不进网关；Caddy 若转发，鉴权在 Caddy（§11.2、§11.4）。
+- **环境是组合根的事**：用例模块不知道环境；环境与数据库绑定，不一致拒绝启动（§12.5）。
+- **不做的**：不做审计清理、不做指标告警、不做跨环境的备份恢复（`--force` 之外）。
+
+### 12.4 实施顺序（依赖关系）
+
+1. `port.IDs` 与日志里的请求 ID（基础框架任务）；
+2. `domain/config` 与环境隔离（其它三项的配置段都挂在上面）；
+3. 审计（改分派器、表、CLI）；
+4. `journal.gate` → 备份；
+5. 指标（依赖前面各模块的只读提供）。

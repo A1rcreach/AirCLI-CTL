@@ -1,6 +1,6 @@
 # 架构速览（Go 版）
 
-总纲见 `docs/architecture/architecture.md`（模块契约 §2.4、术语表 §10、目录树 §11；模块见 `modules.md`，表结构见 `schema.md`）；线协议、操作表、命令树、DDL 与验收清单见 `docs/spec/`。本文描述**现有代码**的形状；分层规则由 `internal/archtest` 在 `go test` 里强制执行。
+总纲见 `docs/architecture/architecture.md`（模块契约 §2.4、术语表 §10、目录树 §11；模块见 `modules.md`，表结构见 `schema.md`）；线协议、操作表、命令树、DDL 与验收清单见 `docs/spec/`。规划中、尚未实现的基础能力（统一审计、控制面备份、Prometheus 指标、环境隔离）见 `docs/architecture/architecture.md` §12；本文只描述现有代码。本文描述**现有代码**的形状；分层规则由 `internal/archtest` 在 `go test` 里强制执行。
 
 ## 进程与信任边界
 

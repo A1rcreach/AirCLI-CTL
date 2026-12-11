@@ -2,6 +2,7 @@
 
 > 总纲见 `architecture.md`，模块细节见 `modules.md`。
 > 这是**全新库**：不从旧库升级、不带迁移代码，也没有 schema 版本号或迁移表。旧数据在部署时按手动迁移清单重建。
+> §1–§3 描述当前代码；§4 是规划中的 schema、op 与 CLI 变更（尚未实现，实现时合并进 §1–§3）。
 
 ## 1. SQLite schema
 
@@ -213,3 +214,49 @@ airctl user create NAME --kind human|bot|system
 ```
 
 退出码：0 成功；1 业务失败/warn（`monitor check` 的 warn）；2 拒绝或 fail（`monitor check` 的 fail）；3 连接/协议错误。
+
+## 4. 规划中的变更（尚未实现）
+
+### 4.1 表改名：`ssh_keys` → `sshkeys`
+
+术语表（`architecture.md` §10）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。这是**代码任务**，另行完成；本文 §1 的 DDL 在代码改完之前仍写 `ssh_keys`。
+
+### 4.2 `audit` 表（详见 `modules.md` §9.6）
+
+新增列 `phase`、`ref_seq`、`request_id`、`via`、`module`、`object_kind`、`object`；`user` 改名 `actor`；`outcome` 增加 `pending`（意图记录）；新增 6 个索引（`ts`、`module+ts`、`op+ts`、`object_kind+object+ts`、`actor+ts`、`request_id`）和一个部分索引（`ref_seq != 0`）。
+
+### 4.3 `meta` 表
+
+新增一行 `environment`（`dev`/`staging`/`prod`），库首次创建时写入；之后每次启动与配置的环境核对，不一致拒绝启动（`modules.md` §12.5）。
+
+### 4.4 没有新表的能力
+
+备份（文件在 `<state>/db-backups/`，登记簿是目录本身）、指标（内存）、环境（配置文件）都不加表。文件布局新增：`state/db-backups/`（0700）、`state/db-backups/pre-restore-<UTC 时间>/`、`state/restored.json`（恢复标记，下次启动消费后删除）。
+
+### 4.5 新增与变化的 op
+
+| op | 类别 | W | 资源 | 说明 |
+|---|---|---|---|---|
+| `audit.list` | AdminOnly | | system | 参数增加 `from`、`to`、`module`、`op`、`object`、`actor`、`result`、`request_id`、`before_seq`、`limit` |
+| `audit.show` ★ | AdminOnly | | system | 一条记录及配对的意图/结果 |
+| `backup.create` ★ | AdminOnly | 本地写 | system | 立即备份 |
+| `backup.list` ★ | AdminOnly | | system | |
+| `backup.show` ★、`backup.verify` ★ | AdminOnly | | backup | |
+| `backup.prune` ★ | AdminOnly | 本地写 | system | `dry_run` 只列出 |
+| `metrics.show` ★ | AdminOnly | | system | 指标族 JSON；`text=true` 返回文本 |
+| `system.status` / `system.whoami` | PublicRead | | none | 结果增加 `environment`、`release` |
+
+资源种类新增 `backup`。写 op 全部走 §9 的"先意图后结果"。
+
+### 4.6 新增的 CLI
+
+```
+airctl audit list [--since D|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
+                  [--actor U] [--result ok|error|denied|invalid] [--request-id ID] [--before SEQ] [--limit N]
+airctl audit show SEQ
+airctl backup create [--note TEXT] | list | show ID | verify ID | prune [--dry-run]
+airctl metrics [--text]
+airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--start] [--stop]
+airctl admin config show [--sources]
+airctl daemon --env ENV [--config-dir DIR]        # 隐藏命令；--listen 删除，改用配置的 dev.socket
+```

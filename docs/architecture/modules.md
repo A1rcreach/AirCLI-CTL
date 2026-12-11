@@ -1,6 +1,6 @@
 # airctl 架构：模块设计
 
-> **说明**：本文是设计期文档。现行的包名、op 名和装配方式以 `architecture.md` §2.4（模块契约）、§10（术语表）、§11（目录树）为准；下文的名字已按 2026-12-11 的重命名表机械更新，模块内部结构的描述可能比代码旧。
+> **说明**：§1–§6 是设计期文档，现行的包名、op 名和装配方式以 `architecture.md` §2.4（模块契约）、§10（术语表）、§11（目录树）为准；其名字已按 2026-12-11 的重命名表机械更新，内部结构的描述可能比代码旧。§7、§8 已按当前代码（HEAD 6e7cdec）校对。§9 起是**规划中**的设计（尚未实现），写法与前面一致，并多一项"Contract"。
 
 > 总纲见 `architecture.md`（分层、allow-map、阶段、删除清单）；表结构与 op 全表见 `schema.md`。
 > 每个模块固定六项：**职责 / 层与包 / 关键接口 / 数据模型 / 依赖规则 / 验收标准**。验收标准都是可以写成自动化测试的断言；标 `[harness]` 的在真实 systemd 命名空间里跑，其余是单元/集成测试。
@@ -13,7 +13,11 @@
 5. 密钥（secret）
 6. 通知模块（notify）
 7. 其余模块：契约 api、policy、journal、dispatch、wiring、daemon、service 其余用例、account/sshkey/sshd/system/audit/install、客户端
-8. L3 适配器清单
+8. L3 适配器清单（现状）
+9. 统一审计（audit，规划）
+10. 备份（backup，规划）
+11. 可观测性（metrics，规划）
+12. 环境隔离（config，规划）
 
 ---
 
@@ -945,19 +949,19 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 
 ### 7.1 契约 `internal/api`（L0）
 
-- 职责：op 名、参数/结果类型、错误码、帧（长度前缀 JSON）、`DecodeStrict`、版本号 `V=2`。
-- 关键变化：
+- 职责：op 名常量（`api.Op*`）、参数/结果类型、`AIR-*` 码（`api.Code`）、帧（4 字节长度前缀 JSON，`MaxFrame` = 4 MiB）、`DecodeStrict`（未知字段 = `AIR-INVALID`）、op 白名单 `api.Ops`。没有任何版本号：线协议不带版本，客户端与守护进程是同一个二进制。
+- `api.Spec` 只描述线上形态；策略类别和效果不在这里，在各模块的 op 表（`module.OpDef`）里，两边由 `wiring` 启动自检核对：
 
 ```go
 type Spec struct {
-	New       func() any
-	Write     bool
-	Stream    bool
-	Sensitive bool // 参数实现 Redactor；审计/日志/journal 只用 Redacted()
+	New       func() any // 返回参数的零值指针
+	Stream    bool       // 可以发多个响应
+	Sensitive bool       // 参数含秘密：实现 Redactor；审计、日志、journal 只用 Redacted()
 }
 ```
 
-- 验收：反射测试——每个 `Sensitive` op 的参数类型实现 `Redactor`；没有任何结果类型含 `Value`/`Plaintext`/`Token` 字段；`api` 不 import 任何 internal 包。
+- 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
+- 规划中的变化：`audit.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）。
 
 ### 7.2 身份 `internal/app/policy`（L4.2）
 
@@ -967,42 +971,41 @@ type Spec struct {
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
-- 职责：操作状态机 planned → prepared → applied → committed / rolled_back；撤销步骤注册表（吸收 `app/effects`，成为 `journal/undo`）；启动恢复；崩溃注入点（build tag `crashtest`）；**staging 目录**管理与孤儿清扫。
-- 接口：
+- 职责：操作状态机 `planned → prepared → applied → committed | rolled_back`（`next` 迁移表，非法迁移是编程错误）；撤销步骤是不透明的 `Step{Kind, Payload}`，各模块用 `journal.Compensate[P]` 注册补偿器（必须幂等）；每个入 journal 的 op 类型注册一个 `Recoverer`（`Verify` 为 nil 即"一律回滚"）；启动恢复；崩溃注入点（build tag `crashtest`）；每个操作的备份目录 `state/journal/<op id>/`（`Layout.OpBackups`）。journal 不 import 任何领域包，只依赖 `port`、`fault`。
+- 接口（模块只通过自己的 `Scope[R]` 使用，`R` 是它拥有的仓库）：
 
 ```go
-type Journal interface {
-	Begin(ctx context.Context, typ, subject string, plan any, check func(port.Tx) error) (*Op, error)
-	Staging(op *Op) (dir string, err error)                     // 只有 Begin 之后才能拿到
-	Prepare(ctx context.Context, op *Op, undo Step) error         // 副作用之前持久化撤销
-	Applied(ctx context.Context, op *Op) error
-	Commit(ctx context.Context, op *Op, fn func(port.Tx) error) error
-	Recover(ctx context.Context) (RecoveryReport, error)          // 含 staging 清扫
-}
+type Scope[R any] struct{ /* j *Journal; view func(port.Tx) R */ }
+func (s Scope[R]) Begin(ctx, typ, subject string, uid uint32, plan any, check func(R) error) (*Op, error)
+func (s Scope[R]) Change(fn func(R) error) Change               // 延迟到提交时执行，与状态变更同一事务
+func (s Scope[R]) Commit(ctx, op *Op, fn func(R) error, more ...Change) error
+
+func (o *Op) Undo(ctx, steps ...Step) error                      // 副作用之前持久化撤销步骤
+func (o *Op) Prepared(ctx) error
+func (o *Op) Applied(ctx) error
+func (o *Op) Commit(ctx, changes ...Change) error                // 跨模块的原子提交
+func (o *Op) Abort(ctx, cause error) error
+func (o *Op) BackupDir() (string, error)
+func (j *Journal) Recover(ctx) (RecoveryReport, error)
+func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.health 用
 ```
 
-- 验收：沿用原有崩溃套件；新增"Begin 前崩溃不留 staging 残留"、"恢复报告非空时产生 `journal.recovered` 通知"。
+- 与旧设计的差别：没有 `Staging(op)`；生成型产物（SSH 私钥、`.cred`）目前由各模块自己的启动清扫处理孤儿（见 `architecture.md` §8 第二行，该风险的关闭条件不变）。
+- 规划中的变化：提供 `journal.gate`（§10.3），备份时让新写操作等待、在途操作先结束。
+- 验收：崩溃套件（每个入 journal 的 op × 每个状态点）；恢复报告非空时产生 `journal.recovered` 通知。
 
-### 7.4 装配 `internal/app/wiring`（L4.4）
+### 7.4 分派与装配 `internal/app/dispatch`（L4.3）、`internal/app/wiring`（L4.4）
 
-- 职责：从各模块收集 `[]module.OpDef`，与 `api.Ops` 核对（类别与效果就在 OpDef 里）（缺一不可，守护进程拒绝启动）；`Dispatcher.Handle`（总纲 §2.5）；`Scheduler`（reconcile 循环、monitor 循环、通知清理、审计锚点）；按 Contract 注入 `module.Notifier`、受限的 `event.Publisher`、`secret.resolver` 等。
-- 接口：
-
-```go
-type Dispatcher interface {
-	Invoke(ctx context.Context, peer Peer, op api.Op, raw json.RawMessage, emit func(any) error) (any, *api.Error)
-	Reject(ctx context.Context, peer Peer, op api.Op, raw []byte, reason string, e *api.Error) // daemon 在解码失败时调用，只写审计
-}
-type Peer struct{ UID, GID uint32; PID int32 }
-func Build(d Deps) (*Core, error)
-```
-
-- 验收：删掉任一 op 的资源载入器或内置类别 → `Build` 返回错误并列出缺失项；`Invoke` 对每种结局（invalid/deny/error/ok）恰好写一条审计。
+- `dispatch.Dispatcher`：`Open`（SO_PEERCRED → `Session`）、`Handle`（一帧）、`Reject`（读不出的帧，只写审计）、`Internal`（内部主体，如 reconciler，照样授权与审计）。一个请求恰好求值一次 `authz.Evaluate`；journal 型 op 串行（`writeMu`）；handler panic 被兜住，返回 `AIR-INTERNAL`；`fault.Kind → api.Code` 只在这里映射（`apiCodes`）。审计出口目前是它自己的消费方接口 `dispatch.Recorder`，规划改为 `port.Auditor`（§9）。
+- `wiring.Build(Deps)`：收集各模块的 `Contract` 与 op 表，拓扑排序装配（缺失或重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误），核对 op 表与 `api.Ops`（每个 op 恰好一个定义、类别与效果合法、`Recover` 只在 `Journaled`），返回 `App{Ops, Dispatcher, Scheduler, Journal}`。
+- `wiring.Scheduler`：`Recover`（journal 恢复 → 启动清扫）、`Start`（审计锚定每小时、unit 信号转发、reconcile、monitor、notify 清理）；reconcile 的纠正以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`。
+- 验收：删掉任一 op 的资源载入器或类别 → `Build` 失败并列出缺失项；`docs/spec/api.md` 的 op 表由测试与代码核对（`TestAPIDocMatchesOps`）；每种结局（invalid/deny/error/ok）恰好写一条审计。
 
 ### 7.5 守护进程 `internal/daemon`（L5）
 
-- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED、帧读写、超时与并发限制、写操作串行锁、sd_notify；**不**做授权、**不**写审计（调用 `dispatch.Dispatcher.Open`/`Handle`）。
+- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED、帧读写、读超时（默认 60 s）、每 uid 并发连接上限（默认 16）、`sd_notify`；**不**做授权、**不**写审计（交给 `dispatch.Dispatcher` 的 `Open`/`Handle`/`Reject`）。
 - 验收：archtest 保证只 import `api`、`app/dispatch`、`app/wiring`；协议模糊测试（随机帧）不 panic，且每个畸形帧都有一条 `invalid` 审计。
+- 规划中的变化：同进程内增加只听 127.0.0.1 的指标服务（§11）；watchdog 心跳与 panic 兜底由基础框架任务实现，不在本文范围。
 
 ### 7.6 其它用例模块（迁移，不改语义，只按新端口/新策略改写）
 
@@ -1010,46 +1013,544 @@ func Build(d Deps) (*Core, error)
 |---|---|---|
 | `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/restore/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
-| `app/sshkey` | sshkey.* | `sshkey generate` 的私钥改写入 staging（见开放风险） |
+| `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
 | `app/sshd` | sshd.show/set | 不变 |
 | `app/system` | system.health、system.events、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
-| `app/audit` | audit.list/verify/anchor | 不变；审计字段新增 `rule` |
-| `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口；安装时种子 policy 与 `ops` 组授权；创建 `state/secrets`（0700） |
+| `app/audit` | audit.list/verify/anchor | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
+| `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
 
 验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
 
 ### 7.7 客户端 `internal/apiclient`、`internal/cli`、`internal/webui`（L6）
 
-- `apiclient`：连接、帧、超时、流式；无业务逻辑。
-- `cli`：cobra 命令树，渲染表格/JSON；秘密输入只走 TTY/stdin；不做任何权限预判（被拒就显示守护进程给的 Reason）。
-- `webui`：见 §6.4；首版只有通知页。
+- `apiclient`：连接（`Dial`）、`Call`、`Stream`、`Raw`；不可用时返回 `UnavailableError`；无业务逻辑。
+- `cli`：cobra 命令树（`root.go` 注册各组命令），渲染文本或 `--json`；写命令需要 `--yes` 或交互确认；秘密输入只走 TTY/stdin；不做任何权限预判（被拒就显示守护进程给的 Reason）；命令路径与 op 名一一对应，由 `cli/ops_test.go` 遍历命令树核对。
+- `webui`：目前只有站内通知页（§6.4）：Go 标准库 HTTP + `embed` 的一个 HTML 和一个原生 JS，`airctl ui` 以调用者身份运行，只监听 127.0.0.1。网页前端的完整规划见 §13（规划中）。
 - 验收：archtest；`cli` 包里搜索不到 `Admin` 判断；`airctl secret set NAME --value x` 这种参数不存在（cobra 定义测试）。
 
 ---
 
-## 8. L3 适配器清单（实现哪个端口）
+## 8. L3 适配器清单（现状，实现哪个端口）
 
-| 包 | 实现 | 来源 |
-|---|---|---|
-| `primitive/fsx` | （原语）openat2、sealed chain、原子写 | `platform/fsx` 搬迁 |
-| `primitive/execx` | （原语）唯一的 os/exec：argv、超时、环境白名单、可选 stdin | `platform/execx` 搬迁 + Stdin |
-| `primitive/dbusx` | （原语）systemd1 总线连接、Subscribe、JobRemoved 关联、信号分发 | 从 `platform/systemd` 拆出 |
-| `primitive/procfs` | （原语）/proc 解析 | `platform/procfs` 搬迁 |
-| `primitive/inotify` | （原语）inotify | 新建 |
-| `adapter/sqlite` | 全部 `*Repo`、`port.Store` | `store` 重写为新 schema |
-| `adapter/systemdbus` | `port.Units`（观测、列 unit、临时单元、Watch） | `platform/systemd` 重写 |
-| `adapter/backend/systemd` | `port.Backend` | 新建（吸收 `platform/unitfiles`） |
-| `adapter/backend/nohup` | `port.Backend`（只 Observe） | 新建 |
-| `adapter/creds` | `port.Creds` | 新建 |
-| `adapter/files` | `port.Files` | 搬迁 |
-| `adapter/accounts` | `port.Accounts` | 搬迁 |
-| `adapter/privdrop` | `port.Dropped` | 搬迁 |
-| `adapter/fswatch` | `port.TreeWatcher` | 新建 |
-| `adapter/scan` | `port.TreeScanner` | 新建 |
-| `adapter/procs` | `port.Processes` | reconcile 首版逻辑搬迁 + Paths/All |
-| `adapter/docker` | `port.Containers`、`port.ContainerMounts` | 搬迁 + Mounts |
-| `adapter/journald` | `port.Anchor`、`port.Logs` | 搬迁 |
-| `adapter/sshdcfg`、`adapter/keygen`、`adapter/dpkg` | 对应端口 | 搬迁 |
-| `adapter/channel/email` | `port.NotifyChannel`（未实现） | 新建空壳 |
+| 包 | 实现 / 角色 |
+|---|---|
+| `primitive/fsx` | （原语）openat2、原子写 |
+| `primitive/execx` | （原语）唯一的 os/exec：固定 argv、超时、环境白名单、可选 stdin |
+| `primitive/dbusx` | （原语）systemd1 总线连接、订阅、JobRemoved 关联、信号分发 |
+| `primitive/procfs`、`inotify`、`dirwalk` | （原语）/proc 解析、inotify、目录遍历 |
+| `adapter/sqlite` | 全部 `*Repo`、`port.Store`；`Snapshot(dst)`（`VACUUM INTO`） |
+| `adapter/systemdbus` | `port.Units`（观测、列 unit、临时单元、监视） |
+| `adapter/backend/{systemd,nohup}` | `port.Backend`（nohup 只观测） |
+| `adapter/systemdcreds` | `port.Creds` |
+| `adapter/file` | `port.Files` |
+| `adapter/passwd` | `port.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
+| `adapter/privdrop` | `port.Dropped` |
+| `adapter/treewatch`、`adapter/treescan` | `port.TreeWatcher`、`port.TreeScanner` |
+| `adapter/proc` | `port.Processes`、`port.Ports` |
+| `adapter/docker` | `port.Containers`、`port.ContainerMounts` |
+| `adapter/journald` | `port.Anchor`（审计链头写入 journald） |
+| `adapter/sshd`、`adapter/sshkeygen`、`adapter/dpkg`、`adapter/unitfile` | `port.Sshd`、`port.KeyGen`、`port.Packages`、`port.UnitFiles` |
+| `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
+| `adapter/channel/email` | `port.NotifyChannel`（未实现的空壳） |
+
+规划中新增的适配器见 §10（`backupsink/local`、`backupsink/sftp`）。
 
 适配器共同验收：每个适配器有针对 `testkit` 假实现的**契约测试**（同一套测试同时跑真实现与假实现，保证假实现不说谎）；真实现的契约测试中需要 root/systemd 的标 `[harness]`。
+
+---
+
+> 以下 §9–§12 是**规划中**的设计，尚未实现。每节固定七项：职责与现状 / 层与包 / Contract / op 与 CLI / 数据模型 / 依赖规则 / 验收标准。命名遵循 `architecture.md` §10：一个概念一个名字，op 为 `module.object.action`。
+
+## 9. 统一审计（audit）
+
+### 9.1 职责与现状
+
+现状（代码）：
+- `app/audit` 已存在，Contract 为 `Owns: AuditRepo`、`Provides: audit.recorder, audit.chain`；op 是 `audit.list`/`verify`/`anchor`（都是 `AdminOnly` 读）。
+- 表 `audit` 已存在，是哈希链（`prev_hash`、`hash`），链头每小时写进 journald。
+- `dispatch.Dispatcher` 是唯一审计出口：每个请求（含拒绝与畸形请求）一条；记录请求体的 sha256，敏感 op 先脱敏。
+- 缺口：
+  1. 写入失败只打一条 `AUDIT WRITE FAILED` 日志，写操作照常完成（fail-open）。
+  2. 没有 module、object（资源）、请求 ID、渠道字段；只能按"最近 N 条"列，没有过滤。
+  3. "所有写操作都经过审计"靠"分派器碰巧是唯一入口"，没有机制保证，也没有测试盯着。
+
+目标：写操作**先记意图、后记结果**，记不下就不执行；记录带齐"谁、何时、哪个模块、做什么、对谁、结果如何、哪个请求"；可按时间/模块/对象查询；CLI 提供查询命令。读操作仍只记结果（失败只告警，不拦截）。
+
+### 9.2 层与包
+
+| 层 | 包 | 内容 |
+|---|---|---|
+| L1 | `domain/audit` | `Entry`（扩展字段）、`Phase`、`Query`（过滤条件，纯值）、`ComputeHash`、`Verify` |
+| L2 | `port` | `Auditor`（分派器的审计出口，新增）；`AuditRepo`（扩展 `QueryAudit`，去掉 `ListAudit`） |
+| L3b | `adapter/sqlite` | `audit` 表与索引、`QueryAudit` |
+| L4.2 | `app/audit` | 模块：实现 `port.Auditor`（写链、悬空意图收尾）、`audit.*` op、链头锚定 |
+| L4.3 | `app/dispatch` | 唯一调用 `port.Auditor` 的地方；写 op 的意图/结果流程 |
+| L6 | `cli` | `airctl audit …` |
+
+```go
+// port/audit.go（L2）：分派器的审计出口。除 app/dispatch 外没有人调用（archtest 规则 audit-entry）。
+type Auditor interface {
+	// Intent 记录"即将执行一个写操作"，返回意图记录的 seq。失败则写操作不得执行。
+	Intent(ctx context.Context, e audit.Entry) (seq int64, err error)
+	// Result 记录一个请求的结果；写操作的结果引用它的意图（Entry.RefSeq）。
+	Result(ctx context.Context, e audit.Entry) error
+}
+
+// AuditRepo 在现有基础上增加过滤查询，替换 ListAudit。
+type AuditRepo interface {
+	AppendAudit(e audit.Entry) (audit.Entry, error) // 分配 seq、prev_hash、hash
+	QueryAudit(q audit.Query) ([]audit.Entry, error)
+	AllAudit() ([]audit.Entry, error)
+	AuditHead() (seq int64, hash string, err error)
+	DanglingIntents() ([]audit.Entry, error)         // 没有结果引用的意图
+}
+```
+
+`dispatch.Recorder`（分派器自己定义的消费方接口）被 `port.Auditor` 取代并删除；不留别名。
+
+### 9.3 记录字段
+
+| 字段 | 含义 | 来源 |
+|---|---|---|
+| `seq`、`ts` | 序号、时间（Unix 秒，注入的 `Clock`） | 仓库分配 / 分派器 |
+| `phase` | `intent`（写操作开始前）或 `result` | 分派器 |
+| `ref_seq` | 结果记录引用的意图 `seq`（读操作与拒绝为 0） | 分派器 |
+| `request_id` | 每个请求帧由守护进程生成的 ID（`port.IDs`，不是客户端的 `Request.ID`）；同一个 ID 出现在日志、审计和响应里 | 分派器 |
+| `actor`、`uid`、`pid` | 操作者（原 `user` 列改名 `actor`，内部主体为 `internal:reconciler` 等）、内核报告的 uid/pid | `Subject` |
+| `via` | 渠道：空（CLI 直连）、`web`、`web:plugin:<id>`（§13.8） | 请求信封 |
+| `module` | op 所属模块，如 `service`、`secret` | op 表（`wiring` 按 `Contract.Module` 填入，不手写） |
+| `op` | 动作，`module.object.action` | 请求 |
+| `object_kind`、`object` | 对象：资源种类与名字（`service`/`web-api`、`secret`/`komari-token`；系统级 op 为 `system`/空） | 资源载入器的 `access.Resource` |
+| `request_sha256` | 请求体摘要；敏感 op 是脱敏形式的摘要 | 分派器 |
+| `decision`、`rule`、`reason` | allow/deny/invalid、决定它的策略规则、原因 | `authz` |
+| `outcome`、`code` | `ok`/`error`/`pending`（意图）；`code` 是 `AIR-*`（与错误种类一一对应） | 处理结果 |
+| `op_id` | journal 操作 ID（入 journal 的 op） | handler |
+| `prev_hash`、`hash` | 哈希链；`hash` 覆盖以上全部字段 | 仓库 |
+
+`Response` 增加可选的 `request_id`，CLI 在出错时打印它，便于按 ID 查审计与日志。
+
+### 9.4 写操作必经审计：怎么保证
+
+1. **结构上只有一条路**：模块的 handler 只能被 `Dispatcher.run` 调用；后台循环的写操作经 `Dispatcher.Internal`；`port.Auditor` 只在 `app/dispatch` 里被调用（archtest 规则 `audit-entry`，与 `policy-entry` 同类）。
+2. **写操作的流程**（`Effect.Write()`，即 `Local` 或 `Journaled`）：授权通过 → `Intent`（失败 → 返回 `AIR-INTERNAL`"审计不可用"，handler 不执行）→ handler → `Result`（`ref_seq` 指向意图）。授权被拒或请求畸形时没有任何东西执行，只写一条 `result`。读操作：执行后写一条 `result`，写入失败只记日志并计入指标 `airctl_audit_write_failures_total`。
+3. **崩溃收尾**：意图写了、结果没写（守护进程在 handler 中途死亡）。启动时 `Scheduler.Recover` 在 journal 恢复之后，对每条悬空意图补一条 `result`（`outcome=error`，`reason="daemon stopped before the result was recorded"`，若有 `op_id` 附上 journal 的恢复结论）。
+4. **op 表自检**（`wiring` 的 tables 检查，启动时和单元测试里都跑）：写 op 的 `Module` 非空；写 op 的资源载入器不得是 `NoResource`（系统级的用 `SystemResource`），保证 `object` 永远有值。archtest 规则 `write-resource`（AST）在源码层面再查一遍 `OpDef` 字面量。
+5. **行为测试** `TestWriteOpsAudited`：用 `testkit/world` 逐个跑所有写 op——审计器故意失败时 handler 一次都不能被调用；审计器正常时每个写 op 恰好产生一条意图加一条结果，且 `module`、`object`、`request_id` 非空。
+6. **明确的例外**：不经守护进程的本地用例（`airctl admin install|uninstall|rollback|restore`，root 在本机运行，数据库由守护进程独占）不写审计链，只写 journald（`SYSLOG_IDENTIFIER=airctl-admin`，含操作者 uid、动作、结果）。`restore` 另外在下次启动时补一条审计（§10.5）。后台循环对自己簿记表的写入（monitor 的扫描记录、通知清理、drift_state）不是 op，不审计。
+
+### 9.5 Contract、op 与 CLI
+
+```go
+var Contract = module.Contract{
+	Module:   "audit",
+	Owns:     []string{"AuditRepo"},
+	Provides: []module.Name{"audit.recorder" /* port.Auditor */, "audit.chain"},
+}
+```
+
+| op | 类别 | 效果 | 资源 | 说明 |
+|---|---|---|---|---|
+| `audit.list` | AdminOnly | Read | system | 参数扩展：`from`、`to`（Unix 秒，含/不含）、`module`、`op`、`object`（`kind:name` 或 `name`）、`actor`、`result`（`ok`/`error`/`denied`/`invalid`）、`request_id`、`before_seq`、`limit`（≤1000，默认 100）；按 `seq` 倒序 |
+| `audit.show` | AdminOnly | Read | system | 新增：一条记录，若是意图或结果则附上配对的另一条 |
+| `audit.verify`、`audit.anchor` | AdminOnly | Read | system | 不变 |
+
+```
+airctl audit list [--since 2h|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
+                  [--actor U] [--result ok|error|denied|invalid] [--request-id ID] [--before SEQ] [--limit N]
+airctl audit show SEQ
+airctl audit verify | anchor
+```
+
+表格输出的列：`seq 时间 actor module op object result request_id`；`--json` 原样输出。`--since 2h` 这类相对时间由 CLI 换算成 `from`，守护进程只认 Unix 秒。
+
+### 9.6 数据模型
+
+```sql
+CREATE TABLE audit(
+  seq INTEGER PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
+  ref_seq INTEGER NOT NULL DEFAULT 0,
+  request_id TEXT NOT NULL,
+  actor TEXT NOT NULL, uid INTEGER NOT NULL, pid INTEGER NOT NULL,
+  via TEXT NOT NULL DEFAULT '',
+  module TEXT NOT NULL DEFAULT '',            -- 畸形/未知 op 为空
+  op TEXT NOT NULL,
+  object_kind TEXT NOT NULL DEFAULT '', object TEXT NOT NULL DEFAULT '',
+  request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK(outcome IN ('ok','error','pending')),
+  code TEXT NOT NULL DEFAULT '', op_id TEXT NOT NULL DEFAULT '',
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_ts ON audit(ts);
+CREATE INDEX audit_module_ts ON audit(module, ts);
+CREATE INDEX audit_op_ts ON audit(op, ts);
+CREATE INDEX audit_object ON audit(object_kind, object, ts);
+CREATE INDEX audit_actor_ts ON audit(actor, ts);
+CREATE INDEX audit_request ON audit(request_id);
+CREATE INDEX audit_ref ON audit(ref_seq) WHERE ref_seq != 0;
+```
+
+- 仍是独立的一张表（哈希链要求单序列），查询靠索引而不是拆表。
+- 不做保留期清理：清理会切断哈希链；以后要做，须配合"把被截断段的链头写进 journald"，列为正式发布后的事项。
+- 这是新库的 schema（本项目不带迁移）；旧表的 `user` 列改名 `actor`，其余列语义不变，手动迁移时对照 `docs/operations/manual-migration.md`。
+
+### 9.7 依赖规则与验收标准
+
+- 依赖：`app/audit` 依赖 `port.UnitOfWork[AuditRepo]`、`port.Anchor`、`port.Clock`；`app/dispatch` 依赖 `port.Auditor`、`port.IDs`；模块之间互不 import（层表已保证）。
+- 验收：
+  1. `TestWriteOpsAudited`（见 §9.4-5）。
+  2. 审计库不可写时：写 op 返回 `AIR-INTERNAL` 且 handler 未执行；读 op 成功、指标计数加一。
+  3. 在 handler 中途杀进程再启动：悬空意图被补上一条 `error` 结果；`audit verify` 仍通过。
+  4. 过滤查询：按时间区间、模块、对象、操作者、请求 ID 各一条用例，结果与分别手算一致；`limit` 与 `before_seq` 翻页不重不漏。
+  5. archtest 规则 `audit-entry`、`write-resource` 各有正反例（`archtest/testdata`）。
+
+---
+
+## 10. 备份（backup）
+
+### 10.1 职责
+
+- 守护进程在空闲时定期给 SQLite 做一份**单文件快照**，加密后存本地目录；可选再拷贝到远程目标；按保留策略清理。
+- 手动触发（`backup.create`）；恢复（`admin restore`）只在守护进程停止时进行。
+- 与现有 `service.backup` 无关：`service.backup` 是"把某个服务目录打包"，属于服务模块；本节的备份只针对 airctl 自己的控制面状态（数据库与加密凭据文件）。`architecture.md` §7 原来的"不做自动/定时备份"据此更新。
+
+快照方式：`VACUUM INTO`（`adapter/sqlite` 已有 `DB.Snapshot(dst)`），不用在线备份 API。理由：一条 SQL，得到一致且已压缩的单文件，不依赖驱动的内部接口。注意：数据库只开一个连接（`SetMaxOpenConns(1)`），所以快照期间所有读写都会排队，必须在数据库不大、系统空闲时做（几十 MB 以内是毫秒到秒级），并且只持有这一步，不把加密和拷贝放进去。
+
+### 10.2 层与包
+
+| 层 | 包 | 内容 |
+|---|---|---|
+| L1 | `domain/backup` | `Meta`（id、created_at、大小、sha256、来源 scheduled/manual、环境、instance_id）、`Retention`（`KeepLast`、`KeepDays`）与纯函数 `Select(metas, now) → 待删集合`、ID 格式 |
+| L2 | `port` | `StoreSnapshot`（`Snapshot(ctx, dst string) error`，`adapter/sqlite` 的 `*DB` 实现）；`BackupSink`（`Put/Get/List/Delete`）；复用 `Creds`、`Clock`、`Files`；新增 `IDs` |
+| L3a | `primitive/seal` | 流式 AES-256-GCM 分块加密/解密（只用标准库 `crypto`；分块带序号与结束标记，防截断与重排） |
+| L3b | `adapter/backupsink/local` | 本地目录 `<state>/db-backups/`（root 0700）；先写 `.partial`、`fsync` 再 `rename` |
+| L3b | `adapter/backupsink/sftp` | **只是槽位**：配置启用即拒绝启动（与 `channel/email` 同样处理）；将来用 `execx` 调 `sftp`/`scp`（固定 argv），密钥用 `sshkey generate` 生成的专用密钥 |
+| L4.0 | `app/journal` | 新增提供 `journal.gate`：`Hold(ctx) (release func(), error)`——新的 `Begin` 等待，在途操作结束后返回 |
+| L4.2 | `app/backup` | 模块与本地用例 `Restore` |
+| L4.4 | `app/wiring` | Scheduler 增加备份循环 |
+| L6/根 | `cli`、`cmd/airctl admin` | `airctl backup …`；`airctl admin restore` |
+
+加密为什么是"数据密钥 + 信封"：`systemd-creds` 的单个凭据有大小上限（约 1 MiB，以实测为准），数据库会超过。做法：每份备份随机生成 32 字节数据密钥，用 `seal` 加密备份内容，再用 `port.Creds.Encrypt`（主机密钥绑定，与 secret 模块同一套）把数据密钥包起来放进文件头。没有任何新的密钥管理。
+
+### 10.3 流程（定期）
+
+1. Scheduler 的备份循环每 `backup.interval_hours`（默认 24）触发；首次在启动后 10 分钟。
+2. **等空闲**：`journal.gate.Hold`，最多等 `gate_timeout_seconds`（默认 10）；等不到就推迟 5 分钟再试，最多 6 次，仍不行发一条 `warn` 通知。门只在快照这一步持有。
+3. `Snapshot` 到 `<state>/scratch/backup-<id>.db`（0600）；释放门；对快照跑 `PRAGMA integrity_check`，不为 `ok` 则放弃并告警。
+4. 打包为一个 `tar` 流（标准库）：`airctl.db`、`secrets/<name>/<N>.cred`（全部凭据密文，否则恢复后 `secret_versions` 会指向不存在的文件）、`manifest.json`（每项的 sha256）；用 `seal` 加密写入 sink 的 `.partial`，成功后重命名为 `<id>.airbak`，同时写不含秘密的 `<id>.meta.json`。
+5. 回读校验（解开文件头、核对 sha256）；删除 scratch 文件。
+6. 保留策略 `Select`：保留最近 `keep_last`（默认 7）份，以及 `keep_days`（默认 30）天内每天最新的一份；永不删除最新一份。
+7. 远程目标（若启用）：把同一个 `.airbak` 复制过去；失败不影响本地成功，下一轮重试；远程另有 `remote.keep_last`。
+8. 发 `backup.completed` 事件；失败连续 1 次发 `warn`、连续 3 次发 `error` 通知给管理员。
+
+文件格式要点（不带任何版本号）：魔数 `AIRBAK`；头部是 JSON（`algo`、`chunk_bytes`、`wrapped_key`、`created_at`、`env`、`instance_id`）；之后是分块密文。
+
+备份的**登记簿就是目录本身**（文件名 + `.meta.json`），不在数据库里建表：恢复会整体替换数据库，记录在库里的话，恢复之后新备份的记录会凭空消失。
+
+**异地恢复**（可选，默认关）：`backup.recovery_recipient` 填一个 X25519 公钥（`crypto/ecdh`）时，数据密钥另外用它封一份放进文件头，私钥离线保管；不配置时，备份只能在同一台主机恢复（主机密钥丢了，secret 的 `.cred` 文件本来也就丢了）。这一项是否纳入第一批实现，见开放点。
+
+### 10.4 Contract、op 与 CLI
+
+```go
+var Contract = module.Contract{
+	Module:   "backup",
+	Owns:     nil, // 没有表
+	Requires: []module.Name{"journal.gate", "secret.credfiles", "notify.notifier"},
+	Provides: []module.Name{"backup.status"},
+	Emits:    []string{"backup"},
+}
+```
+
+`secret.credfiles` 是 secret 模块新增的只读提供：列出每个凭据版本的路径与密文摘要。
+
+| op | 类别 | 效果 | 资源 | 说明 |
+|---|---|---|---|---|
+| `backup.create` | AdminOnly | Local | system | 立即做一份；模块内互斥，同一时刻只有一个备份在跑；残留的 `.partial` 与 scratch 文件由启动清扫处理 |
+| `backup.list` | AdminOnly | Read | system | 本地（和远程，若启用）的备份列表 |
+| `backup.show` | AdminOnly | Read | backup | 一份的元数据 |
+| `backup.verify` | AdminOnly | Read | backup | 解密、核对 manifest 的 sha256、对其中的数据库跑 `integrity_check` |
+| `backup.prune` | AdminOnly | Local | system | 立即按保留策略清理；`dry_run` 只列出 |
+
+`domain/access` 增加资源种类 `Backup`（`object` 为备份 ID）。写 op 照 §9 先记意图。
+
+```
+airctl backup create [--note TEXT]
+airctl backup list | show ID | verify ID
+airctl backup prune [--dry-run]
+airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--start]     # 本地、root、守护进程必须已停止
+```
+
+### 10.5 恢复（`admin restore`，本地用例，不是 op）
+
+为什么不是 op，也不做"维护模式"：数据库文件被守护进程打开着，运行中替换会让它继续写旧文件；让守护进程进入维护模式再换文件，等于要做一套"关闭数据库再重开"的机制，收益只是少停几秒。所以：**守护进程必须已停止**。
+
+步骤：
+1. 前置：必须是 root；`airctl.socket` 和 `airctl.service` 都不在运行（经 D-Bus 查询；先停 socket，否则 socket 激活会在恢复中途拉起守护进程）。有 `--stop` 时由命令停掉它们。
+2. 解开备份（需要同一主机的密钥，否则明确报错）、核对 manifest、解出到 scratch、`integrity_check`。
+3. 核对备份里的 `instance_id` 与 `environment`：与当前库的不一致时拒绝，`--force` 才继续（防止把 staging 的备份恢复到 prod，见 §12.6）。
+4. **journal 的交互**：备份是在 journal 门里做的，所以备份里没有未完成的操作，启动时的 `Scheduler.Recover` 无事可做。反过来要看**当前**库：若有未完成操作（守护进程在操作中途崩溃），恢复会丢掉这些记录而它们的副作用还留在主机上——默认拒绝，`--discard-unfinished` 才继续，并把这些操作 ID 写进 journald。
+5. 把当前的 `airctl.db`、`-wal`、`-shm` 移到 `<state>/db-backups/pre-restore-<UTC 时间>/`（保留，不受保留策略清理，由管理员手动删除），再把恢复出的数据库原子 `rename` 到位（0600）。凭据文件：缺少或摘要不同的放回；不删除备份之外的文件（孤儿由启动清扫处理）。
+6. 写标记文件 `<state>/restored.json`（备份 ID、恢复前后的审计链头），并写 journald 一条。
+7. 下次守护进程启动时：读标记，追加一条审计（`actor=internal:restore`）并给管理员发 `warn` 通知"数据库已恢复到 <时间>"，然后删掉标记。
+8. 局限（文档与命令输出都要写明）：恢复只把**控制面**带回过去；主机上的 unit、账号、文件不变。恢复后 reconcile 与 monitor 会把差异显示为偏差/发现，用 `airctl reconcile plan` 查看。审计链会回退，journald 里更靠后的锚点就是"发生过回退"的外部证据。
+
+### 10.6 数据模型与配置
+
+没有新表。目录 `<state>/db-backups/`（`Layout.DBBackups()`，root 0700）。配置段（环境差异见 §12）：
+
+```json
+"backup": {
+  "enabled": true,
+  "interval_hours": 24,
+  "keep_last": 7,
+  "keep_days": 30,
+  "gate_timeout_seconds": 10,
+  "remote": {"enabled": false, "kind": "sftp", "target": "", "keep_last": 14},
+  "recovery_recipient": ""
+}
+```
+
+### 10.7 依赖规则与验收标准
+
+- 依赖：`app/backup` 只用 `port.StoreSnapshot`、`BackupSink`、`Creds`、`Files`、`Clock`、`IDs` 与契约声明的三个提供；`primitive/seal` 只 import 标准库与 `fault`。
+- 验收：
+  1. 往返：备份 → 恢复到另一个空目录 → 数据库内容逐表一致；凭据文件摘要一致。
+  2. 篡改任意一个字节、截断、调换分块顺序，`backup.verify` 与恢复都失败。
+  3. 门：备份期间发起的写 op 等到快照结束再开始；有在途 op 时备份不会越过门。
+  4. 保留策略 `Select` 的表驱动测试（含"永不删最新一份""刚好边界"）。
+  5. 守护进程在运行时 `admin restore` 拒绝；`--force` 缺失时环境/instance 不一致拒绝；恢复后启动能追加审计与通知。
+  6. 备份文件里搜不到数据库明文片段（扫描测试，与 secret 的"秘密不出现"扫描同类）。
+  7. 远程槽位配置启用时守护进程拒绝启动并说明未实现。
+
+---
+
+## 11. 可观测性（metrics）
+
+### 11.1 职责
+
+守护进程自己在本机回环地址上提供 Prometheus 文本格式的指标，供本机或 Caddy 转发后的采集器拉取。**不**放进网关模块（网关是仓库外的 Caddy，不是 airctl 的模块）：Caddy 要不要转发、转发时怎么鉴权，是网关配置的事。
+
+覆盖：守护进程状态、各服务健康、reconcile 偏差数、监控扫描耗时、密钥数量、请求数/耗时/错误、journal 未完成数、审计与备份状态。**不做告警**（`architecture.md` §7 不变）；阈值和告警由采集端决定。
+
+### 11.2 方案：手写文本输出，不引入 `client_golang`
+
+- 文本格式（`text/plain; version=0.0.4`）只需要 `# HELP`、`# TYPE`、样本行、直方图的 `_bucket/_sum/_count`、标签值转义和稳定排序，约 200 行，加一个黄金文件测试就能钉死。
+- 官方客户端库会带来一串传递依赖、全局默认注册表和默认采集器（go 运行时、进程），都不是我们要的；`archtest` 的 `thirdparty` 规则也要为它开例外。守护进程是 root 常驻进程，依赖越少越好。
+- 代价：不支持 OpenMetrics 的 exemplar 等高级特性——用不上。若将来真要，替换的只是 `domain/metric` 的编码函数。
+
+### 11.3 层与包
+
+| 层 | 包 | 内容 |
+|---|---|---|
+| L1 | `domain/metric` | `Desc`（名字、HELP、类型、标签名）、`ValidName`/`ValidLabels`（命名规范，§11.5）、`Registry`（进程内计数器与直方图，带互斥）、`Family`/`Sample`、`Encode(w io.Writer, []Family)` |
+| L4.2 | `app/metrics` | 模块：把各模块提供的只读查询拼成采集器（拉取式）；提供 `metrics.meter` 给分派器推送请求指标；`metrics.show` op |
+| L4.3 | `app/dispatch` | 通过消费方接口 `Meter.ObserveRequest(module, op, result, kind string, d time.Duration)` 推送请求指标 |
+| L4.4 | `app/wiring` | `App.Gather(ctx) ([]byte, error)` |
+| L5 | `daemon` | `MetricsServer`：回环 HTTP 服务，只调 `Gather` |
+
+拉取式为主：除请求计数与耗时外（由分派器推送），所有指标都在抓取时从各模块**已有的只读查询**读出（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`），模块自己不需要知道指标的存在。抓取结果缓存 `metrics.cache_seconds`（默认 5）秒，整次采集预算 250 ms；超时的采集器本轮缺席并计入 `airctl_metrics_collect_errors_total{collector}`。
+
+### 11.4 HTTP 端点
+
+- 地址：`metrics.listen`，默认 `127.0.0.1:9877`；配置校验要求主机部分是回环地址（`127.0.0.0/8` 或 `::1`），否则拒绝启动；空字符串 = 关闭（dev 默认关，staging/prod 默认开）。
+- 路由：只有 `GET /metrics` 和 `GET /healthz`（守护进程存活即 200）；其它方法与路径 404/405。**不鉴权**：能连上回环地址的本机进程都能读。指标的标签规则（§11.5）保证里面没有秘密、路径、用户名。
+- 经 Caddy 转发是可选的，由网关配置负责鉴权；为避免"误配置成公网可读"，请求若带 `Forwarded` 或 `X-Forwarded-*` 头，默认返回 403（配置 `metrics.allow_forwarded` 才放行，prod 默认 false）。
+- 与 `airctl ui` 的页面服务无关（那个是用户态进程，这个在守护进程内）。
+
+### 11.5 命名规范
+
+| 规则 | 内容 |
+|---|---|
+| 前缀 | 全部以 `airctl_` 开头，随后是子系统（模块名）：`airctl_journal_…`、`airctl_reconcile_…` |
+| 字符 | 小写字母、数字、下划线；以 `[a-z_:]` 规则校验，不用冒号（留给记录规则） |
+| 单位 | 基本单位写进名字结尾：`_seconds`、`_bytes`；不用毫秒、不用 KiB；时间点用 `_timestamp_seconds`（Unix 秒） |
+| 计数器 | 只增不减，以 `_total` 结尾；重启归零（Prometheus 按计数器处理） |
+| 仪表 | 当前状态，不加 `_total`；布尔状态用 0/1，名字用 `_up`、`_ok` 这类 |
+| 直方图 | 名字不带 `_bucket`；桶固定为 `0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 2.5 5 10`（秒） |
+| 标签名 | 白名单：`op`、`module`、`result`、`kind`、`service`、`mode`、`state`、`severity`、`collector`、`release`、`environment`、`host` |
+| 标签值 | 只能来自**封闭集合**或**登记的名字**（op 名、模块名、服务名）；绝不使用用户名、uid、路径、请求 ID、错误文本、秘密名 |
+| 基数 | 每个指标族最多 200 个序列；超出的丢弃并计入 `airctl_metrics_dropped_series_total{metric}`，不崩溃 |
+| 校验 | `domain/metric.Registry` 在注册时校验名字与标签（违规 panic，启动即发现）；archtest 规则 `metric-name` 检查源码里写死的 `airctl_` 字符串字面量符合规范 |
+
+### 11.6 指标清单
+
+| 名字 | 类型 | 标签 | 来源 | 含义 |
+|---|---|---|---|---|
+| `airctl_up` | gauge | — | 常量 1 | 守护进程在线（抓取成功即为 1） |
+| `airctl_build_info` | gauge | `release`、`environment`、`host` | 构建信息 | 常量 1，信息放在标签里 |
+| `airctl_start_time_seconds` | gauge | — | 进程启动时刻 | |
+| `airctl_uptime_seconds` | gauge | — | 抓取时 `now - start` | |
+| `airctl_requests_total` | counter | `module`、`op`、`result`（`ok`/`error`/`denied`/`invalid`） | 分派器推送 | 请求数 |
+| `airctl_request_errors_total` | counter | `op`、`kind`（`fault.Kind` 名，如 `not_found`、`conflict`、`internal`） | 分派器推送 | 失败请求按错误种类计数 |
+| `airctl_request_duration_seconds` | histogram | `op` | 分派器推送 | 从解码到响应的耗时 |
+| `airctl_services` | gauge | `origin` | `service.catalog` | 已登记服务数 |
+| `airctl_service_up` | gauge | `service` | 目录 + 一次批量 unit 观测 | 1 = 运行中（nohup 后端按进程/端口观测） |
+| `airctl_service_drifted` | gauge | `service` | `reconcile.drift` | 1 = 有未收敛的偏差 |
+| `airctl_reconcile_drifted_services` | gauge | — | `reconcile.drift` | 有偏差的服务数（`system.health` 的 `drift`） |
+| `airctl_reconcile_last_pass_timestamp_seconds` | gauge | — | reconcile 状态 | 最近一次 pass 完成时刻 |
+| `airctl_reconcile_corrections_total` | counter | `result` | 经分派器的 `reconcile.correct` 结果 | 自动纠正次数 |
+| `airctl_monitor_last_scan_duration_seconds` | gauge | `mode`（`full`/`incremental`/`check`） | `monitor.stats`（`monitor_scans` 最新行） | 最近一次扫描耗时 |
+| `airctl_monitor_last_scan_timestamp_seconds` | gauge | `mode` | 同上 | 最近一次扫描完成时刻 |
+| `airctl_monitor_scan_complete` | gauge | — | 同上 | 1 = 最近一次完整扫描没有被截断 |
+| `airctl_monitor_scans_total` | counter | `mode`、`result`（`ok`/`error`） | `monitor_scans` 计数 | 扫描次数 |
+| `airctl_monitor_open_findings` | gauge | `severity` | `monitor_findings` | 未解决的发现数 |
+| `airctl_secrets` | gauge | — | `secret.catalog` | 密钥数量（只有数量，没有名字） |
+| `airctl_secret_versions` | gauge | `state` | 同上 | 各状态的版本数 |
+| `airctl_journal_pending_operations` | gauge | — | `journal.stats` | 未完成的 journal 操作数（`Unfinished`） |
+| `airctl_journal_operations_total` | counter | `state`（`committed`/`rolled_back`） | `journal.stats` | 已结束的操作数 |
+| `airctl_audit_entries_total` | counter | — | `audit.chain` | 审计记录数 |
+| `airctl_audit_write_failures_total` | counter | `phase` | 审计器 | 审计写入失败次数 |
+| `airctl_audit_chain_ok` | gauge | — | 每小时锚定循环顺带校验 | 1 = 整条链校验通过 |
+| `airctl_backup_last_success_timestamp_seconds` | gauge | — | `backup.status` | 最近一次成功备份时刻 |
+| `airctl_backup_last_duration_seconds`、`airctl_backup_last_size_bytes` | gauge | — | 同上 | 最近一次备份耗时与大小 |
+| `airctl_backup_failures_total` | counter | — | 同上 | 失败次数 |
+| `airctl_metrics_collect_errors_total` | counter | `collector` | 自身 | 某个采集器失败或超时 |
+| `airctl_metrics_dropped_series_total` | counter | `metric` | 自身 | 因基数上限被丢弃的序列 |
+
+### 11.7 Contract、op 与 CLI
+
+```go
+var Contract = module.Contract{
+	Module: "metrics",
+	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "service.catalog",
+		"monitor.stats", "backup.status", "secret.catalog"},
+	Provides: []module.Name{"metrics.meter", "metrics.gatherer"},
+}
+```
+
+`monitor.stats`、`secret.catalog` 是对应模块新增的只读提供；`reconcile.drift` 已有。依赖是一棵无环图：metrics 是叶子消费者，没有任何模块依赖它（分派器经 wiring 拿到 `metrics.meter`，不是模块之间的依赖）。
+
+| op | 类别 | 效果 | 资源 | 说明 |
+|---|---|---|---|---|
+| `metrics.show` | AdminOnly | Read | system | 返回指标族（JSON）；`text=true` 返回与 HTTP 相同的文本 |
+
+```
+airctl metrics [--text]
+```
+
+### 11.8 数据模型
+
+没有新表，指标计数在内存里，重启归零。
+
+### 11.9 依赖规则与验收标准
+
+- 依赖：`domain/metric` 纯（不 import os/net）；`daemon.MetricsServer` 只依赖 `wiring.App.Gather`；`app/metrics` 不 import 其它用例模块，只用 Contract 声明的提供。
+- 验收：
+  1. 文本输出的黄金文件测试（含标签转义、直方图、稳定排序）；若本机有 `promtool`，harness 里再用它校验一次。
+  2. 命名规则的单元测试：非法名字/标签注册会 panic；超过基数上限的序列被丢弃并计数。
+  3. 端点：非回环监听地址拒绝启动；带 `X-Forwarded-For` 的请求得 403；`POST` 得 405。
+  4. 标签里搜不到用户名、路径、秘密名（扫描测试：用含这些字符串的夹具跑一遍，输出中不得出现）。
+  5. 一次抓取的耗时在假端口下 < 50 ms；缓存期内多次抓取只读一次库。
+
+---
+
+## 12. 环境隔离（config）
+
+### 12.1 职责与现状
+
+现状（代码）：配置是单个文件 `/etc/airctl/config.json`，由 `app/install` 里的 `Config`、`LoadConfig`、`ParseConfig` 严格解码（`DisallowUnknownFields`）并校验；没有"环境"概念；`bus`（非系统 D-Bus 地址）与 `daemon --listen`（改用指定 socket）这两个开发开关混在正式配置和命令行里。
+
+目标：
+1. 引入环境 `dev`/`staging`/`prod`；配置按环境分文件；
+2. 环境变量可覆盖，优先级固定；
+3. 严格校验：未知字段、非法值、未知的 `AIRCTL_*` 变量一律拒绝启动；
+4. 开发开关集中在 `dev` 段，prod/staging 里出现就拒绝，archtest 再从源码层面检查随仓库发布的 prod 配置；
+5. CLI 在启动时显示当前环境。
+
+### 12.2 层与包
+
+| 层 | 包 | 内容 |
+|---|---|---|
+| L1 | `domain/config` | `Environment`（`Dev`/`Staging`/`Prod`）、`Config` 与各段、默认值（按环境）、`Overlay`（把 `map[string]string` 形式的环境变量按固定映射覆盖到配置上）、`Validate`（通用规则 + 按环境的规则 + dev 开关规则）；全部纯函数，不读文件、不读环境 |
+| L2 | `port` | 复用 `Files`；新增 `Environ`（`Lookup(key) (string, bool)`、`All() []string`，由 `os` 实现） |
+| L3b | `adapter/environ` | `port.Environ` 的 `os.Environ` 实现 |
+| 根 | `cmd/airctl` | 解析 `--env`，读文件（`adapter/file`）与环境变量（`adapter/environ`），调用 `config.Resolve`；`airctl admin config show` |
+| L4.2 | `app/install` | 安装时写入 `/etc/airctl/config.<env>.json` 与带 `--env` 的 unit；`Config` 类型迁到 `domain/config`（`install` 改为使用它，不留旧位置） |
+| 测试 | `archtest` | 规则 `env-config`（§12.6） |
+
+`app/*` 用例模块不 import 配置：组合根把需要的值（根目录、ops 用户、间隔等）按原样传给它们。这样环境是组合根的事，模块不知道也不判断环境。
+
+### 12.3 文件与优先级
+
+文件（`/etc/airctl/`，root:root）：`config.dev.json`、`config.staging.json`、`config.prod.json`；一台机器上可以同时放几份，但**一个守护进程实例只加载一份**，实例用的环境由 `--env` 决定。
+
+选择环境：`airctl daemon --env <env>`（安装时写进 unit 的 `ExecStart`）；`AIRCTL_ENV` 可以替代 `--env`；两者都没有 → 拒绝启动（不存在"默认环境"，避免静默落到 prod 或 dev）。
+
+优先级（高 → 低）：
+
+1. 命令行参数：只有 `--env`、`--config-dir`；
+2. 环境变量 `AIRCTL_<段>_<字段>`（全大写）：如 `AIRCTL_BACKUP_KEEP_LAST=14`、`AIRCTL_LOG_LEVEL=debug`；数组用逗号分隔；只支持标量和标量数组，不支持嵌套更深的对象；
+3. 环境配置文件 `config.<env>.json`；
+4. 内置默认值（按环境不同，见 §12.4）。
+
+严格规则：文件里有未知字段、`AIRCTL_*` 变量不对应任何字段（`AIRCTL_ENV` 与 `AIRCTL_CONFIG_DIR` 除外）、值类型或范围不对、环境变量试图覆盖 `dev` 段而环境不是 `dev`，都**拒绝启动**并在错误里写明来源（"文件 /etc/airctl/config.prod.json 的字段 x"、"环境变量 AIRCTL_X"）。
+
+### 12.4 配置结构与按环境的规则
+
+```json
+{
+  "root": "/aircreach",
+  "ops_user": "ops", "ops_group": "ops",
+  "unit_dir": "/etc/systemd/system",
+  "sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": "ssh.service",
+  "apt_get": "/usr/bin/apt-get",
+  "socket": "/run/airctl/api.sock",
+  "reconcile_interval_seconds": 60,
+  "notify_channels": [],
+  "log":     {"level": "info"},
+  "metrics": {"listen": "127.0.0.1:9877", "cache_seconds": 5, "allow_forwarded": false},
+  "backup":  {"enabled": true, "interval_hours": 24, "keep_last": 7, "keep_days": 30},
+  "dev":     {"bus": "", "socket": "", "skip_self_check": false}
+}
+```
+
+与现有 `install.Config` 的关系：已有字段保持名字与含义不变；新增 `log`、`metrics`、`backup`、`dev` 四段；`bus` 移入 `dev.bus`；`daemon --listen` 命令行参数删除，改用 `dev.socket`。`dev` 段里恰好是"只应该在开发/测试中出现的开关"，实现时以 harness 实际用到的为准收敛。
+
+| 规则 | dev | staging | prod |
+|---|---|---|---|
+| `dev` 段非零 | 允许 | **拒绝** | **拒绝** |
+| `log.level` 可取 | debug/info/warn/error | 同左 | info/warn/error（拒绝 debug） |
+| `backup.enabled` | 默认 false | 默认 true | **必须 true** 且 `keep_last ≥ 3` |
+| `metrics.listen` | 默认空（关） | 默认开 | 默认开；`allow_forwarded` 默认 false |
+| `notify_channels` | 只允许已实现的通道 | 同左 | 同左 |
+| 默认 `socket` | `/run/airctl/dev/api.sock` | `/run/airctl/staging/api.sock` | `/run/airctl/api.sock` |
+| 默认 `root` | `/aircreach-dev` | `/aircreach-staging` | `/aircreach` |
+
+同一台主机上并存多个环境时，`root`（因此数据库）、`socket`、unit 名（非 prod 为 `airctl-<env>.service`/`.socket`）都按环境区分，互不共享。
+
+### 12.5 环境与数据的绑定
+
+数据库首次创建时在 `meta` 表写入 `environment`（和已有的 `instance_id`）。之后每次启动，守护进程核对配置的环境与库里的 `environment`，**不一致就拒绝启动**——防止 staging 的配置指到 prod 的库。`admin restore` 也核对（§10.5）。
+
+### 12.6 archtest：prod 配置不含开发开关
+
+1. 随仓库发布的配置模板放在 `deploy/config/{dev,staging,prod}.json`，安装时按所选环境复制并填入机器相关的值。
+2. archtest 规则 `env-config`（源码与文件层面，不 import 被测代码）：
+   - 用 AST 读 `internal/domain/config` 里 `Dev` 结构体的 JSON 字段名，得到"开发开关集合"；
+   - 读 `deploy/config/prod.json` 与 `staging.json`，其中不得出现 `dev` 段（哪怕值为空或 false）；
+   - 三个模板的键都必须是 `Config` 结构体 JSON 字段的子集（防止模板与结构体漂移）；
+   - 不得有字段在 `Dev` 之外被标注为开发专用而漏进 prod 模板（结构体字段的 tag `airctl:"dev"` 只允许出现在 `Dev` 里）。
+3. 运行期再查一道：`config.Validate` 对 prod/staging 的 `dev` 段非零直接报错（规则表第一行）。
+4. 规则有正反例（`archtest/testdata`：一个带 `dev` 段的 prod 模板应被报出）。
+
+### 12.7 CLI 显示当前环境
+
+环境以守护进程为准：`system.status`（和 `system.whoami`）的结果增加 `environment`、`release`。CLI：
+- `airctl status`、`whoami`、`health` 的文本输出第一行是 `AirCreach · <environment>`；
+- 每个写命令在确认提示前先取一次 `system.status`，提示里带环境，如 `[prod] stop service web-api? [y/N]`；`--yes` 时也打印这一行到 stderr；
+- 非 prod 环境的这一行加醒目颜色（TTY 时）；`--json` 不加横幅，字段在结果里；
+- `airctl admin …`（本地用例）直接读配置文件，显示它正在操作的环境。
+
+### 12.8 依赖规则与验收标准
+
+- 依赖：`domain/config` 纯；`Resolve` 只接收 `[]byte`（文件内容）、`map[string]string`（环境变量）、环境名，返回 `Config` 与"每个键来自哪里"的来源表（供 `admin config show --sources`）。
+- 验收：
+  1. 优先级：同一个键在默认、文件、环境变量、参数里各设一个值，结果取优先级最高者（表驱动）。
+  2. 严格：未知字段、未知的 `AIRCTL_*` 变量、类型错误、范围错误都拒绝，错误里带来源。
+  3. prod 配置带 `dev.bus` 拒绝；`log.level=debug` 在 prod 拒绝；`backup.enabled=false` 在 prod 拒绝。
+  4. 环境与库不一致拒绝启动；两份环境的 root/socket 默认值互不相同。
+  5. archtest `env-config` 正反例。
+  6. CLI 的写命令提示里出现环境名（假端口的 world 测试）。
+
+---

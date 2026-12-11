@@ -18,6 +18,7 @@
 10. 备份（backup，规划）
 11. 可观测性（metrics，规划）
 12. 环境隔离（config，规划）
+13. 网页前端（webui，规划）
 
 ---
 
@@ -921,7 +922,7 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 
 - op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
 - CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl whoami` 顺带显示未读数。
-- 页面（L6 `internal/webui`，`airctl ui` 子命令）：以调用者身份运行的无特权进程，监听 `127.0.0.1:<随机端口>`，启动时打印带一次性 token 的 URL；token 换成 `HttpOnly; SameSite=Strict` cookie；页面由 `embed` 内嵌的 HTML + 少量原生 JS 组成，功能：未读/全部切换、按 topic/severity 过滤、单条/全部标已读、标未读、20s 轮询未读数。页面后端只把请求翻译成上面的 op，经 `apiclient` 以调用者身份发给守护进程，所以**授权仍在守护进程里的唯一策略入口**。远程访问用 `ssh -L`。
+- 页面（L6 `internal/webui`，`airctl ui` 子命令）：以调用者身份运行的无特权进程，监听 `127.0.0.1:<随机端口>`，启动时打印带一次性 token 的 URL；token 换成 `HttpOnly; SameSite=Strict` cookie；页面由 `embed` 内嵌的 HTML + 少量原生 JS 组成，功能：未读/全部切换、按 topic/severity 过滤、单条/全部标已读、标未读、20s 轮询未读数。页面后端只把请求翻译成上面的 op，经 `apiclient` 以调用者身份发给守护进程，所以**授权仍在守护进程里的唯一策略入口**。远程访问用 `ssh -L`。（规划：并入 §13 的完整网页前端，通知页成为 `notify` 页面包。）
 
 ### 6.5 数据模型
 
@@ -961,7 +962,7 @@ type Spec struct {
 ```
 
 - 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
-- 规划中的变化：`audit.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）。
+- 规划中的变化：`audit.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）、`Request` 增加可选的 `as`、`via`（§13.7）。
 
 ### 7.2 身份 `internal/app/policy`（L4.2）
 
@@ -996,7 +997,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ### 7.4 分派与装配 `internal/app/dispatch`（L4.3）、`internal/app/wiring`（L4.4）
 
-- `dispatch.Dispatcher`：`Open`（SO_PEERCRED → `Session`）、`Handle`（一帧）、`Reject`（读不出的帧，只写审计）、`Internal`（内部主体，如 reconciler，照样授权与审计）。一个请求恰好求值一次 `authz.Evaluate`；journal 型 op 串行（`writeMu`）；handler panic 被兜住，返回 `AIR-INTERNAL`；`fault.Kind → api.Code` 只在这里映射（`apiCodes`）。审计出口目前是它自己的消费方接口 `dispatch.Recorder`，规划改为 `port.Auditor`（§9）。
+- `dispatch.Dispatcher`：`Open`（SO_PEERCRED → `Session`）、`Handle`（一帧）、`Reject`（读不出的帧，只写审计）、`Internal`（内部主体，如 reconciler，照样授权与审计）。一个请求恰好求值一次 `authz.Evaluate`；journal 型 op 串行（`writeMu`）；handler panic 被兜住，返回 `AIR-INTERNAL`；`fault.Kind → api.Code` 只在这里映射（`apiCodes`）。审计出口目前是它自己的消费方接口 `dispatch.Recorder`，规划改为 `port.Auditor`（§9）。规划中还要增加：委托连接（`Request.as`，§13.7）与策略类别 `AdminConsole`。
 - `wiring.Build(Deps)`：收集各模块的 `Contract` 与 op 表，拓扑排序装配（缺失或重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误），核对 op 表与 `api.Ops`（每个 op 恰好一个定义、类别与效果合法、`Recover` 只在 `Journaled`），返回 `App{Ops, Dispatcher, Scheduler, Journal}`。
 - `wiring.Scheduler`：`Recover`（journal 恢复 → 启动清扫）、`Start`（审计锚定每小时、unit 信号转发、reconcile、monitor、notify 清理）；reconcile 的纠正以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`。
 - 验收：删掉任一 op 的资源载入器或类别 → `Build` 失败并列出缺失项；`docs/spec/api.md` 的 op 表由测试与代码核对（`TestAPIDocMatchesOps`）；每种结局（invalid/deny/error/ok）恰好写一条审计。
@@ -1552,5 +1553,261 @@ airctl metrics [--text]
   4. 环境与库不一致拒绝启动；两份环境的 root/socket 默认值互不相同。
   5. archtest `env-config` 正反例。
   6. CLI 的写命令提示里出现环境名（假端口的 world 测试）。
+
+---
+
+## 13. 网页前端（webui，规划）
+
+### 13.1 职责与现状
+
+现状（代码）：`internal/webui`（L6）只有站内通知页——Go 标准库 HTTP 服务加 `embed` 的一个 41 行 HTML 和一个 35 行原生 JS；`airctl ui` 以调用者身份运行，只听 127.0.0.1，一次性 token 换 `HttpOnly; SameSite=Strict` cookie，写请求要 CSRF 头与 JSON 内容类型；页面只有四个接口（通知列表、未读数、标已读、标未读），每个都是把请求翻译成 `notify.*` op 发给守护进程。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，与 Authelia 没有任何关系。
+
+目标：完整的网页控制台——服务、密钥、监控、通知、网关、认证六个页面包，视觉上是 AirCreach 自己的品牌（见前端仓库 `docs/design/brand.md`），暗色黑色系为默认和主推，并为第三方插件留一个受限的扩展点。
+
+不变的原则：
+- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过一个 L6 的 HTTP 桥把请求翻译成**同一批 op**，经 `apiclient` 发给守护进程；**从不碰数据库**，不在前端或桥里做任何授权判断（被拒就显示守护进程给的原因）。
+- 授权仍只在守护进程的唯一策略入口里求值一次。
+
+### 13.2 总体结构
+
+```
+浏览器（React SPA，嵌在二进制里）
+   │ HTTP（回环；经 Caddy forward_auth 时由网关终止 TLS）
+   ▼
+airctl web / airctl ui   ← L6 internal/webui：HTTP 桥 + 静态资源 + 认证 + 插件宿主
+   │ apiclient（unix socket，同一套帧协议）
+   ▼
+airctld（SO_PEERCRED 身份；委托通道见 §13.7）→ dispatch → 授权一次 → 模块
+```
+
+两个仓库：
+- `AirCLI-CTL`（本仓库，Go）：守护进程、CLI、HTTP 桥、嵌入的前端产物。
+- `AirCLI-Web`（`/workspace/programs/AirCLI-Web`）：前端源码与设计文档（`docs/design/dark-theme.md`、`brand.md`）。
+
+Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/webui` 行需要把 `internal/webui` 自己加进允许列表，使子包可以互相引用，仍只能依赖 `api`、`apiclient`）：
+
+| 包 | 内容 |
+|---|---|
+| `internal/webui` | 服务装配：监听、模式选择（本地/网关）、路由、安全头 |
+| `internal/webui/bridge` | HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
+| `internal/webui/auth` | 两种身份模式（§13.7）；会话与 CSRF |
+| `internal/webui/plugin` | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
+| `internal/webui/assets` | `//go:embed all:dist`：前端构建产物 |
+
+前端页面包（在 `AirCLI-Web` 里，一个页面包 = 一个路由级代码分割单元）：
+
+| 页面包 | 主要 op | 说明 |
+|---|---|---|
+| `service` | `service.list/show/status/logs/create/update/delete/install/uninstall/start/stop/restart/enable/disable/set_desired`、`reconcile.plan/apply/status` | 服务目录、详情、生命周期、漂移 |
+| `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
+| `monitor` | `monitor.items/findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
+| `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
+| `gateway` | （暂无） | **保留的路由**。网关是仓库外的 Caddy，目前没有对应的 op；内容待网关相关的 op 设计后再定，不在这里发明接口 |
+| `auth` | `system.whoami`、`policy.show/explain`、`user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
+
+### 13.3 技术栈
+
+| 项 | 选择 | 理由 |
+|---|---|---|
+| 语言与构建 | React + TypeScript + Vite | 用户已定；Vite 的产物是静态文件，可以 `embed` |
+| 组件基础 | Radix（按组件分包引入）+ Tailwind | Radix 只提供无样式的行为与可访问性；Tailwind 只在构建时存在，它的主题全部映射到 CSS 变量 |
+| 组件库 | 自研，抽成独立包 `@aircreach/ui`（`packages/ui`） | 视觉统一、可单独测试；页面包只能用它，不直接写颜色 |
+| 路由 | `react-router`（数据路由 + 路由级 `lazy`） | 代码分割天然按路由 |
+| 数据 | 自写的小钩子 `useOp(op, params)`（缓存、失败重试、请求去重，约 150 行） | 不引入大型状态库；需要时再评估 |
+| 虚拟列表 | 小型库（如 `@tanstack/react-virtual`）或自写 | 只此一处需要 |
+| 动画 | 不引入任何动画库 | CSS 变量 + `transition`/`@keyframes`/Web Animations API 足够（§13.6） |
+| 国际化 | 自写 30 行 `t(key, args)`，目录来自桥（§13.9） | 不引入 `i18next` |
+| 图标 | 内联 SVG 精灵 | 不用图标字体 |
+
+前端仓库的目标布局（现有脚手架是单包，迁移是前端仓库自己的任务）：
+
+```
+AirCLI-Web/
+  packages/ui/             @aircreach/ui：组件库 + tokens + themes（dark、light、glass）
+  apps/console/            SPA：shell、pages/{service,secret,monitor,notify,gateway,auth}、plugin-host、i18n、contract/
+  apps/gallery/            组件画廊（视觉回归用，不用 Storybook）
+  docs/design/             dark-theme.md、brand.md、本章对应的前端设计
+  scripts/                 budget.mjs（体积预算）、contrast.py、lint-tokens.mjs
+```
+
+### 13.4 视觉系统
+
+视觉与品牌的完整设计在前端仓库（`dark-theme.md`：背景层级、文字灰阶、边框、毛玻璃、渐变与噪点、三套主题、对比度、布局原则；`brand.md`：航迹青、破晓杏、标志、字体、品牌母题）。本章只定与架构相关的约束：
+
+1. **一切视觉属性都是 CSS 变量**：颜色、间距、圆角、字体、模糊、渐变、噪点、动效时长与缓动。组件的 CSS 里不出现颜色字面量、不出现硬编码的 `px` 间距（`scripts/lint-tokens.mjs` 与 stylelint 规则在 CI 里扫 `packages/ui` 与 `apps/console`，违规即失败；tokens 文件本身除外）。
+2. **三层令牌**：原始值（`--raw-*`）→ 语义变量（`--color-*`、`--shadow-*`、`--material-*`、`--space-*`、`--radius-*`、`--font-*`、`--motion-*`）→ 组件变量（`--button-*`、`--card-*` 等，默认指向语义变量）。组件只读后两层；原始值只出现在主题块内部。
+3. **主题 = 只换变量值**：根元素 `data-theme="dark|light|glass"`，每套主题是一个 CSS 文件，覆盖原始值与少量语义/材质变量；布局、尺寸、动效曲线不随主题变（主题不改 DOM 与结构）。内置三套：`dark`（黑色系，默认与主推）、`light`、`glass`（毛玻璃 + 渐变光晕 + 噪点的高端主题）。主题选择存在 `localStorage`，首屏前由内联极小脚本设置，避免闪烁；默认固定为 dark（不跟随系统配色）。
+4. **减少动效**：`@media (prefers-reduced-motion: reduce)` 把 `--motion-duration-*` 置为接近 0，关闭航迹描线、光晕漂移等装饰动画；界面里另有一个手动开关，写入同一个变量。
+5. **品牌**：品牌色、渐变、航迹线与节点、等高线背景都是变量（`--brand-*`），出现在登录页、概览页顶部、空状态与加载动画；字体 Sora、IBM Plex Sans、JetBrains Mono，自托管子集化的 `woff2`。
+6. **效果**：微交互、过渡、玻璃拟态都用变量表达——如 `--material-glass-bg/-blur/-border`、`--motion-duration-fast/-base/-slow`、`--motion-ease-standard/-emphasized`；不引入重型动画库。毛玻璃只用在顶栏、侧栏与浮层，不叠在大面积内容上（`backdrop-filter` 有成本，且低端设备上降级为不透明底，用 `@supports` 与一个 `--material-glass-enabled` 开关控制）。
+
+### 13.5 布局原则
+
+只在合适的地方使用，不是教条：
+- **视口固定的应用外壳**：`html, body, #root { height: 100%; overflow: hidden }`；外壳是网格（侧栏、列表、详情，窄屏依次收起为抽屉直至单栏）。
+- **组件有固定的外框尺寸，内部分区各自滚动**：每个滚动区域是 `overflow: auto` 的独立容器（弹性布局里祖先链上写 `min-height: 0`），滚动条按主题定制；整页不出现"瀑布式"一直往下滚。
+- 例外：日志、长文本、文档类内容在**自己的滚动区**里滚动；确实适合整页流式的页面（登录页、错误页）可以整页滚。
+- 因为列表在固定高度的容器里，长列表必须虚拟化（§13.10）。
+
+### 13.6 HTTP 桥（`internal/webui/bridge`，Go）
+
+桥是**翻译器**，不是 API 设计：
+
+| 路由 | 说明 |
+|---|---|
+| `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `InternalOnly` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
+| `POST /api/stream/{op}` | 流式 op（`system.events`、`service.logs`）：`text/event-stream`，每个响应一个 SSE 事件，客户端断开即取消 |
+| `GET /api/session` | 当前身份（`system.whoami`）、环境、语言、已启用的插件列表 |
+| `GET /api/contract` | 契约指纹与 op 描述（§14.1） |
+| `GET /api/i18n/{lang}` | 消息目录（§13.9） |
+| `GET /plugins/{id}/…` | 插件资源（§13.8） |
+| 其它 `GET` | 嵌入的 SPA 静态资源；未知路径回落到 `index.html`（客户端路由） |
+
+要点：
+- 路由表由 `api.Ops` 生成（同一个来源也生成前端的 TS 类型，§14.1），所以 CLI、桥、前端三处不会各写一份。读 op 也用 `POST`（避免缓存、统一 CSRF 规则）。
+- 错误映射（一处）：`AIR-INVALID` → 400、`AIR-DENIED` → 403、`AIR-NOTFOUND` → 404、`AIR-CONFLICT` → 409、`AIR-UNSAFE` → 422、`AIR-UNSUPPORTED` → 501、`AIR-UNIT`/`AIR-EXEC` → 502、`AIR-INTERNAL` → 500、守护进程不可用 → 503。
+- 安全：只接受同源请求；所有 `POST` 要求自定义头 `X-AirCreach-Request: 1`（强制预检）和 `Content-Type: application/json`；校验 `Host`（本地模式只接受 `127.0.0.1:<port>`，网关模式是配置的 `web.allowed_hosts`，防 DNS 重绑定）；请求体上限 1 MiB（插件安装不走网页）；响应带 `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
+- 桥不缓存、不持久化任何东西（密钥值只在请求内存里经过，敏感 op 的参数已由守护进程按 `Sensitive` 规则处理）。
+
+### 13.7 认证与身份
+
+守护进程的身份只来自 SO_PEERCRED。网页有两种模式，对应两种取得身份的办法：
+
+**本地模式（`airctl ui`，保持现状）**：以调用者本人运行，监听 `127.0.0.1:<随机端口>`，一次性 token 换 cookie；桥用调用者自己的 uid 连守护进程，所以身份天然正确，不需要任何信任扩展。
+
+**网关模式（`airctl web`，由 systemd 以专用账号 `airctl-web` 运行）**：挂在 Caddy 的 `forward_auth`（Authelia）后面。桥信任 `Remote-User`，但只在满足全部条件时：
+1. 连接来自回环地址（或 `web.listen` 配成 unix socket 时来自该 socket）；
+2. 请求带网关证明头 `X-AirCreach-Gateway`，其值等于桥启动时从 systemd 凭据（`LoadCredentialEncrypted`）读出的共享密钥，常量时间比较；
+3. `Remote-User` 能映射到本机账号（`policy.resolver` 的 `Lookup`：Authelia 用户名必须等于主机账号名；找不到 → 403"没有对应的账号"）。`Remote-Groups` 等一律忽略，组以主机组数据库为准。
+
+只做"回环"这一条是不够的：本机任何用户都能连 127.0.0.1 并伪造 `Remote-User`。所以 2 是必需的，或者让桥监听权限收紧的 unix socket（`0660`，属组 caddy）；两者择一，推荐 unix socket（Caddy 的 `reverse_proxy` 支持），回环 TCP 加证明头作为备选。
+
+Caddy 侧（示意，按实际 Authelia 版本核对端点）：
+
+```
+airctl.example.com {
+	request_header -Remote-User -Remote-Groups -X-AirCreach-Gateway   # 先清掉客户端自带的
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups
+	}
+	reverse_proxy unix//run/airctl/web.sock {
+		header_up X-AirCreach-Gateway {env.AIRCTL_GATEWAY_PROOF}
+	}
+}
+```
+
+**身份如何到达守护进程（唯一的信任扩展，需要用户确认）**：`airctl-web` 进程的 uid 对所有网页用户都一样，SO_PEERCRED 区分不了人。方案：
+
+- `api.Request` 增加两个可选字段：`as`（要代为执行的主机用户名）和 `via`（渠道标注：`web`、`web:plugin:<id>`）。
+- `as` 只被**委托连接**接受：守护进程配置 `web.delegate_user`（`airctl-web`），连接的 SO_PEERCRED uid 等于它才生效；其它连接带 `as` 一律 `AIR-DENIED`。委托名单在 root 拥有的配置文件里，不能通过 API 修改。
+- 生效时，`Subject` 是被代表的用户（`Lookup` 解析），并记下 `Delegate`；授权就按这个用户本人求值，所以网页用户永远不会比他在 CLI 里多出权限。审计的 `actor` 是该用户，`via` 记渠道。
+- 新增策略类别 `AdminConsole`：管理员专用，**且只能经非委托的直连**。归入此类的 op 在网页（以及任何委托连接）上都被拒：`policy.set_admin_groups`、`policy.set_admin_users`、`policy.grant`、`policy.revoke`、`user.sudo.grant`、`user.sudo.revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve`，以及全部 `plugin.*` 写 op。这些权限提升类操作留在命令行。
+- `via` 对任何连接都只是标注，不改变授权（用户伪造它只会误导自己那条记录的归因）。
+- 代价与风险：`airctl-web` 被攻破，等价于可以冒充除 `AdminConsole` 之外的任何用户的操作——所以它是专用账号、`nologin`、只能连两个地方（守护进程 socket 和自己的监听）、systemd 沙箱收紧、网关证明头与 unix socket 权限共同挡住本机其他进程。**这改变了"身份只来自 SO_PEERCRED"的既定原则，是否接受请用户拍板**；被否决的替代：每个用户一个桥进程（以该用户运行）——部署与资源开销大，且网关需要按用户路由。
+
+### 13.8 插件扩展点
+
+目标：别人发布的插件可以在受限范围内扩展界面，但不能拿到宿主页面的权限。（参考上游 komari 的做法与它的缺点：主题与插件都与宿主同源、JS 全权限、iframe 同时开了同源与脚本，沙箱形同虚设；这里反过来设计。）
+
+**形态**：插件是一个目录（静态 HTML/JS/CSS），在宿主页面的**沙箱 iframe** 里运行。
+
+| 项 | 规定 |
+|---|---|
+| iframe | `sandbox="allow-scripts"`，**不带** `allow-same-origin`（插件是不透明源，读不到 cookie、`localStorage`，也碰不到宿主 DOM）；不带 `allow-forms`、`allow-popups`、`allow-modals`、`allow-top-navigation` |
+| 插件路径 | `/plugins/<id>/…`，每个响应带 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`（`sandbox` 指令使直接打开该 URL 也在沙箱里；`connect-src 'none'` 使插件不能自己发网络请求）；资源另带 `Access-Control-Allow-Origin: *` 与 `Cross-Origin-Resource-Policy: cross-origin`，因为不透明源加载模块脚本需要 CORS |
+| 清单 `manifest.json` | `id`（小写短名）、`name`（按语言）、`entry`、`mounts`（挂载点列表）、`ops`（允许调用的 op 白名单，精确名字，无通配）。**没有版本字段**；内容摘要由安装时计算并记录 |
+| 挂载点 | 只开放三个：`sidebar.page`（侧栏里的一个页面）、`overview.card`（概览页的卡片，固定高度）、`notify.detail`（通知详情的附加区） |
+| 通信 | 只有 `postMessage`。插件 → 宿主：`{type:"op", id, op, params}`；宿主 → 插件：`{type:"result"|"error", id, …}`、`{type:"theme", vars}`（把当前主题的 CSS 变量发给插件，iframe 不继承）、`{type:"locale", lang}`、`{type:"resize"}` 请求 |
+| 宿主校验 | 消息的 `event.source` 必须是该插件 iframe 的 `contentWindow`；`op` 必须在清单白名单内；参数 ≤ 256 KiB；每插件 20 次/秒；不支持流式 op |
+| 执行 | 宿主以**当前登录用户**的会话调 `POST /api/op/{op}`，带头 `X-AirCreach-Plugin: <id>`；桥再次校验"插件已启用且该 op 在其白名单内"，把 `via` 设成 `web:plugin:<id>`；守护进程照常按该用户本人的权限求值，写操作审计里带插件 id |
+| 不能进白名单的 op | `AdminConsole` 类（§13.7）；安装时清单含这类 op 直接拒绝 |
+
+**注册、发现、加载流程**：
+1. 管理员在本机运行 `airctl plugin install DIR`：CLI 把目录打成压缩包（≤ 2 MiB，受 4 MiB 帧上限约束），发 `plugin.install`（`AdminConsole`，journal 型）；守护进程校验清单、拒绝路径穿越与未知字段、计算内容摘要，解到 `<root>/.system/plugins/<id>/`（root:root 0755，桥以只读方式读取），写 `plugins` 表，**默认未启用**。
+2. `airctl plugin enable ID`：启用（`AdminConsole`）；摘要与记录不一致拒绝。`disable`、`remove` 同理。**安装与启用只能由管理员在本机命令行做，网页上没有上传入口。**
+3. SPA 启动时 `GET /api/session` 带回已启用插件及挂载点；侧栏/概览按挂载点创建 iframe，`src=/plugins/<id>/<entry>`。
+4. 桥启动时和每次插件列表变化时，对已启用插件的文件重新计算摘要，不一致则该插件不提供服务并发 `warn` 通知。
+
+**daemon 侧模块 `app/plugin`（L4.2）**：
+
+```go
+var Contract = module.Contract{
+	Module:   "plugin",
+	Owns:     []string{"PluginRepo"},
+	Requires: []module.Name{"notify.notifier"},
+	Provides: []module.Name{"plugin.registry"},
+	Emits:    []string{"plugin"},
+}
+```
+
+| op | 类别 | 效果 | 资源 | 说明 |
+|---|---|---|---|---|
+| `plugin.install` | AdminConsole | Journaled | plugin | 参数含压缩包；`Sensitive` 否，但审计只记摘要 |
+| `plugin.remove` | AdminConsole | Journaled | plugin | 删除文件与记录 |
+| `plugin.enable`、`plugin.disable` | AdminConsole | Local | plugin | 只改 `plugins` 表 |
+| `plugin.list`、`plugin.show` | PublicRead | Read | none / plugin | 普通用户只看到已启用的（桥用它生成会话里的插件列表） |
+
+`domain/access` 增加资源种类 `Plugin`。CLI：`airctl plugin install DIR | list | show ID | enable ID | disable ID | remove ID`。
+
+```sql
+CREATE TABLE plugins(
+  id TEXT PRIMARY KEY,
+  manifest TEXT NOT NULL,           -- 清单 JSON（已校验）
+  digest TEXT NOT NULL,             -- 目录内容摘要（sha256）
+  enabled INTEGER NOT NULL DEFAULT 0,
+  installed_by TEXT NOT NULL, installed_at INTEGER NOT NULL,
+  enabled_by TEXT NOT NULL DEFAULT '', enabled_at INTEGER NOT NULL DEFAULT 0);
+```
+
+### 13.9 国际化
+
+网页、CLI、站内通知**共用同一个消息目录**（Go 侧的嵌入式文件，至少 `zh-CN` 与 `en`；这是基础框架里 i18n 任务的产物，本规划只依赖它的键空间约定）：
+- 键空间：`err.*`（错误码对应的文案）、`cli.*`、`notify.*`、`web.*`（只有网页用）。
+- 前端**不自带目录副本**：运行时 `GET /api/i18n/{lang}` 取桥从嵌入目录输出的 JSON（`ETag` 是内容哈希，浏览器缓存），所以目录只有一个来源，不会漂移。
+- 要求通知存"键 + 参数"而不是渲染后的文本，这样每个读者按自己的语言显示；这是对通知模块的约束，由 i18n 任务落实。
+- 语言选择：用户设置（`localStorage`）→ `Accept-Language` → `zh-CN`；缺键时回落到 `en`，再缺则显示键名并在开发构建里报警。
+- CI 检查：前端源码里出现的每个 `t("web.…")` 键都必须存在于目录（扫描脚本读取桥的 `/api/i18n`）。
+
+### 13.10 性能
+
+目标值（在 CI 里用 `scripts/budget.mjs` 对 `dist/` 做体积预算，超出即构建失败；时间类指标作为手动/定期的度量目标）：
+
+| 项 | 目标 |
+|---|---|
+| 首屏 JS（外壳 + 首页路由，gzip） | ≤ 120 KiB |
+| 首屏 CSS（gzip） | ≤ 25 KiB |
+| 单个路由分片（gzip） | ≤ 60 KiB |
+| 字体 | 首屏只预加载展示字体与一个正文字重，合计 ≤ 80 KiB（子集化 `woff2`），`font-display: swap` |
+| 嵌入的 `dist/` 总大小 | ≤ 2 MiB（直接增加二进制体积） |
+| LCP / INP / CLS | ≤ 1.5 s（回环或局域网，冷缓存、普通笔记本）/ ≤ 200 ms / ≤ 0.05 |
+
+手段：
+- **路由级代码分割**：每个页面包是一个 `lazy` 路由；悬停导航项时预取。
+- **虚拟列表**：服务、通知、审计、日志等长列表只渲染可见行加上下各 10 行；固定行高（或带测量缓存）；目标是 1 万行保持 60 fps。
+- **骨架屏**：数据 150 ms 内到则不显示；显示了至少停留 300 ms，避免闪烁；骨架与真实布局同尺寸，CLS 为 0。
+- **图片懒加载**：`loading="lazy"` 加 `decoding="async"`，并预留固定宽高比的盒子。品牌图形尽量用内联 SVG/CSS（航迹、等高线），不用位图。
+- 数据：同一 op+参数的并发请求去重；列表轮询在标签页不可见时暂停。
+
+### 13.11 构建与两个仓库如何保持一致（不设版本兼容层）
+
+- Node 只在**构建时**使用：`web/`（`AirCLI-Web` 作为 git 子模块固定在某个提交）→ `scripts/build.sh` 在其中 `npm ci && npm run build`，把 `dist/` 复制到 `internal/webui/assets/dist/`，再 `go build`。
+- `internal/webui/assets/dist/` 不提交构建产物，只提交一个占位页（"前端未构建"）和 `.gitignore`，这样没有 Node 的环境也能 `go build`、`go test`；发布脚本再加一项检查，确认嵌入的是真实产物（构建标签 `webbuilt` 下的测试）。
+- 对齐靠两样东西，都不是版本号：
+  1. **固定提交**：airctl 记录的子模块提交就是出货的前端，一对一；
+  2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端重新生成类型后编译就会在不匹配处失败，改完才能再固定新提交；构建期与连接期都会校验指纹。
+- 改一个 op 的工作流：改 Go → `go run ./tools/apigen`（把契约写进 `web/src/contract/`）→ 修前端的类型错误 → 提交前端 → 更新子模块指针 → `scripts/check.sh` 与前端的构建都通过。
+- 开发期可以不嵌入：配置里的 `dev.web_assets_dir`（开发开关，prod/staging 拒绝）让桥直接从磁盘目录或 Vite 的构建输出提供静态资源，便于热更新。
+
+### 13.12 依赖规则与验收标准
+
+- 依赖：`internal/webui/*` 只 import `api`、`apiclient`、标准库（archtest 保证，不得 import `app/*`、`domain/*`）；不 import 任何数据库驱动；前端代码不直接发请求到桥以外的地方（CSP 的 `connect-src 'self'` 兜底）。
+- 验收：
+  1. 桥：路由表与 `api.Ops` 一致（增删 op 自动变化）；每个错误码的 HTTP 映射有用例；未带 CSRF 头的 `POST` 被拒；错误的 `Host` 被拒；流式 op 断开即取消。
+  2. 网关模式：没有证明头、不在回环/unix socket、`Remote-User` 不对应账号，三种情况都得 403；伪造 `as` 的非委托连接得 `AIR-DENIED`；委托连接下 `AdminConsole` 类 op 被拒（对全部此类 op 做表驱动）。
+  3. 授权不被绕过：同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝（world 测试里用同一份策略数据对照）。
+  4. 插件：iframe 的 `sandbox` 属性与响应头 CSP 的快照测试；白名单外的 op 在宿主与桥两处都被拒；插件写操作的审计带 `web:plugin:<id>`；目录被改动后不再提供服务。
+  5. 前端：令牌 lint 通过（组件里没有颜色字面量）；三套主题的对比度脚本通过；`prefers-reduced-motion` 下装饰动画关闭；体积预算通过；`t()` 键扫描通过。
+  6. archtest：`internal/webui` 的子包依赖规则；`layers.go` 对应行已更新。
 
 ---

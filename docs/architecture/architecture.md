@@ -104,7 +104,7 @@
 | `port-shape` | `port` 里不得有超过 3 条语句的函数 |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
 
-规划中的规则（§12，实现时加入，各带正反例）：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）。
+规划中的规则（§12、§13，实现时加入，各带正反例）：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）、`webui-deps`（`internal/webui/*` 只依赖 `api`、`apiclient`，不 import 任何 `app/*`、`domain/*`）。
 ### 2.4 模块契约与装配
 
 ```
@@ -186,6 +186,7 @@ daemon.handleConn
 | `app/audit` | `audit.*` | audit |
 | `app/backup`（规划） | `backup.*` | —（备份文件登记在目录里） |
 | `app/metrics`（规划） | `metrics.*` | — |
+| `app/plugin`（规划） | `plugin.*` | plugins |
 
 op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外只有 `notify.read_all`（`notify read --all`）和内部 op `reconcile.correct`。
 
@@ -309,6 +310,8 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 备份（控制面：数据库 + 加密凭据，规划） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
 | 指标（规划） | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 配置与环境（规划） | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
+| 网页前端（规划） | `internal/webui`（+ `bridge`、`auth`、`plugin`、`assets`）；前端仓库 `AirCLI-Web` | HTTP 桥、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl web` | — |
+| 插件（网页扩展点，规划） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
 | 后端（运行时策略） | `port`、`adapter/backend/{systemd,nohup}` | `port.Backend`、`backend.Registry` | — | — | — |
@@ -356,8 +359,11 @@ internal/
   domain/{backup,metric,config}/        L1：备份元数据与保留策略、指标模型与文本编码、配置与环境规则
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
-  app/{backup,metrics}/                 L4.2：备份模块、指标模块
+  app/{backup,metrics,plugin}/          L4.2：备份模块、指标模块、插件注册模块
+  webui/{bridge,auth,plugin,assets}/    L6：HTTP 桥、认证模式、插件宿主、嵌入的前端产物
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
+web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
+scripts/build.sh                        构建前端并复制产物，再 go build
 ```
 
 ---
@@ -402,3 +408,45 @@ deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 3. 审计（改分派器、表、CLI）；
 4. `journal.gate` → 备份；
 5. 指标（依赖前面各模块的只读提供）。
+
+---
+
+## 13. 规划中的网页前端
+
+> 状态：**设计，未实现**。细节在 `modules.md` §13；视觉与品牌在前端仓库 `AirCLI-Web/docs/design/`。
+
+### 13.1 位置
+
+网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经 `internal/webui`（Go，L6）里的 HTTP 桥，把请求翻译成同一批 op，经 `apiclient` 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 现有的通知页成长为这个桥；`airctl ui`（本地模式）保留。
+
+```
+浏览器 SPA ──HTTP──▶ L6 webui（bridge · auth · plugin · assets）──apiclient──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
+前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──embed──▶ internal/webui/assets
+```
+
+| 项 | 内容 |
+|---|---|
+| 层与包 | L6 `internal/webui`、`webui/{bridge,auth,plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
+| 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
+| 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（保留，暂无 op）、`auth` |
+| 新 op | `plugin.install/remove/enable/disable/list/show` |
+| 新表 | `plugins` |
+| 新 CLI | `airctl plugin …`、`airctl web` |
+| 线协议变化 | `Request.as`、`Request.via`、`Response.request_id` |
+| 新策略类别 | `AdminConsole`（只能经非委托直连） |
+
+### 13.2 要点
+
+- **视觉**：全部视觉属性是 CSS 变量，主题只换变量值；令牌三层（原始值 → 语义 → 组件）；内置 `dark`（默认）、`light`、`glass`；`prefers-reduced-motion` 生效；自研组件库 `@aircreach/ui` 独立成包。
+- **布局**：视口固定的应用外壳，组件外框固定、内部分区各自滚动，不做整页瀑布滚动（合适的地方）。
+- **认证**：本地模式沿用一次性 token；网关模式挂 Caddy `forward_auth`，只在"回环/unix socket + 网关证明头 + 能映射到本机账号"同时满足时信任 `Remote-User`。身份经**委托连接**（`Request.as`，只有配置里的 `delegate_user` 可用）到达守护进程，授权仍按用户本人求值。**这扩展了"身份只来自 SO_PEERCRED"，需要用户确认**（`modules.md` §13.7）。
+- **插件**：不带 `allow-same-origin` 的沙箱 iframe、每个插件路径独立 CSP、`postMessage` 桥、清单里的 op 白名单；宿主与桥各查一次白名单，以当前用户的权限执行，写操作审计带插件 id；安装与启用只能由管理员在本机命令行做。
+- **性能**：路由级代码分割、虚拟列表、骨架屏、图片懒加载；首屏 JS ≤ 120 KiB（gzip）等预算由构建脚本检查。
+- **国际化**：与 CLI、通知共用同一个消息目录（Go 侧嵌入文件），前端运行时从桥取，不留副本。
+- **两个仓库对齐**：git 子模块固定前端提交 + 契约指纹（`modules.md` §13.11、§14.1）；不设版本兼容层。
+
+### 13.3 对既有设计的影响（实现时一并改）
+
+- `internal/archtest/layers.go`：`internal/webui` 行的允许列表加入 `internal/webui`（子包互引）。
+- `app/dispatch`：接受委托连接的 `as`，授权与审计带 `Delegate`、`via`；`access.Subject` 增加 `Delegate`、`Via`。
+- 配置：`web` 段与 `dev.web_assets_dir`（`modules.md` §12 的 `Config` 增加）。

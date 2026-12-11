@@ -260,3 +260,39 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 airctl admin config show [--sources]
 airctl daemon --env ENV [--config-dir DIR]        # 隐藏命令；--listen 删除，改用配置的 dev.socket
 ```
+
+### 4.7 网页前端带来的变化（详见 `modules.md` §13）
+
+- 线协议：`Request` 增加可选字段 `as`（委托连接代表的主机用户）与 `via`（渠道标注）；`Response` 增加可选 `request_id`。
+- 策略类别新增 `AdminConsole`：管理员专用，且只能经非委托的直连；`policy.set_admin_groups/set_admin_users/grant/revoke`、`user.sudo.grant/revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve` 与全部 `plugin.*` 写 op 归入此类（实现时这些 op 的类别从 `AdminOnly` 改为 `AdminConsole`）。
+- 新增 op（`plugin.*`，模块 `app/plugin`）：
+
+| op | 类别 | W | 资源 | 说明 |
+|---|---|---|---|---|
+| `plugin.install` ★ | AdminConsole | W（journal） | plugin | 参数含压缩包（≤ 2 MiB） |
+| `plugin.remove` ★ | AdminConsole | W（journal） | plugin | |
+| `plugin.enable` ★、`plugin.disable` ★ | AdminConsole | 本地写 | plugin | |
+| `plugin.list` ★、`plugin.show` ★ | PublicRead | | none / plugin | 普通用户只看到已启用的 |
+
+- 新表：
+
+```sql
+CREATE TABLE plugins(
+  id TEXT PRIMARY KEY,
+  manifest TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  installed_by TEXT NOT NULL, installed_at INTEGER NOT NULL,
+  enabled_by TEXT NOT NULL DEFAULT '', enabled_at INTEGER NOT NULL DEFAULT 0);
+```
+
+- 文件布局新增：`<root>/.system/plugins/<id>/`（root:root 0755，桥只读）。
+- 新增 CLI：
+
+```
+airctl plugin install DIR | list | show ID | enable ID | disable ID | remove ID
+airctl ui                                  # 本地模式：现在提供完整的网页控制台
+airctl web [--env ENV]                     # 网关模式：由 airctl-web.service 以专用账号运行
+```
+
+- 配置新增 `web` 段：`enabled`、`listen`（回环地址或 `unix:/path`）、`allowed_hosts`、`delegate_user`；开发开关 `dev.web_assets_dir`。

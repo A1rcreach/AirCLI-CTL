@@ -1,27 +1,39 @@
 #!/usr/bin/env bash
-# Runs as PID 1 of the new namespaces (see harness.sh), prepares an
-# isolated filesystem view and execs systemd.
+# Runs as PID 1 of the new namespaces (see harness.sh). The whole root
+# filesystem becomes an overlay whose upper layer is a tmpfs, so nothing a
+# test writes anywhere (/etc, /usr, /aircreach, /var/lib/systemd, ...)
+# reaches the host. Only the repository is visible, read-only, for the test
+# binaries. Then systemd is exec'd as PID 1.
 set -euo pipefail
+REPO=${AIRCTL_HARNESS_REPO:?}
 mount --make-rprivate /
+S=/mnt  # existing mount point; the tmpfs hides it only inside the namespace
+mount -t tmpfs -o mode=755 tmpfs "$S"
+mkdir -p "$S"/up "$S"/work "$S"/m
+mount -t overlay overlay -o lowerdir=/,upperdir="$S"/up,workdir="$S"/work "$S"/m
+M=$S/m
+mount --rbind /dev "$M"/dev
+mount --rbind /sys "$M"/sys
+mkdir -p "$M$REPO"
+mount --bind "$REPO" "$M$REPO"
+mount -o remount,bind,ro "$M$REPO"
+mkdir -p "$M"/.oldroot
+cd "$M"
+pivot_root . .oldroot
+cd /
 mount -t proc proc /proc
+umount -l /.oldroot
+rmdir /.oldroot
+umount /sys/fs/cgroup 2>/dev/null || true
 mount -t cgroup2 cgroup2 /sys/fs/cgroup
-mount -t tmpfs -o mode=755 tmpfs /run
+for d in /run /tmp /var/tmp; do
+  mount -t tmpfs -o mode=1777 tmpfs "$d"
+done
+chmod 755 /run
 mkdir -p /run/lock
-mount -t tmpfs -o mode=1777 tmpfs /tmp
-mount -t tmpfs -o mode=1777 tmpfs /var/tmp
-for d in /var/lib/systemd /var/log/journal /home /srv /var/lib/airctl /root; do
-  mkdir -p "$d" 2>/dev/null || true
-  mount -t tmpfs -o mode=755 tmpfs "$d"
-done
-chmod 700 /root
-# /etc and /usr/local: writable overlays whose upper layers live in tmpfs.
-mkdir -p /run/ov
-mount -t tmpfs tmpfs /run/ov
-for d in etc usr/local var/lib/dpkg var/cache/apt; do
-  n=${d//\//_}
-  mkdir -p /run/ov/$n/up /run/ov/$n/work
-  mount -t overlay overlay -o lowerdir=/$d,upperdir=/run/ov/$n/up,workdir=/run/ov/$n/work /$d
-done
+# Fresh, empty machine state for systemd.
+rm -rf /var/lib/systemd /var/log/journal
+mkdir -p /var/lib/systemd /var/log/journal
 hostname airctl-test
 ip link set lo up || true
 # Units that make no sense in the harness.
@@ -30,6 +42,5 @@ for u in getty@.service console-getty.service serial-getty@.service systemd-netw
          ssh.service ssh.socket cron.service e2scrub_reap.service systemd-logind.service; do
   ln -sf /dev/null /etc/systemd/system/$u
 done
-# Sockets are created inside the namespace; mark the container.
 export container=airctl-test
 exec /lib/systemd/systemd --system --unit=multi-user.target

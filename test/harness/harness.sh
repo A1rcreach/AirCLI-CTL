@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Real-systemd test harness: boots systemd as PID 1 of private PID/mount/
-# net/uts/ipc/cgroup namespaces inside its own cgroup. Every mutable system
-# path (/etc, /run, /var/lib, /var/log, /home, /srv, /tmp, /usr/local) is a
-# tmpfs or a tmpfs-backed overlay, so the host is never touched.
+# net/uts/ipc/cgroup namespaces inside its own cgroup. The root filesystem
+# is an overlay with a tmpfs upper layer (see inner.sh), so the host is
+# never written; only the repository is visible, read-only.
 #
 #   harness.sh up            boot (idempotent); prints the namespace PID
 #   harness.sh exec CMD...   run CMD as root inside
@@ -12,6 +12,7 @@ set -euo pipefail
 HDIR=${HARNESS_DIR:-/tmp/airctl-harness}
 CG=/sys/fs/cgroup/airctl-harness
 HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
 
 pid() { cat "$HDIR/pid" 2>/dev/null || true; }
 
@@ -32,7 +33,7 @@ up() {
   # The launcher moves itself into the harness cgroup, then unshares.
   sudo -n bash -c '
     echo $$ > '"$CG"'/cgroup.procs
-    exec unshare --pid --fork --mount --net --uts --ipc --cgroup --propagation private \
+    exec env AIRCTL_HARNESS_REPO='"$REPO"' unshare --pid --fork --mount --net --uts --ipc --cgroup --propagation private \
       bash '"$HERE"'/inner.sh' >"$HDIR/console.log" 2>&1 &
   local i p=""
   for i in $(seq 1 100); do

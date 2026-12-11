@@ -104,7 +104,7 @@
 | `port-shape` | `port` 里不得有超过 3 条语句的函数 |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
 
-规划中的规则（§12、§13，实现时加入，各带正反例）：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）、`webui-deps`（`internal/webui/*` 只依赖 `api`、`apiclient`，不 import 任何 `app/*`、`domain/*`）。
+规划中的规则（§12、§13，实现时加入，各带正反例）：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）、`webui-deps`（`internal/webui/*` 只依赖 `api`、`apiclient`，不 import 任何 `app/*`、`domain/*`）；另有两个测试：契约生成物与代码一致（`tools/apigen`）、文档站目录不丢页（`TestDocsSummary`）。
 ### 2.4 模块契约与装配
 
 ```
@@ -312,6 +312,8 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 配置与环境（规划） | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
 | 网页前端（规划） | `internal/webui`（+ `bridge`、`auth`、`plugin`、`assets`）；前端仓库 `AirCLI-Web` | HTTP 桥、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl web` | — |
 | 插件（网页扩展点，规划） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
+| 契约指纹（规划） | `tools/apigen`、`internal/webui/bridge` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
+| 主机（规划） | `domain/config`、`port.Peers`（预留） | `config.Host`、`port.Peer` | — | `--host`（预留） | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
 | 后端（运行时策略） | `port`、`adapter/backend/{systemd,nohup}` | `port.Backend`、`backend.Registry` | — | — | — |
@@ -363,7 +365,10 @@ internal/
   webui/{bridge,auth,plugin,assets}/    L6：HTTP 桥、认证模式、插件宿主、嵌入的前端产物
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
-scripts/build.sh                        构建前端并复制产物，再 go build
+scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
+tools/apigen/                           契约生成器：contract.json、contract.ts、指纹
+contract/                               预留：正式发布后的契约存档与 accepted.txt（现在不建）
+docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ```
 
 ---
@@ -450,3 +455,22 @@ scripts/build.sh                        构建前端并复制产物，再 go bui
 - `internal/archtest/layers.go`：`internal/webui` 行的允许列表加入 `internal/webui`（子包互引）。
 - `app/dispatch`：接受委托连接的 `as`，授权与审计带 `Delegate`、`via`；`access.Subject` 增加 `Delegate`、`Via`。
 - 配置：`web` 段与 `dev.web_assets_dir`（`modules.md` §12 的 `Config` 增加）。
+
+---
+
+## 14. 规划中的四个后续事项
+
+> 状态：**设计，未实现**。细节在 `modules.md` §14–§17，表与 op 变化在 `schema.md` §4.8。
+
+| 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 现在做什么 | 预留到正式发布后 |
+|---|---|---|---|---|---|
+| 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；L6 `webui/bridge` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、桥启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
+| 升级通道（§15） | L4.2 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`port.Files`、`port.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
+| 多机预留（§16） | L1 `domain/config`（`host` 段、主机覆盖）；L2 `port.Peers`（只有接口） | `port.Files`、`port.Environ` | 无；`meta.host`；审计表将来增 `host` 列 | 设计主机 × 环境配置分层与 `host.id` 绑定 | `Peers` 适配器、请求信封的 `host`、CLI `--host`；认证走 SSH 转发 socket + 委托用户 |
+| 文档站（§17） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 | — |
+
+### 14.1 与"开发阶段不留兼容"的关系
+
+- 开发阶段，前后端同一个二进制，契约不一致就是构建错误；升级是"重启 + 健康检查 + 回滚"，没有数据迁移；多机只是配置字段与接口。
+- 所有"兼容/迁移/降级"都做成**预留设计**：写清楚机制，但代码里没有任何旧格式的处理分支；启用它们需要一个明确的"已正式发布"开关，开发阶段打开会被配置校验拒绝。
+- 所有"版本"都用**内容指纹**表达（契约指纹、schema 指纹）：只有"一样/不一样"，没有"新/旧"，所以也不需要版本比较代码。

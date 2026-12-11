@@ -19,6 +19,10 @@
 11. 可观测性（metrics，规划）
 12. 环境隔离（config，规划）
 13. 网页前端（webui，规划）
+14. 前后端接口契约（规划）
+15. airctl 自身的升级通道（规划）
+16. 多机部署预留（规划）
+17. 文档站（规划）
 
 ---
 
@@ -1485,6 +1489,8 @@ airctl metrics [--text]
 3. 环境配置文件 `config.<env>.json`；
 4. 内置默认值（按环境不同，见 §12.4）。
 
+（预留：多机部署时在第 3 条与第 4 条之间插入可选的主机覆盖文件，见 §16.1。）
+
 严格规则：文件里有未知字段、`AIRCTL_*` 变量不对应任何字段（`AIRCTL_ENV` 与 `AIRCTL_CONFIG_DIR` 除外）、值类型或范围不对、环境变量试图覆盖 `dev` 段而环境不是 `dev`，都**拒绝启动**并在错误里写明来源（"文件 /etc/airctl/config.prod.json 的字段 x"、"环境变量 AIRCTL_X"）。
 
 ### 12.4 配置结构与按环境的规则
@@ -1809,5 +1815,171 @@ CREATE TABLE plugins(
   4. 插件：iframe 的 `sandbox` 属性与响应头 CSP 的快照测试；白名单外的 op 在宿主与桥两处都被拒；插件写操作的审计带 `web:plugin:<id>`；目录被改动后不再提供服务。
   5. 前端：令牌 lint 通过（组件里没有颜色字面量）；三套主题的对比度脚本通过；`prefers-reduced-motion` 下装饰动画关闭；体积预算通过；`t()` 键扫描通过。
   6. archtest：`internal/webui` 的子包依赖规则；`layers.go` 对应行已更新。
+
+---
+
+## 14. 前后端接口契约（规划）
+
+### 14.1 开发阶段：契约自动生成，指纹不一致就拒绝
+
+前提：开发阶段没有任何版本号，前端产物嵌在同一个二进制里（§13.11），所以"兼容"不存在，要做的是**让不一致在最早的地方失败**。
+
+**契约是什么**：全部 op 的名字、策略类别、效果、是否流式、是否敏感、参数与结果的结构，以及错误码集合。唯一来源是代码：`api.Ops`（参数类型）加各模块的 op 表（类别、效果）。现在 `api.Spec` 只有参数类型，没有结果类型，前端拿不到结果的结构，所以 `api.Spec` 增加 `Result func() any`（结果类型的零值指针）；测试（`testkit/world`）校验每个 handler 实际返回的类型与声明一致。
+
+**生成器** `tools/apigen`（开发工具，`go run ./tools/apigen --out <目录>`；`layers.go` 的 `tools` 行允许列表需要加入 `internal/api`、`internal/app/module`、`internal/app/wiring`，只有它使用）：
+- 用反射把 Go 类型转成简化的结构描述（对象、数组、字符串、数字、布尔、映射；字段名取 JSON tag，`omitempty` 即可选）；
+- 输出 `contract.json`（规范化：键排序、op 排序）与 `contract.ts`（每个 op 的参数/结果类型和一个带类型的 `callOp` 签名表）；
+- **指纹** = `contract.json` 规范化字节的 sha256（十六进制）。指纹是内容的哈希，不是有序的版本号：没有"新旧"之分，只有"一样"和"不一样"。
+
+**检查点（三处，全部是拒绝，不降级）**：
+1. **构建时**：`scripts/build.sh` 把前端产物复制进 `assets/dist/` 后，比较产物里的 `contract.json` 指纹与 `apigen` 当场算出的指纹；`go test`（`webbuilt` 标签）也查。不一致 → 构建失败。前端自己的构建同样会因为类型不匹配而在编译期失败（§13.11 的工作流）。
+2. **桥启动与重连时**：桥向守护进程取契约指纹（`system.status` 增加 `contract` 字段，由 `wiring` 启动时算出），与嵌入产物的指纹比较；不一致 → 桥拒绝提供 `/api/*`（返回 503，日志写明两个指纹），不会带病运行。
+3. **页面连接时与每个请求**：`GET /api/session` 返回服务端指纹，SPA 与自己编进去的指纹比较，不一致显示整页的"前后端不匹配，请刷新或联系管理员"，不发任何 op；SPA 之后的每个请求带头 `X-AirCreach-Contract: <指纹>`，桥比较，不一致返回 `409 AIR-CONFLICT`（`message: contract mismatch`）。这一条专门对付"升级之后，浏览器里还开着旧页面"（§15）。
+
+不变量：生成物（`contract.json`、`contract.ts`）提交在前端仓库的 `src/contract/`；它们不手改；`go run ./tools/apigen` 之后 `git diff` 为空是后端侧的一个检查（`scripts/check.sh` 增加"生成物与代码一致"一项，仿 `tools/archgraph`）。
+
+### 14.2 预留设计：正式发布后的独立发版与降级（现在不实现）
+
+只在**正式发布之后**启用，配置开关 `contract.degrade`（默认 false；开发阶段打开它会被 `Validate` 拒绝）。原则：不引入版本号，用"已发布契约的存档"表达兼容范围。
+
+- **存档**：每次正式发布，把当时的 `contract.json` 以指纹为文件名存入仓库 `contract/released/<指纹>.json`，并在 `contract/accepted.txt` 里列出后端仍然支持的指纹（不支持的就从列表删除）。
+- **旧前端连新后端**：桥收到的前端指纹若在 `accepted.txt` 里，就取存档与当前契约逐个 op 比较，得到每个 op 的状态：`same`（一致）、`compatible`（只多了可选字段或多了 op）、`broken`（删除、改名、类型变化、新增必填字段）。`same`/`compatible` 的请求照常通过；`broken` 的返回 `409 AIR-CONFLICT`（`message: contract: op broken`）；`GET /api/session` 附带每个 op 的状态，旧前端据此把依赖 `broken` op 的功能灰掉，并显示"页面较旧，部分功能不可用，请刷新"。指纹不在列表里 → 与开发阶段一样整体拒绝。
+- **新前端连旧后端**：一律拒绝（指纹对不上），提示先升级后端。因此发版顺序固定为**先后端、后前端**。
+- **兼容责任**：契约变更在一个发布周期内只许增加（新 op、新可选字段）；要删除或改名，先把旧指纹从 `accepted.txt` 删除，再发版。这样兼容代码（接受但忽略旧字段之类）不会进入代码库。
+- **重要局限**：这套机制不判断字段的**语义**是否变化（同名字段含义变了，指纹会变，但 `compatible` 判断不出）；语义变化必须按 `broken` 处理（改名）。
+
+---
+
+## 15. airctl 自身的升级通道（规划）
+
+### 15.1 现状
+
+`airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与两个 unit 的状态做快照（`port.Snapshots`）→ 写 `/usr/local/lib/airctl/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。已经具备的关键性质：
+- `airctl.socket` 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；`airctl.service` 是 `Requires=airctl.socket` 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
+- 数据库不被安装/回滚触碰；`rollback` 把快照逐条还原。
+
+缺口：没有升级前的预检；重启后只看 unit 是否启动，不核对"新版本真的健康"；失败时要人手 `rollback`；在途请求直接被断开。
+
+### 15.2 设计：`airctl admin upgrade`
+
+分工：`admin install` 只做**首次安装**（已安装则拒绝并提示用 `upgrade`，不留"兼管"的别名）；`admin upgrade` 由**新版本的二进制**执行（"新二进制安装自己"）。逻辑是 `app/install` 的新用例 `Upgrade`，只用端口。
+
+| 步骤 | 做什么 | 失败时 |
+|---|---|---|
+| 1 预检 | 以 root 运行；用严格校验解析配置（§12）；新二进制 `daemon --check` 的**影子运行**：对数据库的一份 `VACUUM INTO` 副本，跑配置校验、`wiring.Build` 自检、`integrity_check`，在临时目录的私有 socket 上起服务并调一次 `system.health`，然后退出并删除副本 | 中止，什么都没改 |
+| 2 快照 | `port.Snapshots.Take`（沿用现有机制）记录将被改动的路径与 unit 状态 | 中止 |
+| 3 落地 | 写 `airctl-<新 release>`（不影响运行中的进程）→ 重写 unit（ExecStart 固定到新二进制）→ 切换 `/usr/local/bin/airctl` 链接 → `Reload`。若 socket unit 的内容变了，需要 `--allow-socket-restart` 才继续（重启 socket 会短暂拒绝连接） | 自动回滚 |
+| 4 切换 | `Restart(airctl.service)`：旧进程收到 SIGTERM 后**优雅退出**——不再读新帧，等在途请求完成（受 `TimeoutStopSec` 限制，默认 30 s），未完成的 journal 操作留给新进程的 `Recover`；新进程恢复与清扫完成后发 `READY=1` | 自动回滚 |
+| 5 健康检查 | 经 socket 调 `system.status`、`system.health`：`release` 等于新版本、`environment` 与配置一致、`契约指纹` 与新二进制一致、审计链完好、`unfinished` 为 0（恢复报告里的除外）；连续 3 次、间隔 3 s 通过才算成功，总超时 60 s | 自动回滚 |
+| 6 回滚 | `Rollback(快照 ID)`（逐字节还原文件与 unit 状态）→ `Restart` → 对旧版本做同样的健康检查 → 报告失败原因并以非零退出；守护进程起来后读标记文件 `<state>/upgrade.json` 给管理员发 `error` 通知"升级失败，已回滚到 <release>" | 若回滚后旧版本也不健康：停下并保留现场，明确提示人工介入 |
+| 7 收尾 | 保留上一个二进制（`airctl-<旧 release>`），默认只保留最近 2 个，多余的由 `admin upgrade --prune` 删除 | — |
+
+关于"不中断"，说清楚边界：
+- **监听 socket 不断**（systemd 持有），升级窗口内的新连接排队等待，窗口通常是几秒（取决于恢复与清扫耗时）；`Backlog` 提高到 256，CLI 与网页桥对连接失败重试 3 次（读操作）。
+- **在途的连接会被断开**：已发出但未完成的写请求，客户端收到的是连接断开，不是结果。CLI 对写操作**不自动重试**，提示"用 `airctl audit list --request-id` 或 journal 查看是否已完成"。这正是审计"先意图后结果"（§9.4）能帮上的地方。
+- 这是**重启式升级**，不是进程内热补丁：不做 fd 传递、不让新旧进程并存。理由：socket 激活已经解决了"监听不断"，再做并存要让两个进程同时写同一个 SQLite，风险大于收益。
+
+systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutStopSec=30`、`WatchdogSec`（由基础框架任务提供心跳后启用）。
+
+### 15.3 配置迁移与数据库迁移：预留，正式发布后才启用
+
+- 开发阶段：配置文件解析是严格的，新二进制遇到旧配置里已删除或改名的字段会拒绝启动（有错误来源）；数据库没有迁移机制，换 schema 就手动迁移（`docs/operations/manual-migration.md`）。升级预检因此会在影子运行里发现问题并中止，而不是带着旧配置硬上。
+- 正式发布后的预留设计（不实现）：
+  - **数据库**：`meta` 表记录 schema 的**内容指纹**（DDL 的哈希，不是序号）；启动时与二进制内置的指纹比较，不一致 → 拒绝启动并提示运行 `airctl admin migrate`。迁移步骤是发布时随二进制附带的**一次性、只增不删的**脚本（"先加后删"两步走，使上一个 release 仍能读新库，从而保证升级失败时能回滚）。
+  - **配置**：`airctl admin config migrate` 按一张"旧键 → 新键"的表改写配置文件（先备份原文件，写完后用严格解析再验一遍）；表随发布附带，用过一次后的下个发布周期删除。
+  - 两者都只在 `contract.degrade` 同一个"已正式发布"开关之后可用，开发阶段这些命令不存在。
+
+---
+
+## 16. 多机部署预留（规划）
+
+本次只做**设计与接口预留**，不实现节点间通信。
+
+### 16.1 身份与配置：主机 × 环境
+
+- 新增配置段 `host`：`id`（小写短名，如 `tokyo-1`；prod/staging 必填，dev 默认 `dev`）。`id` 写进数据库 `meta.host`，与 `meta.environment` 一起在每次启动时核对（不一致拒绝启动，防止把一台机器的库拷到另一台）。
+- 配置分层（在 §12.3 的优先级里插入一层）：命令行 → 环境变量 → **主机覆盖文件** `host.<env>.json`（可选）→ 环境文件 `config.<env>.json` → 内置默认。
+  - 主机覆盖只允许改"本来就因机器而异"的键：`root`、`socket`、`ops_user`、`ops_group`、各路径、`metrics.listen`、`web.listen`、`backup.remote.target`、`host.*`；其它键出现在主机覆盖里 → 拒绝启动。
+  - **合并之后**再按环境规则校验（§12.4）：主机覆盖无法绕过 prod 的限制。
+- 仓库里的模板：`deploy/config/<env>.json`（环境级）与 `deploy/hosts/<host-id>/<env>.json`（主机级，可选）；安装时按所选环境与主机复制到 `/etc/airctl/`。**清单（哪台机器属于哪个环境）不在 airctl 里**，由外部部署工具决定；airctl 只知道自己是谁。
+- 指标与审计：`airctl_build_info` 已带 `host` 标签；多机启用时审计表增加 `host` 列（现在不建），指标其余序列不加 `host`（采集端按实例区分）。
+
+### 16.2 节点间通信：只定义接口
+
+```go
+// port/peers.go（L2）。预留，没有任何适配器；未配置对端时 wiring 注入空实现。
+type Peer struct{ Host, Environment string }
+
+type Peers interface {
+	List(ctx context.Context) ([]Peer, error)
+	// Call 把一个已编码的请求帧发给对端，返回对端的响应帧。L2 不 import api，所以是不透明字节。
+	Call(ctx context.Context, host string, frame []byte) ([]byte, error)
+}
+```
+
+规则：
+- **只能在同一环境内通信**：`Call` 的实现必须拒绝 `Environment` 与本机不同的对端（prod 永远不与 staging 对话）；
+- 配置里的 `peers`（`[{id, address, environment}]`）预留：现在非空就拒绝启动（与 `channel/email` 同样的处理），等实现后再放开；
+- **认证方案（预留，二选一，倾向第一种）**：（a）经 SSH 转发对端的 unix socket——不新开监听端口，复用已有的 sshd 与 airctl 管理的专用密钥；对端看到的 SO_PEERCRED 是专用账号 `airctl-peer`，把它登记成与 §13.7 相同的**委托用户**，请求带 `as`（原用户）与 `via=peer:<host>`，授权仍按用户本人求值；（b）mTLS 的新监听端口——被否决，因为 root 守护进程不应新增网络监听面；
+- 请求信封预留可选字段 `host`（目标主机，缺省为本机）与 CLI 的 `--host`；每台机器有自己的数据库，**不做数据库复制**；跨机视图由调用方并发 `Peers.Call` 汇总；
+- 备份、审计链、journal 都是每台机器自己的。
+
+### 16.3 启用顺序
+
+1. 与环境隔离一起做（轻，且是纯收益）：`host.id`、`meta.host` 核对、主机覆盖文件；
+2. 之后才考虑 `Peers` 适配器与 `host` 信封字段，且必须先过"委托用户"（§13.7）那一关的确认。
+
+---
+
+## 17. 文档站（规划）
+
+### 17.1 目标
+
+把 `docs/architecture/` 渲染成可浏览的静态站点：层级导航、代码高亮、内嵌 `docs/architecture/graph/index.html` 的 3D 分层视图；纯静态输出，**部署方式待定**。
+
+### 17.2 候选比较
+
+| | mdBook | VitePress | Hugo | Zola |
+|---|---|---|---|---|
+| 运行时 | 一个 Rust 二进制，无 npm | Node + npm 依赖树 | 一个 Go 二进制 | 一个 Rust 二进制 |
+| 导航 | 手写 `SUMMARY.md`，层级清楚；侧栏只列页面，不列页内标题 | 侧栏 + 右侧自动页内目录 | 靠目录结构与主题；需要选/写主题 | 靠目录结构与模板 |
+| 代码高亮 | 内置（highlight.js，覆盖 go/sql/json/bash） | 内置（Shiki） | 内置（Chroma） | 内置 |
+| 嵌入 3D 视图 | 页面里直接写 `<iframe>`，目录里的静态文件原样复制 | 放进 `public/`，页面里写 `<iframe>` | 放进 `static/` | 放进 `static/` |
+| 现有 md 要不要改 | 不用加前置元数据 | 不用 | 最好加前置元数据 | 需要前置元数据 |
+| 品牌化 | 附加 CSS 覆盖变量，够用 | 主题变量，最容易做得精致，可直接复用前端的令牌 | 要自己写模板 | 要自己写模板 |
+| 中文全文搜索 | 弱（内置搜索不做中文分词） | 一般（本地搜索，中文需要额外配置分词） | 需另配 | 需另配 |
+| 与本仓库的契合 | 仓库保持无 Node；文档在 `docs/architecture` 原地即可 | 文档构建要装 npm 依赖，但前端仓库本来就有 Node | Go 生态一致，但要自己搭主题 | 同 Hugo |
+
+没有列入的：MkDocs Material（Python 依赖，较重）、Docusaurus（React 全家桶，对纯文档过重）。
+
+### 17.3 推荐：mdBook
+
+理由：单个二进制，**airctl 仓库继续不需要 Node**（Node 只存在于前端仓库，与 §13.11 的原则一致）；现有 Markdown 一个字不用改，只加一个 `SUMMARY.md`；高亮与静态文件复制开箱即用，3D 视图就是一个 `<iframe src="graph/index.html">`；品牌样式用附加 CSS 覆盖变量即可。
+
+已知的弱点与应对：
+- 页内标题不进侧栏、`modules.md` 很长：先用页内目录插件（如 `mdbook-pagetoc`，实装时核对），不急着拆文件——代码注释里有多处"`modules.md` §x.y"的引用，拆文件会让它们失效，真要拆时同步改这些引用；
+- 中文全文搜索弱：靠导航与页内目录，可接受；若成为痛点，再换 VitePress（备选，文档不用改）。
+
+### 17.4 结构草案（实现时才建）
+
+```
+docs/architecture/
+  book.toml            title = "AirCreach airctl 架构"，language = "zh-CN"，src = "."，build-dir 指向仓库外的临时目录
+  SUMMARY.md           总纲 → 模块设计（按 §1…§17 分组）→ 表结构 → 审查 → 3D 分层视图
+  graph.md             一个全宽 <iframe src="graph/index.html">，外加"单独打开"的链接
+  theme/aircreach.css  附加样式：暗色默认，沿用前端仓库的品牌变量名
+```
+
+- 检查：一个 Go 测试 `TestDocsSummary` 保证 `docs/architecture/*.md`（除 `SUMMARY.md`）都出现在 `SUMMARY.md` 里、`SUMMARY.md` 里的链接都存在、`graph/index.html` 存在——这样不装 mdBook 也能在 `scripts/check.sh` 里守住"文档站不丢页"；真正的渲染由 `scripts/docs.sh`（调 `mdbook build`）完成，不放进 `check.sh`（避免没装 mdBook 的环境失败）。
+- 3D 视图由 `go run ./tools/archgraph` 生成、测试保证与代码一致；文档站只是引用它，不拷贝。
+- 版本标记规则同样适用于这些文档。
+
+### 17.5 部署（待定，列出选项，不做决定）
+
+| 选项 | 优点 | 代价 |
+|---|---|---|
+| 服务器上的 Caddy 提供静态目录，放在 Authelia 后面（内部可见） | 不出内网；复用已有网关与登录 | 要在网关配置里加一个站点；构建产物要同步到服务器 |
+| 公开托管（如代码托管平台的静态页） | 免运维 | 需要推送仓库，**要用户单独批准**；架构文档是否适合公开也要先判断 |
+| 内嵌进 airctl 的网页前端（`/docs`） | 一个入口 | 二进制变大，文档与产品发布绑定，不推荐 |
 
 ---

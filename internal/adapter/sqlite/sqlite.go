@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -60,6 +61,25 @@ CREATE TABLE drift_state(
   fingerprint TEXT NOT NULL,
   drift TEXT NOT NULL,
   since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
+CREATE TABLE secrets(
+  name TEXT PRIMARY KEY,
+  current INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE secret_versions(
+  name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  cipher_sha256 TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(name, version));
+CREATE TABLE secret_bindings(
+  secret TEXT NOT NULL REFERENCES secrets(name),
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  credential TEXT NOT NULL,
+  PRIMARY KEY(secret, service, credential));
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
@@ -238,7 +258,7 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 		if err != nil {
 			return fmt.Errorf("%w: service %s exists", port.ErrConflict, s.Name)
 		}
-		return nil
+		return t.bind(s)
 	}
 	n, err := t.exec(`UPDATE services SET kind=?,origin=?,backend=?,spec=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
 		s.Kind, string(r.Origin), string(s.Backend), string(spec), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
@@ -247,6 +267,31 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 	}
 	if n != 1 {
 		return fmt.Errorf("%w: service %s revision changed", port.ErrConflict, s.Name)
+	}
+	return t.bind(s)
+}
+
+// bind replaces the secret bindings of a service with those its
+// contract declares.
+func (t *txn) bind(s service.Spec) error {
+	if _, err := t.exec(`DELETE FROM secret_bindings WHERE service=?`, s.Name); err != nil {
+		return err
+	}
+	for _, c := range s.Credentials {
+		ref, err := secretref.Parse(c.Ref)
+		if err != nil {
+			return err
+		}
+		var one int
+		if err := t.tx.QueryRow(`SELECT 1 FROM secrets WHERE name=?`, ref.Name).Scan(&one); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: credential %s of %s references secret %s, which does not exist", port.ErrNotFound, c.Name, s.Name, ref.Name)
+			}
+			return err
+		}
+		if _, err := t.exec(`INSERT INTO secret_bindings(secret,service,credential) VALUES(?,?,?)`, ref.Name, s.Name, c.Name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -301,6 +346,111 @@ func (t *txn) PutOriginal(b service.ArtifactOriginal) error {
 func (t *txn) DeleteOriginal(svc string) error {
 	_, err := t.exec(`DELETE FROM artifact_originals WHERE service=?`, svc)
 	return err
+}
+
+// ---- secrets ----
+
+const secretCols = `name,current,revision,note,created_by,created_at,rotated_at`
+
+func scanSecret(sc interface{ Scan(...any) error }) (port.SecretMeta, error) {
+	var m port.SecretMeta
+	err := sc.Scan(&m.Name, &m.Current, &m.Revision, &m.Note, &m.CreatedBy, &m.CreatedAt, &m.RotatedAt)
+	return m, err
+}
+
+func (t *txn) GetSecret(name string) (port.SecretMeta, error) {
+	m, err := scanSecret(t.tx.QueryRow(`SELECT `+secretCols+` FROM secrets WHERE name=?`, name))
+	return m, notFound(err)
+}
+
+func (t *txn) ListSecrets() ([]port.SecretMeta, error) {
+	rows, err := t.tx.Query(`SELECT ` + secretCols + ` FROM secrets ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.SecretMeta
+	for rows.Next() {
+		m, err := scanSecret(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
+	if expect == 0 {
+		if _, err := t.exec(`INSERT INTO secrets(`+secretCols+`) VALUES(?,?,?,?,?,?,?)`, m.Name, m.Current, 1, m.Note, m.CreatedBy, m.CreatedAt, m.RotatedAt); err != nil {
+			return fmt.Errorf("%w: secret %s exists", port.ErrConflict, m.Name)
+		}
+		return nil
+	}
+	n, err := t.exec(`UPDATE secrets SET current=?,revision=?,note=?,rotated_at=? WHERE name=? AND revision=?`, m.Current, expect+1, m.Note, m.RotatedAt, m.Name, expect)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: secret %s changed", port.ErrConflict, m.Name)
+	}
+	return nil
+}
+
+func (t *txn) DeleteSecret(name string, expect int64) error {
+	n, err := t.exec(`DELETE FROM secrets WHERE name=? AND revision=?`, name, expect)
+	if err != nil {
+		return fmt.Errorf("%w: secret %s is still referenced", port.ErrConflict, name)
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: secret %s changed", port.ErrConflict, name)
+	}
+	return nil
+}
+
+func (t *txn) PutVersion(v port.SecretVersion) error {
+	_, err := t.exec(`INSERT INTO secret_versions(name,version,path,cipher_sha256,state,created_at) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(name,version) DO UPDATE SET state=excluded.state`, v.Name, v.Version, v.Path, v.CipherSHA, v.State, v.CreatedAt)
+	return err
+}
+
+func (t *txn) ListVersions(name string) ([]port.SecretVersion, error) {
+	rows, err := t.tx.Query(`SELECT name,version,path,cipher_sha256,state,created_at FROM secret_versions WHERE name=? ORDER BY version`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.SecretVersion
+	for rows.Next() {
+		var v port.SecretVersion
+		if err := rows.Scan(&v.Name, &v.Version, &v.Path, &v.CipherSHA, &v.State, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) DeleteVersion(name string, v int) error {
+	_, err := t.exec(`DELETE FROM secret_versions WHERE name=? AND version=?`, name, v)
+	return err
+}
+
+func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
+	rows, err := t.tx.Query(`SELECT secret,service,credential FROM secret_bindings WHERE secret=? ORDER BY service,credential`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.SecretBinding
+	for rows.Next() {
+		var b port.SecretBinding
+		if err := rows.Scan(&b.Secret, &b.Service, &b.Credential); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // ---- drift ----

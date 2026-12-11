@@ -130,7 +130,7 @@ func (m *Module) resolve(run svc.RunIdentity) dr.Resolved {
 
 func (m *Module) observe(ctx context.Context, r svc.Record, approvals []string, listeners map[int][]dr.Owner, containers map[string]bool) (subject, error) {
 	spec := r.Spec
-	t := dr.TargetFrom(r, svc.Classify(r, approvals, m.Env.Ops()), m.resolve(spec.Run), m.Env.Layout.Root)
+	t := dr.TargetFrom(r, svc.Classify(r, approvals, m.Env.Ops()), m.resolve(spec.Run), m.Env.Layout.Root, m.Env.CredExec)
 	o, err := m.observed(ctx, spec, t)
 	if err != nil {
 		return subject{}, err

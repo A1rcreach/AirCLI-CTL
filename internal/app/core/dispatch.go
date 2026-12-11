@@ -72,7 +72,8 @@ func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err 
 func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply func(api.Response) bool) bool {
 	var req api.Request
 	if err := api.DecodeStrict(raw, &req); err != nil {
-		d.audit(ctx, s.subject, "", raw, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
+		// an unreadable frame is not hashed: it might hold a secret value
+		d.audit(ctx, s.subject, "", nil, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
 		_ = reply(api.Response{Error: api.AsError(err)})
 		return false
 	}
@@ -87,9 +88,20 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	}
 	spec := api.Ops[req.Op]
 	params := spec.New()
+	if spec.Sensitive {
+		defer clear(req.Params)
+		raw = redacted(req.Op, nil)
+	}
 	if err := api.DecodeStrict(req.Params, params); err != nil {
 		d.audit(ctx, s.subject, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")
 		return send(api.Response{Error: api.AsError(err)})
+	}
+	if spec.Sensitive {
+		r, ok := params.(api.Redactor)
+		if !ok {
+			return send(api.Response{Error: api.Errorf(api.CodeInternal, "sensitive operation %s has no redacted form", req.Op)})
+		}
+		raw = redacted(req.Op, r.Redacted())
 	}
 	alive := true
 	var emit func(any) error
@@ -115,6 +127,13 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		return send(api.Response{Error: api.Errorf(api.CodeInternal, "encode: %v", err)})
 	}
 	return send(api.Response{OK: true, Result: b}) && alive
+}
+
+// redacted is what a Sensitive request is audited as: the operation and
+// its params without the value.
+func redacted(op api.Op, params any) []byte {
+	b, _ := json.Marshal(map[string]any{"op": op, "params": params})
+	return b
 }
 
 // Internal runs an operation for an internal subject (the reconciler)

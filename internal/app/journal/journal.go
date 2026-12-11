@@ -59,6 +59,7 @@ const (
 	ArtifactRestore = "artifact_restore" // Unit ← Backup (Backup=="" → remove airctl's artifact)
 	ServiceStop     = "service_stop"
 	ServiceStart    = "service_start"
+	ServiceRestart  = "service_restart"
 	ServiceEnable   = "service_enable"
 	ServiceDisable  = "service_disable"
 	UserDelete      = "user_delete"   // Name

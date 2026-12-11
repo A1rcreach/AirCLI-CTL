@@ -42,6 +42,9 @@ type Files interface {
 	RemoveTree(abs string) error
 	EnsureDir(abs string, mode uint32, uid, gid int) error // parent must exist
 	Exists(abs string) (bool, error)
+	// List returns the entry names of a directory (sorted; a missing
+	// directory is empty).
+	List(abs string) ([]string, error)
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
 }

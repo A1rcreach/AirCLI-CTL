@@ -356,13 +356,13 @@ type Resolved struct{ UID, GID int64 }
 // Rendered: their artifact digest, argv and identity are checked. The
 // expected argv is the rendered one (binary resolved against the service
 // directory under root).
-func TargetFrom(r service.Record, f service.Facts, ids Resolved, root string) Target {
+func TargetFrom(r service.Record, f service.Facts, ids Resolved, root, credExec string) Target {
 	s := r.Spec
 	t := Target{Name: s.Name, Origin: r.Origin, Unit: s.Unit.Name, Revision: r.Revision, UnitDigest: r.ArtifactDigest,
 		Desired: s.Desired, Ports: s.Monitor.Ports, Containers: s.Monitor.Containers, UID: -1, GID: -1,
 		Rendered: r.Origin != service.OriginRegistered && r.Installed, Plain: f.Plain}
 	if t.Rendered && len(s.Exec.Argv) > 0 {
-		t.ExecStart = append([]string{service.BinaryPath(root, s)}, s.Exec.Argv[1:]...)
+		t.ExecStart = service.LaunchArgv(root, credExec, s)
 	}
 	// Rendered services and registrations that name their identity are
 	// checked for it.

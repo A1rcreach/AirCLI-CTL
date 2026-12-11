@@ -48,7 +48,7 @@ func (e *Undoer) Undo(ctx context.Context, s Step) error {
 			}
 		}
 		return nil
-	case ArtifactRestore, ServiceStop, ServiceStart, ServiceEnable, ServiceDisable:
+	case ArtifactRestore, ServiceStop, ServiceStart, ServiceRestart, ServiceEnable, ServiceDisable:
 		return e.service(ctx, s)
 	case UserDelete:
 		if _, err := e.Accounts.User(s.Name); errors.Is(err, port.ErrNotFound) {
@@ -121,6 +121,8 @@ func (e *Undoer) service(ctx context.Context, s Step) error {
 		_, err = b.Stop(ctx, s.Unit)
 	case ServiceStart:
 		_, err = b.Start(ctx, s.Unit)
+	case ServiceRestart:
+		_, err = b.Restart(ctx, s.Unit)
 	case ServiceEnable:
 		err = b.SetEnabled(ctx, s.Unit, true)
 	case ServiceDisable:

@@ -38,6 +38,7 @@ type World struct {
 	DB         *sqlite.DB
 	DBPath     string
 	ProcRoot   string // the /proc the nohup backend reads
+	Creds      *fakes.Creds
 	Files      *fakes.Files
 	Accounts   *fakes.Accounts
 	UnitFiles  *fakes.UnitFiles
@@ -107,6 +108,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
 	w.ProcRoot = t.TempDir() // an empty /proc: no nohup process runs
+	w.Creds = &fakes.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
 	w.start()
@@ -126,7 +128,7 @@ func (w *World) start() {
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get",
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +172,11 @@ func (w *World) Restart() *RecoveryReport {
 	rep, err := w.App.Journal.Recover(context.Background())
 	if err != nil {
 		w.T.Fatal(err)
+	}
+	for _, sweep := range w.App.Scheduler.Sweeps {
+		if err := sweep(context.Background()); err != nil {
+			w.T.Fatal(err)
+		}
 	}
 	return &RecoveryReport{Committed: rep.Committed, RolledBack: rep.RolledBack, Failed: rep.Failed}
 }

@@ -36,6 +36,12 @@ const (
 
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
+	OpSecretSet      Op = "secret.set"
+	OpSecretRotate   Op = "secret.rotate"
+	OpSecretList     Op = "secret.list"
+	OpSecretShow     Op = "secret.show"
+	OpSecretDelete   Op = "secret.delete"
+	OpSecretPrune    Op = "secret.prune"
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
 	// OpReconcileCorrect is issued only by the daemon's reconciler (an
@@ -88,6 +94,9 @@ type Spec struct {
 	New    func() any // returns a pointer to a zero params value
 	Write  bool       // mutates state; must have a journal recoverer
 	Stream bool       // may send several responses
+	// Sensitive params carry a secret value: they implement Redactor and
+	// only their redacted form is ever hashed, logged or journaled.
+	Sensitive bool
 }
 
 func p[T any]() func() any { return func() any { return new(T) } }
@@ -123,6 +132,13 @@ var Ops = map[Op]Spec{
 	OpServiceApproveSandbox: {New: p[ApproveSandboxParams](), Write: true},
 	OpServiceRevokeSandbox:  {New: p[NameParams](), Write: true},
 	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams](), Write: true},
+
+	OpSecretSet:    {New: p[SecretSetParams](), Write: true, Sensitive: true},
+	OpSecretRotate: {New: p[SecretSetParams](), Write: true, Sensitive: true},
+	OpSecretList:   {New: p[Empty]()},
+	OpSecretShow:   {New: p[NameParams]()},
+	OpSecretDelete: {New: p[NameParams](), Write: true},
+	OpSecretPrune:  {New: p[NameParams](), Write: true},
 
 	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
 	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
@@ -493,6 +509,50 @@ type PlanResult struct {
 	Services   []ServicePlan `json:"services"`
 	Drifted    int           `json:"drifted"`
 	Executable int           `json:"executable"` // items an apply would run
+}
+
+// Redactor is implemented by the params of Sensitive operations.
+type Redactor interface{ Redacted() any }
+
+// SecretSetParams creates (secret.set) or rotates (secret.rotate) a
+// secret. Value is base64 on the wire and never leaves the daemon.
+type SecretSetParams struct {
+	Name  string `json:"name"`
+	Value []byte `json:"value"`
+	Note  string `json:"note,omitempty"`
+}
+
+// Redacted is the form that is hashed into the audit log: the value is
+// gone, so the hash cannot be used to guess a low-entropy secret.
+func (p *SecretSetParams) Redacted() any {
+	return SecretSetParams{Name: p.Name, Note: p.Note}
+}
+
+// SecretVersionInfo describes one stored version (no value).
+type SecretVersionInfo struct {
+	Version   int    `json:"version"`
+	State     string `json:"state"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// SecretInfo is a secret's metadata: never its value.
+type SecretInfo struct {
+	Name      string              `json:"name"`
+	Ref       string              `json:"ref"`
+	Current   int                 `json:"current"`
+	Revision  int64               `json:"revision"`
+	Note      string              `json:"note,omitempty"`
+	CreatedBy string              `json:"created_by"`
+	CreatedAt int64               `json:"created_at"`
+	RotatedAt int64               `json:"rotated_at,omitempty"`
+	Versions  []SecretVersionInfo `json:"versions"`
+	Bindings  []string            `json:"bindings"` // service/credential
+	KeyMode   string              `json:"key_mode"`
+}
+
+// SecretListResult lists secrets.
+type SecretListResult struct {
+	Secrets []SecretInfo `json:"secrets"`
 }
 
 // DriftStatus is the persisted drift of one service: unchanged since

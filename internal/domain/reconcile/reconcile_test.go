@@ -179,17 +179,17 @@ func TestTargetFrom(t *testing.T) {
 			Unit:    service.UnitConfig{Name: "web.service"},
 			Monitor: service.MonitorScope{Ports: []int{80}, Containers: []string{"c"}},
 			Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyAuto}}}
-	tg := TargetFrom(r, service.Facts{Plain: true}, Resolved{UID: 7, GID: 8}, "/aircreach")
+	tg := TargetFrom(r, service.Facts{Plain: true}, Resolved{UID: 7, GID: 8}, "/aircreach", "/usr/local/bin/airctl")
 	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
 		tg.Ports[0] != 80 || tg.Containers[0] != "c" || !tg.Plain || tg.Unit != "web.service" {
 		t.Fatalf("%+v", tg)
 	}
 	r.Origin, r.Installed = service.OriginRegistered, false
-	if tg := TargetFrom(r, service.Facts{}, Resolved{UID: 7, GID: 8}, "/aircreach"); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
+	if tg := TargetFrom(r, service.Facts{}, Resolved{UID: 7, GID: 8}, "/aircreach", "/usr/local/bin/airctl"); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
 		t.Fatalf("registered: %+v", tg)
 	}
 	r.Spec.Backend, r.Spec.Unit.Name, r.Spec.Run, r.Spec.Monitor = service.BackendNohup, "", service.RunIdentity{}, service.MonitorScope{}
-	tg = TargetFrom(r, service.Facts{}, Resolved{UID: -1, GID: -1}, "/aircreach")
+	tg = TargetFrom(r, service.Facts{}, Resolved{UID: -1, GID: -1}, "/aircreach", "/usr/local/bin/airctl")
 	if !tg.Process || tg.User != "" {
 		t.Fatalf("nohup: %+v", tg)
 	}

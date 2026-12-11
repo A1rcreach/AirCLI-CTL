@@ -35,17 +35,28 @@ func currentArtifact(ctx context.Context, b port.Backend, name string) ([]byte, 
 	return o.Body, nil
 }
 
-// renderOptions resolves what Render needs beyond the contract.
-func (m *Module) renderOptions(s svc.Spec) (unit.Options, error) {
-	if len(s.Credentials) > 0 {
-		return unit.Options{}, fmt.Errorf("service %s declares credentials, which cannot be delivered yet: %w", s.Name, port.ErrUnsupported)
+// renderOptions resolves what Render needs beyond the contract: the
+// current encrypted file of every credential (override: secret name →
+// file, used while a rotation delivers a new version).
+func (m *Module) renderOptions(ctx context.Context, s svc.Spec, override map[string]string) (unit.Options, error) {
+	o := unit.Options{Root: m.Env.Layout.Root, CredExec: m.Env.CredExec}
+	if len(s.Credentials) == 0 {
+		return o, nil
 	}
-	return unit.Options{Root: m.Env.Layout.Root}, nil
+	if m.Secrets == nil {
+		return o, fmt.Errorf("service %s declares credentials, but no secret store is wired: %w", s.Name, port.ErrUnsupported)
+	}
+	paths, err := m.Secrets.Paths(ctx, s.Credentials, override)
+	if err != nil {
+		return o, err
+	}
+	o.CredentialPaths = paths
+	return o, nil
 }
 
 // render renders the artifact a managed or adopted record installs.
-func (m *Module) render(b port.Backend, s svc.Spec) (port.Artifact, error) {
-	opts, err := m.renderOptions(s)
+func (m *Module) render(ctx context.Context, b port.Backend, s svc.Spec) (port.Artifact, error) {
+	opts, err := m.renderOptions(ctx, s, nil)
 	if err != nil {
 		return port.Artifact{}, err
 	}
@@ -157,7 +168,7 @@ func (m *Module) install(c *kit.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	art, err := m.render(b, s)
+	art, err := m.render(c.Ctx, b, s)
 	if err != nil {
 		return nil, err
 	}

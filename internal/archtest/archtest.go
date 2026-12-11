@@ -79,7 +79,7 @@ var backendOnly = map[string]bool{"internal/app/service": true, "internal/app/re
 var thirdParty = map[string][]string{
 	"github.com/godbus/dbus": {"internal/adapter/sys/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":     {"internal/adapter/sqlite", "test"},
-	"golang.org/x/sys/unix":  {"internal/adapter/sys", "internal/daemon", "internal/release" /* P8 */},
+	"golang.org/x/sys/unix":  {"internal/adapter/sys", "internal/daemon", "internal/cli" /* terminal echo */, "internal/release" /* P8 */},
 	"github.com/spf13/cobra": {"internal/cli", "cmd"},
 }
 

@@ -252,18 +252,6 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 	}
 }
 
-func TestCredentialsCannotBeDeliveredYet(t *testing.T) {
-	w := New(t)
-	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
-		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent-token"}}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil); Code(err) != api.CodeUnsupported {
-		t.Fatalf("install with credentials: %v", err)
-	}
-}
-
 func TestDependsOnIsStoredNotEnforced(t *testing.T) {
 	w := New(t)
 	if err := create(w, "alice", "app", func(s *api.ServiceSpec) { s.DependsOn = []string{"nosuchdb"} }); err != nil {

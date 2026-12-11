@@ -59,6 +59,7 @@ type Tx interface {
 	ApprovalRepo
 	OriginalRepo
 	DriftRepo
+	SecretRepo
 	AccountRepo
 	KeyRepo
 	PolicyRepo
@@ -72,7 +73,9 @@ type ServiceRepo interface {
 	GetService(name string) (service.Record, error)
 	ListServices() ([]service.Record, error)
 	// PutService inserts (expect=0) or compare-and-swaps (expect=current
-	// revision); the stored revision becomes expect+1.
+	// revision); the stored revision becomes expect+1. It keeps the
+	// secret bindings of the contract's credentials in step; a reference
+	// to a secret that does not exist is ErrNotFound.
 	PutService(r service.Record, expect int64) error
 	DeleteService(name string, expect int64) error
 }

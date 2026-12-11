@@ -56,14 +56,14 @@ func TestRenderCredentials(t *testing.T) {
 	s.Credentials = []service.Credential{{Name: "tok", Ref: "secret://agent-token", Deliver: "arg:2"},
 		{Name: "cfg", Ref: "secret://cfg", Deliver: "file"}}
 	s.Unit.Hardening = service.HardeningRelaxed
-	o := Options{Root: "/aircreach", CredExec: "/usr/local/lib/airctl/airctl",
+	o := Options{Root: "/aircreach", CredExec: "/usr/local/bin/airctl",
 		CredentialPaths: map[string]string{"tok": "/aircreach/.system/state/secrets/agent-token/1.cred", "cfg": "/aircreach/.system/state/secrets/cfg/3.cred"}}
 	got, err := Render(s, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"LoadCredentialEncrypted=tok:/aircreach/.system/state/secrets/agent-token/1.cred", "NoNewPrivileges=no",
-		`ExecStart="/usr/local/lib/airctl/airctl" "--arg" "2=tok" "--" "/aircreach/server/web/bin/web"`} {
+		`ExecStart="/usr/local/bin/airctl" "__credexec" "--arg" "2=tok" "--" "/aircreach/server/web/bin/web"`} {
 		if !strings.Contains(string(got), want) {
 			t.Fatalf("missing %q:\n%s", want, got)
 		}

@@ -38,27 +38,20 @@ func Render(s service.Spec, o Options) ([]byte, error) {
 	for k, v := range s.Exec.Env {
 		env[k] = v
 	}
-	argv := append([]string{service.BinaryPath(o.Root, s)}, s.Exec.Argv[1:]...)
-	var creds, launch []string
+	var creds []string
+	launcher := false
 	for _, c := range s.Credentials {
 		p, ok := o.CredentialPaths[c.Name]
 		if !ok || !strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf("credential %s of %s is not resolved", c.Name, s.Name)
 		}
 		creds = append(creds, "LoadCredentialEncrypted="+c.Name+":"+p)
-		switch {
-		case strings.HasPrefix(c.Deliver, "env:"):
-			launch = append(launch, "--env", strings.TrimPrefix(c.Deliver, "env:")+"="+c.Name)
-		case strings.HasPrefix(c.Deliver, "arg:"):
-			launch = append(launch, "--arg", strings.TrimPrefix(c.Deliver, "arg:")+"="+c.Name)
-		}
+		launcher = launcher || c.Deliver != "file"
 	}
-	if len(launch) > 0 {
-		if !strings.HasPrefix(o.CredExec, "/") {
-			return nil, fmt.Errorf("service %s needs the credential launcher", s.Name)
-		}
-		argv = append(append(append([]string{o.CredExec}, launch...), "--"), argv...)
+	if launcher && !strings.HasPrefix(o.CredExec, "/") {
+		return nil, fmt.Errorf("service %s needs the credential launcher", s.Name)
 	}
+	argv := service.LaunchArgv(o.Root, o.CredExec, s)
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		quoted[i] = Quote(a)

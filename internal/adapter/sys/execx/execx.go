@@ -102,3 +102,12 @@ func Run(ctx context.Context, argv []string, o Options) (Result, error) {
 	}
 	return res, nil
 }
+
+// Replace replaces the current process image with argv (execve: no
+// shell, no search path). It returns only on failure.
+func Replace(argv, env []string) error {
+	if len(argv) == 0 || !strings.HasPrefix(argv[0], "/") {
+		return errors.New("argv[0] must be an absolute path")
+	}
+	return syscall.Exec(argv[0], argv, env)
+}

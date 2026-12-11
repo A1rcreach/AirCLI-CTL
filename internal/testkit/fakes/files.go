@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 
@@ -159,6 +160,20 @@ func (f *Files) children(abs string) bool {
 		}
 	}
 	return false
+}
+
+// List returns the entry names of a directory (sorted).
+func (f *Files) List(abs string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for p := range f.M {
+		if p != abs && path.Dir(p) == abs {
+			out = append(out, path.Base(p))
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // RemoveEmptyDir removes an empty directory.

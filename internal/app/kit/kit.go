@@ -179,6 +179,9 @@ type Env struct {
 	Now      func() time.Time
 	Events   Publisher
 	Notifier Notifier
+	// CredExec is the airctl binary units run as the credential launcher
+	// (its stable path, not a versioned one).
+	CredExec string
 }
 
 // Notify hands a draft to the notifier, if one is wired.

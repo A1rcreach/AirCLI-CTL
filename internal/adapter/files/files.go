@@ -5,6 +5,7 @@ package files
 import (
 	"io"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sys/fsx"
@@ -170,6 +171,24 @@ func (r *Root) EnsureDir(abs string, mode uint32, uid, gid int) error {
 
 // Exists reports whether abs exists.
 func (r *Root) Exists(abs string) (bool, error) { return fsx.Exists(abs) }
+
+// List returns the entry names of a directory without following links.
+func (r *Root) List(abs string) ([]string, error) {
+	if err := r.check(abs); err != nil {
+		return nil, err
+	}
+	d, err := fsx.OpenDir(abs)
+	if err != nil {
+		if fsx.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer d.Close()
+	names, err := d.Names()
+	sort.Strings(names)
+	return names, err
+}
 
 // AssertSealedChain verifies only root controls abs.
 func (r *Root) AssertSealedChain(abs string) error { return fsx.AssertSealedChain(abs) }

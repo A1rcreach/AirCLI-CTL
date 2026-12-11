@@ -40,6 +40,7 @@ const (
 	Group        ResourceKind = "group"
 	Key          ResourceKind = "key"
 	Notification ResourceKind = "notification"
+	Secret       ResourceKind = "secret"
 	System       ResourceKind = "system"
 )
 

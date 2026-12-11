@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/creds"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/files"
@@ -56,7 +57,7 @@ type app struct {
 func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
 	fs := &files.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
-	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch()} {
+	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
 		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
 			return nil, err
 		}
@@ -93,6 +94,8 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshdcfg.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
+		Creds:    &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
+		CredExec: release.BinLink,
 	})
 	if err != nil {
 		units.Close()

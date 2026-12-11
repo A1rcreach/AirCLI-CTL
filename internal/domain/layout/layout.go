@@ -46,6 +46,9 @@ func (l Layout) UnitBackups() string { return path.Join(l.State(), "unit-backups
 // Keys holds generated private keys (root only).
 func (l Layout) Keys() string { return path.Join(l.State(), "generated-keys") }
 
+// Secrets holds the encrypted secret versions (<name>/<v>.cred).
+func (l Layout) Secrets() string { return path.Join(l.State(), "secrets") }
+
 // Scratch is a root-only scratch directory.
 func (l Layout) Scratch() string { return path.Join(l.State(), "scratch") }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -51,6 +52,10 @@ type Deps struct {
 	Sshd       port.Sshd
 	SshUnit    string
 	AptGet     string
+	Creds      port.Creds
+	// CredExec is the stable airctl path units use as the credential
+	// launcher (/usr/local/bin/airctl).
+	CredExec string
 }
 
 // App is the composed application.
@@ -70,7 +75,7 @@ func Build(d Deps) (*App, error) {
 		d.Log = slog.Default()
 	}
 	events := &system.Events{Store: d.Store, Now: d.Now, Log: d.Log}
-	env := kit.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events}
+	env := kit.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events, CredExec: d.CredExec}
 	j := &journal.Journal{Store: d.Store, Files: d.Files, BackupRoot: d.Layout.OpBackups(), Now: d.Now,
 		Effects: &journal.Undoer{Backends: d.Backends, Files: d.Files, Accounts: d.Accounts, Dropped: d.Dropped}}
 
@@ -88,6 +93,8 @@ func Build(d Deps) (*App, error) {
 	svc := &service.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends, Files: d.Files,
 		Accounts: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, Drift: rec.DriftFields,
 		HostUnits: func(ctx context.Context) ([]port.UnitListEntry, error) { return d.Units.List(ctx, "*.service") }}
+	sec := &secret.Module{Env: env, Store: d.Store, Journal: j, Creds: d.Creds, Files: d.Files, Services: svc}
+	svc.Secrets = sec
 	key := &keys.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen}
 	acc := &account.Module{Env: env, Store: d.Store, Journal: j, Accounts: d.Accounts, Keys: key.Describe}
 	ssh := &sshd.Module{Env: env, Journal: j, Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
@@ -95,7 +102,7 @@ func Build(d Deps) (*App, error) {
 		Packages: d.Packages, Events: events, AptGet: d.AptGet, Drift: rec.DriftCount}
 
 	disp := &Dispatcher{Store: d.Store, Resolve: ident.Resolve, Lookup: ident.Lookup, Now: d.Now, Log: d.Log}
-	mods := []module{ident, audit, svc, key, acc, ssh, sys, rec, explainModule{disp}}
+	mods := []module{ident, audit, svc, sec, key, acc, ssh, sys, rec, explainModule{disp}}
 	defs, recov, err := tables(mods...)
 	if err != nil {
 		return nil, err
@@ -110,7 +117,7 @@ func Build(d Deps) (*App, error) {
 		return err
 	}
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: events, Audit: audit, Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec}
+		Watched: svc.WatchedUnits, Reconcile: rec, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
 	return &App{Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 

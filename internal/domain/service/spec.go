@@ -262,6 +262,29 @@ func BinaryPath(root string, s Spec) string {
 	return path.Join(TargetDir(root, s), bin)
 }
 
+// LaunchArgv is the command line a rendered service starts with: the
+// resolved binary and its arguments, behind the credential launcher
+// when a credential is delivered as an environment variable or argument.
+func LaunchArgv(root, credExec string, s Spec) []string {
+	argv := append([]string{BinaryPath(root, s)}, s.Exec.Argv[1:]...)
+	var launch []string
+	for _, c := range s.Credentials {
+		switch {
+		case strings.HasPrefix(c.Deliver, "env:"):
+			launch = append(launch, "--env", strings.TrimPrefix(c.Deliver, "env:")+"="+c.Name)
+		case strings.HasPrefix(c.Deliver, "arg:"):
+			launch = append(launch, "--arg", strings.TrimPrefix(c.Deliver, "arg:")+"="+c.Name)
+		}
+	}
+	if len(launch) == 0 {
+		return argv
+	}
+	return append(append(append([]string{credExec, CredExecCommand}, launch...), "--"), argv...)
+}
+
+// CredExecCommand is the hidden airctl subcommand LaunchArgv runs.
+const CredExecCommand = "__credexec"
+
 // TextDigest is the sha256 of an artifact text.
 func TextDigest(text []byte) string {
 	sum := sha256.Sum256(text)

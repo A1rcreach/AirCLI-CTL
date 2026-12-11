@@ -37,6 +37,15 @@ type Module struct {
 	// Drift returns the drifted fields per service (wired to the
 	// reconcile module by the composition root).
 	Drift func(ctx context.Context) (map[string][]string, error)
+	// Secrets resolves credentials when a unit is rendered.
+	Secrets SecretPaths
+}
+
+// SecretPaths resolves credential references to the encrypted file of
+// each credential (implemented by app/secret, wired by core). override
+// maps a secret name to the file to use instead of its current version.
+type SecretPaths interface {
+	Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error)
 }
 
 // writeOps are the module's write operations (each has a recoverer).
@@ -169,7 +178,43 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, map[string]
 		apps, err = approvals(tx, name)
 		return err
 	})
-	return rec, apps, err
+	if err != nil {
+		return rec, apps, err
+	}
+	if err := storedSecret(rec); err != nil {
+		return rec, apps, err
+	}
+	return rec, apps, nil
+}
+
+// storedSecret refuses a stored contract that carries a plaintext secret
+// (written around the API): nothing may act on it or show it until an
+// administrator fixes the record by hand.
+func storedSecret(rec svc.Record) error {
+	var ve *validate.Error
+	if err := rec.Spec.Validate(rec.Origin); errors.As(err, &ve) && ve.Unsafe {
+		return kit.Errorf(api.CodeUnsafe, "the stored contract of %s is unsafe (%s); fix the record by hand before using it", rec.Name(), ve.Msg)
+	}
+	return nil
+}
+
+// CheckStored reports stored contracts that carry plaintext secrets
+// (startup self-check). It never fails the startup.
+func (m *Module) CheckStored(ctx context.Context) error {
+	var recs []svc.Record
+	if err := m.Store.Read(ctx, func(tx port.Tx) error {
+		var err error
+		recs, err = tx.ListServices()
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, r := range recs {
+		if err := storedSecret(r); err != nil {
+			m.publish(ctx, "service.unsafe_contract", r.Name(), "the stored contract carries a plaintext secret; write operations on it are refused")
+		}
+	}
+	return nil
 }
 
 func approvals(tx port.Tx, name string) (map[string]svc.Approval, error) {

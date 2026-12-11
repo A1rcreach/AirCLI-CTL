@@ -138,7 +138,7 @@ func (m *Module) show(c *kit.Call) (any, error) {
 		Plain: f.Plain, Approvals: f.Approvals}
 	if rec.Origin != svc.OriginRegistered {
 		if b, err := m.backend(rec); err == nil {
-			if art, err := m.render(b, rec.Spec); err == nil {
+			if art, err := m.render(c.Ctx, b, rec.Spec); err == nil {
 				res.ArtifactDigest = art.Digest
 				res.Stale = rec.Installed && art.Digest != rec.ArtifactDigest
 			}

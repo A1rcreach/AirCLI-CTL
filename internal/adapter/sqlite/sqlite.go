@@ -109,6 +109,28 @@ CREATE TABLE monitor_scans(
   complete INTEGER NOT NULL DEFAULT 0,
   entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '');
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY,
+  topic TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  audience TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
+CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_reads(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  user TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, user));
+CREATE TABLE notification_deliveries(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, channel));
 CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
   principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',

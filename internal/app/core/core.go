@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/keys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
@@ -51,12 +52,14 @@ type Deps struct {
 	Mounts     port.ContainerMounts
 	Watcher    port.TreeWatcher
 	Scanner    port.TreeScanner
-	Packages   port.Packages
-	Anchor     port.Anchor
-	Sshd       port.Sshd
-	SshUnit    string
-	AptGet     string
-	Creds      port.Creds
+	// Channels are the enabled notification channels beyond the inbox.
+	Channels []port.NotifyChannel
+	Packages port.Packages
+	Anchor   port.Anchor
+	Sshd     port.Sshd
+	SshUnit  string
+	AptGet   string
+	Creds    port.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
@@ -80,10 +83,16 @@ func Build(d Deps) (*App, error) {
 	}
 	events := &system.Events{Store: d.Store, Now: d.Now, Log: d.Log}
 	env := kit.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Now: d.Now, Events: events, CredExec: d.CredExec}
+	note := &notify.Module{Env: env, Store: d.Store, Channels: d.Channels, Log: d.Log,
+		Members: func(g string) ([]string, error) {
+			gr, err := d.Accounts.Group(g)
+			return gr.Members, err
+		}}
+	env.Notifier = note
 	j := &journal.Journal{Store: d.Store, Files: d.Files, BackupRoot: d.Layout.OpBackups(), Now: d.Now,
 		Effects: &journal.Undoer{Backends: d.Backends, Files: d.Files, Accounts: d.Accounts, Dropped: d.Dropped}}
 
-	ident := &identity.Module{Env: env, Store: d.Store, Accounts: d.Accounts, Journal: j, Delegable: policy.Delegable}
+	ident := &identity.Module{Env: env, Store: d.Store, Accounts: d.Accounts, Journal: j, Delegable: policy.Delegable, Unread: note.Unread}
 	audit := &auditlog.Module{Store: d.Store, Anchor: d.Anchor, Log: d.Log}
 	rec := &reconcile.Module{Env: env, Store: d.Store, Journal: j, Backends: d.Backends,
 		Accounts: d.Accounts, Procs: d.Procs, Containers: d.Containers, Log: d.Log}
@@ -109,7 +118,7 @@ func Build(d Deps) (*App, error) {
 		Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 
 	disp := &Dispatcher{Store: d.Store, Resolve: ident.Resolve, Lookup: ident.Lookup, Now: d.Now, Log: d.Log}
-	mods := []module{ident, audit, svc, sec, key, acc, ssh, sys, rec, mon, explainModule{disp}}
+	mods := []module{ident, audit, svc, sec, key, acc, ssh, sys, rec, mon, note, explainModule{disp}}
 	defs, recov, err := tables(mods...)
 	if err != nil {
 		return nil, err
@@ -124,7 +133,7 @@ func Build(d Deps) (*App, error) {
 		return err
 	}
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: events, Audit: audit, Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
+		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: mon, Notify: note, Notifier: note, Sweeps: []func(context.Context) error{sec.Sweep, svc.CheckStored}}
 	return &App{Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 

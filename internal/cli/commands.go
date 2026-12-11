@@ -28,7 +28,7 @@ func (e *env) whoami() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.WhoamiResult
 			return e.call(api.OpWhoami, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "user: %s (uid %d)\nrole: %s\ngroups: %s\n", r.User, r.UID, r.Role, strings.Join(r.Groups, ","))
+				fmt.Fprintf(e.out, "user: %s (uid %d)\nrole: %s\ngroups: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, strings.Join(r.Groups, ","), r.Unread)
 			})
 		}}
 }

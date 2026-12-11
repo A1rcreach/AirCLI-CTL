@@ -26,6 +26,9 @@ type Module struct {
 	Journal  *journal.Journal
 	// Delegable reports whether an op may be named by a group grant
 	// (wired to the policy table by app/core).
+	// Unread counts a subject's unread notifications (wired by app/core
+	// to app/notify; nil = not shown).
+	Unread    func(ctx context.Context, s access.Subject, admin bool) int64
 	Delegable func(op string) bool
 }
 
@@ -80,7 +83,11 @@ func (m *Module) whoami(c *kit.Call) (any, error) {
 	if c.Grant.Full() {
 		role = "admin"
 	}
-	return api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Groups: c.Subject.Groups, Role: role}, nil
+	r := api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Groups: c.Subject.Groups, Role: role}
+	if m.Unread != nil {
+		r.Unread = m.Unread(c.Ctx, c.Subject, c.Grant.Full())
+	}
+	return r, nil
 }
 
 func grantAPI(g access.GroupGrant) api.GroupGrant {

@@ -36,6 +36,9 @@ var Classes = map[api.Op]Class{
 	api.OpSecretSet: AdminOnly, api.OpSecretRotate: AdminOnly, api.OpSecretList: AdminOnly,
 	api.OpSecretShow: AdminOnly, api.OpSecretDelete: AdminOnly, api.OpSecretPrune: AdminOnly,
 
+	api.OpNotifyList: PublicRead, api.OpNotifyCount: PublicRead,
+	api.OpNotifyMarkRead: SelfOrAdmin, api.OpNotifyMarkUnread: SelfOrAdmin, api.OpNotifyMarkAllRead: SelfOrAdmin,
+
 	api.OpMonitorItems: AdminOnly, api.OpMonitorFindings: AdminOnly, api.OpMonitorScan: AdminOnly, api.OpMonitorCheck: ServiceOp,
 
 	api.OpReconcilePlan: PublicRead, api.OpReconcileStatus: PublicRead, api.OpReconcileApply: ServiceOp, api.OpReconcileCorrect: InternalOnly,

@@ -8,9 +8,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/auditlog"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/kit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -24,6 +27,8 @@ type Scheduler struct {
 	Watched   func(context.Context) ([]string, error)
 	Reconcile *reconcile.Module
 	Monitor   *monitor.Module
+	Notify    *notify.Module
+	Notifier  kit.Notifier
 	// Sweeps remove material no record accounts for; they run after
 	// recovery, before the first request.
 	Sweeps []func(context.Context) error
@@ -38,7 +43,14 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	}
 	if len(rep.Committed)+len(rep.RolledBack)+len(rep.Failed) > 0 {
 		s.Log.Warn("recovered unfinished operations", "committed", rep.Committed, "rolled_back", rep.RolledBack, "failed", rep.Failed)
-		s.Events.Publish(ctx, "daemon.recovered", "journal", fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed)))
+		summary := fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed))
+		s.Events.Publish(ctx, "daemon.recovered", "journal", summary)
+		sev := dn.Warn
+		if len(rep.Failed) > 0 {
+			sev = dn.Error
+		}
+		s.Notifier.Notify(ctx, dn.Draft{Topic: "journal.recovered", Severity: sev, Subject: "journal",
+			Title: "unfinished operations recovered at startup", Body: summary, Audience: dn.Audience{Kind: dn.Admins}})
 	}
 	for _, sweep := range s.Sweeps {
 		if err := sweep(ctx); err != nil {
@@ -58,4 +70,5 @@ func (s *Scheduler) Start(ctx context.Context, reconcileEvery time.Duration) {
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched)
 	go s.Reconcile.Run(ctx, reconcileEvery)
 	go s.Monitor.Run(ctx)
+	go s.Notify.Run(ctx)
 }

@@ -1,0 +1,150 @@
+package world
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+func notifyAdmins(w *World, key string) {
+	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "test.topic", Severity: dn.Warn, Subject: "s",
+		Title: "something happened", Body: "details", Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key})
+}
+
+func unread(t *testing.T, w *World, user string) int64 {
+	t.Helper()
+	var r api.NotifyCountResult
+	w.Must(user, api.OpNotifyCount, api.Empty{}, &r)
+	return r.Unread
+}
+
+func list(t *testing.T, w *World, user string) []api.NotificationInfo {
+	t.Helper()
+	var r api.NotifyListResult
+	w.Must(user, api.OpNotifyList, api.NotifyListParams{}, &r)
+	return r.Notifications
+}
+
+// Notify acceptance 1–3: per-reader read marks, audience visibility
+// without existence leaks, deduplication that resurfaces as unread.
+func TestNotifyInbox(t *testing.T) {
+	w := New(t)
+	w.Accounts.AddUser("dave", "sudo")
+	notifyAdmins(w, "")
+	if unread(t, w, "alice") != 1 || unread(t, w, "dave") != 1 || unread(t, w, "bob") != 0 {
+		t.Fatal("admins audience")
+	}
+	id := list(t, w, "alice")[0].ID
+	var m api.NotifyMarkResult
+	w.Must("alice", api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: []int64{id}}, &m)
+	if m.Changed != 1 || unread(t, w, "alice") != 0 || unread(t, w, "dave") != 1 {
+		t.Fatalf("read marks are per reader: %+v", m)
+	}
+	w.Must("bob", api.OpNotifyMarkRead, api.NotifyIDsParams{IDs: []int64{id, 9999}}, &m)
+	if m.Changed != 0 || len(list(t, w, "bob")) != 0 {
+		t.Fatal("bob touched an admins notification")
+	}
+	var who api.WhoamiResult
+	w.Must("dave", api.OpWhoami, api.Empty{}, &who)
+	if who.Unread != 1 {
+		t.Fatalf("whoami unread %d", who.Unread)
+	}
+
+	for i := 0; i < 50; i++ {
+		notifyAdmins(w, "same")
+	}
+	var dedup *api.NotificationInfo
+	for _, n := range list(t, w, "alice") {
+		if n.Count == 50 {
+			n := n
+			dedup = &n
+		}
+	}
+	if dedup == nil || len(list(t, w, "alice")) != 2 {
+		t.Fatalf("dedupe: %+v", list(t, w, "alice"))
+	}
+	w.Must("alice", api.OpNotifyMarkAllRead, api.Empty{}, &m)
+	if unread(t, w, "alice") != 0 {
+		t.Fatal("mark all read")
+	}
+	notifyAdmins(w, "same")
+	if unread(t, w, "alice") != 1 {
+		t.Fatal("a repeated notification must be unread again")
+	}
+	w.Must("alice", api.OpNotifyMarkUnread, api.NotifyIDsParams{IDs: []int64{id}}, &m)
+	if unread(t, w, "alice") != 2 {
+		t.Fatal("mark unread")
+	}
+
+	// user and group audiences
+	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "for bob",
+		Audience: dn.Audience{Kind: dn.User, Value: "bob"}})
+	if l := list(t, w, "bob"); len(l) != 1 || l[0].Audience != "user:bob" {
+		t.Fatalf("user audience: %+v", l)
+	}
+	if strings.Contains(listTitles(list(t, w, "alice")), "for bob") {
+		t.Fatal("a user's notification is not the admins'")
+	}
+	// secrets never get in
+	w.App.Scheduler.Notifier.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "x",
+		Body: "password=hunter2hunter2", Audience: dn.Audience{Kind: dn.Admins}})
+	if strings.Contains(listTitles(list(t, w, "alice")), "x|") {
+		t.Fatal("secret-looking notification stored")
+	}
+}
+
+func listTitles(ns []api.NotificationInfo) string {
+	var b strings.Builder
+	for _, n := range ns {
+		b.WriteString(n.Title + "|")
+	}
+	return b.String()
+}
+
+type failingChannel struct{ calls int }
+
+func (c *failingChannel) ID() string { return "fake" }
+func (c *failingChannel) Deliver(context.Context, dn.Notification, []port.Recipient) error {
+	c.calls++
+	return errors.New("smtp down")
+}
+
+// Notify acceptance 7: a failing channel never loses the notification nor
+// fails the producer.
+func TestNotifyChannelFailure(t *testing.T) {
+	ch := &failingChannel{}
+	w := NewWith(t, Options{Channels: []port.NotifyChannel{ch}})
+	notifyAdmins(w, "k")
+	notifyAdmins(w, "k")
+	if ch.calls != 1 {
+		t.Fatalf("delivered %d times (only new notifications are delivered)", ch.calls)
+	}
+	if unread(t, w, "alice") != 1 {
+		t.Fatal("not stored")
+	}
+	if countEvents(t, w, "notify.delivery_failed", "fake") != 1 {
+		t.Fatal("no delivery_failed event")
+	}
+}
+
+// Producers are wired: a new monitor finding reaches the admins' inbox.
+func TestMonitorFindingNotifiesAdmins(t *testing.T) {
+	w := New(t)
+	_ = w.Files.WriteFile(Root+"/stray.txt", []byte("x"), 0o644, 0, 0)
+	scan(t, w)
+	scan(t, w)
+	n := 0
+	for _, x := range list(t, w, "alice") {
+		if x.Topic == "monitor.unregistered" && x.Subject == Root+"/stray.txt" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("monitor notifications: %+v", list(t, w, "alice"))
+	}
+}

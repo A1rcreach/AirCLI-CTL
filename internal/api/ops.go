@@ -48,6 +48,12 @@ const (
 	// internal subject); policy refuses it to every external caller.
 	OpReconcileCorrect Op = "reconcile.correct"
 
+	OpNotifyList        Op = "notify.list"
+	OpNotifyCount       Op = "notify.count"
+	OpNotifyMarkRead    Op = "notify.mark_read"
+	OpNotifyMarkUnread  Op = "notify.mark_unread"
+	OpNotifyMarkAllRead Op = "notify.mark_all_read"
+
 	OpMonitorItems    Op = "monitor.items"
 	OpMonitorFindings Op = "monitor.findings"
 	OpMonitorScan     Op = "monitor.scan"
@@ -152,6 +158,12 @@ var Ops = map[Op]Spec{
 	OpReconcileApply:   {New: p[ReconcileApplyParams](), Write: true},
 	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
 	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Write: true},
+
+	OpNotifyList:        {New: p[NotifyListParams]()},
+	OpNotifyCount:       {New: p[Empty]()},
+	OpNotifyMarkRead:    {New: p[NotifyIDsParams](), Write: true, Local: true},
+	OpNotifyMarkUnread:  {New: p[NotifyIDsParams](), Write: true, Local: true},
+	OpNotifyMarkAllRead: {New: p[Empty](), Write: true, Local: true},
 
 	OpMonitorItems:    {New: p[MonitorItemsParams]()},
 	OpMonitorFindings: {New: p[MonitorFindingsParams]()},
@@ -446,6 +458,7 @@ type WhoamiResult struct {
 	User   string   `json:"user"`
 	Groups []string `json:"groups"`
 	Role   string   `json:"role"`
+	Unread int64    `json:"unread"` // unread notifications
 }
 
 type HealthResult struct {
@@ -823,4 +836,52 @@ type MonitorCheckResult struct {
 	Service string             `json:"service"`
 	Status  string             `json:"status"` // pass|warn|fail
 	Checks  []MonitorCheckItem `json:"checks"`
+}
+
+// ---- notify ----
+
+// NotifyListParams filters the caller's notifications.
+type NotifyListParams struct {
+	UnreadOnly bool   `json:"unread_only"`
+	Topic      string `json:"topic"`
+	Severity   string `json:"severity"`
+	BeforeID   int64  `json:"before_id"`
+	Limit      int    `json:"limit"` // default 50, at most 200
+}
+
+// NotifyIDsParams names notifications.
+type NotifyIDsParams struct {
+	IDs []int64 `json:"ids"`
+}
+
+// NotificationInfo is a notification as the caller sees it.
+type NotificationInfo struct {
+	ID        int64  `json:"id"`
+	Topic     string `json:"topic"`
+	Severity  string `json:"severity"`
+	Subject   string `json:"subject"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Audience  string `json:"audience"` // admins | user:NAME | group:NAME
+	Count     int    `json:"count"`
+	CreatedAt int64  `json:"created_at"`
+	LastAt    int64  `json:"last_at"`
+	Read      bool   `json:"read"`
+	ReadAt    int64  `json:"read_at"`
+}
+
+// NotifyListResult is a page of notifications, newest first.
+type NotifyListResult struct {
+	Notifications []NotificationInfo `json:"notifications"`
+}
+
+// NotifyCountResult counts the caller's notifications.
+type NotifyCountResult struct {
+	Total  int64 `json:"total"`
+	Unread int64 `json:"unread"`
+}
+
+// NotifyMarkResult is how many read marks changed.
+type NotifyMarkResult struct {
+	Changed int64 `json:"changed"`
 }

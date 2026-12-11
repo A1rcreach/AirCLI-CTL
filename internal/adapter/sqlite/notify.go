@@ -1,0 +1,191 @@
+package sqlite
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+const notCols = `n.id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kind,n.audience,n.dedupe_key,n.count,n.created_at,n.last_at`
+
+func scanNotification(sc interface{ Scan(...any) error }, extra ...any) (notify.Notification, error) {
+	var n notify.Notification
+	var sev, kind string
+	err := sc.Scan(append([]any{&n.ID, &n.Topic, &sev, &n.Subject, &n.Title, &n.Body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
+	n.Severity, n.Audience.Kind = notify.Severity(sev), notify.AudienceKind(kind)
+	return n, err
+}
+
+func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, bool, error) {
+	if n.DedupeKey != "" {
+		cur, err := scanNotification(t.tx.QueryRow(`SELECT `+notCols+` FROM notifications n WHERE dedupe_key=?`, n.DedupeKey))
+		if err == nil {
+			cur.Count++
+			cur.LastAt = n.LastAt
+			cur.Severity, cur.Title, cur.Body, cur.Subject = n.Severity, n.Title, n.Body, n.Subject
+			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=? WHERE id=?`,
+				cur.Count, cur.LastAt, string(cur.Severity), cur.Title, cur.Body, cur.Subject, cur.ID); err != nil {
+				return cur, false, err
+			}
+			_, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=?`, cur.ID)
+			return cur, false, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return n, false, err
+		}
+	}
+	n.Count = 1
+	r, err := t.tx.Exec(`INSERT INTO notifications(topic,severity,subject,title,body,audience_kind,audience,dedupe_key,count,created_at,last_at)
+		VALUES(?,?,?,?,?,?,?,?,1,?,?)`, n.Topic, string(n.Severity), n.Subject, n.Title, n.Body, string(n.Audience.Kind), n.Audience.Value,
+		n.DedupeKey, n.CreatedAt, n.LastAt)
+	if err != nil {
+		return n, false, err
+	}
+	n.ID, err = r.LastInsertId()
+	return n, true, err
+}
+
+// visible is the WHERE fragment of what a reader may see.
+func visible(r port.Reader) (string, []any) {
+	conds := []string{`(n.audience_kind='user' AND n.audience=?)`}
+	args := []any{r.User}
+	if len(r.Groups) > 0 {
+		conds = append(conds, `(n.audience_kind='group' AND n.audience IN (?`+strings.Repeat(",?", len(r.Groups)-1)+`))`)
+		for _, g := range r.Groups {
+			args = append(args, g)
+		}
+	}
+	if r.Admin {
+		conds = append(conds, `n.audience_kind='admins'`)
+	}
+	return "(" + strings.Join(conds, " OR ") + ")", args
+}
+
+func (t *txn) ListNotifications(r port.Reader, f port.NotifyFilter) ([]port.NotifyView, error) {
+	where, args := visible(r)
+	q := `SELECT ` + notCols + `, COALESCE(rd.read_at,0) FROM notifications n
+		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.user=? WHERE ` + where
+	args = append([]any{r.User}, args...)
+	if f.UnreadOnly {
+		q += ` AND rd.read_at IS NULL`
+	}
+	if f.Topic != "" {
+		q += ` AND n.topic=?`
+		args = append(args, f.Topic)
+	}
+	if f.Severity != "" {
+		q += ` AND n.severity=?`
+		args = append(args, f.Severity)
+	}
+	if f.BeforeID > 0 {
+		q += ` AND n.id<?`
+		args = append(args, f.BeforeID)
+	}
+	q += ` ORDER BY n.id DESC LIMIT ?`
+	args = append(args, f.Limit)
+	rows, err := t.tx.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.NotifyView
+	for rows.Next() {
+		var v port.NotifyView
+		n, err := scanNotification(rows, &v.ReadAt)
+		if err != nil {
+			return nil, err
+		}
+		v.Notification, v.Read = n, v.ReadAt != 0
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) CountNotifications(r port.Reader) (int64, int64, error) {
+	where, args := visible(r)
+	var total, unread int64
+	err := t.tx.QueryRow(`SELECT COUNT(*), COALESCE(SUM(CASE WHEN rd.read_at IS NULL THEN 1 ELSE 0 END),0) FROM notifications n
+		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.user=? WHERE `+where, append([]any{r.User}, args...)...).Scan(&total, &unread)
+	return total, unread, err
+}
+
+// visibleIDs keeps the ids the reader may see (others are silently
+// ignored: no existence leak).
+func (t *txn) visibleIDs(r port.Reader, ids []int64) ([]int64, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	where, args := visible(r)
+	q := `SELECT n.id FROM notifications n WHERE n.id IN (?` + strings.Repeat(",?", len(ids)-1) + `) AND ` + where
+	var a []any
+	for _, id := range ids {
+		a = append(a, id)
+	}
+	rows, err := t.tx.Query(q, append(a, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) MarkRead(r port.Reader, ids []int64, at int64) (int64, error) {
+	ok, err := t.visibleIDs(r, ids)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, id := range ok {
+		k, err := t.exec(`INSERT INTO notification_reads(notification_id,user,read_at) VALUES(?,?,?) ON CONFLICT DO NOTHING`, id, r.User, at)
+		if err != nil {
+			return n, err
+		}
+		n += k
+	}
+	return n, nil
+}
+
+func (t *txn) MarkUnread(r port.Reader, ids []int64) (int64, error) {
+	ok, err := t.visibleIDs(r, ids)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, id := range ok {
+		k, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=? AND user=?`, id, r.User)
+		if err != nil {
+			return n, err
+		}
+		n += k
+	}
+	return n, nil
+}
+
+func (t *txn) MarkAllRead(r port.Reader, at int64) (int64, error) {
+	where, args := visible(r)
+	return t.exec(`INSERT INTO notification_reads(notification_id,user,read_at)
+		SELECT n.id, ?, ? FROM notifications n WHERE `+where+` AND NOT EXISTS
+		(SELECT 1 FROM notification_reads rd WHERE rd.notification_id=n.id AND rd.user=?)`,
+		append(append([]any{r.User, at}, args...), r.User)...)
+}
+
+func (t *txn) RecordDelivery(id int64, channel, state, errText string, at int64) error {
+	_, err := t.exec(`INSERT INTO notification_deliveries(notification_id,channel,state,error,at) VALUES(?,?,?,?,?)
+		ON CONFLICT(notification_id,channel) DO UPDATE SET state=excluded.state, error=excluded.error, at=excluded.at`, id, channel, state, errText, at)
+	return err
+}
+
+func (t *txn) PruneNotifications(before int64) (int64, error) {
+	return t.exec(`DELETE FROM notifications WHERE last_at<?`, before)
+}

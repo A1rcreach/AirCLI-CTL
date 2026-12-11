@@ -28,6 +28,9 @@ type Config struct {
 	// ReconcileInterval is the period of the reconcile loop in seconds
 	// (0 = 60); unit signals trigger passes in between.
 	ReconcileInterval int `json:"reconcile_interval_seconds,omitempty"`
+	// NotifyChannels enables notification channels beyond the inbox.
+	// None is implemented yet: naming one ("email") stops the daemon.
+	NotifyChannels []string `json:"notify_channels,omitempty"`
 }
 
 // ReconcileEvery returns the reconcile period.

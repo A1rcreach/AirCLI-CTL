@@ -44,7 +44,7 @@ func NewRoot(out io.Writer, in io.Reader) *cobra.Command {
 	root.AddCommand(
 		e.whoami(), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(),
-		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(),
+		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(),
 	)
 	return root
 }

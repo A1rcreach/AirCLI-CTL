@@ -70,6 +70,8 @@ type Options struct {
 	RealPeer bool
 	// MaxPerUID bounds connections per uid (default 64).
 	MaxPerUID int
+	// Channels are extra notification channels.
+	Channels []port.NotifyChannel
 }
 
 // New starts a world with an admin user "alice" (sudo) and a plain user
@@ -136,7 +138,7 @@ func (w *World) start() {
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl",
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
 	})
 	if err != nil {
 		t.Fatal(err)

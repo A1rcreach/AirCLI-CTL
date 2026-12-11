@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/accounts"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/channel/email"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/creds"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
@@ -35,6 +36,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/release"
 )
 
@@ -73,6 +75,11 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	chans, err := channels(cfg.NotifyChannels)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	units, err := systemd.Dial(cfg.Bus)
 	if err != nil {
 		db.Close()
@@ -102,6 +109,7 @@ func wire(cfg release.Config, log *slog.Logger) (*app, error) {
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds:    &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
 		CredExec: release.BinLink,
+		Channels: chans,
 	})
 	if err != nil {
 		units.Close()
@@ -164,4 +172,19 @@ func privdropCmd() *cobra.Command {
 		Run: func(_ *cobra.Command, args []string) {
 			os.Exit(privdrop.Main(args, os.Stdin, os.Stdout, os.Stderr))
 		}}
+}
+
+// channels builds the enabled notification channels. The inbox is always
+// on; email has a slot but no implementation and is refused.
+func channels(names []string) ([]port.NotifyChannel, error) {
+	var out []port.NotifyChannel
+	for _, n := range names {
+		switch n {
+		case email.Channel{}.ID():
+			return nil, fmt.Errorf("notify channel %q: email channel not implemented", n)
+		default:
+			return nil, fmt.Errorf("notify channel %q: unknown", n)
+		}
+	}
+	return out, nil
 }

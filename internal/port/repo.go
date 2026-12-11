@@ -7,6 +7,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
@@ -61,6 +62,7 @@ type Tx interface {
 	OriginalRepo
 	DriftRepo
 	MonitorRepo
+	NotificationRepo
 	SecretRepo
 	AccountRepo
 	KeyRepo
@@ -144,6 +146,21 @@ type MonitorRepo interface {
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)
+}
+
+// NotificationRepo is the inbox. Owned by app/notify. Read marks are per
+// reader; a reader only ever touches notifications visible to them.
+type NotificationRepo interface {
+	// UpsertNotification inserts, or for an existing dedupe key bumps
+	// count/last_at and clears read marks (unread again for everyone).
+	UpsertNotification(n notify.Notification) (notify.Notification, bool, error)
+	ListNotifications(r Reader, f NotifyFilter) ([]NotifyView, error)
+	CountNotifications(r Reader) (total, unread int64, err error)
+	MarkRead(r Reader, ids []int64, at int64) (int64, error)
+	MarkUnread(r Reader, ids []int64) (int64, error)
+	MarkAllRead(r Reader, at int64) (int64, error)
+	RecordDelivery(id int64, channel, state, errText string, at int64) error
+	PruneNotifications(before int64) (int64, error)
 }
 
 // AccountRepo stores managed users and groups. Owned by app/account.

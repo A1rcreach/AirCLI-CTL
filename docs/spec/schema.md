@@ -1,4 +1,4 @@
-# SQLite schema v1 与操作日志
+# SQLite schema 与操作日志
 
 位置 `<root>/.system/state/airctl.db`，root:root 0600，WAL，`foreign_keys=ON`，`busy_timeout=5000`。只有守护进程打开它（`admin install/rollback` 在守护进程停止时操作文件）。
 

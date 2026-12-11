@@ -1,4 +1,4 @@
-// Package api is the v1 contract shared by the airctl client and the airctld
+// Package api is the contract shared by the airctl client and the airctld
 // daemon: framing, request/response envelopes, operation names, typed params
 // and error codes. It depends on the standard library only.
 package api

@@ -19,7 +19,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/etc/sudoers.d/airctl-<user>` | 用户 sudo 授权 drop-in | 同名文件（新版沿用 `airctl-<user>` 命名） | 无需改文件；`user sudo revoke/grant` 可直接管理 |
 | `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
 | `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
-| `/etc/sudoers.d/airctl`（`ALL ALL=(ops) NOPASSWD`）、`/etc/sudoers.d/ops-airctl`（v1） | 旧提权规则 | 无（D3：不再有任何 airctl sudoers 规则） | 手动删除，见 §2 |
+| `/etc/sudoers.d/airctl`（`ALL ALL=(ops) NOPASSWD`）、`/etc/sudoers.d/ops-airctl`（旧版） | 旧提权规则 | 无（D3：不再有任何 airctl sudoers 规则） | 手动删除，见 §2 |
 | `/etc/systemd/system/airctl-broker.socket`、`airctl-broker@.service` | 旧 broker | `airctl.socket` + `airctl.service` | 手动停用并删除，见 §2 |
 
 ## 2. 停旧版、装新版

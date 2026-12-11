@@ -24,7 +24,7 @@ import (
 const SchemaVersion = 1
 
 var migrations = []string{
-	// v1
+	// schema
 	`CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE services(

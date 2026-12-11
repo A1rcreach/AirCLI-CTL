@@ -122,7 +122,7 @@ func (p *Proc) Process(pid uint32) (ports.ProcessInfo, error) {
 }
 
 // UnitOfCgroup returns the innermost .service or .scope unit named in a
-// /proc/<pid>/cgroup file (cgroup v2 line "0::/system.slice/x.service").
+// /proc/<pid>/cgroup file (unified cgroup line "0::/system.slice/x.service").
 func UnitOfCgroup(content string) string {
 	for _, l := range strings.Split(content, "\n") {
 		if !strings.HasPrefix(l, "0::") {

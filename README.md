@@ -21,7 +21,7 @@ sudo airctl admin uninstall             # 停用并删除单元与命令链接�
 
 ## 常用命令
 
-完整命令树见 `docs/spec/cli-v1.md`。写命令需要 `--yes` 或交互确认；`--json` 输出原始 API 结果。退出码：0 成功、1 失败、2 参数错误、3 拒绝、4 不存在、5 冲突、6 守护进程不可用。
+完整命令树见 `docs/spec/cli.md`。写命令需要 `--yes` 或交互确认；`--json` 输出原始 API 结果。退出码：0 成功、1 失败、2 参数错误、3 拒绝、4 不存在、5 冲突、6 守护进程不可用。
 
 ```sh
 airctl whoami
@@ -44,7 +44,7 @@ harness（`test/harness/`）在独立的 cgroup 和 PID/mount/net/uts/ipc/cgroup
 ## 文档
 
 - `ARCHITECTURE.md`：当前架构速览（模块、依赖规则、安全模型）。
-- `docs/architecture/target-architecture.md`：架构分析、决定 D1–D9、阶段计划。
-- `docs/spec/`：CLI v1、API v1、SQLite schema v1、systemd D-Bus 接口清单（限 systemd 255）、验收场景。
+- `docs/architecture/architecture.md`、`modules.md`、`schema.md`：分层、模块、表结构/API/CLI、实施阶段。
+- `docs/spec/`：CLI、API、SQLite schema、systemd D-Bus 接口清单（限 systemd 255）、验收场景。
 - `docs/operations/manual-migration.md`：从 Python 版手动迁移的清单。
 - `docs/archive/python/`：Python 版的历史文档（不描述当前实现）。

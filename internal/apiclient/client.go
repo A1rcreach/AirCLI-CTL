@@ -1,4 +1,4 @@
-// Package apiclient connects to airctld and performs API v1 calls.
+// Package apiclient connects to airctld and performs API calls.
 package apiclient
 
 import (

@@ -28,6 +28,8 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/app/svc/bad.go:exec":           false, // os/exec outside execx
 		"internal/platform/foo/bad.go:systemctl": false,
 		"cmd/tool/bad.go:shell":                  false,
+		"internal/api/bad.go:version":            false, // V2 identifier and comment
+		"docs/architecture/x.md:version":         false,
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule
@@ -44,6 +46,19 @@ func TestCheckerCatchesViolations(t *testing.T) {
 				}
 				return s
 			}(), "; "))
+		}
+	}
+}
+
+func TestVersionMarker(t *testing.T) {
+	for s, want := range map[string]bool{
+		"v2": true, "API v1": true, "ServiceV2": true, "schema_v2": true, "spec-v2.md": true, "(v3)": true,
+		"dbus/v5": true, // only import paths are exempt, by the caller
+		"dev":     false, "v2.cred": true, "1.0.0": false, "nv12": false, "svc": false, "systemd 255": false,
+		"≥v250": true, "uuid": false, "level": false,
+	} {
+		if got := HasVersionMarker(s); got != want {
+			t.Errorf("HasVersionMarker(%q) = %v, want %v", s, got, want)
 		}
 	}
 }

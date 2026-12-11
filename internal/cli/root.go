@@ -1,4 +1,4 @@
-// Package cli is the thin airctl client: parse flags, send one API v1
+// Package cli is the thin airctl client: parse flags, send one API
 // request, render the result. It never touches system files.
 package cli
 

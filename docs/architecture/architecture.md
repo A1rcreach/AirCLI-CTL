@@ -1,13 +1,13 @@
-# airctl 架构重设计 v2（总纲）
+# airctl 架构（总纲）
 
 > 日期：2026-12-11　分支：`security/privileged-broker`（本地，未推送）　状态：**设计已定稿，待逐阶段实施**
 >
-> 本文取代 `target-architecture.md`（后者保留为历史分析）。配套文档：
-> - `redesign-v2-modules.md`：每个模块的职责、包路径、Go 接口、依赖规则、验收标准；
-> - `redesign-v2-schema.md`：SQLite schema v2、API v2 操作表、CLI 命令面。
+> 配套文档：
+> - `modules.md`：每个模块的职责、包路径、Go 接口、依赖规则、验收标准；
+> - `schema.md`：SQLite schema、API 操作表、CLI 命令面。
 >
 > 基本立场（用户决定）：
-> - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容当前 Go 代码的包结构和 API v1。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md` 在 P8 重写）。
+> - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容此前 Go 代码的包结构和 API。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md` 在 P8 重写）。
 > - **对现有代码不信任**：现有模块只当参考实现。凡与本文冲突的，按 §6 清单删除或重写，不做适配层、不留别名。
 > - **产品定位改为"登记 + 监管"**：airctl 管理它登记的服务；没登记的东西**不阻止**，但**一定看得见**（监控模块列出"未登记"）。
 > - systemd 只走 D-Bus（`org.freedesktop.systemd1`），禁止解析 systemctl 文本，禁止 `sh -c`。
@@ -21,7 +21,7 @@
 3. **服务 spec 是契约**：运行身份、单元配置、监控范围、凭据绑定、期望状态、`depends_on`（只预留）都是一等字段；systemd / nohup 是 `port.Backend` 后面的适配器，负责把 spec 翻译成各自的产物。
 4. **一个策略入口**：每个请求在 `app/core.Dispatcher` 里**只求值一次** `policy.Evaluate(Subject, Op, Resource)`；用例模块拿到的是已授权的 `Grant`，代码层面**无法**再做第二次授权（模块不能 import `app/policy`，`Subject` 上也没有 `Admin` 字段）。支持按组授权（`policy_grants` 表）。
 5. **新增三个模块**：`monitor`（扫描 `/aircreach`，已登记/未登记分列，外部路径依赖报告，只报告不阻止，兼部署后健康检查）、`secret`（库里只存 `secret://` 引用，真值用 systemd-creds 加密落盘，`LoadCredentialEncrypted` 交付）、`notify`（多通道接口，首版站内通知 + 已读/未读 + CLI + 本地页面；email 只留接口槽）。
-6. **reconcile** 沿用正在实现的 COD-6 设计（纯函数 `Diff` + `report|apply|auto` 三档 + 绑定观测指纹的计划），把输入改为 v2 spec 契约，自动纠正仍是显式可选模式。
+6. **reconcile** 沿用已实现的 reconcile 设计（纯函数 `Diff` + `report|apply|auto` 三档 + 绑定观测指纹的计划），输入改为 spec 契约，自动纠正仍是显式可选模式。
 7. **不做**：备份、spec 版本号、依赖强制/排序、告警、email 发送。
 
 ---
@@ -30,7 +30,7 @@
 
 ```
 任意本地用户 ── airctl（L6 cli，无特权）──┐
-任意本地用户 ── airctl ui（L6 webui，无特权，127.0.0.1）──┤  API v2：长度前缀 JSON，unix socket
+任意本地用户 ── airctl ui（L6 webui，无特权，127.0.0.1）──┤  API：长度前缀 JSON，unix socket
                                                          ▼
                           /run/airctl/api.sock（0666，systemd socket 激活）
                                                          │ SO_PEERCRED → uid/gid/pid
@@ -159,7 +159,7 @@ cmd/airctl：new(sqlite.DB) / new(systemd.Manager) / backend.NewSystemd(...) →
 
 - **端口由应用拥有**：端口的方法集合、错误语义（`port.ErrNotFound`、`port.ErrConflict`、`port.ErrUnsupported`）、数据类型都按用例需要定义；适配器不能往端口里"塞"自己方便的方法。新增方法必须先有用例需要。
 - **端口放在独立的 L2 包而不是 `app/ports`**：这样适配器 import 的是一个比自己低的层（L2），不是"上面那层里的一个子包"，分层图上没有向上的箭头。语义所有权写在每个接口的注释里（`// Owned by app/<module>`）。
-- **大 `Tx` 接口拆分**：v1 的 `ports.Tx` 一个接口 40+ 方法。v2 按聚合拆为 `ServiceRepo`、`ApprovalRepo`、`AccountRepo`、`KeyRepo`、`PolicyRepo`、`SecretRepo`、`NotificationRepo`、`MonitorRepo`、`DriftRepo`、`OpRepo`、`AuditRepo`、`EventRepo`；`port.Tx` 只是这些的组合。用例模块的 `Deps` 只声明自己用到的那几个仓库接口，便于假实现。
+- **大 `Tx` 接口拆分**：旧的 `ports.Tx` 一个接口 40+ 方法，现按聚合拆为 `ServiceRepo`、`ApprovalRepo`、`AccountRepo`、`KeyRepo`、`PolicyRepo`、`SecretRepo`、`NotificationRepo`、`MonitorRepo`、`DriftRepo`、`OpRepo`、`AuditRepo`、`EventRepo`；`port.Tx` 只是这些的组合。用例模块的 `Deps` 只声明自己用到的那几个仓库接口，便于假实现。
 
 ### 2.5 一个请求的完整路径
 
@@ -182,27 +182,27 @@ daemon.handleConn
 
 ---
 
-## 3. 模块总览（细节见 `redesign-v2-modules.md`）
+## 3. 模块总览（细节见 `modules.md`）
 
 | 模块 | 层/包 | 状态 |
 |---|---|---|
-| 契约 | L0 `api` | 重写为 v2（op 表增加 Sensitive/Resource 元数据；新增 monitor/secret/notify/policy grant op） |
+| 契约 | L0 `api` | 重写（op 表增加 Sensitive/Resource 元数据；新增 monitor/secret/notify/policy grant op） |
 | 访问模型 | L1 `domain/access` | 新建（取代 `authz.Principal` 等类型） |
 | 服务契约 | L1 `domain/service` | 重写 |
 | 单元渲染 | L1 `domain/unit` | 新建（从 `domain/service.RenderUnit` 拆出） |
-| reconcile 规则 | L1 `domain/reconcile` | 沿用 COD-6，输入改为 v2 spec |
+| reconcile 规则 | L1 `domain/reconcile` | 沿用已有实现，输入改为 spec 契约 |
 | secret 引用 | L1 `domain/secretref` | 新建 |
 | 监控/通知模型 | L1 `domain/monitor`、`domain/notify` | 新建 |
 | 端口 | L2 `port` | 由 `app/ports` 重写拆分 |
-| 后端适配器 | L3b `adapter/backend/{systemd,nohup}` | 新建（systemd 由 `app/service` + `platform/unitfiles` 逻辑重写；nohup v2 只观测） |
-| SQLite | L3b `adapter/sqlite` | 由 `store` 重写，schema v2 |
+| 后端适配器 | L3b `adapter/backend/{systemd,nohup}` | 新建（systemd 由 `app/service` + `platform/unitfiles` 逻辑重写；nohup 只观测） |
+| SQLite | L3b `adapter/sqlite` | 由 `store` 重写为新 schema |
 | systemd-creds | L3b `adapter/creds` | 新建 |
 | 文件监视/扫描 | L3a `adapter/sys/inotify`、L3b `adapter/fswatch`、`adapter/scan` | 新建 |
 | 策略 | L4 `app/policy` | 新建（取代 `authz` + `service.privileged/authorize`） |
 | 用例 | L4 `app/*` | service 重写；reconcile/monitor/secret/notify 新建；其余迁移 |
 | 聚合/分派 | L4 `app/core` | 由 `app/modules` + daemon 的授权/审计部分重写 |
 | 守护进程 | L5 `daemon` | 瘦身：不再 import authz，不再自己写审计 |
-| 客户端 | L6 `cli`、`webui` | cli 按 v2 命令面重写；webui 新建（通知页） |
+| 客户端 | L6 `cli`、`webui` | cli 按新命令面重写；webui 新建（通知页） |
 
 ---
 
@@ -220,15 +220,15 @@ daemon.handleConn
 
 | 阶段 | 内容 | 退出条件 |
 |---|---|---|
-| **P-1** | 等 COD-6（reconcile，当前工作区未提交）在**现有布局**上完成并提交 | COD-6 测试通过并提交；本设计不与其抢改同一批文件 |
+| **P-1** | reconcile 首版在旧布局上完成并提交 | 已完成（82a2801、a94580b、af75db4） |
 | **P1 骨架搬迁** | 包改名/分层：`app/ports`→`port`（拆聚合仓库）、`store`→`adapter/sqlite`、`platform/*`→`adapter/*`、`fsx/execx`→`adapter/sys/*`、D-Bus 低层抽到 `adapter/sys/dbusx`；新 allow-map 与新 archtest 规则 | `go vet`、全部单测、archtest（含全部反例）通过；行为不变 |
 | **P2 单一策略入口** | 新建 `domain/access`、`app/policy`、`app/core.Dispatcher`；删 `internal/authz`、`service.privileged/authorize`、daemon 内授权与审计；`policy_grants` 表与 `policy.grant/revoke/explain` | 每个 op 都有内置规则与资源载入器（启动自检）；AST 规则 `policy-entry` 通过；权限矩阵测试（§modules 3.6）全绿 |
-| **P3 spec 契约 + 后端** | `domain/service` v2、`domain/unit`、`port.Backend`、`adapter/backend/systemd`、`adapter/backend/nohup`（只观测）、schema v2 的 `services` | 渲染 golden 测试；真实 systemd harness 跑 install/start/stop/uninstall；nohup 后端对写能力返回 `AIR-UNSUPPORTED` |
-| **P4 reconcile 对接 v2** | `reconcile.Target` 由 v2 spec 构造；`drift_state` 表；漂移→通知 | COD-6 的验收全部在 v2 上复跑通过 |
+| **P3 spec 契约 + 后端** | `domain/service` 契约、`domain/unit`、`port.Backend`、`adapter/backend/systemd`、`adapter/backend/nohup`（只观测）、新 schema 的 `services` | 渲染 golden 测试；真实 systemd harness 跑 install/start/stop/uninstall；nohup 后端对写能力返回 `AIR-UNSUPPORTED` |
+| **P4 reconcile 对接 spec 契约** | `reconcile.Target` 由 spec 契约构造；`drift_state` 表；漂移→通知 | reconcile 首版的验收全部在新结构上复跑通过 |
 | **P5 secret** | `domain/secretref`、`adapter/creds`、`app/secret`、`__credexec`、审计脱敏、staging 清扫 | §modules 6 的"秘密不出现"扫描测试通过；轮换崩溃套件通过 |
 | **P6 monitor** | inotify 浅层监视 + 定时全量扫描、外部依赖发现、`monitor.check` | §modules 4 验收 |
 | **P7 notify** | `domain/notify`、`app/notify`、站内通道、CLI、`webui` 通知页；email 槽 | §modules 7 验收 |
-| **P8 收尾** | `docs/spec/*-v2`、重写 `ARCHITECTURE.md`、重写手动迁移清单（含 komari-agent 专用账号与新 token）、验收套件与崩溃套件覆盖全部新写 op | `scripts/check.sh` + harness 全绿 |
+| **P8 收尾** | 重写 `docs/spec/*`、重写 `ARCHITECTURE.md`、重写手动迁移清单（含 komari-agent 专用账号与新 token）、验收套件与崩溃套件覆盖全部新写 op | `scripts/check.sh` + harness 全绿 |
 | **S7 服务器切换** | 维护窗口执行手动迁移 | **需要用户单独授权**，不在本计划默认范围 |
 
 每个阶段一个或几个本地提交；不推送、不部署。
@@ -245,7 +245,7 @@ daemon.handleConn
 | `internal/daemon` 的 `authz.Check` 调用与 `audit()` | **重写** | daemon 只做传输；授权与审计在 `app/core.Dispatcher` |
 | `internal/app/modules` | **重写为 `app/core`** | 增加 OpDef（资源载入器 + 写标记）、Dispatcher、Scheduler、启动自检 |
 | `internal/app/ports`（单个 40+ 方法的 `Tx`） | **重写为 L2 `internal/port`** | 消除"适配器 import 上层子包"的向上依赖；按聚合拆分接口 |
-| `internal/store` | **重写为 `adapter/sqlite`，schema v2** | 与其它适配器同层同规则；新表（secrets、notifications、monitor_*、policy_grants、drift_state）；`services.spec` 不再可能含秘密 |
+| `internal/store` | **重写为 `adapter/sqlite`，新 schema** | 与其它适配器同层同规则；新表（secrets、notifications、monitor_*、policy_grants、drift_state）；`services.spec` 不再可能含秘密 |
 | `internal/platform/*` | **搬迁为 `adapter/*`** | 命名与层号一致；`systemd` 拆成 `sys/dbusx`（总线细节）+ `adapter/systemd`（`port.Units`） |
 | `platform/unitfiles` 与 `app/service/lifecycle.go` 中的 unit 写入/启停编排 | **重写进 `adapter/backend/systemd`** | 后端适配器统一"spec → 产物 → 落地 → 观测"，service 用例不再知道 unit 文件 |
 | `domain/service.Spec`（扁平字段 + Registration-only 字段混在一起） | **重写** | 改为契约：`Run`、`Exec`、`Unit`、`Credentials`、`Monitor`、`Desired`、`DependsOn` 分组；`Origin` 决定哪些组必填 |
@@ -255,12 +255,12 @@ daemon.handleConn
 | `app/effects` | **并入 `app/journal/undo`** | 撤销步骤执行属于 journal，不是一个独立"模块" |
 | `internal/release` | **重写为 `app/install`（L4 本地用例）** | 现在直接 import platform/store，绕过端口；改为只用端口，由 `cmd/airctl admin` 调用 |
 | `app/system/events.go` 的事件发布 | **保留，接口移到 `kit.Publisher`** | 事件流仍需要；与通知明确分开 |
-| `api` v1 的 `ServiceInfo.Privileged`、`ServiceRegisterParams`（paths/ports/containers 平铺） | **重写** | 改为 `ServiceInfo.Facts` 与 v2 spec 的 `Monitor` 组 |
-| `cli` 命令树 | **重写** | 跟随 API v2；新增 `monitor`、`secret`、`notify`、`policy grant` |
+| `api` 旧的 `ServiceInfo.Privileged`、`ServiceRegisterParams`（paths/ports/containers 平铺） | **重写** | 改为 `ServiceInfo.Facts` 与 spec 的 `Monitor` 组 |
+| `cli` 命令树 | **重写** | 跟随新 API；新增 `monitor`、`secret`、`notify`、`policy grant` |
 | `testkit/fakes`（一个大假 Tx） | **重写** | 跟随端口拆分，每个仓库一个内存实现 |
-| `docs/spec/*-v1.md` | **P8 以 v2 取代** | 与代码同步 |
-| COD-6 的 `app/reconcile/loop.go` 中 `allowAuto()` | **删除** | 第三处授权判断；改由内部主体经 `reconcile.correct` 走唯一策略入口 |
-| COD-6 新增的 `platform/procfs`、`domain/reconcile`、`domain/service/desired.go`、`app/reconcile`（plan/apply/observe） | **保留并搬迁**（`adapter/sys/procfs` + `adapter/procs`；`domain/reconcile`；`Desired` 并入 v2 spec） | 设计与本文一致，只改包位置与输入类型 |
+| `docs/spec/*.md` | **P8 重写** | 与代码同步 |
+| reconcile 首版 `app/reconcile/loop.go` 中 `allowAuto()` | **删除** | 第三处授权判断；改由内部主体经 `reconcile.correct` 走唯一策略入口 |
+| reconcile 首版新增的 `platform/procfs`、`domain/reconcile`、`domain/service/desired.go`、`app/reconcile`（plan/apply/observe） | **保留并搬迁**（`adapter/sys/procfs` + `adapter/procs`；`domain/reconcile`；`Desired` 并入 spec 契约） | 设计与本文一致，只改包位置与输入类型 |
 
 ---
 
@@ -279,20 +279,20 @@ daemon.handleConn
 
 | 风险 | 说明 | 缓解 / 下一步 |
 |---|---|---|
-| **服务器 systemd 255 未实测** | 本机 harness 是 systemd 257；只对照过 255 的 D-Bus 接口清单。v2 新依赖：`LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 属性 | S7 前只读预检：`systemd --version`、`busctl introspect`、`systemd-creds has-tpm2`、`systemd-creds encrypt` 一个测试值再 `decrypt`；把 255 的结果写进 `docs/spec/systemd-dbus.md` |
-| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件** | v1 的 `key generate` 先生成后登记 | v2 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
+| **服务器 systemd 255 未实测** | 本机 harness 是 systemd 257；只对照过 255 的 D-Bus 接口清单。新依赖：`LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 属性 | S7 前只读预检：`systemd --version`、`busctl introspect`、`systemd-creds has-tpm2`、`systemd-creds encrypt` 一个测试值再 `decrypt`；把 255 的结果写进 `docs/spec/systemd-dbus.md` |
+| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件** | 旧的 `key generate` 先生成后登记 | 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
 | komari-agent token 经命令行参数传入 | 若 komari-agent 只支持 `-t <token>` 参数，`__credexec` 注入后 token 仍出现在 `/proc/<pid>/cmdline` | 部署前确认 komari-agent 是否支持环境变量/文件读取 token；不支持则在 `/proc` 以 `hidepid=invisible` 挂载并记录为已知限制 |
 | 主机密钥加密的保护范围 | `--with-key=host`（服务器多半无 TPM2）防的是数据库/备份/磁盘副本泄露，防不了已拿到 root 的人 | 文档明确写出；有 TPM2 时用 `--with-key=host+tpm2` |
 | inotify watch 数量 | 只监视浅层（深度 ≤ 2），数量与服务个数同级 | 超过上限时降级为仅定时全量扫描并发一条通知 |
-| 策略收紧带来的行为变化 | v1 任何人可操作"普通服务"；v2 默认只有 admin 与被授予组（安装时种一条 `ops` 组授权） | 手动迁移清单里写明；`policy.explain` 用于排查 |
+| 策略收紧带来的行为变化 | 旧实现中任何人可操作"普通服务"；现默认只有 admin 与被授予组（安装时种一条 `ops` 组授权） | 手动迁移清单里写明；`policy.explain` 用于排查 |
 
 ---
 
 ## 9. 待用户拍板的点（设计里已给默认值）
 
 1. **通知前端形态**：默认 `airctl ui`——以调用者身份运行的本地无特权 HTTP（只监听 127.0.0.1，随机端口 + 一次性 token，经 `ssh -L` 访问），页面只读写通知。备选：不做网页，只做 CLI + TUI。
-2. **nohup 后端能力**：默认 v2 只观测（登记 + 进程/端口/路径监管），不负责启停；如需启停，另行设计（需要 pidfd、降权、日志去向）。
+2. **nohup 后端能力**：默认只观测（登记 + 进程/端口/路径监管），不负责启停；如需启停，另行设计（需要 pidfd、降权、日志去向）。
 3. **"普通服务"由谁操作**：默认 admin + `ops` 组授权；是否保留"任何本地用户都能启停普通服务"。
 4. **komari-agent 专用账号的影响**：面板终端将以 `komari-agent`（nologin）身份运行，原先"面板终端可用（ubuntu 身份）"的能力会消失；是否接受。
-5. **ops sudoers 规则移除（D3）**：沿用 v1 默认（全部移除）。
+5. **ops sudoers 规则移除（D3）**：默认全部移除。
 6. **手动 `service.backup`**：默认原样保留；若按"不做备份"一并删除，只影响一个 op 和一条 CLI 命令。

@@ -1,6 +1,6 @@
-# airctl 架构重设计 v2：模块设计
+# airctl 架构：模块设计
 
-> 总纲见 `redesign-v2.md`（分层、allow-map、阶段、删除清单）；表结构与 op 全表见 `redesign-v2-schema.md`。
+> 总纲见 `architecture.md`（分层、allow-map、阶段、删除清单）；表结构与 op 全表见 `schema.md`。
 > 每个模块固定六项：**职责 / 层与包 / 关键接口 / 数据模型 / 依赖规则 / 验收标准**。验收标准都是可以写成自动化测试的断言；标 `[harness]` 的在真实 systemd 命名空间里跑，其余是单元/集成测试。
 
 目录
@@ -61,7 +61,7 @@ type Spec struct {
 	Unit        UnitConfig    `json:"unit"`        // 单元配置（后端无关的抽象；systemd 后端翻译）
 	Credentials []Credential  `json:"credentials"` // 只含 secret:// 引用，见 §5
 	Monitor     MonitorScope  `json:"monitor"`     // 监控范围
-	Desired     Desired       `json:"desired"`     // reconcile 的期望状态（COD-6）
+	Desired     Desired       `json:"desired"`     // reconcile 的期望状态
 	DependsOn   []string      `json:"depends_on"`  // 预留：存储、校验格式、展示；不强制、不排序、不参与漂移
 }
 
@@ -99,8 +99,8 @@ type Credential struct {
 	Deliver string `json:"deliver"` // "file"（默认）| "env:<KEY>" | "arg:<index>"（后两者经 __credexec 注入，见 §5）
 }
 
-// Desired 沿用 COD-6（desired.go）：State running|stopped、Enabled *bool、Policy report|apply|auto。
-// v2 变化：Ports 从 Desired 移到 Monitor.Ports；DependsOn 提升为 Spec 顶层字段。
+// Desired 沿用 reconcile 首版：State running|stopped、Enabled *bool、Policy report|apply|auto。
+// 变化：Ports 从 Desired 移到 Monitor.Ports；DependsOn 提升为 Spec 顶层字段。
 type Desired struct {
 	State   string `json:"state"`
 	Enabled *bool  `json:"enabled"`
@@ -150,7 +150,7 @@ func TargetDir(root string, s Spec) string             // /aircreach/<kind>/<nam
 | `Desired.Policy` | report/apply/auto（auto 仅 managed 且 Plain） | 只能 report |
 | `Backend` | systemd（nohup 不支持 managed） | systemd 或 nohup |
 
-秘密拒绝规则（取代 v1 的 `HasSecret` 写 0600 方案）：`Exec.Env` 键匹配 `(?i)token|secret|passw|apikey|api_key|auth|credential|private`，或 `Exec.Argv[1:]` 中出现 `--token=…`、`-t` 后跟值等形式 → `AIR-UNSAFE: use credentials`。
+秘密拒绝规则（取代旧的 `HasSecret` 写 0600 方案）：`Exec.Env` 键匹配 `(?i)token|secret|passw|apikey|api_key|auth|credential|private`，或 `Exec.Argv[1:]` 中出现 `--token=…`、`-t` 后跟值等形式 → `AIR-UNSAFE: use credentials`。
 
 ### 1.4 单元渲染（L1 `domain/unit`）
 
@@ -521,7 +521,7 @@ type TreeScanner interface {
 	Walk(ctx context.Context, dir string, l ScanLimits, fn func(ScanEntry) error) (complete bool, err error)
 }
 
-type Processes interface { // COD-6 已有，扩展 Paths
+type Processes interface { // reconcile 首版已有，扩展 Paths
 	Process(pid uint32) (ProcessInfo, error)
 	Listeners() ([]Listener, error)
 	Paths(pid uint32) ([]monitor.ObservedPath, error) // exe、cwd、fd 目标（只 readlink，不打开）
@@ -577,20 +577,20 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 
 比较期望状态（库里的 spec + 已安装产物摘要）与实际状态（后端 Observe + 进程/端口/容器），产出漂移报告；按服务的 `Desired.Policy` 决定每项漂移能否被纠正：`report`（默认，只报告）、`apply`（管理员审阅绑定观测指纹的计划后执行）、`auto`（守护进程自动执行低风险 start/enable，**显式选择**且仅限 Plain 的 managed 服务）。
 
-### 4.2 与 COD-6 的一致性（直接沿用的部分）
+### 4.2 与 reconcile 首版的一致性（直接沿用的部分）
 
 - `domain/reconcile.Diff(Target, Observed) []Drift`、`Drift{Field, Expected, Actual, Action, Risk, Permit, Blocked}`；
 - 动作集合 start/stop/enable/disable 可执行，reinstall/investigate 只提示；
 - 任一高风险漂移阻止 start/enable（"不为说不清来历的 unit 背书"）；
-- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间，只给 admin（v2 改为"给能 apply 的主体"，由 Scope 决定）；
+- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间，只给 admin（现改为"给能 apply 的主体"，由 Scope 决定）；
 - op：`service.set_desired`、`reconcile.plan`、`reconcile.apply`；API 类型 `DriftItem`、`ServicePlan`、`PlanResult`、`ApplyResult`、`Correction`；
-- 触发源：D-Bus `PropertiesChanged`、`JobRemoved`、`UnitFilesChanged`（COD-6 已在 systemd 适配器加上）；`/proc` 观测进程身份与端口归属（COD-6 新增 `platform/procfs`）。
+- 触发源：D-Bus `PropertiesChanged`、`JobRemoved`、`UnitFilesChanged`（systemd 适配器已有）；`/proc` 观测进程身份与端口归属（`adapter/sys/procfs`）。
 
-### 4.3 v2 的变化
+### 4.3 变化
 
-| 项 | COD-6（当前） | v2 |
+| 项 | 首版 | 现在 |
 |---|---|---|
-| Target 来源 | 由 v1 Record 拼字段 | `reconcile.TargetFrom(rec service.Record, facts service.Facts, ids Resolved)`：Run → User/Group/UID/GID；Unit.Name；ArtifactDigest；Exec.Argv；Monitor.Ports/Containers；Desired |
+| Target 来源 | 由旧 Record 拼字段 | `reconcile.TargetFrom(rec service.Record, facts service.Facts, ids Resolved)`：Run → User/Group/UID/GID；Unit.Name；ArtifactDigest；Exec.Argv；Monitor.Ports/Containers；Desired |
 | Observed 来源 | systemd 端口 + procfs | `port.Backend.Observe` + `port.Processes` + `port.Containers`；nohup 后端同样适用（只有 report） |
 | "Plain" 判定 | `service.Plain(...)` 在 domain/service/desired.go | `service.Classify(...).Plain`，同一个函数同时喂给 policy 与 reconcile |
 | 自动纠正的授权 | `Permit` 里硬编码 | `Permit` 仍决定"这项漂移按服务策略属于哪档"；**是否允许执行**由 policy 决定：auto 档由内部主体 `reconciler` 调内部 op `reconcile.correct`（`InternalOnly` + `builtin:internal-auto`），apply 由用户调 `reconcile.apply`（`ServiceOp`/admin） |
@@ -628,7 +628,7 @@ func (m *Module) Run(ctx context.Context, correct func(ctx context.Context, serv
 ### 4.5 数据模型
 
 - `drift_state(service PK, fingerprint, drift JSON, since, checked_at)`；
-- 计划：守护进程内存（与 COD-6 一致），带过期时间（默认 10 分钟），重启即失效（apply 时 `AIR-NOTFOUND: plan expired`）。
+- 计划：守护进程内存（与首版一致），带过期时间（默认 10 分钟），重启即失效（apply 时 `AIR-NOTFOUND: plan expired`）。
 
 ### 4.6 依赖规则
 
@@ -638,7 +638,7 @@ func (m *Module) Run(ctx context.Context, correct func(ctx context.Context, serv
 
 ### 4.7 验收标准
 
-1. COD-6 现有 `domain/reconcile` 单测在 v2 输入类型上原样通过（只改构造方式）。
+1. 首版 `domain/reconcile` 单测在新输入类型上原样通过（只改构造方式）。
 2. `report` 服务：手动 stop 后 ≤ 5s 出现 `state` 漂移事件与一条通知；守护进程不调用任何 Start。
 3. `auto` + Plain：手动 stop → ≤ 5s 内被自动 start；审计里有一条 `user=internal:reconciler op=reconcile.correct rule=builtin:internal-auto`。`[harness]`
 4. `auto` 但服务有 run_as 批准（非 Plain）：`service.set_desired policy=auto` 被拒（`AIR-INVALID`）；绕过（直接改库）后循环也不执行（policy 拒绝，审计记录 deny）。
@@ -680,7 +680,7 @@ type Ref struct{ Name string } // secret://<name>，name = [a-z0-9][a-z0-9._-]{0
 func Parse(s string) (Ref, error)
 func (r Ref) String() string
 // VersionPath is where version v of a secret lives (deterministic, under state).
-func VersionPath(stateDir string, r Ref, v int) string // <state>/secrets/<name>/v<v>.cred
+func VersionPath(stateDir string, r Ref, v int) string // <state>/secrets/<name>/<v>.cred
 ```
 
 ```go
@@ -752,13 +752,13 @@ type SecretSetParams struct {
 5. verify-live：`Creds.Check` 能解密（不回传值）；密文 sha256 与记录一致。
 6. Commit：`secrets`、`secret_versions` 一个事务。明文 `[]byte` 立即清零。
 
-**绑定**：服务 spec 的 `Credentials[i].Ref` 写 `secret://…`；create/update 校验引用存在。`service.install` 时 secret 用例把引用解析成当前版本路径（`unit.Options.CredentialPaths`），渲染成 `LoadCredentialEncrypted=token:/aircreach/.system/state/secrets/komari-agent/token/v2.cred`。
+**绑定**：服务 spec 的 `Credentials[i].Ref` 写 `secret://…`；create/update 校验引用存在。`service.install` 时 secret 用例把引用解析成当前版本路径（`unit.Options.CredentialPaths`），渲染成 `LoadCredentialEncrypted=token:/aircreach/.system/state/secrets/komari-agent/token/3.cred`。
 
 **`env:`/`arg:` 交付**：systemd 本身只交付文件。需要环境变量或命令行参数的程序，渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>` 或 `--arg 3=token`；`__credexec` 读文件、`execve` 目标，没有 shell。`arg:` 方式会让值出现在 `/proc/<pid>/cmdline`，校验时给 warn，并列为开放风险。
 
 **轮换（`secret.rotate`，AdminOnly，Sensitive）**
 1. Begin：计划 = `{name, from:v, to:v+1, services:[绑定且已安装的服务]}`。
-2. 加密新版本到 `v<N+1>.cred`（staging → rename）。
+2. 加密新版本到 `<N+1>.cred`（staging → rename）。
 3. 对每个绑定服务：重新渲染 unit（路径换到新版本）→ `Backend.Install` → 若在运行则 `Restart` → 核对 active。撤销步骤：恢复旧 unit 文本并重启。
 4. Commit：`current=v+1`，旧版本 `state=retiring`。
 5. 清理：`secret.prune NAME` 或下一次启动的维护任务把 `retiring` 且没有任何 unit 引用的版本删除（`retired`）。保留至少一个旧版本直到清理，保证回滚可行。
@@ -979,7 +979,7 @@ type Journal interface {
 }
 ```
 
-- 验收：沿用 v1 崩溃套件；新增"Begin 前崩溃不留 staging 残留"、"恢复报告非空时产生 `journal.recovered` 通知"。
+- 验收：沿用原有崩溃套件；新增"Begin 前崩溃不留 staging 残留"、"恢复报告非空时产生 `journal.recovered` 通知"。
 
 ### 7.4 聚合 `internal/app/core`（L4.3）
 
@@ -1014,7 +1014,7 @@ func Build(d Deps) (*Core, error)
 | `app/auditlog` | audit.list/verify/anchor | 不变；审计字段新增 `rule` |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口；安装时种子 policy 与 `ops` 组授权；创建 `state/secrets`（0700） |
 
-验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；v1 的验收场景（SEC/F 系列）全部按 v2 命令面改写并通过。
+验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
 
 ### 7.7 客户端 `internal/apiclient`、`internal/cli`、`internal/webui`（L6）
 
@@ -1032,9 +1032,9 @@ func Build(d Deps) (*Core, error)
 | `adapter/sys/fsx` | （原语）openat2、sealed chain、原子写 | `platform/fsx` 搬迁 |
 | `adapter/sys/execx` | （原语）唯一的 os/exec：argv、超时、环境白名单、可选 stdin | `platform/execx` 搬迁 + Stdin |
 | `adapter/sys/dbusx` | （原语）systemd1 总线连接、Subscribe、JobRemoved 关联、信号分发 | 从 `platform/systemd` 拆出 |
-| `adapter/sys/procfs` | （原语）/proc 解析 | COD-6 `platform/procfs` 搬迁 |
+| `adapter/sys/procfs` | （原语）/proc 解析 | `platform/procfs` 搬迁 |
 | `adapter/sys/inotify` | （原语）inotify | 新建 |
-| `adapter/sqlite` | 全部 `*Repo`、`port.Store` | `store` 重写，schema v2 |
+| `adapter/sqlite` | 全部 `*Repo`、`port.Store` | `store` 重写为新 schema |
 | `adapter/systemd` | `port.Units`（观测、列 unit、临时单元、Watch） | `platform/systemd` 重写 |
 | `adapter/backend/systemd` | `port.Backend` | 新建（吸收 `platform/unitfiles`） |
 | `adapter/backend/nohup` | `port.Backend`（只 Observe） | 新建 |
@@ -1044,7 +1044,7 @@ func Build(d Deps) (*Core, error)
 | `adapter/privdrop` | `port.Dropped` | 搬迁 |
 | `adapter/fswatch` | `port.TreeWatcher` | 新建 |
 | `adapter/scan` | `port.TreeScanner` | 新建 |
-| `adapter/procs` | `port.Processes` | COD-6 逻辑搬迁 + Paths/All |
+| `adapter/procs` | `port.Processes` | reconcile 首版逻辑搬迁 + Paths/All |
 | `adapter/docker` | `port.Containers`、`port.ContainerMounts` | 搬迁 + Mounts |
 | `adapter/journald` | `port.Anchor`、`port.Logs` | 搬迁 |
 | `adapter/sshdcfg`、`adapter/keygen`、`adapter/dpkg` | 对应端口 | 搬迁 |

@@ -1,6 +1,6 @@
-# CLI v1
+# CLI
 
-一个二进制 `airctl`。除 `admin install|uninstall|rollback` 与隐藏的 `daemon`、`__privdrop` 外，所有命令都是**瘦客户端**：解析参数 → 发 API v1 请求 → 渲染结果。客户端不读写任何系统文件（`--recipe` 例外：读调用者自己能读的 JSON 配方，转成请求参数）。
+一个二进制 `airctl`。除 `admin install|uninstall|rollback` 与隐藏的 `daemon`、`__privdrop` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写任何系统文件（`--recipe` 例外：读调用者自己能读的 JSON 配方，转成请求参数）。
 
 全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认 `/run/airctl/api.sock`）。
 
@@ -78,7 +78,7 @@ airctl daemon                                   # 隐藏，由 systemd 启动
 
 ## 与 Python 版的差异（不保留别名，不导入旧数据）
 
-| Python 版 | v1 |
+| Python 版 | Go 版 |
 |---|---|
 | `bot add/list/show/remove/rotate/key-cleanup` | `user … --kind bot`、`key …` |
 | `service list`、`service-list`、`systemd list`、`list` | `service list [--all]` |
@@ -95,4 +95,4 @@ airctl daemon                                   # 隐藏，由 systemd 启动
 
 旧数据不提供导入命令，部署时按 `docs/operations/manual-migration.md` 手动迁移。
 
-删除（不再提供）：`install --type binary`（任意 URL 下载执行，攻击面大于价值）、`migrate`、旧的 `plan`/`reconcile`（新的 `reconcile plan/apply` 见上，设计见 `ARCHITECTURE.md`）、`ssh export/migrate/adopt-all-users`、`config`。理由见 `docs/architecture/target-architecture.md` §1.3 D2/D4。
+删除（不再提供）：`install --type binary`（任意 URL 下载执行，攻击面大于价值）、`migrate`、旧的 `plan`/`reconcile`（新的 `reconcile plan/apply` 见上，设计见 `ARCHITECTURE.md`）、`ssh export/migrate/adopt-all-users`、`config`。理由见 `docs/spec/README.md` 的 D2/D4。

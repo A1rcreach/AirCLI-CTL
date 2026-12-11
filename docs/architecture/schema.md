@@ -1,14 +1,14 @@
-# airctl 架构重设计 v2：SQLite schema v2、API v2 op 表、CLI 命令面
+# airctl 架构：SQLite schema、API op 表、CLI 命令面
 
-> 总纲见 `redesign-v2.md`，模块细节见 `redesign-v2-modules.md`。
-> schema v2 是**全新库**：不从 v1 升级、不带迁移代码（`meta.schema_version='2'`，守护进程遇到别的值拒绝启动）。v1 数据在部署时按手动迁移清单重建。
+> 总纲见 `architecture.md`，模块细节见 `modules.md`。
+> 这是**全新库**：不从旧库升级、不带迁移代码，也没有 schema 版本号或迁移表。旧数据在部署时按手动迁移清单重建。
 
-## 1. SQLite schema v2
+## 1. SQLite schema
 
 位置不变：`/aircreach/.system/state/airctl.db`（root 0600，目录 0700，WAL，`foreign_keys=ON`）。只有 `adapter/sqlite` 能打开它。
 
 ```sql
-CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- schema_version=2, instance_id
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- instance_id
 
 -- 策略 ------------------------------------------------------------------
 CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);         -- admin_users / admin_groups（JSON 数组）
@@ -27,7 +27,7 @@ CREATE TABLE services(
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
-  spec TEXT NOT NULL,                -- v2 契约 JSON；不可能含秘密（只有 secret:// 引用）
+  spec TEXT NOT NULL,                -- spec 契约 JSON；不可能含秘密（只有 secret:// 引用）
   revision INTEGER NOT NULL,         -- CAS，不是版本号
   installed INTEGER NOT NULL DEFAULT 0,
   artifact_digest TEXT NOT NULL DEFAULT '',
@@ -59,7 +59,7 @@ CREATE TABLE secrets(
 CREATE TABLE secret_versions(
   name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
   version INTEGER NOT NULL,
-  path TEXT NOT NULL,                -- state/secrets/<name>/v<N>.cred
+  path TEXT NOT NULL,                -- state/secrets/<name>/<N>.cred
   cipher_sha256 TEXT NOT NULL,       -- 密文摘要
   state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
   created_at INTEGER NOT NULL,
@@ -70,7 +70,7 @@ CREATE TABLE secret_bindings(        -- 由 services 写入时同步维护（同
   credential TEXT NOT NULL,
   PRIMARY KEY(secret, service, credential));
 
--- 账号与密钥（与 v1 同义） --------------------------------------------------
+-- 账号与密钥（与旧库同义） --------------------------------------------------
 CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE ssh_keys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
@@ -146,11 +146,11 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-v1 → v2 对照（只给手动迁移参考，没有代码）：`unit_backups` → `artifact_originals`；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
+旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` → `artifact_originals`；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
 
-文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/v<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
+文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
-## 2. API v2 op 表
+## 2. API op 表
 
 类别列即 `app/policy` 内置类别；★ = 新增 op；S = Sensitive；W = 写；资源列是资源载入器载入的东西。
 
@@ -191,7 +191,7 @@ v1 → v2 对照（只给手动迁移参考，没有代码）：`unit_backups` �
 
 `notify.mark_*` 与 `monitor.scan` 只写自己的表，不进 journal（没有外部副作用），但仍走单写锁与审计。
 
-## 3. CLI 命令面（v2 新增/变化部分）
+## 3. CLI 命令面（新增/变化部分）
 
 ```
 airctl service create NAME --kind K [--backend systemd] --exec ARG... [--workdir D] [--env K=V]... [--env-path K=REL]...

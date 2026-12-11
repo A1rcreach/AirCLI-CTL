@@ -1,6 +1,6 @@
 # 架构速览（Go 版）
 
-详细分析和决定见 `docs/architecture/target-architecture.md`；接口契约见 `docs/spec/`。
+目标架构见 `docs/architecture/architecture.md`（模块见 `modules.md`，表结构/API/CLI 见 `schema.md`）；接口契约见 `docs/spec/`。
 
 ## 进程与信任边界
 

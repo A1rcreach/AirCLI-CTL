@@ -9,9 +9,10 @@ from urllib.parse import unquote, urlsplit
 
 from ..domain import kinds
 from ..platform import manifest_store as manifest_mod
-from ..domain.errors import UnsafePathError, ValidationError
+from ..domain.errors import ValidationError
 from ..domain.validation import validate_apt_package, validate_instance_name, validate_url
-from ..platform import fs, privileges, shell
+from ..broker import client as broker_client
+from ..platform import fs, shell
 from . import scaffolder
 
 
@@ -76,7 +77,7 @@ class AptInstaller(BaseInstaller):
                 "note": "apt 系统级安装"}
 
     def execute(self, ctx, name, info, **kw):
-        privileges.request_privileged(ctx, "apt.install", {"package": info["package"]})
+        broker_client.request(ctx, "apt.install", {"package": info["package"]})
         return 0
 
 

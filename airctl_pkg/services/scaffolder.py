@@ -1,11 +1,10 @@
 """建服务目录：需求由调用方的探测结果/用户配置给出，不存在固定子目录。"""
-import os
 
 from ..domain import kinds
 from ..domain.errors import ValidationError
 from ..domain.validation import validate_relative_path
+from ..broker import client as broker_client
 from ..platform import fs, privileges
-from .. import settings
 
 
 def create_skeleton(ctx, kind, name, directories=()):
@@ -27,16 +26,8 @@ def create_skeleton(ctx, kind, name, directories=()):
             candidate.relative_to(target)
         except ValueError as exc:
             raise ValidationError(f"目录越出服务目标：{candidate}") from exc
-    if privileges.is_root():
-        # 目录属主与权限按 KindSpec 取：system/env 类 2750（root 所有、
-        # ops 只读），server/container/workspace 类 2770（root 所有），
-        # agents 类 0755（ops 所有，不带 setgid）。
-        # ensure_dir 还会按组件逐层再算一遍，这里是调用方显式表态。
-        spec = kinds.KINDS[kind]
-        for rel in rels:
-            fs.ensure_dir(ctx.root / rel, root=ctx.root, owner=spec.owner, group=ctx.group,
-                          mode=spec.dir_mode)
-    else:
-        privileges.request_privileged(ctx, "fs.ensure_dirs",
-                                      {"paths": rels, "group": ctx.group})
+    # 目录属主与权限由 broker 按分类决定（.system 2750、agents 0755 ops
+    # 所有、其余 2770 root:ops），调用方不能指定；root 与非 root 走同一
+    # 条 fd 安全路径（root 进程内直接调 broker）。
+    broker_client.request(ctx, "fs.ensure_dirs", {"paths": rels})
     return target

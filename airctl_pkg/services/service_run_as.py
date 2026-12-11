@@ -38,8 +38,6 @@
 秘密（live ExecStart 里的 -t 参数）只在内存里，永不进清单、
 日志、事件或文档。
 """
-import hashlib
-import os
 import pwd
 from dataclasses import replace as _replace_spec
 from pathlib import Path
@@ -56,26 +54,18 @@ from ..events.services import emitter as events_emitter
 from ..platform import manifest_store as manifest
 from ..plugins import default_lifecycle_backend
 
-_SYSTEMD_UNIT_DIR = Path("/etc/systemd/system")
 # live Environment 里由 environment_paths 派生的键：重渲染时由
 # render_unit 按 environment_paths 重新算，不进 spec.environment
 #（否则 unit 里会出现两行 Environment=HOME）。
 _DERIVED_ENV_KEYS = ("HOME", "TMPDIR")
 
 
-def _invoker():
-    """原始调用方（Phase 18 同款来源）：SUDO_USER 或当前用户名。
-
-    只作 run_as.approved_by 的注释——权限判断只认例外本身，
-    不认 approved_by 的名字（环境变量可伪造）。
-    """
-    sudo_user = (os.environ.get("SUDO_USER") or "").strip()
-    if sudo_user:
-        return sudo_user
-    try:
-        return pwd.getpwuid(os.geteuid()).pw_name
-    except Exception:
-        return "unknown"
+def _invoker(ctx):
+    """原始调用方：broker 按 SO_PEERCRED 认定的账户名（只作清单注释；
+    权威批准记录在 broker 状态里，approved_by 也由 broker 自己记）。"""
+    from ..broker import client as broker_client
+    caller = broker_client.request(ctx, "broker.whoami", {})["caller"]
+    return caller.get("user") or f"uid{caller.get('uid')}"
 
 
 def _resolve_identity(user, group):
@@ -110,12 +100,8 @@ def _emit(ctx, kind, unit, payload):
                         subject=unit, payload=payload)
 
 
-def _unit_hash(unit_name):
-    try:
-        return hashlib.sha256(
-            (_SYSTEMD_UNIT_DIR / unit_name).read_bytes()).hexdigest()
-    except OSError:
-        return ""
+def _unit_hash(backend, unit_name):
+    return backend.unit_hash(unit_name)
 
 
 def set_service_run_as(ctx, name, user=None, group=None, reason="",
@@ -173,7 +159,7 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
         new_identity = (target_user, target_group)
     exception = None if clear else RunAsException(
         user=new_identity[0], group=new_identity[1],
-        reason=reason, approved_by=_invoker())
+        reason=reason, approved_by=_invoker(ctx))
     unit = record.service_unit
     installed = bool(unit) and unit.startswith("airctl-")
     if unit and not installed:
@@ -190,9 +176,16 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
             "请确认后用 --yes 重新执行。",
             safe_detail="请确认后用 --yes 重新执行。")
     if not installed:
-        # 未装 unit：只写清单里的例外，下次 install 时生效。
+        # 未装 unit：批准记录写进 broker（绑定当前规格），清单里的例外
+        # 只是说明；下次 install 时 broker 按批准记录放行。
         new_spec = _replace_spec(old_spec, user=new_identity[0],
                                  group=new_identity[1], run_as=exception)
+        backend = backend or default_lifecycle_backend(ctx)
+        if clear:
+            backend.revoke_run_as(name)
+        else:
+            backend.approve_run_as(_replace_spec(new_spec, run_as=None,
+                                                 sandbox=None), reason)
         records = manifest.load_manifest(ctx)
         for item in records:
             if item.name == name:
@@ -211,7 +204,7 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
                           "group": new_identity[1]}}
     backend = backend or default_lifecycle_backend(ctx)
     for method in ("read_unit", "show_unit", "install", "restart",
-                   "status"):
+                   "status", "unit_hash", "approve_run_as", "revoke_run_as"):
         if not callable(getattr(backend, method, None)):
             raise ServiceManagerError(
                 f"生命周期后端缺少重渲染需要的方法：{method}")
@@ -263,8 +256,11 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
         run_as=exception, exec_start=public_prefix,
         environment=_filtered_live_environment(parsed))
     has_secret = units_domain.exec_start_has_secret(live_argv)
-    # 3) 重渲染 unit（插件在特权侧再验一遍例外；失败时插件自己
-    # 回滚 unit 文件，清单还没动）。
+    # 3) 批准记录（仅管理员；绑定渲染 spec 的 ExecStart/目录/环境），
+    # 再重渲染 unit（broker 按批准记录放行；失败时 broker 回滚 unit
+    # 文件，清单还没动）。
+    if not clear:
+        backend.approve_run_as(_replace_spec(new_spec, run_as=None), reason)
     try:
         result = backend.install(new_spec)
     except Exception as exc:
@@ -284,6 +280,8 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
         def _undo_install():
             backend.install(old_render_spec)
             backend.restart(name)
+            if not clear:
+                backend.revoke_run_as(name)
 
         tx.compensate(_undo_install, "恢复旧运行身份的 unit")
     # 4) 重启（新 User 只在新进程上生效），核对 active 与 MainPID 变化。
@@ -306,11 +304,13 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
     for item in records:
         if item.name == name:
             item.spec = manifest_spec
-            item.unit_hash = _unit_hash(new_unit)
+            item.unit_hash = _unit_hash(backend, new_unit)
             item.environment = dict(manifest_spec.environment)
             item.exec_start_has_secret = has_secret
             item.status = "active"
     manifest.save_manifest(ctx, records)
+    if clear:
+        backend.revoke_run_as(name)
     _emit(ctx, "service.run_as_set", new_unit,
           {"service": name, "user": new_identity[0],
            "group": new_identity[1], "reason": reason,
@@ -327,5 +327,5 @@ def _set_run_as_inner(ctx, name, user=None, group=None, reason="",
                   "main_pid": after.get("MainPID"),
                   "active_state": after.get("ActiveState")},
         "restart": restarted,
-        "unit_hash": _unit_hash(new_unit),
+        "unit_hash": _unit_hash(backend, new_unit),
     }

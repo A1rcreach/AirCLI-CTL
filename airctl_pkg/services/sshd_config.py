@@ -197,6 +197,7 @@ def _set_inner(ctx, setting, value, yes=False, plugin=None, plan_only=False):
             safe_detail=f"锁定文件：{pin_file}（{key}={pin_value}）；"
                         "sshd 按字典序取第一个值，写入 99-airctl.conf "
                         "不会生效。")
+    old_drop_in_value = (drop_in.get("settings") or {}).get(key)
     same_pin = ssh_domain.find_pinning_file(pins, key)
     if same_pin is not None:
         pin_file, pin_value = same_pin
@@ -212,7 +213,6 @@ def _set_inner(ctx, setting, value, yes=False, plugin=None, plan_only=False):
             _planner.print_plan(_plan)
         return {"changed": False, "settings": drop_in.get("settings") or {}}
     old_in_drop_in = key in (drop_in.get("settings") or {})
-    old_drop_in_value = (drop_in.get("settings") or {}).get(key)
     if old_in_drop_in and old_drop_in_value == canonical:
         print(f"{key} 在 drop-in 里已经是 {canonical}，无需操作。")
         if plan_only:

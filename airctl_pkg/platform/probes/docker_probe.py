@@ -5,7 +5,7 @@ exited；空格分隔切不准 Status 里的空格）。inspect 只取容器的
 State.Pid 和已发布端口——host 网络的容器没有 published 端口，
 靠 PID 对应 ss 里的监听进程。
 
-Phase 14：collect 先走特权通道（privileged_ops 的
+Phase 14：collect 先走特权通道（broker 的
 docker.list_containers，root 下跑同一套固定命令），失败再直接
 跑 docker。ops 故意不在 docker 组（docker 组约等于 root），所以
 直接跑通常会因权限失败，特权通道才是正常工作的路径；sudoers
@@ -129,9 +129,9 @@ def collect(ctx):
     """拿容器列表。先走特权通道（root 下跑 docker，全量容器信息），
     失败再直接跑 docker（非 root 时通常因权限失败，降级并明说）。
     docker 命令本身不存在时同样降级，不让整个 status 失败。"""
-    from ..privileges import request_privileged
+    from ...broker import client as broker_client
     try:
-        result = request_privileged(ctx, "docker.list_containers", {})
+        result = broker_client.request(ctx, "docker.list_containers", {})
     except Exception:
         result = None
     if isinstance(result, dict) and result.get("available"):

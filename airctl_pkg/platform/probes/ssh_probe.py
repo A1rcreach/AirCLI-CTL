@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from .. import shell
 from ...domain import ssh as ssh_domain
-from ..privileges import request_privileged
+from ...broker import client as broker_client
 
 # 全用户模型（设计 §3.6）：服务器上每个登录用户都登记、都存指纹，
 # 没有永久“不管”的用户。ops 虽然不登录（无 .ssh），记录本身仍是
@@ -34,7 +34,7 @@ class SshScan:
 
 def _read_keys_via_privileged(ctx, user):
     """走特权 helper 读某用户的 authorized_keys（只读）。"""
-    return request_privileged(ctx, "ssh.read_keys", {"user": user})
+    return broker_client.request(ctx, "ssh.read_keys", {"user": user})
 
 
 def read_authorized_keys_lines(ctx, user):
@@ -43,7 +43,7 @@ def read_authorized_keys_lines(ctx, user):
     只用于种子与回滚：返回的是公钥行（公开的），不含私钥。
     ops 不登录、无 .ssh，root 侧会拒绝读它的全文行。
     """
-    return request_privileged(ctx, "ssh.read_authorized_keys",
+    return broker_client.request(ctx, "ssh.read_authorized_keys",
                               {"user": user})
 
 
@@ -166,7 +166,7 @@ def collect_sshd(ctx):
     except OSError:
         pass
     try:
-        data = request_privileged(ctx, "sshd.test", {})
+        data = broker_client.request(ctx, "sshd.test", {})
         effective = data.get("effective", {})
         if data.get("config_hash"):
             managed = data.get("managed") or {

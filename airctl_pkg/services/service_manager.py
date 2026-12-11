@@ -17,15 +17,13 @@ Phase 7（设计 §9）：ServiceManager 只依赖 LifecycleBackend（构造注�
 exec_start 含已脱敏秘密的记录（exec_start_has_secret）拒绝从清单
 直接 install——清单里没有秘密，从清单重建会丢秘密，须走收编迁移。
 """
-import hashlib
 import time
-from pathlib import Path
 
 from ..domain import kinds
 from ..platform import manifest_store as manifest
 from ..domain import service as service_domain
 from ..domain import systemd_units as units_domain
-from ..domain.errors import ServiceManagerError, StorageError, ValidationError
+from ..domain.errors import ServiceManagerError, StorageError
 from ..domain.service_spec import ServiceSpec
 from ..domain.validation import validate_instance_name
 from ..events.services import emitter as events_emitter
@@ -36,6 +34,14 @@ from .transaction import current_transaction, transactional
 _MANAGED_PREFIX = "airctl-"
 _VERIFY_POLLS = 5
 _VERIFY_INTERVAL_S = 2
+
+
+def backend_unit_hash(backend, unit):
+    """unit 文件 sha256：后端可选能力（systemd 后端经 broker 读，含秘密的
+    unit 是 0600，ops 自己读不到）；没有该能力的后端记空串。"""
+    unit_hash = getattr(backend, "unit_hash", None)
+    value = unit_hash(unit) if callable(unit_hash) else ""
+    return value if isinstance(value, str) else ""
 
 
 class ServiceManager:
@@ -77,12 +83,11 @@ class ServiceManager:
                 "airctl 只观测、不接管（不启停、不删除）。")
         return record
 
+    def _unit_file_hash(self, unit):
+        return backend_unit_hash(self.adapter, unit)
+
     def _unit_hash(self, name):
-        path = Path("/etc/systemd/system") / f"airctl-{name}.service"
-        try:
-            return hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
-            return ""
+        return self._unit_file_hash(f"airctl-{name}.service")
 
     def _live(self, name):
         return self.adapter.status(name)
@@ -168,7 +173,7 @@ class ServiceManager:
                 "不能从清单直接安装；请用 `airctl service adopt "
                 f"{name}` 从 live unit 重新收编。")
         from . import planner
-        plan = planner.build_service_install_plan(self.ctx, name)
+        plan = planner.build_service_install_plan(self.ctx, name, self._unit_file_hash)
         planner.print_plan(plan)
         if plan_only:
             return plan.as_dict()
@@ -193,7 +198,7 @@ class ServiceManager:
             sandbox=getattr(record.spec, "sandbox", None),
         )
         # apply 前的 TOCTOU 检查：plan 生成后记录或磁盘 unit 变了就拒绝。
-        _live_hash, _before = planner.service_install_live_hash(self.ctx, name)
+        _live_hash, _before = planner.service_install_live_hash(self.ctx, name, self._unit_file_hash)
         planner.check_plan_fresh(plan, _live_hash)
         result = self.adapter.install(spec)
         # 补偿：unit 已装，后续步骤（verify、清单保存）失败时删掉它。

@@ -25,7 +25,7 @@ NoNewPrivileges=yes，agent 进程 NoNewPrivs: 1，实测 sudo 在 NNP
    （exec_start_public_prefix；与原有前缀一致时不变，原有
    前缀更短时补全到秘密旗标之前，原有前缀含秘密时修复）。
    注意：渲染 spec 必须原样带上已有的 run_as 例外（komari-agent
-   是 ubuntu），否则特权侧 validate_run_as 会拒绝——身份例外与
+   是 ubuntu），否则 broker 的运行身份检查会拒绝——身份例外与
    沙箱例外是两个独立的批准，互不覆盖。
 4. 重启服务（新 NoNewPrivileges 只在新进程上生效），核对 active
    与 MainPID 变化；再更新清单（manifest_spec + unit_hash +
@@ -48,8 +48,6 @@ NoNewPrivileges=yes，agent 进程 NoNewPrivs: 1，实测 sudo 在 NNP
 秘密（live ExecStart 里的 -t 参数）只在内存里，永不进清单、
 日志、事件或文档。
 """
-import hashlib
-import os
 import pwd
 from dataclasses import replace as _replace_spec
 from pathlib import Path
@@ -66,26 +64,18 @@ from ..events.services import emitter as events_emitter
 from ..platform import manifest_store as manifest
 from ..plugins import default_lifecycle_backend
 
-_SYSTEMD_UNIT_DIR = Path("/etc/systemd/system")
 # live Environment 里由 environment_paths 派生的键：重渲染时由
 # render_unit 按 environment_paths 重新算，不进 spec.environment
 #（否则 unit 里会出现两行 Environment=HOME）。
 _DERIVED_ENV_KEYS = ("HOME", "TMPDIR")
 
 
-def _invoker():
-    """原始调用方（Phase 18 同款来源）：SUDO_USER 或当前用户名。
-
-    只作 sandbox.approved_by 的注释——权限判断只认例外本身，
-    不认 approved_by 的名字（环境变量可伪造）。
-    """
-    sudo_user = (os.environ.get("SUDO_USER") or "").strip()
-    if sudo_user:
-        return sudo_user
-    try:
-        return pwd.getpwuid(os.geteuid()).pw_name
-    except Exception:
-        return "unknown"
+def _invoker(ctx):
+    """原始调用方：broker 按 SO_PEERCRED 认定的账户名（只作清单注释；
+    权威批准记录在 broker 状态里）。"""
+    from ..broker import client as broker_client
+    caller = broker_client.request(ctx, "broker.whoami", {})["caller"]
+    return caller.get("user") or f"uid{caller.get('uid')}"
 
 
 def _resolve_non_root_user(user):
@@ -116,12 +106,16 @@ def _emit(ctx, kind, unit, payload):
                         subject=unit, payload=payload)
 
 
-def _unit_hash(unit_name):
-    try:
-        return hashlib.sha256(
-            (_SYSTEMD_UNIT_DIR / unit_name).read_bytes()).hexdigest()
-    except OSError:
-        return ""
+def _unit_hash(backend, unit_name):
+    return backend.unit_hash(unit_name)
+
+
+def _apply_approval(backend, name, clear, reason):
+    """沙箱是否放开只看 broker 状态里的批准记录（仅管理员可写）。"""
+    if clear:
+        backend.revoke_sandbox(name)
+    else:
+        backend.approve_sandbox(name, reason)
 
 
 def set_service_no_new_privileges(ctx, name, off=False, clear=False,
@@ -171,7 +165,7 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
                 f"服务 {name} 已有 NoNewPrivileges=no 例外，"
                 "如需改原因请先清除再设置。")
     exception = None if clear else SandboxOverride(
-        no_new_privileges=False, reason=reason, approved_by=_invoker())
+        no_new_privileges=False, reason=reason, approved_by=_invoker(ctx))
     unit = record.service_unit
     installed = bool(unit) and unit.startswith("airctl-")
     if unit and not installed:
@@ -188,7 +182,10 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
             "请确认后用 --yes 重新执行。",
             safe_detail="请确认后用 --yes 重新执行。")
     if not installed:
-        # 未装 unit：只写清单里的例外，下次 install 时生效。
+        # 未装 unit：批准记录写进 broker，清单里的例外只是说明；
+        # 下次 install 时 broker 按批准记录渲染。
+        _apply_approval(backend or default_lifecycle_backend(ctx), name,
+                        clear, reason)
         new_spec = _replace_spec(old_spec, sandbox=exception)
         records = manifest.load_manifest(ctx)
         for item in records:
@@ -207,7 +204,7 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
                 "after": {"no_new_privileges": "yes" if clear else "no"}}
     backend = backend or default_lifecycle_backend(ctx)
     for method in ("read_unit", "show_unit", "install", "restart",
-                   "status"):
+                   "status", "unit_hash", "approve_sandbox", "revoke_sandbox"):
         if not callable(getattr(backend, method, None)):
             raise ServiceManagerError(
                 f"生命周期后端缺少重渲染需要的方法：{method}")
@@ -248,7 +245,7 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
         paths=tuple(record.paths or ()),
         containers=tuple(record.containers or ()),
         # 身份例外原样带上：komari-agent 是 ubuntu，没有 run_as
-        # 时特权侧 validate_run_as 会拒绝重渲染。
+        # 时 broker 的运行身份检查会拒绝重渲染。
         run_as=old_spec.run_as,
         sandbox=exception,
     )
@@ -259,8 +256,10 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
         old_spec, sandbox=exception, exec_start=public_prefix,
         environment=_filtered_live_environment(parsed))
     has_secret = units_domain.exec_start_has_secret(live_argv)
-    # 3) 重渲染 unit（插件在特权侧再验一遍例外；失败时插件自己
-    # 回滚 unit 文件，清单还没动）。
+    # 3) 先改 broker 里的批准记录，再重渲染 unit（broker 按记录渲染
+    # NoNewPrivileges；失败时 broker 回滚 unit 文件，清单还没动）。
+    old_reason = old_spec.sandbox.reason if old_spec.sandbox else reason
+    _apply_approval(backend, name, clear, reason)
     try:
         result = backend.install(new_spec)
     except Exception as exc:
@@ -276,6 +275,7 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
         old_render_spec = _replace_spec(new_spec, sandbox=None)
 
         def _undo_install():
+            _apply_approval(backend, name, not clear, old_reason)
             backend.install(old_render_spec)
             backend.restart(name)
 
@@ -300,7 +300,7 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
     for item in records:
         if item.name == name:
             item.spec = manifest_spec
-            item.unit_hash = _unit_hash(new_unit)
+            item.unit_hash = _unit_hash(backend, new_unit)
             item.environment = dict(manifest_spec.environment)
             item.exec_start_has_secret = has_secret
             item.status = "active"
@@ -322,5 +322,5 @@ def _set_nnp_inner(ctx, name, off=False, clear=False, reason="",
                   "main_pid": after.get("MainPID"),
                   "active_state": after.get("ActiveState")},
         "restart": restarted,
-        "unit_hash": _unit_hash(new_unit),
+        "unit_hash": _unit_hash(backend, new_unit),
     }

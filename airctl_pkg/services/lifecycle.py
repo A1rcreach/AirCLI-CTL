@@ -12,6 +12,9 @@ from ..domain.context import Context
 from ..domain.errors import ConfigurationError, UnsafePathError
 from ..domain.validation import validate_command_name, validate_root, validate_user_name
 from ..platform import config as config_mod
+from ..broker import deploy as broker_deploy
+from ..broker.actions._common import PRIVILEGED_GROUPS
+from ..broker.state import StateStore, state_path
 from ..platform import fs, privileges, shell, users
 
 
@@ -107,21 +110,7 @@ def _install_sudoers(user):
     destination = settings.SUDOERS_PATH
     if destination.is_symlink() or (destination.exists() and not destination.is_file()):
         raise UnsafePathError(f"sudoers 目标不是安全普通文件：{destination}")
-    content = (
-        # 第 1 行（旧）：管理用户以 root 跑唯一的 _privileged helper。
-        f"{user} ALL=(root) NOPASSWD: {settings.CONTROL_ENTRY} _privileged\n"
-        # 第 2 行（Phase 18）：调用身份开放——任何本地用户都能以
-        # 管理用户身份跑固定的 airctl 入口（NOPASSWD），内部执行
-        # 默认就是 ops。只放行这一个固定入口、只以 ops 身份跑，
-        # 不给其它命令、不给 root。_privileged 即使这样调也会在
-        # 入口内被 require_root() 拦住（ops 不是 root）；ops 的
-        # 能力边界是 airctl 自身的检查 + 特权 helper 的 RBAC 与
-        # action allowlist，没有直接 root、没有 shell、没有 docker 组。
-        # 风险写明：任何能登录本机的用户都能以 ops 身份执行 airctl
-        # 的全部命令——这正是设计（“谁都能吊起 ctl，内部默认 ops”），
-        # 不是漏洞；登录本身仍由 SSH/系统认证守门。
-        f"ALL ALL=({user}) NOPASSWD: {settings.CONTROL_ENTRY}\n"
-    )
+    content = broker_deploy.render_sudoers(user, settings.CONTROL_ENTRY)
     fd, temporary = tempfile.mkstemp(prefix=".airctl-sudoers-", dir=str(directory))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -219,6 +208,82 @@ def _remove_legacy_sudoers():
         print(f"已清理 v1 遗留 sudoers：{target}")
 
 
+def _write_root_file(path, content, mode):
+    path = Path(path)
+    directory = _require_real_directory(path.parent)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise UnsafePathError(f"目标不是安全普通文件：{path}")
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}-", dir=str(directory))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _install_broker_units(state_dir):
+    """装 socket 激活的 broker（每连接一个 root 进程）并启用 socket。"""
+    unit_dir = Path("/etc/systemd/system")
+    broker_deploy.assert_control_plane_sealed(settings.CONTROL_ENTRY, state_dir)
+    _write_root_file(unit_dir / broker_deploy.SOCKET_UNIT,
+                     broker_deploy.render_socket_unit(), 0o644)
+    _write_root_file(unit_dir / broker_deploy.SERVICE_UNIT,
+                     broker_deploy.render_service_unit(settings.CONTROL_ENTRY),
+                     0o644)
+    for argv in (["systemctl", "daemon-reload"],
+                 ["systemctl", "enable", "--now", broker_deploy.SOCKET_UNIT],
+                 ["systemctl", "restart", broker_deploy.SOCKET_UNIT]):
+        result = shell.run(argv)
+        if result.returncode != 0:
+            raise ConfigurationError(
+                f"{' '.join(argv)} 失败：{(result.stderr or result.stdout).strip()}")
+
+
+def _remove_broker_units():
+    shell.run(["systemctl", "disable", "--now", broker_deploy.SOCKET_UNIT])
+    unit_dir = Path("/etc/systemd/system")
+    for name in (broker_deploy.SOCKET_UNIT, broker_deploy.SERVICE_UNIT):
+        path = unit_dir / name
+        if path.is_symlink():
+            raise UnsafePathError(f"拒绝删除符号链接 unit：{path}")
+        if path.exists():
+            path.unlink()
+    shell.run(["systemctl", "daemon-reload"])
+
+
+def _init_broker_state(ctx, root, group):
+    """root 独占状态目录；托管组只从清单里“收窄”地播种一次。"""
+    target = Context(root=root, user=ctx.user, group=group,
+                     command_name=ctx.command_name, pkg_dir=ctx.pkg_dir)
+    store = StateStore.create(state_path(target), owner_uid=0)
+    if not store.managed_groups():
+        from ..platform import manifest_store
+        try:
+            names = [g.name for g in
+                     manifest_store.load_user_groups_section(target).groups]
+        except Exception:
+            names = []
+        for name in broker_deploy.seed_groups(
+                names, getgrnam=grp.getgrnam,
+                protected=PRIVILEGED_GROUPS | {group}):
+            store.add_managed_group(name)
+    return store
+
+
+def _check_ptrace_scope():
+    scope = broker_deploy.ptrace_scope()
+    if scope is None or scope < 1:
+        print("警告：kernel.yama.ptrace_scope 不是 ≥1（当前 "
+              f"{scope if scope is not None else '无 yama'}）。同 uid 进程可能"
+              "借 ptrace 取走他人传给 ops 的 broker 连接；请设为 1 或更高"
+              "（/etc/sysctl.d/10-ptrace.conf）。")
+
+
 def _install_command_link(command_name):
     command_name = validate_command_name(command_name)
     directory = _require_real_directory(settings.SYMLINK_DIR)
@@ -251,7 +316,7 @@ def do_init(ctx, root=None, *, user=None, group=None, command_name=None):
 
     identity = users.ensure_user(user, group, str(root))
     fs.ensure_dir(root, root=root, owner="root", group=group,
-                  mode=settings.DIR_MODE_SHARED)
+                  mode=settings.ROOT_DIR_MODE)
     for relative in settings.TOP_LEVEL_DIRS:
         # .system 及其子目录 2750（root 所有、ops 只读），其余 2770；
         # agents 例外：普通服务器目录，ops 所有、0755。init 重复跑也
@@ -274,7 +339,10 @@ def do_init(ctx, root=None, *, user=None, group=None, command_name=None):
 
     _install_control_plane(ctx, root=root, user=user, group=group,
                            command_name=command_name)
+    state = _init_broker_state(ctx, root, group)
+    _install_broker_units(state.path)
     _install_sudoers(user)
+    _check_ptrace_scope()
     link = _install_command_link(command_name)
     print(f"管理用户已就绪：{user}:{group} (UID {identity['uid']}, GID {identity['gid']})")
     print(f"控制程序：{settings.CONTROL_DIR}")
@@ -286,7 +354,7 @@ def do_init(ctx, root=None, *, user=None, group=None, command_name=None):
 def do_uninstall(ctx, yes=False):
     """只删除 AirCLI 自身的控制文件，不删除根目录、服务数据或管理账户。"""
     privileges.require_root()
-    print("将删除 AirCLI 控制程序、命令软链和 sudoers 规则；服务数据及管理用户不动。")
+    print("将删除 AirCLI 控制程序、broker unit、命令软链和 sudoers 规则；服务数据、broker 状态及管理用户不动。")
     if not yes and input("确认卸载 AirCLI 控制面? [y/N] ").strip().lower() not in ("y", "yes"):
         print("已取消。")
         return 1
@@ -296,6 +364,7 @@ def do_uninstall(ctx, yes=False):
         raise UnsafePathError(f"拒绝删除符号链接 sudoers：{settings.SUDOERS_PATH}")
     if settings.SUDOERS_PATH.exists():
         settings.SUDOERS_PATH.unlink()
+    _remove_broker_units()
     if settings.SYMLINK_DIR.is_dir() and not settings.SYMLINK_DIR.is_symlink():
         for link in settings.SYMLINK_DIR.iterdir():
             if link.is_symlink() and link.resolve(strict=False) == settings.CONTROL_ENTRY.resolve(strict=False):

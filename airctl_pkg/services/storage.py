@@ -6,17 +6,17 @@ import stat
 import tarfile
 import tempfile
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from .. import settings
 from ..domain import kinds
 from ..platform import manifest_store as manifest
 from ..domain.errors import AirctlError, StorageError, UnsafePathError, ValidationError
 from ..domain.service_spec import DirectoryNeed, ServiceSpec
 from ..platform.probes.service_probe import probe_service
 from ..domain.validation import validate_instance_name
+from ..broker import client as broker_client
 from ..platform import fs, privileges
 
 _METADATA_MEMBER = "airctl-metadata.json"
@@ -286,21 +286,12 @@ def migration_directory_needs(probe, kind=None):
 
 def _root_owned_stage(ctx, stage):
     relative = stage.relative_to(ctx.root).as_posix()
-    if privileges.is_root():
-        fs.ensure_dir(stage, root=ctx.root, owner="root", group=ctx.group,
-                      mode=settings.DIR_MODE_SHARED)
-    else:
-        privileges.request_privileged(ctx, "fs.ensure_dirs",
-                                      {"paths": [relative], "group": ctx.group})
+    broker_client.request(ctx, "fs.ensure_dirs", {"paths": [relative]})
 
 
 def _normalize_stage(ctx, stage):
     relative = stage.relative_to(ctx.root).as_posix()
-    if privileges.is_root():
-        fs.normalize_tree(ctx.root, stage, ctx.group)
-    else:
-        privileges.request_privileged(ctx, "fs.normalize_tree",
-                                      {"path": relative, "group": ctx.group})
+    broker_client.request(ctx, "fs.normalize_tree", {"path": relative})
 
 
 def migrate_service(ctx, source, name, kind="server", *, recipe=None, confirmed_probe=None):

@@ -19,7 +19,6 @@ def _reject_symlink_components(path):
 def assert_no_symlink_components(path):
     """公开的符号链接组件检查：path 本身与每个已存在组件都不得是 symlink。
 
-    供特权边界（platform/privileged_ops.py 的 root 校验）复用同一
     规则：不存在的组件跳过（还不存在的东西不可能是链接），已存在
     的组件是链接即拒绝。返回规范化后的绝对路径。"""
     path = _absolute(path)
@@ -60,50 +59,61 @@ def safe_path(root, path):
 
 
 def ensure_dir(path, *, root, owner="root", group="ops", mode=0o2770):
+    """逐层创建/校正 root 内的目录；全部经目录 fd（openat + O_NOFOLLOW，
+    fchown/fchmod 作用在已打开的 fd 上），没有“先检查后按路径改”的窗口。
+
+    权限按组件逐层取（.system 子树一律 2750）。非 root 进程不能改属主：
+    现有目录属主不是 (euid, group) 时报错。
+    """
+    from ..broker import safefs
     root = _absolute(root)
     if root == Path("/"):
         raise PathBoundaryError("拒绝把文件系统根目录作为 AirCLI 数据根。")
     path = safe_path(root, path)
-    try:
-        relative = path.relative_to(root)
-    except ValueError as exc:
-        raise PathBoundaryError(f"拒绝在根目录外创建目录：{path}") from exc
+    relative = path.relative_to(root)
     try:
         import grp
         import pwd
         uid = pwd.getpwnam(owner).pw_uid if isinstance(owner, str) else int(owner)
         gid = grp.getgrnam(group).gr_gid if isinstance(group, str) else int(group)
-        components = [root]
-        current = root
-        for part in relative.parts:
-            current = current / part
-            components.append(current)
-        for directory in components:
-            safe_path(root, directory)
-            # 权限按组件逐层取：.system 及其子目录一律 2750（root 所有、ops 只读），
-            # 其余用调用方给的 mode。init 重复跑也不会把已有的 .system 改回 2770。
-            component_mode = settings.mode_for_directory(root, directory, mode)
-            try:
-                info = directory.lstat()
-            except FileNotFoundError:
-                # 只创建当前层；不隐式创建和修改 AirCLI 根目录之外的父目录。
-                directory.mkdir(mode=component_mode)
-                info = directory.lstat()
-            if not stat.S_ISDIR(info.st_mode):
-                raise UnsafePathError(f"目录路径组件不是实际目录：{directory}")
-            if os.geteuid() == 0:
-                os.chown(directory, uid, gid, follow_symlinks=False)
-            elif (info.st_uid, info.st_gid) != (os.geteuid(), gid):
-                raise PermissionError(
-                    f"非 root 进程不能设置目标属主，现有属主为 {info.st_uid}:{info.st_gid}"
-                )
-            os.chmod(directory, component_mode, follow_symlinks=False)
-            safe_path(root, directory)
+        is_root = os.geteuid() == 0
+        current = safefs.open_dir(str(root))
+        try:
+            components = [(None, root)]
+            walked = root
+            for part in relative.parts:
+                walked = walked / part
+                components.append((part, walked))
+            for part, directory in components:
+                component_mode = settings.mode_for_directory(root, directory, mode)
+                if part is not None:
+                    nxt = current.make_dir(part, component_mode, exist_ok=True) \
+                        if is_root else _open_or_create(current, part, component_mode)
+                    current.close()
+                    current = nxt
+                info = current.stat()
+                if is_root:
+                    current.set_owner_mode(uid, gid, component_mode)
+                else:
+                    if (info.st_uid, info.st_gid) != (os.geteuid(), gid):
+                        raise PermissionError(
+                            f"非 root 进程不能设置目标属主，现有属主为 {info.st_uid}:{info.st_gid}")
+                    current.set_owner_mode(-1, -1, component_mode)
+        finally:
+            current.close()
     except (KeyError, PermissionError, OSError) as exc:
         raise FilesystemError(
             f"无法逐层创建或设置目录 {path} ({owner}:{group}, {mode:o}): {exc}"
         ) from exc
     return path
+
+
+def _open_or_create(directory, name, mode):
+    try:
+        os.mkdir(name, mode, dir_fd=directory.fd)
+    except FileExistsError:
+        pass
+    return directory.open_dir(name)
 
 
 def atomic_write(path, text, *, root, mode=0o660, owner=None, group=None):
@@ -194,64 +204,3 @@ def check_tree_regular(path):
             if not stat.S_ISREG(item.lstat().st_mode):
                 raise UnsafePathError(f"目录树含非普通文件：{item}")
     return path
-
-
-def normalize_tree(root, path, group):
-    """将迁移暂存树归一为 root:group、目录 02770，并拒绝硬链接/特殊文件。"""
-    import grp
-    target = safe_path(root, path)
-    if os.geteuid() != 0:
-        raise FilesystemError("目录树属主归一化必须由 root helper 执行。")
-    check_tree_regular(target)
-    gid = grp.getgrnam(group).gr_gid if isinstance(group, str) else int(group)
-    directories, files = [target], []
-    try:
-        # 先封闭暂存根和逐层目录，防止 ops 在 root 递归修改属主时替换内容。
-        os.chmod(target, 0o700, follow_symlinks=False)
-        for base, dirs, names in os.walk(target, topdown=True, followlinks=False):
-            base_path = Path(base)
-            for name in list(dirs):
-                directory = base_path / name
-                safe_path(root, directory)
-                info = directory.lstat()
-                if not stat.S_ISDIR(info.st_mode):
-                    raise UnsafePathError(f"目录树含非目录组件：{directory}")
-                directories.append(directory)
-                os.chmod(directory, 0o700, follow_symlinks=False)
-            files.extend(base_path / name for name in names)
-        # 先检查整棵树，拒绝跨树硬链接，避免 chown 意外改动树外文件的属主。
-        for file_path in files:
-            safe_path(root, file_path)
-            info = file_path.lstat()
-            if not stat.S_ISREG(info.st_mode):
-                raise UnsafePathError(f"拒绝归一化非普通文件：{file_path}")
-            if info.st_nlink != 1:
-                raise UnsafePathError(f"拒绝归一化硬链接文件（链接数 {info.st_nlink}）：{file_path}")
-        for file_path in files:
-            info = file_path.lstat()
-            mode = stat.S_IMODE(info.st_mode) & 0o777
-            mode |= 0o660
-            if mode & 0o111:
-                mode |= 0o110
-            os.chmod(file_path, 0o600, follow_symlinks=False)
-            os.chown(file_path, 0, gid, follow_symlinks=False)
-            os.chmod(file_path, mode & 0o777, follow_symlinks=False)
-        for directory in reversed(directories):
-            safe_path(root, directory)
-            os.chown(directory, 0, gid, follow_symlinks=False)
-            # 目录权限按路径取：.system 子树的迁移目标一律 2750，其余 2770。
-            os.chmod(directory, settings.mode_for_directory(root, directory, 0o2770),
-                     follow_symlinks=False)
-    except Exception:
-        # 迁移事务会由调用方删除暂存树；不要把失败后的 0700 锁态留给 ops。
-        for directory in reversed(directories):
-            try:
-                if stat.S_ISDIR(directory.lstat().st_mode):
-                    os.chown(directory, 0, gid, follow_symlinks=False)
-                    os.chmod(directory,
-                             settings.mode_for_directory(root, directory, 0o2770),
-                             follow_symlinks=False)
-            except OSError:
-                continue
-        raise
-    return target

@@ -104,22 +104,22 @@ def _check_live_matches_manifest(ctx, user_record, plugin=None):
             + ", ".join(extra) + "）；先核查来源再操作。")
 
 
-def _rewrite_authorized_keys(ctx, user_record, operation, plugin=None,
-                             confirm_root=False):
-    """全量重写某托管用户的 authorized_keys（经特权 helper）。
+def _rewrite_authorized_keys(ctx, user_record, operation, plugin=None, *,
+                             add=(), remove=()):
+    """全量重写某托管用户的 authorized_keys（经 broker）。
 
-    返回 helper 的校验结果。清单不在这里保存——调用方在校验通过后
+    add / remove 是本次操作意图（命令参数里的指纹），不是从清单推出
+    的差集：清单是 ops 可写的，broker 只接受“live − remove + add”的
+    active 集合，清单里被混进来的密钥写不进去。
+    返回 broker 的校验结果。清单不在这里保存——调用方在校验通过后
     再保存清单；保存失败时调用方用旧行列表回滚文件。
-    confirm_root 是 RBAC 断言（Phase 16 R-09）：写 root 的密钥时
-    必须为 True（调用方从自己的 --confirm-root 传下来；回滚写同样
-    要带，否则 RBAC 连回滚都拦住）。
     """
     name = backup_name(operation)
     backup_dir = _backup_dir(ctx, name)
     _snapshot_manifest_ssh(ctx, backup_dir)
     lines = ssh_domain.render_authorized_keys_lines(user_record.keys)
     result = _plugin(plugin).write_key_lines(
-        ctx, user_record.name, lines, name, confirm_root=confirm_root)
+        ctx, user_record.name, lines, name, add=add, remove=remove)
     expected = ssh_domain.active_fingerprints(user_record)
     if set(result.get("fingerprints", [])) != expected:
         raise ValidationError(
@@ -299,7 +299,7 @@ def adopt_all_users(ctx, plugin=None):
 
 
 def add_key(ctx, user, key_line, purpose, name=None, yes=False, plugin=None,
-            plan_only=False, confirm_root=False):
+            plan_only=False):
     """加一把新 key：校验 → plan → 确认 → 验 plan 新鲜度 → 写文件 → 校验 → 保存清单。
 
     Phase 10 R-04：校验通过后先生成带 hash 的 plan 并打印；--plan
@@ -307,9 +307,7 @@ def add_key(ctx, user, key_line, purpose, name=None, yes=False, plugin=None,
     执行时确认后、写文件前重算 live 摘要，plan 过期（生成后 live
     或清单 ssh 段变了）就拒绝，不按旧计划执行。
 
-    Phase 16 R-09：confirm_root 是 RBAC 断言——给 root 加 key 时
-    必须为 True（CLI --confirm-root），否则特权 helper 在 admission
-    之前就拒绝；回滚写同样带上它。
+    谁能给谁加 key 由 broker 按调用方的内核身份决定（本人或管理员）。
 
     Phase 16 R-11：入口先跑校验链 `ssh.add_key`（用户名 + 公钥行，
     纯校验），再碰清单/live；链返回规范化后的 parsed，直接用它，
@@ -363,7 +361,7 @@ def add_key(ctx, user, key_line, purpose, name=None, yes=False, plugin=None,
     try:
         result, backup_dir = _rewrite_authorized_keys(
             ctx, new_record, "add", plugin=plugin,
-            confirm_root=confirm_root)
+            add=[parsed["fingerprint"]])
     except Exception:
         raise
     try:
@@ -374,7 +372,7 @@ def add_key(ctx, user, key_line, purpose, name=None, yes=False, plugin=None,
         # 清单保存失败：把文件滚回改前内容，再报错。
         _plugin(plugin).write_key_lines(
             ctx, user, old_lines, backup_name("rollback"),
-            confirm_root=confirm_root)
+            remove=[parsed["fingerprint"]])
         raise
     print(f"已添加密钥 {key_name}（{parsed['fingerprint']}），"
           f"备份在 {backup_dir}。改后 live 指纹：")
@@ -435,15 +433,14 @@ def verify_user(ctx, user, plugin=None):
     return 0
 
 
-def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
-                   plugin=None):
+def set_key_status(ctx, fingerprint, status, yes=False, plugin=None):
     """disable / enable / revoke 一把 key（按指纹定位用户）。
 
     disable：行首加 `#`，原文保留，可恢复；revoke：从文件移除，
     清单记录保留为 revoked；enable：把 disabled 恢复为 active。
     disable/revoke 受最后-key 保护（per user）；root 额外受最严规则：
-    须有一把已验证在 live 文件里的替代密钥，并且调用方显式确认
-    （--confirm-root），两者缺一不可。enable 不受保护。
+    须有一把已验证在 live 文件里的替代密钥（确认走 --yes / 交互，
+    授权由 broker 按身份决定）。enable 不受保护。
     所有权边界：只改 airctl 自己创建的 key（added_by=airctl）；
     user-paste / external 的 key 是只读的，disable / enable / revoke
     一律拒绝（见 domain.can_modify_key）。
@@ -476,11 +473,6 @@ def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
                 strict=True)
             if not ok:
                 raise ValidationError(reason)
-            if not confirm_root:
-                raise ValidationError(
-                    "root 的密钥吊销/禁用需要显式确认：请重新执行并加上 "
-                    "--confirm-root（已验证替代密钥在 live 文件里）。"
-                    "PermitRootLogin 的改动不在此列，仍待用户决定（Q1）。")
         else:
             ok, reason = ssh_domain.can_deactivate(user_record, fingerprint)
             if not ok:
@@ -493,7 +485,7 @@ def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
                     f"备份到：/aircreach/backups/{backup_name(status)}/")
     if strict and status in ("disabled", "revoked"):
         confirm_text += ("\n  注意：root 最严规则——已验证替代密钥在 live "
-                         "文件里，且本次为显式确认（--confirm-root）。")
+                         "文件里。")
     _confirm(yes, confirm_text)
     new_keys = []
     for item in user_record.keys:
@@ -516,11 +508,19 @@ def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
         policy=user_record.policy,
         keys=new_keys, key_count=user_record.key_count,
         note=user_record.note)
+    if status == "active":
+        # 启用：要写回的公钥行来自清单（ops 可写）——先核对它的指纹
+        # 就是命令行给的那个，防止清单里的公钥文本被换掉。
+        ssh_domain.assert_key_matches_fingerprint(key.public_key, fingerprint)
+        delta = {"add": [fingerprint]}
+        undo = {"remove": [fingerprint]}
+    else:
+        delta = {"remove": [fingerprint]} if key.status == "active" else {}
+        undo = {"add": [fingerprint]} if key.status == "active" else {}
     old_lines = _plugin(plugin).read_key_lines(ctx, user_record.name)
     try:
         result, backup_dir = _rewrite_authorized_keys(
-            ctx, new_record, status, plugin=plugin,
-            confirm_root=confirm_root)
+            ctx, new_record, status, plugin=plugin, **delta)
     except Exception:
         raise
     try:
@@ -530,7 +530,7 @@ def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
     except Exception:
         _plugin(plugin).write_key_lines(
             ctx, user_record.name, old_lines, backup_name("rollback"),
-            confirm_root=confirm_root)
+            **undo)
         raise
     print(f"已{action_word}密钥 {key.name}（{fingerprint}），"
           f"备份在 {backup_dir}。改后 live 指纹：")
@@ -548,15 +548,14 @@ def set_key_status(ctx, fingerprint, status, yes=False, confirm_root=False,
 
 
 def rotate_key(ctx, user, old_fingerprint, new_key_line, purpose, yes=False,
-               confirm_root=False, plugin=None):
+               plugin=None):
     """轮换：先加新 key 并验证，再吊销旧 key。
 
     Phase 16 R-08：包进 @transactional——第 3 步（吊销旧 key）失败
     时补偿动作把新 key 吊销掉，回到“只有旧 key”的改前状态，不留
     “新旧两把都 active”的一半状态；第 2 步验证失败同样回滚。
     两步之间旧 key 仍在，任何时候不断掉唯一登录 key；root 轮换时
-    吊销旧 key 同样受最严规则（须显式 --confirm-root），补偿吊销
-    新 key 时同样带上它。
+    吊销旧 key 同样受最严规则（替代密钥须已在 live 文件里）。
     所有权边界：旧 key 必须是 airctl 创建的（added_by=airctl），
     否则在第一步之前就拒绝——不先加新 key 再发现旧 key 动不了。
     """
@@ -565,14 +564,13 @@ def rotate_key(ctx, user, old_fingerprint, new_key_line, purpose, yes=False,
     @transactional("ssh.rotate")
     def _rotate():
         return _rotate_inner(ctx, user, old_fingerprint, new_key_line,
-                             purpose, yes=yes, confirm_root=confirm_root,
-                             plugin=plugin)
+                             purpose, yes=yes, plugin=plugin)
 
     return _rotate()
 
 
 def _rotate_inner(ctx, user, old_fingerprint, new_key_line, purpose,
-                  yes=False, confirm_root=False, plugin=None):
+                  yes=False, plugin=None):
     from .transaction import current_transaction
     # Phase 16 R-11：入口先跑校验链 `ssh.rotate`（用户名 + 新公钥行
     # + 旧指纹格式），再碰清单；链返回规范化后的 parsed，直接用它。
@@ -605,8 +603,7 @@ def _rotate_inner(ctx, user, old_fingerprint, new_key_line, purpose,
                   f"备份到：/aircreach/backups/{backup_name('rotate')}/")
     print("第 1 步：添加新密钥……")
     add_key(ctx, user, new_key_line, purpose or f"轮换替代 {old_key.name}",
-            name=parsed["comment"] or None, yes=True, plugin=plugin,
-            confirm_root=confirm_root)
+            name=parsed["comment"] or None, yes=True, plugin=plugin)
     # 补偿：后续任一步失败，把刚加的新 key 吊销掉（回到只有旧 key）。
     tx = current_transaction()
     if tx is not None:
@@ -614,7 +611,7 @@ def _rotate_inner(ctx, user, old_fingerprint, new_key_line, purpose,
 
         def _undo_add():
             set_key_status(ctx, new_fingerprint, "revoked", yes=True,
-                           confirm_root=confirm_root, plugin=plugin)
+                           plugin=plugin)
 
         tx.compensate(_undo_add, "吊销新加的密钥")
     print("第 2 步：验证新密钥在 live 文件里……")
@@ -625,7 +622,7 @@ def _rotate_inner(ctx, user, old_fingerprint, new_key_line, purpose,
             f"旧密钥未动（仍 active），请核查后再手动吊销旧密钥。")
     print("第 3 步：吊销旧密钥……")
     set_key_status(ctx, old_fingerprint, "revoked", yes=True,
-                   confirm_root=confirm_root, plugin=plugin)
+                   plugin=plugin)
     print(f"轮换完成：新密钥 {parsed['fingerprint']} active，"
           f"旧密钥 {old_fingerprint} revoked。")
     # Phase 6：轮换本身也是一件事（add + revoke 各已记一笔，这里

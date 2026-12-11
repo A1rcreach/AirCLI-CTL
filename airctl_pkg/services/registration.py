@@ -6,8 +6,6 @@ gate 做安装时复核——规格可能在确认后变过，复核是安全网
 worker-dir 与 auth_check 是 ServiceSpec / 清单记录的字段（Q6），
 不再是全局硬编码。
 """
-import hashlib
-from pathlib import Path as _Path
 
 from ..domain import kinds
 from ..platform import manifest_store as manifest
@@ -134,19 +132,11 @@ def apply(ctx, plan):
                     status="prepared",
                     note="由配方探测和用户确认配置；未假设固定子目录")
     unit = ""
-    unit_hash = ""
     if spec.exec_start:
         # 经 ServiceManager.install 安装（它先过 gate、再调后端、核对
         # live active、写清单）；失败时记录保持 prepared，可重试 install。
         result = service_manager.ServiceManager(ctx).install(spec.name)
         unit = result.get("unit", spec.unit_name)
-        unit_hash = result.get("unit_hash", "")
-        if not unit_hash:
-            try:
-                unit_hash = hashlib.sha256(
-                    (_Path("/etc/systemd/system") / unit).read_bytes()).hexdigest()
-            except OSError:
-                unit_hash = ""
     return {"target": created, "unit": unit, "spec": spec}
 
 

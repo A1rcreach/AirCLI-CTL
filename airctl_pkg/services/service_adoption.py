@@ -25,15 +25,13 @@
 1panel 永远不走这里（它要一直留在 external）；本函数只收编
 清单里 service_unit 是非 airctl-* 外部 unit 的记录。
 """
-import hashlib
 from datetime import datetime
 from pathlib import Path
 
 from ..domain import kinds
 from ..domain import service as service_domain
 from ..domain import systemd_units as units_domain
-from ..domain.errors import (ServiceManagerError, StorageError,
-                             ValidationError)
+from ..domain.errors import ServiceManagerError, StorageError
 from ..domain.service_spec import ServiceSpec
 from ..domain.validation import validate_instance_name
 from ..events.services import emitter as events_emitter
@@ -179,12 +177,8 @@ def _adopt_inner(ctx, name, backend=None, yes=False):
             f"（{after.get('ActiveState')}/{after.get('SubState')}）。"
             "已触发回滚——新 unit 将删除，旧 unit 将从备份恢复。")
     # 5) 更新清单（exec_start 不动——仍是非秘密前缀；秘密只活在 unit 里）。
-    new_hash = ""
-    try:
-        new_hash = hashlib.sha256(
-            (_SYSTEMD_UNIT_DIR / new_unit).read_bytes()).hexdigest()
-    except OSError:
-        new_hash = ""
+    from .service_manager import backend_unit_hash
+    new_hash = backend_unit_hash(backend, new_unit)
     records = manifest.load_manifest(ctx)
     for item in records:
         if item.name == name:

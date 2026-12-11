@@ -55,11 +55,10 @@ class UserService:
         return ssh_keys.list_ssh(self.ctx, plugin=self.plugin)
 
     def add_key(self, user, key_line, purpose, name=None, yes=False,
-                plan_only=False, confirm_root=False):
+                plan_only=False):
         return ssh_keys.add_key(self.ctx, user, key_line, purpose,
                                 name=name, yes=yes, plugin=self.plugin,
-                                plan_only=plan_only,
-                                confirm_root=confirm_root)
+                                plan_only=plan_only)
 
     def verify_user(self, user):
         return ssh_keys.verify_user(self.ctx, user, plugin=self.plugin)
@@ -72,17 +71,15 @@ class UserService:
         return self.plugin.generate_keypair(self.ctx, user, backup_name,
                                             comment=comment)
 
-    def set_key_status(self, fingerprint, status, yes=False,
-                       confirm_root=False):
+    def set_key_status(self, fingerprint, status, yes=False):
         return ssh_keys.set_key_status(
-            self.ctx, fingerprint, status, yes=yes,
-            confirm_root=confirm_root, plugin=self.plugin)
+            self.ctx, fingerprint, status, yes=yes, plugin=self.plugin)
 
     def rotate_key(self, user, old_fingerprint, new_key_line, purpose,
-                   yes=False, confirm_root=False):
+                   yes=False):
         return ssh_keys.rotate_key(
             self.ctx, user, old_fingerprint, new_key_line, purpose,
-            yes=yes, confirm_root=confirm_root, plugin=self.plugin)
+            yes=yes, plugin=self.plugin)
 
     def seed_ssh_manifest(self):
         return ssh_keys.seed_ssh_manifest(self.ctx, plugin=self.plugin)
@@ -247,7 +244,7 @@ class UserService:
     # （root/ubuntu/opc/ops）一律拒绝——ubuntu 已有 sudo，ops 永不
     # 提权。授完用户就是 root 等价：能绕开 airctl 与审计直接改任何
     # 东西；这是用户 2026-12-11 的明确决定，不是默认操作。
-    def grant_sudo(self, name, yes=False, confirm_sudo=False):
+    def grant_sudo(self, name, yes=False):
         """给用户 ubuntu 同款免密 sudo：sudo 组 + 免密行。"""
         name = user_domain.validate_user_name(name)
         if name in user_domain.RESERVED_USER_NAMES:
@@ -261,10 +258,6 @@ class UserService:
         if not record.login_allowed:
             raise ValidationError(
                 f"拒绝给用户 {name} 授 sudo：它不允许登录。")
-        if not confirm_sudo:
-            raise ValidationError(
-                "授 sudo 是 root 等价授权：须显式带 --confirm-sudo "
-                "确认（只授这一次，不静默默认）。")
         _confirm(yes, f"将给用户 {name} 授 ubuntu 同款免密 sudo：\n"
                       f"  sudo 组成员（/etc/sudoers 的 %sudo 行）\n"
                       f"  免密行 {user_domain.sudoers_nopasswd_line(name)}"
@@ -506,8 +499,7 @@ class UserService:
                     c.fingerprint for c in credentials)}
 
     def rotate_user_key(self, name, old_fingerprint=None, new_key_line=None,
-                        generate_key=False, purpose="", yes=False,
-                        confirm_root=False):
+                        generate_key=False, purpose="", yes=False):
         """轮换某用户的密钥（通用）：--new 给公钥行，或 --generate-key
         现场生成一对 Ed25519（私钥 staging 在备份目录，取走后删除）。
 
@@ -544,7 +536,7 @@ class UserService:
                 "轮换须给 --new 公钥行，或用 --generate-key 现场生成。")
         result = ssh_keys.rotate_key(
             self.ctx, name, old_fingerprint, new_key_line, purpose or "",
-            yes=yes, confirm_root=confirm_root, plugin=self.plugin)
+            yes=yes, plugin=self.plugin)
         return {"user": name, "old": old_fingerprint,
                 "new": result.get("new"),
                 "staged_key_path": staged_path}
@@ -552,39 +544,17 @@ class UserService:
     def cleanup_staged_key(self, name, backup_name, yes=False):
         """删除 staging 私钥的服务器副本（取走之后的手尾）。
 
-        只删备份目录下该 backup_name 的 id_ed25519 + .pub，且 .pub
-        注释须是 <name>@aircreach——不删别人的 staging 密钥。
-        服务层以 ops 身份直接删（备份目录 2770 root:ops，ops 组可写），
-        不走特权 helper；路径先过备份名白名单正则，防越界。
+        私钥只在 broker 的 root 独占状态目录里（keys/<backup_name>/），
+        删除经 broker（仅管理员）；broker 只删注释为 <name>@aircreach
+        的那一对。
         """
-        from ..domain import ssh as ssh_domain
-        from ..platform import privileged_ops as _priv_ops
         name = user_domain.validate_user_name(name)
-        if (not isinstance(backup_name, str)
-                or not _priv_ops._BACKUP_NAME_RE.fullmatch(backup_name)):
-            raise ValidationError("备份目录名无效。")
-        backup_dir = self.ctx.root / "backups" / backup_name
-        priv = backup_dir / "id_ed25519"
-        pub = backup_dir / "id_ed25519.pub"
-        if not priv.is_file() or not pub.is_file():
-            raise ValidationError(
-                f"staging 密钥不存在（已被删）：{backup_name}")
-        try:
-            parsed = ssh_domain.parse_public_key_line(
-                pub.read_text(encoding="utf-8").strip())
-        except ValidationError:
-            raise ValidationError(
-                f"staging 公钥无法解析，拒绝删除：{backup_name}")
-        if parsed["comment"] != f"{name}@aircreach":
-            raise ValidationError(
-                f"staging 密钥的注释是 {parsed['comment']}，不是 "
-                f"{name}@aircreach，拒绝删除别人的密钥。")
-        _confirm(yes, f"将删除用户 {name} 的 staging 私钥服务器副本：\n"
-                      f"  {priv}\n  {pub}\n"
+        _confirm(yes, f"将删除用户 {name} 的 staging 私钥服务器副本"
+                      f"（broker 状态目录 keys/{backup_name}/）。\n"
                       f"（本地副本须已取走并核对过指纹，删除后服务器上"
                       f"不再有这把私钥。）")
-        priv.unlink()
-        pub.unlink()
+        result = self.plugin.cleanup_staged_key(self.ctx, name, backup_name)
         print(f"已删除 staging 密钥：{backup_name}。")
         return {"user": name, "backup_name": backup_name,
-                "deleted": [str(priv), str(pub)]}
+                "deleted": ["id_ed25519", "id_ed25519.pub"],
+                "fingerprint": result.get("fingerprint")}

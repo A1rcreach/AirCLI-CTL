@@ -1,7 +1,7 @@
 """解析 `ss -tlnp` 输出；解析函数是纯函数。
 
 ss 只返回端口、地址、进程名和 PID，不含完整命令行；特权通道
-（privileged_ops 的 net.listen）也是只返回这些解析后的字段。
+（broker 的 net.listen）也是只返回这些解析后的字段。
 """
 import re
 from dataclasses import dataclass
@@ -61,9 +61,9 @@ class NetScan:
 def collect(ctx):
     """拿监听端口列表。先走特权通道（root 下跑 ss，全量 PID）；
     失败则直接跑 ss（非 root 时无 PID），并在 note 里明说不完整。"""
-    from ..privileges import request_privileged
+    from ...broker import client as broker_client
     try:
-        result = request_privileged(ctx, "net.listen", {})
+        result = broker_client.request(ctx, "net.listen", {})
         listeners = [Listener(port=item["port"], address=item["address"],
                               process=item.get("process"), pid=item.get("pid"))
                      for item in result.get("listeners", [])]

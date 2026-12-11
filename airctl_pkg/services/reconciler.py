@@ -17,9 +17,7 @@ Kubernetes 控制器模式：期望（清单）vs 实际（live 探测）→ 最
 动作集只含清单里登记且 unit_origin=managed 的对象；外部 unit
 永远不在动作集里（见 domain/reconcile.compute_actions）。
 """
-import hashlib
 import json
-from pathlib import Path
 
 from ..domain import reconcile as reconcile_domain
 from ..domain.errors import ServiceManagerError
@@ -27,12 +25,9 @@ from ..platform import manifest_store as manifest_mod
 from ..platform.probes import systemd_probe
 
 
-def _disk_unit_hash(unit):
-    path = Path("/etc/systemd/system") / unit
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
-        return ""
+def _disk_unit_hash(ctx, unit):
+    from ..plugins.systemd import unit_file_hash
+    return unit_file_hash(ctx, unit)
 
 
 def collect_actual(ctx, records):
@@ -45,7 +40,7 @@ def collect_actual(ctx, records):
         observations[record.service_unit] = {
             "load_state": state.load_state,
             "active_state": state.active_state,
-            "unit_hash": _disk_unit_hash(record.service_unit),
+            "unit_hash": _disk_unit_hash(ctx, record.service_unit),
         }
     return observations
 

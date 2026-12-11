@@ -899,3 +899,17 @@ def key_info_display(key, loglevel=None):
         "status": record.get("status") or "active",
         "last_seen": last_seen,
     }
+
+
+def assert_key_matches_fingerprint(key_line, fingerprint):
+    """公钥行（可带 options）的指纹必须等于 fingerprint，否则拒绝。
+
+    用于“按指纹启用清单里的旧 key”：清单是 ops 可写的，写回前先确认
+    清单里的公钥文本确实就是命令行指定的那把。
+    """
+    parsed = parse_authorized_keys_key(key_line)
+    if parsed["fingerprint"] != fingerprint:
+        raise ValidationError(
+            f"清单里的公钥文本与指纹 {fingerprint} 不符（实为 "
+            f"{parsed['fingerprint']}），拒绝写回；清单可能被篡改。")
+    return parsed

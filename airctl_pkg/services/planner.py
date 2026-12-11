@@ -145,17 +145,19 @@ def build_sshd_set_plan(ctx, key, canonical, old_effective,
 
 # -- service install ---------------------------------------------------
 
-def service_install_live_hash(ctx, name):
-    """service install 的 live 摘要：记录关键字段 + 磁盘 unit 文件 hash。"""
-    import hashlib
-    from pathlib import Path
+def service_install_live_hash(ctx, name, unit_hash_of=None):
+    """service install 的 live 摘要：记录关键字段 + 磁盘 unit 文件 hash。
+
+    unit_hash_of：unit 名 → sha256 的函数（ServiceManager 传自己的后端；
+    默认经 broker 读，含秘密的 unit 是 0600，ops 读不到）。"""
     records = manifest_mod.load_manifest(ctx)
     record = next((r for r in records if r.name == name), None)
-    unit_path = Path("/etc/systemd/system") / f"airctl-{name}.service"
-    try:
-        unit_hash = hashlib.sha256(unit_path.read_bytes()).hexdigest()
-    except OSError:
-        unit_hash = ""
+    if unit_hash_of is None:
+        from ..plugins.systemd import unit_file_hash
+
+        def unit_hash_of(unit):
+            return unit_file_hash(ctx, unit)
+    unit_hash = unit_hash_of(f"airctl-{name}.service")
     before = {
         "name": name,
         "service_unit": record.service_unit if record else None,
@@ -167,9 +169,9 @@ def service_install_live_hash(ctx, name):
     return content_hash(before), before
 
 
-def build_service_install_plan(ctx, name):
+def build_service_install_plan(ctx, name, unit_hash_of=None):
     """记录必须已登记且未装 unit；校验失败直接抛错（与 install 同规则）。"""
-    live_hash, before = service_install_live_hash(ctx, name)
+    live_hash, before = service_install_live_hash(ctx, name, unit_hash_of)
     after = dict(before)
     after["service_unit"] = f"airctl-{name}.service"
     after["unit_origin"] = "managed"

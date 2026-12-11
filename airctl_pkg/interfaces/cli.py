@@ -1,7 +1,7 @@
 """唯一命令行入口（L4，Phase 7）：参数解析、上下文构造与用例分发。
 
-只调 L3 用例（services/*）与 L1 特权分发入口（_privileged 内部
-命令）；不直接读 domain/*（设计 §9.4 第 7 条）。ssh 命令经
+只调 L3 用例（services/*）与 L1 特权 broker 入口（_broker 内部
+命令，由 systemd socket 激活）；不直接读 domain/*（设计 §9.4 第 7 条）。ssh 命令经
 UserService，list 经 listing，add 经 wizard + registration，
 migrate 的归档规格恢复经 storage。
 
@@ -21,7 +21,6 @@ from ..services import bootstrap as bootstrap_mod
 from ..services import listing as listing_mod
 from ..domain.errors import AirctlError, CommandError, ValidationError
 from ..platform import privileges
-from ..platform import privileged_ops
 from ..services import installer as installer_mod
 from ..services import lifecycle, service_manager, storage
 from ..services import registration as registration_mod
@@ -77,7 +76,7 @@ def cmd_status(ctx):
         print("  未查到 unit 状态（见降级说明）。")
     privileged_reads = snapshot.get("privileged_reads") or []
     if privileged_reads:
-        print("== 特权读取（只读，经 _privileged helper，白名单动作）==")
+        print("== 特权读取（只读，经特权 broker，白名单动作）==")
         for item in privileged_reads:
             print(f"  - {item['action']}（{item['resource']}）：{item['outcome']}")
     drift = snapshot["drift"]
@@ -507,8 +506,14 @@ def cmd_ssh_add(ctx, args):
     user_mod.UserService(ctx).add_key(args.user, args.key,
                                       args.purpose or "",
                                       name=args.name, yes=args.yes,
-                                      plan_only=getattr(args, "plan", False),
-                                      confirm_root=args.confirm_root)
+                                      plan_only=getattr(args, "plan", False))
+    return 0
+
+
+def cmd_broker(ctx, action):
+    from ..broker import client as broker_client
+    print(json.dumps(broker_client.request(ctx, action, {}),
+                     ensure_ascii=False, indent=2))
     return 0
 
 
@@ -533,15 +538,13 @@ def cmd_ssh_adopt_all_users(ctx):
 
 def cmd_ssh_set_status(ctx, args, status):
     user_mod.UserService(ctx).set_key_status(
-        args.fingerprint, status, yes=args.yes,
-        confirm_root=args.confirm_root)
+        args.fingerprint, status, yes=args.yes)
     return 0
 
 
 def cmd_ssh_rotate(ctx, args):
     user_mod.UserService(ctx).rotate_key(
-        args.user, args.old, args.new, args.purpose or "", yes=args.yes,
-        confirm_root=args.confirm_root)
+        args.user, args.old, args.new, args.purpose or "", yes=args.yes)
     return 0
 
 
@@ -673,8 +676,7 @@ def cmd_user_key_cleanup(ctx, args):
 
 
 def cmd_user_grant_sudo(ctx, args):
-    _user_service(ctx).grant_sudo(args.name, yes=args.yes,
-                                  confirm_sudo=args.confirm_sudo)
+    _user_service(ctx).grant_sudo(args.name, yes=args.yes)
     return 0
 
 
@@ -1290,9 +1292,6 @@ def _build_parser(ctx):
     ssh_add.add_argument("--purpose", default="")
     ssh_add.add_argument("--name", default=None)
     ssh_add.add_argument("--yes", action="store_true")
-    # Phase 16 R-09：给 root 加 key 须显式确认（RBAC 断言；非 root 无效）。
-    ssh_add.add_argument("--confirm-root", action="store_true",
-                         help="给 root 加密钥时的显式确认（非 root 用户无效）")
     # Phase 10 R-04：--plan 只生成并打印计划、不写 authorized_keys。
     ssh_add.add_argument("--plan", action="store_true",
                          help="只生成并打印计划，不执行")
@@ -1308,9 +1307,6 @@ def _build_parser(ctx):
         _cmd = ssh_sub.add_parser(_action, help=_help)
         _cmd.add_argument("fingerprint", help="密钥指纹（SHA256:...）")
         _cmd.add_argument("--yes", action="store_true")
-        # root 的吊销/禁用另须 --confirm-root（最严规则，见设计 §3.6）。
-        _cmd.add_argument("--confirm-root", action="store_true",
-                          help="root 密钥操作时的显式确认（非 root 用户无效）")
         _cmd.set_defaults(fn=lambda a, _s=_status: cmd_ssh_set_status(ctx, a, _s))
     ssh_rotate = ssh_sub.add_parser(
         "rotate", help="轮换：先加新密钥并验证，再吊销旧密钥")
@@ -1319,8 +1315,6 @@ def _build_parser(ctx):
     ssh_rotate.add_argument("--new", required=True, help="新公钥行全文")
     ssh_rotate.add_argument("--purpose", default="")
     ssh_rotate.add_argument("--yes", action="store_true")
-    ssh_rotate.add_argument("--confirm-root", action="store_true",
-                            help="root 轮换时吊销旧密钥的显式确认")
     ssh_rotate.set_defaults(fn=lambda a: cmd_ssh_rotate(ctx, a))
 
     # Phase 17：通用用户管理与用户组（User 模块的命令）+ bot 薄别名。
@@ -1374,10 +1368,8 @@ def _build_parser(ctx):
     user_key_cleanup.add_argument("--yes", action="store_true")
     user_key_cleanup.set_defaults(fn=lambda a: cmd_user_key_cleanup(ctx, a))
     user_grant_sudo = user_sub.add_parser(
-        "grant-sudo", help="给用户 ubuntu 同款免密 sudo（须 --confirm-sudo）")
+        "grant-sudo", help="给用户 ubuntu 同款免密 sudo（仅管理员）")
     user_grant_sudo.add_argument("name")
-    user_grant_sudo.add_argument("--confirm-sudo", action="store_true",
-                                 help="显式确认：这是 root 等价授权")
     user_grant_sudo.add_argument("--yes", action="store_true")
     user_grant_sudo.set_defaults(fn=lambda a: cmd_user_grant_sudo(ctx, a))
     user_revoke_sudo = user_sub.add_parser(
@@ -1481,7 +1473,13 @@ def _build_parser(ctx):
     config = sub.add_parser("config", help="显示唯一配置来源与系统身份记录")
     config.set_defaults(fn=lambda a: cmd_config(ctx))
 
-    internal = sub.add_parser("_privileged", help=argparse.SUPPRESS)
+    broker_cmd = sub.add_parser("broker", help="特权 broker：查看调用身份、校验审计链")
+    broker_sub = broker_cmd.add_subparsers(dest="broker_action", required=True)
+    broker_sub.add_parser("whoami", help="broker 认定的调用方身份与角色").set_defaults(
+        fn=lambda a: cmd_broker(ctx, "broker.whoami"))
+    broker_sub.add_parser("audit-verify", help="校验 broker 审计链（仅管理员）").set_defaults(
+        fn=lambda a: cmd_broker(ctx, "broker.audit_verify"))
+    internal = sub.add_parser("_broker", help=argparse.SUPPRESS)
     internal.set_defaults(internal=True)
     return parser
 
@@ -1511,7 +1509,7 @@ def _is_ops_execution_exception(args):
     控制面与 sudoers 规则，自身调 require_root）；_needs_sudo_context()
     的命令（system/env add/install、apt install，走 root 提权路径）。
     其余一切命令——含读命令（status / ssh list / health / plan /
-    audit-log / events）——默认内部以 ops 执行。_privileged 内部
+    audit-log / events）——默认内部以 ops 执行。_broker 内部
     入口不在这里判断：main() 在它之前就已分流。
     """
     if args.cmd in {"init", "uninstall"}:
@@ -1527,12 +1525,9 @@ def main(argv=None):
         supplied = list(sys.argv[1:] if argv is None else argv)
         args = parser.parse_args(supplied)
         if getattr(args, "internal", False):
-            privileges.require_root()
-            try:
-                request = json.load(sys.stdin)
-            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                raise ValidationError(f"特权请求不是有效 JSON：{exc}") from exc
-            print(json.dumps(privileged_ops.dispatch(ctx, request), ensure_ascii=False))
+            # systemd socket 激活的 broker（root，连接在 fd 0）。
+            from ..broker import server as broker_server
+            broker_server.serve_socket_activated(ctx)
             return 0
         # Phase 18：调用身份开放、内部执行默认 ops。身份切换在审计
         # 记录器安装之前做：重执行（sudo -u ops）的父进程直接以子
@@ -1547,6 +1542,11 @@ def main(argv=None):
         # 的身份；真实入口的进程切换身份才是安全的。
         if argv is None and not _is_ops_execution_exception(args):
             privileges.ensure_ops_context(ctx, supplied)
+        elif argv is None and args.cmd not in {"init", "uninstall"}:
+            # 不切 ops 的提权类命令（system/env、apt）：同样以原始身份
+            # 连上 broker；root 进程没有连接时 broker 在进程内处理。
+            from ..broker import client as broker_client
+            broker_client.establish()
         # Phase 9：审计接线只活在这里（L4 边界），不在业务函数里。
         # 记录器装不上（审计日志不可写等）时返回 None，命令照常跑；
         # command_span 只包 AUDITED_COMMANDS 表里的写命令，读命令

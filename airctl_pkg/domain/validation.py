@@ -10,7 +10,7 @@ _INSTANCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _COMMAND_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _APT_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?$")
-# 备份目录名白名单（Phase 16 R-11：从 platform/privileged_ops 收到
+# 备份目录名白名单（Phase 16 R-11：从旧特权 helper 收到
 # domain——特权 helper 与校验链共用同一条正则，不各写一份）：
 # <日期>-<时分秒UTC>-ssh-keys-<操作>。
 BACKUP_NAME_PATTERN = r"^\d{4}-\d{2}-\d{2}-\d{6}-ssh-keys-[a-z0-9-]+$"

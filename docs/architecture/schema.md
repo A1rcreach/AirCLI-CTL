@@ -186,6 +186,10 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
+### 1.x CTL 服务自有库 `ctl.db`
+
+CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications`、`notification_reads`、`notification_deliveries`、`settings`、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 以 `internal/control/adapter/sqlite/sqlite.go` 为准。
+
 ## 2. API op 表
 
 类别列即各模块 op 表里声明的 `access.Class`；★ = 新增 op；S = Sensitive；W = 写；资源列是资源载入器载入的东西。权威的 op/类别/效果表是 `docs/spec/api.md`（由测试与代码核对）。

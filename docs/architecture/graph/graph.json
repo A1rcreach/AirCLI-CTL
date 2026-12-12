@@ -50,11 +50,12 @@
       "label": "L3 适配器 adapter",
       "names": [
         "L3a 原语",
-        "L3b 适配器"
+        "L3b 适配器",
+        "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 35,
-      "loc": 6621
+      "packages": 36,
+      "loc": 6845
     },
     {
       "level": 4,
@@ -194,8 +195,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 168.3,
-      "y": 71.2,
+      "x": 175,
+      "y": 74,
       "z": 282
     },
     {
@@ -216,8 +217,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 166.1,
-      "y": 112.3,
+      "x": 173.1,
+      "y": 115.2,
       "z": 282
     },
     {
@@ -238,8 +239,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 133.1,
-      "y": 131.3,
+      "x": 140.1,
+      "y": 134.3,
       "z": 282
     },
     {
@@ -260,8 +261,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 133.1,
-      "y": 93.2,
+      "x": 140.1,
+      "y": 96.2,
       "z": 282
     },
     {
@@ -282,8 +283,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 110.2,
-      "y": 145.8,
+      "x": 117.7,
+      "y": 149.2,
       "z": 282
     },
     {
@@ -304,8 +305,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 68.7,
-      "y": 169.3,
+      "x": 76.9,
+      "y": 173.8,
       "z": 282
     },
     {
@@ -326,8 +327,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 22.5,
-      "y": 181.3,
+      "x": 31.3,
+      "y": 187.4,
       "z": 282
     },
     {
@@ -348,8 +349,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -25.2,
-      "y": 181,
+      "x": -16.3,
+      "y": 189.3,
       "z": 282
     },
     {
@@ -370,8 +371,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -71.2,
-      "y": 168.3,
+      "x": -62.9,
+      "y": 179.3,
       "z": 282
     },
     {
@@ -392,8 +393,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -112.3,
-      "y": 144.1,
+      "x": -105.5,
+      "y": 158.1,
       "z": 282
     },
     {
@@ -414,8 +415,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -145.8,
-      "y": 110.2,
+      "x": -141.5,
+      "y": 126.9,
       "z": 282
     },
     {
@@ -436,8 +437,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -169.3,
-      "y": 68.7,
+      "x": -168.6,
+      "y": 87.7,
       "z": 282
     },
     {
@@ -458,8 +459,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -181.3,
-      "y": 22.5,
+      "x": -185.1,
+      "y": 43,
       "z": 282
     },
     {
@@ -480,8 +481,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -181,
-      "y": -25.2,
+      "x": -190,
+      "y": -4.4,
       "z": 282
     },
     {
@@ -502,8 +503,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -168.3,
-      "y": -71.2,
+      "x": -182.9,
+      "y": -51.5,
       "z": 282
     },
     {
@@ -524,8 +525,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -144.1,
-      "y": -112.3,
+      "x": -164.4,
+      "y": -95.4,
       "z": 282
     },
     {
@@ -546,8 +547,8 @@
       ],
       "imports": 2,
       "importedBy": 3,
-      "x": -110.2,
-      "y": -145.8,
+      "x": -135.5,
+      "y": -133.2,
       "z": 282
     },
     {
@@ -568,8 +569,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -68.7,
-      "y": -169.3,
+      "x": -98.1,
+      "y": -162.7,
       "z": 282
     },
     {
@@ -601,8 +602,8 @@
       ],
       "imports": 13,
       "importedBy": 3,
-      "x": -22.5,
-      "y": -181.3,
+      "x": -54.5,
+      "y": -182,
       "z": 282
     },
     {
@@ -623,8 +624,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 25.2,
-      "y": -181,
+      "x": -7.6,
+      "y": -189.9,
       "z": 282
     },
     {
@@ -645,8 +646,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 71.2,
-      "y": -168.3,
+      "x": 39.9,
+      "y": -185.8,
       "z": 282
     },
     {
@@ -667,8 +668,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 112.3,
-      "y": -144.1,
+      "x": 84.8,
+      "y": -170,
       "z": 282
     },
     {
@@ -689,8 +690,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 145.8,
-      "y": -110.2,
+      "x": 124.5,
+      "y": -143.6,
       "z": 282
     },
     {
@@ -711,8 +712,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 169.3,
-      "y": -68.7,
+      "x": 156.3,
+      "y": -108.1,
       "z": 282
     },
     {
@@ -733,8 +734,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 181.3,
-      "y": -22.5,
+      "x": 178.2,
+      "y": -65.9,
       "z": 282
     },
     {
@@ -755,8 +756,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 181,
-      "y": 25.2,
+      "x": 189,
+      "y": -19.5,
       "z": 282
     },
     {
@@ -1563,6 +1564,31 @@
       "z": 552
     },
     {
+      "id": "internal/control/adapter/sqlite",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
+      "loc": 224,
+      "testLoc": 93,
+      "files": [
+        {
+          "name": "sqlite.go",
+          "loc": 224
+        }
+      ],
+      "external": [
+        "modernc.org/sqlite"
+      ],
+      "imports": 1,
+      "importedBy": 0,
+      "x": 187.9,
+      "y": 28.1,
+      "z": 282
+    },
+    {
       "id": "internal/ctlservice",
       "layer": "L6 客户端",
       "level": 6,
@@ -2048,7 +2074,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 35,
+      "importedBy": 36,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3854,6 +3880,10 @@
       "to": "internal/primitive/keyring"
     },
     {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/ctlservice",
       "to": "internal/api"
     },
@@ -4159,10 +4189,10 @@
     }
   ],
   "stats": {
-    "packages": 92,
-    "loc": 31756,
-    "testLoc": 7787,
-    "edges": 395,
+    "packages": 93,
+    "loc": 31980,
+    "testLoc": 7880,
+    "edges": 396,
     "violations": 0,
     "unassigned": 0
   }

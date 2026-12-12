@@ -1,0 +1,224 @@
+// Package sqlite is the CTL service's own database (modernc.org/sqlite,
+// pure Go): every business table — accounts, sessions, roles and their
+// versions, OIDC, audit, full service specs, approvals, credential and SSH
+// key metadata, gateway sites, monitor findings, notifications, settings
+// and the event cursor. It lives at /var/lib/airctl/ctl.db, in the state
+// directory systemd makes for airctl.service (StateDirectory=airctl, mode
+// 0700, owned by the CTL service account); the file is 0600. The daemon's
+// database is a different file with eight machine tables only.
+package sqlite
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+
+	_ "modernc.org/sqlite"
+)
+
+// DefaultPath is where the CTL service keeps its database.
+const DefaultPath = "/var/lib/airctl/ctl.db"
+
+// schema creates a fresh database. There is no schema version and no
+// migration: a database from another build is rebuilt by hand at deploy
+// time (docs/operations/manual-migration.md).
+const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0,
+  current_version INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE policy_role_versions(
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  rules TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(role, version));
+CREATE TABLE policy_assignments(
+  account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+  assigned_by TEXT NOT NULL, assigned_at INTEGER NOT NULL,
+  PRIMARY KEY(account, role));
+CREATE INDEX policy_assignments_role ON policy_assignments(role);
+CREATE TABLE services(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE approvals(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE secrets(
+  name TEXT PRIMARY KEY,
+  current INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE secret_versions(
+  name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  cipher_sha256 TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(name, version));
+CREATE TABLE secret_bindings(
+  secret TEXT NOT NULL REFERENCES secrets(name),
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  credential TEXT NOT NULL,
+  PRIMARY KEY(secret, service, credential));
+CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
+CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE monitor_findings(
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  declared INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY,
+  topic TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL,
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','role')),
+  audience TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
+CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_reads(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  user TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, user));
+CREATE TABLE notification_deliveries(
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
+  PRIMARY KEY(notification_id, channel));
+CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
+  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  exec_seq INTEGER NOT NULL DEFAULT 0,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id);
+CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);`
+
+// Tables are the tables of a fresh CTL database, in creation order.
+var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
+	"identity_oidc_codes", "policy_roles", "policy_role_versions", "policy_assignments", "services", "approvals",
+	"secrets", "secret_versions", "secret_bindings", "host_users", "host_groups", "sshkeys", "gateway_sites",
+	"monitor_findings", "notifications", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor"}
+
+// DB is the CTL service's database.
+type DB struct{ db *sql.DB }
+
+// Open opens the database at path, creating it when the directory has
+// none. The directory must be private to its owner (no group or other
+// bits) and so must an existing file: the database holds password
+// hashes, session token hashes and sealed key material.
+func Open(path string) (*DB, error) {
+	if err := private(filepath.Dir(path), true); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("ctl database: %w", err)
+	}
+	f.Close()
+	if err := private(path, false); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &DB{db: db}
+	if err := s.create(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// private refuses a path that group or others can reach.
+func private(p string, dir bool) error {
+	st, err := os.Stat(p)
+	if err != nil {
+		return fmt.Errorf("ctl database: %w", err)
+	}
+	if st.IsDir() != dir || st.Mode().Perm()&0o077 != 0 {
+		want := "a file with mode 0600"
+		if dir {
+			want = "a directory with mode 0700"
+		}
+		return fault.New(fault.Unsafe, "ctl database: %s must be %s, not %s", p, want, st.Mode())
+	}
+	return nil
+}
+
+// Close closes the database.
+func (s *DB) Close() error { return s.db.Close() }
+
+func (s *DB) create() error {
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("create ctl schema: %w", err)
+	}
+	return tx.Commit()
+}

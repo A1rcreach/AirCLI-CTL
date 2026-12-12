@@ -32,8 +32,8 @@
         "L1 领域底座"
       ],
       "z": 90,
-      "packages": 13,
-      "loc": 2867
+      "packages": 14,
+      "loc": 3031
     },
     {
       "level": 2,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 873
+      "loc": 897
     },
     {
       "level": 3,
@@ -53,8 +53,8 @@
         "L3b 适配器"
       ],
       "z": 270,
-      "packages": 31,
-      "loc": 5696
+      "packages": 32,
+      "loc": 5802
     },
     {
       "level": 4,
@@ -194,8 +194,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 148.1,
-      "y": 62.6,
+      "x": 154.8,
+      "y": 65.4,
       "z": 282
     },
     {
@@ -216,8 +216,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 145,
-      "y": 103.5,
+      "x": 152.1,
+      "y": 106.4,
       "z": 282
     },
     {
@@ -238,8 +238,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 112,
-      "y": 122.5,
+      "x": 119.1,
+      "y": 125.5,
       "z": 282
     },
     {
@@ -260,8 +260,30 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 112,
-      "y": 84.4,
+      "x": 119.1,
+      "y": 87.4,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/caddy",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/caddy",
+      "doc": "Package caddy is the gateway module's adapter for Caddy: it implements port.GatewayRuntime by translating the gateway model into a Caddyfile, validating it with \"caddy validate\" (through execx, never a shell) and installing it into the directory the gateway account owns.",
+      "loc": 106,
+      "testLoc": 49,
+      "files": [
+        {
+          "name": "caddy.go",
+          "loc": 106
+        }
+      ],
+      "imports": 4,
+      "importedBy": 0,
+      "x": 94.8,
+      "y": 138.8,
       "z": 282
     },
     {
@@ -282,8 +304,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 87.1,
-      "y": 135.1,
+      "x": 51.9,
+      "y": 159.9,
       "z": 282
     },
     {
@@ -304,8 +326,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 43.4,
-      "y": 154.8,
+      "x": 4.8,
+      "y": 168,
       "z": 282
     },
     {
@@ -326,8 +348,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -4.2,
-      "y": 160.7,
+      "x": -42.8,
+      "y": 162.5,
       "z": 282
     },
     {
@@ -348,8 +370,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -51.4,
-      "y": 152.3,
+      "x": -86.8,
+      "y": 143.9,
       "z": 282
     },
     {
@@ -370,8 +392,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -94,
-      "y": 130.4,
+      "x": -123.8,
+      "y": 113.6,
       "z": 282
     },
     {
@@ -392,8 +414,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -128.2,
-      "y": 96.9,
+      "x": -150.8,
+      "y": 74.1,
       "z": 282
     },
     {
@@ -414,8 +436,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -151.1,
-      "y": 54.8,
+      "x": -165.6,
+      "y": 28.6,
       "z": 282
     },
     {
@@ -436,8 +458,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -160.6,
-      "y": 7.8,
+      "x": -167,
+      "y": -19.2,
       "z": 282
     },
     {
@@ -458,8 +480,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -155.7,
-      "y": -39.8,
+      "x": -154.8,
+      "y": -65.4,
       "z": 282
     },
     {
@@ -480,8 +502,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -137.1,
-      "y": -84,
+      "x": -130.1,
+      "y": -106.4,
       "z": 282
     },
     {
@@ -502,8 +524,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -106.2,
-      "y": -120.6,
+      "x": -94.8,
+      "y": -138.8,
       "z": 282
     },
     {
@@ -535,8 +557,8 @@
       ],
       "imports": 12,
       "importedBy": 3,
-      "x": -66,
-      "y": -146.6,
+      "x": -51.9,
+      "y": -159.9,
       "z": 282
     },
     {
@@ -557,8 +579,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -19.8,
-      "y": -159.5,
+      "x": -4.8,
+      "y": -168,
       "z": 282
     },
     {
@@ -579,8 +601,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 28.1,
-      "y": -158.3,
+      "x": 42.8,
+      "y": -162.5,
       "z": 282
     },
     {
@@ -601,8 +623,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 73.5,
-      "y": -143,
+      "x": 86.8,
+      "y": -143.9,
       "z": 282
     },
     {
@@ -623,8 +645,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 112.4,
-      "y": -115,
+      "x": 123.8,
+      "y": -113.6,
       "z": 282
     },
     {
@@ -645,8 +667,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 141.3,
-      "y": -76.7,
+      "x": 150.8,
+      "y": -74.1,
       "z": 282
     },
     {
@@ -667,8 +689,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 157.6,
-      "y": -31.7,
+      "x": 165.6,
+      "y": -28.6,
       "z": 282
     },
     {
@@ -689,8 +711,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 159.9,
-      "y": 16.2,
+      "x": 167,
+      "y": 19.2,
       "z": 282
     },
     {
@@ -1489,8 +1511,8 @@
       ],
       "imports": 1,
       "importedBy": 22,
-      "x": 80.9,
-      "y": 34.2,
+      "x": 87.7,
+      "y": 37.1,
       "z": 102
     },
     {
@@ -1511,8 +1533,8 @@
       ],
       "imports": 2,
       "importedBy": 11,
-      "x": 53,
-      "y": 70.1,
+      "x": 60.4,
+      "y": 73.6,
       "z": 102
     },
     {
@@ -1533,8 +1555,30 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 10.8,
-      "y": 87.2,
+      "x": 19.3,
+      "y": 93.2,
+      "z": 102
+    },
+    {
+      "id": "internal/domain/gateway",
+      "layer": "L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "domain",
+      "module": "domain/gateway",
+      "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the CTL service.",
+      "loc": 164,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "gateway.go",
+          "loc": 164
+        }
+      ],
+      "imports": 1,
+      "importedBy": 2,
+      "x": -26.2,
+      "y": 91.5,
       "z": 102
     },
     {
@@ -1555,8 +1599,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -34.2,
-      "y": 80.9,
+      "x": -65.7,
+      "y": 68.8,
       "z": 102
     },
     {
@@ -1581,8 +1625,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -70.1,
-      "y": 53,
+      "x": -90.2,
+      "y": 30.4,
       "z": 102
     },
     {
@@ -1603,8 +1647,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -87.2,
-      "y": 10.8,
+      "x": -94,
+      "y": -15,
       "z": 102
     },
     {
@@ -1625,8 +1669,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -80.9,
-      "y": -34.2,
+      "x": -76.2,
+      "y": -57,
       "z": 102
     },
     {
@@ -1647,8 +1691,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -53,
-      "y": -70.1,
+      "x": -41,
+      "y": -85.9,
       "z": 102
     },
     {
@@ -1681,8 +1725,8 @@
       ],
       "imports": 2,
       "importedBy": 21,
-      "x": -10.8,
-      "y": -87.2,
+      "x": 3.6,
+      "y": -95.1,
       "z": 102
     },
     {
@@ -1703,8 +1747,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 34.2,
-      "y": -80.9,
+      "x": 47.4,
+      "y": -82.6,
       "z": 102
     },
     {
@@ -1725,8 +1769,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 70.1,
-      "y": -53,
+      "x": 80.3,
+      "y": -51.1,
       "z": 102
     },
     {
@@ -1747,8 +1791,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 87.2,
-      "y": -10.8,
+      "x": 94.8,
+      "y": -7.9,
       "z": 102
     },
     {
@@ -1768,7 +1812,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 0,
       "y": 0,
       "z": 90
@@ -1790,7 +1834,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 31,
+      "importedBy": 32,
       "x": 38,
       "y": 0,
       "z": 0
@@ -1825,7 +1869,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 873,
+      "loc": 897,
       "testLoc": 0,
       "files": [
         {
@@ -1855,6 +1899,10 @@
         {
           "name": "files.go",
           "loc": 52
+        },
+        {
+          "name": "gateway.go",
+          "loc": 24
         },
         {
           "name": "host.go",
@@ -1889,8 +1937,8 @@
           "loc": 54
         }
       ],
-      "imports": 9,
-      "importedBy": 43,
+      "imports": 10,
+      "importedBy": 44,
       "x": 0,
       "y": 0,
       "z": 180
@@ -1962,7 +2010,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": 0,
       "y": 42,
       "z": 270
@@ -2474,6 +2522,22 @@
     {
       "from": "internal/adapter/backend/systemd",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/caddy",
+      "to": "internal/domain/gateway"
+    },
+    {
+      "from": "internal/adapter/caddy",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/adapter/caddy",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/caddy",
+      "to": "internal/primitive/execx"
     },
     {
       "from": "internal/adapter/channel/email",
@@ -3444,6 +3508,10 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/domain/gateway",
+      "to": "internal/domain/validate"
+    },
+    {
       "from": "internal/domain/monitor",
       "to": "internal/domain/service"
     },
@@ -3498,6 +3566,10 @@
     {
       "from": "internal/port",
       "to": "internal/domain/audit"
+    },
+    {
+      "from": "internal/port",
+      "to": "internal/domain/gateway"
     },
     {
       "from": "internal/port",
@@ -3653,10 +3725,10 @@
     }
   ],
   "stats": {
-    "packages": 81,
-    "loc": 26861,
-    "testLoc": 6055,
-    "edges": 348,
+    "packages": 83,
+    "loc": 27155,
+    "testLoc": 6104,
+    "edges": 354,
     "violations": 0,
     "unassigned": 0
   }

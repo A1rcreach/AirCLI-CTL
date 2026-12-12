@@ -1,0 +1,164 @@
+// Package gateway is the pure gateway model: sites (host names served by
+// the gateway module), their routes and upstreams, and the console route
+// to the CTL service. An adapter (adapter/caddy) translates it into the
+// gateway program's configuration. The model holds no credential of any
+// kind: authentication is the CTL service's and the daemon's business,
+// and a site only names its certificate (the certificate module provides
+// it).
+package gateway
+
+import (
+	"fmt"
+	"net/netip"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+)
+
+// Site is one set of host names with its routes.
+type Site struct {
+	Name  string   `json:"name"`
+	Hosts []string `json:"hosts"`
+	// Cert names the site's certificate ("" = the gateway's default).
+	Cert   string  `json:"cert"`
+	Routes []Route `json:"routes"`
+}
+
+// Route sends a path prefix of a site to an upstream.
+type Route struct {
+	// Path is a prefix ("/" or "/grafana").
+	Path string `json:"path"`
+	// Upstream is "console" (the CTL service, which does its own sign-in)
+	// or a loopback "host:port" / "unix:/path".
+	Upstream string `json:"upstream"`
+}
+
+// ConsoleUpstream is the upstream name of the CTL service.
+const ConsoleUpstream = "console"
+
+// Console is where the gateway reaches the CTL service's HTTP listener:
+// exactly one of a unix socket (default) or a loopback address.
+type Console struct {
+	Socket string
+	Addr   string
+}
+
+// Config is everything the gateway configuration is rendered from.
+type Config struct {
+	Sites   []Site
+	Console Console
+}
+
+var siteRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var hostRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var pathRe = regexp.MustCompile(`^/([a-z0-9._-]+(/[a-z0-9._-]+)*)?$`)
+
+func invalid(format string, a ...any) error { return &validate.Error{Msg: fmt.Sprintf(format, a...)} }
+
+// Validate checks a site and normalizes it (sorted hosts and routes).
+func (s *Site) Validate() error {
+	if !siteRe.MatchString(s.Name) {
+		return invalid("site name: lowercase letters, digits and -, at most 63")
+	}
+	if len(s.Hosts) == 0 || len(s.Hosts) > 16 {
+		return invalid("site %s: 1..16 hosts", s.Name)
+	}
+	for _, h := range s.Hosts {
+		if len(h) > 253 || !hostRe.MatchString(h) {
+			return invalid("site %s: %q is not a host name", s.Name, h)
+		}
+	}
+	if s.Cert != "" && !siteRe.MatchString(s.Cert) {
+		return invalid("site %s: certificate name: lowercase letters, digits and -", s.Name)
+	}
+	if len(s.Routes) == 0 || len(s.Routes) > 32 {
+		return invalid("site %s: 1..32 routes", s.Name)
+	}
+	seen := map[string]bool{}
+	for i := range s.Routes {
+		r := &s.Routes[i]
+		if !pathRe.MatchString(r.Path) || path.Clean(r.Path) != r.Path {
+			return invalid("site %s: route path %q: want /prefix", s.Name, r.Path)
+		}
+		if seen[r.Path] {
+			return invalid("site %s: route %s appears twice", s.Name, r.Path)
+		}
+		seen[r.Path] = true
+		if err := checkUpstream(r.Upstream); err != nil {
+			return invalid("site %s: route %s: %v", s.Name, r.Path, err)
+		}
+	}
+	slices.Sort(s.Hosts)
+	s.Hosts = slices.Compact(s.Hosts)
+	// longest prefix first: the gateway tries routes in order
+	slices.SortFunc(s.Routes, func(a, b Route) int {
+		if len(a.Path) != len(b.Path) {
+			return len(b.Path) - len(a.Path)
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	return nil
+}
+
+func checkUpstream(u string) error {
+	switch {
+	case u == ConsoleUpstream:
+		return nil
+	case strings.HasPrefix(u, "unix:"):
+		p := strings.TrimPrefix(u, "unix:")
+		if !path.IsAbs(p) || path.Clean(p) != p {
+			return fmt.Errorf("unix upstream needs an absolute clean path")
+		}
+		return nil
+	}
+	ap, err := netip.ParseAddrPort(u)
+	if err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
+		return fmt.Errorf("upstream %q: want console, unix:/path or a loopback host:port", u)
+	}
+	return nil
+}
+
+// Validate checks the whole configuration: hosts are unique across sites
+// and a console route has the CTL service to go to.
+func (c Config) Validate() error {
+	if (c.Console.Socket == "") == (c.Console.Addr == "") && c.usesConsole() {
+		return invalid("console route: set exactly one of the CTL service socket or address")
+	}
+	if c.Console.Socket != "" {
+		if err := checkUpstream("unix:" + c.Console.Socket); err != nil {
+			return invalid("console: %v", err)
+		}
+	}
+	if c.Console.Addr != "" {
+		if err := checkUpstream(c.Console.Addr); err != nil {
+			return invalid("console: %v", err)
+		}
+	}
+	owner := map[string]string{}
+	for i := range c.Sites {
+		if err := c.Sites[i].Validate(); err != nil {
+			return err
+		}
+		for _, h := range c.Sites[i].Hosts {
+			if o, dup := owner[h]; dup {
+				return invalid("host %s is served by both %s and %s", h, o, c.Sites[i].Name)
+			}
+			owner[h] = c.Sites[i].Name
+		}
+	}
+	return nil
+}
+
+func (c Config) usesConsole() bool {
+	for _, s := range c.Sites {
+		for _, r := range s.Routes {
+			if r.Upstream == ConsoleUpstream {
+				return true
+			}
+		}
+	}
+	return false
+}

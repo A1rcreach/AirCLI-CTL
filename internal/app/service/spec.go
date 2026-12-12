@@ -222,7 +222,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	target := svc.TargetDir(m.Env.Layout.Root, s)
-	m.publish(c.Ctx, "service.created", s.Name, target)
+	m.publish(c.Ctx, api.EventServiceCreated, s.Name, target)
 	return api.OpResult{OpID: op.ID(), Message: "service " + s.Name + " created at " + target}, nil
 }
 
@@ -292,7 +292,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "service.updated", s.Name, "")
+	m.publish(c.Ctx, api.EventServiceUpdated, s.Name, "")
 	msg := "service " + s.Name + " contract updated"
 	if svc.Digest(s) != svc.Digest(old) {
 		if len(apps) > 0 {

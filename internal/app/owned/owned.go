@@ -101,7 +101,7 @@ func (m *Module) Scan(ctx context.Context) error {
 			return err
 		}
 		if m.Env.Events != nil {
-			m.Env.Events.Publish(ctx, "owned.drift", o.Path, string(d))
+			m.Env.Events.Publish(ctx, api.EventOwnedDrift, o.Path, string(d))
 		}
 	}
 	return nil

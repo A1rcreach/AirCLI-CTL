@@ -297,7 +297,7 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "service.backup", name, final)
+	m.publish(c.Ctx, api.EventServiceBackup, name, final)
 	return api.OpResult{OpID: op.ID(), Message: "archive " + final, Detail: map[string]string{"path": final}}, nil
 }
 

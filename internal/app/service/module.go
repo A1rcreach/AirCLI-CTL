@@ -205,7 +205,7 @@ func (m *Module) CheckStored(ctx context.Context) error {
 	}
 	for _, r := range recs {
 		if err := storedSecret(r); err != nil {
-			m.publish(ctx, "service.unsafe_contract", r.Name(), "the stored contract carries a plaintext secret; write operations on it are refused")
+			m.publish(ctx, api.EventServiceUnsafeContract, r.Name(), "the stored contract carries a plaintext secret; write operations on it are refused")
 		}
 	}
 	return nil

@@ -71,7 +71,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	m.publish(c.Ctx, "service.deleted", name, "")
+	m.publish(c.Ctx, api.EventServiceDeleted, name, "")
 	return api.OpResult{OpID: op.ID(), Message: "service " + name + " deleted (data directory kept)"}, nil
 }
 
@@ -220,7 +220,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "service.installed", name, art.Name)
+	m.publish(c.Ctx, api.EventServiceInstalled, name, art.Name)
 	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("service %s installed (%s %s)", name, art.Name, after.ActiveState)}, nil
 }
 
@@ -306,7 +306,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		}
 		after, _ := b.Observe(c.Ctx, s)
 		verb := strings.TrimPrefix(string(which), "service.")
-		m.publish(c.Ctx, event.Kind("service."+verb), name, after.ActiveState+"/"+after.SubState)
+		m.publish(c.Ctx, lifecycleEvent[which], name, after.ActiveState+"/"+after.SubState)
 		return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%s %s: %s/%s (%s)", verb, unitName, after.ActiveState, after.SubState, after.UnitFileState)}, nil
 	}
 }
@@ -406,7 +406,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "service.uninstalled", name, unitName)
+	m.publish(c.Ctx, api.EventServiceUninstalled, name, unitName)
 	return api.OpResult{OpID: op.ID(), Message: "service " + name + " uninstalled (record and data kept)"}, nil
 }
 
@@ -434,4 +434,13 @@ func (m *Module) recordIntent(tx Repo, rec svc.Record, which api.Op) error {
 	rec.Spec.Desired = d
 	rec.UpdatedAt = m.Env.Now().Unix()
 	return tx.PutService(rec, rec.Revision)
+}
+
+// lifecycleEvent is the event each lifecycle operation publishes.
+var lifecycleEvent = map[api.Op]event.Kind{
+	api.OpServiceStart:   api.EventServiceStart,
+	api.OpServiceStop:    api.EventServiceStop,
+	api.OpServiceRestart: api.EventServiceRestart,
+	api.OpServiceEnable:  api.EventServiceEnable,
+	api.OpServiceDisable: api.EventServiceDisable,
 }

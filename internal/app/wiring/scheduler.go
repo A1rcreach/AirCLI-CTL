@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -67,7 +68,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 		s.Log.Error("audit anchor", "err", err)
 	}
 	go s.Audit.Run(ctx, time.Hour)
-	go s.Events.WatchUnits(ctx, s.Units, s.Watched)
+	go s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
 	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
 }

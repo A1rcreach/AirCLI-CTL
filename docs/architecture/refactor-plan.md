@@ -187,7 +187,7 @@
 
 - **删除 `operator` 出厂预置**：建库时不再种任何自定义角色。需要运维角色时管理员自己建。
 - **多角色并集**（第 12 章决定 2）：`policy_assignments(account, role)`；一个账号可以挂多个角色，权限是它们当前生效版本的并集。没有任何角色的账号只有“本人资源”（`SelfOrAdmin` 类的本人部分）。
-- **操作类别**：`AdminOnly`（只有 `admin` 能做，任何其他角色——包括 `user` 和自定义角色——都不能加进去）、`Internal`（只能由守护进程内部或链路使用，任何角色都不能加）、`ServiceOp`、`SelfOrAdmin`、`Public`。往非 admin 角色里加 `AdminOnly` 或 `Internal` 操作的请求，直接以 `AIR-INVALID` 拒绝，代码里写死。
+- **操作类别**：`AdminOnly`（只有 `admin` 能做，任何其他角色——包括 `user` 和自定义角色——都不能加进去）、`LinkOnly`（只由 CTL 服务经链路使用，任何角色都不能加）、`ServiceOp`、`SelfOrAdmin`、`Public`。往非 admin 角色里加 `AdminOnly` 或 `LinkOnly` 操作的请求，直接以 `AIR-INVALID` 拒绝，代码里写死。
 - **选择器只做精确匹配**：服务名列表、服务种类列表、`plain_only`；不支持通配符和正则。
 - **不做用户可配置的 deny 规则。**
 
@@ -545,7 +545,7 @@ flowchart TD
 | `T-04` 链路意图协议 | D-1、D-16 | `internal/api/plan.go`（plan：一组意图 + 幂等键 + 每步期望摘要，严格解码）、`ops.go`；`operations.idem_key` 与 `journal.BeginKeyed`；链路操作 `plan.query`（按幂等键查结果，daemon-spi.md 第 7 节） | 守护进程上的业务操作名（`service.*`、`identity.*`、`policy.*` 等）随模块搬迁从守护进程的操作表删除 | `TestIntentEnvelopeStrict`（未知字段、未知意图、读意图、坏键拒绝）；`TestIdempotencyKey`（同键只建一个操作）；`TestPlanQuery` |
 | `T-05` 业务模块搬到控制面 | 条目 1、D-1 | `internal/app/{identity,policy,authz,notify,audit,secret,service/approval,gateway,monitor,account,sshkey,settings}`、`internal/domain/{account,identity,oidc,notify,secretref,sshkey,service,gateway,monitor,audit,access}` → `internal/control/...`；`internal/adapter/{argon2id,channel,sshkeygen}` → 控制面 | 守护进程侧这些包整体删除；`domain/access` 缩成 `domain/machine.Caller` | `rg -l 'app/identity|app/policy|app/authz' internal/app internal/daemon cmd/airctl/daemon.go` 为空；`internal/testkit/world` 的对应用例迁到控制面后全部通过 |
 | `T-06` 数据面协调层 | D-2、D-8 | `internal/app/journal` → `app/oplog`；`app/reconcile` → `app/owned`；`app/event` → `app/outbox`；新增 `app/execlog`、`app/fswatch`（由 `app/monitor` 的扫描部分来） | 旧包名不留 | 崩溃套件 `test/acceptance/zz_crash_test.go` 在 harness 中全绿；新增 `TestOwnedCommitSameTx` |
-| `T-07` 发件箱与取件游标 | D-2、第 9 章 | `app/outbox`；`internal/control/app/ingest`（新增）；意图 `events.fetch`、`events.ack`；CTL 业务事件出口（新增）：业务语义的事件（如 `sshd.set`）由 CTL 在业务操作提交后从自己的事件出口发出，守护进程只发机器事件（`plan.apply` 等），`system.events` 与 `airctl events --follow` 合并两路；sshd 是第一个用例（搬到 CTL 后守护进程不再发 `sshd.set`，目前没有通知规则、事件订阅或网页入口按这个名字用它，只有 `events` 的输出少了这一种） | `app/event` 的进程内总线跨模块订阅 | 新增 `TestOutboxCursorResume`（CTL 服务重启后从游标补取、不重复不丢）；新增 `TestCTLBusinessEventAfterCommit`（sshd set 提交后出现 `sshd.set` 业务事件，失败或回滚时没有） |
+| `T-07` 发件箱与取件游标 | D-2、第 9 章 | `app/outbox`；`internal/control/app/feed`（读取器，新增）、`internal/control/app/events`（合并事件流，新增）；意图 `events.fetch`、`events.ack`；CTL 业务事件出口（新增）：业务语义的事件（如 `sshd.set`）由 CTL 在业务操作提交后从自己的事件出口发出，守护进程只发机器事件（`plan.apply` 等），`system.events` 与 `airctl events --follow` 合并两路；sshd 是第一个用例（搬到 CTL 后守护进程不再发 `sshd.set`，目前没有通知规则、事件订阅或网页入口按这个名字用它，只有 `events` 的输出少了这一种） | `app/event` 的进程内总线跨模块订阅 | 新增 `TestOutboxCursorResume`（CTL 服务重启后从游标补取、不重复不丢）；新增 `TestCTLBusinessEventAfterCommit`（sshd set 提交后出现 `sshd.set` 业务事件，失败或回滚时没有） |
 | `T-08` 入口与调用方 | 条目 1、4、5；D-1a | `internal/daemon/transport.go`、`admission*.go`；`internal/control/server` 新增 `ctl.sock`；`internal/cli/root.go` 选择连接；`internal/app/install/units.go` 的 socket 权限 | `api.sock` 0666 与“任意本地用户直连守护进程”的路径；守护进程侧按 uid 找账号的代码 | 已完成（第①步）：`TestBuiltinCallers`（守护进程只认 root 与 CTL 链路）；`TestCTLSockUnboundUIDRejected`（决定 5）；`TestResolve`（root 映射为 admin、不是账号，不能建名为 root 的账号，因而不能网页登录，决定 4）；`TestInstallSocketGroup`（api.sock 属组取 CTL 账号实际主组）；harness `TestCTLServiceAPISocketPrivate`（0660 root:主组，非 root 得到 EACCES） |
 | `T-09` 远程 CLI 迁到控制面 | 条目 9 | `internal/cli/remote.go`、`internal/app/install/config.go` 的 `RemoteCLIConfig` → CTL 服务配置 `remote_cli`；`internal/adapter/linkkey` 的远程密钥部分 | 守护进程的 `remote_cli` 监听与配置段 | 监听地址非回环时 CTL 服务拒绝启动（测试 `TestRemoteListenLoopbackOnly`）；harness：经 SSH 隧道登录、执行一次读操作 |
 | `T-10` 删除 `airctl ui` | D-1 | `internal/webui`、`internal/cli/commands.go` 中 `ui` 命令 | 整个包与命令 | `rg -n 'webui' internal cmd` 为空 |
@@ -689,7 +689,7 @@ graph LR
 | R-4 | 上移到非 root 的 CTL 服务后 OIDC、TOTP 密钥怎么用 systemd-creds | CTL 服务主密钥：systemd-creds 封存，`LoadCredentialEncrypted` 启动时解密；记录级 AES-256-GCM | 4.3 / `T-42` |
 | R-5 | CTL 服务库放哪 | `/var/lib/airctl/ctl.db`（`StateDirectory=airctl`，0700/0600） | 2.3 / `T-02` |
 | R-6 | 审计“两层都失败即拒绝”是否包含读 | 包含：两层对读和写都失败即拒绝（修改 daemon-spi.md 第 6.2 节） | 8.2 / `T-12`、`T-13` |
-| R-7 | 自定义角色能否包含仅管理员操作 | 不能：`AdminOnly` 只属于 `admin`；`Internal` 不进任何角色 | 3.4 / `T-29` |
+| R-7 | 自定义角色能否包含仅管理员操作 | 不能：`AdminOnly` 只属于 `admin`；链路专用的 `LinkOnly` 不进任何角色 | 3.4 / `T-29` |
 | R-8 | 升级新默认时 `user` 从未改过，是否自动跟随 | 不跟随，一律只提示（可一键 `reset`） | 3.6 / `T-23` |
 | R-9 | 链路密钥 30 秒宽限期要不要可配 | 保持固定 30 秒 | 4.2 |
 | R-10 | 卸载重启勾选框默认值；非交互 CLI | 默认不勾；非交互且未给 `--restart`/`--no-restart` 时报错 | 7.1 / `T-70` |
@@ -699,6 +699,7 @@ graph LR
 | R-14 | 控制面代码放哪 | `internal/control/*`，两面互不 import，由 archtest 保证 | 14 / `T-01` |
 | R-15 | 证书拆分 | 链路 CA 与准入在守护进程；站点证书元数据、ACME、到期提醒在 CTL 服务；证书文件、网关 drop-in、Caddy 重载在守护进程 | 8.1 / `T-80`～`T-82` |
 | R-16 | fixup 改写历史后本分支怎么办 | 本分支随之 rebase 到改写后的 `1efde62` 对应提交 | 15.8 / `T-101` |
+| R-17 | 事件相关包与名字（收尾时按实际状态定） | 守护进程 `app/event`：机器事件流（带类型的发布、落表、唤醒跟随者；事件名 `<来源>.<事实>`）；`app/outbox`：经链路交出已落表事件（`events.fetch/ack`）；CTL `control/app/feed`：读取器（游标、处理器、确认）；CTL `control/app/events`：合并事件流（`event_stream`，来源 `daemon`/`ctl`）。跨进程订阅的事件名是 `internal/api/events.go` 的常量，archtest 检查订阅名都有发布。守护进程进程内的跨模块订阅只剩 sshkey 订阅 `user`，随 account/sshkey 搬到 CTL 删除，届时 `app/event` 不再有订阅，只是机器事件记录器，名字不变 | 7.9（modules.md） / `T-07` |
 
 ---
 

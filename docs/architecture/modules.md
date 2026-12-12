@@ -616,7 +616,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 ### 4.4 触发与节奏
 
-- **事件触发**：CTL 的事件读取（`control/app/feed`）为 `unit.state`、`unit.job`、`unit.files`、`owned.drift` 、`plan.apply` 与服务记录变化（`service.desired/installed/uninstalled/registered/adopted/updated/deleted/start/stop/restart/enable/disable/run_as_approved/run_as_revoked/sandbox_approved/sandbox_revoked`，与守护进程发布的名字逐字一致）注册处理器，只做"请求一次核对"（合并、250ms 去抖）。重复触发不改变任何东西（一次核对只公告变化了的漂移），满足处理器幂等约束，每种都有回放用例。
+- **事件触发**：CTL 的事件读取（`control/app/feed`）为 `unit.state`、`unit.job`、`unit.files`、`owned.drift` 、`plan.apply` 与服务记录变化（`service.desired/installed/uninstalled/registered/adopted/updated/deleted/start/stop/restart/enable/disable/run_as_approved/run_as_revoked/sandbox_approved/sandbox_revoked`）。触发名不手写：守护进程发布和 CTL 订阅引用同一组常量 `internal/api/events.go`，`archtest` 的 `TestReconcileTriggersArePublished` 从守护进程源码收集实际发布的事件，检查每个触发名都在其中、每个常量都有发布、发布处不写字面量注册处理器，只做"请求一次核对"（合并、250ms 去抖）。重复触发不改变任何东西（一次核对只公告变化了的漂移），满足处理器幂等约束，每种都有回放用例。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
 ### 4.5 一次核对

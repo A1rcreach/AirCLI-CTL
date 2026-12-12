@@ -138,7 +138,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	if m.Env.Events != nil {
-		m.Env.Events.Publish(c.Ctx, "plan.apply", p.Subject, p.Key)
+		m.Env.Events.Publish(c.Ctx, api.EventPlanApply, p.Subject, p.Key)
 	}
 	return Status(op.Record()), nil
 }

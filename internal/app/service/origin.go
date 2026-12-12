@@ -53,7 +53,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, "service.registered", p.Name, strings.Join(s.Monitor.Paths, ","))
+	m.publish(c.Ctx, api.EventServiceRegistered, p.Name, strings.Join(s.Monitor.Paths, ","))
 	return api.OpResult{OpID: id, Message: "service " + p.Name + " registered"}, nil
 }
 
@@ -130,6 +130,6 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, "service.adopted", p.Name, p.Unit)
+	m.publish(c.Ctx, api.EventServiceAdopted, p.Name, p.Unit)
 	return api.OpResult{OpID: id, Message: "unit " + p.Unit + " adopted by " + p.Name + ". Run service install to add airctl's drop-in; service uninstall removes it again."}, nil
 }

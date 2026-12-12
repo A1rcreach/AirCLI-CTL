@@ -156,7 +156,7 @@ func (m *Module) approveRunAs(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.Env.Events.Publish(c.Ctx, "service.run_as_approved", p.Name, p.User+":"+p.Group)
+	m.Env.Events.Publish(c.Ctx, api.EventServiceRunAsApproved, p.Name, p.User+":"+p.Group)
 	return api.OpResult{OpID: id, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
@@ -184,16 +184,16 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.Env.Events.Publish(c.Ctx, "service.sandbox_approved", p.Name, "")
+	m.Env.Events.Publish(c.Ctx, api.EventServiceSandboxApproved, p.Name, "")
 	return api.OpResult{OpID: id, Message: "relaxed hardening approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
 // revoke deletes an approval. An installed service would keep running
 // with the revoked exception, so it must be uninstalled first.
 func (m *Module) revoke(kind string) module.Handler {
-	op := api.OpServiceRunAsRevoke
+	op, revoked := api.OpServiceRunAsRevoke, event.Kind(api.EventServiceRunAsRevoked)
 	if kind == svc.ApprovalSandbox {
-		op = api.OpServiceSandboxRevoke
+		op, revoked = api.OpServiceSandboxRevoke, api.EventServiceSandboxRevoked
 	}
 	return func(c *module.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
@@ -213,7 +213,7 @@ func (m *Module) revoke(kind string) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		m.Env.Events.Publish(c.Ctx, event.Kind("service."+kind+"_revoked"), name, "")
+		m.Env.Events.Publish(c.Ctx, revoked, name, "")
 		return api.OpResult{OpID: id, Message: kind + " approval revoked for " + name}, nil
 	}
 }

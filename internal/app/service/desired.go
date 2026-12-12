@@ -43,6 +43,6 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	m.publish(c.Ctx, "service.desired", rec.Name(), d.State+" policy="+d.Policy)
+	m.publish(c.Ctx, api.EventServiceDesired, rec.Name(), d.State+" policy="+d.Policy)
 	return api.OpResult{OpID: op.ID(), Message: "desired state of " + rec.Name() + " updated"}, nil
 }

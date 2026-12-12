@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
@@ -22,12 +23,13 @@ const (
 // TriggerKinds are the daemon events that ask for a pass: unit state and
 // unit file changes, drift of an owned object, a committed plan, and the
 // service record changes that move the desired state or the expected
-// facts (the kinds exactly as internal/app/service publishes them).
-var TriggerKinds = []string{"unit.state", "unit.job", "unit.files", "owned.drift", "plan.apply",
-	"service.desired", "service.installed", "service.uninstalled", "service.registered", "service.adopted",
-	"service.updated", "service.deleted", "service.start", "service.stop", "service.restart",
-	"service.enable", "service.disable", "service.run_as_approved", "service.run_as_revoked",
-	"service.sandbox_approved", "service.sandbox_revoked"}
+// facts (the daemon publishes them with the same api constants).
+var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApply,
+	api.EventServiceDesired, api.EventServiceInstalled, api.EventServiceUninstalled, api.EventServiceRegistered,
+	api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStart,
+	api.EventServiceStop, api.EventServiceRestart, api.EventServiceEnable, api.EventServiceDisable,
+	api.EventServiceRunAsApproved, api.EventServiceRunAsRevoked, api.EventServiceSandboxApproved,
+	api.EventServiceSandboxRevoked}
 
 // Kinds are the event kinds a pass is triggered by (control/app/feed).
 func (m *Module) Kinds() []string { return TriggerKinds }

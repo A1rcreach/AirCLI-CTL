@@ -275,7 +275,7 @@ type compensating interface{ RegisterCompensators(*journal.Journal) }
 func checkContracts(parts []part) error {
 	var problems []string
 	owner := map[string]string{}
-	emitted := map[string]bool{event.UnitState.Source(): true, "daemon": true}
+	emitted := map[string]bool{event.Kind(api.EventUnitState).Source(): true, "daemon": true}
 	for _, p := range parts {
 		for _, r := range p.contract.Owns {
 			if o, dup := owner[r]; dup {

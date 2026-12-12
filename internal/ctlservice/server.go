@@ -55,6 +55,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "wrong host", "")
 		return
 	}
+	if s.oidcRoute(w, r) {
+		return
+	}
 	if r.Method == http.MethodPost && (r.Header.Get(RequestHeader) != "1" || r.Header.Get("Content-Type") != "application/json") {
 		fail(w, http.StatusForbidden, "missing request header", "")
 		return
@@ -69,7 +72,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:
 		op := api.Op(strings.TrimPrefix(r.URL.Path, "/api/op/"))
 		spec, ok := api.Ops[op]
-		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout {
+		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpIdentityOIDCToken {
 			fail(w, http.StatusNotFound, "unknown operation", "")
 			return
 		}
@@ -118,15 +121,16 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	writeResult(w, map[string]any{})
 }
 
-// forward sends one operation for the logged-in user.
+// forward sends one operation for the signed-in account (session cookie)
+// or the holder of an OIDC access token (Authorization: Bearer).
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, params json.RawMessage) {
-	c, err := r.Cookie(SessionCookie)
-	if err != nil || c.Value == "" {
+	token, via := credential(r)
+	if token == "" {
 		fail(w, http.StatusUnauthorized, "not signed in", "")
 		return
 	}
 	var out json.RawMessage
-	env := apiclient.Envelope{Token: c.Value, Via: Via, Confirm: r.Header.Get(ConfirmHeader)}
+	env := apiclient.Envelope{Token: token, Via: via, Confirm: r.Header.Get(ConfirmHeader)}
 	if err := s.call(env, op, params, &out); err != nil {
 		status, msg, rid := mapError(err)
 		fail(w, status, msg, rid)

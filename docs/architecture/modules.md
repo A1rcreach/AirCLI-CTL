@@ -978,11 +978,11 @@ type Spec struct {
 
 ### 7.2 身份 `internal/app/identity`（L4.2）
 
-- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
+- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）与 `OIDCRepo`（表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）与 `domain/oidc`（EdDSA JWT、JWKS、PKCE、重定向 URI 规则、发现文档）；签名密钥经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
 - **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有角色（内置 `admin`/`member` 或 `app/policy` 定义的自定义角色）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
-- **主体解析（各入口换成同一种主体）**：本机连接 uid 0 → `root`（角色 `admin`）；uid 等于 CTL 服务账号 → `ctl-service`（无角色，只能登录、退出和出示令牌）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体。之后全部交给 `app/authz` 一处判断。
-- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
-- 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`。
+- **主体解析（各入口换成同一种主体）**：本机连接 uid 0 → `root`（角色 `admin`）；uid 等于 CTL 服务账号 → `ctl-service`（无角色，只能登录、退出和出示令牌）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（验签名、签发者、`aud`、过期、客户端在册），其余是会话令牌。之后全部交给 `app/authz` 一处判断。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete` 与 `identity.oidc.key.list/rotate`（管理员）。清扫同时删除过期授权码与已到退役时间的签名密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；轮换后旧密钥签的令牌在退役前仍有效；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
@@ -1710,6 +1710,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。
 - **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
+- **OIDC**：CTL 服务额外提供 `/.well-known/openid-configuration`、`/oidc/jwks`（转发只读操作，按协议原样输出 JSON）、`/oidc/authorize`（302 到控制台同意页 `/console/oidc/authorize`）、`/oidc/token`（表单请求，`client_secret_basic` 或 `client_secret_post`；拒绝时按 RFC 6749 返回 `{"error":"invalid_client|invalid_grant|..."}`）。带 `Authorization: Bearer <访问令牌>` 的 `/api/op/*` 请求以 `via=oidc` 转发，与 cookie 会话走同一个 `Represent`。
 - 审计记录 `delegate`（CTL 服务账号）与 `via`；`via` 对任何连接都只是标注，不改变授权。
 
 **CTL 服务 → 守护进程的链路**（同一抽象：守护进程侧 `daemon.Admission` 验证，CTL 服务侧 `ctlservice.Link` 出示）：

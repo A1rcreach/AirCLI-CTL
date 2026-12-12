@@ -152,5 +152,13 @@
  "cli.cmd.airctl.identity.account.enable": "enable an account (admin)",
  "cli.cmd.airctl.identity.account.set-role": "set an account's role (admin)",
  "cli.cmd.airctl.identity.account.bind": "bind a host account to an account (admin)",
- "cli.cmd.airctl.identity.account.unbind": "remove an account's host binding (admin)"
+ "cli.cmd.airctl.identity.account.unbind": "remove an account's host binding (admin)",
+ "cli.cmd.airctl.identity.oidc": "the OIDC provider (admin)",
+ "cli.cmd.airctl.identity.oidc.client": "OIDC clients (admin)",
+ "cli.cmd.airctl.identity.oidc.client.list": "list OIDC clients (admin)",
+ "cli.cmd.airctl.identity.oidc.client.create": "register an OIDC client (admin; a confidential client's secret is shown once)",
+ "cli.cmd.airctl.identity.oidc.client.delete": "delete an OIDC client; its tokens are refused at once (admin)",
+ "cli.cmd.airctl.identity.oidc.key": "OIDC signing keys (admin)",
+ "cli.cmd.airctl.identity.oidc.key.list": "list the signing keys (admin)",
+ "cli.cmd.airctl.identity.oidc.key.rotate": "make a new signing key current; the old one verifies until its tokens expire (admin)"
 }

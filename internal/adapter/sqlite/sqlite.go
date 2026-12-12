@@ -42,6 +42,14 @@ CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, sealed BLOB NOT NULL, public BLOB NOT NULL,
+  created_at INTEGER NOT NULL, retire_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -1056,6 +1064,124 @@ func (t *txn) DeleteSessionsOf(user string) (int64, error) {
 
 func (t *txn) PruneSessions(now int64) (int64, error) {
 	return t.exec(`DELETE FROM identity_sessions WHERE expires_at<=?`, now)
+}
+
+// ---- identity: OIDC provider ----
+
+func (t *txn) ListOIDCKeys() ([]port.OIDCKey, error) {
+	rows, err := t.tx.Query(`SELECT id,sealed,public,created_at,retire_at FROM identity_oidc_keys ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.OIDCKey
+	for rows.Next() {
+		var k port.OIDCKey
+		if err := rows.Scan(&k.ID, &k.Sealed, &k.Public, &k.CreatedAt, &k.RetireAt); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutOIDCKey(k port.OIDCKey) error {
+	_, err := t.exec(`INSERT INTO identity_oidc_keys(id,sealed,public,created_at,retire_at) VALUES(?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET retire_at=excluded.retire_at`,
+		k.ID, k.Sealed, k.Public, k.CreatedAt, k.RetireAt)
+	return err
+}
+
+const oidcClientCols = `id,secret_sha256,redirect_uris,account,note,created_by,created_at`
+
+func scanOIDCClient(sc interface{ Scan(...any) error }) (port.OIDCClient, error) {
+	var c port.OIDCClient
+	var uris string
+	if err := sc.Scan(&c.ID, &c.SecretSHA256, &uris, &c.Account, &c.Note, &c.CreatedBy, &c.CreatedAt); err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal([]byte(uris), &c.RedirectURIs)
+}
+
+func (t *txn) ListOIDCClients() ([]port.OIDCClient, error) {
+	rows, err := t.tx.Query(`SELECT ` + oidcClientCols + ` FROM identity_oidc_clients ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.OIDCClient
+	for rows.Next() {
+		c, err := scanOIDCClient(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) OIDCClient(id string) (port.OIDCClient, error) {
+	c, err := scanOIDCClient(t.tx.QueryRow(`SELECT `+oidcClientCols+` FROM identity_oidc_clients WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, fmt.Errorf("oidc client %s: %w", id, fault.NotFound)
+	}
+	return c, err
+}
+
+func (t *txn) AddOIDCClient(c port.OIDCClient) error {
+	uris, err := json.Marshal(c.RedirectURIs)
+	if err != nil {
+		return err
+	}
+	if c.RedirectURIs == nil {
+		uris = []byte("[]")
+	}
+	if _, err := t.exec(`INSERT INTO identity_oidc_clients(`+oidcClientCols+`) VALUES(?,?,?,?,?,?,?)`,
+		c.ID, c.SecretSHA256, string(uris), c.Account, c.Note, c.CreatedBy, c.CreatedAt); err != nil {
+		return fmt.Errorf("%w: oidc client %s exists", fault.Conflict, c.ID)
+	}
+	return nil
+}
+
+func (t *txn) DeleteOIDCClient(id string) error {
+	n, err := t.exec(`DELETE FROM identity_oidc_clients WHERE id=?`, id)
+	if err == nil && n == 0 {
+		return fmt.Errorf("oidc client %s: %w", id, fault.NotFound)
+	}
+	if err == nil {
+		_, err = t.exec(`DELETE FROM identity_oidc_codes WHERE client=?`, id)
+	}
+	return err
+}
+
+func (t *txn) AddOIDCCode(c port.OIDCCode) error {
+	_, err := t.exec(`INSERT INTO identity_oidc_codes(code_sha256,client,account,redirect_uri,challenge,scope,nonce,expires_at)
+  VALUES(?,?,?,?,?,?,?,?)`,
+		c.CodeSHA256, c.Client, c.Account, c.RedirectURI, c.Challenge, c.Scope, c.Nonce, c.ExpiresAt)
+	return err
+}
+
+func (t *txn) TakeOIDCCode(codeSHA256 string) (port.OIDCCode, error) {
+	c := port.OIDCCode{CodeSHA256: codeSHA256}
+	err := t.tx.QueryRow(`SELECT client,account,redirect_uri,challenge,scope,nonce,expires_at FROM identity_oidc_codes WHERE code_sha256=?`, codeSHA256).
+		Scan(&c.Client, &c.Account, &c.RedirectURI, &c.Challenge, &c.Scope, &c.Nonce, &c.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, fmt.Errorf("oidc code: %w", fault.NotFound)
+	}
+	if err != nil {
+		return c, err
+	}
+	_, err = t.exec(`DELETE FROM identity_oidc_codes WHERE code_sha256=?`, codeSHA256)
+	return c, err
+}
+
+func (t *txn) PruneOIDC(now int64) (int64, error) {
+	a, err := t.exec(`DELETE FROM identity_oidc_codes WHERE expires_at<=?`, now)
+	if err != nil {
+		return 0, err
+	}
+	b, err := t.exec(`DELETE FROM identity_oidc_keys WHERE retire_at>0 AND retire_at<=?`, now)
+	return a + b, err
 }
 
 // ---- gateway ----

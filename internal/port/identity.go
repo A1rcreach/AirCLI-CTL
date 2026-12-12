@@ -1,5 +1,7 @@
 package port
 
+import "context"
+
 // Session is a delegation session: the sha256 of its token, the user it
 // is bound to and its expiry. The token itself is never stored.
 type Session struct {
@@ -58,4 +60,66 @@ type IdentityRepo interface {
 type Passwords interface {
 	Hash(password string) (string, error)
 	Verify(hash, password string) bool
+}
+
+// OIDCKey is a signing key of the OIDC provider: its private seed sealed
+// with systemd-creds (never stored in the clear), its public key, and
+// when it stops verifying (0 = current key).
+type OIDCKey struct {
+	ID        string
+	Sealed    []byte
+	Public    []byte
+	CreatedAt int64
+	RetireAt  int64
+}
+
+// OIDCClient is a registered relying party: the sha256 of its secret
+// ("" = public client), its redirect URIs and the account its
+// client_credentials tokens act as ("" = none).
+type OIDCClient struct {
+	ID           string
+	SecretSHA256 string
+	RedirectURIs []string
+	Account      string
+	Note         string
+	CreatedBy    string
+	CreatedAt    int64
+}
+
+// OIDCCode is an issued authorization code (stored by its sha256), bound
+// to the client, the account, the redirect URI and the PKCE challenge.
+type OIDCCode struct {
+	CodeSHA256  string
+	Client      string
+	Account     string
+	RedirectURI string
+	Challenge   string
+	Scope       string
+	Nonce       string
+	ExpiresAt   int64
+}
+
+// OIDCRepo stores the OIDC provider's keys, clients and codes. Owned by
+// app/identity.
+type OIDCRepo interface {
+	ListOIDCKeys() ([]OIDCKey, error)
+	PutOIDCKey(k OIDCKey) error
+	ListOIDCClients() ([]OIDCClient, error)
+	// OIDCClient returns a client (ErrNotFound if none).
+	OIDCClient(id string) (OIDCClient, error)
+	// AddOIDCClient inserts a client (Conflict if the id exists).
+	AddOIDCClient(c OIDCClient) error
+	DeleteOIDCClient(id string) error
+	AddOIDCCode(c OIDCCode) error
+	// TakeOIDCCode returns and deletes a code (ErrNotFound if none): a
+	// code is redeemed at most once.
+	TakeOIDCCode(codeSHA256 string) (OIDCCode, error)
+	// PruneOIDC deletes the codes expired and the keys retired at now.
+	PruneOIDC(now int64) (int64, error)
+}
+
+// Unsealer decrypts a credential the daemon itself must use: only the
+// OIDC signing keys (app/identity), which must sign in memory.
+type Unsealer interface {
+	Unseal(ctx context.Context, ciphertext []byte) ([]byte, error)
 }

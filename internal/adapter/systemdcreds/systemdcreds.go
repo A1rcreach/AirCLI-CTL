@@ -16,7 +16,10 @@ type SystemdCreds struct {
 	Binary string // /usr/bin/systemd-creds
 }
 
-var _ port.Creds = (*SystemdCreds)(nil)
+var (
+	_ port.Creds    = (*SystemdCreds)(nil)
+	_ port.Unsealer = (*SystemdCreds)(nil)
+)
 
 // The embedded credential name is left empty: one secret may be bound
 // under different credential names by different services, and systemd
@@ -43,6 +46,17 @@ func (c *SystemdCreds) Check(ctx context.Context, ciphertext []byte) error {
 		return &execx.Error{Argv: []string{c.Binary}, Code: -1, Stderr: "credential decrypted to nothing"}
 	}
 	return err
+}
+
+// Unseal implements port.Unsealer: the plaintext comes back on stdout
+// (only for the daemon's own OIDC signing keys).
+func (c *SystemdCreds) Unseal(ctx context.Context, ciphertext []byte) ([]byte, error) {
+	res, err := execx.Run(ctx, []string{c.Binary, "decrypt", "--name=", "-", "-"},
+		execx.Options{Stdin: ciphertext, Timeout: time.Minute})
+	if err != nil {
+		return nil, err
+	}
+	return res.Stdout, nil
 }
 
 // KeyMode implements port.Creds.

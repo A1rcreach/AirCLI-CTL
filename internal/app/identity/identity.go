@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -24,6 +25,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -32,14 +34,18 @@ import (
 // Contract declares the module to the composition root.
 var Contract = module.Contract{
 	Module:     "identity",
-	Owns:       []string{"IdentityRepo"},
+	Owns:       []string{"IdentityRepo", "OIDCRepo"},
 	Requires:   []module.Name{"notify.inbox", "policy.roles"},
 	Provides:   []module.Name{"identity.resolver", "identity.members"},
 	Subscribes: []string{"user", "role"},
 }
 
-// Repo is what the module persists: accounts and sessions.
-type Repo = port.IdentityRepo
+// Repo is what the module persists: accounts, sessions and the OIDC
+// provider's keys, clients and codes.
+type Repo interface {
+	port.IdentityRepo
+	port.OIDCRepo
+}
 
 // Inbox counts a subject's unread notifications (for whoami).
 type Inbox interface {
@@ -75,6 +81,12 @@ type Module struct {
 	Inbox      Inbox
 	Roles      Roles
 	Delegation Delegation
+	OIDC       OIDC
+	// Sealer seals and unseals the OIDC signing keys.
+	Sealer Sealer
+
+	keyMu sync.Mutex
+	keys  map[string]oidc.Key // unsealed current key, memory only
 }
 
 // viaRe is the channel a delegated request names: "web" or
@@ -165,9 +177,9 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Represent turns a request carrying a session token into the account's
-// subject: only the CTL service's connection may present a token; the
-// token must name a live session of an enabled account. The result is
+// Represent turns a request carrying a token into the account's subject:
+// only the CTL service's connection may present a token; it must be a
+// live session or a valid OIDC access token of an enabled account. The result is
 // authorized exactly as that account on the CLI.
 func (m *Module) Represent(ctx context.Context, delegate access.Subject, token, via string) (access.Subject, error) {
 	if !m.IsDelegate(delegate) {
@@ -176,12 +188,7 @@ func (m *Module) Represent(ctx context.Context, delegate access.Subject, token, 
 	if !viaRe.MatchString(via) {
 		return delegate, fault.New(fault.Invalid, "a delegated request must name its channel (via)")
 	}
-	var sess port.Session
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(tokenHash(token)); return err })
-	if err != nil || sess.ExpiresAt <= m.Env.Now().Unix() {
-		return delegate, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
-	}
-	a, err := m.usable(ctx, sess.User)
+	a, err := m.bearer(ctx, token)
 	if err != nil {
 		return delegate, err
 	}
@@ -190,6 +197,20 @@ func (m *Module) Represent(ctx context.Context, delegate access.Subject, token, 
 	s.Delegate = delegate.User
 	s.Via = via
 	return s, nil
+}
+
+// bearer resolves a presented token: an OIDC access token (a JWT) or a
+// delegation session token.
+func (m *Module) bearer(ctx context.Context, token string) (port.Account, error) {
+	if oidc.IsJWT(token) {
+		return m.representJWT(ctx, token)
+	}
+	var sess port.Session
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(tokenHash(token)); return err })
+	if err != nil || sess.ExpiresAt <= m.Env.Now().Unix() {
+		return port.Account{}, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
+	}
+	return m.usable(ctx, sess.User)
 }
 
 // On observes events: a deleted host account is unbound from its
@@ -223,9 +244,17 @@ func (m *Module) On(ctx context.Context, e event.Event) {
 	})
 }
 
-// Sweep deletes expired sessions (scheduler sweep).
+// Sweep deletes expired sessions and authorization codes and the
+// signing keys past their retirement (scheduler sweep).
 func (m *Module) Sweep(ctx context.Context) error {
-	return m.Store.Write(ctx, func(r Repo) error { _, err := r.PruneSessions(m.Env.Now().Unix()); return err })
+	now := m.Env.Now().Unix()
+	return m.Store.Write(ctx, func(r Repo) error {
+		if _, err := r.PruneSessions(now); err != nil {
+			return err
+		}
+		_, err := r.PruneOIDC(now)
+		return err
+	})
 }
 
 // Ops is the module's operation table.
@@ -249,7 +278,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpIdentityTOTPConfirm, Class: access.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
 		{Op: api.OpIdentityTOTPDisable, Class: access.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
 	}
-	return append(ops, m.accountOps()...)
+	return append(append(ops, m.accountOps()...), m.oidcOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {

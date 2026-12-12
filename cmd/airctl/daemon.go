@@ -115,6 +115,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}},
 		&nohup.Backend{Root: cfg.Root},
 	)
+	creds := &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends,
@@ -131,7 +132,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds:     &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
+		Creds: creds, Unsealer: creds, OIDC: oidcSetting(cfg),
 		CredExec:  install.BinLink,
 		Channels:  chans,
 		Passwords: argon2id.New(gen), Delegation: dlg, WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
@@ -248,6 +249,14 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 // delegation is the identity module's delegation setting from the web
 // section (zero: delegation off): the CTL service's host account and the
 // session lifetime.
+// oidcSetting is the OIDC provider setting of the web section.
+func oidcSetting(cfg install.Config) identity.OIDC {
+	if cfg.Web == nil {
+		return identity.OIDC{}
+	}
+	return identity.OIDC{Issuer: cfg.Web.OIDCIssuer}
+}
+
 func delegation(cfg install.Config) (identity.Delegation, error) {
 	if cfg.Web == nil {
 		return identity.Delegation{}, nil

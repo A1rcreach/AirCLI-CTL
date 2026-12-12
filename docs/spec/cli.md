@@ -45,12 +45,14 @@
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
 | `airctl policy explain OP [RESOURCE] [flags]` | --as | show how policy decides an operation |
-| `airctl policy grant GROUP --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | grant a group service operations (admin) |
-| `airctl policy revoke ID [flags]` | --yes | remove a group grant (admin) |
+| `airctl policy grant ROLE --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | permit a custom role service operations (admin) |
+| `airctl policy revoke ID [flags]` | --yes | remove a permission (admin) |
 | `airctl policy role create NAME [flags]` | --note, --yes | create a custom role (admin) |
 | `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; its holders become members (admin) |
 | `airctl identity account list|create|delete|disable|enable|set-role|bind|unbind` | --role, --host, --note, --yes | the account store (admin) |
-| `airctl policy show [flags]` |  | admin lists and group grants (admin) |
+| `airctl identity oidc client list|create|delete` | --redirect-uri, --account, --public, --note, --yes | OIDC clients (admin; a confidential client's secret is shown once) |
+| `airctl identity oidc key list|rotate` | --yes | OIDC signing keys (admin) |
+| `airctl policy show [flags]` |  | roles and their permissions (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |
 | `airctl reconcile status [NAME...] [flags]` |  | drift found by the convergence loop's last pass (no new observation) |

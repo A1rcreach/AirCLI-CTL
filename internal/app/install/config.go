@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -83,6 +84,9 @@ type WebConfig struct {
 	ReadOnly *bool `json:"read_only"`
 	// Link is how the CTL service reaches the daemon.
 	Link LinkConfig `json:"link"`
+	// OIDCIssuer is the https URL the CTL service is reached at as an
+	// OpenID Connect provider (optional; empty: the provider is off).
+	OIDCIssuer string `json:"oidc_issuer,omitempty"`
 }
 
 // Link modes and trust strategies.
@@ -169,6 +173,9 @@ func (c Config) Validate() error {
 		}
 		if w.ReadOnly == nil {
 			bad("web.read_only", fmt.Errorf("required: true (internal test mode) or false (release)"))
+		}
+		if w.OIDCIssuer != "" {
+			bad("web.oidc_issuer", oidc.Issuer(w.OIDCIssuer))
 		}
 		l := w.Link
 		switch l.Mode {

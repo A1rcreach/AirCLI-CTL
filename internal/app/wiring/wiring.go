@@ -68,6 +68,8 @@ type Deps struct {
 	// LinkKeys is the TCP links' key (nil: no TCP link).
 	LinkKeys port.LinkKeys
 	Creds    port.Creds
+	// Unsealer opens the OIDC signing keys (the same systemd-creds).
+	Unsealer port.Unsealer
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
@@ -78,6 +80,8 @@ type Deps struct {
 	// writes on delegated requests (internal test mode).
 	Delegation  identity.Delegation
 	WebReadOnly bool
+	// OIDC is the OIDC provider setting (empty issuer: provider off).
+	OIDC identity.OIDC
 	// GatewayRuntime is the gateway program's executor (nil: the gateway
 	// is not configured and gateway.apply is unsupported); Gateway names
 	// the CTL service's address.
@@ -132,7 +136,8 @@ func Build(d Deps) (*App, error) {
 		{identity.Contract, func(r *registry) any {
 			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
 				Hosts: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"),
-				Roles: need[identity.Roles](r, "policy.roles"), Delegation: d.Delegation}
+				Roles: need[identity.Roles](r, "policy.roles"), Delegation: d.Delegation,
+				OIDC: d.OIDC, Sealer: sealer{d.Creds, d.Unsealer}}
 		}},
 		{notify.Contract, func(r *registry) any {
 			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
@@ -371,4 +376,10 @@ func (s scoped[R]) Write(ctx context.Context, fn func(R) error) error {
 // scope narrows the store to the repositories view selects.
 func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 	return scoped[R]{store, view}
+}
+
+// sealer seals with Creds and unseals with Unsealer (identity.Sealer).
+type sealer struct {
+	port.Creds
+	port.Unsealer
 }

@@ -11,8 +11,10 @@ import (
 
 // resultSecrets are the results that hand a secret to its own owner by
 // design: the TOTP secret being bound must reach the user's authenticator
-// once (identity.totp.begin answers only on the caller's own account).
-var resultSecrets = map[string]bool{"TOTPBeginResult": true}
+// once (identity.totp.begin answers only on the caller's own account); a
+// confidential OIDC client's secret reaches the administrator who
+// registers it once (only its sha256 is stored).
+var resultSecrets = map[string]bool{"TOTPBeginResult": true, "OIDCClientCreated": true}
 
 // No result type can carry a secret value back out: only request params
 // (SecretSetParams hands a secret in) may have a value field.

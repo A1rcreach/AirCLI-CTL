@@ -16,6 +16,7 @@ var highRisk = []string{
 	"gateway.apply", "gateway.site.delete",
 	"group.delete", "group.remove_member",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.set_role", "identity.account.unbind",
+	"identity.oidc.client.create", "identity.oidc.client.delete", "identity.oidc.key.rotate",
 	"policy.grant", "policy.revoke", "policy.role.delete",
 	"secret.delete", "secret.prune",
 	"service.delete",

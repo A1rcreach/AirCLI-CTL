@@ -14,7 +14,9 @@ import (
 // by the daemon's reconciler.
 var opNames = map[api.Op]bool{api.OpNotifyReadAll: true, api.OpReconcileCorrect: true,
 	// issued only by the CTL service for the web console
-	api.OpIdentityLogin: true, api.OpIdentityLogout: true}
+	api.OpIdentityLogin: true, api.OpIdentityLogout: true,
+	// the OIDC protocol endpoints, served over HTTP by the CTL service
+	api.OpIdentityOIDCDiscovery: true, api.OpIdentityOIDCJWKS: true, api.OpIdentityOIDCAuthorize: true, api.OpIdentityOIDCToken: true}
 
 // opOf maps a command path to its operation name: the path joined by ".",
 // "-" written "_", and top-level commands under "system.".

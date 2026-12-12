@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3032
+      "loc": 3043
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1504
+      "loc": 1628
     },
     {
       "level": 1,
@@ -32,8 +32,8 @@
         "L1 领域底座"
       ],
       "z": 90,
-      "packages": 15,
-      "loc": 3167
+      "packages": 16,
+      "loc": 3377
     },
     {
       "level": 2,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 962
+      "loc": 1027
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 34,
-      "loc": 6416
+      "loc": 6556
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10515
+      "loc": 10979
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2412
+      "loc": 2607
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 726
+      "loc": 735
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 581,
+      "loc": 590,
       "testLoc": 18,
       "files": [
         {
@@ -127,7 +127,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 319
+          "loc": 328
         },
         {
           "name": "local.go",
@@ -558,7 +558,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1441,
+      "loc": 1567,
       "testLoc": 228,
       "files": [
         {
@@ -571,7 +571,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 1113
+          "loc": 1239
         }
       ],
       "external": [
@@ -657,12 +657,12 @@
       "group": "adapter",
       "module": "adapter/systemdcreds",
       "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
-      "loc": 57,
+      "loc": 71,
       "testLoc": 0,
       "files": [
         {
           "name": "systemdcreds.go",
-          "loc": 57
+          "loc": 71
         }
       ],
       "imports": 2,
@@ -745,8 +745,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1288,
-      "testLoc": 84,
+      "loc": 1412,
+      "testLoc": 86,
       "files": [
         {
           "name": "gateway.go",
@@ -761,8 +761,12 @@
           "loc": 32
         },
         {
+          "name": "oidc.go",
+          "loc": 115
+        },
+        {
           "name": "ops.go",
-          "loc": 915
+          "loc": 924
         },
         {
           "name": "wire.go",
@@ -783,12 +787,12 @@
       "group": "apiclient",
       "module": "apiclient",
       "doc": "Package apiclient connects to airctld and performs API calls.",
-      "loc": 134,
+      "loc": 139,
       "testLoc": 0,
       "files": [
         {
           "name": "client.go",
-          "loc": 134
+          "loc": 139
         }
       ],
       "imports": 1,
@@ -952,8 +956,8 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 621,
-      "testLoc": 294,
+      "loc": 1067,
+      "testLoc": 446,
       "files": [
         {
           "name": "accounts.go",
@@ -961,10 +965,14 @@
         },
         {
           "name": "identity.go",
-          "loc": 446
+          "loc": 475
+        },
+        {
+          "name": "oidc.go",
+          "loc": 417
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 3,
       "x": -71.9,
       "y": 110.7,
@@ -978,12 +986,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 700,
+      "loc": 707,
       "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 289
+          "loc": 296
         },
         {
           "name": "errors.go",
@@ -998,7 +1006,7 @@
           "loc": 64
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 2,
       "x": -112.8,
       "y": 68.6,
@@ -1380,7 +1388,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 593,
+      "loc": 604,
       "testLoc": 229,
       "files": [
         {
@@ -1393,7 +1401,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 374
+          "loc": 385
         }
       ],
       "imports": 24,
@@ -1436,8 +1444,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1636,
-      "testLoc": 119,
+      "loc": 1719,
+      "testLoc": 121,
       "files": [
         {
           "name": "commands.go",
@@ -1450,6 +1458,10 @@
         {
           "name": "notify.go",
           "loc": 105
+        },
+        {
+          "name": "oidc.go",
+          "loc": 83
         },
         {
           "name": "reconcile.go",
@@ -1486,8 +1498,8 @@
       "group": "ctlservice",
       "module": "ctlservice",
       "doc": "Package ctlservice is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 432,
-      "testLoc": 247,
+      "loc": 539,
+      "testLoc": 293,
       "files": [
         {
           "name": "config.go",
@@ -1498,8 +1510,12 @@
           "loc": 94
         },
         {
+          "name": "oidc.go",
+          "loc": 103
+        },
+        {
           "name": "server.go",
-          "loc": 185
+          "loc": 189
         }
       ],
       "imports": 3,
@@ -1567,8 +1583,8 @@
       ],
       "imports": 1,
       "importedBy": 23,
-      "x": 94.4,
-      "y": 39.9,
+      "x": 101.1,
+      "y": 42.8,
       "z": 102
     },
     {
@@ -1589,8 +1605,8 @@
       ],
       "imports": 2,
       "importedBy": 9,
-      "x": 67.7,
-      "y": 76.9,
+      "x": 75,
+      "y": 80.2,
       "z": 102
     },
     {
@@ -1611,8 +1627,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 27.7,
-      "y": 98.7,
+      "x": 35.9,
+      "y": 103.8,
       "z": 102
     },
     {
@@ -1633,8 +1649,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -17.9,
-      "y": 100.9,
+      "x": -9.4,
+      "y": 109.4,
       "z": 102
     },
     {
@@ -1655,8 +1671,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -59.9,
-      "y": 83.2,
+      "x": -53.1,
+      "y": 96.1,
       "z": 102
     },
     {
@@ -1677,8 +1693,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -90.1,
-      "y": 48.9,
+      "x": -87.6,
+      "y": 66.2,
       "z": 102
     },
     {
@@ -1703,8 +1719,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -102.4,
-      "y": 5,
+      "x": -107,
+      "y": 24.9,
       "z": 102
     },
     {
@@ -1725,8 +1741,30 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -94.4,
-      "y": -39.9,
+      "x": -107.8,
+      "y": -20.8,
+      "z": 102
+    },
+    {
+      "id": "internal/domain/oidc",
+      "layer": "L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "domain",
+      "module": "domain/oidc",
+      "doc": "Package oidc is the pure part of the OpenID Connect provider: EdDSA (Ed25519, RFC 8037) signed JWTs, the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
+      "loc": 210,
+      "testLoc": 64,
+      "files": [
+        {
+          "name": "oidc.go",
+          "loc": 210
+        }
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": -90,
+      "y": -62.9,
       "z": 102
     },
     {
@@ -1747,8 +1785,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -67.7,
-      "y": -76.9,
+      "x": -56.7,
+      "y": -94.1,
       "z": 102
     },
     {
@@ -1769,8 +1807,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -27.7,
-      "y": -98.7,
+      "x": -13.5,
+      "y": -109,
       "z": 102
     },
     {
@@ -1803,8 +1841,8 @@
       ],
       "imports": 2,
       "importedBy": 21,
-      "x": 17.9,
-      "y": -100.9,
+      "x": 32,
+      "y": -105.1,
       "z": 102
     },
     {
@@ -1825,8 +1863,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 59.9,
-      "y": -83.2,
+      "x": 71.9,
+      "y": -83,
       "z": 102
     },
     {
@@ -1847,8 +1885,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 90.1,
-      "y": -48.9,
+      "x": 99.5,
+      "y": -46.6,
       "z": 102
     },
     {
@@ -1869,8 +1907,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 102.4,
-      "y": -5,
+      "x": 109.8,
+      "y": -2.1,
       "z": 102
     },
     {
@@ -1947,7 +1985,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 962,
+      "loc": 1027,
       "testLoc": 0,
       "files": [
         {
@@ -1988,7 +2026,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 61
+          "loc": 125
         },
         {
           "name": "ids.go",
@@ -2008,7 +2046,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 227
+          "loc": 228
         },
         {
           "name": "units.go",
@@ -2272,7 +2310,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1321,
+      "loc": 1329,
       "testLoc": 0,
       "files": [
         {
@@ -2285,7 +2323,7 @@
         },
         {
           "name": "creds.go",
-          "loc": 52
+          "loc": 60
         },
         {
           "name": "dropped.go",
@@ -2346,7 +2384,7 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package teststore opens a real SQLite store in a test's temp directory, seeded like a fresh install (admin group sudo, ops group grant).",
+      "doc": "Package teststore opens a real SQLite store in a test's temp directory, seeded like a fresh install (the operator role).",
       "loc": 36,
       "testLoc": 0,
       "files": [
@@ -2369,12 +2407,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 313,
-      "testLoc": 1913,
+      "loc": 316,
+      "testLoc": 1915,
       "files": [
         {
           "name": "world.go",
-          "loc": 313
+          "loc": 316
         }
       ],
       "imports": 22,
@@ -3099,6 +3137,10 @@
     },
     {
       "from": "internal/app/identity",
+      "to": "internal/domain/oidc"
+    },
+    {
+      "from": "internal/app/identity",
       "to": "internal/domain/validate"
     },
     {
@@ -3116,6 +3158,10 @@
     {
       "from": "internal/app/install",
       "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/app/install",
+      "to": "internal/domain/oidc"
     },
     {
       "from": "internal/app/install",
@@ -3943,10 +3989,10 @@
     }
   ],
   "stats": {
-    "packages": 88,
-    "loc": 29072,
-    "testLoc": 6648,
-    "edges": 377,
+    "packages": 89,
+    "loc": 30290,
+    "testLoc": 6916,
+    "edges": 379,
     "violations": 0,
     "unassigned": 0
   }

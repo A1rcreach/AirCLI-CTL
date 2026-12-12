@@ -66,6 +66,15 @@
 | `identity.account.unbind` | admin-only | 本地写 | `{name}` |
 | `identity.login` | public-read | 本地写 敏感 | `{user, password, totp}` |
 | `identity.logout` | public-read | 本地写 敏感 | `{token}` |
+| `identity.oidc.authorize` | public-read | 本地写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
+| `identity.oidc.client.create` | admin-only | 本地写 | `{id, redirect_uris, account, public, note}` |
+| `identity.oidc.client.delete` | admin-only | 本地写 | `{name}` |
+| `identity.oidc.client.list` | admin-only |  | `{}` |
+| `identity.oidc.discovery` | public-read |  | `{}` |
+| `identity.oidc.jwks` | public-read |  | `{}` |
+| `identity.oidc.key.list` | admin-only |  | `{}` |
+| `identity.oidc.key.rotate` | admin-only | 本地写 | `{}` |
+| `identity.oidc.token` | public-read | 本地写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
 | `identity.passwd` | self-or-admin | 本地写 敏感 | `{user, password}` |
 | `identity.totp.begin` | public-read | 本地写 | `{}` |
 | `identity.totp.confirm` | public-read | 本地写 敏感 | `{code}` |

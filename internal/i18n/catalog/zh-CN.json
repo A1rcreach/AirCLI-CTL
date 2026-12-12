@@ -152,5 +152,13 @@
  "cli.cmd.airctl.identity.account.enable": "启用账号（管理员）",
  "cli.cmd.airctl.identity.account.set-role": "设置账号的角色（管理员）",
  "cli.cmd.airctl.identity.account.bind": "给账号绑定主机账号（管理员）",
- "cli.cmd.airctl.identity.account.unbind": "解除账号的主机账号绑定（管理员）"
+ "cli.cmd.airctl.identity.account.unbind": "解除账号的主机账号绑定（管理员）",
+ "cli.cmd.airctl.identity.oidc": "OIDC 身份提供方（管理员）",
+ "cli.cmd.airctl.identity.oidc.client": "OIDC 客户端（管理员）",
+ "cli.cmd.airctl.identity.oidc.client.list": "列出 OIDC 客户端（管理员）",
+ "cli.cmd.airctl.identity.oidc.client.create": "登记 OIDC 客户端（管理员；机密客户端的密钥只显示一次）",
+ "cli.cmd.airctl.identity.oidc.client.delete": "删除 OIDC 客户端，其令牌立即失效（管理员）",
+ "cli.cmd.airctl.identity.oidc.key": "OIDC 签名密钥（管理员）",
+ "cli.cmd.airctl.identity.oidc.key.list": "列出签名密钥（管理员）",
+ "cli.cmd.airctl.identity.oidc.key.rotate": "启用新签名密钥；旧密钥在其令牌过期前继续用于验证（管理员）"
 }

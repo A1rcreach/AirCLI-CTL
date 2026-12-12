@@ -223,3 +223,20 @@ UPDATE notifications SET audience_kind='role', audience='operator' WHERE audienc
 
 3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account set-role NAME admin`；旧 `ops` 组成员 `airctl identity account set-role NAME operator`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员直接 `airctl identity account create NAME --role operator --host 主机账号`。
 4. `airctl identity account list` 核对；`airctl policy explain --subject NAME OP 资源` 抽查。
+
+### 7.6 OIDC 身份提供方：新增 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`
+
+已有数据库（root，守护进程停止时）执行：
+
+```sql
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, sealed BLOB NOT NULL, public BLOB NOT NULL,
+  created_at INTEGER NOT NULL, retire_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
+```
+
+要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启守护进程；第一把签名密钥在首次签发令牌时生成。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端；机密客户端的密钥只显示这一次。

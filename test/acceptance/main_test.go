@@ -94,9 +94,10 @@ func setup() {
 	cfg["remote_cli"] = map[string]any{"key_file": remoteKey}
 	writeRemoteKey()
 	b, _ := json.Marshal(cfg)
-	if err := os.WriteFile("/etc/airctl/config.json", b, 0o644); err != nil {
+	if err := os.WriteFile("/etc/airctl/config.json", b, 0o600); err != nil {
 		panic(err)
 	}
+	must("chmod", "0600", "/etc/airctl/config.json")
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))

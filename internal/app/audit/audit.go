@@ -40,9 +40,9 @@ const SyncEvery = 10 * time.Second
 
 // Module is the audit use-case module.
 type Module struct {
-	Store  port.UnitOfWork[Repo]
-	Anchor port.Anchor
-	Log    *slog.Logger
+	Store port.UnitOfWork[Repo]
+	Sink  port.ExecSink
+	Log   *slog.Logger
 }
 
 // Ops is the module's operation table.
@@ -51,7 +51,7 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpAuditExecList, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
 		{Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
-		{Op: api.OpAuditExecAnchor, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.anchor},
+		{Op: api.OpAuditExecFlush, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.flush},
 	}
 }
 
@@ -205,7 +205,7 @@ func (m *Module) Sync(ctx context.Context) (int, error) {
 		last := from
 		var werr error
 		for _, e := range es {
-			if werr = m.Anchor.Write(e); werr != nil {
+			if werr = m.Sink.Write(e); werr != nil {
 				break
 			}
 			last = e.Seq
@@ -222,7 +222,7 @@ func (m *Module) Sync(ctx context.Context) (int, error) {
 	}
 }
 
-func (m *Module) anchor(c *module.Call) (any, error) {
+func (m *Module) flush(c *module.Call) (any, error) {
 	n, err := m.Sync(c.Ctx)
 	if err != nil {
 		return nil, err

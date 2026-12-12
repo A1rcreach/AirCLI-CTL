@@ -14,14 +14,14 @@ import (
 // Socket is the journald native protocol socket.
 const Socket = "/run/systemd/journal/socket"
 
-// Anchor implements port.Anchor.
-type Anchor struct {
+// Sink implements port.ExecSink: one journald record per exec_log record.
+type Sink struct {
 	Socket string
 }
 
 // Write sends one exec_log record as MESSAGE_ID=airctl-exec-log with its
 // seq and hash (the chain can be checked against the journal).
-func (a *Anchor) Write(e audit.Entry) error {
+func (a *Sink) Write(e audit.Entry) error {
 	sock := a.Socket
 	if sock == "" {
 		sock = Socket

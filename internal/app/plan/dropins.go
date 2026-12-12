@@ -24,10 +24,12 @@ import (
 //
 // The floor of apply does not trust the CTL beyond the drop-in text: the
 // unit must belong to a registered service whose run account the drop-in
-// names; a drop-in that runs with an exception (another account than ops,
-// relaxed hardening) needs a sealed program chain and a root-owned,
-// non-group/other-writable service directory; the drop-in is verified on
-// top of the fragment it extends and the unit must load after the reload.
+// names; only a privileged service (Privileged, by its registered name)
+// may run as root; a drop-in that runs with an exception (another account
+// than ops, root, relaxed hardening) needs a sealed program chain and a
+// root-owned, non-group/other-writable service directory; the drop-in is
+// verified on top of the fragment it extends and the unit must load after
+// the reload.
 type DropIns struct {
 	Files     port.Files
 	UnitFiles port.UnitFiles
@@ -37,6 +39,9 @@ type DropIns struct {
 	OpsUser   string
 	OpsGroup  string
 	Protected []string
+	// Privileged names the services whose drop-in may run them as root
+	// (the daemon configuration's privileged_services).
+	Privileged []string
 }
 
 const (
@@ -59,7 +64,9 @@ func dropIn(s api.Step) (api.UnitDropin, error) {
 }
 
 // Check: a valid, unprotected .service unit; apply carries a drop-in that
-// passes the text floor, remove carries nothing.
+// passes the text floor, remove carries nothing. Check has no registry:
+// it pre-checks root against the service the unit is named after, and
+// Run decides by the registered service of the unit.
 func (d *DropIns) Check(s api.Step) error {
 	if err := validate.UnitName(s.Target); err != nil {
 		return err
@@ -80,7 +87,7 @@ func (d *DropIns) Check(s api.Step) error {
 	if err != nil {
 		return err
 	}
-	_, err = machine.CheckDropIn(p.Content, d.Root)
+	_, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, serviceOf(s.Target)))
 	return err
 }
 
@@ -110,10 +117,14 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		if p, err = dropIn(s); err != nil {
 			return nil, err
 		}
-		if run, err = machine.CheckDropIn(p.Content, d.Root); err != nil {
+		reg, err := d.registration(ctx, s.Target)
+		if err != nil {
 			return nil, err
 		}
-		if err := d.floor(ctx, s.Target, run); err != nil {
+		if run, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, reg.Name)); err != nil {
+			return nil, fault.New(fault.Unsafe, "drop-in of %s: %v", s.Target, err)
+		}
+		if err := d.floor(s.Target, reg, run); err != nil {
 			return nil, err
 		}
 		if fragment, base, err = d.fragment(ctx, s.Target); err != nil {
@@ -159,14 +170,11 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	return []machine.Owned{obj}, nil
 }
 
-// floor holds the drop-in to the registration of the unit's service: the
-// account it names is the registered one, and an exception runs only a
-// sealed program from a root-owned service directory.
-func (d *DropIns) floor(ctx context.Context, unit string, run machine.Run) error {
-	reg, err := d.registration(ctx, unit)
-	if err != nil {
-		return err
-	}
+// floor holds the drop-in to reg, the registration of the unit's service:
+// the account it names is the registered one, and an exception (root
+// included) runs only a sealed program from a root-owned service
+// directory.
+func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error {
 	if run.User != reg.RunUser || (reg.RunGroup != "" && run.Group != reg.RunGroup) {
 		return fault.New(fault.Unsafe, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
 	}

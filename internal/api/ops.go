@@ -119,7 +119,7 @@ const (
 	// audit.exec.* is the daemon's execution audit: what the daemon ran.
 	OpAuditExecList   Op = "audit.exec.list"
 	OpAuditExecVerify Op = "audit.exec.verify"
-	OpAuditExecAnchor Op = "audit.exec.anchor"
+	OpAuditExecFlush  Op = "audit.exec.flush"
 	// audit.authz.* is the authorization audit: the CTL service's chain of
 	// decisions (intent) and their results.
 	OpAuditAuthzList   Op = "audit.authz.list"
@@ -282,7 +282,7 @@ var Ops = map[Op]Spec{
 
 	OpAuditExecList:   {New: p[AuditExecListParams]()},
 	OpAuditExecVerify: {New: p[Empty]()},
-	OpAuditExecAnchor: {New: p[Empty]()},
+	OpAuditExecFlush:  {New: p[Empty]()},
 
 	OpPolicyShow:       {New: p[Empty]()},
 	OpPolicyRoleCreate: {New: p[PolicyRoleParams]()},

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3291
+      "loc": 3293
     },
     {
       "level": 0,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4089
+      "loc": 4094
     },
     {
       "level": 2,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 14975
+      "loc": 15018
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 866
+      "loc": 869
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 721,
+      "loc": 724,
       "testLoc": 97,
       "files": [
         {
@@ -141,7 +141,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 338
+          "loc": 341
         },
         {
           "name": "local.go",
@@ -873,12 +873,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 709,
-      "testLoc": 248,
+      "loc": 731,
+      "testLoc": 293,
       "files": [
         {
           "name": "config.go",
-          "loc": 265
+          "loc": 287
         },
         {
           "name": "errors.go",
@@ -1083,12 +1083,12 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 1788,
+      "loc": 1807,
       "testLoc": 0,
       "files": [
         {
           "name": "dropins.go",
-          "loc": 242
+          "loc": 250
         },
         {
           "name": "hosts.go",
@@ -1112,7 +1112,7 @@
         },
         {
           "name": "services.go",
-          "loc": 295
+          "loc": 306
         },
         {
           "name": "units.go",
@@ -1203,7 +1203,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 565,
+      "loc": 567,
       "testLoc": 258,
       "files": [
         {
@@ -1216,7 +1216,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 361
+          "loc": 363
         }
       ],
       "imports": 18,
@@ -2432,7 +2432,7 @@
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
       "loc": 1159,
-      "testLoc": 437,
+      "testLoc": 455,
       "files": [
         {
           "name": "config.go",
@@ -2606,12 +2606,12 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 414,
-      "testLoc": 127,
+      "loc": 419,
+      "testLoc": 152,
       "files": [
         {
           "name": "dropin.go",
-          "loc": 146
+          "loc": 151
         },
         {
           "name": "host.go",
@@ -3246,12 +3246,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 477,
-      "testLoc": 3581,
+      "loc": 479,
+      "testLoc": 3650,
       "files": [
         {
           "name": "world.go",
-          "loc": 477
+          "loc": 479
         }
       ],
       "imports": 29,
@@ -5213,8 +5213,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38593,
-    "testLoc": 11278,
+    "loc": 38646,
+    "testLoc": 11435,
     "edges": 474,
     "violations": 0,
     "unassigned": 0

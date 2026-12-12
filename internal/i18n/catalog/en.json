@@ -11,7 +11,7 @@
  "cli.cmd.airctl.audit.authz.list": "recent records of the authorization audit (admin)",
  "cli.cmd.airctl.audit.authz.verify": "verify the authorization audit hash chain (admin)",
  "cli.cmd.airctl.audit.exec": "the daemon's execution audit",
- "cli.cmd.airctl.audit.exec.anchor": "write the chain head to journald now (admin)",
+ "cli.cmd.airctl.audit.exec.flush": "send the unsent exec_log records to journald now (admin)",
  "cli.cmd.airctl.audit.exec.list": "recent records of the daemon's execution audit (admin)",
  "cli.cmd.airctl.audit.exec.verify": "verify the daemon's execution audit hash chain (admin)",
  "cli.cmd.airctl.events": "unit state changes, drift and operation events",

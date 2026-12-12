@@ -86,14 +86,14 @@ func (p *Packages) Installed(ctx context.Context, pkg string) (bool, error) {
 	return p.Installed_[pkg], nil
 }
 
-// Anchor records anchors.
-type Anchor struct {
+// ExecSink records the exec_log records sent to journald.
+type ExecSink struct {
 	Seq  int64
 	Fail bool
 }
 
 // Write records the head.
-func (a *Anchor) Write(e audit.Entry) error {
+func (a *ExecSink) Write(e audit.Entry) error {
 	if a.Fail {
 		return errors.New("journald unavailable")
 	}
@@ -134,6 +134,6 @@ var (
 	_ port.Containers = (*Containers)(nil)
 	_ port.Processes  = (*Procs)(nil)
 	_ port.Packages   = (*Packages)(nil)
-	_ port.Anchor     = (*Anchor)(nil)
+	_ port.ExecSink   = (*ExecSink)(nil)
 	_ port.Sshd       = (*Sshd)(nil)
 )

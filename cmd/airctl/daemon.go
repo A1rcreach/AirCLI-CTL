@@ -106,7 +106,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	)
 	creds := &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
-		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Clock: clk, IDs: gen, Log: log,
+		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, PrivilegedServices: cfg.PrivilegedServices, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends, UnitFiles: unitFiles,
 		Accounts:   &passwd.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
@@ -118,7 +118,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Watcher:    treewatch.Watcher{},
 		Scanner:    treescan.Scanner{},
 		Packages:   &dpkg.Query{Binary: "/usr/bin/dpkg-query"},
-		Anchor:     &journald.Anchor{},
+		Sink:       &journald.Sink{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds: creds, CTLUnit: ctlUnit(cfg), DaemonUnit: install.ServiceUnit,

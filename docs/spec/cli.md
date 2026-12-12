@@ -21,7 +21,7 @@
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
 | `airctl audit authz list [flags]` | --limit | recent records of the authorization audit (admin) |
 | `airctl audit authz verify [flags]` |  | verify the authorization audit hash chain (admin) |
-| `airctl audit exec anchor [flags]` |  | write the chain head to journald now (admin) |
+| `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
 | `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |

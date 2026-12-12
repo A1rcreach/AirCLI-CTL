@@ -218,7 +218,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | sshkey.generate / sshkey.cleanup | AdminOnly | W | | user |
 | sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
-| audit.exec.list / verify / anchor | AdminOnly | | | system |
+| audit.exec.list / verify / flush | AdminOnly | | | system |
 | policy.show / role.create / role.delete ★ | AdminOnly（不可下放） | W | | system |
 | identity.account.list / create / delete / disable / enable / set_role / bind / unbind | AdminOnly（Local；delete、disable、set_role、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |

@@ -48,10 +48,12 @@ func (r Run) Exception(opsUser, opsGroup string) bool {
 }
 
 // CheckDropIn enforces the floor on a unit drop-in: whitelisted settings
-// only; a non-root User=; the hardening settings present and not
-// weakened; no capabilities or supplementary groups; and one ExecStart
-// whose program is under root (the managed root) or a system directory.
-func CheckDropIn(content, root string) (Run, error) {
+// only; a non-root User= and Group= (a privileged service, one the daemon
+// configuration lists, may name root for both, and nothing else changes
+// for it); the hardening settings present and not weakened; no
+// capabilities or supplementary groups; and one ExecStart whose program
+// is under root (the managed root) or a system directory.
+func CheckDropIn(content, root string, privileged bool) (Run, error) {
 	section := ""
 	last := map[string]string{}
 	seen := map[string]bool{}
@@ -88,11 +90,14 @@ func CheckDropIn(content, root string) (Run, error) {
 		last[k], seen[k] = v, true
 	}
 	switch u := last["User"]; {
+	case privileged && u == "root":
 	case u == "" || u == "root" || strings.TrimLeft(u, "0") == "":
-		return Run{}, fmt.Errorf("the User= setting must name a non-root account")
+		return Run{}, fmt.Errorf("the User= setting must name a non-root account (root only for a privileged service)")
 	}
-	if g := last["Group"]; g == "root" || (g != "" && strings.TrimLeft(g, "0") == "") {
-		return Run{}, fmt.Errorf("the Group= setting must not be root")
+	switch g := last["Group"]; {
+	case privileged && g == "root":
+	case g == "root" || (g != "" && strings.TrimLeft(g, "0") == ""):
+		return Run{}, fmt.Errorf("the Group= setting must not be root (root only for a privileged service)")
 	}
 	for k, want := range hardening {
 		if last[k] != want {

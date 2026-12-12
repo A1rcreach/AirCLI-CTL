@@ -43,6 +43,11 @@ type Config struct {
 	// Gateway configures the gateway module's runtime (absent: sites can
 	// be stored but gateway.apply is unsupported).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
+	// PrivilegedServices names the registered services that may run as
+	// root: registered as root:root and with User=root/Group=root in their
+	// drop-in. Nothing else of the floor changes for them; the file is
+	// root's alone (LoadConfig).
+	PrivilegedServices []string `json:"privileged_services,omitempty"`
 }
 
 // RemoteCLIConfig is the remote CLI section of the daemon: the link key
@@ -182,6 +187,14 @@ func (c Config) Validate() error {
 		bad("gateway.config", validate.AbsPath(g.Config))
 		bad("gateway.unit", validate.UnitName(g.Unit))
 	}
+	seen := map[string]bool{}
+	for _, name := range c.PrivilegedServices {
+		bad("privileged_services", validate.ServiceName(name))
+		if seen[name] {
+			bad("privileged_services", fmt.Errorf("%q is listed twice", name))
+		}
+		seen[name] = true
+	}
 	if _, ok := LogLevels[c.Log.Level]; !ok {
 		bad("log.level", fmt.Errorf("%q: want debug, info, warn or error", c.Log.Level))
 	}
@@ -189,8 +202,17 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// LoadConfig reads and strictly decodes the configuration.
+// LoadConfig reads and strictly decodes the configuration, which must be
+// root's alone: owned by root:root, no access for group or other (it
+// decides, among others, which services may run as root).
 func LoadConfig(fs port.Files, path string) (Config, error) {
+	fi, err := fs.Stat(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	if fi.UID != 0 || fi.GID != 0 || fi.Mode&0o077 != 0 {
+		return Config{}, fmt.Errorf("config %s (refusing to start): must be root:root and readable and writable by root only (owner %d:%d, mode %o)", path, fi.UID, fi.GID, fi.Mode)
+	}
 	b, _, err := fs.ReadFile(path, 64<<10)
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)

@@ -3,6 +3,8 @@ package install
 import (
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 )
 
 func TestConfigValidate(t *testing.T) {
@@ -98,6 +100,49 @@ func TestGatewaySection(t *testing.T) {
 	} {
 		if _, err := ParseConfig([]byte(full + g + "}")); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+const validConfig = `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
+"sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
+"apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","privileged_services":["backup"]}`
+
+// privileged_services lists valid service names, each once.
+func TestConfigPrivilegedServices(t *testing.T) {
+	c, err := ParseConfig([]byte(validConfig))
+	if err != nil || len(c.PrivilegedServices) != 1 || c.PrivilegedServices[0] != "backup" {
+		t.Fatalf("%+v %v", c.PrivilegedServices, err)
+	}
+	for name, list := range map[string][]string{"bad name": {"../x"}, "twice": {"backup", "backup"}} {
+		c.PrivilegedServices = list
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The daemon refuses to start unless its configuration is root's alone.
+func TestLoadConfigRootOnly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode     uint32
+		uid, gid int
+		ok       bool
+	}{
+		"root read-write": {0o600, 0, 0, true},
+		"root read-only":  {0o400, 0, 0, true},
+		"world readable":  {0o644, 0, 0, false},
+		"group readable":  {0o640, 0, 0, false},
+		"other owner":     {0o600, 1000, 0, false},
+		"other group":     {0o600, 0, 1000, false},
+	} {
+		fs := fakes.NewFiles("/etc/airctl")
+		if err := fs.WriteFile(ConfigPath, []byte(validConfig), tc.mode, tc.uid, tc.gid); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadConfig(fs, ConfigPath)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

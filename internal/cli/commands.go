@@ -412,12 +412,12 @@ func (e *env) auditExecCmd() *cobra.Command {
 			}
 			return err
 		}}
-	anchor := &cobra.Command{Use: "anchor", Short: "write the chain head to journald now (admin)", Args: cobra.NoArgs,
+	flush := &cobra.Command{Use: "flush", Short: "send the unsent exec_log records to journald now (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.OpResult
-			return e.call(api.OpAuditExecAnchor, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+			return e.call(api.OpAuditExecFlush, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message) })
 		}}
-	return group("exec", "the daemon's execution audit", list, verify, anchor)
+	return group("exec", "the daemon's execution audit", list, verify, flush)
 }
 
 func (e *env) policyCmd() *cobra.Command {

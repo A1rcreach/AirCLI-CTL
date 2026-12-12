@@ -209,7 +209,7 @@ CREATE TABLE reconcile_drift(
 两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
 - **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求同样一条意图一条结果；意图写不进即拒绝。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
-- **守护进程执行审计**（`airctl.db` `exec_log`）：每个请求在执行前记一条 `phase=intent`（调用方 `local-root` 或 `ctl-link` 带代理的账号与 `ctl:<规则>`；Journaled 操作带去掉敏感字段的请求），执行后记 `phase=result`（结果、错误码、journal 操作 id；plan 带各步骤结果）。意图写不进即拒绝；崩溃留下的意图在启动时按 journal 补结算（ok 或 `AIR-INTERRUPTED`）。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；每条记录按持久化位置送进 journald（`MESSAGE_ID=airctl-exec-log`、`AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`，原生协议 `/run/systemd/journal/socket`）：启动时、每 10 秒、关闭时与 `audit.exec.anchor` 时，至少送达一次，失败只告警。
+- **守护进程执行审计**（`airctl.db` `exec_log`）：每个请求在执行前记一条 `phase=intent`（调用方 `local-root` 或 `ctl-link` 带代理的账号与 `ctl:<规则>`；Journaled 操作带去掉敏感字段的请求），执行后记 `phase=result`（结果、错误码、journal 操作 id；plan 带各步骤结果）。意图写不进即拒绝；崩溃留下的意图在启动时按 journal 补结算（ok 或 `AIR-INTERRUPTED`）。用 `airctl audit exec list|verify|flush`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；每条记录按持久化位置送进 journald（`MESSAGE_ID=airctl-exec-log`、`AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`，原生协议 `/run/systemd/journal/socket`）：启动时、每 10 秒、关闭时与 `audit.exec.flush` 时，至少送达一次，失败只告警。
 
 ## 操作日志（journal）状态机
 

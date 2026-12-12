@@ -177,7 +177,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		return m, err
 	}
 	cfg, _ := json.MarshalIndent(in.Config, "", "  ")
-	if err := in.Files.WriteFile(in.ConfigPath, append(cfg, '\n'), 0o644, 0, 0); err != nil {
+	if err := in.Files.WriteFile(in.ConfigPath, append(cfg, '\n'), 0o600, 0, 0); err != nil {
 		return m, err
 	}
 

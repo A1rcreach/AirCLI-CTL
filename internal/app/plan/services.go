@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -31,6 +32,9 @@ type Services struct {
 	OpsUser   string
 	OpsGroup  string
 	Clock     port.Clock
+	// Privileged names the services that may be registered to run as
+	// root:root (the daemon configuration's privileged_services).
+	Privileged []string
 }
 
 const undoRegistration = "plan.service.restore"
@@ -130,8 +134,15 @@ func (m *Services) remember(ctx context.Context, op *journal.Op, name string) er
 	return op.Undo(ctx, journal.NewStep(undoRegistration, prev))
 }
 
+// privilegedRoot reports a privileged service registered to run as
+// root:root, the one run account CheckRunAs refuses that the daemon
+// configuration allows; every other account of it is still checked.
+func (m *Services) privilegedRoot(r machine.Service) bool {
+	return r.RunUser == "root" && r.RunGroup == "root" && slices.Contains(m.Privileged, r.Name)
+}
+
 func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Service) error {
-	if r.HasDir() && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) {
+	if r.HasDir() && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
 		if err := account.CheckRunAs(m.Directory, r.RunUser, r.RunGroup); err != nil {
 			return err
 		}

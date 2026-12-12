@@ -727,10 +727,18 @@ flowchart TD
 
 - 守护进程 `audit` 表改为 `exec_log`：按请求记，先写意图（Journaled 操作带去掉敏感字段的请求）后执行，再写结果（带 plan 各步骤的结果，`api.PlanStatus.Steps`），索引 `(request_id, phase)`。意图写不进即拒绝，读写都一样；"审计写失败只记日志"的分支删除，结果写不进报给调用者。
 - 启动补结算：journal 恢复后用 `OpenIntents` 找有意图没结果的请求，plan 按 journal 状态补 ok 或 `AIR-INTERRUPTED`，其它补 `AIR-INTERRUPTED`。
-- journald：从持久化位置逐条同步（启动、每 10 秒、关闭时），至少送达一次，失败只告警；原来"每小时写一次链头"的锚点删除，`port.Anchor.Write` 改为写一条记录，`audit.exec.anchor` 改为立即同步。
-- CTL：`AuditRepo.OpenIntents(upTo)` 专门查询（索引 `(request_id, phase)`），`machine.Settle` 不再扫整条链；新增 `TestCTLAuditFailureRefuses`，`TestWriteOpsAudited` 在控制面（每个请求恰好一条意图一条结果）。
+- journald：从持久化位置逐条同步（启动、每 10 秒、关闭时），至少送达一次，失败只告警；原来"每小时写一次链头"的锚点删除，`port.Anchor` 改名 `port.ExecSink`（`Write` 写一条记录），原 `audit.exec.anchor` 改名 `audit.exec.flush`（CLI `audit exec flush`），表示立即同步。
+- CTL：`AuditRepo.OpenIntents(upTo)` 专门查询（索引 `(request_id, phase)`），`machine.Settle` 不再扫整条链；分派层 `TestCTLAuditFailureRefuses` 之外新增端到端 `TestCTLStoreAuditFailureRefuses`，`TestWriteOpsAudited` 在控制面（每个请求恰好一条意图一条结果）。
 - 崩溃覆盖：没有新意图；崩溃套件每个 plan.apply 用例恢复后检查补结算结果与 journal 状态一致、没有悬空的 plan 意图。守护进程表仍是 8 张（`exec_log` 取代 `audit`，`TestDaemonSchemaTables`）。
 - 文档：modules §9 按两层重写。
+
+### 15.19 T-09/T-11：配置拆分收尾与特权服务 <a id="t-09-11"></a>
+
+- 配置拆分（T-11）已在前几批完成：守护进程配置只有机器侧字段（`web` 段只剩委托账号、链路与 CTL unit，`remote_cli` 只剩守护进程轮换用的 `key_file`），`notify_channels`、OIDC、远程 CLI 监听都在 CTL 服务配置；旧字段按未知字段拒绝（`TestParseConfigStrict`）。远程 CLI 监听只许回环，新增 `TestRemoteListenLoopbackOnly`（T-09，harness `r_remote_test.go` 经回环登录与读操作）。
+- `privileged_services`：守护进程配置列出服务名（合法、不重复）；`/etc/airctl/config.json` 必须 root:root、组和他人无权限，否则拒绝启动（`TestLoadConfigRootOnly`；安装器与 harness 写 0600）。
+- 是否特权以注册表为准：`service.register` 只对列出的服务登记 root:root 时豁免 `CheckRunAs`；`unit.dropin.apply` 的 `Run` 先取该 unit 的注册，再按注册服务名调用 `machine.CheckDropIn(content, root, privileged)`，`Check` 没有注册表，按 unit 名预检。特权只放开 `User=root`/`Group=root`，白名单、加固项、ExecStart 位置、程序链封存与服务目录权限不变（`TestCheckDropInPrivileged`、`TestPrivilegedServiceRunsAsRoot`、`TestUnprivilegedServiceNotRoot`）。
+- 崩溃覆盖：没有新意图，也没有新的 journal 步骤（特权走的是 `service.register` 与 `unit.dropin.apply` 原有执行路径，两者三阶段崩溃用例已在 `TestCR_CrashRecoveryEveryWriteOp`）。
+- 改名：`audit.exec.anchor` → `audit.exec.flush`（CLI `audit exec flush`），`port.Anchor` → `port.ExecSink`。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

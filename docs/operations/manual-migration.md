@@ -93,8 +93,8 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 3. 按需执行（`sqlite3 /aircreach/.system/state/airctl.db`）：
    - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO groups(name, created_at) VALUES('<组>', strftime('%s','now'));`
    - 旧版创建的登录用户 / bot（bot = bots 组成员）：`INSERT INTO users(name, kind, created_at) VALUES('<用户>', 'human'|'bot', strftime('%s','now'));`
-4. `chmod 600 airctl.db; chown root:root airctl.db`，`systemctl start airctl.socket`
-5. `airctl audit exec anchor`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
+4. `chmod 600 airctl.db; chown root:root airctl.db`；`chmod 600 /etc/airctl/config.json; chown root:root /etc/airctl/config.json`（不是 root 独占时守护进程拒绝启动），`systemctl start airctl.socket`
+5. `airctl audit exec flush`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
 
 托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl sshkey add USER --key "<原行>" --name <名>`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT，不会重复写）。
 

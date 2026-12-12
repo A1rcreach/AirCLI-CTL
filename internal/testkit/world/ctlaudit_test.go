@@ -9,9 +9,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// T-13: the CTL audit is fail-closed. With ctl.db refusing audit records a
+// T-13, end to end (ctlworld/TestCTLAuditFailureRefuses is the unit
+// level): the CTL audit is fail-closed. With ctl.db refusing audit records a
 // read and a write are refused with AIR-INTERNAL and change nothing.
-func TestCTLAuditFailureRefuses(t *testing.T) {
+func TestCTLStoreAuditFailureRefuses(t *testing.T) {
 	w := New(t)
 	raw, err := sql.Open("sqlite", "file:"+w.CTLDBPath+"?_pragma=busy_timeout(5000)")
 	if err != nil {

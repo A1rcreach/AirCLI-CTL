@@ -56,10 +56,12 @@ type Deps struct {
 	Watcher    port.TreeWatcher
 	Scanner    port.TreeScanner
 	Packages   port.Packages
-	Anchor     port.Anchor
-	Sshd       port.Sshd
-	SshUnit    string
-	AptGet     string
+	Sink       port.ExecSink
+	// PrivilegedServices may run as root (registration and drop-in).
+	PrivilegedServices []string
+	Sshd               port.Sshd
+	SshUnit            string
+	AptGet             string
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
@@ -128,7 +130,7 @@ func Build(d Deps) (*App, error) {
 		{module.Contract{Module: "event", Owns: []string{"EventRepo"}, Provides: []module.Name{"event.log"}},
 			func(*registry) any { return bus }},
 		{audit.Contract, func(*registry) any {
-			return &audit.Module{Store: scope(d.Store, func(tx port.Tx) audit.Repo { return tx }), Anchor: d.Anchor, Log: d.Log}
+			return &audit.Module{Store: scope(d.Store, func(tx port.Tx) audit.Repo { return tx }), Sink: d.Sink, Log: d.Log}
 		}},
 		{svcregistry.Contract, func(*registry) any {
 			return &svcregistry.Registry{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx })}
@@ -158,9 +160,9 @@ func Build(d Deps) (*App, error) {
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
-					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
-						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock},
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices},
 					&plan.Proxy{Runtime: d.GatewayRuntime, Files: d.Files},
 					sshdMachine}}
 		}},

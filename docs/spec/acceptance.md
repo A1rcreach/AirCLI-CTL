@@ -27,7 +27,7 @@
 | SEC-M3 | M3 | 环境变量含 TOKEN 的 unit 写成 0600；`service unit` 只给管理员；`service logs` 输出里的 token 被替换为 `***` |
 | SEC-L1 | L1 | 打包在降权子进程里完成（服务用户读不到的文件 → 备份失败，不留暂存文件）；暂存是归档目录里的 root 0600 隐藏文件，完成后改 0640 root:ops 再原子改名；scratch 目录 root 0700 |
 | SEC-D3 | D3 | 系统里没有 airctl 相关的 sudoers 规则；客户端不经 sudo 直接得到正确身份 |
-| SEC-AUD | 审计 | 两层分别查询：`audit authz list|verify`（CTL 授权链，含被拒绝的请求，非管理员被拒）、`audit exec list|verify`（守护进程执行链）；篡改任一层的审计表任意一行 → 对应的 verify 报出 seq；`audit exec anchor` 写入 journald |
+| SEC-AUD | 审计 | 两层分别查询：`audit authz list|verify`（CTL 授权链，含被拒绝的请求，非管理员被拒）、`audit exec list|verify`（守护进程执行链）；篡改任一层的审计表任意一行 → 对应的 verify 报出 seq；`audit exec flush` 写入 journald |
 
 ## 功能
 

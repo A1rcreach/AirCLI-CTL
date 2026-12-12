@@ -47,7 +47,7 @@
 | op | 类别 | 效果 | params |
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
-| `audit.exec.anchor` | admin-only |  | `{}` |
+| `audit.exec.flush` | admin-only |  | `{}` |
 | `audit.exec.list` | admin-only |  | `{limit}` |
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | link-only | 本地写 | `{through}` |

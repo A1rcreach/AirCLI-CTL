@@ -29,3 +29,21 @@ func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
 		}
 	}
 }
+
+// The remote CLI listener is loopback only until mutual TLS arrives:
+// remote hosts reach it through an SSH tunnel.
+func TestRemoteListenLoopbackOnly(t *testing.T) {
+	cfg := func(listen string) string {
+		return `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"remote_cli":{"listen":"` + listen + `","key_file":"/etc/airctl/remote.key","session_ttl_seconds":3600}}`
+	}
+	for _, ok := range []string{"127.0.0.1:7444", "[::1]:7444"} {
+		if _, err := Parse([]byte(cfg(ok))); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"0.0.0.0:7444", "[::]:7444", "192.0.2.10:7444", "ctl.example:7444", ":7444"} {
+		if _, err := Parse([]byte(cfg(bad))); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

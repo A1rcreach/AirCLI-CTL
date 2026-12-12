@@ -649,7 +649,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 这样，即使 CTL 服务被攻破，最坏也只能在底线以内改服务，拿不到 root。
 
-已落地的底线：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。`privileged_services` 例外尚未实现，目前一律拒绝 root。
+已落地的底线：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则守护进程拒绝启动（`install.LoadConfig`）。
 
 ---
 

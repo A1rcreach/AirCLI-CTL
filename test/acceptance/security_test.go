@@ -305,8 +305,8 @@ func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
 		t.Fatalf("tamper not located: %s", r)
 	}
 	// every record reaches journald with its seq (the sync runs every 10 s;
-	// audit exec anchor sends now)
-	ok(t, "adm1", "audit", "exec", "anchor")
+	// audit exec flush sends now)
+	ok(t, "adm1", "audit", "exec", "flush")
 	if out := must("journalctl", "MESSAGE_ID=airctl-exec-log", "AIRCTL_EXEC_SEQ=3", "-o", "cat", "--no-pager"); !strings.Contains(out, "airctl exec_log seq=3 ") {
 		t.Fatalf("exec_log seq 3 not in journal: %q", out)
 	}

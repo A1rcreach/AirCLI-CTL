@@ -991,7 +991,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 - `dispatch.Dispatcher`：`Open`（SO_PEERCRED → `Session`）、`Handle`（一帧）、`Reject`（读不出的帧，只写审计）、`Internal`（内部主体，如 reconciler，照样授权与审计）。一个请求恰好求值一次 `authz.Evaluate`；journal 型 op 串行（`writeMu`）；handler panic 被兜住，返回 `AIR-INTERNAL`；`fault.Kind → api.Code` 只在这里映射（`apiCodes`）。审计出口目前是它自己的消费方接口 `dispatch.Recorder`，规划改为 `port.Auditor`（§9）。规划中还要增加：委托连接（`Request.as`，§13.7）与策略类别 `AdminConsole`。
 - `wiring.Build(Deps)`：收集各模块的 `Contract` 与 op 表，拓扑排序装配（缺失或重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误），核对 op 表与 `api.Ops`（每个 op 恰好一个定义、类别与效果合法、`Recover` 只在 `Journaled`），返回 `App{Ops, Dispatcher, Scheduler, Journal}`。
-- `wiring.Scheduler`：`Recover`（journal 恢复 → 启动清扫）、`Start`（审计锚定每小时、unit 信号转发、reconcile、monitor、notify 清理）；reconcile 的纠正以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`。
+- `wiring.Scheduler`：`Recover`（journal 恢复 → 启动清扫）、`Start`（exec_log 每 10 秒同步到 journald、unit 信号转发、reconcile、monitor、notify 清理）；reconcile 的纠正以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`。
 - 验收：删掉任一 op 的资源载入器或类别 → `Build` 失败并列出缺失项；`docs/spec/api.md` 的 op 表由测试与代码核对（`TestAPIDocMatchesOps`）；每种结局（invalid/deny/error/ok）恰好写一条审计。
 
 ### 7.5 守护进程 `internal/daemon`（L5）
@@ -1010,7 +1010,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/sshd`（守护进程，机器模块） | state.sshd（link-only 读）、意图 sshd.fragment.apply | 安全底线：只认 `10-airctl.conf`，内容每行都是允许项且值合规（`domain/sshd.CheckDropIn`）；写入前备份，`sshd -t` 失败或崩溃即还原；sshd.show/set 在 CTL 服务的 `control/app/sshd`：校验（`control/domain/sshd.Normalize`）、渲染（`Render`），经 plan.apply 下发 |
 | `app/settings` | system.settings.show、system.settings.set | 运行时设置：键、默认值、取值范围在 `domain/setting` 登记；`show` 列出全部可改项与当前值，`set KEY VALUE` 校验范围、写入并审计，立即生效，不需重启；提供只读部件 `settings.reader`，使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项 |
 | `app/system` | system.health、system.events、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
-| `app/audit` | audit.exec.list/verify/anchor（授权审计 `audit.authz.*` 在 CTL 的 `control/app/audit`） | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
+| `app/audit` | audit.exec.list/verify/flush（授权审计 `audit.authz.*` 在 CTL 的 `control/app/audit`） | 现状：哈希链、逐条同步到 journald、`rule` 字段已有；规划扩展见 §9 |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
 
 验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
@@ -1068,7 +1068,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | `adapter/treewatch`、`adapter/treescan` | `port.TreeWatcher`、`port.TreeScanner` |
 | `adapter/proc` | `port.Processes`、`port.Ports` |
 | `adapter/docker` | `port.Containers`、`port.ContainerMounts` |
-| `adapter/journald` | `port.Anchor`（审计链头写入 journald） |
+| `adapter/journald` | `port.ExecSink`（exec_log 记录逐条写入 journald） |
 | `adapter/sshd`、`adapter/sshkeygen`、`adapter/dpkg`、`adapter/unitfile` | `port.Sshd`、`port.KeyGen`、`port.Packages`、`port.UnitFiles` |
 | `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
 | `adapter/caddy` | `port.GatewayRuntime`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
@@ -1095,7 +1095,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - **结果写失败**：已经执行的不能撤回。分派器把失败报给调用者（"已执行但结果没写进，下次启动补结算"），不只记日志。
 - **启动补结算**：journal 恢复之后，`Module.Settle` 用专门查询 `OpenIntents`（索引 `(request_id, phase)`，只取没有结果的意图）找出崩溃留下的请求：`plan.apply` 按意图里的幂等键查 journal 操作，已提交写 ok（带 op id），否则写 `AIR-INTERRUPTED`；其它请求一律 `AIR-INTERRUPTED`（`TestSettleOpenIntents`；崩溃套件在每个 plan.apply 用例恢复后检查补结算的结果与 journal 状态一致，且没有悬空的 plan 意图）。
 - **哈希链**：每条记录的哈希覆盖上一条的哈希和本条全部字段（含阶段与 body）；`audit.exec.verify` 校验整条链并定位第一条坏记录。
-- **送到 journald**：`Module.Sync` 从持久化的位置（meta `exec_log.journald_seq`）起把每条记录写进 journald（`MESSAGE_ID=airctl-exec-log`，字段 `AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`），送出后才推进位置，所以至少送达一次（重复的按 seq 识别）。启动时、每 10 秒（`audit.SyncEvery`）、关闭时各同步一次；`audit.exec.anchor` 立即同步。journald 写不进只告警，下次从同一位置接着送，不拒绝操作（`TestSyncToJournaldAtLeastOnce`）。
+- **送到 journald**：`Module.Sync` 从持久化的位置（meta `exec_log.journald_seq`）起把每条记录写进 journald（`MESSAGE_ID=airctl-exec-log`，字段 `AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`），送出后才推进位置，所以至少送达一次（重复的按 seq 识别）。启动时、每 10 秒（`audit.SyncEvery`）、关闭时各同步一次；`audit.exec.flush` 立即同步。journald 写不进只告警，下次从同一位置接着送，不拒绝操作（`TestSyncToJournaldAtLeastOnce`）。
 
 ### 9.2 CTL 服务：audit（`internal/control/app/audit`，ctl.db）
 
@@ -1109,10 +1109,10 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 |---|---|---|---|
 | `audit.exec.list` | 守护进程 | AdminOnly / Read | 最近的 exec_log 记录（含阶段、request_id） |
 | `audit.exec.verify` | 守护进程 | AdminOnly / Read | 校验 exec_log 哈希链 |
-| `audit.exec.anchor` | 守护进程 | AdminOnly / Read | 立即把未送出的记录写进 journald |
+| `audit.exec.flush` | 守护进程 | AdminOnly / Read | 立即把未送出的记录写进 journald |
 | `audit.authz.list`、`audit.authz.verify` | CTL | AdminOnly / Read | CTL 审计的查询与校验 |
 
-`airctl audit exec list|verify|anchor`，`airctl audit authz list|verify`。
+`airctl audit exec list|verify|flush`，`airctl audit authz list|verify`。
 
 ### 9.4 数据模型
 
@@ -1122,7 +1122,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 ### 9.5 依赖规则与验收
 
 - 只有两层的分派器写审计；用例模块不直接写。exec_log 的记录器是 `app/audit`（`Provides audit.recorder`），CTL 的是 `control/app/audit.Log`。
-- 验收：`TestExecLogFailureRefusesAll`、`TestSettleOpenIntents`、`TestSyncToJournaldAtLeastOnce`、`TestCTLAuditFailureRefuses`、`TestWriteOpsAudited`、`TestSEC_AUD_TamperEvidentChain`（篡改定位、记录进 journald）、`TestSEC_AUD_AuthorizationChain`、崩溃套件的补结算检查。
+- 验收：`TestExecLogFailureRefusesAll`、`TestSettleOpenIntents`、`TestSyncToJournaldAtLeastOnce`、`TestCTLAuditFailureRefuses`、`TestCTLStoreAuditFailureRefuses`、`TestWriteOpsAudited`、`TestSEC_AUD_TamperEvidentChain`（篡改定位、记录进 journald）、`TestSEC_AUD_AuthorizationChain`、崩溃套件的补结算检查。
 
 ## 10. 备份（backup）
 
@@ -1318,7 +1318,7 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 | `airctl_journal_operations_total` | counter | `state`（`committed`/`rolled_back`） | `journal.stats` | 已结束的操作数 |
 | `airctl_audit_entries_total` | counter | — | `audit.chain` | 审计记录数 |
 | `airctl_audit_write_failures_total` | counter | `phase` | 审计器 | 审计写入失败次数 |
-| `airctl_audit_chain_ok` | gauge | — | 每小时锚定循环顺带校验 | 1 = 整条链校验通过 |
+| `airctl_audit_chain_ok` | gauge | — | `audit.exec.verify` | 1 = 整条链校验通过 |
 | `airctl_backup_last_success_timestamp_seconds` | gauge | — | `backup.status` | 最近一次成功备份时刻 |
 | `airctl_backup_last_duration_seconds`、`airctl_backup_last_size_bytes` | gauge | — | 同上 | 最近一次备份耗时与大小 |
 | `airctl_backup_failures_total` | counter | — | 同上 | 失败次数 |
@@ -1366,7 +1366,7 @@ airctl metrics [--text]
 
 ### 12.1 职责与现状
 
-现状（代码）：配置是单个文件 `/etc/airctl/config.json`，由 `app/install` 里的 `Config`、`LoadConfig`、`ParseConfig` 严格解码（`DisallowUnknownFields`）并校验；没有"环境"概念；`bus`（非系统 D-Bus 地址）与 `daemon --listen`（改用指定 socket）这两个开发开关混在正式配置和命令行里。
+现状（代码）：配置是单个文件 `/etc/airctl/config.json`，由 `app/install` 里的 `Config`、`LoadConfig`、`ParseConfig` 严格解码（`DisallowUnknownFields`）并校验，`LoadConfig` 先要求文件 root:root、组和他人无权限；`privileged_services` 列出可以 root 身份运行的服务（注册与 drop-in 底线只对它们放开 root，其余底线不变，见 daemon-spi 7.3）；没有"环境"概念；`bus`（非系统 D-Bus 地址）与 `daemon --listen`（改用指定 socket）这两个开发开关混在正式配置和命令行里。
 
 目标：
 1. 引入环境 `dev`/`staging`/`prod`；配置按环境分文件；

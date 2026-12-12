@@ -41,7 +41,7 @@ CapabilityBoundingSet=
 `
 
 func TestCheckDropInAcceptsRendered(t *testing.T) {
-	run, err := CheckDropIn(Good, "/aircreach")
+	run, err := CheckDropIn(Good, "/aircreach", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,11 +52,11 @@ func TestCheckDropInAcceptsRendered(t *testing.T) {
 		t.Fatalf("exception misjudged for %+v", run)
 	}
 	launcher := strings.Replace(Good, `ExecStart="/aircreach/demo/bin/run"`, `ExecStart="/usr/local/bin/airctl" "__credexec"`, 1)
-	if _, err := CheckDropIn(launcher, "/aircreach"); err != nil {
+	if _, err := CheckDropIn(launcher, "/aircreach", false); err != nil {
 		t.Fatalf("launcher: %v", err)
 	}
 	relaxed := strings.Replace(Good, "NoNewPrivileges=yes", "NoNewPrivileges=no", 1)
-	run, err = CheckDropIn(relaxed, "/aircreach")
+	run, err = CheckDropIn(relaxed, "/aircreach", false)
 	if err != nil || !run.Relaxed || !run.Exception("demo", "demo") {
 		t.Fatalf("relaxed: %+v %v", run, err)
 	}
@@ -86,8 +86,33 @@ func TestCheckDropInFloor(t *testing.T) {
 		if bad == Good {
 			t.Fatalf("%s: case did not change the drop-in", name)
 		}
-		if _, err := CheckDropIn(bad, "/aircreach"); err == nil {
+		if _, err := CheckDropIn(bad, "/aircreach", false); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// A privileged service may name root for User= and Group=; nothing else
+// of the floor changes for it, and an unprivileged one may not.
+func TestCheckDropInPrivileged(t *testing.T) {
+	root := strings.NewReplacer("User=demo", "User=root", "Group=demo", "Group=root").Replace(Good)
+	run, err := CheckDropIn(root, "/aircreach", true)
+	if err != nil || run.User != "root" || run.Group != "root" || !run.Exception("ops", "ops") {
+		t.Fatalf("privileged root drop-in: %+v %v", run, err)
+	}
+	if _, err := CheckDropIn(root, "/aircreach", false); err == nil {
+		t.Fatal("root accepted for an unprivileged service")
+	}
+	for name, bad := range map[string]string{
+		"directive off the whitelist": root + "AmbientCapabilities=CAP_SYS_ADMIN\n",
+		"hardening dropped":           strings.Replace(root, "ProtectSystem=strict\n", "", 1),
+		"capabilities kept":           strings.Replace(root, "CapabilityBoundingSet=\n", "CapabilityBoundingSet=CAP_NET_ADMIN\n", 1),
+		"uid 0":                       strings.Replace(root, "User=root", "User=0", 1),
+		"no user":                     strings.Replace(root, "User=root\n", "", 1),
+		"program outside":             strings.Replace(root, "/aircreach/demo/bin/run", "/tmp/run", 1),
+	} {
+		if _, err := CheckDropIn(bad, "/aircreach", true); err == nil {
+			t.Errorf("%s: accepted for a privileged service", name)
 		}
 	}
 }

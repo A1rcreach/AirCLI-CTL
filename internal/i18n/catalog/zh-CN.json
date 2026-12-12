@@ -11,7 +11,7 @@
  "cli.cmd.airctl.audit.authz.list": "授权审计的最近记录（管理员）",
  "cli.cmd.airctl.audit.authz.verify": "校验授权审计的哈希链（管理员）",
  "cli.cmd.airctl.audit.exec": "守护进程的执行审计",
- "cli.cmd.airctl.audit.exec.anchor": "立即把链头写入 journald（管理员）",
+ "cli.cmd.airctl.audit.exec.flush": "立即把未送出的 exec_log 记录写进 journald（管理员）",
  "cli.cmd.airctl.audit.exec.list": "守护进程执行审计的最近记录（管理员）",
  "cli.cmd.airctl.audit.exec.verify": "校验守护进程执行审计的哈希链（管理员）",
  "cli.cmd.airctl.events": "单元状态变化、漂移与操作事件",

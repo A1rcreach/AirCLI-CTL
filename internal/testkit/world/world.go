@@ -120,6 +120,8 @@ type Options struct {
 	// shared-secret link (Peer.TCP), while the CTL side still dials the
 	// link socket: it shows the daemon's own refusal of plaintext.
 	TCPLink bool
+	// PrivilegedServices are the daemon configuration's privileged_services.
+	PrivilegedServices []string
 }
 
 // The world's gateway: Caddy's admin API is fakecaddy on a socket in the
@@ -209,11 +211,11 @@ func (w *World) start() {
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
-		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
+		Packages: w.Packages, Sink: &fakes.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: "airctl.service", CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
-		GatewayUnit:    GatewayUnit,
+		GatewayUnit:    GatewayUnit, PrivilegedServices: w.Opts.PrivilegedServices,
 	})
 	if err != nil {
 		t.Fatal(err)

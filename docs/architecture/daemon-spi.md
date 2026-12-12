@@ -643,6 +643,15 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 ---
 
+### 7.4 账号请求的转发：`access.describe` 与 `acting`
+
+授权全部在 CTL 服务判定（T-08）；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理不归自己的操作（还在守护进程里的模块）分两步：
+
+1. **取事实**：CTL 服务发 `access.describe`（`{op, params}`，请求带 `acting` 说明为哪个账号问），守护进程用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、服务事实、修订号）原样返回，不做判断。只有 CTL 服务链路能调用；这一问本身记一条审计（规则 `builtin:ctl-link`）。
+2. **判定并转发**：CTL 服务用自己的授权求值得出决定，允许时把原请求转发给守护进程，请求带 `acting{user, uid, host, via, grant{rule, reason, scope, revision}}`。守护进程只检查连接是 CTL 服务链路、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。守护进程的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
+
+只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。网页渠道（`via` 为 `web`）的写操作仍要带确认串。
+
 ## 8. 会过时的现有段落
 
 这次只列出来，不改这些文件。

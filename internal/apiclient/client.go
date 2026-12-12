@@ -63,6 +63,8 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 // send a token.
 type Envelope struct {
 	Token, Via, Confirm string
+	// Acting is the account a CTL service request is forwarded for.
+	Acting *api.Acting
 }
 
 // CallAs sends one request with an envelope and decodes its final result.
@@ -85,7 +87,7 @@ func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.
 		return err
 	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
-	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Confirm: env.Confirm}); err != nil {
+	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Confirm: env.Confirm, Acting: env.Acting}); err != nil {
 		return &UnavailableError{err}
 	}
 	for {

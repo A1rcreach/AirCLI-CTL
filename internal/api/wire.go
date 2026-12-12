@@ -28,6 +28,9 @@ type Request struct {
 	Token   string `json:"token,omitempty"`
 	Via     string `json:"via,omitempty"`
 	Confirm string `json:"confirm,omitempty"`
+	// Acting is the account a request forwarded by the CTL service runs
+	// for, with the CTL service's grant (forward.go).
+	Acting *Acting `json:"acting,omitempty"`
 }
 
 // Response answers one request. Streaming operations send several responses

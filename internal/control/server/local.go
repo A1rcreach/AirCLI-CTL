@@ -86,7 +86,7 @@ func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
 			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "%v", err)})
 			return
 		}
-		if req.Token != "" || req.Via != "" || req.Confirm != "" {
+		if req.Token != "" || req.Via != "" || req.Confirm != "" || req.Acting != nil {
 			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "the local socket takes no token, channel or web confirmation")})
 			return
 		}

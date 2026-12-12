@@ -105,6 +105,9 @@ func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (
 	if err != nil {
 		return unknown(s.peer), api.Errorf(api.CodeDenied, "unknown caller")
 	}
+	if req.Acting != nil {
+		return d.acting(conn, s, req)
+	}
 	if req.Token == "" {
 		return conn, d.annotate(&conn, req.Via)
 	}
@@ -195,6 +198,9 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		}
 		defer release()
 	}
+	if req.Op == api.OpAccessDescribe {
+		return d.describe(ctx, s, subj, req, raw, send)
+	}
 	def, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
@@ -242,7 +248,11 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 			return nil
 		}
 	}
-	res, err := d.run(ctx, subj, req.Op, params, raw, emit)
+	var grant *api.Grant
+	if req.Acting != nil {
+		grant = &req.Acting.Grant
+	}
+	res, err := d.run(ctx, subj, req.Op, params, raw, emit, grant)
 	if err != nil {
 		return send(api.Response{Error: api.AsError(err)}) && alive
 	}
@@ -268,7 +278,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 // The CLI, local or remote, confirms on the client ([y/N]).
 func confirmed(def module.OpDef, s access.Subject, req api.Request) *api.Error {
 	want := def.Confirm.Token(req.Op)
-	if s.Delegate != access.CTLService || req.Confirm == want {
+	if s.Delegate != access.CTLService || req.Acting != nil && !web(req.Acting.Via) || req.Confirm == want {
 		return nil
 	}
 	return api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)
@@ -288,7 +298,7 @@ func (d *Dispatcher) Internal(ctx context.Context, s access.Subject, op api.Op, 
 		return nil, fmt.Errorf("internal dispatch needs an internal subject")
 	}
 	raw, _ := json.Marshal(map[string]any{"op": op, "params": params})
-	return d.run(d.request(ctx), s, op, params, raw, nil)
+	return d.run(d.request(ctx), s, op, params, raw, nil, nil)
 }
 
 // request gives ctx a fresh request id (port.IDs): logs written with ctx,
@@ -298,8 +308,11 @@ func (d *Dispatcher) request(ctx context.Context) context.Context {
 }
 
 // decide loads the resource and evaluates policy once.
-func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.OpDef, params any) (r access.Request, dec access.Decision, err error) {
+func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.OpDef, params any, grant *api.Grant) (r access.Request, dec access.Decision, err error) {
 	defer d.recovered(ctx, string(def.Op), &err)
+	if grant != nil {
+		return d.granted(ctx, s, def, params, *grant)
+	}
 	return d.evaluate(ctx, s, def, params)
 }
 
@@ -325,12 +338,12 @@ func (d *Dispatcher) evaluator(p port.PolicyRepo) authz.Evaluator {
 	return authz.New(p)
 }
 
-func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error) (any, error) {
+func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, grant *api.Grant) (any, error) {
 	def, ok := d.defs[op]
 	if !ok {
 		return nil, api.Errorf(api.CodeInvalid, "unknown operation %q", op)
 	}
-	r, dec, err := d.decide(ctx, s, def, params)
+	r, dec, err := d.decide(ctx, s, def, params, grant)
 	if err != nil {
 		e := toAPI(err)
 		d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")

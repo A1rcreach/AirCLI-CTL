@@ -290,6 +290,24 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	return c.Call(op, params, out)
 }
 
+// AsWith calls op as user with an envelope (token, via, acting).
+func (w *World) AsWith(user string, env apiclient.Envelope, op api.Op, params, out any) error {
+	w.T.Helper()
+	u, err := w.Accounts.User(user)
+	if err != nil {
+		w.T.Fatalf("no user %s", user)
+	}
+	w.call.Lock()
+	defer w.call.Unlock()
+	w.uid.Store(u.UID)
+	c, err := apiclient.Dial(w.sock)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	defer c.Close()
+	return c.CallAs(env, op, params, out)
+}
+
 // Must calls op and fails the test on error.
 func (w *World) Must(user string, op api.Op, params, out any) {
 	w.T.Helper()

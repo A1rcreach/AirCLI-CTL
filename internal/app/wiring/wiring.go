@@ -357,6 +357,9 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 		}
 	}
 	for op := range api.Ops {
+		if op == api.OpAccessDescribe {
+			continue // the dispatcher answers it itself (it reads every module's resource loader)
+		}
 		if _, ok := defs[op]; !ok {
 			problems = append(problems, "no definition: "+string(op))
 		}

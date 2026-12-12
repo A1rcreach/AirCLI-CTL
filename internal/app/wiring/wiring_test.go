@@ -65,7 +65,7 @@ func TestBuildFromContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(app.Ops) != len(api.Ops) {
+	if len(app.Ops)+1 != len(api.Ops) { // access.describe: answered by the dispatcher
 		t.Fatalf("%d definitions for %d operations", len(app.Ops), len(api.Ops))
 	}
 }

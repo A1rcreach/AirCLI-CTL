@@ -398,7 +398,7 @@ type OpDef struct {
 
 ### 2.5 数据模型
 
-表 `policy_roles`（自定义角色）与 `policy_permissions`（角色权限：op 列表 + 服务选择器），见 schema 文档。内置角色 `admin`（一切）与 `member`（只有公开读与本人资源）不入表、不能挂权限。建库种子：角色 `operator` 一条权限 `ops=["service.start","service.stop","service.restart","service.backup","monitor.check"], selector={plain_only:true}`。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
+表 `policy_roles`（自定义角色）与 `policy_permissions`（角色权限：op 列表 + 服务选择器），见 schema 文档。内置角色 `admin`（一切）与 `member`（只有公开读与本人资源）不入表、不能挂权限。不预置任何自定义角色：内置角色只有 `admin` 与 `member`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
 
 ### 2.6 依赖规则
 
@@ -408,12 +408,12 @@ type OpDef struct {
 
 ### 2.7 验收标准
 
-1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, operator 角色账号, member 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
+1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, 自定义角色账号（测试夹具角色，如 deployer）, member 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
 2. archtest `policy-entry`：`app/dispatch` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的审计记录恰好一条，且 `rule` 字段非空；用计数假 Evaluator 断言一次请求 `Evaluate` 只被调用 1 次（含拒绝、含 handler 出错）。
 4. 组授权不能越权：给组授予 `secret.set` 或 `policy.grant` → `policy.grant` 本身返回 `AIR-INVALID: non-delegable`。
-5. `selector.plain_only=true` 时，operator 角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
-6. create/update 用 Proposed 事实：operator 角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
+5. `selector.plain_only=true` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
+6. create/update 用 Proposed 事实：自定义角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
 7. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。
 8. `policy.explain --as <user> <op> <resource>` 输出与真实 Evaluate 的决定一致（属性测试随机抽样 1000 组）。
 
@@ -1741,7 +1741,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **轮换**：`airctl system link rotate LINK`（op `system.link.rotate`，参数 `link` 为 `ctl` 或 `remote`，仅管理员，按住确认，记日志）在守护进程里生成该链路密钥的下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。两条链路是同一套实现：系统模块按名字持有 `port.LinkKeys`（`ctl` = `web.link.key_file`，root:CTL 服务账号主组、不宽于 0640；`remote` = `remote_cli.key_file`，root:root、不宽于 0600），守护进程用同一个 `openKeys` 打开、同一个 `adapter/linkkey.Keys` 写入，远程 CLI 的准入直接用这个热加载的 ring。轮换不可撤销：日志主题为 `<link>:v<起始版本>`，崩溃恢复时该链路文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status LINK`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。链路未配置时两者都返回 `AIR-UNSUPPORTED`，未知链路名返回参数错误。
 
 **系统分区**：守护进程与 CTL 服务自身的设置归在 system 组：`airctl system settings show`（op `system.settings.show`，仅管理员）按分区列出守护进程（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、CTL 服务（unit、委托账号、会话期、只读开关、链路方式与监听、OIDC issuer）和各已配置链路的密钥版本；不含任何密钥材料；同一个结果还列出全部运行时设置（键、当前值、默认值、允许范围）。同组还有 `system link status|rotate` 与 `system ctl restart`。上述守护进程与 CTL 服务的设置来自配置文件（组装层生成后注入），改它们仍是改配置文件并重启守护进程；运行时设置由 `airctl system settings set KEY VALUE`（op `system.settings.set`，仅管理员、网页上按住确认）修改，当前只有 `oidc.key_grace_seconds`（轮换后旧签名密钥的验证宽限期，默认 600 秒，范围 60..86400）。
-**远程 CLI**（另一台机器上的 airctl）：守护进程配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个 TCP 监听，准入与 CTL 服务链路同一个 `daemon.SharedSecretAdmission`（第一帧 `LinkHello`，同一套 `keyring` 文件格式、热加载与宽限期）。差别只有三点：密钥文件属主与属组都是 root、模式不宽于 `0600`（客户端保存一份属于自己、模式 `0600` 的副本）；准入后的连接带 `Peer.Link = remote-cli`，主体解析为 `remote-cli`（不看 uid），与 `ctl-service` 一样只能登录、退出和出示会话令牌；会话有效期取 `remote_cli.session_ttl_seconds`。监听只能是回环地址：链路密钥与登录口令不能明文经过网络，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达；跨网络的加密传输随证书模块的双向 TLS 一起提供。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`）把会话令牌存到 `~/.config/airctl/session`（`0600`，不打印），之后每个请求带令牌、`via=cli-remote`，授权与该账号在本机 CLI 上完全相同；`identity logout` 删除会话与令牌文件。确认档只约束 CTL 服务代网页发出的请求；CLI（本机或远程）在客户端用 [y/N] 确认，`web.read_only` 也只作用于 CTL 服务。轮换远程密钥：`airctl system link rotate remote`（与 CTL 链路同一个 op、同一套实现；守护进程经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。
+**远程 CLI**（另一台机器上的 airctl）：入口在 CTL 服务。CTL 配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个回环 TCP 监听（`control/server.Remote`），第一帧 `LinkHello` 证明链路密钥（同一套 `keyring` 文件格式、热加载与宽限期，常量时间比较、不记日志）。密钥文件 `root:<CTL 服务主组>`、模式不宽于 `0640`（守护进程以 root 轮换，CTL 服务只读；客户端保存一份属于自己、模式 `0600` 的副本）；守护进程配置的 `remote_cli` 段只剩 `key_file`（轮换与版本查询用，要求有 `web` 段）。准入后每个请求必须 `via=cli-remote`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，守护进程操作照常经链路转发。会话有效期取 CTL 的 `remote_cli.session_ttl_seconds`。监听只能是回环地址，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`，令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。轮换：`airctl system link rotate remote`（守护进程写新版本，守护进程与 CTL 服务都经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。
 
 **重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）。
 

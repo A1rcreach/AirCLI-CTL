@@ -124,6 +124,7 @@
  "err.notfound": "not found",
  "err.unit": "systemd unit failed",
  "err.unsafe": "unsafe operation refused",
+ "err.unavailable": "the daemon is unavailable",
  "err.unsupported": "not supported by this backend",
  "notify.monitor.external_dep": "External dependency: {subject}",
  "notify.monitor.incomplete": "Monitor scan incomplete: {subject}",

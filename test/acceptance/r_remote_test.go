@@ -15,21 +15,32 @@ const (
 	remoteAddr    = "127.0.0.1:7445"
 	remoteKey     = "/etc/airctl/remote.key"
 	remoteSession = "/root/.config/airctl/remote-session"
+	// remoteClientKey is the remote user's own copy of the link key
+	// (theirs, mode 0600, as the CLI requires).
+	remoteClientKey = "/root/.config/airctl/remote.key"
 )
 
-// writeRemoteKey writes the remote CLI listener's link key (root:root
-// 0600) before the daemon starts.
+// copyRemoteKey gives the remote user a copy of the current link key.
+func copyRemoteKey() {
+	must("mkdir", "-p", "/root/.config/airctl")
+	must("install", "-m", "0600", "-o", "root", "-g", "root", remoteKey, remoteClientKey)
+}
+
+// writeRemoteKey writes the remote CLI entry's link key (root:<CTL
+// service group> 0640: the daemon rotates it, the CTL service reads it)
+// before the daemon starts.
 func writeRemoteKey() {
-	if err := keyring.Write(remoteKey, keyring.Key{Version: 1, Secret: bytes.Repeat([]byte{0x5c}, 32)}, 0, 0, 0o600); err != nil {
+	if err := keyring.Write(remoteKey, keyring.Key{Version: 1, Secret: bytes.Repeat([]byte{0x5c}, 32)}, 0, linkGID(), 0o640); err != nil {
 		panic(err)
 	}
+	copyRemoteKey()
 }
 
 func remote(args ...string) []string {
-	return append([]string{"--remote", remoteAddr, "--link-key", remoteKey, "--session-file", remoteSession}, args...)
+	return append([]string{"--remote", remoteAddr, "--link-key", remoteClientKey, "--session-file", remoteSession}, args...)
 }
 
-// R-CLI: a remote airctl reaches the daemon over the TCP listener with
+// R-CLI: a remote airctl reaches the CTL service's remote CLI entry with
 // the link key, signs an account in and acts exactly as that account;
 // without the key or a session it gets nothing.
 func TestR_RemoteCLI(t *testing.T) {

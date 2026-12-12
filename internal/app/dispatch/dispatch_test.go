@@ -8,70 +8,25 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
-type counting struct {
-	inner authz.Evaluator
-	n     *int
-}
-
-func (c counting) Evaluate(ctx context.Context, r access.Request) access.Decision {
-	*c.n++
-	return c.inner.Evaluate(ctx, r)
-}
-
-func (c counting) Explain(ctx context.Context, r access.Request) (access.Decision, []string) {
-	return c.inner.Explain(ctx, r)
-}
-
 type fixture struct {
 	d     *Dispatcher
 	store port.Store
-	evals int
 	calls int
 }
 
-type resolver struct{}
-
-func (resolver) Resolve(_ context.Context, p access.Peer) (access.Subject, error) {
-	user := "tester"
-	if p.UID == delegateUID {
-		user = "ctl-service"
-	}
-	s := access.Subject{UID: p.UID, PID: p.PID, User: user, Role: access.RoleMember}
-	if p.UID == 0 {
-		s.User, s.Role = "root", access.RoleAdmin
-	}
-	return s, nil
-}
-
-const delegateUID = 900
-
-func (resolver) IsDelegate(s access.Subject) bool { return s.User == "ctl-service" }
-
-func (r resolver) Represent(_ context.Context, d access.Subject, as, via string) (access.Subject, error) {
-	if !r.IsDelegate(d) {
-		return d, fault.New(fault.Denied, "only the delegate account may act for another user")
-	}
-	return access.Subject{UID: 1000, User: as, Delegate: d.User, Via: via}, nil
-}
-
-func (resolver) Lookup(context.Context, string) (access.Subject, error) { return access.Subject{}, nil }
+// ctlUID is the CTL service's host uid in these tests.
+const ctlUID = 900
 
 // store adapts the test store to the narrow views the dispatcher holds.
 type store struct{ s port.Store }
-
-func (s store) Read(ctx context.Context, fn func(port.PolicyRepo) error) error {
-	return s.s.Read(ctx, func(tx port.Tx) error { return fn(tx) })
-}
 
 func (s store) Record(ctx context.Context, e audit.Entry) error {
 	return s.s.Write(ctx, func(tx port.Tx) error { _, err := tx.AppendAudit(e); return err })
@@ -81,9 +36,8 @@ func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
 	st := store{f.store}
-	f.d = &Dispatcher{Policy: st, Audit: st, Resolver: resolver{}, Clock: &fakes.Clock{}, IDs: &fakes.IDs{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Evaluator: func(r port.PolicyRepo) authz.Evaluator { return counting{authz.New(r), &f.evals} },
-	}
+	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &fakes.Clock{}, IDs: &fakes.IDs{},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	pub, r := access.PublicRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{
 		api.OpIdentityWhoami: {Op: api.OpIdentityWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
@@ -142,30 +96,26 @@ func session(t *testing.T, f *fixture, uid uint32) *Session {
 	return s
 }
 
-// Policy is evaluated exactly once per request, allowed or denied.
-func TestEvaluateOncePerRequest(t *testing.T) {
+// The daemon knows two callers: local root and the CTL service's link;
+// any other uid is refused when it connects. Without an acting account
+// both act under their built-in rule.
+func TestBuiltinCallers(t *testing.T) {
 	f := setup(t, 1000)
-	s := session(t, f, 1000)
-	if r := f.call(t, s, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}}); !r[0].OK {
-		t.Fatalf("%+v", r)
+	if _, err := f.d.Open(context.Background(), access.Peer{UID: 1000, GID: 1000, PID: 42}); api.AsError(err).Code != api.CodeDenied {
+		t.Fatalf("uid 1000 connected: %v", err)
 	}
-	if f.evals != 1 || f.calls != 1 {
-		t.Fatalf("evals=%d calls=%d", f.evals, f.calls)
+	for uid, rule := range map[uint32]string{0: "builtin:local-root", ctlUID: "builtin:ctl-link"} {
+		s := session(t, f, uid)
+		if r := f.call(t, s, map[string]any{"id": "1", "op": "audit.verify", "params": map[string]any{}}); !r[0].OK {
+			t.Fatalf("uid %d: %+v", uid, r)
+		}
+		if a := f.lastAudit(t); a.Rule != rule || a.Decision != "allow" {
+			t.Fatalf("uid %d audit %+v", uid, a)
+		}
 	}
-	r := f.call(t, s, map[string]any{"id": "2", "op": "audit.verify", "params": map[string]any{}})
-	if r[0].OK || r[0].Error.Code != api.CodeDenied || f.evals != 2 || f.calls != 1 {
-		t.Fatalf("deny: %+v evals=%d calls=%d", r, f.evals, f.calls)
-	}
-	if a := f.lastAudit(t); a.Decision != "deny" || a.Rule != "default-deny" || a.Op != "audit.verify" {
-		t.Fatalf("audit %+v", a)
-	}
-	// root is admin by rule, decided once
-	root := session(t, f, 0)
-	if r := f.call(t, root, map[string]any{"id": "3", "op": "audit.verify", "params": map[string]any{}}); !r[0].OK || f.evals != 3 {
-		t.Fatalf("root: %+v evals=%d", r, f.evals)
-	}
-	if a := f.lastAudit(t); a.Rule != "builtin:admin" || a.Decision != "allow" {
-		t.Fatalf("audit %+v", a)
+	// a session token is not a daemon credential
+	if r := f.call(t, session(t, f, ctlUID), map[string]any{"id": "2", "op": "audit.verify", "params": map[string]any{}, "token": "t"}); r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
+		t.Fatalf("token: %+v", r)
 	}
 }
 

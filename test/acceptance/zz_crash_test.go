@@ -64,7 +64,7 @@ func waitDaemon(t *testing.T) {
 	m := units(t)
 	for i := 0; i < 100; i++ {
 		_ = m.ResetFailed(context.Background(), "airctl.service")
-		if as("adm1", "identity", "whoami").Code == 0 {
+		if as("adm1", "health").Code == 0 {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -330,14 +330,7 @@ func crashCases(t *testing.T) []crashCase {
 		// back (nothing was restarted); no applied step
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
 		{api.OpGatewayRestart, nil, []string{"gateway", "restart"}, nil},
-		{api.OpPolicyRoleCreate, func(t *testing.T) { q("policy", "role", "delete", "crashrole") }, []string{"policy", "role", "create", "crashrole"}, nil},
-		{api.OpPolicyRoleDelete, func(t *testing.T) { q("policy", "role", "create", "crashrole") }, []string{"policy", "role", "delete", "crashrole"}, nil},
-		{api.OpPolicyGrant, func(t *testing.T) { q("policy", "role", "create", "crg") },
-			[]string{"policy", "grant", "crg", "--ops", "service.stop", "--note", "crash"}, nil},
-		{api.OpPolicyRevoke, func(t *testing.T) {
-			q("policy", "role", "create", "crg")
-			q("policy", "grant", "crg", "--ops", "service.stop", "--note", "crash")
-		}, []string{"policy", "revoke", "%grant"}, nil},
+		// policy.* are the CTL service's (ctl.db transactions, no daemon journal)
 		{api.OpSecretSet, func(t *testing.T) { secretClean() }, []string{"<crash-value-1", "secret", "set", "crs", "--from-stdin"},
 			func(t *testing.T, c bool) {
 				if exists(crsDir+"/1.cred") != c {

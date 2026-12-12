@@ -3,17 +3,24 @@
 package acceptance
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 )
 
 // The CTL service as the harness deploys it: its own unit running as the
@@ -26,7 +33,24 @@ const (
 	ctlSock          = "/run/airctl-ctl/ctl.sock"
 	ctlDB            = "/var/lib/airctl/ctl.db"
 	ctlHTTPAddr      = "127.0.0.1:7446"
+	// ctlMasterKey is the CTL service's master key sealed by
+	// systemd-creds; systemd decrypts it into $CREDENTIALS_DIRECTORY.
+	ctlMasterKey = "/etc/airctl/ctl-master-key.cred"
 )
+
+// sealMasterKey seals a fresh random master key with systemd-creds (the
+// plaintext only passes through a pipe).
+func sealMasterKey() {
+	key := make([]byte, masterkey.Size)
+	if _, err := rand.Read(key); err != nil {
+		panic(err)
+	}
+	cmd := exec.Command("systemd-creds", "encrypt", "--name="+masterkey.Credential, "-", ctlMasterKey)
+	cmd.Stdin = bytes.NewReader(key)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("systemd-creds encrypt: %v %s", err, out))
+	}
+}
 
 // startCTLService installs the CTL service's configuration and unit and
 // starts it; the daemon must already listen on the link.
@@ -35,13 +59,17 @@ func startCTLService() {
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
 		"listen":       map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
 		"daemon":       map[string]any{"mode": "tcp", "addr": linkAddr, "trust": "shared_secret", "key_file": linkKey},
-		"local_socket": ctlSock, "database": ctlDB}
+		"local_socket": ctlSock, "database": ctlDB,
+		"session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
+		"remote_cli": map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(ctlServiceConfig, b, 0o640); err != nil {
 		panic(err)
 	}
 	must("chown", "root:"+linkUser, ctlServiceConfig)
+	sealMasterKey()
 	unit := "[Service]\nUser=" + linkUser + "\nExecStart=" + ctlServiceBin + " ctl-service --config " + ctlServiceConfig +
+		"\nLoadCredentialEncrypted=" + masterkey.Credential + ":" + ctlMasterKey +
 		"\nStateDirectory=airctl\nStateDirectoryMode=0700\nRuntimeDirectory=airctl-ctl\nRuntimeDirectoryMode=0755\nRuntimeDirectoryPreserve=yes\nUMask=0077\n"
 	if err := os.WriteFile("/etc/systemd/system/"+ctlServiceUnit, []byte(unit), 0o644); err != nil {
 		panic(err)
@@ -100,5 +128,26 @@ func TestCTLServiceLocalSocket(t *testing.T) {
 	}
 	if fi, err := os.Stat(ctlSock); err != nil || fi.Mode().Perm() != 0o666 {
 		t.Fatalf("ctl.sock %v %v", fi, err)
+	}
+}
+
+// TestCTLServiceAPISocketPrivate: api.sock is 0660 root:<CTL service's
+// primary group>: root and the CTL service connect, anyone else gets
+// EACCES (and goes through ctl.sock).
+func TestCTLServiceAPISocketPrivate(t *testing.T) {
+	mode, owner := stat(t, apiclient.DefaultSocket)
+	grp := strings.TrimSpace(must("id", "-gn", linkUser))
+	if mode.Perm() != 0o660 || owner != "root:"+grp {
+		t.Fatalf("api.sock %v %s, want 0660 root:%s", mode, owner, grp)
+	}
+	out, err := sh("runuser", "-u", "bob", "--", "env", "AIRCTL_ACCEPT_RAW={\"id\":\"1\",\"op\":\"health\"}", "AIRCTL_ACCEPT_SOCK="+apiclient.DefaultSocket, helper)
+	if !strings.Contains(out, "permission denied") {
+		t.Fatalf("bob on api.sock: %v %s", err, out)
+	}
+	if w := decode[api.WhoamiResult](t, ok(t, "root", "identity", "whoami")); w.Role != "admin" {
+		t.Fatalf("root whoami (ctl.sock): %+v", w)
+	}
+	if h := decode[api.HealthResult](t, ok(t, "root", "health")); h.AuditChain != "ok" {
+		t.Fatalf("root health (api.sock): %+v", h)
 	}
 }

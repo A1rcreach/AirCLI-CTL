@@ -5,10 +5,11 @@ package ctlworld
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
@@ -28,31 +29,43 @@ func (clock) Now() time.Time { return time.Unix(1_800_000_000, 0) }
 // allowAdmin lets alice do anything and nobody else.
 type allowAdmin struct{}
 
-func (allowAdmin) Authorize(_ context.Context, c module.Caller, _ module.OpDef, _ any) (dispatch.Decision, error) {
+func (allowAdmin) Authorize(_ context.Context, c module.Caller, _ api.Op, _ policy.Class, _ policy.Resource) (policy.Decision, error) {
 	if c.User == "alice" {
-		return dispatch.Decision{Allow: true, Rule: "builtin:admin"}, nil
+		return policy.Decision{Allow: true, Rule: "builtin:admin", Scope: policy.ScopeFull}, nil
 	}
-	return dispatch.Decision{Rule: "default-deny", Reason: "no role grants it"}, nil
+	return policy.Decision{Rule: "default-deny", Reason: "no role grants it"}, nil
+}
+
+// run dispatches one request and returns its (last) response.
+func run(d *dispatch.Dispatcher, ctx context.Context, c module.Caller, id string, r api.Request) api.Response {
+	var last api.Response
+	d.Dispatch(ctx, c, id, r, func(res api.Response) bool { last = res; return true })
+	return last
 }
 
 type probe struct{ runs int }
 
-type nameParams struct {
-	Name string `json:"name"`
-}
+// The probe borrows two operations of the API table (the dispatcher only
+// knows those): a read and a write taking a name.
+const (
+	probeRead  = api.OpServiceShow
+	probeWrite = api.OpServiceDelete
+)
 
 func (p *probe) Name() string { return "probe" }
 func (p *probe) Ops() []module.OpDef {
 	h := func(c *module.Call) (any, error) {
 		p.runs++
-		if c.Params.(*nameParams).Name == "missing" {
+		if c.Params.(*api.NameParams).Name == "missing" {
 			return nil, fault.New(fault.NotFound, "no such thing")
 		}
 		c.ExecSeq = 7
-		return map[string]string{"ok": c.Params.(*nameParams).Name}, nil
+		return map[string]string{"ok": c.Params.(*api.NameParams).Name}, nil
 	}
-	newP := func() any { return &nameParams{} }
-	return []module.OpDef{{Op: "probe.read", Effect: module.Read, Params: newP, Handler: h}, {Op: "probe.write", Effect: module.Write, Params: newP, Handler: h}}
+	return []module.OpDef{
+		{Op: probeRead, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: h},
+		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: h},
+	}
 }
 
 // brokenStore refuses every transaction (the database is gone or full).
@@ -76,19 +89,7 @@ func setup(t *testing.T, store port.Store) (*dispatch.Dispatcher, *probe, *audit
 	return &dispatch.Dispatcher{Ops: ops, Authz: allowAdmin{}, Audit: log}, p, log
 }
 
-func openDB(t *testing.T) *sqlite.DB {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "airctl")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sqlite.Open(filepath.Join(dir, "ctl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
+func openDB(t *testing.T) *sqlite.DB { return ctlstore.New(t) }
 
 func req(op api.Op, params string) api.Request {
 	return api.Request{ID: "1", Op: op, Params: []byte(params)}
@@ -98,8 +99,8 @@ func req(op api.Op, params string) api.Request {
 // runs, reads included.
 func TestCTLAuditFailureRefuses(t *testing.T) {
 	d, p, _ := setup(t, brokenStore{})
-	for _, op := range []api.Op{"probe.read", "probe.write"} {
-		res := d.Dispatch(context.Background(), module.Caller{User: "alice", Via: "cli"}, "r-"+string(op), req(op, `{"name":"x"}`))
+	for _, op := range []api.Op{probeRead, probeWrite} {
+		res := run(d, context.Background(), module.Caller{User: "alice", Via: "cli"}, "r-"+string(op), req(op, `{"name":"x"}`))
 		if res.OK || res.Error == nil || res.Error.Code != api.CodeInternal {
 			t.Errorf("%s with the audit down: %+v", op, res)
 		}
@@ -119,14 +120,14 @@ func TestEveryRequestAuditedTwice(t *testing.T) {
 		r        api.Request
 		code     api.Code
 	}{
-		{"r1", "alice", req("probe.write", `{"name":"web"}`), ""},
-		{"r2", "bob", req("probe.write", `{"name":"web"}`), api.CodeDenied},
-		{"r3", "alice", req("probe.write", `{"name":"web","role":"admin"}`), api.CodeInvalid},
+		{"r1", "alice", req(probeWrite, `{"name":"web"}`), ""},
+		{"r2", "bob", req(probeWrite, `{"name":"web"}`), api.CodeDenied},
+		{"r3", "alice", req(probeWrite, `{"name":"web","role":"admin"}`), api.CodeInvalid},
 		{"r4", "alice", req("probe.nope", `{}`), api.CodeInvalid},
-		{"r5", "alice", req("probe.read", `{"name":"missing"}`), api.CodeNotFound},
+		{"r5", "alice", req(probeRead, `{"name":"missing"}`), api.CodeNotFound},
 	}
 	for _, c := range cases {
-		res := d.Dispatch(ctx, module.Caller{User: c.user, Via: "web"}, c.id, c.r)
+		res := run(d, ctx, module.Caller{User: c.user, Via: "cli"}, c.id, c.r)
 		if c.code == "" && !res.OK || c.code != "" && (res.Error == nil || res.Error.Code != c.code) || res.RequestID != c.id {
 			t.Errorf("%s: %+v", c.id, res)
 		}

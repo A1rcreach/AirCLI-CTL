@@ -63,6 +63,8 @@ type Module struct {
 	Links map[string]port.LinkKeys
 	// CTL is the CTL service's unit.
 	CTL CTLService
+	// Settings are the daemon's configured settings (read at start).
+	Settings api.DaemonSettings
 }
 
 // Ops is the module's operation table. apt installs cannot be
@@ -72,6 +74,7 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
+		{Op: api.OpSystemDaemonSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
 		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
 		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
@@ -259,4 +262,21 @@ func (m *Module) linkRotate(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	return api.LinkRotateResult{OpID: op.ID(), Version: v}, nil
+}
+
+// daemonSettings is the daemon's part of the System section: only the
+// CTL service's link and local root ask, never an account the CTL
+// service forwards.
+func (m *Module) daemonSettings(c *module.Call) (any, error) {
+	if u := c.Subject.User; u != access.Root && u != access.CTLService {
+		return nil, fault.New(fault.Denied, "only the CTL service and local root read the daemon's settings")
+	}
+	res := api.DaemonSettingsResult{Daemon: m.Settings, Links: []api.LinkSummary{}}
+	for _, name := range []string{api.LinkCTL, api.LinkRemote} {
+		if k, ok := m.Links[name]; ok {
+			st := k.Status()
+			res.Links = append(res.Links, api.LinkSummary{Link: name, Current: st.Current, Previous: st.Previous})
+		}
+	}
+	return res, nil
 }

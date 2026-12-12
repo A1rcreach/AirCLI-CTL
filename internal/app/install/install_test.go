@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"path"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
@@ -84,4 +86,60 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// api.sock belongs to the CTL account's actual primary group (looked up
+// by gid, not assumed from the account name); no account, no install.
+func TestInstallSocketGroup(t *testing.T) {
+	setup := func(t *testing.T) (*Installer, *fakes.Accounts, *fakes.Files) {
+		cfg := DefaultConfig()
+		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: "airctl-ctl.service", Link: LinkConfig{Mode: LinkUnix}}
+		fs := fakes.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+		acc := fakes.NewAccounts(fs)
+		var out bytes.Buffer
+		return &Installer{Units: fakes.NewUnits(fakes.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc, Files: fs,
+			Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &fakes.Clock{}}, acc, fs
+	}
+	t.Run("actual primary group", func(t *testing.T) {
+		in, acc, fs := setup(t)
+		acc.Groups_["ctlsvc"] = &account.Group{Name: "ctlsvc", GID: 1500}
+		acc.Users_["airctl-ctl"] = account.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
+		if _, err := in.Install(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := fs.ReadFile(path.Join(in.Config.UnitDir, SocketUnit), 1<<12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"SocketGroup=ctlsvc\n", "SocketMode=0660\n"} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("socket unit misses %q:\n%s", want, b)
+			}
+		}
+	})
+	t.Run("no account", func(t *testing.T) {
+		in, _, _ := setup(t)
+		_, err := in.Install(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "CTL service account does not exist") {
+			t.Fatalf("install without the CTL account: %v", err)
+		}
+	})
+	t.Run("no primary group", func(t *testing.T) {
+		in, acc, _ := setup(t)
+		acc.Users_["airctl-ctl"] = account.User{Name: "airctl-ctl", UID: 1500, GID: 4242}
+		if _, err := in.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "gid 4242") {
+			t.Fatalf("install with a dangling primary gid: %v", err)
+		}
+	})
+	t.Run("no web section", func(t *testing.T) {
+		in, _, fs := setup(t)
+		in.Config.Web = nil
+		if _, err := in.Install(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		b, _, _ := fs.ReadFile(path.Join(in.Config.UnitDir, SocketUnit), 1<<12)
+		if !strings.Contains(string(b), "SocketGroup=root\n") {
+			t.Errorf("socket unit without web:\n%s", b)
+		}
+	})
 }

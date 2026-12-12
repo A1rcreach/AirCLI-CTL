@@ -1,0 +1,478 @@
+// Package identity answers "who is asking". It keeps the own account
+// store, independent of host accounts, groups and uid rules: each account
+// has a role (built-in admin/member or a custom role of app/policy), an
+// optional bound host account, an argon2id password, an optional TOTP
+// second factor and the failed-login lockout. Every entry point turns into
+// the same kind of subject: the local CLI by the kernel uid bound to an
+// account (root is always admin; an unbound uid is refused), the web and
+// other token holders by a delegation session. Disabling or deleting an
+// account revokes its sessions at once. It never decides access
+// (app/authz does).
+package identity
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// Repo is what the module persists: accounts, sessions and the OIDC
+// provider's keys, clients and codes.
+type Repo interface {
+	port.IdentityRepo
+	port.OIDCRepo
+}
+
+// Inbox counts a subject's unread notifications (for whoami).
+type Inbox interface {
+	Unread(ctx context.Context, s module.Caller, admin bool) int64
+}
+
+// Roles checks that a role can be assigned (app/policy).
+type Roles interface {
+	RoleExists(ctx context.Context, name string) error
+}
+
+// Sessions are the lifetimes of the sessions the entries open: the web
+// console's and the remote CLI's (0: no remote CLI).
+type Sessions struct {
+	TTL       time.Duration
+	RemoteTTL time.Duration
+}
+
+// Module is the identity use-case module.
+type Module struct {
+	Env   module.Env
+	Store port.UnitOfWork[Repo]
+	// Hosts looks up a host account when one is bound (never used to
+	// authenticate).
+	Hosts     port.Directory
+	Passwords port.Passwords
+	Inbox     Inbox
+	Roles     Roles
+	Sessions  Sessions
+	// ServiceUID is the CTL service's own host uid (never bound).
+	ServiceUID uint32
+	OIDC       OIDC
+	// Sealer seals and unseals the OIDC signing keys.
+	Sealer Sealer
+	// KeyGen draws the OIDC signing key pairs.
+	KeyGen port.SigningKeys
+	// Settings are the run-time settings (key grace).
+	Settings SettingReader
+
+	keyMu sync.Mutex
+	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
+}
+
+// Channels an entry names on the callers it resolves.
+const (
+	ViaCLI    = "cli"        // ctl.sock
+	ViaRemote = "cli-remote" // the remote CLI listener
+	ViaWeb    = "web"        // the web console (or "web:plugin:<id>")
+)
+
+// viaRe is the channel a web request names: "web" or "web:plugin:<id>".
+var viaRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}(:[a-z0-9][a-z0-9._-]{0,31}){0,2}$`)
+
+// RootCaller is uid 0 on the local socket: root is not an account and
+// always holds the admin role.
+func RootCaller() module.Caller {
+	return module.Caller{UID: 0, User: did.Root, Role: policy.RoleAdmin, Host: did.Root, Via: ViaCLI}
+}
+
+func callerOf(a port.Account) module.Caller {
+	return module.Caller{UID: a.HostUID, User: a.User, Role: a.Role, Host: a.HostUser}
+}
+
+// ResolveUID resolves a local socket peer: uid 0 is root; any other uid
+// must be bound to an enabled account, or the connection is refused.
+func (m *Module) ResolveUID(ctx context.Context, uid uint32) (module.Caller, error) {
+	if uid == 0 {
+		return RootCaller(), nil
+	}
+	var a port.Account
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.AccountByHostUID(uid); return err })
+	switch {
+	case errors.Is(err, fault.NotFound):
+		return module.Caller{}, fault.New(fault.Denied, "uid %d is not bound to an account", uid)
+	case err != nil:
+		return module.Caller{}, err
+	case a.Disabled:
+		return module.Caller{}, fault.New(fault.Denied, "account %s is disabled", a.User)
+	}
+	c := callerOf(a)
+	c.UID, c.Via = uid, ViaCLI
+	return c, nil
+}
+
+// Lookup returns the caller of an account by name (root included).
+func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error) {
+	if name == did.Root {
+		return RootCaller(), nil
+	}
+	if err := did.ValidName(name, "account"); err != nil {
+		return module.Caller{}, err
+	}
+	var a port.Account
+	if err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err }); err != nil {
+		return module.Caller{}, fault.New(fault.NotFound, "account %s does not exist", name)
+	}
+	return callerOf(a), nil
+}
+
+// Members lists the enabled accounts holding a role.
+func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
+	var out []string
+	err := m.Store.Read(ctx, func(r Repo) error {
+		as, err := r.ListAccounts()
+		for _, a := range as {
+			if a.Role == role && !a.Disabled {
+				out = append(out, a.User)
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+func (m *Module) usable(ctx context.Context, name string) (port.Account, error) {
+	var a port.Account
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err })
+	if err != nil || a.Disabled {
+		return a, fault.New(fault.Denied, "%s cannot sign in", name)
+	}
+	return a, nil
+}
+
+// tokenHash is how a session token is stored: its sha256, hex.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Bearer resolves a session token or an OIDC access token an entry
+// received (web cookie, remote CLI session, Bearer header) into the
+// caller of its account, on the channel via, presented by delegate.
+func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (module.Caller, error) {
+	if !viaRe.MatchString(via) {
+		return module.Caller{}, fault.New(fault.Invalid, "a request must name its channel (via)")
+	}
+	var a port.Account
+	var err error
+	if oidc.IsJWT(token) {
+		a, err = m.representJWT(ctx, token)
+	} else {
+		a, err = m.session(ctx, token)
+	}
+	if err != nil {
+		return module.Caller{}, err
+	}
+	c := callerOf(a)
+	c.Delegate, c.Via = delegate, via
+	return c, nil
+}
+
+func (m *Module) session(ctx context.Context, token string) (port.Account, error) {
+	var sess port.Session
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(tokenHash(token)); return err })
+	if err != nil || sess.ExpiresAt <= m.Env.Now().Unix() {
+		return port.Account{}, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
+	}
+	return m.usable(ctx, sess.User)
+}
+
+// HostUserDeleted unbinds the accounts bound to a host user the daemon
+// deleted (its user.deleted event).
+func (m *Module) HostUserDeleted(ctx context.Context, name string) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		as, err := r.ListAccounts()
+		if err != nil {
+			return err
+		}
+		for _, a := range as {
+			if a.HostUser != name {
+				continue
+			}
+			a.HostUser, a.HostUID, a.UpdatedAt = "", 0, m.Env.Now().Unix()
+			if err := r.PutAccount(a); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Sweep (at startup, after recovery) deletes expired sessions and
+// authorization codes and the signing keys whose grace is over, and, when
+// the provider is on, creates the signing key of every algorithm that has
+// none so the JWK set lists all of them from the first request.
+func (m *Module) Sweep(ctx context.Context) error {
+	now := m.Env.Now().Unix()
+	grace, err := m.keyGrace(ctx)
+	if err != nil {
+		return err
+	}
+	if err := m.Store.Write(ctx, func(r Repo) error {
+		if _, err := r.PruneSessions(now); err != nil {
+			return err
+		}
+		_, err := r.PruneOIDC(now, grace)
+		return err
+	}); err != nil {
+		return err
+	}
+	if m.OIDC.Issuer == "" {
+		return nil
+	}
+	m.keyMu.Lock()
+	defer m.keyMu.Unlock()
+	if err := m.ensureKeys(ctx); err != nil {
+		return fmt.Errorf("oidc signing keys: %w", err)
+	}
+	return nil
+}
+
+// Ops is the module's operation table.
+// Name is the module name.
+func (m *Module) Name() string { return "identity" }
+
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	user := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+		p := params.(*api.PasswdParams)
+		return policy.Resource{Kind: policy.Account, Name: p.User, Owner: p.User}, nil
+	}
+	totpUser := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+		p := params.(*api.TOTPDisableParams)
+		return policy.Resource{Kind: policy.Account, Name: p.User, Owner: p.User}, nil
+	}
+	local := module.Write
+	ops := []module.OpDef{
+		{Op: api.OpIdentityWhoami, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
+		{Op: api.OpIdentityLogin, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.login},
+		{Op: api.OpIdentityLogout, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
+		{Op: api.OpIdentityPasswd, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: user, Handler: m.passwd},
+		// begin/confirm act only on the caller's own account
+		{Op: api.OpIdentityTOTPBegin, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
+		{Op: api.OpIdentityTOTPConfirm, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
+		{Op: api.OpIdentityTOTPDisable, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
+	}
+	return append(append(ops, m.accountOps()...), m.oidcOps()...)
+}
+
+func (m *Module) whoami(c *module.Call) (any, error) {
+	r := api.WhoamiResult{UID: c.Caller.UID, User: c.Caller.User, Role: c.Caller.Role, Host: c.Caller.Host,
+		Delegate: c.Caller.Delegate, Via: c.Caller.Via}
+	r.Unread = m.Inbox.Unread(c.Ctx, c.Caller, c.Grant.Full())
+	return r, nil
+}
+
+// login checks a password (and the TOTP code when the account has a
+// second factor) and issues a session token. Only the entries (the web
+// console and the remote CLI listener) sign accounts in, before any
+// account is known. Failed attempts count towards the
+// lockout (domain/identity: MaxFailures in a row lock for LockFor); a
+// locked account is refused even with the right password, and the
+// answer never says which factor was wrong.
+func (m *Module) login(c *module.Call) (any, error) {
+	if c.Caller.User != "" || (c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb)) {
+		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry sign accounts in")
+	}
+	p := c.Params.(*api.LoginParams)
+	bad := fault.New(fault.Denied, "wrong user name, password or code")
+	if did.ValidName(p.User, "account") != nil {
+		return nil, bad
+	}
+	a, err := m.usable(c.Ctx, p.User)
+	if err != nil || a.Hash == "" {
+		return nil, bad
+	}
+	now := m.Env.Now()
+	at := did.Attempts{Failures: a.Failures, LockedUntil: a.LockedUntil}
+	if at.Locked(now) {
+		return nil, fault.New(fault.Denied, "account %s is locked after repeated failed logins until %s", p.User, time.Unix(a.LockedUntil, 0).UTC().Format(time.RFC3339))
+	}
+	ok := m.Passwords.Verify(a.Hash, p.Password)
+	step := a.TOTPLastStep
+	if ok && a.TOTPSecret != nil {
+		step, ok = did.Verify(a.TOTPSecret, p.TOTP, now, a.TOTPLastStep)
+	}
+	if !ok {
+		at = at.Fail(now)
+		a.Failures, a.LockedUntil = at.Failures, at.LockedUntil
+		if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
+			return nil, err
+		}
+		return nil, bad
+	}
+	a.Failures, a.LockedUntil, a.TOTPLastStep = 0, 0, step
+	token := m.Env.IDs.Token()
+	ttl := m.Sessions.TTL
+	if c.Caller.Via == ViaRemote {
+		ttl = m.Sessions.RemoteTTL
+	}
+	if ttl <= 0 {
+		return nil, fault.New(fault.Denied, "sessions are off for %s", c.Caller.Via)
+	}
+	s := port.Session{TokenSHA256: tokenHash(token), User: p.User, CreatedAt: now.Unix(), ExpiresAt: now.Unix() + int64(ttl/time.Second)}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		if err := r.PutAccount(a); err != nil {
+			return err
+		}
+		return r.AddSession(s)
+	}); err != nil {
+		return nil, err
+	}
+	return api.LoginResult{User: p.User, Token: token, ExpiresAt: s.ExpiresAt}, nil
+}
+
+// TOTPIssuer names airctl in authenticator apps.
+const TOTPIssuer = "airctl"
+
+// ownAccount loads the caller's own account (a password must be set first).
+func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
+	var a port.Account
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(c.Caller.User); return err })
+	if errors.Is(err, fault.NotFound) {
+		return a, fault.New(fault.Conflict, "%s is not an account of the account store", c.Caller.User)
+	}
+	return a, err
+}
+
+// totpBegin draws a new secret and keeps it pending until a first code
+// proves the authenticator has it; an active second factor stays in force
+// until then.
+func (m *Module) totpBegin(c *module.Call) (any, error) {
+	a, err := m.ownAccount(c)
+	if err != nil {
+		return nil, err
+	}
+	if a.Hash == "" {
+		return nil, fault.New(fault.Conflict, "%s has no password: set one first (identity passwd)", a.User)
+	}
+	raw, err := hex.DecodeString(m.Env.IDs.Token())
+	if err != nil || len(raw) < did.SecretBytes {
+		return nil, fmt.Errorf("token source: want at least %d random bytes", did.SecretBytes)
+	}
+	a.TOTPPending = raw[:did.SecretBytes]
+	a.UpdatedAt = m.Env.Now().Unix()
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
+		return nil, err
+	}
+	return api.TOTPBeginResult{User: a.User, Secret: did.EncodeSecret(a.TOTPPending), URI: did.URI(TOTPIssuer, a.User, a.TOTPPending)}, nil
+}
+
+// totpConfirm binds the pending secret after verifying one code with it.
+func (m *Module) totpConfirm(c *module.Call) (any, error) {
+	p := c.Params.(*api.TOTPCodeParams)
+	a, err := m.ownAccount(c)
+	if err != nil {
+		return nil, err
+	}
+	if a.TOTPPending == nil {
+		return nil, fault.New(fault.Conflict, "no second factor is being bound (identity totp begin first)")
+	}
+	step, ok := did.Verify(a.TOTPPending, p.Code, m.Env.Now(), 0)
+	if !ok {
+		return nil, fault.New(fault.Invalid, "the code does not match the new secret")
+	}
+	a.TOTPSecret, a.TOTPPending, a.TOTPLastStep = a.TOTPPending, nil, step
+	a.UpdatedAt = m.Env.Now().Unix()
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "second factor bound to " + a.User}, nil
+}
+
+// totpDisable removes the second factor: on one's own account with a
+// valid code; an administrator may remove anyone's (lost device).
+func (m *Module) totpDisable(c *module.Call) (any, error) {
+	p := c.Params.(*api.TOTPDisableParams)
+	var a port.Account
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.User); return err })
+	if errors.Is(err, fault.NotFound) {
+		return nil, fault.New(fault.NotFound, "account %s does not exist", p.User)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if a.TOTPSecret == nil && a.TOTPPending == nil {
+		return nil, fault.New(fault.Conflict, "%s has no second factor", p.User)
+	}
+	if !c.Grant.Full() && a.TOTPSecret != nil {
+		if _, ok := did.Verify(a.TOTPSecret, p.Code, m.Env.Now(), a.TOTPLastStep); !ok {
+			return nil, fault.New(fault.Invalid, "a current code is required to remove your second factor")
+		}
+	}
+	a.TOTPSecret, a.TOTPPending, a.TOTPLastStep = nil, nil, 0
+	a.UpdatedAt = m.Env.Now().Unix()
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "second factor removed from " + a.User}, nil
+}
+
+func (m *Module) logout(c *module.Call) (any, error) {
+	if c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb) {
+		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry end sessions")
+	}
+	p := c.Params.(*api.LogoutParams)
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSession(tokenHash(p.Token)) }); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "signed out"}, nil
+}
+
+// MinPassword is the shortest accepted password.
+const MinPassword = 12
+
+// passwd sets an account's password (argon2id). Every session of the
+// account ends: a changed password signs out everywhere; a lockout is
+// lifted.
+func (m *Module) passwd(c *module.Call) (any, error) {
+	p := c.Params.(*api.PasswdParams)
+	if err := did.ValidName(p.User, "account"); err != nil {
+		return nil, err
+	}
+	if len(p.Password) < MinPassword || len(p.Password) > 1024 {
+		return nil, fault.New(fault.Invalid, "the password must have %d..1024 characters", MinPassword)
+	}
+	hash, err := m.Passwords.Hash(p.Password)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		a, err := r.Account(p.User)
+		if errors.Is(err, fault.NotFound) {
+			return fault.New(fault.NotFound, "account %s does not exist", p.User)
+		}
+		if err != nil {
+			return err
+		}
+		a.Hash, a.Failures, a.LockedUntil, a.UpdatedAt = hash, 0, 0, m.Env.Now().Unix()
+		if err := r.PutAccount(a); err != nil {
+			return err
+		}
+		_, err = r.DeleteSessionsOf(p.User)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "password set for " + p.User}, nil
+}

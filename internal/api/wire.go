@@ -60,11 +60,13 @@ const (
 	CodeInternal Code = "AIR-INTERNAL"
 	// CodeUnsupported: the service's backend cannot do this (nohup is observe-only).
 	CodeUnsupported Code = "AIR-UNSUPPORTED"
+	// CodeUnavailable: the CTL service cannot reach the daemon.
+	CodeUnavailable Code = "AIR-UNAVAILABLE"
 )
 
 // Codes lists every error code (the message catalog has an err.* text
 // for each, see MessageKey).
-var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported}
+var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable}
 
 // MessageKey is the catalog key of the code's user-facing title:
 // "err." + the code without its prefix, lower case.
@@ -83,6 +85,8 @@ func (c Code) ExitCode() int {
 		return 4
 	case CodeConflict:
 		return 5
+	case CodeUnavailable:
+		return 6
 	default:
 		return 1
 	}

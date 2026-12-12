@@ -7,7 +7,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // txn is one transaction; it implements port.Tx.
@@ -38,13 +37,27 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 	return tx.Commit()
 }
 
-func (t *txn) AccountByUID(uid uint32) (port.Account, error) {
-	a := port.Account{HostUID: uid}
-	err := t.tx.QueryRow(`SELECT user, disabled FROM identity_accounts WHERE host_uid=?`, uid).Scan(&a.User, &a.Disabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return a, fault.New(fault.NotFound, "no account is bound to uid %d", uid)
+func (t *txn) exec(q string, a ...any) (int64, error) {
+	r, err := t.tx.Exec(q, a...)
+	if err != nil {
+		return 0, err
 	}
-	return a, err
+	return r.RowsAffected()
+}
+
+func (t *txn) Cursor(stream string) (int64, error) {
+	var seq int64
+	err := t.tx.QueryRow(`SELECT seq FROM event_cursor WHERE stream=?`, stream).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
+func (t *txn) PutCursor(stream string, seq, at int64) error {
+	_, err := t.exec(`INSERT INTO event_cursor(stream,seq,updated_at) VALUES(?,?,?)
+		ON CONFLICT(stream) DO UPDATE SET seq=excluded.seq, updated_at=excluded.updated_at`, stream, seq, at)
+	return err
 }
 
 const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,prev_hash,hash`

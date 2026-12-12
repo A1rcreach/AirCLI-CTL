@@ -11,8 +11,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
@@ -29,7 +29,7 @@ type Scheduler struct {
 	Watched   func(context.Context) ([]string, error)
 	Reconcile *reconcile.Module
 	Monitor   *monitor.Module
-	Notify    *notify.Module
+	Notify    module.Notifier
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
 	// Dispatcher issues the reconciler's corrections (policy + audit).
@@ -75,7 +75,6 @@ func (s *Scheduler) Start(ctx context.Context, reconcileEvery time.Duration) {
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched)
 	go s.Reconcile.Run(ctx, reconcileEvery, s.Pass)
 	go s.Monitor.Run(ctx)
-	go s.Notify.Run(ctx)
 }
 
 // reconciler is the internal subject automatic corrections run as.

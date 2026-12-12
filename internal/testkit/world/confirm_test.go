@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 )
 
@@ -28,17 +30,23 @@ var highRisk = []string{
 func TestConfirmTable(t *testing.T) {
 	w := New(t)
 	var got []string
-	for op, def := range w.App.Ops {
-		if def.Confirm == module.ConfirmHold {
-			got = append(got, string(op))
+	check := func(op string, hold, write, confirmed bool) {
+		if hold {
+			got = append(got, op)
 		}
-		name := string(op)
-		if (strings.HasSuffix(name, ".delete") || strings.HasSuffix(name, ".approve") || strings.HasPrefix(name, "user.sudo.")) && def.Confirm != module.ConfirmHold {
+		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".approve") || strings.HasPrefix(op, "user.sudo.")) && !hold {
 			t.Errorf("%s must be hold-confirmed on the web", op)
 		}
-		if def.Effect.Write() != (def.Confirm != module.ConfirmNone) {
-			t.Errorf("%s: tier %s does not fit effect %s", op, def.Confirm, def.Effect)
+		if write != confirmed {
+			t.Errorf("%s: confirmation does not fit its effect", op)
 		}
+	}
+	// the daemon's operations and the control plane's
+	for op, def := range w.App.Ops {
+		check(string(op), def.Confirm == module.ConfirmHold, def.Effect.Write(), def.Confirm != module.ConfirmNone)
+	}
+	for op, def := range w.CTL.Dispatcher.Ops {
+		check(string(op), def.Confirm == ctlmodule.ConfirmHold, def.Effect == ctlmodule.Write, def.Confirm != ctlmodule.ConfirmNone)
 	}
 	sort.Strings(got)
 	if !slices.Equal(got, highRisk) {

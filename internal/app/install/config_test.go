@@ -61,8 +61,8 @@ func TestWebSection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
-	unix := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","session_ttl_seconds":28800,"read_only":false,"link":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","session_ttl_seconds":28800,"read_only":true,"link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
+	unix := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"unix"}}`
+	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
 	for _, w := range []string{unix, tcp} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err != nil {
 			t.Errorf("valid web section refused: %v", err)
@@ -74,10 +74,9 @@ func TestWebSection(t *testing.T) {
 		"tcp public listen": strings.Replace(tcp, "127.0.0.1", "0.0.0.0", 1),
 		"unix with listen":  strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
 		"no link mode":      strings.Replace(unix, `"mode":"unix"`, "", 1),
-		"read_only missing": strings.Replace(unix, `"read_only":false,`, "", 1),
 		"delegate is root":  strings.Replace(unix, "airctl-ctl", "root", 1),
 		"delegate is ops":   strings.Replace(unix, "airctl-ctl", "ops", 1),
-		"ttl too short":     strings.Replace(unix, "28800", "10", 1),
+		"session ttl here":  strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the CTL service's own setting
 	} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err == nil {
 			t.Errorf("%s: accepted", name)

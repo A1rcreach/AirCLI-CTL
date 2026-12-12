@@ -90,9 +90,9 @@ func setup() {
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"reconcile_interval_seconds": 3,
 		"gateway":                    map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "unit": gwUnit, "console_socket": gwConsole},
-		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlUnit, "session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
+		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlUnit,
 			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
-	cfg["remote_cli"] = map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}
+	cfg["remote_cli"] = map[string]any{"key_file": remoteKey}
 	writeRemoteKey()
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o644); err != nil {
@@ -101,17 +101,26 @@ func setup() {
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
+	// the CTL service holds the accounts and the policy: root sets them
+	// up through ctl.sock once it runs
+	startCTLService()
 	// Accounts of the own account store, bound to the host users: adm1
-	// is admin, ops holds the seeded operator role, alice operates plain
-	// services through her own custom role; bob is a member.
+	// is admin; ops holds the test role deployer (start/stop/restart/
+	// backup/check on plain services; no role is preset besides admin
+	// and member); alice operates plain services through her own custom
+	// role; bob is a member.
 	a := filepath.Join(binDir, "airctl")
 	fmt.Print(must(a, "policy", "role", "create", "alice", "--yes"))
 	fmt.Print(must(a, "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
-	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", "operator"}, {"alice", "alice"}, {"bob", "member"}} {
+	fmt.Print(must(a, "policy", "role", "create", deployerRole, "--yes"))
+	fmt.Print(must(a, "policy", "grant", deployerRole, "--ops", "service.start,service.stop,service.restart,service.backup,monitor.check", "--note", "acceptance", "--yes"))
+	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", deployerRole}, {"alice", "alice"}, {"bob", "member"}} {
 		fmt.Print(must(a, "identity", "account", "create", acc[0], "--role", acc[1], "--host", acc[0], "--yes"))
 	}
-	startCTLService()
 }
+
+// deployerRole is the test fixture's custom role for the ops account.
+const deployerRole = "deployer"
 
 // helper is a copy of the test binary every user can execute.
 const helper = "/usr/local/bin/airctl-accept-helper"
@@ -257,9 +266,18 @@ func db(t *testing.T) *sql.DB {
 }
 
 // rawHelper sends one raw request frame as the invoking user (used through
-// runuser) and prints the response JSON.
+// runuser) and prints the response JSON: root's goes to the daemon's
+// api.sock, everyone else's to the CTL service's ctl.sock (api.sock
+// refuses them).
 func rawHelper(frame string) int {
-	c, err := apiclient.Dial(apiclient.DefaultSocket)
+	sock := apiclient.CTLSocket
+	if os.Geteuid() == 0 {
+		sock = apiclient.DefaultSocket
+	}
+	if s := os.Getenv("AIRCTL_ACCEPT_SOCK"); s != "" {
+		sock = s
+	}
+	c, err := apiclient.Dial(sock)
 	if err != nil {
 		fmt.Println(err)
 		return 6

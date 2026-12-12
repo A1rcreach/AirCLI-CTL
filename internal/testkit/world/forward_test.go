@@ -4,41 +4,32 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 )
-
-// ctlLink restarts w with a CTL service account as the delegate.
-func ctlLink(w *World) string {
-	u := w.Accounts.AddUser("airctl-ctl")
-	w.Opts.Delegation = identity.Delegation{User: u.Name, UID: u.UID, TTL: time.Hour}
-	w.Restart()
-	return u.Name
-}
 
 // TestForwardedGrant: the CTL service describes the target, decides, and
 // forwards the request with its grant; the daemon only checks the link
 // and the revision the CTL service authorized.
 func TestForwardedGrant(t *testing.T) {
 	w := New(t)
-	if err := create(w, "alice", "web", nil); err != nil {
+	if err := create(w, "root", "web", nil); err != nil {
 		t.Fatal(err)
 	}
-	ctl := ctlLink(w)
+	ctl := w.ctl.Name
 	alice, _ := w.Accounts.User("alice")
 	acting := func(g api.Grant) apiclient.Envelope {
 		return apiclient.Envelope{Acting: &api.Acting{User: "alice", UID: alice.UID, Host: "alice", Via: "cli", Grant: g}}
 	}
 	params, _ := json.Marshal(api.NameParams{Name: "web"})
-	var res api.Resource
-	if err := w.AsWith(ctl, acting(api.Grant{}), api.OpAccessDescribe, api.DescribeParams{Op: api.OpServiceDelete, Params: params}, &res); err != nil {
+	var described api.Described
+	if err := w.AsWith(ctl, acting(api.Grant{}), api.OpAccessDescribe, api.DescribeParams{Op: api.OpServiceDelete, Params: params}, &described); err != nil {
 		t.Fatal(err)
 	}
-	if res.Kind != "service" || res.Service == nil || res.Service.Name != "web" || res.Revision == 0 {
-		t.Fatalf("describe %+v", res)
+	res := described.Resource
+	if described.Class != "service-op" || res.Kind != "service" || res.Service == nil || res.Service.Name != "web" || res.Revision == 0 {
+		t.Fatalf("describe %+v", described)
 	}
 	// only the CTL service's link may describe or act
 	if err := w.AsWith("bob", acting(api.Grant{}), api.OpAccessDescribe, api.DescribeParams{Op: api.OpServiceDelete, Params: params}, nil); Code(err) != api.CodeDenied {

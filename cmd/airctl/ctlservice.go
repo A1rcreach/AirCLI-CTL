@@ -16,10 +16,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
-	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
-	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
@@ -53,30 +49,34 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			ops, err := ctlwiring.Ops()
+			ctl, err := assembleControl(cfg, db, link, log)
 			if err != nil {
 				return err
 			}
-			disp := &dispatch.Dispatcher{Ops: ops, Authz: dispatch.DenyAll{},
-				Audit: &ctlaudit.Log{Store: ctlwiring.View(db, ctlwiring.AuditRepo), Clock: clock.System{}}}
+			if err := ctl.Identity.Sweep(ctx); err != nil {
+				return err
+			}
+			go ctl.Feed.Run(ctx, time.Second)
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {
 				return err
 			}
-			local := &ctlserver.Local{Resolve: &identity.Resolver{Accounts: ctlwiring.View(db, ctlwiring.AccountRepo)},
-				Dispatch: disp.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
+			local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
 			go func() { <-ctx.Done(); _ = ll.Close() }()
 			go func() {
 				if err := local.Serve(ctx, ll); err != nil {
 					log.Error("local socket", "err", err)
 				}
 			}()
+			if err := serveRemote(ctx, cfg, ctl, log); err != nil {
+				return err
+			}
 			l, err := ctlserver.Listen(cfg.Listen)
 			if err != nil {
 				return err
 			}
-			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts,
-				Dial: func() (ctlserver.Caller, error) { return link.Dial() }}
+			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, Dispatch: ctl.Dispatcher.Dispatch, Bearer: ctl.Identity.Bearer,
+				NewID: ids.Random{Clock: clock.System{}}.New}
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 			go func() { <-ctx.Done(); _ = hs.Close() }()
 			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Daemon.Mode)

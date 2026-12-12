@@ -186,9 +186,3 @@ func TestClassifyPlain(t *testing.T) {
 		t.Error("approval keeps plain")
 	}
 }
-
-func TestRedact(t *testing.T) {
-	if got := Redact("connecting with token=abcdef1234 to x"); strings.Contains(got, "abcdef1234") {
-		t.Fatal(got)
-	}
-}

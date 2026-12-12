@@ -1,56 +1,131 @@
-// Package module is the control plane's module base: the operation
-// definition, the call a handler gets and the contract a module declares.
-// Modules see neither the dispatcher, the wiring nor each other.
+// Package module is the base of the control plane's use-case modules
+// (L4.0): the operation table entry (OpDef: class, effect, confirmation
+// tier, resource loader, handler), one authorized invocation (Call) and
+// the environment every module gets (Env).
 package module
 
 import (
 	"context"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// Effect is what an operation does: Read changes nothing; Write changes
-// the CTL service's data (and, through a plan, the machine).
+// Effect says whether an operation changes state.
 type Effect int
 
-// Effects.
 const (
 	Read Effect = iota + 1
 	Write
 )
 
-// Caller is who a request is from, as the entry established it: the
-// account and the channel ("cli", "web", "oidc", "remote").
-type Caller struct {
-	User string
-	Via  string
+// Confirm is the confirmation tier a write needs on the web.
+type Confirm int
+
+const (
+	ConfirmNone Confirm = iota
+	ConfirmClick
+	ConfirmHold
+)
+
+func (c Confirm) String() string {
+	switch c {
+	case ConfirmNone:
+		return "none"
+	case ConfirmClick:
+		return "click"
+	case ConfirmHold:
+		return "hold"
+	}
+	return "invalid"
 }
 
-// Call is one request as a handler sees it. Params is the decoded
-// parameter struct (a pointer made by OpDef.Params).
+// Token is the confirmation a web request must carry ("" for none).
+func (c Confirm) Token(op api.Op) string {
+	if c == ConfirmNone {
+		return ""
+	}
+	return c.String() + ":" + string(op)
+}
+
+// Caller is who a request runs for, as the entry resolved it.
+type Caller struct {
+	// UID is the host uid of the account (0 when unbound or root).
+	UID  uint32
+	User string // account name
+	Role string
+	Host string // bound host user
+	// Delegate is the entry that presented the account ("ctl-service"
+	// for the web console, "remote-cli"; empty on ctl.sock).
+	Delegate string
+	// Via is the channel: "cli" (ctl.sock), "web", "cli-remote".
+	Via string
+}
+
+// Subject is the caller as policy sees it.
+func (c Caller) Subject() policy.Subject {
+	return policy.Subject{User: c.User, Role: c.Role, Host: c.Host}
+}
+
+// Grant is the authorization a call runs under.
+type Grant struct {
+	Decision policy.Decision
+	Resource policy.Resource
+}
+
+// Full reports whether the grant covers everything (admin).
+func (g Grant) Full() bool { return g.Decision.Scope == policy.ScopeFull }
+
+// Call is one authorized invocation.
 type Call struct {
 	Ctx       context.Context
 	Caller    Caller
+	Grant     Grant
 	RequestID string
 	Params    any
-	// ExecSeq is set by a handler whose request reached the daemon: the
-	// daemon's exec_log seq, written to the result record.
+	// ExecSeq is the daemon's exec_log sequence of a forwarded change.
 	ExecSeq int64
 }
 
 // Handler runs an operation.
 type Handler func(c *Call) (any, error)
 
-// OpDef is one operation of a module.
-type OpDef struct {
-	Op      api.Op
-	Effect  Effect
-	Params  func() any
-	Handler Handler
+// ResourceLoader loads the facts policy needs about the target.
+type ResourceLoader func(ctx context.Context, c Caller, params any) (policy.Resource, error)
+
+// NoResource is the loader of operations about nothing in particular.
+func NoResource(context.Context, Caller, any) (policy.Resource, error) {
+	return policy.Resource{Kind: policy.None}, nil
 }
 
-// Module is what the wiring assembles: a named set of operations.
+// SystemResource is the loader of host-wide operations.
+func SystemResource(context.Context, Caller, any) (policy.Resource, error) {
+	return policy.Resource{Kind: policy.System}, nil
+}
+
+// OpDef is one entry of the operation table.
+type OpDef struct {
+	Op       api.Op
+	Class    policy.Class
+	Effect   Effect
+	Confirm  Confirm
+	Resource ResourceLoader
+	Handler  Handler
+}
+
+// Module is a use-case module.
 type Module interface {
 	Name() string
 	Ops() []OpDef
 }
+
+// Env is what every module gets.
+type Env struct {
+	Clock port.Clock
+	IDs   port.IDs
+}
+
+// Now is the current time.
+func (e Env) Now() time.Time { return e.Clock.Now() }

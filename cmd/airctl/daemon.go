@@ -11,16 +11,13 @@ import (
 	"path"
 
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/argon2id"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/channel/email"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
@@ -31,7 +28,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/proc"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/signkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshkeygen"
@@ -42,7 +38,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	gatewayapp "github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -90,20 +85,11 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 			return nil, err
 		}
 	}
-	db, err := sqlite.Open(l.DB(), sqlite.Seed{
-		Role: install.OperatorRole,
-		Ops:  install.OperatorOps,
-		Now:  clk.Now().Unix(),
-	})
+	db, err := sqlite.Open(l.DB())
 	if err != nil {
 		return nil, err
 	}
-	chans, err := channels(cfg.NotifyChannels)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	dlg, err := delegation(cfg)
+	ctlUID, ctlUser, err := ctlAccount(cfg)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -136,10 +122,9 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, Unsealer: creds, SigningKeys: signkey.Generator{}, OIDC: oidcSetting(cfg), CTLUnit: ctlUnit(cfg),
-		CredExec:  install.BinLink,
-		Channels:  chans,
-		Passwords: argon2id.New(gen), Delegation: dlg, WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
+		Creds: creds, CTLUnit: ctlUnit(cfg),
+		CredExec: install.BinLink,
+		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
 	}
 	// the watch lives as long as the process
 	keys, peer, err := linkKeys(context.Background(), cfg, gen, log)
@@ -157,7 +142,6 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if remote != nil {
 		deps.Links[api.LinkRemote] = remote
 	}
-	deps.SystemSettings = systemSettings(cfg)
 	if g := cfg.Gateway; g != nil {
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
 		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}, Unit: g.Unit}
@@ -224,9 +208,6 @@ func runDaemon(configPath, listen string) error {
 	if err := serveLink(ctx, a, cfg, a.link, a.peer, log); err != nil {
 		return err
 	}
-	if err := serveRemote(ctx, a, cfg, log); err != nil {
-		return err
-	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
 	_ = daemon.Notify("STOPPING=1")
 	return err
@@ -247,21 +228,6 @@ func privdropCmd() *cobra.Command {
 		}}
 }
 
-// channels builds the enabled notification channels. The inbox is always
-// on; email has a slot but no implementation and is refused.
-func channels(names []string) ([]port.NotifyChannel, error) {
-	var out []port.NotifyChannel
-	for _, n := range names {
-		switch n {
-		case email.Channel{}.ID():
-			return nil, fmt.Errorf("notify channel %q: email channel not implemented", n)
-		default:
-			return nil, fmt.Errorf("notify channel %q: unknown", n)
-		}
-	}
-	return out, nil
-}
-
 // ctlUnit is the CTL service's unit ("" without a web section).
 func ctlUnit(cfg install.Config) string {
 	if cfg.Web == nil {
@@ -270,58 +236,18 @@ func ctlUnit(cfg install.Config) string {
 	return cfg.Web.CTLUnit
 }
 
-// oidcSetting is the OIDC provider setting of the web section.
-func oidcSetting(cfg install.Config) identity.OIDC {
+// ctlAccount is the CTL service's host account (web.delegate_user): its
+// link is the daemon's only caller besides local root.
+func ctlAccount(cfg install.Config) (uint32, string, error) {
 	if cfg.Web == nil {
-		return identity.OIDC{}
-	}
-	return identity.OIDC{Issuer: cfg.Web.OIDCIssuer}
-}
-
-// delegation is the identity module's delegation setting from the web
-// section (zero: delegation off): the CTL service's host account and the
-// session lifetime, and the remote CLI session lifetime.
-func delegation(cfg install.Config) (identity.Delegation, error) {
-	var d identity.Delegation
-	if cfg.RemoteCLI != nil {
-		d.RemoteTTL = time.Duration(cfg.RemoteCLI.SessionTTL) * time.Second
-	}
-	if cfg.Web == nil {
-		return d, nil
+		return 0, "", nil
 	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
-		return d, fmt.Errorf("web.delegate_user: %w", err)
+		return 0, "", fmt.Errorf("web.delegate_user: %w", err)
 	}
-	d.UID, d.User, d.TTL = u.UID, u.Name, time.Duration(cfg.Web.SessionTTL)*time.Second
-	return d, nil
+	return u.UID, u.Name, nil
 }
-
-// serveRemote serves the remote CLI listener: loopback only (remote
-// hosts reach it through an SSH tunnel), every connection admitted by
-// the hot-reloaded remote link key (see remoteKeys) and resolved as
-// access.RemoteCLI, which may only sign accounts in and present their
-// session tokens.
-func serveRemote(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
-	if a.remote == nil {
-		return nil
-	}
-	tl, err := net.Listen("tcp", cfg.RemoteCLI.Listen)
-	if err != nil {
-		return err
-	}
-	adm := daemon.SharedSecretAdmission{Keys: a.remote.Ring, Peer: access.Peer{UID: remoteUID, Link: access.RemoteCLI}, Clock: clock.System{}}
-	go func() {
-		if err := a.server.Serve(ctx, tl, adm); err != nil {
-			log.Error("remote cli listener", "err", err)
-		}
-	}()
-	return nil
-}
-
-// remoteUID stands for remote CLI connections in the audit and the
-// per-uid connection limit (no host account has it).
-const remoteUID = 1<<32 - 2
 
 // linkKeys opens the link key when the web section chooses the TCP link:
 // owned by root, group of the CTL service account, mode 0640 at most;
@@ -342,41 +268,29 @@ func linkKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.L
 		access.Peer{UID: u.UID, GID: u.GID}, nil
 }
 
-// remoteKeys opens the remote CLI's link key when remote_cli is
-// configured: root:root, mode 0600 at most (only the daemon reads it).
-// It is a link key like the CTL service's: the same status and rotation
-// (system.link.* with link "remote").
+// remoteKeys opens the remote CLI entry's link key when remote_cli is
+// configured: root:<CTL service group>, mode 0640 at most (the CTL
+// service, which runs the entry, reads it). The daemon keeps it like the
+// CTL link's key: the same status and rotation (system.link.* with link
+// "remote").
 func remoteKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.Logger) (*linkkey.Keys, error) {
 	if cfg.RemoteCLI == nil {
 		return nil, nil
 	}
-	ring, err := openKeys(ctx, cfg.RemoteCLI.KeyFile, 0, remoteKeyMode, log)
+	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
+	if err != nil {
+		return nil, fmt.Errorf("web.delegate_user: %w", err)
+	}
+	ring, err := openKeys(ctx, cfg.RemoteCLI.KeyFile, u.GID, linkKeyMode, log)
 	if err != nil {
 		return nil, fmt.Errorf("remote_cli.key_file: %w", err)
 	}
-	return &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: 0, Mode: remoteKeyMode, IDs: ids}, nil
+	return &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids}, nil
 }
 
-// linkKeyMode is the widest mode the CTL link's key file may have,
-// remoteKeyMode the remote CLI link's.
-const (
-	linkKeyMode   = 0o640
-	remoteKeyMode = 0o600
-)
-
-// systemSettings is the System section's configured part.
-func systemSettings(cfg install.Config) api.SystemSettingsResult {
-	s := api.SystemSettingsResult{Daemon: api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir,
-		ReconcileIntervalSeconds: cfg.ReconcileInterval}}
-	if r := cfg.RemoteCLI; r != nil {
-		s.Daemon.RemoteCLIListen, s.Daemon.RemoteCLISessionTTL = r.Listen, r.SessionTTL
-	}
-	if w := cfg.Web; w != nil {
-		s.CTL = api.CTLSettings{Configured: true, Unit: w.CTLUnit, DelegateUser: w.DelegateUser, SessionTTLSeconds: w.SessionTTL,
-			ReadOnly: *w.ReadOnly, LinkMode: w.Link.Mode, LinkListen: w.Link.Listen, OIDCIssuer: w.OIDCIssuer}
-	}
-	return s
-}
+// linkKeyMode is the widest mode a link key file (the CTL link's, the
+// remote CLI entry's) may have.
+const linkKeyMode = 0o640
 
 // openKeys loads a link key file (root:gid, at most mode) and hot-reloads
 // it through inotify, logging every reload.
@@ -413,4 +327,13 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, keys *linkkey.Ke
 		}
 	}()
 	return nil
+}
+
+// daemonSettings are the daemon's configured settings.
+func daemonSettings(cfg install.Config) api.DaemonSettings {
+	s := api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir, ReconcileIntervalSeconds: cfg.ReconcileInterval}
+	if w := cfg.Web; w != nil {
+		s.CTLUnit, s.CTLUser = w.CTLUnit, w.DelegateUser
+	}
+	return s
 }

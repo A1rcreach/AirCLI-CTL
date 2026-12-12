@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/peercred"
 )
@@ -14,15 +15,16 @@ import (
 // LocalSocket is the CTL service's socket for the local CLI. Any local
 // user may connect (mode 0666); the peer's uid, read from the kernel,
 // decides who it is.
-const LocalSocket = "/run/airctl-ctl/ctl.sock"
+const LocalSocket = apiclient.CTLSocket
 
 // Resolver maps a local peer's uid to a caller (refusing unbound uids).
 type Resolver interface {
 	ResolveUID(ctx context.Context, uid uint32) (module.Caller, error)
 }
 
-// Dispatch runs one request for a caller under a request id.
-type Dispatch func(ctx context.Context, caller module.Caller, requestID string, req api.Request) api.Response
+// Dispatch runs one request for a caller under a request id and sends its
+// responses (several for a stream).
+type Dispatch func(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool)
 
 // Local serves the local socket: length-prefixed JSON frames, one
 // request after another per connection.
@@ -90,7 +92,14 @@ func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
 			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "the local socket takes no token, channel or web confirmation")})
 			return
 		}
-		if werr := api.WriteFrame(c, s.Dispatch(ctx, caller, s.NewID(), req)); werr != nil {
+		alive := true
+		s.Dispatch(ctx, caller, s.NewID(), req, func(r api.Response) bool {
+			if alive && api.WriteFrame(c, r) != nil {
+				alive = false
+			}
+			return alive
+		})
+		if !alive {
 			return
 		}
 	}

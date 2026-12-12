@@ -1,7 +1,8 @@
 // Package dispatch is the control plane's single exit for every request:
 // decode strictly, decide authorization once, write the audit intent
-// (refusing the request when it cannot be written), run the handler and
-// write the audit result.
+// (refusing the request when it cannot be written), run the handler (or
+// forward the request to the daemon with the grant) and write the audit
+// result.
 package dispatch
 
 import (
@@ -10,10 +11,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -22,93 +25,192 @@ type Auditor interface {
 	Append(ctx context.Context, r audit.Record) (int64, error)
 }
 
-// Decision is an authorization decision and the rule that made it.
-type Decision struct {
-	Allow  bool
-	Rule   string
-	Reason string
-}
-
-// Authorizer decides whether caller may run def (the authorization
-// module; rewritten in step 2 of the refactor plan).
+// Authorizer decides whether a caller may perform an operation of a class
+// on a resource (control/app/authz; rewritten in step 2 of the plan).
 type Authorizer interface {
-	Authorize(ctx context.Context, caller module.Caller, def module.OpDef, params any) (Decision, error)
+	Authorize(ctx context.Context, caller module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, error)
 }
 
-// DenyAll refuses every operation: the authorizer of a control plane
-// whose policy module is not assembled yet.
-type DenyAll struct{}
-
-// Authorize refuses.
-func (DenyAll) Authorize(context.Context, module.Caller, module.OpDef, any) (Decision, error) {
-	return Decision{Rule: "default-deny", Reason: "no authorization policy is assembled"}, nil
+// Daemon is the link to the daemon for the operations the control plane
+// does not own (api/forward.go).
+type Daemon interface {
+	// Describe asks for the class of op and the facts of its target.
+	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (policy.Class, policy.Resource, error)
+	// Forward sends the request for caller under grant and passes every
+	// response to send; it returns the last one.
+	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
 }
 
-// Dispatcher runs requests through the op table.
+// Dispatcher routes, authorizes and audits requests.
 type Dispatcher struct {
-	Ops   map[api.Op]module.OpDef
-	Authz Authorizer
-	Audit Auditor
+	Ops    map[api.Op]module.OpDef
+	Authz  Authorizer
+	Audit  Auditor
+	Daemon Daemon
+	// WebReadOnly refuses every write that comes in over the web.
+	WebReadOnly bool
 }
 
-// Dispatch runs one request for caller. requestID is the CTL service's id
-// of the request (the same id goes to the daemon in a plan and into its
-// exec_log).
-func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request) api.Response {
-	sum := sha256.Sum256(req.Params)
-	intent := audit.Record{Phase: audit.Intent, RequestID: requestID, User: caller.User, Via: caller.Via, Op: string(req.Op), Request: hex.EncodeToString(sum[:])}
-	fail := func(err error) api.Response {
-		return api.Response{ID: req.ID, Error: api.AsError(err), RequestID: requestID}
+func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
+
+// requestHash is the sha256 of what a request asked: the redacted form of
+// sensitive params.
+func requestHash(op api.Op, raw json.RawMessage, params any) string {
+	b := []byte(raw)
+	if spec, ok := api.Ops[op]; ok && spec.Sensitive {
+		var r any
+		if red, ok := params.(api.Redactor); ok {
+			r = red.Redacted()
+		}
+		b, _ = json.Marshal(map[string]any{"op": op, "params": r})
 	}
-	def, known := d.Ops[req.Op]
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// Dispatch handles one request and sends its responses (several for a
+// stream).
+func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool) {
+	intent := audit.Record{Phase: audit.Intent, RequestID: requestID, User: caller.User, Via: caller.Via, Op: string(req.Op)}
+	fail := func(err error) {
+		e := asAPI(err)
+		send(api.Response{ID: req.ID, Error: e, RequestID: requestID})
+	}
+	spec, known := api.Ops[req.Op]
+	def, local := d.Ops[req.Op]
 	var params any
+	var class policy.Class
+	var res policy.Resource
 	var decideErr error
+	write := false
 	switch {
 	case !known:
 		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
 	default:
-		params = def.Params()
+		params = spec.New()
 		if err := api.DecodeStrict(req.Params, params); err != nil {
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
-		dec, err := d.Authz.Authorize(ctx, caller, def, params)
+		var err error
+		if local {
+			class, write = def.Class, def.Effect == module.Write
+			res, err = def.Resource(ctx, caller, params)
+		} else if d.Daemon == nil {
+			err = api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
+		} else {
+			class, res, err = d.Daemon.Describe(ctx, caller, req.Op, req.Params)
+		}
+		if err != nil {
+			intent.Decision, decideErr = "invalid", err
+			break
+		}
+		dec, err := d.Authz.Authorize(ctx, caller, req.Op, class, res)
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
 		intent.Rule, intent.Reason = dec.Rule, dec.Reason
 		intent.Decision = "allow"
-		if !dec.Allow {
-			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "denied: %s", dec.Reason)
+		switch {
+		case !dec.Allow:
+			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Reason)
+		// the read-only mode and the confirmation tiers bind requests of
+		// signed-in accounts; an entry's anonymous forms (login, logout,
+		// the OIDC token endpoint) are the user's explicit action already
+		case local && write && web(caller.Via) && caller.User != "" && d.WebReadOnly:
+			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
+		case local && web(caller.Via) && caller.User != "" && req.Confirm != def.Confirm.Token(req.Op):
+			want := def.Confirm.Token(req.Op)
+			intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)
+		}
+		if decideErr == nil {
+			intent.Reason = dec.Reason
+			if res.Name != "" {
+				intent.Reason = dec.Reason + " (" + res.Kind + " " + res.Name + ")"
+			}
+			grant := module.Grant{Decision: dec, Resource: res}
+			intent.Request = requestHash(req.Op, req.Params, params)
+			if _, err := d.Audit.Append(ctx, intent); err != nil {
+				fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+				return
+			}
+			d.run(ctx, caller, requestID, req, def, local, params, grant, intent, send)
+			return
 		}
 	}
-	// fail-closed: no intent record, no request (reads included)
+	intent.Request = requestHash(req.Op, req.Params, params)
 	if _, err := d.Audit.Append(ctx, intent); err != nil {
-		return fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+		fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+		return
 	}
-	var res any
-	call := &module.Call{Ctx: ctx, Caller: caller, RequestID: requestID, Params: params}
-	err := decideErr
-	if err == nil {
-		res, err = def.Handler(call)
-	}
-	result := audit.Record{Phase: audit.Result, RequestID: requestID, User: caller.User, Via: caller.Via, Op: string(req.Op),
-		Request: intent.Request, Outcome: "ok", ExecSeq: call.ExecSeq}
-	if err != nil {
-		result.Outcome, result.Code = "error", string(Code(err))
-	}
-	if _, aerr := d.Audit.Append(ctx, result); aerr != nil && err == nil {
-		// the change is done; the caller learns its record is missing
-		err = api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")
-	}
-	if err != nil {
-		return fail(asAPI(err))
-	}
-	return reply(req.ID, requestID, res)
+	d.result(ctx, intent, 0, decideErr)
+	fail(decideErr)
 }
 
-// Code maps an error to its wire code.
+func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
+	params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	if !local {
+		last, err := d.Daemon.Forward(ctx, caller, grant.Decision, grant.Resource.Revision, req, func(r api.Response) bool {
+			r.ID, r.RequestID = req.ID, requestID
+			if !r.OK || r.More {
+				if r.OK {
+					return send(r)
+				}
+				return true
+			}
+			return true
+		})
+		if err == nil && last.Error != nil {
+			err = last.Error
+		}
+		if aerr := d.result(ctx, intent, 0, err); aerr != nil && err == nil {
+			err = aerr
+		}
+		if err != nil {
+			send(api.Response{ID: req.ID, Error: asAPI(err), RequestID: requestID})
+			return
+		}
+		last.ID, last.RequestID = req.ID, requestID
+		send(last)
+		return
+	}
+	call := &module.Call{Ctx: ctx, Caller: caller, Grant: grant, RequestID: requestID, Params: params}
+	res, err := safe(def.Handler, call)
+	if aerr := d.result(ctx, intent, call.ExecSeq, err); aerr != nil && err == nil {
+		err = aerr
+	}
+	if err != nil {
+		send(api.Response{ID: req.ID, Error: asAPI(err), RequestID: requestID})
+		return
+	}
+	send(reply(req.ID, requestID, res))
+}
+
+func safe(h module.Handler, c *module.Call) (res any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fault.New(fault.Internal, "internal error in the control plane (see its journal log for this request)")
+		}
+	}()
+	return h(c)
+}
+
+// result writes the audit result of a request; a failure after a
+// successful run is reported to the caller.
+func (d *Dispatcher) result(ctx context.Context, intent audit.Record, execSeq int64, err error) error {
+	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
+		Request: intent.Request, Outcome: "ok", ExecSeq: execSeq}
+	if err != nil {
+		r.Outcome, r.Code = "error", string(Code(err))
+	}
+	if _, aerr := d.Audit.Append(context.WithoutCancel(ctx), r); aerr != nil {
+		return api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")
+	}
+	return nil
+}
+
+// Code is the API code of an error.
 func Code(err error) api.Code { return asAPI(err).Code }
 
 func asAPI(err error) *api.Error {

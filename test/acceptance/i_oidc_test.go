@@ -4,12 +4,13 @@ package acceptance
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
 // I-OIDC: the OIDC provider against the real daemon: a confidential
@@ -24,23 +25,18 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	if created.Secret == "" {
 		t.Fatal("no client secret")
 	}
-	v, proof := fileKey(t)
-	c, alive := linkDial(t, v, proof)
-	if !alive {
-		t.Fatal("link refused the current key")
-	}
-	defer c.Close()
+	// the provider endpoints of the CTL service's HTTP listener
 	var disc oidc.Discovery
-	if err := c.Call(api.OpIdentityOIDCDiscovery, api.Empty{}, &disc); err != nil || disc.Issuer != "https://ctl.test" {
-		t.Fatalf("discovery: %+v %v", disc, err)
+	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathDiscovery, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &disc) != nil || disc.Issuer != "https://ctl.test" {
+		t.Fatalf("discovery %d: %s", status, b)
 	}
 	var tok api.OIDCTokenResult
-	params := api.OIDCTokenParams{GrantType: oidc.GrantClient, ClientID: "probe", ClientSecret: created.Secret}
-	if err := c.Call(api.OpIdentityOIDCToken, params, &tok); err != nil || tok.AccessToken == "" {
-		t.Fatalf("token: %v", err)
+	form := url.Values{"grant_type": {oidc.GrantClient}, "client_id": {"probe"}, "client_secret": {created.Secret}}
+	if status, b := ctlForm(t, api.OIDCPathToken, form); status != http.StatusOK || json.Unmarshal(b, &tok) != nil || tok.AccessToken == "" {
+		t.Fatalf("token %d: %s", status, b)
 	}
 	var who api.WhoamiResult
-	if err := c.CallAs(apiclient.Envelope{Token: tok.AccessToken, Via: "oidc"}, api.OpIdentityWhoami, api.Empty{}, &who); err != nil ||
+	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil ||
 		who.User != "probe-svc" || who.Role != "member" || who.Via != "oidc" {
 		t.Fatalf("whoami with the access token: %+v %v", who, err)
 	}
@@ -64,21 +60,21 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	}
 	ok(t, "root", "system", "settings", "set", "oidc.key_grace_seconds", "600", "--yes")
 	var set oidc.JWKSet
-	if err := c.Call(api.OpIdentityOIDCJWKS, api.Empty{}, &set); err != nil || len(set.Keys) != 4 {
-		t.Fatalf("jwks after rotate: %d keys %v", len(set.Keys), err)
+	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) != 4 {
+		t.Fatalf("jwks after rotate %d: %d keys", status, len(set.Keys))
 	}
-	// a token signed by the new key (unsealed from systemd-creds after
+	// a token signed by the new key (sealed with the CTL master key after
 	// rotation) still acts as the account
-	if err := c.Call(api.OpIdentityOIDCToken, params, &tok); err != nil {
-		t.Fatalf("token after rotate: %v", err)
+	if status, b := ctlForm(t, api.OIDCPathToken, form); status != http.StatusOK || json.Unmarshal(b, &tok) != nil {
+		t.Fatalf("token after rotate %d", status)
 	}
 	var out json.RawMessage
-	if err := c.CallAs(apiclient.Envelope{Token: tok.AccessToken, Via: "oidc"}, api.OpIdentityWhoami, api.Empty{}, &out); err != nil {
+	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &out); err != nil {
 		t.Fatalf("whoami after rotate: %v", err)
 	}
 	deny(t, api.CodeDenied, "bob", "identity", "oidc", "client", "list")
 	ok(t, "root", "identity", "oidc", "client", "delete", "probe", "--yes")
-	if err := c.CallAs(apiclient.Envelope{Token: tok.AccessToken, Via: "oidc"}, api.OpIdentityWhoami, api.Empty{}, &out); err == nil {
+	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &out); err == nil {
 		t.Fatal("token of a deleted client accepted")
 	}
 }

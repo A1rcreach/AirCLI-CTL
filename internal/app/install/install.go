@@ -130,6 +130,10 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	socketGroup, err := in.socketGroup()
+	if err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(in.Binary)
 
 	// 1. snapshot everything about to change (the state directory must
@@ -182,7 +186,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	if err := in.Files.WriteFile(in.unitPath(SocketUnit), []byte(RenderSocket(in.Config.Socket)), 0o644, 0, 0); err != nil {
+	if err := in.Files.WriteFile(in.unitPath(SocketUnit), []byte(RenderSocket(in.Config.Socket, socketGroup)), 0o644, 0, 0); err != nil {
 		return m, err
 	}
 	if err := in.Files.WriteFile(in.unitPath(ServiceUnit), []byte(svc), 0o644, 0, 0); err != nil {
@@ -332,4 +336,30 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	}
 	in.say("rolled back to the installation before %s", m.ID)
 	return m, nil
+}
+
+// socketGroup is the group owning api.sock: the actual primary group of
+// the CTL service's account (looked up by its gid) when the web section
+// is present, else root (only root may connect). A missing account or
+// primary group fails the install: the socket would otherwise lock the
+// CTL service out.
+func (in *Installer) socketGroup() (string, error) {
+	if in.Config.Web == nil {
+		return "root", nil
+	}
+	name := in.Config.Web.DelegateUser
+	u, err := in.Directory.User(name)
+	if err != nil {
+		return "", fmt.Errorf("web.delegate_user %q: the CTL service account does not exist (create it before installing): %w", name, err)
+	}
+	groups, err := in.Directory.Groups()
+	if err != nil {
+		return "", err
+	}
+	for _, g := range groups {
+		if g.GID == u.GID {
+			return g.Name, nil
+		}
+	}
+	return "", fmt.Errorf("web.delegate_user %q: its primary group (gid %d) does not exist", name, u.GID)
 }

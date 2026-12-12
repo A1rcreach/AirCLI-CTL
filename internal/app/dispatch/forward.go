@@ -104,7 +104,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 	if err != nil {
 		return fail("invalid", toAPI(err))
 	}
-	b, err := json.Marshal(wireResource(res))
+	b, err := json.Marshal(api.Described{Class: def.Class.String(), Resource: wireResource(res)})
 	if err != nil {
 		return fail("allow", api.Errorf(api.CodeInternal, "encode: %v", err))
 	}
@@ -132,4 +132,30 @@ func wireResource(r access.Resource) api.Resource {
 func wireFacts(f service.Facts) api.ServiceFacts {
 	return api.ServiceFacts{Name: f.Name, Kind: f.Kind, Origin: string(f.Origin), Backend: string(f.Backend), RunUser: f.RunUser,
 		RunGroup: f.RunGroup, Hardening: f.Hardening, Approvals: f.Approvals, Plain: f.Plain, Revision: f.Revision}
+}
+
+// classes answers access.classes: the policy class of every operation,
+// for the CTL service itself or local root (never for an account).
+func (d *Dispatcher) classes(ctx context.Context, subj access.Subject, req api.Request, raw []byte, send func(api.Response) bool) bool {
+	dec := access.Decision{Rule: "default-deny", Reason: "only the CTL service and local root list the classes"}
+	if req.Acting == nil && (subj.User == access.CTLService || subj.User == access.Root) {
+		dec = access.Decision{Allow: true, Rule: "builtin:ctl-link", Reason: "operation classes for the CTL service", Scope: access.ScopeFull}
+	}
+	if !dec.Allow {
+		e := api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Reason)
+		d.audit(ctx, subj, req.Op, raw, dec, "deny", e, "")
+		return send(api.Response{Error: e})
+	}
+	if err := api.DecodeStrict(req.Params, &api.Empty{}); err != nil {
+		e := api.AsError(err)
+		d.audit(ctx, subj, req.Op, raw, dec, "invalid", e, "")
+		return send(api.Response{Error: e})
+	}
+	res := api.ClassesResult{Classes: map[string]string{}}
+	for op, def := range d.defs {
+		res.Classes[string(op)] = def.Class.String()
+	}
+	b, _ := json.Marshal(res)
+	d.audit(ctx, subj, req.Op, raw, dec, "allow", nil, "")
+	return send(api.Response{OK: true, Result: b})
 }

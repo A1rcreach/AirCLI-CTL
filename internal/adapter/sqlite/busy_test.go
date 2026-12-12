@@ -14,7 +14,7 @@ import (
 // succeeds once the other writer commits.
 func TestWriteRetriesWhileBusy(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.db")
-	db, err := Open(p, seed)
+	db, err := Open(p)
 	if err != nil {
 		t.Fatal(err)
 	}

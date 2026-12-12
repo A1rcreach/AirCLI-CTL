@@ -91,7 +91,7 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 		if c, err = apiclient.Dial(cfg.Socket); err != nil {
 			return err
 		}
-		if err = c.Call(api.OpIdentityWhoami, struct{}{}, &api.WhoamiResult{}); err != nil {
+		if err = c.Call(api.OpSystemHealth, api.Empty{}, &api.HealthResult{}); err != nil {
 			c.Close()
 		}
 		return err

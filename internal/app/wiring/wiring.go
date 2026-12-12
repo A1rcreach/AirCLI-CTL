@@ -6,6 +6,7 @@ package wiring
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -15,26 +16,21 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service/approval"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/settings"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -59,37 +55,28 @@ type Deps struct {
 	Mounts     port.ContainerMounts
 	Watcher    port.TreeWatcher
 	Scanner    port.TreeScanner
-	// Channels are the enabled notification channels beyond the inbox.
-	Channels []port.NotifyChannel
-	Packages port.Packages
-	Anchor   port.Anchor
-	Sshd     port.Sshd
-	SshUnit  string
-	AptGet   string
+	Packages   port.Packages
+	Anchor     port.Anchor
+	Sshd       port.Sshd
+	SshUnit    string
+	AptGet     string
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
-	Links          map[string]port.LinkKeys
-	SystemSettings api.SystemSettingsResult
-	Creds          port.Creds
-	// Unsealer opens the OIDC signing keys (the same systemd-creds).
-	Unsealer port.Unsealer
-	// SigningKeys draws the OIDC signing key pairs.
-	SigningKeys port.SigningKeys
+	Links map[string]port.LinkKeys
+	Creds port.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
-	// Passwords hashes account passwords (argon2id).
-	Passwords port.Passwords
-	// Delegation names the CTL service's host account and the session
-	// lifetime (zero: delegation off); WebReadOnly refuses
-	// writes on delegated requests (internal test mode).
-	Delegation  identity.Delegation
+	// CTLUID and CTLUser are the CTL service's account: its link is the
+	// only caller besides local root.
+	CTLUID      uint32
+	CTLUser     string
 	WebReadOnly bool
+	// DaemonSettings are the daemon's configured settings (system.daemon.settings).
+	DaemonSettings api.DaemonSettings
 	// CTLUnit is the CTL service's unit ("" = no CTL service).
 	CTLUnit string
-	// OIDC is the OIDC provider setting (empty issuer: provider off).
-	OIDC identity.OIDC
 	// GatewayRuntime is the gateway program's executor (nil: the gateway
 	// is not configured and gateway.apply is unsupported); Gateway names
 	// the CTL service's address.
@@ -120,37 +107,22 @@ func Build(d Deps) (*App, error) {
 		e := module.Env{Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, IDs: d.IDs,
 			Events: bus.For(c.Emits...), CredExec: d.CredExec}
 		if slices.Contains(c.Requires, "notify.notifier") {
-			e.Notifier = need[module.Notifier](r, "notify.notifier")
+			e.Notifier = notices{bus.For("notify")}
 		}
 		return e
 	}
-	var delegable func(op string) bool
 	parts := []part{
+		// notify hands the modules' notification drafts to the CTL service
+		// as "notify.draft" events (the inbox lives in ctl.db).
+		{module.Contract{Module: "notify", Emits: []string{"notify"}, Provides: []module.Name{"notify.notifier"}}, func(*registry) any {
+			return notices{bus.For("notify")}
+		}},
 		{module.Contract{Module: "journal", Owns: []string{"OpRepo"}, Provides: []module.Name{"journal.stats"}},
 			func(*registry) any { return j }},
 		{module.Contract{Module: "event", Owns: []string{"EventRepo"}, Provides: []module.Name{"event.log"}},
 			func(*registry) any { return bus }},
 		{audit.Contract, func(*registry) any {
 			return &audit.Module{Store: scope(d.Store, func(tx port.Tx) audit.Repo { return tx }), Anchor: d.Anchor, Log: d.Log}
-		}},
-		{notify.InboxContract, func(*registry) any {
-			return &notify.Inbox{Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx })}
-		}},
-		{policy.Contract, func(r *registry) any {
-			return &policy.Module{Env: env(policy.Contract, r), Store: scope(d.Store, func(tx port.Tx) policy.Repo { return tx }),
-				Journal:   journal.NewScope(j, func(tx port.Tx) policy.Repo { return tx }),
-				Delegable: func(op string) bool { return delegable(op) }}
-		}},
-		{identity.Contract, func(r *registry) any {
-			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-				Hosts: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"),
-				Roles: need[identity.Roles](r, "policy.roles"), Delegation: d.Delegation,
-				OIDC: d.OIDC, Sealer: sealer{d.Creds, d.Unsealer}, KeyGen: d.SigningKeys,
-				Settings: need[identity.SettingReader](r, "settings.reader")}
-		}},
-		{notify.Contract, func(r *registry) any {
-			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
-				Members: need[notify.Members](r, "identity.members"), Channels: d.Channels, Log: d.Log}
 		}},
 		{secret.ResolverContract, func(*registry) any {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
@@ -215,15 +187,11 @@ func Build(d Deps) (*App, error) {
 				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
-		{settings.Contract, func(*registry) any {
-			return &settings.Module{Env: env(settings.Contract, nil), Store: scope(d.Store, func(tx port.Tx) settings.Repo { return tx }),
-				Configured: d.SystemSettings, Links: d.Links}
-		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
 				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Links: d.Links,
-				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}}
+				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}, Settings: d.DaemonSettings}
 		}},
 	}
 	built, err := assemble(parts)
@@ -233,21 +201,17 @@ func Build(d Deps) (*App, error) {
 	if err := checkContracts(parts); err != nil {
 		return nil, err
 	}
-	disp := &dispatch.Dispatcher{Policy: scope(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
-		Resolver: built["identity"].(*identity.Module), WebReadOnly: d.WebReadOnly, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
-	defs, err := tables(append(opTables(parts, built), disp.Explain())...)
+	disp := &dispatch.Dispatcher{Resolver: dispatch.Peers{CTLUID: d.CTLUID, CTLUser: d.CTLUser}, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
+	defs, err := tables(opTables(parts, built)...)
 	if err != nil {
 		return nil, err
 	}
 	disp.SetOps(defs)
-	classes := map[string]access.Class{}
 	for op, def := range defs {
-		classes[string(op)] = def.Class
 		if def.Effect == module.Journaled {
 			j.Recoverer(string(op), def.Recover)
 		}
 	}
-	delegable = func(op string) bool { return authz.Delegable(classes, op) }
 	for _, p := range parts {
 		v := built[p.contract.Module]
 		if c, ok := v.(compensating); ok {
@@ -261,11 +225,10 @@ func Build(d Deps) (*App, error) {
 	rec := built["reconcile"].(*reconcile.Module)
 	sec := built["secret"].(*secret.Module)
 	key := built["sshkey"].(*sshkey.Module)
-	note := built["notify"].(*notify.Module)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: note,
+		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
 		Daemon: bus.For("daemon"), Dispatcher: disp,
-		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored, built["identity"].(*identity.Module).Sweep}}
+		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 
@@ -353,12 +316,15 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))
 			}
+			if d.Op.Control() {
+				problems = append(problems, "control-plane op defined in the daemon: "+string(d.Op))
+			}
 			defs[d.Op] = d
 		}
 	}
 	for op := range api.Ops {
-		if op == api.OpAccessDescribe {
-			continue // the dispatcher answers it itself (it reads every module's resource loader)
+		if op == api.OpAccessDescribe || op == api.OpAccessClasses || op.Control() {
+			continue // the dispatcher answers access.describe and access.classes itself; the CTL service owns the control-plane ops
 		}
 		if _, ok := defs[op]; !ok {
 			problems = append(problems, "no definition: "+string(op))
@@ -395,12 +361,6 @@ func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 	return scoped[R]{store, view}
 }
 
-// sealer seals with Creds and unseals with Unsealer (identity.Sealer).
-type sealer struct {
-	port.Creds
-	port.Unsealer
-}
-
 // builtins are airctl's own services the configuration names, each with
 // the commands of the module that manages it.
 func builtins(d Deps) []service.Builtin {
@@ -412,4 +372,16 @@ func builtins(d Deps) []service.Builtin {
 		out = append(out, service.Builtin{Name: "gateway", Unit: d.Gateway.Unit, Manage: "airctl gateway status|restart"})
 	}
 	return out
+}
+
+// notices hands the daemon's notifications to the CTL service: each draft
+// is a "notify" event the CTL service reads (event_cursor) into its inbox.
+type notices struct{ pub event.Publisher }
+
+func (n notices) Notify(ctx context.Context, d dn.Draft) {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return
+	}
+	n.pub.Publish(ctx, "notify.draft", d.Topic, string(b))
 }

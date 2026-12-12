@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -499,7 +501,7 @@ func (r *Resolver) Paths(ctx context.Context, creds []svc.Credential, override m
 }
 
 func checkNote(n string) error {
-	if len(n) > 200 || svc.CarriesSecret(n) || strings.ContainsFunc(n, func(r rune) bool { return r < 0x20 }) {
+	if len(n) > 200 || redact.Carries(n) || strings.ContainsFunc(n, func(r rune) bool { return r < 0x20 }) {
 		return fault.New(fault.Invalid, "the note must be at most 200 printable bytes and must not look like a secret")
 	}
 	return nil

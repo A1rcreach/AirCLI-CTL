@@ -16,10 +16,7 @@ type SystemdCreds struct {
 	Binary string // /usr/bin/systemd-creds
 }
 
-var (
-	_ port.Creds    = (*SystemdCreds)(nil)
-	_ port.Unsealer = (*SystemdCreds)(nil)
-)
+var _ port.Creds = (*SystemdCreds)(nil)
 
 // The embedded credential name is left empty: one secret may be bound
 // under different credential names by different services, and systemd

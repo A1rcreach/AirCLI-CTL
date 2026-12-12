@@ -26,11 +26,7 @@ const (
 // writeLinkKey writes a key version as the rotation would (or with a
 // wrong mode to see it refused).
 func writeLinkKey(t testing.TB, v int, mode os.FileMode) {
-	u := must("id", "-g", linkUser)
-	var gid int
-	for _, ch := range strings.TrimSpace(u) {
-		gid = gid*10 + int(ch-'0')
-	}
+	gid := linkGID()
 	secret := make([]byte, 32)
 	for i := range secret {
 		secret[i] = byte(v*31 + i)
@@ -80,7 +76,8 @@ func linkDial(t *testing.T, v int, proof string) (*apiclient.Client, bool) {
 
 func linkAlive(c *apiclient.Client) bool {
 	var out json.RawMessage
-	return c.Call(api.OpIdentityWhoami, api.Empty{}, &out) == nil
+	// access.classes: a daemon operation only the CTL link may call
+	return c.Call(api.OpAccessClasses, api.Empty{}, &out) == nil
 }
 
 func linkCurrent(t *testing.T) api.LinkStatusResult {
@@ -172,4 +169,13 @@ func TestS_LinkKeyRotationWithoutDisconnect(t *testing.T) {
 	}
 	writeLinkKey(t, newVer+1, 0o640)
 	waitVersion(t, newVer+1)
+}
+
+// linkGID is the CTL service account's primary gid.
+func linkGID() int {
+	var gid int
+	for _, ch := range strings.TrimSpace(must("id", "-g", linkUser)) {
+		gid = gid*10 + int(ch-'0')
+	}
+	return gid
 }

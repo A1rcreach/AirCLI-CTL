@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	ctldn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 func notifyAdmins(w *World, key string) {
@@ -110,7 +112,7 @@ func listTitles(ns []api.NotificationInfo) string {
 type failingChannel struct{ calls int }
 
 func (c *failingChannel) ID() string { return "fake" }
-func (c *failingChannel) Deliver(context.Context, dn.Notification, []port.Recipient) error {
+func (c *failingChannel) Deliver(context.Context, ctldn.Notification, []ctlport.Recipient) error {
 	c.calls++
 	return errors.New("smtp down")
 }
@@ -119,17 +121,15 @@ func (c *failingChannel) Deliver(context.Context, dn.Notification, []port.Recipi
 // fails the producer.
 func TestNotifyChannelFailure(t *testing.T) {
 	ch := &failingChannel{}
-	w := NewWith(t, Options{Channels: []port.NotifyChannel{ch}})
+	w := NewWith(t, Options{Channels: []ctlport.NotifyChannel{ch}})
 	notifyAdmins(w, "k")
 	notifyAdmins(w, "k")
+	w.Sync()
 	if ch.calls != 1 {
 		t.Fatalf("delivered %d times (only new notifications are delivered)", ch.calls)
 	}
 	if unread(t, w, "alice") != 1 {
 		t.Fatal("not stored")
-	}
-	if countEvents(t, w, "notify.delivery_failed", "fake") != 1 {
-		t.Fatal("no delivery_failed event")
 	}
 }
 

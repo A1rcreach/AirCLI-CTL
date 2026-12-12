@@ -6,8 +6,8 @@ import (
 )
 
 func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
-	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock","group":"caddy"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"}}`
-	tcp := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
+	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock","group":"caddy"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false}`
+	tcp := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"},"session_ttl_seconds":3600,"read_only":false}`
 	for _, ok := range []string{unix, tcp} {
 		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("valid config refused: %v", err)

@@ -3,11 +3,9 @@ package port
 import (
 	"context"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
@@ -74,15 +72,10 @@ type Tx interface {
 	ApprovalRepo
 	DriftRepo
 	MonitorRepo
-	NotificationRepo
 	SecretRepo
 	AccountRepo
 	SSHKeyRepo
-	PolicyRepo
-	IdentityRepo
-	OIDCRepo
 	GatewayRepo
-	SettingRepo
 	OpRepo
 	AuditRepo
 	EventRepo
@@ -157,21 +150,6 @@ type MonitorRepo interface {
 	LastScans(mode string, n int) ([]MonitorScan, error)
 }
 
-// NotificationRepo is the inbox. Owned by app/notify. Read marks are per
-// reader; a reader only ever touches notifications visible to them.
-type NotificationRepo interface {
-	// UpsertNotification inserts, or for an existing dedupe key bumps
-	// count/last_at and clears read marks (unread again for everyone).
-	UpsertNotification(n notify.Notification) (notify.Notification, bool, error)
-	ListNotifications(r NotifyReader, f NotifyFilter) ([]NotifyView, error)
-	CountNotifications(r NotifyReader) (total, unread int64, err error)
-	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)
-	MarkUnread(r NotifyReader, ids []int64) (int64, error)
-	MarkAllRead(r NotifyReader, at int64) (int64, error)
-	RecordDelivery(id int64, channel, state, errText string, at int64) error
-	PruneNotifications(before int64) (int64, error)
-}
-
 // AccountRepo stores managed users and groups. Owned by app/account.
 type AccountRepo interface {
 	ListGroups() ([]string, error)
@@ -192,20 +170,6 @@ type SSHKeyRepo interface {
 	PutKey(r sshkey.Record) error
 	DeleteKey(user, fp string) error
 	DeleteKeys(user string) error
-}
-
-// PolicyRepo stores the custom roles and their permissions. Owned by
-// app/policy; app/authz reads it through a read-only view.
-type PolicyRepo interface {
-	ListRoles() ([]access.Role, error)
-	// Role returns a custom role (ErrNotFound if none).
-	Role(name string) (access.Role, error)
-	PutRole(r access.Role) error
-	// DeleteRole deletes a custom role and its permissions.
-	DeleteRole(name string) error
-	ListPermissions() ([]access.Permission, error)
-	AddPermission(p access.Permission) (int64, error)
-	DeletePermission(id int64) error
 }
 
 // OpRepo stores journal operations. Owned by app/journal.

@@ -31,6 +31,16 @@ func (c Class) String() string {
 	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "internal-only"}[c]
 }
 
+// ParseClass is the class a name (String) stands for.
+func ParseClass(s string) (Class, bool) {
+	for c := PublicRead; c <= InternalOnly; c++ {
+		if c.String() == s {
+			return c, true
+		}
+	}
+	return 0, false
+}
+
 // Delegable reports whether a permission may name operations of the class.
 func (c Class) Delegable() bool { return c == ServiceOp }
 

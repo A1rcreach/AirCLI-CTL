@@ -4,7 +4,9 @@
 
 ## 传输
 
-- Unix 流 socket（默认 `/run/airctl/api.sock`，`0666`），由 `airctl.socket` 激活，`airctl.service` 常驻（`Accept=no`，`Type=notify`）。
+- 守护进程：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<CTL 服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由 `airctl.socket` 激活，`airctl.service` 常驻（`Accept=no`，`Type=notify`）。只有 root（机器侧请求）与 CTL 服务能连，其他用户得到 EACCES。
+- CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`notify.`/`system.settings.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
+- 远程 CLI 入口在 CTL 服务（`remote_cli` 段：回环监听、链路密钥 `root:<CTL 组> 0640`、会话有效期）。
 - 身份：守护进程对每条连接取 `SO_PEERCRED`（uid、gid、pid），再经账户端口推导用户名与组。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
 - 一条连接可发多条请求，串行处理；空闲 60 秒关闭；每个 uid 同时最多 16 条连接。
@@ -40,6 +42,8 @@
 
 ## 操作表
 
+### 守护进程操作（api.sock；业务请求经 CTL 服务转发）
+
 <!-- ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
@@ -58,46 +62,11 @@
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
-| `identity.account.bind` | admin-only | 本地写 | `{name, host}` |
-| `identity.account.create` | admin-only | 本地写 | `{name, role, host, note}` |
-| `identity.account.delete` | admin-only | 本地写 | `{name}` |
-| `identity.account.disable` | admin-only | 本地写 | `{name}` |
-| `identity.account.enable` | admin-only | 本地写 | `{name}` |
-| `identity.account.list` | admin-only |  | `{}` |
-| `identity.account.set_role` | admin-only | 本地写 | `{name, role}` |
-| `identity.account.unbind` | admin-only | 本地写 | `{name}` |
-| `identity.login` | public-read | 本地写 敏感 | `{user, password, totp}` |
-| `identity.logout` | public-read | 本地写 敏感 | `{token}` |
-| `identity.oidc.authorize` | public-read | 本地写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
-| `identity.oidc.client.create` | admin-only | 本地写 | `{id, sign_alg, redirect_uris, account, public, note}` |
-| `identity.oidc.client.delete` | admin-only | 本地写 | `{name}` |
-| `identity.oidc.client.list` | admin-only |  | `{}` |
-| `identity.oidc.discovery` | public-read |  | `{}` |
-| `identity.oidc.jwks` | public-read |  | `{}` |
-| `identity.oidc.key.list` | admin-only |  | `{alg}` |
-| `identity.oidc.key.rotate` | admin-only | 本地写 | `{alg}` |
-| `identity.oidc.token` | public-read | 本地写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
-| `identity.passwd` | self-or-admin | 本地写 敏感 | `{user, password}` |
-| `identity.totp.begin` | public-read | 本地写 | `{}` |
-| `identity.totp.confirm` | public-read | 本地写 敏感 | `{code}` |
-| `identity.totp.disable` | self-or-admin | 本地写 敏感 | `{user, code}` |
-| `identity.whoami` | public-read |  | `{}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
-| `notify.count` | public-read |  | `{}` |
-| `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.read` | self-or-admin | 本地写 | `{ids}` |
-| `notify.read_all` | self-or-admin | 本地写 | `{}` |
-| `notify.unread` | self-or-admin | 本地写 | `{ids}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
-| `policy.explain` | public-read |  | `{subject, op, resource}` |
-| `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
-| `policy.revoke` | admin-only | 写（journal） | `{id}` |
-| `policy.role.create` | admin-only | 写（journal） | `{name, note}` |
-| `policy.role.delete` | admin-only | 写（journal） | `{name}` |
-| `policy.show` | admin-only |  | `{}` |
 | `reconcile.apply` | service-op | 写（journal） | `{plan_id}` |
 | `reconcile.correct` | internal-only | 写（journal） | `{name, actions}` |
 | `reconcile.plan` | public-read |  | `{services}` |
@@ -143,12 +112,11 @@
 | `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
+| `system.daemon.settings` | admin-only |  | `{}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
 | `system.link.rotate` | admin-only | 写（journal） | `{link}` |
 | `system.link.status` | admin-only |  | `{link}` |
-| `system.settings.set` | admin-only | 本地写 | `{key, value}` |
-| `system.settings.show` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |
@@ -159,6 +127,54 @@
 | `user.sudo.grant` | admin-only | 写（journal） | `{name}` |
 | `user.sudo.revoke` | admin-only | 写（journal） | `{name}` |
 <!-- ops:end -->
+
+另有两个守护进程内部操作只对 CTL 服务链路开放、不进上表：`access.describe`（返回某个守护进程操作的类别与资源，供 CTL 授权）、`access.classes`（列出全部守护进程操作的类别，供 CTL 校验策略授权）。
+
+### 控制面操作（ctl.sock，CTL 服务自己执行）
+
+身份、策略、通知收件箱和系统设置归控制面（`api.Op.Control`：前缀 `identity.`、`policy.`、`notify.` 和 `system.settings.`）。效果“写”是 ctl.db 内的事务写，不经守护进程 journal。
+
+<!-- ctl-ops:begin -->
+| op | 类别 | 效果 | params |
+|---|---|---|---|
+| `identity.account.bind` | admin-only | 写 | `{name, host}` |
+| `identity.account.create` | admin-only | 写 | `{name, role, host, note}` |
+| `identity.account.delete` | admin-only | 写 | `{name}` |
+| `identity.account.disable` | admin-only | 写 | `{name}` |
+| `identity.account.enable` | admin-only | 写 | `{name}` |
+| `identity.account.list` | admin-only |  | `{}` |
+| `identity.account.set_role` | admin-only | 写 | `{name, role}` |
+| `identity.account.unbind` | admin-only | 写 | `{name}` |
+| `identity.login` | public-read | 写 敏感 | `{user, password, totp}` |
+| `identity.logout` | public-read | 写 敏感 | `{token}` |
+| `identity.oidc.authorize` | public-read | 写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
+| `identity.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, account, public, note}` |
+| `identity.oidc.client.delete` | admin-only | 写 | `{name}` |
+| `identity.oidc.client.list` | admin-only |  | `{}` |
+| `identity.oidc.discovery` | public-read |  | `{}` |
+| `identity.oidc.jwks` | public-read |  | `{}` |
+| `identity.oidc.key.list` | admin-only |  | `{alg}` |
+| `identity.oidc.key.rotate` | admin-only | 写 | `{alg}` |
+| `identity.oidc.token` | public-read | 写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
+| `identity.passwd` | self-or-admin | 写 敏感 | `{user, password}` |
+| `identity.totp.begin` | public-read | 写 | `{}` |
+| `identity.totp.confirm` | public-read | 写 敏感 | `{code}` |
+| `identity.totp.disable` | self-or-admin | 写 敏感 | `{user, code}` |
+| `identity.whoami` | public-read |  | `{}` |
+| `notify.count` | public-read |  | `{}` |
+| `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
+| `notify.read` | self-or-admin | 写 | `{ids}` |
+| `notify.read_all` | self-or-admin | 写 | `{}` |
+| `notify.unread` | self-or-admin | 写 | `{ids}` |
+| `policy.explain` | public-read |  | `{subject, op, resource}` |
+| `policy.grant` | admin-only | 写 | `{group, ops, services, kinds, allow_privileged, note}` |
+| `policy.revoke` | admin-only | 写 | `{id}` |
+| `policy.role.create` | admin-only | 写 | `{name, note}` |
+| `policy.role.delete` | admin-only | 写 | `{name}` |
+| `policy.show` | admin-only |  | `{}` |
+| `system.settings.set` | admin-only | 写 | `{key, value}` |
+| `system.settings.show` | admin-only |  | `{}` |
+<!-- ctl-ops:end -->
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。
 
@@ -174,6 +190,7 @@
 | `AIR-UNIT` | systemd job 失败（附 job result） | 1 |
 | `AIR-EXEC` | 外部命令失败 | 1 |
 | `AIR-UNSUPPORTED` | 后端不支持该动作（如 nohup 后端只观测） | 1 |
+| `AIR-UNAVAILABLE` | CTL 服务连不上守护进程（Web 返回 503） | 6 |
 | `AIR-INTERNAL` | 其他 | 1 |
 
 守护进程不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。

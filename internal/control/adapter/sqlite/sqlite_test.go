@@ -40,7 +40,7 @@ func TestCTLSchemaFresh(t *testing.T) {
 	if got := tables(t, s); !slices.Equal(got, Tables) {
 		t.Fatalf("tables\n got %v\nwant %v", got, Tables)
 	}
-	for _, daemonOnly := range []string{"operations", "owned", "exec_log", "events", "fs_items", "fs_scans", "drift_state", "users", "groups", "policy_permissions"} {
+	for _, daemonOnly := range []string{"operations", "owned", "exec_log", "events", "fs_items", "fs_scans", "drift_state", "users", "groups"} {
 		if slices.Contains(Tables, daemonOnly) {
 			t.Errorf("the CTL database has %s", daemonOnly)
 		}
@@ -61,9 +61,9 @@ func TestCTLSchemaFresh(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='probe'`).Scan(&v); err != nil || v != "1" {
 		t.Fatalf("reopen lost the data: %q %v", v, err)
 	}
-	// foreign keys are on: an assignment needs its account and role
-	if _, err := s.db.Exec(`INSERT INTO policy_assignments(account,role,assigned_by,assigned_at) VALUES('nobody','none','t',1)`); err == nil {
-		t.Error("an assignment without account and role was stored")
+	// foreign keys are on: a permission needs its role
+	if _, err := s.db.Exec(`INSERT INTO policy_permissions(role,ops,selector,note,created_by,created_at) VALUES('none','[]','{}','',  't',1)`); err == nil {
+		t.Error("a permission without its role was stored")
 	}
 }
 

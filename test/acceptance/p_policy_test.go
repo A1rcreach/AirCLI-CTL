@@ -4,32 +4,31 @@ package acceptance
 
 import (
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// The single policy entry on the real system: grants, the seeded ops
-// grant, explain, and the audit rule.
+// The single policy entry on the real system: grants, the ops account's
+// grant (test role deployer), explain, and the audit rule.
 func TestP_PolicyGrants(t *testing.T) {
 	pol := decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show"))
 	var opsGrant, aliceGrant *api.Permission
 	for i, g := range pol.Permissions {
 		switch g.Role {
-		case "operator":
+		case deployerRole:
 			opsGrant = &pol.Permissions[i]
 		case "alice":
 			aliceGrant = &pol.Permissions[i]
 		}
 	}
 	if opsGrant == nil || aliceGrant == nil || !opsGrant.Selector.PlainOnly {
-		t.Fatalf("seeded policy: %+v", pol)
+		t.Fatalf("fixture policy: %+v", pol)
 	}
 
 	ok(t, "alice", "service", "create", "pg1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "alice", "service", "install", "pg1", "--yes")
-	// bob has no grant; ops holds the seeded start/stop/restart/backup grant
+	// bob has no grant; ops holds the deployer start/stop/restart/backup grant
 	deny(t, api.CodeDenied, "bob", "service", "stop", "pg1", "--yes")
 	deny(t, api.CodeDenied, "bob", "service", "create", "pg2", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
 	ok(t, "ops", "service", "stop", "pg1", "--yes")
@@ -61,12 +60,8 @@ func TestP_PolicyGrants(t *testing.T) {
 		t.Fatalf("holder of a deleted role: %+v", who)
 	}
 
-	found := false
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "list", "-n", "50")) {
-		if a.User == "ops" && a.Op == "service.stop" && a.Rule == "permission:"+itoa(opsGrant.ID) && strings.Contains(a.Reason, "pg1") {
-			found = true
-		}
-	}
+	// the grant rule is the CTL service's decision, audited in its chain
+	found := ctlAuditHas(t, "ops", "service.stop", "allow", "permission:"+itoa(opsGrant.ID), "pg1")
 	if !found {
 		t.Fatal("no audit record naming the grant rule")
 	}

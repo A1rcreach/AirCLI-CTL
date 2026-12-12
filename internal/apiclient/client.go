@@ -15,6 +15,10 @@ import (
 // DefaultSocket is the daemon socket path.
 const DefaultSocket = "/run/airctl/api.sock"
 
+// CTLSocket is the CTL service's local socket: the CLI's endpoint for
+// every request except root's machine-side ones.
+const CTLSocket = "/run/airctl-ctl/ctl.sock"
+
 // UnavailableError means the daemon could not be reached.
 type UnavailableError struct{ Err error }
 

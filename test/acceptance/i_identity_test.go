@@ -3,26 +3,18 @@
 package acceptance
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	did "github.com/A1rcreach/AirCLI-CTL/internal/domain/identity"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 )
 
-// linkLogin signs a user in the way the CTL service does: over the TCP
-// link as the CTL service account.
+// linkLogin signs a user in the way the browser does: on the CTL
+// service's web entry, which holds the account store.
 func linkLogin(t *testing.T, user, password, code string) error {
-	v, proof := fileKey(t)
-	c, alive := linkDial(t, v, proof)
-	if !alive {
-		t.Fatal("link refused the current key")
-	}
-	defer c.Close()
-	var out json.RawMessage
-	return c.Call(api.OpIdentityLogin, api.LoginParams{User: user, Password: password, TOTP: code}, &out)
+	return ctlLogin(t, user, password, code)
 }
 
 // I-*: the web account store against the real daemon: lockout after

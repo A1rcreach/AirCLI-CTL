@@ -12,8 +12,8 @@ import (
 
 // R-ROTATE: the remote CLI's link key rotates through the same
 // system.link.* operations as the CTL link's (link "remote"): the file
-// gets the next version, the daemon hot-reloads it, and the remote CLI
-// (which reads the same file) still gets in. The System section lists
+// gets the next version, the daemon and the CTL service hot-reload it,
+// and the remote CLI, given a copy of the new version, gets in. The System section lists
 // both links.
 func TestR_RemoteLinkRotate(t *testing.T) {
 	from, err := keyring.Peek(remoteKey)
@@ -39,14 +39,22 @@ func TestR_RemoteLinkRotate(t *testing.T) {
 	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
 	}
-	if r := asIn("root", pw+"\n", remote("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
+	copyRemoteKey()
+	var r result
+	for i := 0; i < 50; i++ { // the CTL service's reload follows the file
+		if r = asIn("root", pw+"\n", remote("identity", "login", "bob", "--from-stdin")...); r.Code == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if r.Code != 0 {
 		t.Fatalf("login after rotation: %s", r)
 	}
 	ok(t, "root", remote("identity", "logout")...)
 
 	deny(t, api.CodeDenied, "bob", "system", "settings", "show")
 	s := decode[api.SystemSettingsResult](t, ok(t, "adm1", "system", "settings", "show"))
-	if s.Daemon.RemoteCLIListen != remoteAddr || !s.CTL.Configured || s.CTL.Unit != ctlUnit || len(s.Links) != 2 ||
+	if s.CTL.RemoteCLIListen != remoteAddr || !s.CTL.Configured || s.Daemon.CTLUnit != ctlUnit || len(s.Links) != 2 ||
 		s.Links[0].Link != api.LinkCTL || s.Links[1].Link != api.LinkRemote || s.Links[1].Current != from+1 {
 		t.Fatalf("system settings %+v", s)
 	}

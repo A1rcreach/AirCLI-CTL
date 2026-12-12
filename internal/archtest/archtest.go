@@ -56,7 +56,7 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 var thirdParty = map[string][]string{
 	"github.com/godbus/dbus":     {"internal/primitive/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":         {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "test"},
-	"golang.org/x/crypto/argon2": {"internal/adapter/argon2id"},
+	"golang.org/x/crypto/argon2": {"internal/control/adapter/argon2id"},
 	"golang.org/x/sys/unix":      {"internal/primitive", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 }

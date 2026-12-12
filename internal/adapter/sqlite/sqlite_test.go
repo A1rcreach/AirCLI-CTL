@@ -14,53 +14,12 @@ import (
 )
 
 func open(t *testing.T) *DB {
-	db, err := Open(filepath.Join(t.TempDir(), "airctl.db"), seed)
+	db, err := Open(filepath.Join(t.TempDir(), "airctl.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-var seed = Seed{Role: "operator", Ops: []string{"service.start"}, Now: 1}
-
-// A new database is created and seeded once; reopening keeps its state
-// and never seeds again.
-func TestCreateSeedAndReopen(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "a.db")
-	db, err := Open(p, seed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	if err := db.Write(ctx, func(tx port.Tx) error {
-		gs, err := tx.ListPermissions()
-		if err != nil || len(gs) != 1 || gs[0].Role != "operator" || !gs[0].Selector.PlainOnly {
-			t.Fatalf("seeded permissions %+v %v", gs, err)
-		}
-		return tx.DeletePermission(gs[0].ID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	db, err = Open(p, seed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_ = db.Read(ctx, func(tx port.Tx) error {
-		gs, _ := tx.ListPermissions()
-		rs, _ := tx.ListRoles()
-		if len(gs) != 0 || len(rs) != 1 || rs[0].Name != "operator" {
-			t.Fatalf("reopen reseeded or lost roles: %+v %+v", gs, rs)
-		}
-		return nil
-	})
-	var mode string
-	db.db.QueryRow("PRAGMA journal_mode").Scan(&mode)
-	if mode != "wal" {
-		t.Fatalf("journal mode %s", mode)
-	}
 }
 
 func TestServiceCAS(t *testing.T) {
@@ -128,29 +87,6 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 	if b := verify(); b != 3 {
 		t.Fatalf("deletion not detected, bad=%d", b)
 	}
-}
-
-func TestPolicyDefaultsAndEvents(t *testing.T) {
-	db := open(t)
-	ctx := context.Background()
-	db.Read(ctx, func(tx port.Tx) error {
-		if _, err := tx.Role("operator"); err != nil {
-			t.Errorf("seeded role: %v", err)
-		}
-		return nil
-	})
-	db.Write(ctx, func(tx port.Tx) error {
-		tx.AppendEvent(port.Event{Kind: "unit", Subject: "a"})
-		tx.AppendEvent(port.Event{Kind: "unit", Subject: "b"})
-		return nil
-	})
-	db.Read(ctx, func(tx port.Tx) error {
-		ev, _ := tx.ListEvents(1, 10)
-		if len(ev) != 1 || ev[0].Subject != "b" {
-			t.Errorf("events %+v", ev)
-		}
-		return nil
-	})
 }
 
 func TestDriftStateFollowsService(t *testing.T) {

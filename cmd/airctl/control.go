@@ -1,0 +1,111 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/signkey"
+	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+)
+
+// hostDirectory looks up host accounts for the identity module (binding
+// an account; never used to authenticate).
+type hostDirectory struct{ sys *passwd.System }
+
+func (h hostDirectory) User(name string) (port.HostUser, error) {
+	u, err := h.sys.User(name)
+	return port.HostUser{Name: u.Name, UID: u.UID}, err
+}
+
+// assembleControl builds the control plane over ctl.db and the daemon
+// link. The master key comes from the unit's credentials
+// (LoadCredentialEncrypted=); without it the service refuses to start.
+func assembleControl(cfg ctlserver.Config, db *ctlsqlite.DB, link ctlserver.Link, log *slog.Logger) (*ctlwiring.App, error) {
+	gen := ids.Random{Clock: clock.System{}}
+	key, err := masterkey.Load(os.Getenv("CREDENTIALS_DIRECTORY"), gen)
+	if err != nil {
+		return nil, err
+	}
+	chans, err := channels(cfg.NotifyChannels)
+	if err != nil {
+		return nil, err
+	}
+	webTTL, remoteTTL := cfg.SessionTTLs()
+	return ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: argon2id.New(gen), Sealer: key,
+		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: &ctlserver.Daemon{Link: link}, Channels: chans, Log: log,
+		ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
+			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
+}
+
+// channels builds the enabled notification channels.
+func channels(names []string) ([]port.NotifyChannel, error) {
+	var out []port.NotifyChannel
+	for _, n := range names {
+		switch n {
+		case email.Channel{}.ID():
+			return nil, fmt.Errorf("notify channel %q: email channel not implemented", n)
+		default:
+			return nil, fmt.Errorf("notify channel %q: unknown", n)
+		}
+	}
+	return out, nil
+}
+
+// remoteListen is the remote CLI entry's listener ("" without one).
+func remoteListen(cfg ctlserver.Config) string {
+	if cfg.RemoteCLI == nil {
+		return ""
+	}
+	return cfg.RemoteCLI.Listen
+}
+
+// serveRemote runs the remote CLI entry when remote_cli is configured:
+// its link key is root:<this service's group>, at most 0640, hot-reloaded.
+func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, log *slog.Logger) error {
+	if cfg.RemoteCLI == nil {
+		return nil
+	}
+	ring, err := keyring.Open(cfg.RemoteCLI.KeyFile, keyring.Policy{UID: 0, GID: int64(os.Getgid()), Mode: 0o640}, clock.System{}.Now)
+	if err != nil {
+		return fmt.Errorf("remote_cli.key_file: %w", err)
+	}
+	if err := ring.Watch(ctx, func(err error) {
+		if err != nil {
+			log.Error("remote cli key reload", "err", err)
+			return
+		}
+		log.Info("remote cli key reloaded")
+	}); err != nil {
+		return err
+	}
+	l, err := ctlserver.ListenRemote(cfg.RemoteCLI.Listen)
+	if err != nil {
+		return err
+	}
+	go func() { <-ctx.Done(); _ = l.Close() }()
+	r := &ctlserver.Remote{Keys: ring, Bearer: ctl.Identity.Bearer, Dispatch: ctl.Dispatcher.Dispatch,
+		NewID: ids.Random{Clock: clock.System{}}.New, Now: clock.System{}.Now, Log: log}
+	go func() {
+		if err := r.Serve(ctx, l); err != nil {
+			log.Error("remote cli entry", "err", err)
+		}
+	}()
+	return nil
+}

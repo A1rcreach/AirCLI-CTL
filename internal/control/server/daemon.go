@@ -1,0 +1,171 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+)
+
+// Daemon forwards the operations the control plane does not own over the
+// link (api/forward.go): access.describe first, then the request with
+// the account and the grant.
+type Daemon struct {
+	Link Link
+
+	mu      sync.Mutex
+	classes map[string]policy.Class
+}
+
+func acting(c module.Caller, g api.Grant) *api.Acting {
+	return &api.Acting{User: c.User, UID: c.UID, Host: c.Host, Via: c.Via, Grant: g}
+}
+
+// Describe asks the daemon for the class of op and the facts of its target.
+func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.Class, policy.Resource, error) {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return 0, policy.Resource{}, unavailable(err)
+	}
+	defer cl.Close()
+	var out api.Described
+	if err := cl.CallAs(apiclient.Envelope{Acting: acting(c, api.Grant{})}, api.OpAccessDescribe, api.DescribeParams{Op: op, Params: params}, &out); err != nil {
+		return 0, policy.Resource{}, unavailable(err)
+	}
+	class, ok := policy.ParseClass(out.Class)
+	if !ok {
+		return 0, policy.Resource{}, api.Errorf(api.CodeInternal, "the daemon described %s with class %q", op, out.Class)
+	}
+	return class, resourceOf(out.Resource), nil
+}
+
+func resourceOf(r api.Resource) policy.Resource {
+	out := policy.Resource{Kind: r.Kind, Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
+	if r.Service != nil {
+		f := factsOf(*r.Service)
+		out.Service = &f
+	}
+	if r.Proposed != nil {
+		f := factsOf(*r.Proposed)
+		out.Proposed = &f
+	}
+	for _, f := range r.Services {
+		out.Services = append(out.Services, factsOf(f))
+	}
+	return out
+}
+
+func factsOf(f api.ServiceFacts) policy.Facts {
+	return policy.Facts{Name: f.Name, Kind: f.Kind, Origin: f.Origin, Backend: f.Backend, RunUser: f.RunUser, RunGroup: f.RunGroup,
+		Hardening: f.Hardening, Approvals: f.Approvals, Plain: f.Plain}
+}
+
+// Forward sends the request for c under the grant; streamed responses go
+// to send, the final one is returned.
+func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error) {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return api.Response{}, unavailable(err)
+	}
+	defer cl.Close()
+	g := api.Grant{Rule: dec.Rule, Reason: dec.Reason, Scope: string(dec.Scope), Revision: revision}
+	params := req.Params
+	if len(params) == 0 {
+		params = json.RawMessage("{}")
+	}
+	var last api.Response
+	err = cl.StreamAs(apiclient.Envelope{Acting: acting(c, g), Confirm: req.Confirm}, req.Op, params, func(raw json.RawMessage, more bool) error {
+		r := api.Response{OK: true, Result: append(json.RawMessage(nil), raw...), More: more}
+		if more {
+			if !send(r) {
+				return errors.New("client gone")
+			}
+			return nil
+		}
+		last = r
+		return nil
+	})
+	if err != nil {
+		var ae *api.Error
+		if errors.As(err, &ae) {
+			return api.Response{Error: ae}, nil
+		}
+		return api.Response{}, unavailable(err)
+	}
+	return last, nil
+}
+
+// unavailable turns a failure to reach the daemon into AIR-UNAVAILABLE
+// (the web answers 503, the CLI exits 6); other errors pass unchanged.
+func unavailable(err error) error {
+	var un *apiclient.UnavailableError
+	if errors.As(err, &un) {
+		return api.Errorf(api.CodeUnavailable, "the daemon is unavailable: %v", un.Err)
+	}
+	return err
+}
+
+// Settings reads the daemon's part of the System section as the CTL
+// service itself (no acting account).
+func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {
+	var out api.DaemonSettingsResult
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return out, unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpSystemDaemonSettings, api.Empty{}, &out); err != nil {
+		return out, unavailable(err)
+	}
+	return out, nil
+}
+
+// Events reads the daemon's event log after since as the CTL service
+// itself (control/app/feed).
+func (d *Daemon) Events(_ context.Context, since int64, limit int) ([]api.Event, error) {
+	var out []api.Event
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit}, &out); err != nil {
+		return nil, unavailable(err)
+	}
+	return out, nil
+}
+
+// Classes lists the policy class of every daemon operation, asked as the
+// CTL service itself once and kept (the table is fixed per daemon build;
+// a failed ask is retried next time).
+func (d *Daemon) Classes(_ context.Context) (map[string]policy.Class, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.classes != nil {
+		return d.classes, nil
+	}
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	defer cl.Close()
+	var out api.ClassesResult
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpAccessClasses, api.Empty{}, &out); err != nil {
+		return nil, unavailable(err)
+	}
+	m := map[string]policy.Class{}
+	for op, name := range out.Classes {
+		c, ok := policy.ParseClass(name)
+		if !ok {
+			return nil, api.Errorf(api.CodeInternal, "the daemon listed %s with class %q", op, name)
+		}
+		m[op] = c
+	}
+	d.classes = m
+	return m, nil
+}

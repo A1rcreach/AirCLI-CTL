@@ -12,18 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
-
-// OperatorRole is the custom role the daemon creates with the database,
-// permitted OperatorOps on plain services.
-const OperatorRole = "operator"
-
-// OperatorOps are the operations the seeded operator role may perform on
-// plain services.
-var OperatorOps = []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"}
 
 // ConfigPath is the daemon configuration (root:root, sealed).
 const ConfigPath = "/etc/airctl/config.json"
@@ -43,33 +34,28 @@ type Config struct {
 	// ReconcileInterval is the period of the reconcile loop in seconds
 	// (0 = 60); unit signals trigger passes in between.
 	ReconcileInterval int `json:"reconcile_interval_seconds,omitempty"`
-	// NotifyChannels enables notification channels beyond the inbox.
-	// None is implemented yet: naming one ("email") stops the daemon.
-	NotifyChannels []string `json:"notify_channels,omitempty"`
 	// Log configures the daemon's structured log (JSON on stderr, which
 	// journald stores with the unit's fields).
 	Log LogConfig `json:"log"`
 	// Web enables the web console: the CTL service may present delegation
 	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
-	// RemoteCLI is the listener remote airctl instances connect to
-	// (absent: none).
+	// RemoteCLI is the remote CLI entry's link key, which the daemon
+	// keeps and rotates (absent: no remote CLI entry). The entry itself
+	// (listener, sessions) is the CTL service's.
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
 	// Gateway configures the gateway module's runtime (absent: sites can
 	// be stored but gateway.apply is unsupported).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
 }
 
-// RemoteCLIConfig is the remote CLI section: a loopback TCP listener
-// (remote hosts reach it through an SSH tunnel; the link key and the
-// password must not cross a network in the clear), the link key file
-// that admits a connection (root:root, at most 0600; the remote user
-// keeps a copy of their own, mode 0600) and the session lifetime of an
-// account signed in with "identity login --remote".
+// RemoteCLIConfig is the remote CLI section of the daemon: the link key
+// file admitting the CTL service's remote CLI entry (root:<CTL service
+// group>, at most 0640, like the CTL link's key; the remote user keeps a
+// copy of their own, mode 0600). The daemon only rotates it and reports
+// its versions (system.link.* with link "remote").
 type RemoteCLIConfig struct {
-	Listen     string `json:"listen"`
-	KeyFile    string `json:"key_file"`
-	SessionTTL int    `json:"session_ttl_seconds"`
+	KeyFile string `json:"key_file"`
 }
 
 // GatewayConfig is the gateway section. Caddy is built in: AdminSocket
@@ -91,22 +77,16 @@ type GatewayConfig struct {
 // section is present. Any enabled account of the account store with a
 // password may sign in on the web; root is not an account.
 type WebConfig struct {
-	// DelegateUser is the account the CTL service runs as; only its
-	// connections may present delegation tokens.
+	// DelegateUser is the account the CTL service runs as: the daemon
+	// takes its link connections as the CTL service (the session
+	// lifetime, the web's read-only mode and the OIDC issuer are the CTL
+	// service's own configuration).
 	DelegateUser string `json:"delegate_user"`
-	// SessionTTL is a delegation session's lifetime in seconds.
-	SessionTTL int `json:"session_ttl_seconds"`
-	// ReadOnly refuses writes on delegated requests: the internal test
-	// mode of the first web phase; a release sets it to false.
-	ReadOnly *bool `json:"read_only"`
 	// Link is how the CTL service reaches the daemon.
 	Link LinkConfig `json:"link"`
 	// CTLUnit is the systemd unit the CTL service runs as (system ctl
 	// restart restarts it).
 	CTLUnit string `json:"ctl_unit"`
-	// OIDCIssuer is the https URL the CTL service is reached at as an
-	// OpenID Connect provider (optional; empty: the provider is off).
-	OIDCIssuer string `json:"oidc_issuer,omitempty"`
 }
 
 // Link modes and trust strategies.
@@ -179,25 +159,12 @@ func (c Config) Validate() error {
 	if c.ReconcileInterval < 0 || c.ReconcileInterval > 86400 {
 		bad("reconcile_interval_seconds", fmt.Errorf("%d is out of range 0..86400", c.ReconcileInterval))
 	}
-	for _, ch := range c.NotifyChannels {
-		// the inbox is always on; no further channel is implemented yet
-		bad("notify_channels", fmt.Errorf("channel %q is not implemented", ch))
-	}
 	if w := c.Web; w != nil {
 		bad("web.delegate_user", validate.UserName(w.DelegateUser, "web.delegate_user"))
 		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {
 			bad("web.delegate_user", fmt.Errorf("the CTL service needs its own account (not root or the ops user)"))
 		}
 		bad("web.ctl_unit", validate.UnitName(w.CTLUnit))
-		if w.SessionTTL < 300 || w.SessionTTL > 7*86400 {
-			bad("web.session_ttl_seconds", fmt.Errorf("%d is out of range 300..604800", w.SessionTTL))
-		}
-		if w.ReadOnly == nil {
-			bad("web.read_only", fmt.Errorf("required: true (internal test mode) or false (release)"))
-		}
-		if w.OIDCIssuer != "" {
-			bad("web.oidc_issuer", oidc.Issuer(w.OIDCIssuer))
-		}
 		l := w.Link
 		switch l.Mode {
 		case LinkUnix:
@@ -221,12 +188,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
-		if ap, err := netip.ParseAddrPort(r.Listen); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
-			bad("remote_cli.listen", fmt.Errorf("want a loopback address:port (reach it through an SSH tunnel)"))
-		}
 		bad("remote_cli.key_file", validate.AbsPath(r.KeyFile))
-		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
-			bad("remote_cli.session_ttl_seconds", fmt.Errorf("%d is out of range 300..604800", r.SessionTTL))
+		if c.Web == nil {
+			bad("remote_cli", fmt.Errorf("the remote CLI entry is the CTL service's: it needs the web section"))
 		}
 	}
 	if g := c.Gateway; g != nil {

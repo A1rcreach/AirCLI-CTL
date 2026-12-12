@@ -12,7 +12,7 @@ import (
 func TestOIDCEndpoints(t *testing.T) {
 	s, d := newServer()
 	w := do(s, http.MethodGet, api.OIDCPathDiscovery, "", nil)
-	if w.Code != 200 || strings.Contains(w.Body.String(), "result") || d.calls[0].op != api.OpIdentityOIDCDiscovery || d.calls[0].env.Token != "" {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "result") || d.calls[0].op != api.OpIdentityOIDCDiscovery || d.calls[0].token != "" {
 		t.Fatalf("discovery %d %s %+v", w.Code, w.Body, d.calls)
 	}
 	w = do(s, http.MethodGet, api.OIDCPathAuthorize+"?client_id=c&state=s", "", nil)
@@ -38,7 +38,7 @@ func TestOIDCEndpoints(t *testing.T) {
 	// is not reachable through /api/op
 	w = do(s, http.MethodPost, "/api/op/service.list", "{}", map[string]string{"Authorization": "Bearer a.b.c"})
 	c = d.calls[len(d.calls)-1]
-	if w.Code != 200 || c.env.Token != "a.b.c" || c.env.Via != ViaOIDC {
+	if w.Code != 200 || c.token != "a.b.c" || c.via != ViaOIDC {
 		t.Fatalf("bearer %d %+v", w.Code, c)
 	}
 	if w = do(s, http.MethodPost, "/api/op/identity.oidc.token", "{}", nil); w.Code != http.StatusNotFound {

@@ -6,21 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 )
 
-// Seed is the seed a fresh install uses: the operator role.
-func Seed() sqlite.Seed {
-	return sqlite.Seed{Role: install.OperatorRole, Ops: install.OperatorOps, Now: fakes.Start.Unix()}
-}
-
-// Open opens a store at path (created and seeded if absent).
+// Open opens a store at path (created if absent).
 func Open(t testing.TB, path string) *sqlite.DB {
 	t.Helper()
-	db, err := sqlite.Open(path, Seed())
+	db, err := sqlite.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

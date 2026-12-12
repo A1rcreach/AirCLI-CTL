@@ -13,14 +13,13 @@ import (
 )
 
 // Transport tests run the real server with the kernel peer credential as
-// the caller (uid of the test process, an account in the fake database).
+// the caller: the test process's uid stands for the CTL service.
 func start(t *testing.T) *world.World {
 	t.Helper()
-	w := world.NewWith(t, world.Options{RealPeer: true, MaxPerUID: 4})
-	if _, err := w.Accounts.UserByUID(uint32(os.Getuid())); err != nil {
-		t.Skipf("uid %d has no fake account", os.Getuid())
+	if os.Getuid() == 0 {
+		t.Skip("as root the test process is local root, not the CTL service")
 	}
-	return w
+	return world.NewWith(t, world.Options{RealPeer: true, MaxPerUID: 4})
 }
 
 func dial(t *testing.T, w *world.World) net.Conn {
@@ -48,7 +47,7 @@ func roundTrip(t *testing.T, c net.Conn, req any) (api.Response, error) {
 }
 
 func whoami(id string) api.Request {
-	return api.Request{ID: id, Op: api.OpIdentityWhoami, Params: json.RawMessage(`{}`)}
+	return api.Request{ID: id, Op: api.OpSystemHealth, Params: json.RawMessage(`{}`)}
 }
 
 func lastAudit(t *testing.T, w *world.World) api.AuditRecord {
@@ -68,17 +67,20 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 	if err != nil || !r.OK || r.ID != "1" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	var who api.WhoamiResult
-	_ = json.Unmarshal(r.Result, &who)
-	if who.UID != uint32(os.Getuid()) {
-		t.Fatalf("whoami %+v", who)
-	}
+	// the daemon audited the request as the CTL service, with the
+	// kernel's uid and pid of this process
 	var recs []api.AuditRecord
-	if os.Getuid() == 0 {
-		w.Must("root", api.OpAuditList, api.AuditListParams{Limit: 1}, &recs)
-		if a := recs[0]; a.UID != 0 || a.PID != int32(os.Getpid()) {
-			t.Fatalf("audit %+v", a)
+	if err := w.Daemon(api.OpAuditList, api.AuditListParams{Limit: 20}, &recs); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range recs {
+		if a.Op == string(api.OpSystemHealth) && a.User == "ctl-service" && a.UID == uint32(os.Getuid()) && a.PID == int32(os.Getpid()) {
+			found = true
 		}
+	}
+	if !found {
+		t.Fatalf("no audit record of the peer: %+v", recs)
 	}
 }
 
@@ -114,14 +116,13 @@ func TestOversizeFrameClosesConnection(t *testing.T) {
 	}
 }
 
-func TestPerUIDConnectionLimit(t *testing.T) {
+// The CTL service's link may hold more connections than MaxPerUID (it
+// carries every account's requests).
+func TestCTLLinkConnectionAllowance(t *testing.T) {
 	w := start(t)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 6; i++ {
 		if r, err := roundTrip(t, dial(t, w), whoami("x")); err != nil || !r.OK {
 			t.Fatalf("conn %d: %+v %v", i, r, err)
 		}
-	}
-	if r, err := roundTrip(t, dial(t, w), whoami("x")); err == nil && r.OK {
-		t.Fatal("5th connection should be refused")
 	}
 }

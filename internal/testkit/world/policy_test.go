@@ -32,6 +32,10 @@ func TestPolicyMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+	// ops operates plain services through a custom role an administrator
+	// created (no role is preset)
+	w.Grant("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
+	w.Must("root", api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: "ops", Role: "deployer"}, nil)
 
 	type row struct {
 		user string
@@ -125,8 +129,9 @@ func TestPolicyGrantValidation(t *testing.T) {
 	}
 	var pol api.PolicyResult
 	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
-	if len(pol.Permissions) != 1 || pol.Permissions[0].Role != "operator" || len(pol.Roles) != 4 {
-		t.Errorf("seeded roles and permissions: %+v %+v", pol.Roles, pol.Permissions)
+	// no custom role is preset: only the built-in ones and bob's own
+	if len(pol.Permissions) != 0 || len(pol.Roles) != 3 {
+		t.Errorf("roles and permissions: %+v %+v", pol.Roles, pol.Permissions)
 	}
 }
 
@@ -157,8 +162,8 @@ func TestGrantCoversProposedService(t *testing.T) {
 func TestAuditRecordsRule(t *testing.T) {
 	w := New(t)
 	_ = w.As("bob", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
-	var recs []api.AuditRecord
-	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 5}, &recs)
+	// the control plane decides, so its audit holds the refusal
+	recs := w.CTLAudit()
 	found := false
 	for _, r := range recs {
 		if r.Op == string(api.OpUserCreate) && r.Decision == "deny" && r.Rule == "default-deny" {

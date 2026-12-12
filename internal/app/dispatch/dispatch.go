@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
@@ -34,13 +33,10 @@ type Session struct {
 // daemon gives such connections their own limit).
 func (s *Session) Delegate() bool { return s.delegate }
 
-// Resolver resolves kernel credentials, account names and requests
-// carrying a session token into subjects (app/identity provides it as identity.resolver).
+// Resolver resolves a connection's peer: local root or the CTL
+// service's link (refactor-plan T-08). The daemon knows no accounts.
 type Resolver interface {
 	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
-	Lookup(ctx context.Context, name string) (access.Subject, error)
-	IsDelegate(s access.Subject) bool
-	Represent(ctx context.Context, delegate access.Subject, token, via string) (access.Subject, error)
 }
 
 // Recorder appends to the audit chain.
@@ -52,9 +48,6 @@ type Recorder interface {
 // load resource → authz.Evaluate once → handler) and the single audit
 // exit point.
 type Dispatcher struct {
-	// Policy is a read-only view of the custom roles and their
-	// permissions (owned by app/policy) for the evaluator.
-	Policy   port.Reader[port.PolicyRepo]
 	Resolver Resolver
 	Audit    Recorder
 	Clock    port.Clock
@@ -63,12 +56,6 @@ type Dispatcher struct {
 	// MaxPerRepresented bounds the requests in flight for one represented
 	// user across all delegate connections (0 = 4).
 	MaxPerRepresented int
-	// WebReadOnly refuses every write on delegated requests (internal
-	// test mode of the web; release runs read-write).
-	WebReadOnly bool
-	// Evaluator builds the evaluator over one read of the policy (nil:
-	// authz.New). Tests substitute it to count evaluations.
-	Evaluator func(port.PolicyRepo) authz.Evaluator
 
 	defs    map[api.Op]module.OpDef
 	writeMu sync.Mutex // serializes journaled use cases
@@ -91,7 +78,7 @@ func (d *Dispatcher) Open(ctx context.Context, p access.Peer) (*Session, error) 
 		d.audit(ctx, unknown(p), "", nil, access.Decision{Rule: "default-deny", Reason: err.Error()}, "invalid", api.AsError(err), "")
 		return nil, api.Errorf(api.CodeDenied, "unknown caller")
 	}
-	return &Session{peer: p, opened: s, delegate: d.Resolver.IsDelegate(s)}, nil
+	return &Session{peer: p, opened: s, delegate: s.User == access.CTLService}, nil
 }
 
 func unknown(p access.Peer) access.Subject {
@@ -108,10 +95,10 @@ func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (
 	if req.Acting != nil {
 		return d.acting(conn, s, req)
 	}
-	if req.Token == "" {
-		return conn, d.annotate(&conn, req.Via)
+	if req.Token != "" {
+		return conn, api.Errorf(api.CodeInvalid, "the daemon takes no session tokens: accounts sign in at the CTL service")
 	}
-	return d.Resolver.Represent(ctx, conn, req.Token, req.Via)
+	return conn, d.annotate(&conn, req.Via)
 }
 
 func (d *Dispatcher) annotate(s *access.Subject, via string) error {
@@ -201,6 +188,9 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if req.Op == api.OpAccessDescribe {
 		return d.describe(ctx, s, subj, req, raw, send)
 	}
+	if req.Op == api.OpAccessClasses {
+		return d.classes(ctx, subj, req, raw, send)
+	}
 	def, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
@@ -223,11 +213,6 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 			return send(api.Response{Error: api.Errorf(api.CodeInternal, "sensitive operation %s has no redacted form", req.Op)})
 		}
 		raw = redacted(req.Op, r.Redacted())
-	}
-	if subj.Delegate == access.CTLService && d.WebReadOnly && def.Effect.Write() {
-		e := api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "web read-only"}, "deny", e, "")
-		return send(api.Response{Error: e})
 	}
 	if err := confirmed(def, subj, req); err != nil {
 		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")
@@ -323,19 +308,38 @@ func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.
 		return r, access.Decision{}, err
 	}
 	r.Resource = res
-	var dec access.Decision
-	err = d.Policy.Read(ctx, func(p port.PolicyRepo) error {
-		dec = d.evaluator(p).Evaluate(ctx, r)
-		return nil
-	})
-	return r, dec, err
+	return r, Decide(r), nil
 }
 
-func (d *Dispatcher) evaluator(p port.PolicyRepo) authz.Evaluator {
-	if d.Evaluator != nil {
-		return d.Evaluator(p)
+// Decide is the daemon's only authorization: it knows no accounts (the
+// CTL service decides for them and forwards its grant). Local root and
+// the CTL service's own requests hold everything but the daemon's
+// internal operations; the daemon's loops may only correct plain
+// services.
+func Decide(r access.Request) access.Decision {
+	deny := func(reason string) access.Decision { return access.Decision{Rule: "default-deny", Reason: reason} }
+	if r.Class < access.PublicRead || r.Class > access.InternalOnly {
+		return deny("unknown operation")
 	}
-	return authz.New(p)
+	if r.Subject.Internal != "" {
+		if r.Class != access.InternalOnly {
+			return deny("internal subjects may only perform internal operations")
+		}
+		if f := r.Resource.Service; f == nil || !f.Plain {
+			return deny("automatic correction requires a plain service")
+		}
+		return access.Decision{Allow: true, Rule: "builtin:internal-auto", Reason: "internal correction of a plain service", Scope: access.ScopeFull}
+	}
+	if r.Class == access.InternalOnly {
+		return deny(r.Op + " is internal to the daemon")
+	}
+	switch r.Subject.User {
+	case access.Root:
+		return access.Decision{Allow: true, Rule: "builtin:local-root", Reason: "local root", Scope: access.ScopeFull}
+	case access.CTLService:
+		return access.Decision{Allow: true, Rule: "builtin:ctl-link", Reason: "the CTL service", Scope: access.ScopeFull}
+	}
+	return deny("only local root and the CTL service's link reach the daemon")
 }
 
 func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, grant *api.Grant) (any, error) {

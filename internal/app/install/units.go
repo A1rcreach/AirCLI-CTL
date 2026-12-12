@@ -11,17 +11,20 @@ const (
 	ServiceUnit = "airctl.service"
 )
 
-// RenderSocket renders airctl.socket. Everyone may connect: identity comes
-// from SO_PEERCRED and authorization happens in the daemon.
-func RenderSocket(socket string) string {
+// RenderSocket renders airctl.socket: api.sock is 0660 root:group, group
+// being the CTL service's primary group, so only root (machine-side
+// requests) and the CTL service (everyone else's requests, authorized
+// by the control plane and forwarded) may connect; other users get
+// EACCES and go through ctl.sock.
+func RenderSocket(socket, group string) string {
 	return "[Unit]\n" +
 		"Description=airctl API socket\n\n" +
 		"[Socket]\n" +
 		"ListenStream=" + socket + "\n" +
 		"Accept=no\n" +
 		"SocketUser=root\n" +
-		"SocketGroup=root\n" +
-		"SocketMode=0666\n" +
+		"SocketGroup=" + group + "\n" +
+		"SocketMode=0660\n" +
 		"DirectoryMode=0755\n" +
 		"RemoveOnStop=yes\n\n" +
 		"[Install]\n" +

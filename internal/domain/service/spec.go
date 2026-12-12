@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -301,12 +300,3 @@ func TextDigest(text []byte) string {
 	sum := sha256.Sum256(text)
 	return hex.EncodeToString(sum[:])
 }
-
-var redactRe = regexp.MustCompile(`(?i)((?:token|secret|passw(?:or)?d?|apikey|api_key|auth|credential)[A-Za-z_]*["']?\s*[=:]\s*["']?|(?:-{1,2}(?:token|secret|password|key|auth)[= ]))([^\s"',;]+)`)
-
-// Redact replaces secret-looking values in a log line with ***.
-func Redact(line string) string { return redactRe.ReplaceAllString(line, "${1}***") }
-
-// CarriesSecret reports whether text holds a secret-looking value (the
-// same pattern Redact masks).
-func CarriesSecret(text string) bool { return redactRe.MatchString(text) }

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
@@ -108,15 +110,14 @@ func TestRuntimeSettings(t *testing.T) {
 		t.Fatalf("setting after change %+v", e)
 	}
 	// every change is in the audit, the refused ones as refusals
-	var recs []api.AuditRecord
-	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 200}, &recs)
+	// (the control plane's audit: settings are its own)
 	var okCount, denied int
-	for _, r := range recs {
+	for _, r := range w.CTLAudit() {
 		if r.Op == string(api.OpSystemSettingsSet) {
 			switch {
-			case r.Decision == "deny":
+			case r.Phase == ctlaudit.Intent && r.Decision == "deny":
 				denied++
-			case r.Outcome == "ok":
+			case r.Phase == ctlaudit.Result && r.Outcome == "ok":
 				okCount++
 			}
 		}

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -188,7 +190,7 @@ func (m *Module) logs(c *module.Call) (any, error) {
 	}
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
-		out = append(out, svc.Redact(l))
+		out = append(out, redact.Line(l))
 	}
 	return api.LogsResult{Lines: out}, nil
 }

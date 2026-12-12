@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -10,13 +12,15 @@ import (
 	"strings"
 	"time"
 
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
 // Protocol of the console.
 const (
-	// SessionCookie holds the delegation token (HttpOnly, Secure, Strict).
+	// SessionCookie holds the session token (HttpOnly, Secure, Strict).
 	SessionCookie = "airctl_session"
 	// RequestHeader must be "1" on every POST (forces a CORS preflight).
 	RequestHeader = "X-AirCreach-Request"
@@ -31,17 +35,19 @@ const (
 
 var requestIDRe = regexp.MustCompile(`\(request ([A-Za-z0-9-]+)\)$`)
 
-// Caller is a daemon connection.
-type Caller interface {
-	CallAs(env apiclient.Envelope, op api.Op, params any, out any) error
-	Close() error
-}
+// Bearer resolves a session or OIDC access token into its account's
+// caller on a channel (identity.Module.Bearer).
+type Bearer func(ctx context.Context, token, delegate, via string) (module.Caller, error)
 
-// Server is the CTL service's HTTP handler. It stores nothing: the
-// delegation token lives in the browser's cookie and in the daemon.
+// Server is the CTL service's HTTP handler: it resolves the session
+// cookie or Bearer token to an account and hands each operation to the
+// control plane's dispatcher, which authorizes it and runs it or forwards
+// it to the daemon.
 type Server struct {
 	AllowedHosts []string
-	Dial         func() (Caller, error)
+	Dispatch     Dispatch
+	Bearer       Bearer
+	NewID        func() string
 }
 
 // ServeHTTP routes requests.
@@ -94,15 +100,19 @@ func readBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
 	return body, true
 }
 
-// login asks the daemon to check the password and issue a delegation
-// token, and sets it as the session cookie.
+// anonymous is the caller of the entry operations (login, OIDC
+// discovery and token): no account yet, only the channel.
+func anonymous() module.Caller { return module.Caller{Via: Via} }
+
+// login checks the password (identity.login) and sets the session token
+// as the cookie.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	body, ok := readBody(w, r)
 	if !ok {
 		return
 	}
 	var res api.LoginResult
-	if err := s.call(apiclient.Envelope{Via: Via}, api.OpIdentityLogin, body, &res); err != nil {
+	if err := s.call(r.Context(), anonymous(), api.OpIdentityLogin, body, "", &res); err != nil {
 		status, msg, rid := mapError(err)
 		fail(w, status, msg, rid)
 		return
@@ -113,15 +123,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(SessionCookie)
-	if err == nil {
-		_ = s.call(apiclient.Envelope{Via: Via}, api.OpIdentityLogout, api.LogoutParams{Token: c.Value}, nil)
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		p, _ := json.Marshal(api.LogoutParams{Token: c.Value})
+		_ = s.call(r.Context(), anonymous(), api.OpIdentityLogout, p, "", nil)
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeResult(w, map[string]any{})
 }
 
-// forward sends one operation for the signed-in account (session cookie)
+// forward runs one operation for the signed-in account (session cookie)
 // or the holder of an OIDC access token (Authorization: Bearer).
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, params json.RawMessage) {
 	token, via := credential(r)
@@ -129,9 +139,14 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, para
 		fail(w, http.StatusUnauthorized, "not signed in", "")
 		return
 	}
+	caller, err := s.Bearer(r.Context(), token, did.CTLService, via)
+	if err != nil {
+		status, msg, rid := mapError(err)
+		fail(w, status, msg, rid)
+		return
+	}
 	var out json.RawMessage
-	env := apiclient.Envelope{Token: token, Via: via, Confirm: r.Header.Get(ConfirmHeader)}
-	if err := s.call(env, op, params, &out); err != nil {
+	if err := s.call(r.Context(), caller, op, params, r.Header.Get(ConfirmHeader), &out); err != nil {
 		status, msg, rid := mapError(err)
 		fail(w, status, msg, rid)
 		return
@@ -139,29 +154,35 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, para
 	writeResult(w, out)
 }
 
-func (s *Server) call(env apiclient.Envelope, op api.Op, params, out any) error {
-	c, err := s.Dial()
-	if err != nil {
-		return err
+// call dispatches one request and decodes its result into out.
+func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage, confirm string, out any) error {
+	var last api.Response
+	s.Dispatch(ctx, caller, s.NewID(), api.Request{ID: "1", Op: op, Params: params, Confirm: confirm}, func(r api.Response) bool {
+		last = r
+		return true
+	})
+	if last.Error != nil {
+		if last.RequestID != "" {
+			return fmt.Errorf("%w (request %s)", last.Error, last.RequestID)
+		}
+		return last.Error
 	}
-	defer c.Close()
-	return c.CallAs(env, op, params, out)
+	if out == nil || len(last.Result) == 0 {
+		return nil
+	}
+	return json.Unmarshal(last.Result, out)
 }
 
 // statuses maps API codes to HTTP statuses (the one place it happens).
 var statuses = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeDenied: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound,
-	api.CodeConflict: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented,
+	api.CodeConflict: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable,
 	api.CodeUnit: http.StatusBadGateway, api.CodeExec: http.StatusBadGateway, api.CodeInternal: http.StatusInternalServerError,
 }
 
-// mapError turns a daemon error into status, message and request id.
+// mapError turns an error into status, message and request id.
 // Internal errors show only the request id (details stay in the journal).
 func mapError(err error) (int, string, string) {
-	var un *apiclient.UnavailableError
-	if errors.As(err, &un) {
-		return http.StatusServiceUnavailable, "daemon unavailable", ""
-	}
 	rid := ""
 	if m := requestIDRe.FindStringSubmatch(err.Error()); m != nil {
 		rid = m[1]

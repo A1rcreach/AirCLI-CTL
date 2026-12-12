@@ -225,15 +225,17 @@ var Ops = map[Op]Spec{
 	OpGatewayStatus:     {New: p[Empty]()},
 	OpGatewayRestart:    {New: p[Empty]()},
 
-	OpSystemLinkStatus:   {New: p[LinkParams]()},
-	OpSystemCTLRestart:   {New: p[Empty]()},
-	OpSystemLinkRotate:   {New: p[LinkParams]()},
-	OpSystemSettingsShow: {New: p[Empty]()},
-	OpSystemSettingsSet:  {New: p[SettingSetParams]()},
+	OpSystemLinkStatus:     {New: p[LinkParams]()},
+	OpSystemCTLRestart:     {New: p[Empty]()},
+	OpSystemLinkRotate:     {New: p[LinkParams]()},
+	OpSystemSettingsShow:   {New: p[Empty]()},
+	OpSystemSettingsSet:    {New: p[SettingSetParams]()},
+	OpSystemDaemonSettings: {New: p[Empty]()},
 
 	OpAptInstall:     {New: p[AptInstallParams]()},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},
 	OpAccessDescribe: {New: p[DescribeParams]()},
+	OpAccessClasses:  {New: p[Empty]()},
 
 	OpAuditList:   {New: p[AuditListParams]()},
 	OpAuditVerify: {New: p[Empty]()},

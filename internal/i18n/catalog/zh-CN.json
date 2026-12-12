@@ -124,6 +124,7 @@
  "err.notfound": "未找到",
  "err.unit": "systemd 单元执行失败",
  "err.unsafe": "不安全的操作已拒绝",
+ "err.unavailable": "守护进程不可用",
  "err.unsupported": "该后端不支持此操作",
  "notify.monitor.external_dep": "外部依赖：{subject}",
  "notify.monitor.incomplete": "监控扫描未完成：{subject}",

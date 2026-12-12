@@ -18,23 +18,14 @@ const (
 	keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEzQ3ZqRa5F0xg0O2SrrUanU1RyPKlkiHdvYA4j5LBIr b@x"
 )
 
-func auditHas(t *testing.T, op, decision string) bool {
-	recs := decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "list", "-n", "50"))
-	for _, r := range recs {
-		if r.Op == op && r.Decision == decision {
-			return true
-		}
-	}
-	return false
-}
-
 func TestSEC_C1a_NonAdminCannotGrantSudo(t *testing.T) {
 	before := must("getent", "group", "sudo")
 	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
 	if after := must("getent", "group", "sudo"); after != before {
 		t.Fatalf("sudo group changed: %s -> %s", before, after)
 	}
-	if !auditHas(t, "user.sudo.grant", "deny") {
+	// the CTL service decides (and audits) the denial; the daemon never sees it
+	if !ctlAuditHas(t, "alice", "user.sudo.grant", "deny", "", "") {
 		t.Fatal("no deny audit record")
 	}
 }
@@ -49,7 +40,7 @@ func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 }
 
 func TestSEC_C1c_WhoamiRoles(t *testing.T) {
-	for user, role := range map[string]string{"alice": "alice", "ops": "operator", "bob": "member", "adm1": "admin", "root": "admin"} {
+	for user, role := range map[string]string{"alice": "alice", "ops": deployerRole, "bob": "member", "adm1": "admin", "root": "admin"} {
 		w := decode[api.WhoamiResult](t, ok(t, user, "identity", "whoami"))
 		if w.Role != role || w.User != user {
 			t.Errorf("%s: %+v", user, w)
@@ -145,7 +136,7 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	ctx := context.Background()
 	must("chmod", "-t", root)
 	_, _ = m.Restart(ctx, "airctl.service")
-	r := as("alice", "identity", "whoami")
+	r := as("alice", "health") // a daemon operation, forwarded by the CTL service
 	must("chmod", "+t", root)
 	if r.Code == 0 {
 		t.Fatalf("daemon served with an unsealed root: %s", r)
@@ -154,7 +145,7 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	if _, err := m.Restart(ctx, "airctl.service"); err != nil {
 		t.Fatal(err)
 	}
-	ok(t, "alice", "identity", "whoami")
+	ok(t, "alice", "health")
 }
 
 func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {

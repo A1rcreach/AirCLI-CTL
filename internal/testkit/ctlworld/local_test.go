@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
@@ -21,35 +23,21 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// accounts is a fixed account table: uid 1000 is alice, 1001 is the
-// disabled carol.
-type accounts struct{ port.AccountRepo }
-
-func (accounts) AccountByUID(uid uint32) (port.Account, error) {
-	switch uid {
-	case 1000:
-		return port.Account{User: "alice", HostUID: 1000}, nil
-	case 1001:
-		return port.Account{User: "carol", HostUID: 1001, Disabled: true}, nil
-	}
-	return port.Account{}, fault.New(fault.NotFound, "none")
-}
-
-type accountsUoW struct{}
-
-func (accountsUoW) Read(_ context.Context, fn func(port.AccountRepo) error) error {
-	return fn(accounts{})
-}
-func (accountsUoW) Write(_ context.Context, fn func(port.AccountRepo) error) error {
-	return fn(accounts{})
-}
-
 // Local callers: root is root (not an account); a bound uid is its
 // account; an unbound or disabled one is refused.
 func TestCTLSockUnboundUIDRejected(t *testing.T) {
-	r := &identity.Resolver{Accounts: accountsUoW{}}
+	db := openDB(t)
 	ctx := context.Background()
-	if c, err := r.ResolveUID(ctx, 0); err != nil || c.User != identity.Root {
+	if err := db.Write(ctx, func(tx port.Tx) error {
+		if err := tx.PutAccount(port.Account{User: "alice", Role: "member", HostUser: "alice", HostUID: 1000}); err != nil {
+			return err
+		}
+		return tx.PutAccount(port.Account{User: "carol", Role: "member", HostUser: "carol", HostUID: 1001, Disabled: true})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := &identity.Module{Store: wiring.View(db, func(tx port.Tx) identity.Repo { return tx })}
+	if c, err := r.ResolveUID(ctx, 0); err != nil || c.User != "root" {
 		t.Fatalf("root: %+v %v", c, err)
 	}
 	if c, err := r.ResolveUID(ctx, 1000); err != nil || c.User != "alice" || c.Via != "cli" {
@@ -89,10 +77,10 @@ func TestCTLLocalSocket(t *testing.T) {
 	srv := &server.Local{Resolve: res, Dispatch: disp.Dispatch, NewID: newID}
 	go srv.Serve(context.Background(), l)
 	call := func(r api.Request) api.Response { return dial(t, path, r) }
-	if r := call(api.Request{ID: "1", Op: "probe.read", Params: []byte(`{"name":"x"}`)}); !r.OK || r.RequestID == "" {
+	if r := call(api.Request{ID: "1", Op: probeRead, Params: []byte(`{"name":"x"}`)}); !r.OK || r.RequestID == "" {
 		t.Fatalf("read over the socket: %+v", r)
 	}
-	if r := call(api.Request{ID: "2", Op: "probe.write", Params: []byte(`{"name":"x"}`), Token: "t", Via: "web"}); r.Error == nil || r.Error.Code != api.CodeInvalid {
+	if r := call(api.Request{ID: "2", Op: probeWrite, Params: []byte(`{"name":"x"}`), Token: "t", Via: "web"}); r.Error == nil || r.Error.Code != api.CodeInvalid {
 		t.Fatalf("a token on the local socket: %+v", r)
 	}
 	rs, _ := log.List(context.Background(), 0, 0)
@@ -107,7 +95,7 @@ func TestCTLLocalSocket(t *testing.T) {
 	}
 	defer l2.Close()
 	go (&server.Local{Resolve: fixedResolver{uid: me, refuse: true}, Dispatch: disp.Dispatch, NewID: newID}).Serve(context.Background(), l2)
-	if r := dial(t, refusing, api.Request{ID: "3", Op: "probe.read", Params: []byte(`{"name":"x"}`)}); r.Error == nil || r.Error.Code != api.CodeDenied {
+	if r := dial(t, refusing, api.Request{ID: "3", Op: probeRead, Params: []byte(`{"name":"x"}`)}); r.Error == nil || r.Error.Code != api.CodeDenied {
 		t.Fatalf("unbound uid: %+v", r)
 	}
 	if rs, _ := log.List(context.Background(), 0, 0); len(rs) != 2 {
@@ -132,8 +120,8 @@ func (f fixedResolver) ResolveUID(_ context.Context, uid uint32) (module.Caller,
 
 type allowUID struct{}
 
-func (allowUID) Authorize(context.Context, module.Caller, module.OpDef, any) (dispatch.Decision, error) {
-	return dispatch.Decision{Allow: true, Rule: "test"}, nil
+func (allowUID) Authorize(context.Context, module.Caller, api.Op, policy.Class, policy.Resource) (policy.Decision, error) {
+	return policy.Decision{Allow: true, Rule: "test", Scope: policy.ScopeFull}, nil
 }
 
 func dial(t *testing.T, path string, r api.Request) api.Response {

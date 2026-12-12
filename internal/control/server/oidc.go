@@ -1,13 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 )
 
 // ViaOIDC is the channel of requests that present an OIDC access token.
@@ -40,7 +40,7 @@ const ConsentPath = "/console/oidc/authorize"
 
 func (s *Server) oidcRead(w http.ResponseWriter, op api.Op) {
 	var out json.RawMessage
-	if err := s.call(apiclient.Envelope{Via: Via}, op, api.Empty{}, &out); err != nil {
+	if err := s.call(context.Background(), anonymous(), op, json.RawMessage("{}"), "", &out); err != nil {
 		status, msg, rid := mapError(err)
 		fail(w, status, msg, rid)
 		return
@@ -64,7 +64,8 @@ func (s *Server) oidcToken(w http.ResponseWriter, r *http.Request) {
 		p.ClientID, p.ClientSecret = id, secret
 	}
 	var res api.OIDCTokenResult
-	if err := s.call(apiclient.Envelope{Via: Via}, api.OpIdentityOIDCToken, p, &res); err != nil {
+	raw, _ := json.Marshal(p)
+	if err := s.call(r.Context(), anonymous(), api.OpIdentityOIDCToken, raw, "", &res); err != nil {
 		var ae *api.Error
 		if errors.As(err, &ae) && ae.Code == api.CodeDenied {
 			code := strings.Fields(ae.Message + " invalid_grant")[0]

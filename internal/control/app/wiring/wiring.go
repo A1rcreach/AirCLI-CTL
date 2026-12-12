@@ -1,4 +1,5 @@
-// Package wiring assembles the control plane's modules into one op table.
+// Package wiring assembles the control plane's modules into one
+// operation table.
 package wiring
 
 import (
@@ -8,8 +9,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
-// Ops builds the op table of mods, refusing an operation defined twice,
-// without params or handler, or of no known effect.
+// Ops merges the modules' operation tables; every op is defined once,
+// in the API table, and complete.
 func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 	out := map[api.Op]module.OpDef{}
 	for _, m := range mods {
@@ -17,8 +18,14 @@ func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 			if _, dup := out[d.Op]; dup {
 				return nil, fmt.Errorf("operation %s defined twice (module %s)", d.Op, m.Name())
 			}
-			if d.Params == nil || d.Handler == nil || (d.Effect != module.Read && d.Effect != module.Write) {
+			if _, ok := api.Ops[d.Op]; !ok {
+				return nil, fmt.Errorf("operation %s of module %s is not in the API table", d.Op, m.Name())
+			}
+			if d.Handler == nil || d.Resource == nil || d.Class.String() == "invalid" || (d.Effect != module.Read && d.Effect != module.Write) {
 				return nil, fmt.Errorf("operation %s of module %s is incomplete", d.Op, m.Name())
+			}
+			if (d.Effect == module.Write) != (d.Confirm != module.ConfirmNone) {
+				return nil, fmt.Errorf("confirmation tier %s does not fit operation %s", d.Confirm, d.Op)
 			}
 			out[d.Op] = d
 		}

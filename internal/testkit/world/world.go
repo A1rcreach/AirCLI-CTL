@@ -1,17 +1,34 @@
-// Package world runs the complete daemon in-process — real store, real
-// journal and wire protocol, every module — on top of the in-memory fakes.
-// Use-case tests talk to it through the real client as a chosen user.
+// Package world runs the complete system in-process: the daemon (real
+// store, journal and wire protocol, every module, on top of the
+// in-memory fakes) and the CTL service's control plane in front of it
+// (ctl.db, ctl.sock, the link). Use-case tests talk to ctl.sock through
+// the real client as a chosen user, like the CLI does; the control plane
+// authorizes and forwards to the daemon over the link.
 package world
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+
+	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
@@ -19,16 +36,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/signkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -47,9 +62,6 @@ const (
 	CTLUnit     = "airctl-ctl.service"
 	GatewayUnit = "caddy.service"
 )
-
-// OIDCIssuer is the OIDC provider issuer of the world's daemon.
-const OIDCIssuer = "https://ctl.test"
 
 // World is one in-process daemon.
 type World struct {
@@ -74,12 +86,21 @@ type World struct {
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
 	App        *wiring.App
+	// CTL is the control plane and CTLDB its database.
+	CTL   *ctlwiring.App
+	CTLDB *ctlsqlite.DB
 	// Options in effect.
 	Opts Options
 
-	sock   string
-	call   sync.Mutex // serializes As so the principal is unambiguous
-	seeded bool       // the accounts alice and bob exist
+	sock    string
+	link    string // the daemon socket the CTL service's link dials
+	ctlSock string
+	call    sync.Mutex   // serializes As so the principal is unambiguous
+	ctl     account.User // the CTL service's host account
+	// ctlUID is the uid the daemon takes for the CTL service: its host
+	// account's, or the test process's own with RealPeer (transport tests
+	// then speak as the CTL service).
+	ctlUID uint32
 	uid    atomic.Uint32
 	stop   func()
 }
@@ -91,10 +112,8 @@ type Options struct {
 	RealPeer bool
 	// MaxPerUID bounds connections per uid (default 64).
 	MaxPerUID int
-	// Channels are extra notification channels.
-	Channels []port.NotifyChannel
-	// Delegation configures the delegate account (zero: off).
-	Delegation identity.Delegation
+	// Channels are the CTL service's notification channels beyond the inbox.
+	Channels []ctlport.NotifyChannel
 }
 
 // The world's gateway: Caddy's admin API is fakecaddy on a socket in the
@@ -127,6 +146,11 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Accounts = fakes.NewAccounts(w.Files)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
+	w.ctl = w.Accounts.AddUser("airctl-ctl")
+	w.ctlUID = w.ctl.UID
+	if o.RealPeer {
+		w.ctlUID = uint32(os.Getuid())
+	}
 	w.UnitFiles = fakes.NewUnitFiles(w.Files, "/etc/systemd/system")
 	w.Units = fakes.NewUnits(w.UnitFiles)
 	w.Units.Identity = func(user, group string) (uint32, uint32) {
@@ -153,6 +177,8 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Creds = &fakes.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
+	w.link = filepath.Join(dir, "link.sock")
+	w.ctlSock = filepath.Join(dir, "ctl.sock")
 	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"))
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +187,7 @@ func NewWith(t *testing.T, o Options) *World {
 	t.Cleanup(func() { _ = caddyAdmin.Close() })
 	w.start()
 	t.Cleanup(w.Stop)
+	w.startCTL()
 	return w
 }
 
@@ -177,8 +204,8 @@ func (w *World) start() {
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, Unsealer: w.Creds, SigningKeys: signkey.Generator{}, OIDC: identity.OIDC{Issuer: OIDCIssuer}, CTLUnit: CTLUnit, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
-		Delegation:     w.Opts.Delegation,
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, CredExec: "/usr/local/bin/airctl",
+		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
 		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}, Unit: GatewayUnit},
 	})
@@ -186,31 +213,68 @@ func (w *World) start() {
 		t.Fatal(err)
 	}
 	w.App = app
-	if !w.Opts.RealPeer {
-		app.Dispatcher.Resolver = asUID{app.Dispatcher.Resolver, w}
-	}
 	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID}
 	l, err := daemon.Listen(w.sock, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = srv.Serve(ctx, l, daemon.PeerCredAdmission{}); close(done) }()
-	w.stop = func() { cancel(); <-done; db.Close() }
-	if !w.seeded {
-		w.seeded = true
-		w.Account("alice", access.RoleAdmin, "alice")
-		w.Account("bob", access.RoleMember, "bob")
-		w.Account("ops", "operator", "ops")
+	ll, err := daemon.Listen(w.link, 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
+	var adm daemon.Admission = asUID{w}
+	if w.Opts.RealPeer {
+		adm = daemon.PeerCredAdmission{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{}, 2)
+	go func() { _ = srv.Serve(ctx, l, adm); done <- struct{}{} }()
+	go func() {
+		_ = srv.Serve(ctx, ll, fixedPeer{access.Peer{UID: w.ctlUID, GID: w.ctl.GID}})
+		done <- struct{}{}
+	}()
+	w.stop = func() { cancel(); <-done; <-done; db.Close() }
 }
 
+// startCTL starts the control plane in front of the daemon: ctl.db,
+// the link to the daemon (its own socket, admitted as the CTL service's
+// account) and ctl.sock, whose peers the world resolves as its current
+// user. The accounts alice (admin), bob (member) and ops (member) are
+// bound to the host users of the same names.
+func (w *World) startCTL() {
+	t := w.T
+	w.CTLDB = ctlstore.New(t)
+	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{},
+		Sealer: w.Creds, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
+		OIDCIssuer: OIDCIssuer, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.CTL = ctl
+	l, err := ctlserver.ListenLocal(w.ctlSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int64
+	local := &ctlserver.Local{Resolve: ctlPeer{w}, Dispatch: ctl.Dispatcher.Dispatch, NewID: func() string { return fmt.Sprintf("ctl-%d", n.Add(1)) }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = local.Serve(ctx, l); close(done) }()
+	t.Cleanup(func() { cancel(); _ = l.Close(); <-done })
+	w.Account("alice", "admin", "alice")
+	w.Account("bob", "member", "bob")
+	w.Account("ops", "member", "ops")
+}
+
+// OIDCIssuer is the OIDC provider issuer of the world's CTL service.
+const OIDCIssuer = "https://ctl.test"
+
 // Account stores an account bound to the host account host ("" =
-// unbound) directly in the database, as an administrator would create it.
+// unbound) directly in ctl.db, as an administrator would create it.
 func (w *World) Account(name, role, host string) {
 	w.T.Helper()
-	a := port.Account{User: name, Role: role, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
+	a := ctlport.Account{User: name, Role: role, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
 	if host != "" {
 		u, err := w.Accounts.User(host)
 		if err != nil {
@@ -218,27 +282,63 @@ func (w *World) Account(name, role, host string) {
 		}
 		a.HostUser, a.HostUID = u.Name, u.UID
 	}
-	if err := w.DB.Write(context.Background(), func(tx port.Tx) error { return tx.PutAccount(a) }); err != nil {
+	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error { return tx.PutAccount(a) }); err != nil {
 		w.T.Fatal(err)
 	}
 }
 
+// Sync has the control plane read the daemon's events (notifications,
+// deleted host users) now; As does it after every call.
+func (w *World) Sync() {
+	w.T.Helper()
+	if err := w.CTL.Feed.Pass(context.Background()); err != nil {
+		w.T.Fatalf("daemon events: %v", err)
+	}
+}
+
+// plainPasswords is a fast test password scheme (the argon2id adapter
+// has its own test).
+type plainPasswords struct{}
+
+func (plainPasswords) Hash(p string) (string, error) { return "plain:" + p, nil }
+func (plainPasswords) Verify(h, p string) bool       { return h == "plain:"+p }
+
+// hosts looks host users up in the fake account database.
+type hosts struct{ a *fakes.Accounts }
+
+func (h hosts) User(name string) (ctlport.HostUser, error) {
+	u, err := h.a.User(name)
+	return ctlport.HostUser{Name: u.Name, UID: u.UID}, err
+}
+
+// ctlPeer resolves every ctl.sock connection as the world's current user.
+type ctlPeer struct{ w *World }
+
+func (p ctlPeer) ResolveUID(ctx context.Context, _ uint32) (ctlmodule.Caller, error) {
+	return p.w.CTL.Identity.ResolveUID(ctx, p.w.uid.Load())
+}
+
+// fixedPeer admits every connection as one peer (the link socket).
+type fixedPeer struct{ p access.Peer }
+
+func (f fixedPeer) Admit(net.Conn) (access.Peer, error) { return f.p, nil }
+
 // Sock is the daemon's socket path.
 func (w *World) Sock() string { return w.sock }
+
+// CTLSock is the CTL service's local socket path.
+func (w *World) CTLSock() string { return w.ctlSock }
 
 // Pass runs one reconcile pass synchronously.
 func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Pass(ctx) }
 
-// asUID resolves every connection as the world's current user, standing
-// in for the kernel peer credentials of a real client.
-type asUID struct {
-	dispatch.Resolver
-	w *World
-}
+// asUID admits every api.sock connection as the world's current user,
+// standing in for the kernel peer credentials of a real client.
+type asUID struct{ w *World }
 
-func (a asUID) Resolve(ctx context.Context, p access.Peer) (access.Subject, error) {
-	p.UID = a.w.uid.Load()
-	return a.Resolver.Resolve(ctx, p)
+func (a asUID) Admit(net.Conn) (access.Peer, error) {
+	uid := a.w.uid.Load()
+	return access.Peer{UID: uid, GID: uid}, nil
 }
 
 // Stop stops the daemon (idempotent).
@@ -281,7 +381,29 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	}
 	w.call.Lock()
 	defer w.call.Unlock()
+	if serr := w.CTL.Feed.Pass(context.Background()); serr != nil && w.stop != nil {
+		w.T.Fatalf("daemon events: %v", serr)
+	}
 	w.uid.Store(uid)
+	c, err := apiclient.Dial(w.ctlSock)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	defer c.Close()
+	err = c.Call(op, params, out)
+	if serr := w.CTL.Feed.Pass(context.Background()); serr != nil && w.stop != nil {
+		w.T.Fatalf("daemon events: %v", serr)
+	}
+	return err
+}
+
+// Daemon calls op on the daemon's own socket as local root (the machine
+// side: what root's CLI sends to api.sock directly).
+func (w *World) Daemon(op api.Op, params, out any) error {
+	w.T.Helper()
+	w.call.Lock()
+	defer w.call.Unlock()
+	w.uid.Store(0)
 	c, err := apiclient.Dial(w.sock)
 	if err != nil {
 		w.T.Fatal(err)
@@ -290,7 +412,8 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	return c.Call(op, params, out)
 }
 
-// AsWith calls op as user with an envelope (token, via, acting).
+// AsWith calls op on the daemon's socket as user with an envelope
+// (acting): it stands in for the CTL service's link.
 func (w *World) AsWith(user string, env apiclient.Envelope, op api.Op, params, out any) error {
 	w.T.Helper()
 	u, err := w.Accounts.User(user)
@@ -339,4 +462,15 @@ func (w *World) Grant(role string, ops ...string) int64 {
 		w.Must("root", api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil)
 	}
 	return r.ID
+}
+
+// CTLAudit lists the control plane's audit records (its decisions:
+// every request through ctl.sock).
+func (w *World) CTLAudit() []ctlaudit.Record {
+	w.T.Helper()
+	rs, err := w.CTL.Audit.List(context.Background(), 0, 0)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	return rs
 }

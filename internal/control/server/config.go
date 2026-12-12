@@ -18,6 +18,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
 // ConfigPath is the CTL service configuration (root:<ctl account>, 0640).
@@ -35,6 +38,38 @@ type Config struct {
 	LocalSocket string `json:"local_socket,omitempty"`
 	// Database is the CTL service's database (default DatabasePath).
 	Database string `json:"database,omitempty"`
+	// SessionTTL is a web session's lifetime in seconds.
+	SessionTTL int `json:"session_ttl_seconds"`
+	// ReadOnly refuses every write that comes in over the web (required).
+	ReadOnly *bool `json:"read_only"`
+	// OIDCIssuer is the https URL the service is reached at as an OIDC
+	// provider ("" = provider off).
+	OIDCIssuer string `json:"oidc_issuer,omitempty"`
+	// NotifyChannels enables notification channels beyond the inbox.
+	NotifyChannels []string `json:"notify_channels,omitempty"`
+	// RemoteCLI is the listener remote airctl instances connect to
+	// (absent: none).
+	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
+}
+
+// RemoteCLIConfig is the remote CLI entry: a loopback TCP listener
+// (remote hosts reach it through an SSH tunnel), the link key file that
+// admits a connection (root:<CTL group>, at most 0640; the remote user
+// keeps a copy of their own) and the lifetime of a session opened with
+// "identity login --remote".
+type RemoteCLIConfig struct {
+	Listen     string `json:"listen"`
+	KeyFile    string `json:"key_file"`
+	SessionTTL int    `json:"session_ttl_seconds"`
+}
+
+// SessionTTLs are the session lifetimes the entries open.
+func (c Config) SessionTTLs() (web, remote time.Duration) {
+	web = time.Duration(c.SessionTTL) * time.Second
+	if c.RemoteCLI != nil {
+		remote = time.Duration(c.RemoteCLI.SessionTTL) * time.Second
+	}
+	return web, remote
 }
 
 // DatabasePath is where the CTL service keeps its database by default:
@@ -174,6 +209,28 @@ func (c Config) Validate() error {
 	}
 	if c.Database != "" && !absPath(c.Database) {
 		bad("database", "want an absolute clean path")
+	}
+	if c.SessionTTL < 300 || c.SessionTTL > 7*86400 {
+		bad("session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", c.SessionTTL))
+	}
+	if c.ReadOnly == nil {
+		bad("read_only", "required (true or false)")
+	}
+	if c.OIDCIssuer != "" {
+		if err := oidc.Issuer(c.OIDCIssuer); err != nil {
+			bad("oidc_issuer", err.Error())
+		}
+	}
+	if r := c.RemoteCLI; r != nil {
+		if !loopback(r.Listen) {
+			bad("remote_cli.listen", "want a loopback address:port")
+		}
+		if !absPath(r.KeyFile) {
+			bad("remote_cli.key_file", "want an absolute clean path")
+		}
+		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
+			bad("remote_cli.session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", r.SessionTTL))
+		}
 	}
 	if len(errs) == 0 {
 		return nil

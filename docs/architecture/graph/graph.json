@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 7,
-      "loc": 3114
+      "packages": 8,
+      "loc": 3267
     },
     {
       "level": 0,
@@ -18,11 +18,12 @@
       "names": [
         "L0 契约",
         "L0 消息目录",
+        "L0 纯原语",
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 3,
-      "loc": 2028
+      "packages": 4,
+      "loc": 2095
     },
     {
       "level": 1,
@@ -33,8 +34,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 19,
-      "loc": 3977
+      "packages": 20,
+      "loc": 4121
     },
     {
       "level": 2,
@@ -45,7 +46,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1129
+      "loc": 1157
     },
     {
       "level": 3,
@@ -56,15 +57,14 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 36,
-      "loc": 6938
+      "packages": 37,
+      "loc": 6963
     },
     {
       "level": 4,
       "label": "L4 应用 app",
       "names": [
         "L4.0 底座",
-        "L4.1 授权",
         "L4.2 用例模块",
         "L4.3 分派",
         "L4.4 装配",
@@ -75,7 +75,7 @@
       ],
       "z": 360,
       "packages": 27,
-      "loc": 12130
+      "loc": 12378
     },
     {
       "level": 5,
@@ -96,7 +96,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 2762
+      "loc": 3041
     },
     {
       "level": 7,
@@ -106,7 +106,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 811
+      "loc": 795
     }
   ],
   "nodes": [
@@ -118,7 +118,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 666,
+      "loc": 650,
       "testLoc": 18,
       "files": [
         {
@@ -126,16 +126,20 @@
           "loc": 109
         },
         {
+          "name": "control.go",
+          "loc": 66
+        },
+        {
           "name": "credexec.go",
           "loc": 19
         },
         {
           "name": "ctlservice.go",
-          "loc": 90
+          "loc": 87
         },
         {
           "name": "daemon.go",
-          "loc": 416
+          "loc": 337
         },
         {
           "name": "local.go",
@@ -149,7 +153,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 50,
+      "imports": 49,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -178,31 +182,6 @@
       "z": 630
     },
     {
-      "id": "internal/adapter/argon2id",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/argon2id",
-      "doc": "Package argon2id implements port.Passwords with argon2id in the PHC string format ($argon2id$v=19$m=65536,t=3,p=2$\u003csalt\u003e$\u003chash\u003e).",
-      "loc": 73,
-      "testLoc": 22,
-      "files": [
-        {
-          "name": "argon2id.go",
-          "loc": 73
-        }
-      ],
-      "external": [
-        "golang.org/x/crypto/argon2"
-      ],
-      "imports": 1,
-      "importedBy": 1,
-      "x": 175,
-      "y": 74,
-      "z": 282
-    },
-    {
       "id": "internal/adapter/backend",
       "layer": "L3b 适配器",
       "level": 3,
@@ -220,8 +199,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 173.1,
-      "y": 115.2,
+      "x": 191.2,
+      "y": 71.5,
       "z": 282
     },
     {
@@ -242,8 +221,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 140.1,
-      "y": 134.3,
+      "x": 158.2,
+      "y": 90.6,
       "z": 282
     },
     {
@@ -264,8 +243,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 140.1,
-      "y": 96.2,
+      "x": 158.2,
+      "y": 52.5,
       "z": 282
     },
     {
@@ -286,30 +265,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 117.7,
-      "y": 149.2,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/channel/email",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/channel",
-      "doc": "Package email is the reserved email notification channel.",
-      "loc": 25,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "email.go",
-          "loc": 25
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": 76.9,
-      "y": 173.8,
+      "x": 143.6,
+      "y": 114.5,
       "z": 282
     },
     {
@@ -330,8 +287,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 31.3,
-      "y": 187.4,
+      "x": 107.4,
+      "y": 149,
       "z": 282
     },
     {
@@ -352,8 +309,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -16.3,
-      "y": 189.3,
+      "x": 63.2,
+      "y": 172.5,
       "z": 282
     },
     {
@@ -374,8 +331,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -62.9,
-      "y": 179.3,
+      "x": 14.3,
+      "y": 183.1,
       "z": 282
     },
     {
@@ -396,8 +353,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -105.5,
-      "y": 158.1,
+      "x": -35.6,
+      "y": 180.2,
       "z": 282
     },
     {
@@ -418,8 +375,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -141.5,
-      "y": 126.9,
+      "x": -82.9,
+      "y": 163.9,
       "z": 282
     },
     {
@@ -440,8 +397,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -168.6,
-      "y": 87.7,
+      "x": -124,
+      "y": 135.4,
       "z": 282
     },
     {
@@ -462,8 +419,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -185.1,
-      "y": 43,
+      "x": -156,
+      "y": 97,
       "z": 282
     },
     {
@@ -484,8 +441,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -190,
-      "y": -4.4,
+      "x": -176.4,
+      "y": 51.3,
       "z": 282
     },
     {
@@ -506,8 +463,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -182.9,
-      "y": -51.5,
+      "x": -183.7,
+      "y": 1.8,
       "z": 282
     },
     {
@@ -528,30 +485,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -164.4,
-      "y": -95.4,
-      "z": 282
-    },
-    {
-      "id": "internal/adapter/signkey",
-      "layer": "L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "adapter",
-      "module": "adapter/signkey",
-      "doc": "Package signkey implements port.SigningKeys with the standard library's key generators.",
-      "loc": 37,
-      "testLoc": 27,
-      "files": [
-        {
-          "name": "signkey.go",
-          "loc": 37
-        }
-      ],
-      "imports": 2,
-      "importedBy": 3,
-      "x": -135.5,
-      "y": -133.2,
+      "x": -177.3,
+      "y": -47.8,
       "z": 282
     },
     {
@@ -572,8 +507,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -98.1,
-      "y": -162.7,
+      "x": -157.9,
+      "y": -93.9,
       "z": 282
     },
     {
@@ -584,29 +519,25 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1600,
-      "testLoc": 228,
+      "loc": 980,
+      "testLoc": 164,
       "files": [
         {
           "name": "monitor.go",
           "loc": 139
         },
         {
-          "name": "notify.go",
-          "loc": 189
-        },
-        {
           "name": "sqlite.go",
-          "loc": 1272
+          "loc": 841
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 13,
+      "imports": 11,
       "importedBy": 3,
-      "x": -54.5,
-      "y": -182,
+      "x": -126.7,
+      "y": -133,
       "z": 282
     },
     {
@@ -627,8 +558,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -7.6,
-      "y": -189.9,
+      "x": -86.1,
+      "y": -162.2,
       "z": 282
     },
     {
@@ -649,8 +580,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 39.9,
-      "y": -185.8,
+      "x": -39.1,
+      "y": -179.4,
       "z": 282
     },
     {
@@ -671,8 +602,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 84.8,
-      "y": -170,
+      "x": 10.7,
+      "y": -183.4,
       "z": 282
     },
     {
@@ -683,18 +614,18 @@
       "group": "adapter",
       "module": "adapter/systemdcreds",
       "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
-      "loc": 71,
+      "loc": 68,
       "testLoc": 0,
       "files": [
         {
           "name": "systemdcreds.go",
-          "loc": 71
+          "loc": 68
         }
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 124.5,
-      "y": -143.6,
+      "x": 59.8,
+      "y": -173.7,
       "z": 282
     },
     {
@@ -715,8 +646,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 156.3,
-      "y": -108.1,
+      "x": 104.4,
+      "y": -151.1,
       "z": 282
     },
     {
@@ -737,8 +668,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 178.2,
-      "y": -65.9,
+      "x": 141.3,
+      "y": -117.3,
       "z": 282
     },
     {
@@ -759,8 +690,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 189,
-      "y": -19.5,
+      "x": 167.7,
+      "y": -74.8,
       "z": 282
     },
     {
@@ -771,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1812,
+      "loc": 1865,
       "testLoc": 130,
       "files": [
         {
@@ -780,7 +711,7 @@
         },
         {
           "name": "forward.go",
-          "loc": 82
+          "loc": 99
         },
         {
           "name": "gateway.go",
@@ -800,23 +731,27 @@
         },
         {
           "name": "ops.go",
-          "loc": 933
+          "loc": 935
         },
         {
           "name": "plan.go",
           "loc": 156
         },
         {
+          "name": "plane.go",
+          "loc": 19
+        },
+        {
           "name": "settings.go",
-          "loc": 84
+          "loc": 95
         },
         {
           "name": "wire.go",
-          "loc": 175
+          "loc": 179
         }
       ],
       "imports": 0,
-      "importedBy": 27,
+      "importedBy": 29,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -829,12 +764,12 @@
       "group": "apiclient",
       "module": "apiclient",
       "doc": "Package apiclient connects to airctld and performs API calls.",
-      "loc": 141,
+      "loc": 145,
       "testLoc": 0,
       "files": [
         {
           "name": "client.go",
-          "loc": 141
+          "loc": 145
         }
       ],
       "imports": 1,
@@ -865,8 +800,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 100.3,
-      "y": 103.3,
+      "x": 87.8,
+      "y": 90.4,
       "z": 384
     },
     {
@@ -887,35 +822,9 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 53.2,
-      "y": 133.8,
+      "x": 30.8,
+      "y": 122.2,
       "z": 384
-    },
-    {
-      "id": "internal/app/authz",
-      "layer": "L4.1 授权",
-      "level": 4,
-      "sub": 1,
-      "group": "app",
-      "module": "app/authz",
-      "doc": "Package authz is the single authorization point (L4.1).",
-      "loc": 175,
-      "testLoc": 94,
-      "files": [
-        {
-          "name": "authz.go",
-          "loc": 152
-        },
-        {
-          "name": "builtin.go",
-          "loc": 23
-        }
-      ],
-      "imports": 3,
-      "importedBy": 2,
-      "x": 70,
-      "y": 29.6,
-      "z": 372
     },
     {
       "id": "internal/app/dispatch",
@@ -924,26 +833,26 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 644,
-      "testLoc": 341,
+      "loc": 636,
+      "testLoc": 296,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 442
-        },
-        {
-          "name": "explain.go",
-          "loc": 67
+          "loc": 446
         },
         {
           "name": "forward.go",
-          "loc": 135
+          "loc": 161
+        },
+        {
+          "name": "peers.go",
+          "loc": 29
         }
       ],
-      "imports": 9,
-      "importedBy": 3,
-      "x": 76.8,
-      "y": 197.6,
+      "imports": 8,
+      "importedBy": 2,
+      "x": 77.5,
+      "y": 199.5,
       "z": 396
     },
     {
@@ -967,7 +876,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 10,
+      "importedBy": 9,
       "x": 38,
       "y": 0,
       "z": 360
@@ -994,38 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -2.1,
-      "y": 144,
-      "z": 384
-    },
-    {
-      "id": "internal/app/identity",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/identity",
-      "doc": "Package identity answers \"who is asking\".",
-      "loc": 1251,
-      "testLoc": 853,
-      "files": [
-        {
-          "name": "accounts.go",
-          "loc": 175
-        },
-        {
-          "name": "identity.go",
-          "loc": 513
-        },
-        {
-          "name": "oidc.go",
-          "loc": 563
-        }
-      ],
-      "imports": 10,
-      "importedBy": 3,
-      "x": -57,
-      "y": 132.2,
+      "x": -34.4,
+      "y": 121.2,
       "z": 384
     },
     {
@@ -1036,12 +915,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 738,
-      "testLoc": 195,
+      "loc": 720,
+      "testLoc": 194,
       "files": [
         {
           "name": "config.go",
-          "loc": 327
+          "loc": 306
         },
         {
           "name": "errors.go",
@@ -1053,13 +932,13 @@
         },
         {
           "name": "units.go",
-          "loc": 64
+          "loc": 67
         }
       ],
-      "imports": 7,
-      "importedBy": 2,
-      "x": -103.3,
-      "y": 100.3,
+      "imports": 6,
+      "importedBy": 1,
+      "x": -90.4,
+      "y": 87.8,
       "z": 384
     },
     {
@@ -1091,7 +970,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 12,
+      "importedBy": 11,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -1129,7 +1008,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 18,
+      "importedBy": 14,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1164,52 +1043,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -133.8,
-      "y": 53.2,
-      "z": 384
-    },
-    {
-      "id": "internal/app/notify",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/notify",
-      "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 255,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "module.go",
-          "loc": 255
-        }
-      ],
-      "imports": 6,
-      "importedBy": 1,
-      "x": -144,
-      "y": -2.1,
-      "z": 384
-    },
-    {
-      "id": "internal/app/policy",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/policy",
-      "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
-      "loc": 225,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "policy.go",
-          "loc": 225
-        }
-      ],
-      "imports": 7,
-      "importedBy": 1,
-      "x": -132.2,
-      "y": -57,
+      "x": -122.2,
+      "y": 30.8,
       "z": 384
     },
     {
@@ -1250,8 +1085,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -100.3,
-      "y": -103.3,
+      "x": -121.2,
+      "y": -34.4,
       "z": 384
     },
     {
@@ -1262,22 +1097,22 @@
       "group": "app",
       "module": "app/secret",
       "doc": "Package secret is the secret use case: the database keeps only references and metadata; each version's value is encrypted with systemd-creds into its own file, delivered to services by systemd (LoadCredentialEncrypted=), rotated as a first-class operation, and never appears in units, audit, events, journal plans or responses.",
-      "loc": 587,
+      "loc": 589,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 519
+          "loc": 521
         },
         {
           "name": "sweep.go",
           "loc": 68
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 1,
-      "x": -53.2,
-      "y": -133.8,
+      "x": -87.8,
+      "y": -90.4,
       "z": 384
     },
     {
@@ -1288,7 +1123,7 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
-      "loc": 1803,
+      "loc": 1805,
       "testLoc": 62,
       "files": [
         {
@@ -1321,7 +1156,7 @@
         },
         {
           "name": "query.go",
-          "loc": 302
+          "loc": 304
         },
         {
           "name": "spec.go",
@@ -1332,10 +1167,10 @@
           "loc": 93
         }
       ],
-      "imports": 12,
+      "imports": 13,
       "importedBy": 1,
-      "x": 20.1,
-      "y": -144,
+      "x": -12.8,
+      "y": -122.2,
       "z": 384
     },
     {
@@ -1356,30 +1191,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -15.9,
-      "y": -144,
-      "z": 384
-    },
-    {
-      "id": "internal/app/settings",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/settings",
-      "doc": "Package settings is the System section: it shows the daemon's and the CTL service's configured settings with the link key versions, and owns the settings an administrator can change at run time (domain/setting).",
-      "loc": 120,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "settings.go",
-          "loc": 120
-        }
-      ],
-      "imports": 6,
-      "importedBy": 1,
-      "x": 57,
-      "y": -132.2,
+      "x": -48.8,
+      "y": -122.2,
       "z": 384
     },
     {
@@ -1400,8 +1213,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 103.3,
-      "y": -100.3,
+      "x": 34.4,
+      "y": -121.2,
       "z": 384
     },
     {
@@ -1430,8 +1243,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 133.8,
-      "y": -53.2,
+      "x": 90.4,
+      "y": -87.8,
       "z": 384
     },
     {
@@ -1442,7 +1255,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 363,
+      "loc": 383,
       "testLoc": 0,
       "files": [
         {
@@ -1455,13 +1268,13 @@
         },
         {
           "name": "system.go",
-          "loc": 262
+          "loc": 282
         }
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 144,
-      "y": 2.1,
+      "x": 122.2,
+      "y": -30.8,
       "z": 384
     },
     {
@@ -1472,8 +1285,8 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 634,
-      "testLoc": 229,
+      "loc": 605,
+      "testLoc": 239,
       "files": [
         {
           "name": "assemble.go",
@@ -1481,14 +1294,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 93
+          "loc": 92
         },
         {
           "name": "wiring.go",
-          "loc": 415
+          "loc": 387
         }
       ],
-      "imports": 25,
+      "imports": 20,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1502,7 +1315,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 477,
+      "loc": 479,
       "testLoc": 146,
       "files": [
         {
@@ -1511,12 +1324,12 @@
         },
         {
           "name": "layers.go",
-          "loc": 114
+          "loc": 116
         }
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 60,
+      "x": 64,
       "y": 0,
       "z": -90
     },
@@ -1528,8 +1341,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1955,
-      "testLoc": 121,
+      "loc": 1971,
+      "testLoc": 123,
       "files": [
         {
           "name": "commands.go",
@@ -1553,7 +1366,7 @@
         },
         {
           "name": "remote.go",
-          "loc": 154
+          "loc": 170
         },
         {
           "name": "root.go",
@@ -1579,6 +1392,97 @@
       "z": 552
     },
     {
+      "id": "internal/control/adapter/argon2id",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package argon2id implements port.Passwords with argon2id in the PHC string format ($argon2id$v=19$m=65536,t=3,p=2$\u003csalt\u003e$\u003chash\u003e).",
+      "loc": 73,
+      "testLoc": 22,
+      "files": [
+        {
+          "name": "argon2id.go",
+          "loc": 73
+        }
+      ],
+      "external": [
+        "golang.org/x/crypto/argon2"
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 207.7,
+      "y": -26.8,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/channel/email",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter/channel",
+      "doc": "Package email is the reserved email notification channel.",
+      "loc": 25,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "email.go",
+          "loc": 25
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 182.2,
+      "y": 23.2,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/masterkey",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package masterkey is the CTL service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted= in the unit) into $CREDENTIALS_DIRECTORY.",
+      "loc": 86,
+      "testLoc": 61,
+      "files": [
+        {
+          "name": "masterkey.go",
+          "loc": 86
+        }
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 181.7,
+      "y": -0.8,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/signkey",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package signkey implements port.SigningKeys with the standard library's key generators.",
+      "loc": 37,
+      "testLoc": 27,
+      "files": [
+        {
+          "name": "signkey.go",
+          "loc": 37
+        }
+      ],
+      "imports": 2,
+      "importedBy": 2,
+      "x": 155.7,
+      "y": -26.8,
+      "z": 282
+    },
+    {
       "id": "internal/control/adapter/sqlite",
       "layer": "控制面 L3b 适配器",
       "level": 3,
@@ -1586,25 +1490,33 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 312,
+      "loc": 874,
       "testLoc": 93,
       "files": [
         {
+          "name": "identity.go",
+          "loc": 366
+        },
+        {
+          "name": "notify.go",
+          "loc": 189
+        },
+        {
           "name": "sqlite.go",
-          "loc": 221
+          "loc": 215
         },
         {
           "name": "store.go",
-          "loc": 91
+          "loc": 104
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": 187.9,
-      "y": 28.1,
+      "imports": 5,
+      "importedBy": 3,
+      "x": 181.7,
+      "y": -52.8,
       "z": 282
     },
     {
@@ -1625,8 +1537,30 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 162.2,
-      "y": 57,
+      "x": 171.2,
+      "y": 34.4,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/authz",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the permissions of the custom roles.",
+      "loc": 40,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "authz.go",
+          "loc": 40
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": 161.7,
+      "y": 63.8,
       "z": 384
     },
     {
@@ -1636,20 +1570,46 @@
       "sub": 3,
       "group": "control",
       "module": "control/app",
-      "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler and write the audit result.",
-      "loc": 134,
+      "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
+      "loc": 318,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 134
+          "loc": 233
+        },
+        {
+          "name": "explain.go",
+          "loc": 85
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
-      "x": 141.5,
-      "y": 85.6,
+      "x": 136.7,
+      "y": 81.9,
       "z": 396
+    },
+    {
+      "id": "internal/control/app/feed",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package feed reads the daemon's event log into the control plane: a notification draft becomes an inbox notification, a deleted host user unbinds its accounts.",
+      "loc": 129,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "feed.go",
+          "loc": 129
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 105.8,
+      "y": 81.9,
+      "z": 384
     },
     {
       "id": "internal/control/app/identity",
@@ -1658,19 +1618,27 @@
       "sub": 2,
       "group": "control",
       "module": "control/app",
-      "doc": "Package identity is the control plane's identity module: it turns the caller an entry saw into an account.",
-      "loc": 44,
-      "testLoc": 0,
+      "doc": "Package identity answers \"who is asking\".",
+      "loc": 1218,
+      "testLoc": 844,
       "files": [
         {
-          "name": "resolve.go",
-          "loc": 44
+          "name": "accounts.go",
+          "loc": 176
+        },
+        {
+          "name": "identity.go",
+          "loc": 478
+        },
+        {
+          "name": "oidc.go",
+          "loc": 564
         }
       ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": 107.9,
-      "y": 74.7,
+      "imports": 8,
+      "importedBy": 3,
+      "x": 80.8,
+      "y": 63.8,
       "z": 384
     },
     {
@@ -1680,20 +1648,86 @@
       "sub": 0,
       "group": "control",
       "module": "control/app",
-      "doc": "Package module is the control plane's module base: the operation definition, the call a handler gets and the contract a module declares.",
-      "loc": 56,
+      "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
+      "loc": 131,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 56
+          "loc": 131
         }
       ],
-      "imports": 1,
-      "importedBy": 4,
-      "x": 107.9,
-      "y": 39.4,
+      "imports": 3,
+      "importedBy": 9,
+      "x": 71.2,
+      "y": 34.4,
       "z": 360
+    },
+    {
+      "id": "internal/control/app/notify",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
+      "loc": 239,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "module.go",
+          "loc": 239
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": 80.8,
+      "y": 5,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/policy",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
+      "loc": 232,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "policy.go",
+          "loc": 232
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": 105.8,
+      "y": -13.2,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/settings",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package settings is the System section: it shows the daemon's and the CTL service's configured settings with the link key versions, and owns the settings an administrator can change at run time (domain/setting).",
+      "loc": 118,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "settings.go",
+          "loc": 118
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": 136.7,
+      "y": -13.2,
+      "z": 384
     },
     {
       "id": "internal/control/app/wiring",
@@ -1702,23 +1736,27 @@
       "sub": 4,
       "group": "control",
       "module": "control/app",
-      "doc": "Package wiring assembles the control plane's modules into one op table.",
-      "loc": 60,
-      "testLoc": 0,
+      "doc": "Package wiring assembles the control plane's modules into one operation table.",
+      "loc": 174,
+      "testLoc": 83,
       "files": [
         {
+          "name": "build.go",
+          "loc": 110
+        },
+        {
           "name": "view.go",
-          "loc": 33
+          "loc": 30
         },
         {
           "name": "wiring.go",
-          "loc": 27
+          "loc": 34
         }
       ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": 141.5,
-      "y": 28.5,
+      "imports": 11,
+      "importedBy": 2,
+      "x": 161.7,
+      "y": 5,
       "z": 408
     },
     {
@@ -1738,9 +1776,83 @@
         }
       ],
       "imports": 0,
+      "importedBy": 5,
+      "x": 138.4,
+      "y": 44.1,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/identity",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package identity is the pure part of the own account store: TOTP second factors (RFC 6238) and the login lockout rule.",
+      "loc": 128,
+      "testLoc": 61,
+      "files": [
+        {
+          "name": "identity.go",
+          "loc": 103
+        },
+        {
+          "name": "name.go",
+          "loc": 25
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 121.4,
+      "y": 73.6,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/notify",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
+      "loc": 93,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "notify.go",
+          "loc": 93
+        }
+      ],
+      "imports": 1,
+      "importedBy": 5,
+      "x": 87.4,
+      "y": 73.6,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/oidc",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
+      "loc": 390,
+      "testLoc": 227,
+      "files": [
+        {
+          "name": "keys.go",
+          "loc": 262
+        },
+        {
+          "name": "oidc.go",
+          "loc": 128
+        }
+      ],
+      "imports": 0,
       "importedBy": 4,
-      "x": 137.9,
-      "y": 50.7,
+      "x": 70.4,
+      "y": 44.1,
       "z": 102
     },
     {
@@ -1751,18 +1863,48 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 286,
+      "loc": 322,
       "testLoc": 77,
       "files": [
         {
           "name": "access.go",
-          "loc": 286
+          "loc": 296
+        },
+        {
+          "name": "names.go",
+          "loc": 17
+        },
+        {
+          "name": "role.go",
+          "loc": 9
         }
       ],
-      "imports": 0,
-      "importedBy": 0,
-      "x": 101.9,
-      "y": 50.7,
+      "imports": 1,
+      "importedBy": 10,
+      "x": 87.4,
+      "y": 14.7,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/setting",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
+      "loc": 64,
+      "testLoc": 34,
+      "files": [
+        {
+          "name": "setting.go",
+          "loc": 64
+        }
+      ],
+      "imports": 1,
+      "importedBy": 2,
+      "x": 121.4,
+      "y": 14.7,
       "z": 102
     },
     {
@@ -1773,16 +1915,44 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 59,
+      "loc": 329,
       "testLoc": 0,
       "files": [
         {
+          "name": "hosts.go",
+          "loc": 12
+        },
+        {
+          "name": "identity.go",
+          "loc": 144
+        },
+        {
+          "name": "ids.go",
+          "loc": 9
+        },
+        {
+          "name": "linkkeys.go",
+          "loc": 13
+        },
+        {
+          "name": "notify.go",
+          "loc": 60
+        },
+        {
+          "name": "policy.go",
+          "loc": 17
+        },
+        {
           "name": "port.go",
-          "loc": 59
+          "loc": 57
+        },
+        {
+          "name": "setting.go",
+          "loc": 17
         }
       ],
-      "imports": 1,
-      "importedBy": 4,
+      "imports": 4,
+      "importedBy": 16,
       "x": 30,
       "y": 0,
       "z": 180
@@ -1795,12 +1965,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 666,
+      "loc": 925,
       "testLoc": 294,
       "files": [
         {
           "name": "config.go",
-          "loc": 183
+          "loc": 240
+        },
+        {
+          "name": "daemon.go",
+          "loc": 171
         },
         {
           "name": "link.go",
@@ -1808,19 +1982,19 @@
         },
         {
           "name": "local.go",
-          "loc": 97
+          "loc": 106
         },
         {
           "name": "oidc.go",
-          "loc": 103
+          "loc": 104
         },
         {
           "name": "server.go",
-          "loc": 189
+          "loc": 210
         }
       ],
-      "imports": 5,
-      "importedBy": 1,
+      "imports": 8,
+      "importedBy": 2,
       "x": 0,
       "y": 0,
       "z": 564
@@ -1834,7 +2008,7 @@
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
       "loc": 338,
-      "testLoc": 269,
+      "testLoc": 270,
       "files": [
         {
           "name": "admission.go",
@@ -1883,9 +2057,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 24,
-      "x": 93.5,
-      "y": 90.6,
+      "importedBy": 17,
+      "x": 74.9,
+      "y": 85,
       "z": 102
     },
     {
@@ -1905,9 +2079,9 @@
         }
       ],
       "imports": 2,
-      "importedBy": 9,
-      "x": 54.5,
-      "y": 118.3,
+      "importedBy": 10,
+      "x": 30.6,
+      "y": 109.1,
       "z": 102
     },
     {
@@ -1928,8 +2102,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 8.1,
-      "y": 129.9,
+      "x": -19.8,
+      "y": 111.6,
       "z": 102
     },
     {
@@ -1950,30 +2124,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -39.4,
-      "y": 124.1,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/identity",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/identity",
-      "doc": "Package identity is the pure part of the own account store: TOTP second factors (RFC 6238) and the login lockout rule.",
-      "loc": 103,
-      "testLoc": 61,
-      "files": [
-        {
-          "name": "identity.go",
-          "loc": 103
-        }
-      ],
-      "imports": 0,
-      "importedBy": 1,
-      "x": -81.6,
-      "y": 101.5,
+      "x": -66.2,
+      "y": 91.9,
       "z": 102
     },
     {
@@ -1994,8 +2146,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -112.7,
-      "y": 65.1,
+      "x": -99.6,
+      "y": 54.1,
       "z": 102
     },
     {
@@ -2020,8 +2172,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -128.6,
-      "y": 20,
+      "x": -113.2,
+      "y": 5.5,
       "z": 102
     },
     {
@@ -2041,35 +2193,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 9,
-      "x": -127.2,
-      "y": -27.8,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/oidc",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/oidc",
-      "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 390,
-      "testLoc": 227,
-      "files": [
-        {
-          "name": "keys.go",
-          "loc": 262
-        },
-        {
-          "name": "oidc.go",
-          "loc": 128
-        }
-      ],
-      "imports": 0,
-      "importedBy": 4,
-      "x": -108.6,
-      "y": -71.9,
+      "importedBy": 5,
+      "x": -104.4,
+      "y": -44.1,
       "z": 102
     },
     {
@@ -2090,8 +2216,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -75.3,
-      "y": -106.2,
+      "x": -74.9,
+      "y": -85,
       "z": 102
     },
     {
@@ -2112,8 +2238,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -31.8,
-      "y": -126.2,
+      "x": -30.6,
+      "y": -109.1,
       "z": 102
     },
     {
@@ -2124,8 +2250,8 @@
       "group": "domain",
       "module": "domain/service",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 691,
-      "testLoc": 194,
+      "loc": 681,
+      "testLoc": 188,
       "files": [
         {
           "name": "desired.go",
@@ -2137,7 +2263,7 @@
         },
         {
           "name": "spec.go",
-          "loc": 312
+          "loc": 302
         },
         {
           "name": "validate.go",
@@ -2145,31 +2271,9 @@
         }
       ],
       "imports": 2,
-      "importedBy": 22,
-      "x": 15.9,
-      "y": -129.2,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/setting",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/setting",
-      "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
-      "loc": 64,
-      "testLoc": 34,
-      "files": [
-        {
-          "name": "setting.go",
-          "loc": 64
-        }
-      ],
-      "imports": 1,
-      "importedBy": 2,
-      "x": 61.5,
-      "y": -114.7,
+      "importedBy": 20,
+      "x": 19.8,
+      "y": -111.6,
       "z": 102
     },
     {
@@ -2190,8 +2294,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 98.8,
-      "y": -84.7,
+      "x": 66.2,
+      "y": -91.9,
       "z": 102
     },
     {
@@ -2212,8 +2316,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 122.8,
-      "y": -43.3,
+      "x": 99.6,
+      "y": -54.1,
       "z": 102
     },
     {
@@ -2234,8 +2338,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 130.1,
-      "y": 4,
+      "x": 113.2,
+      "y": -5.5,
       "z": 102
     },
     {
@@ -2255,7 +2359,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 22,
+      "importedBy": 20,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2277,7 +2381,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 40,
+      "importedBy": 41,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2300,8 +2404,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 0,
-      "y": 0,
+      "x": 79.4,
+      "y": 81.8,
       "z": 24
     },
     {
@@ -2312,7 +2416,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 1070,
+      "loc": 828,
       "testLoc": 0,
       "files": [
         {
@@ -2322,10 +2426,6 @@
         {
           "name": "backend.go",
           "loc": 75
-        },
-        {
-          "name": "channel.go",
-          "loc": 45
         },
         {
           "name": "clock.go",
@@ -2352,10 +2452,6 @@
           "loc": 22
         },
         {
-          "name": "identity.go",
-          "loc": 144
-        },
-        {
           "name": "ids.go",
           "loc": 14
         },
@@ -2373,11 +2469,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 235
-        },
-        {
-          "name": "setting.go",
-          "loc": 17
+          "loc": 199
         },
         {
           "name": "units.go",
@@ -2388,8 +2480,8 @@
           "loc": 54
         }
       ],
-      "imports": 11,
-      "importedBy": 48,
+      "imports": 8,
+      "importedBy": 40,
       "x": -30,
       "y": 0,
       "z": 180
@@ -2590,6 +2682,28 @@
       "z": 270
     },
     {
+      "id": "internal/primitive/redact",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package redact recognizes and masks secret-looking values in free text (log lines, notification titles and bodies, notes).",
+      "loc": 14,
+      "testLoc": 12,
+      "files": [
+        {
+          "name": "redact.go",
+          "loc": 14
+        }
+      ],
+      "imports": 0,
+      "importedBy": 4,
+      "x": 0,
+      "y": 0,
+      "z": 36
+    },
+    {
       "id": "internal/primitive/retry",
       "layer": "L3a 原语",
       "level": 3,
@@ -2612,6 +2726,28 @@
       "z": 270
     },
     {
+      "id": "internal/testkit/ctlstore",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package ctlstore opens fresh CTL databases (ctl.db) for tests.",
+      "loc": 25,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "ctlstore.go",
+          "loc": 25
+        }
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 2,
+      "y": 55.4,
+      "z": -90
+    },
+    {
       "id": "internal/testkit/fakecaddy",
       "layer": "测试与工具",
       "level": -1,
@@ -2629,8 +2765,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 0,
-      "y": 52,
+      "x": -15,
+      "y": 84.9,
       "z": -90
     },
     {
@@ -2682,9 +2818,9 @@
         }
       ],
       "imports": 7,
-      "importedBy": 2,
-      "x": -20.7,
-      "y": 80.5,
+      "importedBy": 1,
+      "x": -49,
+      "y": 84.9,
       "z": -90
     },
     {
@@ -2708,8 +2844,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": -54.3,
-      "y": 69.6,
+      "x": -66,
+      "y": 55.4,
       "z": -90
     },
     {
@@ -2720,18 +2856,18 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package teststore opens a real SQLite store in a test's temp directory, seeded like a fresh install (the operator role).",
-      "loc": 36,
+      "loc": 28,
       "testLoc": 0,
       "files": [
         {
           "name": "teststore.go",
-          "loc": 36
+          "loc": 28
         }
       ],
-      "imports": 3,
+      "imports": 1,
       "importedBy": 1,
-      "x": -54.3,
-      "y": 34.3,
+      "x": -49,
+      "y": 26,
       "z": -90
     },
     {
@@ -2741,19 +2877,19 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 342,
-      "testLoc": 2246,
+      "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
+      "loc": 476,
+      "testLoc": 2251,
       "files": [
         {
           "name": "world.go",
-          "loc": 342
+          "loc": 476
         }
       ],
-      "imports": 23,
+      "imports": 29,
       "importedBy": 0,
-      "x": -20.7,
-      "y": 23.4,
+      "x": -15,
+      "y": 26,
       "z": -90
     },
     {
@@ -2778,8 +2914,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -30,
-      "y": -52,
+      "x": -32,
+      "y": -55.4,
       "z": -90
     }
   ],
@@ -2787,10 +2923,6 @@
     {
       "from": "cmd/airctl",
       "to": "cmd/airctl/credexec"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/argon2id"
     },
     {
       "from": "cmd/airctl",
@@ -2807,10 +2939,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/adapter/caddy"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/channel/email"
     },
     {
       "from": "cmd/airctl",
@@ -2851,10 +2979,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/adapter/proc"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/adapter/signkey"
     },
     {
       "from": "cmd/airctl",
@@ -2906,10 +3030,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/app/identity"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/app/install"
     },
     {
@@ -2930,15 +3050,23 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/adapter/argon2id"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/channel/email"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/masterkey"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/signkey"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/adapter/sqlite"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/control/app/audit"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/control/app/dispatch"
     },
     {
       "from": "cmd/airctl",
@@ -2947,6 +3075,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/app/wiring"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/port"
     },
     {
       "from": "cmd/airctl",
@@ -2987,10 +3119,6 @@
     {
       "from": "cmd/airctl/credexec",
       "to": "internal/primitive/execx"
-    },
-    {
-      "from": "internal/adapter/argon2id",
-      "to": "internal/port"
     },
     {
       "from": "internal/adapter/backend",
@@ -3050,18 +3178,6 @@
     },
     {
       "from": "internal/adapter/caddy",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/channel/email",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/adapter/channel/email",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/adapter/channel/email",
       "to": "internal/port"
     },
     {
@@ -3153,24 +3269,12 @@
       "to": "internal/primitive/procfs"
     },
     {
-      "from": "internal/adapter/signkey",
-      "to": "internal/domain/oidc"
-    },
-    {
-      "from": "internal/adapter/signkey",
-      "to": "internal/port"
-    },
-    {
       "from": "internal/adapter/snapshot",
       "to": "internal/port"
     },
     {
       "from": "internal/adapter/snapshot",
       "to": "internal/primitive/fsx"
-    },
-    {
-      "from": "internal/adapter/sqlite",
-      "to": "internal/domain/access"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -3187,10 +3291,6 @@
     {
       "from": "internal/adapter/sqlite",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/adapter/sqlite",
-      "to": "internal/domain/notify"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -3381,24 +3481,8 @@
       "to": "internal/port"
     },
     {
-      "from": "internal/app/authz",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/authz",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/authz",
-      "to": "internal/port"
-    },
-    {
       "from": "internal/app/dispatch",
       "to": "internal/api"
-    },
-    {
-      "from": "internal/app/dispatch",
-      "to": "internal/app/authz"
     },
     {
       "from": "internal/app/dispatch",
@@ -3465,56 +3549,12 @@
       "to": "internal/port"
     },
     {
-      "from": "internal/app/identity",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/identity"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/oidc"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/setting"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/identity",
-      "to": "internal/port"
-    },
-    {
       "from": "internal/app/install",
       "to": "internal/domain/account"
     },
     {
       "from": "internal/app/install",
       "to": "internal/domain/layout"
-    },
-    {
-      "from": "internal/app/install",
-      "to": "internal/domain/oidc"
     },
     {
       "from": "internal/app/install",
@@ -3617,58 +3657,6 @@
       "to": "internal/port"
     },
     {
-      "from": "internal/app/notify",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/notify",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/notify",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/notify",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/notify",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/notify",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/port"
-    },
-    {
       "from": "internal/app/reconcile",
       "to": "internal/api"
     },
@@ -3757,6 +3745,10 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/secret",
+      "to": "internal/primitive/redact"
+    },
+    {
       "from": "internal/app/service",
       "to": "internal/api"
     },
@@ -3805,6 +3797,10 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/service",
+      "to": "internal/primitive/redact"
+    },
+    {
       "from": "internal/app/service/approval",
       "to": "internal/api"
     },
@@ -3842,30 +3838,6 @@
     },
     {
       "from": "internal/app/service/approval",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/settings",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/settings",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/settings",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/settings",
-      "to": "internal/domain/setting"
-    },
-    {
-      "from": "internal/app/settings",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/settings",
       "to": "internal/port"
     },
     {
@@ -3986,10 +3958,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/app/authz"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/app/dispatch"
     },
     {
@@ -4002,10 +3970,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/app/identity"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/app/journal"
     },
     {
@@ -4015,14 +3979,6 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/monitor"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/notify"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/policy"
     },
     {
       "from": "internal/app/wiring",
@@ -4039,10 +3995,6 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/service/approval"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/settings"
     },
     {
       "from": "internal/app/wiring",
@@ -4089,8 +4041,44 @@
       "to": "internal/primitive/keyring"
     },
     {
+      "from": "internal/control/adapter/argon2id",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/channel/email",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/channel/email",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/channel/email",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/adapter/masterkey",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/signkey",
+      "to": "internal/control/domain/oidc"
+    },
+    {
+      "from": "internal/control/adapter/signkey",
+      "to": "internal/control/port"
+    },
+    {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/adapter/sqlite",
@@ -4111,6 +4099,22 @@
     {
       "from": "internal/control/app/audit",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/authz",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/authz",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/authz",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/authz",
+      "to": "internal/control/port"
     },
     {
       "from": "internal/control/app/dispatch",
@@ -4126,11 +4130,47 @@
     },
     {
       "from": "internal/control/app/dispatch",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/dispatch",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/feed",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/feed",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/app/feed",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/api"
     },
     {
       "from": "internal/control/app/identity",
       "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/domain/identity"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/domain/oidc"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/domain/setting"
     },
     {
       "from": "internal/control/app/identity",
@@ -4145,8 +4185,108 @@
       "to": "internal/api"
     },
     {
+      "from": "internal/control/app/module",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/module",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/control/domain/identity"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/policy",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/settings",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/app/wiring",
       "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/audit"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/authz"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/dispatch"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/feed"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/identity"
     },
     {
       "from": "internal/control/app/wiring",
@@ -4154,11 +4294,51 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/notify"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/policy"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/settings"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/domain/identity",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/notify",
+      "to": "internal/primitive/redact"
+    },
+    {
+      "from": "internal/control/domain/policy",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/setting",
+      "to": "internal/fault"
     },
     {
       "from": "internal/control/port",
       "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/oidc"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/server",
@@ -4171,6 +4351,18 @@
     {
       "from": "internal/control/server",
       "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/control/domain/identity"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/control/domain/oidc"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/server",
@@ -4230,7 +4422,7 @@
     },
     {
       "from": "internal/domain/notify",
-      "to": "internal/domain/service"
+      "to": "internal/primitive/redact"
     },
     {
       "from": "internal/domain/reconcile",
@@ -4247,10 +4439,6 @@
     {
       "from": "internal/domain/service",
       "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/domain/setting",
-      "to": "internal/fault"
     },
     {
       "from": "internal/domain/sshd",
@@ -4270,10 +4458,6 @@
     },
     {
       "from": "internal/port",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/port",
       "to": "internal/domain/account"
     },
     {
@@ -4287,14 +4471,6 @@
     {
       "from": "internal/port",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/oidc"
     },
     {
       "from": "internal/port",
@@ -4325,12 +4501,16 @@
       "to": "internal/primitive/inotify"
     },
     {
-      "from": "internal/testkit/fakes",
-      "to": "internal/adapter/signkey"
+      "from": "internal/testkit/ctlstore",
+      "to": "internal/control/adapter/sqlite"
     },
     {
       "from": "internal/testkit/fakes",
       "to": "internal/adapter/unitfile"
+    },
+    {
+      "from": "internal/testkit/fakes",
+      "to": "internal/control/adapter/signkey"
     },
     {
       "from": "internal/testkit/fakes",
@@ -4355,14 +4535,6 @@
     {
       "from": "internal/testkit/teststore",
       "to": "internal/adapter/sqlite"
-    },
-    {
-      "from": "internal/testkit/teststore",
-      "to": "internal/app/install"
-    },
-    {
-      "from": "internal/testkit/teststore",
-      "to": "internal/testkit/fakes"
     },
     {
       "from": "internal/testkit/world",
@@ -4390,10 +4562,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/adapter/signkey"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/adapter/sqlite"
     },
     {
@@ -4406,19 +4574,39 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/dispatch"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/app/gateway"
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/identity"
+      "to": "internal/app/wiring"
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/wiring"
+      "to": "internal/control/adapter/sqlite"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/app/identity"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/app/wiring"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/server"
     },
     {
       "from": "internal/testkit/world",
@@ -4427,6 +4615,10 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/domain/account"
     },
     {
       "from": "internal/testkit/world",
@@ -4446,6 +4638,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/testkit/ctlstore"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/testkit/fakecaddy"
     },
     {
@@ -4462,10 +4658,10 @@
     }
   ],
   "stats": {
-    "packages": 100,
-    "loc": 33227,
-    "testLoc": 8031,
-    "edges": 419,
+    "packages": 104,
+    "loc": 34155,
+    "testLoc": 7986,
+    "edges": 434,
     "violations": 0,
     "unassigned": 0
   }

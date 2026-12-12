@@ -70,11 +70,27 @@ func (r remote) token() string {
 	return strings.TrimSpace(string(b))
 }
 
+// socketFor picks the local socket of a request: --socket if given;
+// root's machine-side (daemon) operations go straight to the daemon's
+// api.sock; everything else (and every request of other users) goes to
+// the CTL service's ctl.sock, which authorizes it and forwards daemon
+// operations over its link.
+func (e *env) socketFor(op api.Op) string {
+	switch {
+	case e.socket != "":
+		return e.socket
+	case os.Geteuid() == 0 && !op.Control():
+		return apiclient.DefaultSocket
+	default:
+		return apiclient.CTLSocket
+	}
+}
+
 // connect returns a connection and the envelope of a request: the local
 // socket with no envelope, or the remote listener with the session token.
-func (e *env) connect(withToken bool) (*apiclient.Client, apiclient.Envelope, error) {
+func (e *env) connect(op api.Op, withToken bool) (*apiclient.Client, apiclient.Envelope, error) {
 	if !e.remote.on() {
-		c, err := apiclient.Dial(e.socket)
+		c, err := apiclient.Dial(e.socketFor(op))
 		return c, apiclient.Envelope{}, err
 	}
 	c, err := e.remote.dial()
@@ -103,7 +119,7 @@ func (e *env) login() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			conn, env, err := e.connect(false)
+			conn, env, err := e.connect(api.OpIdentityLogin, false)
 			if err != nil {
 				return err
 			}
@@ -137,7 +153,7 @@ func (e *env) logout() *cobra.Command {
 			if tok == "" {
 				return usagef("not signed in")
 			}
-			conn, env, err := e.connect(false)
+			conn, env, err := e.connect(api.OpIdentityLogout, false)
 			if err != nil {
 				return err
 			}

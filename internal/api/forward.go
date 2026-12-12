@@ -16,6 +16,16 @@ import "encoding/json"
 // operation (the CTL service's link only).
 const OpAccessDescribe Op = "access.describe"
 
+// OpAccessClasses lists the policy class of every daemon operation (the
+// CTL service's link and local root only): the CTL service checks which
+// operations a permission may name.
+const OpAccessClasses Op = "access.classes"
+
+// ClassesResult maps each daemon operation to its policy class name.
+type ClassesResult struct {
+	Classes map[string]string `json:"classes"`
+}
+
 // Acting is the account a forwarded request runs for and the grant the
 // CTL service decided on. Only the CTL service's link may send one.
 type Acting struct {
@@ -53,6 +63,13 @@ type Grant struct {
 type DescribeParams struct {
 	Op     Op              `json:"op"`
 	Params json.RawMessage `json:"params"`
+}
+
+// Described is the answer to access.describe: the built-in class of the
+// operation and the facts of its target.
+type Described struct {
+	Class    string   `json:"class"`
+	Resource Resource `json:"resource"`
 }
 
 // Resource is what policy needs about the target of an operation.

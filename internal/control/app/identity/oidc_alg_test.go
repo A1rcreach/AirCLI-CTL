@@ -1,0 +1,339 @@
+package identity
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+)
+
+// provider is an OIDC module with the provider on and a client per
+// algorithm ("c-eddsa", "c-es256", "c-rs256"; the first has no algorithm
+// named: the default).
+type provider struct {
+	t       *testing.T
+	m       *Module
+	clk     *fakes.Clock
+	creds   *fakes.Creds
+	set     *testSettings
+	ctx     context.Context
+	root    module.Caller
+	ctl     module.Caller
+	secrets map[oidc.Alg]string
+}
+
+func clientOf(a oidc.Alg) string { return "c-" + strings.ToLower(string(a)) }
+
+func newProvider(t *testing.T) *provider {
+	m, clk := newModule(t)
+	p := &provider{t: t, m: m, clk: clk, creds: &fakes.Creds{}, set: m.Settings.(*testSettings), ctx: context.Background(),
+		root: RootCaller(), ctl: module.Caller{Via: ViaWeb}, secrets: map[oidc.Alg]string{}}
+	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, p.creds
+	for _, a := range oidc.Algs {
+		params := &api.OIDCClientCreateParams{ID: clientOf(a), RedirectURIs: []string{"https://app.example/cb"}, Account: "carol", SignAlg: string(a)}
+		if a == oidc.DefaultAlg {
+			params.SignAlg = ""
+		}
+		res, err := m.oidcClientCreate(call(p.ctx, p.root, params))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.secrets[a] = res.(api.OIDCClientCreated).Secret
+	}
+	if err := m.Sweep(p.ctx); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (p *provider) jwks() oidc.JWKSet {
+	p.t.Helper()
+	res, err := p.m.oidcJWKS(call(p.ctx, module.Caller{}, &api.Empty{}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.(oidc.JWKSet)
+}
+
+func (p *provider) keys(alg string) []api.OIDCKeyInfo {
+	p.t.Helper()
+	res, err := p.m.oidcKeyList(call(p.ctx, p.root, &api.OIDCKeyListParams{Alg: alg}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.([]api.OIDCKeyInfo)
+}
+
+func (p *provider) rotate(alg oidc.Alg) api.OIDCKeyInfo {
+	p.t.Helper()
+	res, err := p.m.oidcKeyRotate(call(p.ctx, p.root, &api.OIDCKeyRotateParams{Alg: string(alg)}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.(api.OIDCKeyInfo)
+}
+
+// clientToken gets an access token by client credentials.
+func (p *provider) clientToken(alg oidc.Alg) string {
+	p.t.Helper()
+	res, err := p.m.oidcToken(call(p.ctx, p.ctl, &api.OIDCTokenParams{GrantType: oidc.GrantClient, ClientID: clientOf(alg), ClientSecret: p.secrets[alg]}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.(api.OIDCTokenResult).AccessToken
+}
+
+// codeTokens runs the authorization code flow with PKCE.
+func (p *provider) codeTokens(alg oidc.Alg) api.OIDCTokenResult {
+	p.t.Helper()
+	verifier := strings.Repeat("v", 60)
+	out, err := p.m.oidcAuthorize(call(p.ctx, module.Caller{User: "bob", Role: "member"}, &api.OIDCAuthorizeParams{ClientID: clientOf(alg),
+		RedirectURI: "https://app.example/cb", Scope: "openid airctl", Nonce: "n", CodeChallenge: pkce(verifier), CodeChallengeMethod: "S256"}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	loc, _ := url.Parse(out.(api.OIDCAuthorizeResult).Location)
+	res, err := p.m.oidcToken(call(p.ctx, p.ctl, &api.OIDCTokenParams{GrantType: oidc.GrantCode, Code: loc.Query().Get("code"),
+		RedirectURI: "https://app.example/cb", CodeVerifier: verifier, ClientID: clientOf(alg), ClientSecret: p.secrets[alg]}))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return res.(api.OIDCTokenResult)
+}
+
+func oidcB64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
+
+func header(t *testing.T, token string) (alg, kid string) {
+	t.Helper()
+	b, err := oidcB64(strings.Split(token, ".")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h struct{ Alg, Kid string }
+	if err := json.Unmarshal(b, &h); err != nil {
+		t.Fatal(err)
+	}
+	return h.Alg, h.Kid
+}
+
+// The JWK set lists the live keys of all three algorithms, each with the
+// right key type, curve, alg, use and kid; discovery names the three.
+func TestOIDCJWKSAndDiscovery(t *testing.T) {
+	p := newProvider(t)
+	want := map[string][2]string{"EdDSA": {"OKP", "Ed25519"}, "ES256": {"EC", "P-256"}, "RS256": {"RSA", ""}}
+	set := p.jwks()
+	if len(set.Keys) != 3 {
+		t.Fatalf("%d keys, want one per algorithm", len(set.Keys))
+	}
+	for _, k := range set.Keys {
+		w, ok := want[k.Alg]
+		if !ok || k.Kty != w[0] || k.Crv != w[1] || k.Use != "sig" || k.Kid == "" {
+			t.Errorf("jwk %+v", k)
+		}
+		delete(want, k.Alg)
+	}
+	if len(want) != 0 {
+		t.Errorf("algorithms missing from the set: %v", want)
+	}
+	d, err := p.m.oidcDiscovery(call(p.ctx, module.Caller{}, &api.Empty{}))
+	if err != nil || strings.Join(d.(oidc.Discovery).SigningAlgs, ",") != "EdDSA,ES256,RS256" {
+		t.Fatalf("discovery %+v %v", d, err)
+	}
+	// the private halves are sealed, never stored as they are
+	var recs [][]byte
+	_ = p.m.Store.Read(p.ctx, func(r Repo) error {
+		ks, err := r.ListOIDCKeys()
+		for _, k := range ks {
+			recs = append(recs, k.Sealed)
+		}
+		return err
+	})
+	for _, sealed := range recs {
+		if _, err := x509.ParsePKCS8PrivateKey(sealed); err == nil || !bytes.HasPrefix(sealed, []byte("FAKECRED")) {
+			t.Fatal("a signing key is stored unsealed")
+		}
+		if _, err := x509.ParsePKCS8PrivateKey(p.creds.Decrypt(sealed)); err != nil {
+			t.Fatalf("a sealed key does not hold a PKCS #8 key: %v", err)
+		}
+	}
+}
+
+// Both flows sign with the algorithm of the client; the token names its
+// algorithm and a key of the JWK set, and acts as its account.
+func TestOIDCFlowsPerAlgorithm(t *testing.T) {
+	p := newProvider(t)
+	inSet := map[string]string{}
+	for _, k := range p.jwks().Keys {
+		inSet[k.Kid] = k.Alg
+	}
+	for _, alg := range oidc.Algs {
+		code := p.codeTokens(alg)
+		for name, tok := range map[string]string{"code": code.AccessToken, "id token": code.IDToken, "client credentials": p.clientToken(alg)} {
+			a, kid := header(t, tok)
+			if a != string(alg) || inSet[kid] != string(alg) {
+				t.Errorf("%s %s token: header alg %s kid %s (set says %q)", alg, name, a, kid, inSet[kid])
+			}
+		}
+		if s, err := p.m.Bearer(p.ctx, code.AccessToken, did.CTLService, "oidc"); err != nil || s.User != "bob" {
+			t.Errorf("%s: code token represents %+v %v", alg, s, err)
+		}
+		if s, err := p.m.Bearer(p.ctx, p.clientToken(alg), did.CTLService, "oidc"); err != nil || s.User != "carol" {
+			t.Errorf("%s: client credentials token represents %+v %v", alg, s, err)
+		}
+	}
+	// a client names an algorithm the provider does not sign with: refused
+	if _, err := p.m.oidcClientCreate(call(p.ctx, p.root, &api.OIDCClientCreateParams{ID: "bad", Public: true, RedirectURIs: []string{"https://a.example/cb"}, SignAlg: "HS256"})); err == nil {
+		t.Error("HS256 client accepted")
+	}
+	infos, _ := p.m.oidcClientList(call(p.ctx, p.root, &api.Empty{}))
+	for _, c := range infos.([]api.OIDCClientInfo) {
+		want := strings.ToUpper(strings.TrimPrefix(c.ID, "c-"))
+		if c.ID == "c-eddsa" {
+			want = "EdDSA"
+		}
+		if c.SignAlg != want {
+			t.Errorf("client %s signs with %s, want %s", c.ID, c.SignAlg, want)
+		}
+	}
+}
+
+// Rotation is per algorithm: the other algorithms' keys stay as they are,
+// the rotated-out key verifies during the grace period and not after it.
+func TestOIDCRotationPerAlgorithm(t *testing.T) {
+	p := newProvider(t)
+	cur := map[string]string{}
+	for _, a := range oidc.Algs {
+		ks := p.keys(string(a))
+		if len(ks) != 1 || !ks[0].Current || ks[0].Alg != string(a) {
+			t.Fatalf("%s keys %+v", a, ks)
+		}
+		cur[string(a)] = ks[0].ID
+	}
+	old := p.clientToken(oidc.ES256)
+	fresh := p.rotate(oidc.ES256)
+	if fresh.Alg != "ES256" || fresh.ID == cur["ES256"] {
+		t.Fatalf("rotated %+v", fresh)
+	}
+	for _, a := range []oidc.Alg{oidc.EdDSA, oidc.RS256} {
+		if ks := p.keys(string(a)); len(ks) != 1 || ks[0].ID != cur[string(a)] || !ks[0].Current {
+			t.Errorf("rotating ES256 touched %s: %+v", a, ks)
+		}
+	}
+	ks := p.keys("ES256")
+	if len(ks) != 2 || ks[0].ID != cur["ES256"] || ks[0].Current || !ks[1].Current || ks[1].ID != fresh.ID {
+		t.Fatalf("ES256 keys after rotate %+v", ks)
+	}
+	if want := p.clk.Now().Unix() + 600; ks[0].RetireAt != want {
+		t.Errorf("retire_at %d, want %d (rotation + 10 minute default)", ks[0].RetireAt, want)
+	}
+	if len(p.jwks().Keys) != 4 {
+		t.Errorf("the set has %d keys during the grace period, want 4", len(p.jwks().Keys))
+	}
+	// new tokens use the new key; the old token still verifies
+	if _, kid := header(t, p.clientToken(oidc.ES256)); kid != fresh.ID {
+		t.Errorf("new token signed by %s, not the rotated-in key", kid)
+	}
+	if _, err := p.m.Bearer(p.ctx, old, did.CTLService, "oidc"); err != nil {
+		t.Fatalf("token of the rotated-out key during the grace period: %v", err)
+	}
+	// (an access token lives 5 minutes, so from here the key is checked, not the token)
+	p.clk.Advance(599 * time.Second)
+	if keys, _, _ := p.m.publicKeys(p.ctx); keys[cur["ES256"]].Key == nil {
+		t.Fatal("the rotated-out key stopped verifying one second before its grace ends")
+	}
+	p.clk.Advance(time.Second)
+	if keys, _, _ := p.m.publicKeys(p.ctx); keys[cur["ES256"]].Key != nil {
+		t.Error("the rotated-out key still verifies after the grace period")
+	}
+	if n := len(p.jwks().Keys); n != 3 {
+		t.Errorf("the set has %d keys after the grace period, want 3", n)
+	}
+	if len(p.keys("ES256")) != 1 {
+		t.Errorf("the list shows the expired key: %+v", p.keys("ES256"))
+	}
+	for _, bad := range []string{"", "none", "hs256"} {
+		if _, err := p.m.oidcKeyRotate(call(p.ctx, p.root, &api.OIDCKeyRotateParams{Alg: bad})); err == nil {
+			t.Errorf("rotate with alg %q accepted", bad)
+		}
+	}
+}
+
+// The grace period is the oidc.key_grace_seconds setting read at the
+// moment of the question: shortening it ends the grace of keys already
+// rotated out, lengthening it brings back those the sweep has not deleted.
+func TestOIDCKeyGraceFollowsTheSetting(t *testing.T) {
+	p := newProvider(t)
+	verifies := func(kid string) bool {
+		keys, _, err := p.m.publicKeys(p.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := keys[kid]
+		return ok
+	}
+	for _, alg := range oidc.Algs {
+		old := p.keys(string(alg))[0].ID
+		p.rotate(alg)
+		p.clk.Advance(200 * time.Second)
+		if !verifies(old) {
+			t.Fatalf("%s: rotated-out key gone after 200s of a 600s grace", alg)
+		}
+		// shorten: 200s have passed, so a grace of 120s is already over
+		p.set.set(setting.OIDCKeyGrace, 120)
+		if verifies(old) {
+			t.Fatalf("%s: shortening the grace to 120s did not end it at once", alg)
+		}
+		for _, k := range p.jwks().Keys {
+			if k.Kid == old {
+				t.Fatalf("%s: JWKS still lists a key past its (shortened) grace", alg)
+			}
+		}
+		// lengthen: the row is still there (no sweep ran), so it verifies again
+		p.set.set(setting.OIDCKeyGrace, 3600)
+		if !verifies(old) {
+			t.Fatalf("%s: lengthening the grace did not bring the key back", alg)
+		}
+		if ks := p.keys(string(alg)); ks[0].ID != old || ks[0].RetireAt != p.clk.Now().Unix()-200+3600 {
+			t.Fatalf("%s: listed retire_at %+v", alg, ks)
+		}
+		// once the sweep deleted it (grace over under the setting then), it stays gone
+		p.set.set(setting.OIDCKeyGrace, 60)
+		if err := p.m.Sweep(p.ctx); err != nil {
+			t.Fatal(err)
+		}
+		p.set.set(setting.OIDCKeyGrace, 3600)
+		if verifies(old) {
+			t.Fatalf("%s: a key the sweep deleted came back", alg)
+		}
+		p.set.set(setting.OIDCKeyGrace, 600)
+	}
+}
+
+// Rotating also deletes the keys whose grace is over.
+func TestOIDCRotateSweepsExpiredKeys(t *testing.T) {
+	p := newProvider(t)
+	p.rotate(oidc.RS256)
+	p.clk.Advance(time.Hour)
+	p.rotate(oidc.RS256)
+	var n int
+	_ = p.m.Store.Read(p.ctx, func(r Repo) error { ks, err := r.ListOIDCKeys(); n = len(ks); return err })
+	if n != 4 { // EdDSA, ES256, and RS256 current + the one rotated out just now
+		t.Errorf("%d keys stored, want 4: the first RS256 key is deleted", n)
+	}
+	if got := len(p.keys("RS256")); got != 2 {
+		t.Errorf("RS256 keys listed: %d, want the current and the one rotated out just now", got)
+	}
+}

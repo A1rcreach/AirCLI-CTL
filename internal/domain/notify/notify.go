@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // Severity of a notification.
@@ -74,7 +74,7 @@ func (d Draft) Validate() error {
 		return fmt.Errorf("notification body exceeds %d bytes", MaxBody)
 	case strings.ContainsFunc(d.Body, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }):
 		return errors.New("notification body has control characters")
-	case service.CarriesSecret(d.Title) || service.CarriesSecret(d.Body):
+	case redact.Carries(d.Title) || redact.Carries(d.Body):
 		return errors.New("notification text looks like it carries a secret")
 	}
 	switch d.Audience.Kind {

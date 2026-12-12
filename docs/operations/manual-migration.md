@@ -11,7 +11,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
 | `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as approve` / `sandbox approve`（旧批准绑定的是旧 spec，不能沿用） |
 | `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 无（管理员是持有内置角色 `admin` 的账号） | 为每个管理员 `airctl identity account create NAME --role admin --host 主机账号`（root 本身无需账号） |
-| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_roles`、`policy_permissions`（建库时种自定义角色 `operator`：对普通服务 start/stop/restart/backup 与 `monitor.check`） | 运维人员 `airctl identity account create NAME --role operator --host 主机账号`；其他组合 `airctl policy role create R` + `airctl policy grant R --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_roles`、`policy_permissions`（在 CTL 服务的 ctl.db；不预置自定义角色） | 先 `airctl policy role create R` + `airctl policy grant R --ops …`，再 `airctl identity account create NAME --role R --host 主机账号`；其他组合 `airctl policy role create R` + `airctl policy grant R --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
@@ -48,12 +48,12 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 ### 3.1 服务操作授权（策略收紧）
 
-旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（uid 0、管理组、管理用户）和被授权的组能操作服务。安装时自动种一条授权：`ops` 组可对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup` 与 `monitor.check`（部署后健康检查）。
+旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（root 与持有 `admin` 角色的账号）能操作服务；不预置任何自定义角色。要让运维人员对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup` 与 `monitor.check`，由管理员建角色并授权。
 
 1. 列出旧版实际在用服务操作的人/组（旧审计 `audit.jsonl` 中 `op` 以 `service.` 开头的记录）。
 2. 为每个需要的组授权，例如：`airctl policy grant devs --ops service.* --kinds server,workspace --note "旧版普通服务操作"`；只给特定服务：`--services a,b`；需要覆盖非普通服务时才加 `--allow-privileged`（慎用）。
 3. 用 `airctl policy explain --as USER OP SERVICE` 逐个核对决定与规则；`airctl policy show` 查看全部授权，`airctl policy revoke ID` 撤销。
-4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），运维人员通过绑定了主机账号、持有 `operator` 角色的账号操作服务；主机用户组不再参与授权。
+4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），运维人员通过绑定了主机账号、持有管理员所建自定义角色的账号操作服务；主机用户组不再参与授权。
 
 ### 3.2 komari-agent（专用账号 + 新 token）
 
@@ -209,19 +209,14 @@ CREATE TABLE policy_permissions(
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX policy_permissions_role ON policy_permissions(role);
-INSERT INTO policy_roles(name,note,created_by,created_at) VALUES('operator','seeded at creation','airctl',strftime('%s','now'));
-INSERT INTO policy_permissions(role,ops,selector,note,created_by,created_at)
-  VALUES('operator','["monitor.check","service.backup","service.restart","service.start","service.stop"]',
-         '{"names":null,"kinds":null,"plain_only":true}','seeded at creation','airctl',strftime('%s','now'));
 -- 保留已有口令与 TOTP：账号名沿用旧用户名，角色先给 member，暂不绑定主机账号
 INSERT INTO identity_accounts(user,role,hash,totp_secret,totp_pending,totp_last_step,created_at,updated_at)
   SELECT user,'member',hash,totp_secret,totp_pending,totp_last_step,updated_at,updated_at FROM identity_accounts_old;
 DROP TABLE identity_accounts_old;
 DELETE FROM identity_sessions;
-UPDATE notifications SET audience_kind='role', audience='operator' WHERE audience_kind='group';
 ```
 
-3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account set-role NAME admin`；旧 `ops` 组成员 `airctl identity account set-role NAME operator`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员直接 `airctl identity account create NAME --role operator --host 主机账号`。
+3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account set-role NAME admin`；旧 `ops` 组成员先 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role NAME R`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
 4. `airctl identity account list` 核对；`airctl policy explain --subject NAME OP 资源` 抽查。
 
 ### 7.6 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）
@@ -270,7 +265,7 @@ CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <
 
 ### 7.7 远程 CLI（可选，无 schema 变更）
 
-要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:root`，`chmod 600`），在 `/etc/airctl/config.json` 加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启守护进程。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
+要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:<CTL 服务账号的主组>`，`chmod 640`）；在守护进程配置 `/etc/airctl/config.json` 加 `"remote_cli": {"key_file": "/etc/airctl/remote.key"}`（轮换用），在 CTL 服务配置加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启两者。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
 ### 7.8 `web` 段新增必填字段 `ctl_unit`
 

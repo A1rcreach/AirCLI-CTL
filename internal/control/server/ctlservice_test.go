@@ -1,9 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,45 +13,45 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 type sent struct {
-	env    apiclient.Envelope
-	op     api.Op
-	params string
+	token, via, confirm string
+	op                  api.Op
+	params              string
 }
 
-// fakeDaemon records calls and answers like the daemon would.
+// fakeDaemon records the requests the server dispatches and answers like
+// the control plane would.
 type fakeDaemon struct {
 	calls []sent
-	err   error
+	err   *api.Error
 }
 
-type fakeConn struct{ d *fakeDaemon }
-
-func (c fakeConn) Close() error { return nil }
-func (c fakeConn) CallAs(env apiclient.Envelope, op api.Op, params any, out any) error {
-	b, _ := json.Marshal(params)
-	c.d.calls = append(c.d.calls, sent{env, op, string(b)})
-	if c.d.err != nil {
-		return c.d.err
+func (d *fakeDaemon) dispatch(_ context.Context, c module.Caller, _ string, req api.Request, send func(api.Response) bool) {
+	d.calls = append(d.calls, sent{strings.TrimPrefix(c.User, "acct:"), c.Via, req.Confirm, req.Op, string(req.Params)})
+	if d.err != nil {
+		send(api.Response{ID: req.ID, Error: d.err})
+		return
 	}
 	var res any = map[string]string{"user": "alice"}
-	if op == api.OpIdentityLogin {
+	if req.Op == api.OpIdentityLogin {
 		res = api.LoginResult{User: "alice", Token: "tok-1", ExpiresAt: 2000000000}
 	}
-	if out == nil {
-		return nil
-	}
-	b, _ = json.Marshal(res)
-	return json.Unmarshal(b, out)
+	b, _ := json.Marshal(res)
+	send(api.Response{ID: req.ID, OK: true, Result: b})
+}
+
+// bearer stands for identity.Bearer: the caller names its token.
+func bearer(_ context.Context, token, delegate, via string) (module.Caller, error) {
+	return module.Caller{User: "acct:" + token, Delegate: delegate, Via: via}, nil
 }
 
 func newServer() (*Server, *fakeDaemon) {
 	d := &fakeDaemon{}
-	return &Server{AllowedHosts: []string{"ctl.example"}, Dial: func() (Caller, error) { return fakeConn{d}, nil }}, d
+	return &Server{AllowedHosts: []string{"ctl.example"}, Dispatch: d.dispatch, Bearer: bearer, NewID: func() string { return "r1" }}, d
 }
 
 func do(s *Server, method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {
@@ -86,7 +86,7 @@ func TestLoginSetsCookieAndForwardsToken(t *testing.T) {
 	if len(ck) != 1 || ck[0].Value != "tok-1" || !ck[0].HttpOnly || !ck[0].Secure || ck[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookie %+v", ck)
 	}
-	if d.calls[0].op != api.OpIdentityLogin || d.calls[0].env.Token != "" || d.calls[0].env.Via != Via {
+	if d.calls[0].op != api.OpIdentityLogin || d.calls[0].token != "" || d.calls[0].via != Via {
 		t.Errorf("login call %+v", d.calls[0])
 	}
 	w = do(s, http.MethodPost, "/api/op/secret.delete", `{"name":"x"}`, map[string]string{"Cookie": SessionCookie + "=tok-1", ConfirmHeader: "hold:secret.delete"})
@@ -94,7 +94,7 @@ func TestLoginSetsCookieAndForwardsToken(t *testing.T) {
 		t.Fatalf("op %d %s", w.Code, w.Body)
 	}
 	c := d.calls[1]
-	if c.op != api.OpSecretDelete || c.env.Token != "tok-1" || c.env.Confirm != "hold:secret.delete" || c.env.Via != Via || c.params != `{"name":"x"}` {
+	if c.op != api.OpSecretDelete || c.token != "tok-1" || c.confirm != "hold:secret.delete" || c.via != Via || c.params != `{"name":"x"}` {
 		t.Errorf("forwarded %+v", c)
 	}
 	w = do(s, http.MethodPost, "/api/logout", "{}", map[string]string{"Cookie": SessionCookie + "=tok-1"})
@@ -143,7 +143,7 @@ func TestRequestsRefusedBeforeTheDaemon(t *testing.T) {
 		}
 	}
 	if len(d.calls) != 0 {
-		t.Errorf("refused requests reached the daemon: %+v", d.calls)
+		t.Errorf("refused requests reached the dispatcher: %+v", d.calls)
 	}
 }
 
@@ -158,7 +158,7 @@ func TestErrorMapping(t *testing.T) {
 	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 403 {
 		t.Errorf("denied: %d", w.Code)
 	}
-	d.err = &apiclient.UnavailableError{Err: errors.New("down")}
+	d.err = &api.Error{Code: api.CodeUnavailable, Message: "the daemon is unavailable: dial"}
 	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 503 {
 		t.Errorf("unavailable: %d", w.Code)
 	}

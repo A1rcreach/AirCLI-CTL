@@ -95,9 +95,9 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.SetOut(out)
-	root.PersistentFlags().StringVar(&e.socket, "socket", apiclient.DefaultSocket, "daemon socket")
+	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the CTL service's "+apiclient.CTLSocket+"; root's machine-side requests: the daemon's "+apiclient.DefaultSocket+")")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
-	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote daemon's CLI listener host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
+	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote CTL service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
 	root.PersistentFlags().StringVar(&e.remote.keyFile, "link-key", os.Getenv("AIRCTL_LINK_KEY"), "link key file admitting --remote connections (default AIRCTL_LINK_KEY; yours, mode 0600)")
 	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
@@ -144,7 +144,7 @@ func usagef(format string, a ...any) error { return &usageError{fmt.Sprintf(form
 
 // call sends one request and renders the result with render (or JSON).
 func (e *env) call(op api.Op, params any, out any, render func()) error {
-	c, env, err := e.connect(true)
+	c, env, err := e.connect(op, true)
 	if err != nil {
 		return err
 	}

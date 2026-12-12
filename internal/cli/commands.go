@@ -96,7 +96,7 @@ func (e *env) printEvent(ev api.Event) {
 }
 
 func (e *env) follow(since int64) error {
-	c, err := apiclient.Dial(e.socket)
+	c, err := apiclient.Dial(e.socketFor(api.OpSystemEvents))
 	if err != nil {
 		return err
 	}
@@ -608,12 +608,12 @@ func (e *env) systemCmd() *cobra.Command {
 				d, c := r.Daemon, r.CTL
 				rows := [][]string{{"daemon", "root", d.Root}, {"daemon", "socket", d.Socket}, {"daemon", "unit_dir", d.UnitDir},
 					{"daemon", "reconcile_interval_seconds", fmt.Sprint(d.ReconcileIntervalSeconds)},
-					{"daemon", "remote_cli_listen", d.RemoteCLIListen}, {"daemon", "remote_cli_session_ttl_seconds", fmt.Sprint(d.RemoteCLISessionTTL)},
+					{"daemon", "ctl_unit", d.CTLUnit}, {"daemon", "ctl_user", d.CTLUser},
 					{"ctl", "configured", fmt.Sprint(c.Configured)}}
 				if c.Configured {
-					rows = append(rows, []string{"ctl", "unit", c.Unit}, []string{"ctl", "delegate_user", c.DelegateUser},
-						[]string{"ctl", "session_ttl_seconds", fmt.Sprint(c.SessionTTLSeconds)}, []string{"ctl", "read_only", fmt.Sprint(c.ReadOnly)},
-						[]string{"ctl", "link_mode", c.LinkMode}, []string{"ctl", "link_listen", c.LinkListen}, []string{"ctl", "oidc_issuer", c.OIDCIssuer})
+					rows = append(rows, []string{"ctl", "session_ttl_seconds", fmt.Sprint(c.SessionTTLSeconds)}, []string{"ctl", "read_only", fmt.Sprint(c.ReadOnly)},
+						[]string{"ctl", "link_mode", c.LinkMode}, []string{"ctl", "link_listen", c.LinkListen}, []string{"ctl", "oidc_issuer", c.OIDCIssuer},
+						[]string{"ctl", "remote_cli_listen", c.RemoteCLIListen}, []string{"ctl", "remote_cli_session_ttl_seconds", fmt.Sprint(c.RemoteCLISessionTTL)})
 				}
 				for _, l := range r.Links {
 					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("current %d, previous %d", l.Current, l.Previous)})

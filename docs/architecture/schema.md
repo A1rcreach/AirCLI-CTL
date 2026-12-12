@@ -127,7 +127,9 @@ CREATE TABLE notification_deliveries(  -- 非 inbox 通道的投递记录（首�
   PRIMARY KEY(notification_id, channel));
 
 -- journal / 审计 / 事件 ----------------------------------------------------
-CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
+CREATE TABLE operations(id TEXT PRIMARY KEY,
+  idem_key TEXT NOT NULL DEFAULT '',                -- CTL 服务 plan 的幂等键；守护进程自己发起的操作为空
+  type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL,          -- 敏感 op 只存 Redacted 计划
   undo TEXT NOT NULL DEFAULT '[]',
   staging TEXT NOT NULL DEFAULT '',                 -- state/staging/<id>（Begin 后才创建）
@@ -135,6 +137,7 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NO
   error TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
+CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';  -- 同一个键只建一个操作（plan.query 按它查）
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
   pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL,
   request_sha256 TEXT NOT NULL,                     -- 敏感 op：Redacted 请求的摘要

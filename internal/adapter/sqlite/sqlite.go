@@ -156,11 +156,12 @@ CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, channel));
-CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
+CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
   principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
+CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
   pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
@@ -806,17 +807,17 @@ func (t *txn) DeletePermission(id int64) error {
 
 // ---- operations ----
 
-const opCols = `id,type,subject,state,plan,undo,principal_uid,error,created_at,updated_at`
+const opCols = `id,idem_key,type,subject,state,plan,undo,principal_uid,error,created_at,updated_at`
 
 func scanOp(sc interface{ Scan(...any) error }) (port.Operation, error) {
 	var o port.Operation
-	err := sc.Scan(&o.ID, &o.Type, &o.Subject, &o.State, &o.Plan, &o.Undo, &o.PrincipalUID, &o.Error, &o.CreatedAt, &o.UpdatedAt)
+	err := sc.Scan(&o.ID, &o.Key, &o.Type, &o.Subject, &o.State, &o.Plan, &o.Undo, &o.PrincipalUID, &o.Error, &o.CreatedAt, &o.UpdatedAt)
 	return o, notFound(err)
 }
 
 func (t *txn) InsertOp(o port.Operation) error {
-	_, err := t.exec(`INSERT INTO operations(`+opCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		o.ID, o.Type, o.Subject, o.State, o.Plan, o.Undo, o.PrincipalUID, o.Error, o.CreatedAt, o.UpdatedAt)
+	_, err := t.exec(`INSERT INTO operations(`+opCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		o.ID, o.Key, o.Type, o.Subject, o.State, o.Plan, o.Undo, o.PrincipalUID, o.Error, o.CreatedAt, o.UpdatedAt)
 	return err
 }
 
@@ -830,6 +831,10 @@ func (t *txn) UpdateOp(o port.Operation) error {
 
 func (t *txn) GetOp(id string) (port.Operation, error) {
 	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE id=?`, id))
+}
+
+func (t *txn) OpByKey(key string) (port.Operation, error) {
+	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE idem_key=? AND idem_key<>''`, key))
 }
 
 func (t *txn) UnfinishedOps() ([]port.Operation, error) {

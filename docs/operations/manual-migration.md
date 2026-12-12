@@ -257,6 +257,17 @@ CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by T
 
 表是空的就全部用默认值。当前只有 `oidc.key_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set oidc.key_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
 
+### 7.6.2 `operations` 增加幂等键 `idem_key`
+
+已有数据库（root，守护进程停止时，先确认 `airctl status` 没有未完成的操作）执行：
+
+```sql
+ALTER TABLE operations ADD COLUMN idem_key TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
+```
+
+这条语句只写在部署说明里，代码不做任何迁移；新库按新 DDL 直接建。
+
 ### 7.7 远程 CLI（可选，无 schema 变更）
 
 要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:root`，`chmod 600`），在 `/etc/airctl/config.json` 加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启守护进程。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。

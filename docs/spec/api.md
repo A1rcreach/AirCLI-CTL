@@ -91,6 +91,7 @@
 | `notify.read` | self-or-admin | 本地写 | `{ids}` |
 | `notify.read_all` | self-or-admin | 本地写 | `{}` |
 | `notify.unread` | self-or-admin | 本地写 | `{ids}` |
+| `plan.query` | admin-only |  | `{idempotency_key}` |
 | `policy.explain` | public-read |  | `{subject, op, resource}` |
 | `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
 | `policy.revoke` | admin-only | 写（journal） | `{id}` |

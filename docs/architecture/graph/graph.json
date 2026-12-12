@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1785
+      "loc": 1942
     },
     {
       "level": 1,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 1064
+      "loc": 1070
     },
     {
       "level": 3,
@@ -55,7 +55,7 @@
       ],
       "z": 270,
       "packages": 36,
-      "loc": 6845
+      "loc": 6850
     },
     {
       "level": 4,
@@ -69,7 +69,7 @@
       ],
       "z": 360,
       "packages": 22,
-      "loc": 11559
+      "loc": 11625
     },
     {
       "level": 5,
@@ -577,7 +577,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1595,
+      "loc": 1600,
       "testLoc": 228,
       "files": [
         {
@@ -590,7 +590,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 1267
+          "loc": 1272
         }
       ],
       "external": [
@@ -764,8 +764,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1569,
-      "testLoc": 86,
+      "loc": 1726,
+      "testLoc": 130,
       "files": [
         {
           "name": "builtin.go",
@@ -789,7 +789,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 931
+          "loc": 932
+        },
+        {
+          "name": "plan.go",
+          "loc": 156
         },
         {
           "name": "settings.go",
@@ -1051,8 +1055,8 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 495,
-      "testLoc": 111,
+      "loc": 540,
+      "testLoc": 168,
       "files": [
         {
           "name": "crash_off.go",
@@ -1068,10 +1072,10 @@
         },
         {
           "name": "journal.go",
-          "loc": 377
+          "loc": 422
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 12,
       "x": -19,
       "y": 32.9,
@@ -1423,7 +1427,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 342,
+      "loc": 363,
       "testLoc": 0,
       "files": [
         {
@@ -1436,7 +1440,7 @@
         },
         {
           "name": "system.go",
-          "loc": 241
+          "loc": 262
         }
       ],
       "imports": 8,
@@ -1510,7 +1514,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 1955,
-      "testLoc": 119,
+      "testLoc": 121,
       "files": [
         {
           "name": "commands.go",
@@ -2070,7 +2074,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 36,
+      "importedBy": 37,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2105,7 +2109,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 1064,
+      "loc": 1070,
       "testLoc": 0,
       "files": [
         {
@@ -2166,7 +2170,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 229
+          "loc": 235
         },
         {
           "name": "setting.go",
@@ -2536,7 +2540,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
       "loc": 324,
-      "testLoc": 2146,
+      "testLoc": 2171,
       "files": [
         {
           "name": "world.go",
@@ -3296,6 +3300,10 @@
     {
       "from": "internal/app/install",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/journal",
+      "to": "internal/fault"
     },
     {
       "from": "internal/app/journal",
@@ -4148,9 +4156,9 @@
   ],
   "stats": {
     "packages": 92,
-    "loc": 31726,
-    "testLoc": 7751,
-    "edges": 392,
+    "loc": 31960,
+    "testLoc": 7879,
+    "edges": 393,
     "violations": 0,
     "unassigned": 0
   }

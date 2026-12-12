@@ -384,7 +384,7 @@
 | 日志与恢复（`operations` + `Recoverer`） | 守护进程的每个机器改动：先写计划，副作用之前先写撤销步骤 | kill -9 后启动即可恢复到一致状态；崩溃测试按操作 × 状态点覆盖 |
 | 先回执再重启（`SelfRestart`） | `system.ctl.restart`、`gateway.restart`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
 | 命令对象（`journal.Change`，改名后在 `app/oplog`） | 跨对象的原子改动（删服务连带删审批对应的 drop-in） | 一次提交、一次恢复 |
-| 幂等键 + 期望摘要（乐观并发） | 链路信封；角色版本的 `expect_version` | CTL 服务重试不会做两遍；并发修改不会互相覆盖 |
+| 幂等键 + 期望摘要（乐观并发） | plan（一组意图整组原子执行，幂等键查重，`plan.query` 补查）；角色版本的 `expect_version` | CTL 服务重试不会做两遍；并发修改不会互相覆盖 |
 
 明确不用的：插件式运行时加载（Go plugin、dlopen）、通用事件总线跨进程、ORM、依赖注入框架。
 
@@ -526,7 +526,7 @@ flowchart TD
 | 数据面应用 | `internal/app/*`（`dispatch`、`execlog`、`oplog`、`owned`、`outbox`、`fswatch`、`linkca` 与意图处理器）、`internal/domain/machine`、`internal/port`、`internal/adapter/sqlite` | 底线检查、记账、恢复 | 第三道边界：机器安全底线 |
 | SPI 与实现 | `internal/spi`、`internal/host/*`、`internal/primitive/*` | 碰机器 | 无业务名词 |
 
-数据流向：读请求 CTL 服务 → 自己的库（必要时 `state.*` 意图读机器）；写请求 CTL 服务 → 审计意图 → 渲染 → 链路意图 → `exec_log` → `operations` → SPI → 提交 `owned` 与 `events` → 回复（含 `exec_log` seq）→ CTL 审计结果；机器变化守护进程 → `events` → CTL 服务按游标取件 → 监控结论与通知。
+数据流向：读请求 CTL 服务 → 自己的库（必要时 `state.*` 读机器）；写请求 CTL 服务 → 审计 intent（写不进即拒绝）→ 渲染成 plan（一组意图 + 幂等键）→ 链路 `plan.apply` → `exec_log` → `operations`（整组原子执行，失败按撤销步骤整组回滚）→ SPI → 提交 `owned` 与 `events` → 回复（含 `exec_log` seq）→ CTL 提交业务数据并写审计 result；CTL 服务在回复之前停止的，重启后用幂等键调 `plan.query` 补提交或记失败；机器变化守护进程 → `events` → CTL 服务按游标取件 → 监控结论与通知。
 
 ---
 
@@ -541,7 +541,7 @@ flowchart TD
 | `T-01` 控制面代码树与层规则 | D-1、D-16 | 新增 `internal/control/{domain,port,app,adapter/sqlite,server}`；`internal/archtest/layers.go`、`archtest.go` 加规则 `control-imports`（控制面不能 import `internal/app/**`、`internal/spi`、`internal/host/**`、`internal/daemon`）与 `daemon-imports`（数据面不能 import `internal/control/**`） | — | `TestLayerTable`、`TestRepositoryFollowsArchitecture`；`TestCheckerCatchesViolations` 新增正反例 |
 | `T-02` CTL 服务自有库 | D-2 | 新增 `internal/control/adapter/sqlite`（第 2.2 节归 CTL 服务的表 + `policy_role_versions`、`policy_assignments`、`host_users`、`host_groups`、`event_cursor`）；`airctl.service` 的 `StateDirectory=airctl` | — | 新增 `TestCTLSchemaFresh`（新库建表、重开不重建）；库文件 0600、目录 0700 的检查 |
 | `T-03` 守护进程 8 张表 | D-2 | `internal/adapter/sqlite/sqlite.go`、`sqlite_test.go`、`busy_test.go`；`internal/port/*` | 删除 `identity_*`、`policy_*`、`approvals`、`drift_state`、`secret*`、`groups`、`users`、`sshkeys`、`gateway_sites`、`monitor_findings`、`notification*`、`audit`、`settings` 的 DDL 与仓库代码；`monitor_items`/`monitor_scans` 改名 `fs_items`/`fs_scans` | 新增 `TestDaemonSchemaTables` 断言恰好 8 张表；`rg 'CREATE TABLE' internal/adapter/sqlite` 只出现这 8 个名字 |
-| `T-04` 链路意图协议 | D-1、D-16 | `internal/api/link.go`、`wire.go`、`ops.go`（意图信封、幂等键、期望摘要，daemon-spi.md 第 7 节） | 守护进程上的业务操作名（`service.*`、`identity.*`、`policy.*` 等）从守护进程的操作表删除 | 新增 `TestIntentEnvelopeStrict`（未知字段、未知意图拒绝）；`TestIdempotencyKey` |
+| `T-04` 链路意图协议 | D-1、D-16 | `internal/api/plan.go`（plan：一组意图 + 幂等键 + 每步期望摘要，严格解码）、`ops.go`；`operations.idem_key` 与 `journal.BeginKeyed`；链路操作 `plan.query`（按幂等键查结果，daemon-spi.md 第 7 节） | 守护进程上的业务操作名（`service.*`、`identity.*`、`policy.*` 等）随模块搬迁从守护进程的操作表删除 | `TestIntentEnvelopeStrict`（未知字段、未知意图、读意图、坏键拒绝）；`TestIdempotencyKey`（同键只建一个操作）；`TestPlanQuery` |
 | `T-05` 业务模块搬到控制面 | 条目 1、D-1 | `internal/app/{identity,policy,authz,notify,audit,secret,service/approval,gateway,monitor,account,sshkey,settings}`、`internal/domain/{account,identity,oidc,notify,secretref,sshkey,service,gateway,monitor,audit,access}` → `internal/control/...`；`internal/adapter/{argon2id,channel,sshkeygen}` → 控制面 | 守护进程侧这些包整体删除；`domain/access` 缩成 `domain/machine.Caller` | `rg -l 'app/identity|app/policy|app/authz' internal/app internal/daemon cmd/airctl/daemon.go` 为空；`internal/testkit/world` 的对应用例迁到控制面后全部通过 |
 | `T-06` 数据面协调层 | D-2、D-8 | `internal/app/journal` → `app/oplog`；`app/reconcile` → `app/owned`；`app/event` → `app/outbox`；新增 `app/execlog`、`app/fswatch`（由 `app/monitor` 的扫描部分来） | 旧包名不留 | 崩溃套件 `test/acceptance/zz_crash_test.go` 在 harness 中全绿；新增 `TestOwnedCommitSameTx` |
 | `T-07` 发件箱与取件游标 | D-2、第 9 章 | `app/outbox`；`internal/control/app/ingest`（新增）；意图 `events.fetch`、`events.ack` | `app/event` 的进程内总线跨模块订阅 | 新增 `TestOutboxCursorResume`（CTL 服务重启后从游标补取、不重复不丢） |

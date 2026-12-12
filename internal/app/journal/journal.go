@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -121,6 +122,17 @@ func (s Scope[R]) Begin(ctx context.Context, typ, subject string, uid uint32, pl
 	return s.j.begin(ctx, typ, subject, uid, plan, c)
 }
 
+// BeginKeyed is Begin under a plan's idempotency key: when the key
+// already started an operation, it records nothing and returns that
+// operation as prior (op is nil).
+func (s Scope[R]) BeginKeyed(ctx context.Context, key, typ, subject string, uid uint32, plan any, check func(R) error) (op *Op, prior *port.Operation, err error) {
+	var c func(port.Tx) error
+	if check != nil {
+		c = func(tx port.Tx) error { return check(s.view(tx)) }
+	}
+	return s.j.beginKeyed(ctx, key, typ, subject, uid, plan, c)
+}
+
 // Change defers fn to an operation's commit.
 func (s Scope[R]) Change(fn func(R) error) Change {
 	return Change{func(tx port.Tx) error { return fn(s.view(tx)) }}
@@ -175,16 +187,38 @@ func (o *Op) ID() string { return o.rec.ID }
 func (o *Op) Record() port.Operation { return o.rec }
 
 func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, error) {
+	o, _, err := j.beginKeyed(ctx, "", typ, subject, uid, plan, check)
+	return o, err
+}
+
+// beginKeyed records a planned operation under an idempotency key. When
+// the key already started an operation, nothing is recorded and that
+// operation is returned instead (the caller answers with its outcome and
+// does not run anything). The lookup and the insert share one
+// transaction, and the key is unique in the table, so two plans under one
+// key never both run.
+func (j *Journal) beginKeyed(ctx context.Context, key, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, *port.Operation, error) {
 	if _, ok := j.recoverers[typ]; !ok {
-		return nil, fmt.Errorf("operation type %s has no recoverer", typ)
+		return nil, nil, fmt.Errorf("operation type %s has no recoverer", typ)
 	}
 	pb, err := json.Marshal(plan)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := j.clock.Now().Unix()
-	o := &Op{j: j, rec: port.Operation{ID: j.ids.New(), Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
+	var prior *port.Operation
+	o := &Op{j: j, rec: port.Operation{ID: j.ids.New(), Key: key, Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
 	err = j.store.Write(ctx, func(tx port.Tx) error {
+		if key != "" {
+			got, err := tx.OpByKey(key)
+			if err == nil {
+				prior = &got
+				return nil
+			}
+			if !errors.Is(err, fault.NotFound) {
+				return err
+			}
+		}
 		if check != nil {
 			if err := check(tx); err != nil {
 				return err
@@ -192,11 +226,22 @@ func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, pl
 		}
 		return tx.InsertOp(o.rec)
 	})
-	if err != nil {
-		return nil, err
+	if err != nil || prior != nil {
+		return nil, prior, err
 	}
 	crashpoint(typ, Planned)
-	return o, nil
+	return o, nil, nil
+}
+
+// ByKey returns the operation an idempotency key started.
+func (j *Journal) ByKey(ctx context.Context, key string) (port.Operation, error) {
+	var op port.Operation
+	err := j.store.Read(ctx, func(tx port.Tx) error {
+		var err error
+		op, err = tx.OpByKey(key)
+		return err
+	})
+	return op, err
 }
 
 // BackupDir returns (creating) <state>/backups/<op id>.

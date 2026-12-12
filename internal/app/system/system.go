@@ -31,6 +31,11 @@ type OpStats interface {
 	Counts(ctx context.Context) (port.OpCounts, error)
 }
 
+// PlanLookup finds the operation a plan's idempotency key started.
+type PlanLookup interface {
+	ByKey(ctx context.Context, key string) (port.Operation, error)
+}
+
 // AuditChain verifies the audit chain.
 type AuditChain interface {
 	Verify(ctx context.Context) (api.AuditVerifyResult, error)
@@ -48,6 +53,7 @@ type Module struct {
 	Units    port.TransientRunner
 	Packages port.Packages
 	Stats    OpStats
+	Plans    PlanLookup
 	Audit    AuditChain
 	Drift    DriftCount
 	Log      EventLog
@@ -86,12 +92,27 @@ func (m *Module) Ops() []module.OpDef {
 		// (a crash before the commit rolls back: nothing was restarted)
 		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRestart,
 			Recover: journal.Recoverer{}},
+		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)
 				return err == nil && ok, journal.Change{}, err
 			}}},
 	}
+}
+
+// planQuery answers what became of a plan: the CTL service asks after a
+// restart, for a plan it sent but never saw the reply of.
+func (m *Module) planQuery(c *module.Call) (any, error) {
+	p := c.Params.(*api.PlanQueryParams)
+	if !api.ValidKey(p.Key) {
+		return nil, fault.New(fault.Invalid, "bad idempotency key")
+	}
+	op, err := m.Plans.ByKey(c.Ctx, p.Key)
+	if err != nil {
+		return nil, err
+	}
+	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error}, nil
 }
 
 func (m *Module) health(c *module.Call) (any, error) {

@@ -15,7 +15,10 @@ import (
 
 // Operation is one journal entry.
 type Operation struct {
-	ID           string
+	ID string
+	// Key is the idempotency key of the plan that started the operation
+	// ("" for an operation the daemon started itself).
+	Key          string
 	Type         string
 	Subject      string
 	State        string
@@ -210,6 +213,9 @@ type OpRepo interface {
 	InsertOp(op Operation) error
 	UpdateOp(op Operation) error
 	GetOp(id string) (Operation, error)
+	// OpByKey finds the operation a plan's idempotency key started
+	// (fault.NotFound when there is none).
+	OpByKey(key string) (Operation, error)
 	UnfinishedOps() ([]Operation, error)
 	CountOps() (OpCounts, error)
 }

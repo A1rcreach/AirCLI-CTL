@@ -232,6 +232,7 @@ var Ops = map[Op]Spec{
 	OpSystemSettingsSet:  {New: p[SettingSetParams]()},
 
 	OpAptInstall: {New: p[AptInstallParams]()},
+	OpPlanQuery:  {New: p[PlanQueryParams]()},
 
 	OpAuditList:   {New: p[AuditListParams]()},
 	OpAuditVerify: {New: p[Empty]()},

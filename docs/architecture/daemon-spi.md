@@ -549,51 +549,63 @@ sequenceDiagram
     participant A as 链路准入
     participant D as 分派
     participant X as exec_log
-    participant H as 意图处理器
+    participant H as plan 执行器
     participant O as operations / owned
     participant S as SPI 实现
-    C->>A: 帧（链路密钥或客户端证书）
+    C->>C: 审计 intent（写不进 → 拒绝）
+    C->>A: plan（幂等键 + 一组意图）
     A->>D: Caller = ctl-link
-    D->>D: 严格解码、机器安全底线、幂等键
+    D->>D: 严格解码、机器安全底线（逐个意图）
     D->>X: 意图（写不进 → AIR-INTERNAL，什么都不做）
-    D->>H: 处理意图
-    H->>O: Begin（计划）
-    H->>O: 撤销步骤（备份旧 drop-in）
-    H->>S: UnitFiles.WriteDropIn
-    H->>S: Units.DaemonReload / Restart
-    H->>O: Commit + 更新 owned（同一事务）
+    D->>H: 执行 plan
+    H->>O: Begin（同一事务里查幂等键：已有就直接返回那次的结果）
+    loop 每个意图
+        H->>O: 撤销步骤（先记下，例如备份旧 drop-in）
+        H->>S: UnitFiles.WriteDropIn、Units.Restart …
+    end
+    H->>O: Commit + 更新 owned、services（同一事务）
     H-->>D: 结果
     D->>X: 结果（引用意图的 seq）
-    D-->>C: 回复（含 exec_log seq）
+    D-->>C: 回复（op_id、状态、exec_log seq）
+    C->>C: 提交业务数据 + 审计 result
 ```
 
-崩溃时：`operations` 里没完成的改动在启动时按撤销步骤恢复；`exec_log` 里只有意图、没有结果的记录在恢复之后补一条“守护进程在结果写入前停止”的结果；CTL 服务从 `events` 里看到恢复事件。
+崩溃时：
+- 守护进程中途停止：`operations` 里没完成的 plan 在启动时按撤销步骤整组回滚（或由恢复器确认已经完成后提交）；`exec_log` 里只有意图、没有结果的记录在恢复之后补一条“守护进程在结果写入前停止”的结果；CTL 服务从 `events` 里看到恢复事件。
+- CTL 服务在发出 plan 之后、提交自己的数据之前停止：它的审计里留着只有 intent 的记录。重启后它对每条这样的记录用幂等键调 `plan.query`：已提交就补提交业务数据并写 result；已回滚或从未到达守护进程（`AIR-NOTFOUND`）就写失败的 result，业务数据不动。
 
 ---
 
 ## 7. CTL 服务和守护进程之间的请求格式
 
-### 7.1 信封
+### 7.1 plan：一组意图，整组原子执行
+
+CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.apply` 发给守护进程：
 
 ```json
 {
-  "id": "17",
   "request_id": "20261212T074000-9f3a…",
   "idempotency_key": "ctl:20261212T074000-9f3a…",
-  "intent": "unit.dropin.apply",
-  "target": {"service": "web-api", "unit": "web-api.service"},
-  "expect": {"owned_digest": "<上一次写入的摘要，首次为空>"},
-  "payload": {"content": "[Service]\nUser=web\n…", "digest": "<content 的 sha256>", "then": "restart", "revision": 42}
+  "subject": "web-api",
+  "revision": 42,
+  "steps": [
+    {"intent": "file.put", "target": "/aircreach/web-api/config.toml", "expect": "<上次写入的摘要>", "payload": {"content": "…", "mode": 416}},
+    {"intent": "unit.dropin.apply", "target": "web-api.service", "expect": "", "payload": {"content": "[Service]\nUser=web\n…"}},
+    {"intent": "unit.restart", "target": "web-api.service"}
+  ]
 }
 ```
 
-- **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，方便和 CTL 服务的审计对上。
-- **幂等键**：同一个键重复提交，直接返回第一次的结果，不再执行。CTL 服务重试时不会做两遍。
-- **期望摘要**：对 owned 对象的改动带上 CTL 服务认为的当前摘要，不符就返回 `Conflict`，避免两个请求互相覆盖，也能发现机器上被人手改过。
-- **版本号**：`revision` 是 CTL 服务那边服务 spec 的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
-- **敏感载荷**：`cred.seal` 的明文只在内存里，`exec_log` 只记摘要。链路是 unix socket 或双向 TLS；跨网络必须是双向 TLS。
+- **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`file.put`、`cred.seal` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
+- **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodePlan`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
+- **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
+- **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_log` seq；没有这个键返回 `AIR-NOTFOUND`。
+- **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
+- **版本号**：`revision` 是 CTL 服务那边对象（服务 spec 等）的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
+- **敏感载荷**：`cred.seal` 的明文只在内存里，`operations` 和 `exec_log` 只记摘要。链路是 unix socket 或双向 TLS；跨网络必须是双向 TLS。
+- **读不进 plan。** `state.*` 读意图、`events.fetch`/`events.ack`、`link.*` 是单独的链路操作，不进 plan。
 
-### 7.2 意图清单（第一批）
+### 7.2 意图清单（第一批，plan 的步骤与单独的链路操作）
 
 | 意图 | 作用 |
 |---|---|

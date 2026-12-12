@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treescan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	gatewayapp "github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
@@ -69,6 +71,7 @@ type app struct {
 	units  *systemdbus.Manager
 	db     *sqlite.DB
 	link   *linkkey.Keys
+	remote *linkkey.Keys
 	peer   access.Peer
 }
 
@@ -142,9 +145,18 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	if keys != nil {
-		deps.LinkKeys = keys
+	remote, err := remoteKeys(context.Background(), cfg, gen, log)
+	if err != nil {
+		return nil, err
 	}
+	deps.Links = map[string]port.LinkKeys{}
+	if keys != nil {
+		deps.Links[api.LinkCTL] = keys
+	}
+	if remote != nil {
+		deps.Links[api.LinkRemote] = remote
+	}
+	deps.SystemSettings = systemSettings(cfg)
 	if g := cfg.Gateway; g != nil {
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
 		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}, Unit: g.Unit}
@@ -156,7 +168,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
-	return &app{server: srv, core: a, units: units, db: db, link: keys, peer: peer}, nil
+	return &app{server: srv, core: a, units: units, db: db, link: keys, remote: remote, peer: peer}, nil
 }
 
 func runDaemon(configPath, listen string) error {
@@ -286,29 +298,18 @@ func delegation(cfg install.Config) (identity.Delegation, error) {
 
 // serveRemote serves the remote CLI listener: loopback only (remote
 // hosts reach it through an SSH tunnel), every connection admitted by
-// the hot-reloaded remote link key (root:root, at most 0600) and
-// resolved as access.RemoteCLI, which may only sign accounts in and
-// present their session tokens.
+// the hot-reloaded remote link key (see remoteKeys) and resolved as
+// access.RemoteCLI, which may only sign accounts in and present their
+// session tokens.
 func serveRemote(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
-	if cfg.RemoteCLI == nil {
+	if a.remote == nil {
 		return nil
-	}
-	ring, err := keyring.Open(cfg.RemoteCLI.KeyFile, keyring.Policy{UID: 0, GID: 0, Mode: 0o600}, clock.System{}.Now)
-	if err != nil {
-		return fmt.Errorf("remote_cli.key_file: %w", err)
-	}
-	if err := ring.Watch(ctx, func(err error) {
-		if err != nil {
-			log.Error("remote link key reload refused", "err", err)
-		}
-	}); err != nil {
-		return err
 	}
 	tl, err := net.Listen("tcp", cfg.RemoteCLI.Listen)
 	if err != nil {
 		return err
 	}
-	adm := daemon.SharedSecretAdmission{Keys: ring, Peer: access.Peer{UID: remoteUID, Link: access.RemoteCLI}, Clock: clock.System{}}
+	adm := daemon.SharedSecretAdmission{Keys: a.remote.Ring, Peer: access.Peer{UID: remoteUID, Link: access.RemoteCLI}, Clock: clock.System{}}
 	go func() {
 		if err := a.server.Serve(ctx, tl, adm); err != nil {
 			log.Error("remote cli listener", "err", err)
@@ -332,7 +333,7 @@ func linkKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.L
 	if err != nil {
 		return nil, access.Peer{}, fmt.Errorf("web.delegate_user: %w", err)
 	}
-	ring, err := openKeys(ctx, cfg.Web.Link.KeyFile, u.GID, log)
+	ring, err := openKeys(ctx, cfg.Web.Link.KeyFile, u.GID, linkKeyMode, log)
 	if err != nil {
 		return nil, access.Peer{}, fmt.Errorf("web.link.key_file: %w", err)
 	}
@@ -340,23 +341,56 @@ func linkKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.L
 		access.Peer{UID: u.UID, GID: u.GID}, nil
 }
 
-// linkKeyMode is the widest mode a link key file may have.
-const linkKeyMode = 0o640
+// remoteKeys opens the remote CLI's link key when remote_cli is
+// configured: root:root, mode 0600 at most (only the daemon reads it).
+// It is a link key like the CTL service's: the same status and rotation
+// (system.link.* with link "remote").
+func remoteKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.Logger) (*linkkey.Keys, error) {
+	if cfg.RemoteCLI == nil {
+		return nil, nil
+	}
+	ring, err := openKeys(ctx, cfg.RemoteCLI.KeyFile, 0, remoteKeyMode, log)
+	if err != nil {
+		return nil, fmt.Errorf("remote_cli.key_file: %w", err)
+	}
+	return &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: 0, Mode: remoteKeyMode, IDs: ids}, nil
+}
 
-// openKeys loads a link key file (root:gid, at most 0640) and hot-reloads
+// linkKeyMode is the widest mode the CTL link's key file may have,
+// remoteKeyMode the remote CLI link's.
+const (
+	linkKeyMode   = 0o640
+	remoteKeyMode = 0o600
+)
+
+// systemSettings is the System section's configured part.
+func systemSettings(cfg install.Config) api.SystemSettingsResult {
+	s := api.SystemSettingsResult{Daemon: api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir,
+		ReconcileIntervalSeconds: cfg.ReconcileInterval}}
+	if r := cfg.RemoteCLI; r != nil {
+		s.Daemon.RemoteCLIListen, s.Daemon.RemoteCLISessionTTL = r.Listen, r.SessionTTL
+	}
+	if w := cfg.Web; w != nil {
+		s.CTL = api.CTLSettings{Configured: true, Unit: w.CTLUnit, DelegateUser: w.DelegateUser, SessionTTLSeconds: w.SessionTTL,
+			ReadOnly: *w.ReadOnly, LinkMode: w.Link.Mode, LinkListen: w.Link.Listen, OIDCIssuer: w.OIDCIssuer}
+	}
+	return s
+}
+
+// openKeys loads a link key file (root:gid, at most mode) and hot-reloads
 // it through inotify, logging every reload.
-func openKeys(ctx context.Context, path string, gid uint32, log *slog.Logger) (*keyring.Ring, error) {
-	ring, err := keyring.Open(path, keyring.Policy{UID: 0, GID: int64(gid), Mode: linkKeyMode}, clock.System{}.Now)
+func openKeys(ctx context.Context, path string, gid uint32, mode fs.FileMode, log *slog.Logger) (*keyring.Ring, error) {
+	ring, err := keyring.Open(path, keyring.Policy{UID: 0, GID: int64(gid), Mode: mode}, clock.System{}.Now)
 	if err != nil {
 		return nil, err
 	}
 	err = ring.Watch(ctx, func(err error) {
 		if err != nil {
-			log.Error("link key reload refused", "err", err)
+			log.Error("link key reload refused", "file", path, "err", err)
 			return
 		}
 		cur, prev, _ := ring.Versions()
-		log.Info("link key reloaded", "version", cur, "previous", prev)
+		log.Info("link key reloaded", "file", path, "version", cur, "previous", prev)
 	})
 	return ring, err
 }

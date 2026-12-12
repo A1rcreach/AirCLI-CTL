@@ -144,8 +144,9 @@
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
-| `system.link.rotate` | admin-only | 写（journal） | `{}` |
-| `system.link.status` | admin-only |  | `{}` |
+| `system.link.rotate` | admin-only | 写（journal） | `{link}` |
+| `system.link.status` | admin-only |  | `{link}` |
+| `system.settings` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |

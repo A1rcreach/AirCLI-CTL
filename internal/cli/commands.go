@@ -576,13 +576,15 @@ func sortRows(rows [][]string) {
 	}
 }
 
-// systemCmd groups the operations on airctl itself that are not
-// top-level: the TCP links' key.
+// systemCmd is the System section: airctl's own settings (the daemon's
+// and the CTL service's), the TCP links' keys (ctl and remote, one
+// implementation) and the CTL service.
 func (e *env) systemCmd() *cobra.Command {
-	status := &cobra.Command{Use: "status", Short: "link key versions and hot-reload record (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+	links := []string{api.LinkCTL, api.LinkRemote}
+	status := &cobra.Command{Use: "status LINK", Short: "a link key's versions and hot-reload record; LINK is ctl or remote (admin)", Args: cobra.ExactArgs(1), ValidArgs: links,
+		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.LinkStatusResult
-			return e.call(api.OpSystemLinkStatus, api.Empty{}, &r, func() {
+			return e.call(api.OpSystemLinkStatus, api.LinkParams{Link: a[0]}, &r, func() {
 				prev := "-"
 				if r.Previous != 0 {
 					prev = fmt.Sprintf("%d (until %s)", r.Previous, time.Unix(r.PreviousUntil, 0).Format(time.RFC3339))
@@ -595,10 +597,30 @@ func (e *env) systemCmd() *cobra.Command {
 				e.table("AT\tVERSION\tERROR", rows)
 			})
 		}}
-	rotate := e.yesFlag(&cobra.Command{Use: "rotate", Short: "write the next link key version; both ends hot-reload it, the previous version stays valid for 30s (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpSystemLinkRotate, api.Empty{}, "rotate the link key?")
+	rotate := e.yesFlag(&cobra.Command{Use: "rotate LINK", Short: "write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin)", Args: cobra.ExactArgs(1), ValidArgs: links,
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpSystemLinkRotate, api.LinkParams{Link: a[0]}, fmt.Sprintf("rotate the %s link key?", a[0]))
 		}})
+	settings := &cobra.Command{Use: "settings", Short: "the daemon's and the CTL service's settings and the link key versions (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.SystemSettingsResult
+			return e.call(api.OpSystemSettings, api.Empty{}, &r, func() {
+				d, c := r.Daemon, r.CTL
+				rows := [][]string{{"daemon", "root", d.Root}, {"daemon", "socket", d.Socket}, {"daemon", "unit_dir", d.UnitDir},
+					{"daemon", "reconcile_interval_seconds", fmt.Sprint(d.ReconcileIntervalSeconds)},
+					{"daemon", "remote_cli_listen", d.RemoteCLIListen}, {"daemon", "remote_cli_session_ttl_seconds", fmt.Sprint(d.RemoteCLISessionTTL)},
+					{"ctl", "configured", fmt.Sprint(c.Configured)}}
+				if c.Configured {
+					rows = append(rows, []string{"ctl", "unit", c.Unit}, []string{"ctl", "delegate_user", c.DelegateUser},
+						[]string{"ctl", "session_ttl_seconds", fmt.Sprint(c.SessionTTLSeconds)}, []string{"ctl", "read_only", fmt.Sprint(c.ReadOnly)},
+						[]string{"ctl", "link_mode", c.LinkMode}, []string{"ctl", "link_listen", c.LinkListen}, []string{"ctl", "oidc_issuer", c.OIDCIssuer})
+				}
+				for _, l := range r.Links {
+					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("current %d, previous %d", l.Current, l.Previous)})
+				}
+				e.table("SECTION\tSETTING\tVALUE", rows)
+			})
+		}}
 	ctlRestart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the CTL service: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := e.confirm("restart the CTL service?"); err != nil {
@@ -607,8 +629,8 @@ func (e *env) systemCmd() *cobra.Command {
 			var r api.RestartReceipt
 			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
-	return group("system", "airctl itself: link key, CTL service", group("link", "the TCP links' shared key", status, rotate),
-		group("ctl", "the CTL service", ctlRestart))
+	return group("system", "the System section: settings, link keys, CTL service", settings,
+		group("link", "the TCP links' keys (ctl, remote)", status, rotate), group("ctl", "the CTL service", ctlRestart))
 }
 
 // totpCmd binds and removes the TOTP second factor of an account.

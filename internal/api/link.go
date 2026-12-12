@@ -1,12 +1,12 @@
 package api
 
-// Link key operations (the "system" group): the shared key of the TCP
-// links is versioned and hot-reloaded; rotation keeps the previous
-// version valid for 30 seconds.
+// Link key operations (the "system" group): each TCP link's key (see
+// LinkCTL, LinkRemote) is versioned and hot-reloaded; rotation keeps the
+// previous version valid for 30 seconds.
 const (
-	// OpSystemLinkStatus shows the link key versions and reload record.
+	// OpSystemLinkStatus shows a link key's versions and reload record.
 	OpSystemLinkStatus Op = "system.link.status"
-	// OpSystemLinkRotate writes the next link key version.
+	// OpSystemLinkRotate writes a link key's next version.
 	OpSystemLinkRotate Op = "system.link.rotate"
 	// OpSystemCTLRestart restarts the CTL service: the receipt (a
 	// committed journal operation) is the reply; the restart follows it.

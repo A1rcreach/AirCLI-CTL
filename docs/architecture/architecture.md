@@ -546,7 +546,7 @@ graph LR
 3. **会话吊销**：`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号所有会话，改口令同样；主机账号被删除时（事件 `user.deleted`）只解除绑定。过期会话由调度器定时清扫。
 4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
-   - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate` 原子写入下一版本，旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
+   - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate ctl` 原子写入下一版本（远程 CLI 的密钥用同一实现：`airctl system link rotate remote`），旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
    - 传输必须在配置里显式选择；选 TCP 却没有选信任方式拒绝启动。双向 TLS 由第 2 项证书模块在同一抽象下加一个实现，本项不放空实现，配置里写 `mutual_tls` 会被拒绝。
 5. **两档确认**：`OpDef.Confirm` 取 `hold`（按住确认：删用户、改 root 策略、重启/删除服务、sudo 授权、sshd、密钥删除等高风险操作）或 `click`（点击加确认气泡：其余写操作）；读操作为 `none`。每个写 op 都必须标档（`wiring` 启动校验）。经网页的请求必须带 `confirm = "<档>:<op>"`，与 op 表一致才执行，否则 `AIR-INVALID`；CLI 照旧 `[y/N]`。
 6. **只读开关**：`web.read_only`（必填）。只读只用于内部测试，正式发布读写都开；同一代码路径，由调度器拒绝委托连接上的写操作并审计。

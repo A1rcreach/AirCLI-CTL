@@ -320,7 +320,7 @@ func crashCases(t *testing.T) []crashCase {
 					t.Errorf("configuration present=%v, committed=%v", !c, c)
 				}
 			}},
-		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom, _ = keyring.Peek(linkKey) }, []string{"system", "link", "rotate"},
+		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom, _ = keyring.Peek(linkKey) }, []string{"system", "link", "rotate", "ctl"},
 			func(t *testing.T, c bool) {
 				if v, _ := keyring.Peek(linkKey); (v > linkFrom) != c {
 					t.Errorf("key file version %d after %d, committed=%v", v, linkFrom, c)

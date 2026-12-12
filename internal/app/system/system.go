@@ -52,8 +52,11 @@ type Module struct {
 	Drift    DriftCount
 	Log      EventLog
 	AptGet   string // /usr/bin/apt-get
-	// Link is the TCP links' key (nil: no TCP link is configured).
-	Link port.LinkKeys
+	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
+	// a link that is not configured is absent.
+	Links map[string]port.LinkKeys
+	// Settings is the System section's configured part.
+	Settings api.SystemSettingsResult
 	// CTL is the CTL service's unit.
 	CTL CTLService
 }
@@ -65,17 +68,21 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
+		{Op: api.OpSystemSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.settings},
 		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
 		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				// a rotation cannot be undone: it happened if the file holds a
 				// newer version than the one the operation started from
+				// (subject "<link>:v<from>")
+				name, ver, _ := strings.Cut(op.Subject, ":")
 				var from int
-				_, err := fmt.Sscanf(op.Subject, "v%d", &from)
-				if err != nil || m.Link == nil {
+				_, err := fmt.Sscanf(ver, "v%d", &from)
+				k, ok := m.Links[name]
+				if err != nil || !ok {
 					return false, journal.Change{}, err
 				}
-				v, err := m.Link.FileVersion()
+				v, err := k.FileVersion()
 				return err == nil && v > from, journal.Change{}, err
 			}}},
 		// the receipt commits before the restart, which follows the reply
@@ -175,15 +182,21 @@ func SelfCheck(files port.Files, l layout.Layout, executable, config string) err
 	return nil
 }
 
-func (m *Module) linkKeys() (port.LinkKeys, error) {
-	if m.Link == nil {
-		return nil, fault.New(fault.Unsupported, "no TCP link is configured (web.link mode tcp)")
+// linkKeys is the named link's key: ctl (web.link mode tcp) or remote
+// (remote_cli). Both links share this one status and rotation path.
+func (m *Module) linkKeys(name string) (port.LinkKeys, error) {
+	if name != api.LinkCTL && name != api.LinkRemote {
+		return nil, fault.New(fault.Invalid, "unknown link %q (ctl or remote)", name)
 	}
-	return m.Link, nil
+	k, ok := m.Links[name]
+	if !ok {
+		return nil, fault.New(fault.Unsupported, "link %s is not configured (ctl: web.link mode tcp; remote: remote_cli)", name)
+	}
+	return k, nil
 }
 
 func (m *Module) linkStatus(c *module.Call) (any, error) {
-	k, err := m.linkKeys()
+	k, err := m.linkKeys(c.Params.(*api.LinkParams).Link)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +212,8 @@ func (m *Module) linkStatus(c *module.Call) (any, error) {
 // previous version stays valid for the grace period, so no connection and
 // no restart is involved.
 func (m *Module) linkRotate(c *module.Call) (any, error) {
-	k, err := m.linkKeys()
+	name := c.Params.(*api.LinkParams).Link
+	k, err := m.linkKeys(name)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +221,7 @@ func (m *Module) linkRotate(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemLinkRotate), fmt.Sprintf("v%d", from), c.Subject.UID, map[string]int{"from": from}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemLinkRotate), fmt.Sprintf("%s:v%d", name, from), c.Subject.UID, map[string]any{"link": name, "from": from}, nil)
 	if err != nil {
 		return nil, err
 	}

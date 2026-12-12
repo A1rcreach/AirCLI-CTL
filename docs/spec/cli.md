@@ -17,6 +17,9 @@
 | `airctl service builtin list` |  | airctl's own services (CTL service, gateway): unit state and the commands that manage them |
 | `airctl gateway status` |  | the gateway program's unit state and the stored sites count |
 | `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
+| `airctl system settings` |  | the System section: the daemon's and the CTL service's settings and the link key versions (admin) |
+| `airctl system link status LINK` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |
+| `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it (admin) |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote daemon (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |

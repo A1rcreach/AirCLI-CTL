@@ -65,9 +65,12 @@ type Deps struct {
 	Sshd     port.Sshd
 	SshUnit  string
 	AptGet   string
-	// LinkKeys is the TCP links' key (nil: no TCP link).
-	LinkKeys port.LinkKeys
-	Creds    port.Creds
+	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote;
+	// absent: not configured); SystemSettings the System section's
+	// configured part.
+	Links          map[string]port.LinkKeys
+	SystemSettings api.SystemSettingsResult
+	Creds          port.Creds
 	// Unsealer opens the OIDC signing keys (the same systemd-creds).
 	Unsealer port.Unsealer
 	// CredExec is the stable airctl path units use as the credential
@@ -211,7 +214,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Link: d.LinkKeys,
+				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Links: d.Links, Settings: d.SystemSettings,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}}
 		}},
 	}

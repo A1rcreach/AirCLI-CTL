@@ -35,7 +35,7 @@ func ctlServiceCmd() *cobra.Command {
 			defer stop()
 			log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 			link, err := ctlservice.NewLink(cfg.Daemon, func(path string) (*keyring.Ring, error) {
-				return openKeys(ctx, path, uint32(os.Getgid()), log)
+				return openKeys(ctx, path, uint32(os.Getgid()), linkKeyMode, log)
 			})
 			if err != nil {
 				return err

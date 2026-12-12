@@ -85,7 +85,7 @@ func linkAlive(c *apiclient.Client) bool {
 
 func linkCurrent(t *testing.T) api.LinkStatusResult {
 	var st api.LinkStatusResult
-	r := ok(t, "adm1", "system", "link", "status")
+	r := ok(t, "adm1", "system", "link", "status", "ctl")
 	if err := json.Unmarshal([]byte(r.Out), &st); err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -106,7 +106,7 @@ func waitVersion(t *testing.T, v int) {
 // connection keeps working, both versions are admitted for 30 seconds,
 // then only the new one. A key file with a loose mode is refused.
 func TestS_LinkKeyRotationWithoutDisconnect(t *testing.T) {
-	deny(t, api.CodeDenied, "alice", "system", "link", "rotate", "--yes")
+	deny(t, api.CodeDenied, "alice", "system", "link", "rotate", "ctl", "--yes")
 	oldVer, oldProof := fileKey(t)
 	old, alive := linkDial(t, oldVer, oldProof)
 	if !alive {
@@ -116,7 +116,7 @@ func TestS_LinkKeyRotationWithoutDisconnect(t *testing.T) {
 	if _, alive := linkDial(t, oldVer, strings.Repeat("0", len(oldProof))); alive {
 		t.Fatal("wrong proof admitted")
 	}
-	ok(t, "adm1", "system", "link", "rotate", "--yes")
+	ok(t, "adm1", "system", "link", "rotate", "ctl", "--yes")
 	rotated := time.Now()
 	newVer, newProof := fileKey(t)
 	if newVer != oldVer+1 {

@@ -16,9 +16,15 @@ import (
 type ledger struct {
 	recs  []audit.Record
 	marks map[string]bool
+	kinds map[string]string // the fault kind a committed request failed with
 }
 
-func (l *ledger) Committed(_ context.Context, id string) (bool, error) { return l.marks[id], nil }
+func (l *ledger) Committed(_ context.Context, id string) (port.Commit, error) {
+	if !l.marks[id] {
+		return port.Commit{}, nil
+	}
+	return port.Commit{Done: true, Kind: l.kinds[id], Reason: "wrong password"}, nil
+}
 
 // OpenIntents is the repository's query over the in-memory records.
 func (l *ledger) OpenIntents(_ context.Context, upTo int64) ([]audit.Record, error) {
@@ -120,7 +126,8 @@ func TestSettlePendingIdempotent(t *testing.T) {
 }
 
 // A request no plan reached is settled by what it committed in ctl.db:
-// a marked local write without a pending change is ok (no exec_log seq);
+// a marked local write without a pending change is ok (no exec_log seq),
+// or the error it failed with after committing (a counted failed login);
 // an unmarked one, or one whose pending change waited for a plan, is
 // AIR-INTERRUPTED (and the pending change is dropped).
 func TestSettleLocalCommit(t *testing.T) {
@@ -128,14 +135,15 @@ func TestSettleLocalCommit(t *testing.T) {
 		{Seq: 1, Phase: audit.Intent, RequestID: "local", Op: "identity.account.role.add"},
 		{Seq: 2, Phase: audit.Intent, RequestID: "none", Op: "identity.account.role.add"},
 		{Seq: 3, Phase: audit.Intent, RequestID: "planned", Op: "service.create"},
-	}, marks: map[string]bool{"local": true, "planned": true}}
+		{Seq: 4, Phase: audit.Intent, RequestID: "denied", Op: "identity.login"},
+	}, marks: map[string]bool{"local": true, "planned": true, "denied": true}, kinds: map[string]string{"denied": string(fault.Denied)}}
 	p := pendings{"planned": {RequestID: "planned", Kind: "service", Data: []byte("x")}}
 	f := &finisher{p: p, applied: map[string]int{}}
-	if open, err := Settle(context.Background(), l, link{}, p, map[string]module.Finisher{"service": f}, 3); err != nil || open != 0 {
+	if open, err := Settle(context.Background(), l, link{}, p, map[string]module.Finisher{"service": f}, 4); err != nil || open != 0 {
 		t.Fatalf("open %d, %v", open, err)
 	}
-	want := map[string]string{"local": "ok", "none": string(api.CodeInterrupted), "planned": string(api.CodeInterrupted)}
-	for _, r := range l.recs[3:] {
+	want := map[string]string{"local": "ok", "none": string(api.CodeInterrupted), "planned": string(api.CodeInterrupted), "denied": string(api.CodeDenied)}
+	for _, r := range l.recs[4:] {
 		got := r.Outcome
 		if got == "error" {
 			got = r.Code

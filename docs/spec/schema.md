@@ -199,7 +199,8 @@ CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
-CREATE TABLE request_commits(request_id TEXT PRIMARY KEY);
+CREATE TABLE request_commits(request_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE plan_pending(request_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE reconcile_drift(
   service TEXT PRIMARY KEY,

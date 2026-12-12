@@ -50,7 +50,11 @@ type Planner struct {
 // rolled back drops the pending row; a service that stops after the plan
 // leaves the row to Settle, which applies or drops it.
 func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
-	if err := p.Pending.Write(c.Ctx, func(tx port.PendingRepo) error {
+	if err := planned(c); err != nil {
+		return api.PlanStatus{}, err
+	}
+	ctx := c.Ctx
+	if err := p.Pending.Write(ctx, func(tx port.PendingRepo) error {
 		return tx.PutPending(port.Pending{RequestID: c.RequestID, Kind: kind, Data: data, CreatedAt: p.Clock.Now().Unix()})
 	}); err != nil {
 		return api.PlanStatus{}, err
@@ -58,14 +62,14 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	st, err := p.apply(c, kind, subject, revision, steps...)
 	if err != nil {
 		if st.State == "rolled_back" {
-			if derr := p.Pending.Write(context.WithoutCancel(c.Ctx), func(tx port.PendingRepo) error { return tx.DeletePending(c.RequestID) }); derr != nil {
+			if derr := p.Pending.Write(context.WithoutCancel(ctx), func(tx port.PendingRepo) error { return tx.DeletePending(c.RequestID) }); derr != nil {
 				return st, fmt.Errorf("%w (and the pending change was not dropped: %v)", err, derr)
 			}
 		}
 		return st, err
 	}
 	crashpoint("commit", kind)
-	return st, f.Finish(context.WithoutCancel(c.Ctx), c.RequestID, data)
+	return st, f.Finish(context.WithoutCancel(ctx), c.RequestID, data)
 }
 
 // Apply sends steps as the plan of the request c is running and records
@@ -78,6 +82,9 @@ func (p *Planner) Apply(c *module.Call, subject string, revision int64, steps ..
 // apply is Apply for a change of kind (kind limits crash points in crash
 // tests; empty for a plan without a pending change).
 func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	if err := planned(c); err != nil {
+		return api.PlanStatus{}, err
+	}
 	crashpoint("before", kind)
 	st, err := p.Link.Apply(c.Ctx, api.Plan{RequestID: c.RequestID, Key: Key(c.RequestID), Subject: subject, Revision: revision, Steps: steps})
 	if err != nil {
@@ -91,11 +98,20 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 	return st, nil
 }
 
+// planned makes c's request a plan request: the plan settles it, so it
+// must not have written ctl.db before (only its pending change may).
+func planned(c *module.Call) error {
+	if r := port.RequestOf(c.Ctx); r != nil && !r.Plan() {
+		return fault.New(fault.Internal, "request %s wrote the CTL database before its plan: a plan request writes only its pending change", r.ID)
+	}
+	return nil
+}
+
 // Ledger is the authorization audit as Settle needs it.
 type Ledger interface {
 	OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, error)
 	Append(ctx context.Context, r audit.Record) (int64, error)
-	Committed(ctx context.Context, requestID string) (bool, error)
+	Committed(ctx context.Context, requestID string) (port.Commit, error)
 }
 
 // Settle writes the missing audit results of requests whose intent is at
@@ -135,9 +151,13 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 			if err != nil {
 				return open + 1, err
 			}
-			if local {
+			switch {
+			case local.Done && local.Kind == "":
 				res.Outcome, res.Reason = "ok", "settled: committed in the CTL database before the service stopped"
-			} else {
+			case local.Done:
+				res.Outcome, res.Code = "error", string(module.Code(fault.New(fault.Kind(local.Kind), "%s", local.Reason)))
+				res.Reason = "settled: " + local.Reason
+			default:
 				res.Outcome, res.Code, res.Reason = "error", string(api.CodeInterrupted), "interrupted: no plan reached the daemon"
 			}
 		default:
@@ -153,19 +173,19 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 	return open, nil
 }
 
-// localCommit reports whether a request with no plan at the daemon
-// committed its ctl.db write: marked, and no pending change waits for a
-// plan that never arrived.
-func localCommit(ctx context.Context, l Ledger, pend Pendings, requestID string) (bool, error) {
-	marked, err := l.Committed(ctx, requestID)
-	if err != nil || !marked {
-		return false, err
+// localCommit returns what a request with no plan at the daemon
+// committed in ctl.db: its one write transaction and outcome, unless a
+// pending change waits for a plan that never arrived.
+func localCommit(ctx context.Context, l Ledger, pend Pendings, requestID string) (port.Commit, error) {
+	c, err := l.Committed(ctx, requestID)
+	if err != nil || !c.Done {
+		return port.Commit{}, err
 	}
 	err = pend.Read(ctx, func(tx port.PendingRepo) error { _, err := tx.GetPending(requestID); return err })
 	if errors.Is(err, fault.NotFound) {
-		return true, nil
+		return c, nil
 	}
-	return false, err
+	return port.Commit{}, err
 }
 
 // settlePending applies (committed) or drops the pending change a

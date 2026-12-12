@@ -90,10 +90,19 @@ type AuditRepo interface {
 	// OpenIntents returns the intents at or below seq upTo that have no
 	// result (index (request_id, phase)), oldest first.
 	OpenIntents(upTo int64) ([]audit.Record, error)
-	// Committed reports whether a write transaction of the request
-	// committed while its result was not yet recorded (request_commits;
-	// inserting a result record deletes the mark).
-	Committed(requestID string) (bool, error)
+	// Committed returns the committed write of a request whose result is
+	// not recorded yet (request_commits; inserting a result record
+	// deletes it). Done is false when there is none.
+	Committed(requestID string) (Commit, error)
+}
+
+// Commit is what a request's one write transaction committed: Done, and
+// the fault kind and message of the error the request failed with after
+// committing ("" = success).
+type Commit struct {
+	Done   bool
+	Kind   string
+	Reason string
 }
 
 // DriftRepo keeps the drift the last reconcile pass found per service

@@ -108,6 +108,8 @@ func (r *repo) DeleteRedelivery(secret, service string) error {
 	delete(r.queue, port.Redelivery{Secret: secret, Service: service})
 	return nil
 }
+func (r *repo) AppendEvent(port.Event) (bool, error)               { return true, nil }
+func (r *repo) ListEvents(int64, int) ([]port.Event, error)        { return nil, nil }
 func (r *repo) Read(_ context.Context, fn func(Repo) error) error  { return fn(r) }
 func (r *repo) Write(_ context.Context, fn func(Repo) error) error { return fn(r) }
 
@@ -148,6 +150,11 @@ type events struct{ log *trace }
 func (e events) Publish(_ context.Context, kind, subject, _ string) {
 	e.log.add("event %s %s", kind, subject)
 }
+func (e events) Append(_ port.EventRepo, kind, subject, _ string) error {
+	e.log.add("event %s %s", kind, subject)
+	return nil
+}
+func (e events) Published(string) {}
 
 // machine is the daemon: every registered service is observed as obs
 // says (absent: no unit yet), units listed in units exist.

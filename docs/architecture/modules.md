@@ -1000,7 +1000,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 ### 9.2 CTL 服务：audit（`internal/control/app/audit`，ctl.db）
 
 - **每个请求两条记录**：控制面分派在授权判定之后、处理器之前写意图（决定、规则、原因、资源），之后写结果（ok/error、错误码、`exec_seq`）。被拒绝的请求同样一条意图一条结果。意图写不进以 `AIR-INTERNAL` 拒绝，读写都一样，什么也不改（`TestCTLAuditFailureRefuses`）；结果写不进时把失败报给调用者。每个请求恰好一条意图加一条结果（`TestWriteOpsAudited`）。CTL 自己发起的动作（对账自动纠正）经 `Dispatcher.Internal` 写同样的两条记录，via 为 `internal:<who>`。
-- **补结算**：CTL 启动时和之后每轮 Settle，用专门查询 `OpenIntents(upTo)`（索引 `(request_id, phase)`）取出 upTo（启动时的链头）以内没有结果的意图，按 `plan.query` 的状态补写：committed → ok（带 exec_seq），rolled_back → `AIR-INTERRUPTED`，仍在恢复的留到下一轮；守护进程没收到 plan 时看 CTL 自己有没有提交：分派器把请求号放进处理函数的 context（`port.WithRequest`），该请求的每个 ctl.db 写事务在同一个事务里写一行 `request_commits`（写入结果记录时同一事务删掉），有标记且没有等待 plan 的 `plan_pending` → ok（无 exec_seq），否则 `AIR-INTERRUPTED`。对所有 CTL 本地写统一生效。不再每次扫描整条审计链。
+- **补结算**：CTL 启动时和之后每轮 Settle，用专门查询 `OpenIntents(upTo)`（索引 `(request_id, phase)`）取出 upTo（启动时的链头）以内没有结果的意图，按 `plan.query` 的状态补写：committed → ok（带 exec_seq），rolled_back → `AIR-INTERRUPTED`，仍在恢复的留到下一轮；守护进程没收到 plan 时看 CTL 自己有没有提交：分派器把请求放进处理函数的 context（`port.WithRequest`）；本地请求只能有一个 ctl.db 写事务（第二次 `Write` → `AIR-INTERNAL`，要分步的走 plan，`Plan()` 必须在任何写之前），这个事务里同时写一行 `request_commits(request_id, kind, reason)`（写入结果记录时同一事务删掉）；处理函数用 `port.CommitWith(err)` 提交并返回业务错误时，kind 与 reason 记下该错误。有标记且没有等待 plan 的 `plan_pending` → 按 kind 补 ok（无 exec_seq）或对应错误码，否则 `AIR-INTERRUPTED`。业务事件在同一事务里 `events.Log.Append`，提交后 `Published`。对所有 CTL 本地写统一生效。不再每次扫描整条审计链。
 - **查询**：`audit.authz.list`、`audit.authz.verify`（AdminOnly），哈希链与守护进程相同的规则。
 
 ### 9.3 op 与 CLI

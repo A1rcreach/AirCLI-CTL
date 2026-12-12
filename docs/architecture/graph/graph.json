@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1340
+      "loc": 1382
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7307
+      "loc": 7333
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15124
+      "loc": 15201
     },
     {
       "level": 5,
@@ -1452,8 +1452,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1679,
-      "testLoc": 259,
+      "loc": 1705,
+      "testLoc": 332,
       "files": [
         {
           "name": "account.go",
@@ -1485,7 +1485,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 235
+          "loc": 236
         },
         {
           "name": "sshkey.go",
@@ -1493,7 +1493,7 @@
         },
         {
           "name": "store.go",
-          "loc": 235
+          "loc": 260
         }
       ],
       "external": [
@@ -1595,12 +1595,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 381,
+      "loc": 364,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 296
+          "loc": 279
         },
         {
           "name": "explain.go",
@@ -1621,12 +1621,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package events is the CTL service's merged event stream (the event_stream table of ctl.db): the daemon's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the CTL service's own modules publish after a change committed (source \"ctl\").",
-      "loc": 160,
+      "loc": 172,
       "testLoc": 0,
       "files": [
         {
           "name": "events.go",
-          "loc": 160
+          "loc": 172
         }
       ],
       "imports": 4,
@@ -1665,12 +1665,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db, renders them with the console route (port.GatewayRenderer; Caddy is the one adapter) and sends the result to the daemon as a plan (proxy.apply), which validates, installs and loads it or rolls the previous configuration back.",
-      "loc": 226,
+      "loc": 241,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 226
+          "loc": 241
         }
       ],
       "imports": 6,
@@ -1687,7 +1687,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1294,
+      "loc": 1299,
       "testLoc": 846,
       "files": [
         {
@@ -1696,7 +1696,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 503
+          "loc": 508
         },
         {
           "name": "oidc.go",
@@ -1717,12 +1717,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 200,
-      "testLoc": 150,
+      "loc": 220,
+      "testLoc": 158,
       "files": [
         {
           "name": "machine.go",
-          "loc": 200
+          "loc": 220
         }
       ],
       "imports": 5,
@@ -1739,7 +1739,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 149,
+      "loc": 176,
       "testLoc": 0,
       "files": [
         {
@@ -1747,11 +1747,15 @@
           "loc": 7
         },
         {
+          "name": "fault.go",
+          "loc": 27
+        },
+        {
           "name": "module.go",
           "loc": 142
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 20,
       "x": 78,
       "y": -0.5,
@@ -1907,12 +1911,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1685,
-      "testLoc": 471,
+      "loc": 1700,
+      "testLoc": 478,
       "files": [
         {
           "name": "approval.go",
-          "loc": 130
+          "loc": 140
         },
         {
           "name": "change.go",
@@ -1928,7 +1932,7 @@
         },
         {
           "name": "module.go",
-          "loc": 295
+          "loc": 300
         },
         {
           "name": "query.go",
@@ -2353,7 +2357,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 619,
+      "loc": 661,
       "testLoc": 0,
       "files": [
         {
@@ -2398,11 +2402,11 @@
         },
         {
           "name": "port.go",
-          "loc": 105
+          "loc": 114
         },
         {
           "name": "request.go",
-          "loc": 19
+          "loc": 52
         },
         {
           "name": "secret.go",
@@ -2723,7 +2727,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 46,
+      "importedBy": 47,
       "x": 38,
       "y": 0,
       "z": 0
@@ -4523,6 +4527,10 @@
       "to": "internal/control/port"
     },
     {
+      "from": "internal/control/app/module",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/app/monitor",
       "to": "internal/api"
     },
@@ -5221,9 +5229,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38915,
-    "testLoc": 11865,
-    "edges": 475,
+    "loc": 39060,
+    "testLoc": 11953,
+    "edges": 476,
     "violations": 0,
     "unassigned": 0
   }

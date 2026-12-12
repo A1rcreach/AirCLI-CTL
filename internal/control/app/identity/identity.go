@@ -341,10 +341,15 @@ func (m *Module) login(c *module.Call) (any, error) {
 	if !ok {
 		at = at.Fail(now)
 		a.Failures, a.LockedUntil = at.Failures, at.LockedUntil
-		if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
-			return nil, err
-		}
-		return nil, bad
+		// the failure counts even though the request fails
+		err := m.Store.Write(c.Ctx, func(r Repo) error {
+			if err := r.PutAccount(a); err != nil {
+				return err
+			}
+			return port.CommitWith(bad)
+		})
+		module.Crashpoint("ctl.login:after")
+		return nil, err
 	}
 	a.Failures, a.LockedUntil, a.TOTPLastStep = 0, 0, step
 	token := m.Env.IDs.Token()

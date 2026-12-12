@@ -99,7 +99,7 @@ func requestHash(op api.Op, raw json.RawMessage, params any) string {
 func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool) {
 	intent := audit.Record{Phase: audit.Intent, RequestID: requestID, User: caller.User, Via: caller.Via, Op: string(req.Op)}
 	fail := func(err error) {
-		e := asAPI(err)
+		e := module.APIError(err)
 		send(api.Response{ID: req.ID, Error: e, RequestID: requestID})
 	}
 	spec, known := api.Ops[req.Op]
@@ -194,7 +194,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			err = aerr
 		}
 		if err != nil {
-			send(api.Response{ID: req.ID, Error: asAPI(err), RequestID: requestID})
+			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 			return
 		}
 		last.ID, last.RequestID = req.ID, requestID
@@ -218,7 +218,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		err = aerr
 	}
 	if err != nil {
-		send(api.Response{ID: req.ID, Error: asAPI(err), RequestID: requestID})
+		send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 		return
 	}
 	send(reply(req.ID, requestID, res))
@@ -239,7 +239,7 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, execSeq in
 	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
 		Request: intent.Request, Outcome: "ok", ExecSeq: execSeq}
 	if err != nil {
-		r.Outcome, r.Code = "error", string(Code(err))
+		r.Outcome, r.Code = "error", string(module.Code(err))
 	}
 	if _, aerr := d.Audit.Append(context.WithoutCancel(ctx), r); aerr != nil {
 		return api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")
@@ -268,23 +268,6 @@ func (d *Dispatcher) Internal(ctx context.Context, who, op, reason string, fn fu
 		err = aerr
 	}
 	return err
-}
-
-// Code is the API code of an error.
-func Code(err error) api.Code { return asAPI(err).Code }
-
-func asAPI(err error) *api.Error {
-	var e *api.Error
-	if errors.As(err, &e) {
-		return e
-	}
-	code := map[fault.Kind]api.Code{fault.Invalid: api.CodeInvalid, fault.Unsafe: api.CodeUnsafe, fault.Denied: api.CodeDenied,
-		fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported,
-		fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec}[fault.KindOf(err)]
-	if code == "" {
-		code = api.CodeInternal
-	}
-	return &api.Error{Code: code, Message: err.Error()}
 }
 
 func reply(id, requestID string, res any) api.Response {

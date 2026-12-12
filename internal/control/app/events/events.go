@@ -84,17 +84,29 @@ func (l *Log) Notify() {
 	}
 }
 
-// Publish appends a business event; call it only after the change
-// committed. A failed append is logged: the change itself stands.
+// Publish appends a business event in its own transaction; call it
+// only after the change committed (a plan request, a background pass). A
+// failed append is logged: the change itself stands. A local request
+// appends in its one write transaction instead (Append, then Published).
 func (l *Log) Publish(ctx context.Context, kind, subject, data string) {
-	err := l.Store.Write(context.WithoutCancel(ctx), func(r port.EventRepo) error {
-		_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: SourceCTL, Kind: kind, Subject: subject, Data: data})
-		return err
-	})
+	err := l.Store.Write(context.WithoutCancel(ctx), func(r port.EventRepo) error { return l.Append(r, kind, subject, data) })
 	if err != nil {
 		l.log().Error("business event not recorded", "kind", kind, "err", err)
 		return
 	}
+	l.Published(kind)
+}
+
+// Append appends a business event inside the caller's write transaction:
+// the change and its event commit together.
+func (l *Log) Append(r port.EventRepo, kind, subject, data string) error {
+	_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: SourceCTL, Kind: kind, Subject: subject, Data: data})
+	return err
+}
+
+// Published wakes the followers and calls the subscribers of kind after
+// an appended event committed.
+func (l *Log) Published(kind string) {
 	l.Notify()
 	l.mu.Lock()
 	subs := l.subs

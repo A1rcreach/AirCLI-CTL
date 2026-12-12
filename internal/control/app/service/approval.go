@@ -23,10 +23,10 @@ func reason(r string) error {
 }
 
 // approve stores an approval of the record's current contract.
-func (m *Module) approve(c *module.Call, rec svc.Record, kind, reason string) error {
+func (m *Module) approve(c *module.Call, rec svc.Record, kind, reason string, ev event) error {
 	a := svc.Approval{Service: rec.Name(), Kind: kind, SpecDigest: svc.Digest(rec.Spec), Reason: reason,
 		ApprovedBy: c.Caller.User, CreatedAt: m.Env.Clock.Now().Unix()}
-	return m.Store.Write(c.Ctx, func(tx Repo) error {
+	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		cur, err := tx.GetService(rec.Name())
 		if err != nil {
 			return err
@@ -34,8 +34,15 @@ func (m *Module) approve(c *module.Call, rec svc.Record, kind, reason string) er
 		if cur.Revision != rec.Revision {
 			return fault.New(fault.Conflict, "service %s changed while it was being approved", rec.Name())
 		}
-		return tx.PutApproval(a)
-	})
+		if err := tx.PutApproval(a); err != nil {
+			return err
+		}
+		return m.Events.Append(tx, ev.kind, ev.subject, ev.data)
+	}); err != nil {
+		return err
+	}
+	m.Events.Published(ev.kind)
+	return nil
 }
 
 // approveRunAs binds a run-as approval to the current contract. The admin
@@ -66,10 +73,9 @@ func (m *Module) approveRunAs(c *module.Call) (any, error) {
 	if s.Run.User == ops.User && s.Run.Group == ops.Group {
 		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to approve", p.Name)
 	}
-	if err := m.approve(c, rec, svc.ApprovalRunAs, p.Reason); err != nil {
+	if err := m.approve(c, rec, svc.ApprovalRunAs, p.Reason, event{api.EventServiceRunAsApproved, p.Name, p.User + ":" + p.Group}); err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, api.EventServiceRunAsApproved, p.Name, p.User+":"+p.Group)
 	return api.OpResult{OpID: c.RequestID, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
@@ -92,10 +98,9 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 	if rec.Spec.Unit.Hardening != svc.HardeningRelaxed {
 		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
 	}
-	if err := m.approve(c, rec, svc.ApprovalSandbox, p.Reason); err != nil {
+	if err := m.approve(c, rec, svc.ApprovalSandbox, p.Reason, event{api.EventServiceSandboxApproved, p.Name, ""}); err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, api.EventServiceSandboxApproved, p.Name, "")
 	return api.OpResult{OpID: c.RequestID, Message: "relaxed hardening approved for " + p.Name + " (bound to the current contract)"}, nil
 }
 
@@ -121,10 +126,15 @@ func (m *Module) revoke(kind string) module.Handler {
 		if rec.Installed {
 			return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it before revoking", name)
 		}
-		if err := m.Store.Write(c.Ctx, func(tx Repo) error { return tx.DeleteApproval(name, kind) }); err != nil {
+		if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+			if err := tx.DeleteApproval(name, kind); err != nil {
+				return err
+			}
+			return m.Events.Append(tx, revoked, name, "")
+		}); err != nil {
 			return nil, err
 		}
-		m.publish(c.Ctx, revoked, name, "")
+		m.Events.Published(revoked)
 		return api.OpResult{OpID: c.RequestID, Message: kind + " approval revoked for " + name}, nil
 	}
 }

@@ -58,16 +58,16 @@ func (l *Log) OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, erro
 	return out, err
 }
 
-// Committed reports whether the request committed a ctl.db write whose
-// result is not audited yet.
-func (l *Log) Committed(ctx context.Context, requestID string) (bool, error) {
-	var ok bool
+// Committed returns the request's committed ctl.db write whose result is
+// not audited yet.
+func (l *Log) Committed(ctx context.Context, requestID string) (port.Commit, error) {
+	var c port.Commit
 	err := l.Store.Read(ctx, func(tx port.AuditRepo) error {
 		var err error
-		ok, err = tx.Committed(requestID)
+		c, err = tx.Committed(requestID)
 		return err
 	})
-	return ok, err
+	return c, err
 }
 
 // Verify checks the whole chain.

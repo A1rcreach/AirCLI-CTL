@@ -757,11 +757,13 @@ flowchart TD
 
 ### 15.22 CTL 本地写崩溃后的结算 <a id="local-commit-settle"></a>
 
-- 问题：不发 plan 的单事务本地写（如 `identity.account.role.add/remove`）在提交后、写结果前崩溃，Settle 只问守护进程，查不到 plan 就补成 `AIR-INTERRUPTED`，与实际已提交不符。
-- 做法：分派器给每个本地处理函数（含 `Dispatcher.Internal`）的 context 打上请求号（`port.WithRequest`）；ctl.db 适配器的 `Write` 在提交同一个事务里 `INSERT OR IGNORE INTO request_commits(request_id)`；写入该请求的审计结果记录时在同一事务里删除标记，所以表里只留"已提交、未结算"的请求。审计 intent/result 本身用的 context 不带请求号，不产生标记。
-- Settle：守护进程有 plan → 按 plan 状态；没有 plan → 有标记且没有 `plan_pending` 行 → ok（无 exec_seq），否则 `AIR-INTERRUPTED`（并丢弃 pending）。对所有本地写路径统一生效，不按 op 列举。
-- 已知边界：一个处理函数分多个事务写、在中间崩溃，会结算为 ok（已提交部分各自一致）；提交后才返回业务错误的处理函数（如登录失败计数）崩溃时也会结算为 ok。
-- 测试：`TestSettleLocalCommit`（machine）、`TestRequestCommitMark`（ctl.db）；`TestCR_CTLAssignmentCrash` 的 after 用例断言结算为 ok、`exec_seq=0`。其余 CTL 崩溃用例都是发 plan 的路径或 feed 处理（`ctl.plan:*`、`ctl.monitor:*`），按 plan 状态结算，不受影响。
+- 问题：不发 plan 的本地写（如 `identity.account.role.add/remove`）在提交后、写结果前崩溃，Settle 只问守护进程，查不到 plan 就补成 `AIR-INTERRUPTED`，与实际已提交不符；多事务处理函数中途崩溃、提交后返回业务错误的处理函数崩溃，也都不能按实际结果结算。
+- 一个请求一个写事务：分派器给每个处理函数（含 `Dispatcher.Internal`）的 context 放一个 `port.Request`（`port.WithRequest`，请求级的值，不是全局状态）。ctl.db 适配器的 `Write` 第一次调用时占用它（`Claim`），同一请求再次 `Write` 直接返回 `AIR-INTERNAL`（"a local write runs in one transaction"）、什么都不写。要分步而且要碰机器的处理函数走 plan 路径：`Planner` 在第一次写之前调用 `Plan()`（已经写过 ctl.db 再发 plan 也是 `AIR-INTERNAL`），之后的 pending 与收尾写由 plan 状态结算，不受单事务限制、不打标记。审计 intent/result 用的 context 不带请求号。
+- 盘点结果：本地写处理函数里多事务的只有"提交后在另一个事务里追加业务事件"这一类（`gateway.site.set/delete`、`service.approve.run_as/sandbox`、`service.approval.revoke.*`）。改为在同一个事务里 `events.Log.Append`，提交后 `Published` 唤醒 follower 与订阅者；`Publish`（自带事务）只留给 plan 路径与后台循环。secret rotate、service 安装等多步写本来就在 `Plan()` 之后。
+- 标记与结果码：`Write` 在提交的同一个事务里写一行 `request_commits(request_id, kind, reason)`。处理函数要"提交后返回业务错误"时，在回调里返回 `port.CommitWith(err)`：事务照常提交，错误的 fault 种类与消息写进同一行，`Write` 提交后返回该错误（如登录失败计数：写回失败次数，返回 `AIR-DENIED`）。写入该请求的审计结果时同一事务删掉标记，表里只留"已提交、未结算"的请求。
+- Settle：守护进程有 plan → 按 plan 状态；没有 plan → 有标记且没有 `plan_pending` 行：kind 为空补 ok（无 exec_seq），kind 非空补 error，错误码按 kind 映射（`module.Code`，与分派器同一张表），原因为记下的消息；没有标记补 `AIR-INTERRUPTED`（并丢弃 pending）。对所有本地写路径统一生效，不按 op 列举。没有已知的误判边界。
+- API 没有单独的 `AIR-AUTH`：登录失败（密码、验证码错或已锁定）一律是 `AIR-DENIED`，所以"提交后返回认证失败再崩溃"结算为 `AIR-DENIED`。
+- 测试：`TestRequestOneWrite`（第二次写 → `AIR-INTERNAL` 且不落库；plan 请求不受限、不打标记；写过的请求不能再 `Plan`）、`TestCommitWithRecordsOutcome`、`TestRequestCommitMark`（ctl.db）；`TestSettleLocalCommit`（machine，含按记下的 kind 补 `AIR-DENIED`）；崩溃套件 `TestCR_CTLAssignmentCrash`（after 断言 ok、`exec_seq=0`）、`TestCR_CTLLoginCrash`（崩溃点 `ctl.login:after`：结算为 `AIR-DENIED`，崩溃前计入的失败次数保留，再错 4 次即锁定）。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

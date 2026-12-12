@@ -21,7 +21,10 @@ import (
 )
 
 // Repo is the module's view of a transaction.
-type Repo interface{ port.GatewayRepo }
+type Repo interface {
+	port.GatewayRepo
+	port.EventRepo
+}
 
 // Machine reads what the daemon reports: the gateway's unit (state.host)
 // and its state (state.units).
@@ -38,6 +41,10 @@ type Plans interface {
 // Events publishes business events (control/app/events).
 type Events interface {
 	Publish(ctx context.Context, kind, subject, data string)
+	// Append and Published record an event in a local request's one
+	// write transaction and announce it after the commit.
+	Append(r port.EventRepo, kind, subject, data string) error
+	Published(kind string)
 }
 
 // Module is the gateway module of the control plane.
@@ -133,21 +140,29 @@ func (m *Module) set(c *module.Call) (any, error) {
 		if err := dgw.ValidateSites(next); err != nil {
 			return err
 		}
-		return r.PutSite(site, m.Env.Now().Unix())
+		if err := r.PutSite(site, m.Env.Now().Unix()); err != nil {
+			return err
+		}
+		return m.Events.Append(r, api.EventGatewaySiteSet, site.Name, "")
 	})
 	if err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, api.EventGatewaySiteSet, site.Name)
+	m.Events.Published(api.EventGatewaySiteSet)
 	return api.OpResult{Message: "site " + site.Name + " stored (run gateway apply to make it effective)"}, nil
 }
 
 func (m *Module) del(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSite(name) }); err != nil {
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		if err := r.DeleteSite(name); err != nil {
+			return err
+		}
+		return m.Events.Append(r, api.EventGatewaySiteDelete, name, "")
+	}); err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, api.EventGatewaySiteDelete, name)
+	m.Events.Published(api.EventGatewaySiteDelete)
 	return api.OpResult{Message: "site " + name + " deleted (run gateway apply to make it effective)"}, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 )
 
 // The CTL service dies at ctl.plan:commit: the plan of a service write is
@@ -591,6 +592,47 @@ func TestCR_CTLAssignmentCrash(t *testing.T) {
 					}
 				})
 			}
+		}
+	})
+}
+
+// CR-LOGIN: a failed login commits the failure count and then fails the
+// request (AIR-DENIED; the API has no separate code for a failed sign-in).
+// A crash after that commit settles the request with the code recorded
+// in the same transaction, not ok, and the counted failure stands.
+func TestCR_CTLLoginCrash(t *testing.T) {
+	const pw = "a long crash-login password"
+	login := func(password string) result {
+		return asIn("root", password+"\n", remote("identity", "login", "bob", "--from-stdin")...)
+	}
+	withCrashCTL(t, func() {
+		if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
+			t.Fatalf("passwd: %s", r.Err)
+		}
+		// passwd clears the count: the next test starts unlocked
+		defer asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin")
+		head := auditHead(t)
+		if err := os.WriteFile(crashFile, []byte("ctl.login:after"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := login("wrong password")
+		_ = os.Remove(crashFile)
+		if r.Code == 0 {
+			t.Fatalf("login succeeded with a wrong password: %s", r)
+		}
+		ctlRestart(t)
+		res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == string(api.OpIdentityLogin) })
+		if res.Outcome != "error" || res.Code != string(api.CodeDenied) || res.ExecSeq != 0 {
+			t.Fatalf("settled as %+v", res)
+		}
+		// the crashed failure counted: MaxFailures-1 more lock the account
+		for i := 1; i < did.MaxFailures; i++ {
+			if r := login("wrong password"); r.Code == 0 {
+				t.Fatal("login with a wrong password")
+			}
+		}
+		if r := login(pw); r.Code == 0 || !strings.Contains(r.Err, "locked") {
+			t.Fatalf("the crashed failure was not counted: %s", r)
 		}
 	})
 }

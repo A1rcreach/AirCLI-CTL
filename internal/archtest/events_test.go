@@ -192,7 +192,7 @@ func published(t *testing.T, root, dir string, consts map[string]string) (map[st
 					case *ast.Ident:
 						name = f.Name
 					}
-					if name == "Publish" || name == "publish" {
+					if name == "Publish" || name == "publish" || name == "Append" {
 						kind(c.Args[1])
 					}
 					return true

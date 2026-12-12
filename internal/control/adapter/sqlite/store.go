@@ -28,24 +28,46 @@ func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
 	return fn(&txn{tx})
 }
 
-// Write runs fn in one write transaction, committed when fn returns nil.
-// Under a request (port.WithRequest) the transaction also marks that the
-// request committed (request_commits), until its result is audited.
+// Write runs fn in one write transaction, committed when fn returns nil
+// or a port.Outcome (then its error is returned after the commit). Under
+// a request (port.WithRequest) it is the request's only write
+// transaction (a second one is refused) and also records, in the same
+// transaction, that the request committed and its outcome
+// (request_commits: the fault kind and message of an Outcome, empty for
+// success), until its result is audited.
 func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
+	req := port.RequestOf(ctx)
+	if req != nil && req.Planned() {
+		req = nil
+	}
+	if req != nil && !req.Claim() {
+		return fault.New(fault.Internal, "request %s already wrote: a local write runs in one transaction", req.ID)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(&txn{tx}); err != nil {
+	var out *port.Outcome
+	if err := fn(&txn{tx}); err != nil && !errors.As(err, &out) {
 		return err
 	}
-	if id := port.RequestOf(ctx); id != "" {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO request_commits(request_id) VALUES(?)`, id); err != nil {
+	if req != nil {
+		kind, reason := "", ""
+		if out != nil {
+			kind, reason = string(fault.KindOf(out.Err)), out.Err.Error()
+		}
+		if _, err := tx.Exec(`INSERT INTO request_commits(request_id,kind,reason) VALUES(?,?,?)`, req.ID, kind, reason); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if out != nil {
+		return out.Err
+	}
+	return nil
 }
 
 func (t *txn) exec(q string, a ...any) (int64, error) {
@@ -121,10 +143,13 @@ func (t *txn) InsertAudit(r audit.Record) error {
 	return err
 }
 
-func (t *txn) Committed(requestID string) (bool, error) {
-	var n int
-	err := t.tx.QueryRow(`SELECT COUNT(*) FROM request_commits WHERE request_id=?`, requestID).Scan(&n)
-	return n > 0, err
+func (t *txn) Committed(requestID string) (port.Commit, error) {
+	c := port.Commit{Done: true}
+	err := t.tx.QueryRow(`SELECT kind,reason FROM request_commits WHERE request_id=?`, requestID).Scan(&c.Kind, &c.Reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return port.Commit{}, nil
+	}
+	return c, err
 }
 
 func (t *txn) ListAudit(after int64, limit int) ([]audit.Record, error) {

@@ -27,6 +27,7 @@ import (
 type Repo interface {
 	port.ServiceRepo
 	port.PendingRepo
+	port.EventRepo
 	// GetSecret reads the current version of a credential's secret
 	// (control/app/secret owns the table).
 	GetSecret(name string) (port.SecretMeta, error)
@@ -52,6 +53,10 @@ type Plans interface {
 // Events publishes business events after a change committed.
 type Events interface {
 	Publish(ctx context.Context, kind, subject, data string)
+	// Append and Published record an event in a local request's one
+	// write transaction and announce it after the commit.
+	Append(r port.EventRepo, kind, subject, data string) error
+	Published(kind string)
 }
 
 // Builtin is one of airctl's own services (service.builtin.list): the

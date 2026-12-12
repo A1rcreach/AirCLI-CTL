@@ -79,6 +79,7 @@ type Tx interface {
 	OpRepo
 	AuditRepo
 	EventRepo
+	OwnedRepo
 }
 
 // ServiceRepo stores service records. Owned by app/service.

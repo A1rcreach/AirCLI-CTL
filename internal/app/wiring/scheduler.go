@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
@@ -28,6 +29,7 @@ type Scheduler struct {
 	Units     port.UnitObserver
 	Watched   func(context.Context) ([]string, error)
 	Reconcile *reconcile.Module
+	Owned     *owned.Module
 	Monitor   *monitor.Module
 	Notify    module.Notifier
 	// Events published by the scheduler itself (daemon.*).
@@ -74,6 +76,7 @@ func (s *Scheduler) Start(ctx context.Context, reconcileEvery time.Duration) {
 	go s.Audit.Run(ctx, time.Hour)
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched)
 	go s.Reconcile.Run(ctx, reconcileEvery, s.Pass)
+	go s.Owned.Run(ctx, reconcileEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
 }
 

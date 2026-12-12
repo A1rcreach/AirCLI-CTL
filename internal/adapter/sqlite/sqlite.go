@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -113,6 +114,9 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
+CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
+  digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
@@ -836,6 +840,67 @@ func (t *txn) DeleteSite(name string) error {
 	n, err := t.exec(`DELETE FROM gateway_sites WHERE name=?`, name)
 	if err == nil && n == 0 {
 		return fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
+	}
+	return err
+}
+
+// ---- owned ----
+
+const ownedCols = `path,kind,service,digest,content,drift,since`
+
+func scanOwned(r interface{ Scan(...any) error }) (machine.Owned, error) {
+	var o machine.Owned
+	var kind, drift string
+	err := r.Scan(&o.Path, &kind, &o.Service, &o.Digest, &o.Content, &drift, &o.Since)
+	o.Kind, o.Drift = machine.Kind(kind), machine.Drift(drift)
+	return o, err
+}
+
+func (t *txn) ListOwned() ([]machine.Owned, error) {
+	rows, err := t.tx.Query(`SELECT ` + ownedCols + ` FROM owned ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []machine.Owned
+	for rows.Next() {
+		o, err := scanOwned(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) GetOwned(path string) (machine.Owned, error) {
+	o, err := scanOwned(t.tx.QueryRow(`SELECT `+ownedCols+` FROM owned WHERE path=?`, path))
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, fmt.Errorf("owned %s: %w", path, fault.NotFound)
+	}
+	return o, err
+}
+
+func (t *txn) PutOwned(o machine.Owned, at int64) error {
+	if o.Content == nil {
+		o.Content = []byte{}
+	}
+	_, err := t.exec(`INSERT INTO owned(path,kind,service,digest,content,drift,since,updated_at) VALUES(?,?,?,?,?,'',0,?)
+		ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, service=excluded.service, digest=excluded.digest,
+		content=excluded.content, drift='', since=0, updated_at=excluded.updated_at`,
+		o.Path, string(o.Kind), o.Service, o.Digest, o.Content, at)
+	return err
+}
+
+func (t *txn) ForgetOwned(path string) error {
+	_, err := t.exec(`DELETE FROM owned WHERE path=?`, path)
+	return err
+}
+
+func (t *txn) SetOwnedDrift(path string, d machine.Drift, since int64) error {
+	n, err := t.exec(`UPDATE owned SET drift=?, since=? WHERE path=?`, string(d), since, path)
+	if err == nil && n == 0 {
+		return fmt.Errorf("owned %s: %w", path, fault.NotFound)
 	}
 	return err
 }

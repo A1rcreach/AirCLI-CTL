@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -104,30 +105,30 @@ func (m *Module) Check(s api.Step) error {
 
 // Run backs the drop-in up (the undo), writes the new one, runs sshd -t
 // and reloads ssh when it is running.
-func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) error {
+func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	f, err := fragment(s)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	restore, err := op.BackupFile(m.Sshd.DropInPath())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := op.Undo(ctx, restore); err != nil {
-		return err
+		return nil, err
 	}
 	if err := m.Files.WriteFile(m.Sshd.DropInPath(), []byte(f.Content), 0o644, 0, 0); err != nil {
-		return err
+		return nil, err
 	}
 	if err := m.Sshd.Test(ctx); err != nil {
-		return fault.New(fault.Invalid, "%v (drop-in restored)", err)
+		return nil, fault.New(fault.Invalid, "%v (drop-in restored)", err)
 	}
 	if st, err := m.Units.Status(ctx, m.Unit); err == nil && st.ActiveState == "active" {
 		if _, err := m.Units.ReloadOrRestart(ctx, m.Unit); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return []machine.Owned{machine.Wrote(machine.KindSshdFragment, m.Sshd.DropInPath(), "", []byte(f.Content))}, nil
 }
 
 // RegisterCompensators: the drop-in's undo is the journal's own file

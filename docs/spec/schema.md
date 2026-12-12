@@ -4,7 +4,7 @@
 
 ## 守护进程库 `airctl.db`
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。
+位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账（T-06）：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。
 
 <!-- schema:daemon:begin -->
 ```sql
@@ -93,6 +93,9 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
+CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
+  digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```

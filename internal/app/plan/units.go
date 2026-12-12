@@ -7,6 +7,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -51,15 +52,15 @@ func (u *Units) Check(s api.Step) error {
 }
 
 // Run records the undo, then acts.
-func (u *Units) Run(ctx context.Context, op *journal.Op, s api.Step) error {
+func (u *Units) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	undo := map[api.Intent]string{api.IntentUnitStart: undoUnitStop, api.IntentUnitStop: undoUnitStart,
 		api.IntentUnitEnable: undoUnitDisable, api.IntentUnitDisable: undoUnitEnable}[s.Intent]
 	if undo != "" {
 		if err := op.Undo(ctx, journal.NewStep(undo, s.Target)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return u.act(ctx, s.Intent, s.Target)
+	return nil, u.act(ctx, s.Intent, s.Target)
 }
 
 func (u *Units) act(ctx context.Context, i api.Intent, unit string) error {

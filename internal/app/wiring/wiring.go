@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
@@ -190,8 +191,12 @@ func Build(d Deps) (*App, error) {
 				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
+		{owned.Contract, func(r *registry) any {
+			return &owned.Module{Env: env(owned.Contract, r), Store: scope(d.Store, func(tx port.Tx) port.OwnedRepo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) port.OwnedRepo { return tx }), Files: d.Files}
+		}},
 		{plan.Contract, func(r *registry) any {
-			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing),
+			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Root: d.Layout.Root, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					sshdMachine}}
@@ -236,7 +241,7 @@ func Build(d Deps) (*App, error) {
 	key := built["sshkey"].(*sshkey.Module)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Dispatcher: disp,
+		Daemon: bus.For("daemon"), Dispatcher: disp, Owned: built["owned"].(*owned.Module),
 		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }

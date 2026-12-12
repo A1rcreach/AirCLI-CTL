@@ -110,6 +110,7 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `state.owned` | link-only |  | `{}` |
 | `state.sshd` | link-only |  | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |

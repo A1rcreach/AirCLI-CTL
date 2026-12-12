@@ -4,17 +4,20 @@ package acceptance
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // TestPLAN_SshdSetEndToEnd: a business operation of the CTL service
 // (sshd set) goes out as a plan — the drop-in really changes, the
 // authorization audit holds its intent and ok result, and the daemon's
-// execution audit holds the plan.apply the CTL service's link sent.
+// execution audit holds the plan.apply the CTL service's link sent, and
+// the owned ledger records the fragment.
 func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	// ssh is masked in the harness: a placeholder with ExecReload= stands
 	// in for it (config ssh_unit), so the reload is observable over D-Bus.
@@ -68,6 +71,23 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	}
 	if !applied {
 		t.Fatal("execution audit: no plan.apply from the CTL service's link")
+	}
+	// The daemon's owned ledger holds the fragment with the digest of what
+	// is on disk, committed with the plan.
+	resp := raw(t, "root", `{"id":"1","op":"state.owned"}`)
+	var owned api.OwnedResult
+	if !resp.OK || json.Unmarshal(resp.Result, &owned) != nil {
+		t.Fatalf("state.owned: %+v", resp)
+	}
+	want := machine.Digest([]byte(readFile(t, "/etc/ssh/sshd_config.d/10-airctl.conf")))
+	found := false
+	for _, it := range owned.Items {
+		if it.Path == "/etc/ssh/sshd_config.d/10-airctl.conf" && it.Kind == string(machine.KindSshdFragment) && it.Digest == want && it.Drift == "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("owned ledger has no in-sync sshd fragment: %+v", owned.Items)
 	}
 }
 

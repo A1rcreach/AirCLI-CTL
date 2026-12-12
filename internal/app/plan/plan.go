@@ -12,22 +12,31 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan
 // runs (the machine safety floor); Run records the undo of each side
 // effect on op before making it, so a failed or crashed plan rolls back
 // whole.
+// Ledger turns what the steps wrote into the owned change committed with
+// the operation (app/owned).
+type Ledger interface {
+	Record(objs ...machine.Owned) journal.Change
+}
+
 type Executor interface {
 	Intents() []api.Intent
 	Check(s api.Step) error
-	Run(ctx context.Context, op *journal.Op, s api.Step) error
+	// Run performs one step and returns the owned objects it wrote or
+	// removed; they are committed with the operation.
+	Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error)
 	RegisterCompensators(j *journal.Journal)
 }
 
@@ -36,6 +45,7 @@ type Module struct {
 	Env       module.Env
 	Journal   journal.Scope[struct{}]
 	Executors []Executor
+	Owned     Ledger
 }
 
 func (m *Module) executors() map[api.Intent]Executor {
@@ -101,15 +111,18 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
+	var wrote []machine.Owned
 	for _, s := range p.Steps {
-		if err := by[s.Intent].Run(c.Ctx, op, s); err != nil {
+		objs, err := by[s.Intent].Run(c.Ctx, op, s)
+		if err != nil {
 			return fail(err)
 		}
+		wrote = append(wrote, objs...)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx); err != nil {
+	if err := op.Commit(c.Ctx, m.Owned.Record(wrote...)); err != nil {
 		return fail(err)
 	}
 	if m.Env.Events != nil {

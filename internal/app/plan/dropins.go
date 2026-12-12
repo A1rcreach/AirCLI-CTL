@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -75,30 +76,35 @@ func (d *DropIns) Check(s api.Step) error {
 // Run backs the drop-in up, writes (or removes) it and reloads systemd.
 // The undo is a daemon-reload recorded before the file restore, so the
 // reverse replay restores the file first and reloads after.
-func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) error {
+func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	file := d.UnitFiles.DropInPath(s.Target)
 	restore, err := op.BackupFile(file)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore); err != nil {
-		return err
+		return nil, err
 	}
+	obj := machine.Removed(machine.KindDropIn, file)
 	if s.Intent == api.IntentUnitDropinRemove {
 		if err := d.Files.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return nil, err
 		}
 	} else {
 		p, err := dropIn(s)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := d.UnitFiles.Write(s.Target, []byte(p.Content), false); err != nil {
-			return err
+			return nil, err
 		}
+		obj = machine.Wrote(machine.KindDropIn, file, serviceOf(s.Target), []byte(p.Content))
 	}
-	return d.Units.DaemonReload(ctx)
+	return []machine.Owned{obj}, d.Units.DaemonReload(ctx)
 }
+
+// serviceOf is the service a unit belongs to: its name without .service.
+func serviceOf(unit string) string { return strings.TrimSuffix(unit, ".service") }
 
 func (d *DropIns) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoDaemonReload, func(ctx context.Context, _ string) error { return d.Units.DaemonReload(ctx) })

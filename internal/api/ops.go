@@ -87,6 +87,9 @@ const (
 	OpSshdSet  Op = "sshd.set"
 	// OpStateSshd reads the machine's sshd state for the CTL service (link-only).
 	OpStateSshd Op = "state.sshd"
+	// OpStateOwned reads the daemon's owned ledger and its drift for the
+	// CTL service (link-only).
+	OpStateOwned Op = "state.owned"
 
 	OpAptInstall Op = "apt.install"
 
@@ -222,9 +225,10 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
 	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
-	OpSshdShow:  {New: p[Empty]()},
-	OpSshdSet:   {New: p[SshdSetParams]()},
-	OpStateSshd: {New: p[Empty]()},
+	OpSshdShow:   {New: p[Empty]()},
+	OpSshdSet:    {New: p[SshdSetParams]()},
+	OpStateSshd:  {New: p[Empty]()},
+	OpStateOwned: {New: p[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
@@ -763,6 +767,22 @@ type SSHKeyGenerateResult struct {
 	Fingerprint string `json:"fingerprint"`
 	PublicKey   string `json:"public_key"`
 	PrivatePath string `json:"private_key_path"`
+}
+
+// OwnedResult is the daemon's owned ledger: every machine object it
+// wrote, the digest it wrote and the drift found since ("" = in sync,
+// modified, missing; since: unix seconds first found).
+type OwnedResult struct {
+	Items []OwnedItem `json:"items"`
+}
+
+type OwnedItem struct {
+	Kind    string `json:"kind"`
+	Path    string `json:"path"`
+	Service string `json:"service,omitempty"`
+	Digest  string `json:"digest"`
+	Drift   string `json:"drift,omitempty"`
+	Since   int64  `json:"since,omitempty"`
 }
 
 type SshdResult struct {

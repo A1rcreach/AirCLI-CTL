@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2163
+      "loc": 2183
     },
     {
       "level": 1,
@@ -35,7 +35,7 @@
       ],
       "z": 90,
       "packages": 22,
-      "loc": 4328
+      "loc": 4402
     },
     {
       "level": 2,
@@ -46,7 +46,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1161
+      "loc": 1180
     },
     {
       "level": 3,
@@ -58,7 +58,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 6984
+      "loc": 7049
     },
     {
       "level": 4,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 30,
-      "loc": 13065
+      "packages": 31,
+      "loc": 13218
     },
     {
       "level": 5,
@@ -519,7 +519,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 980,
+      "loc": 1045,
       "testLoc": 199,
       "files": [
         {
@@ -528,13 +528,13 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 841
+          "loc": 906
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 3,
       "x": -126.7,
       "y": -133,
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1933,
+      "loc": 1953,
       "testLoc": 130,
       "files": [
         {
@@ -731,7 +731,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 974
+          "loc": 994
         },
         {
           "name": "plan.go",
@@ -751,7 +751,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 33,
+      "importedBy": 34,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -822,8 +822,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 38,
-      "y": 128.5,
+      "x": 42.4,
+      "y": 127.1,
       "z": 384
     },
     {
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -26.1,
-      "y": 131.4,
+      "x": -16.9,
+      "y": 132.9,
       "z": 384
     },
     {
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -84.2,
-      "y": 104.3,
+      "x": -72.9,
+      "y": 112.4,
       "z": 384
     },
     {
@@ -970,7 +970,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 12,
+      "importedBy": 13,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -1008,7 +1008,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 15,
+      "importedBy": 16,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1043,8 +1043,30 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -123,
-      "y": 53.2,
+      "x": -114.5,
+      "y": 69.6,
+      "z": 384
+    },
+    {
+      "id": "internal/app/owned",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/owned",
+      "doc": "Package owned keeps the ledger of machine objects the daemon wrote (the owned table): plan.apply commits what it wrote in the operation's own transaction, and a background pass compares each object with the machine and records drift.",
+      "loc": 124,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "owned.go",
+          "loc": 124
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": -133.4,
+      "y": 13.1,
       "z": 384
     },
     {
@@ -1055,26 +1077,26 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 312,
+      "loc": 332,
       "testLoc": 0,
       "files": [
         {
           "name": "dropins.go",
-          "loc": 105
+          "loc": 111
         },
         {
           "name": "plan.go",
-          "loc": 119
+          "loc": 132
         },
         {
           "name": "units.go",
-          "loc": 88
+          "loc": 89
         }
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": -133.6,
-      "y": -10,
+      "x": -125.8,
+      "y": -46.1,
       "z": 384
     },
     {
@@ -1115,8 +1137,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -113.7,
-      "y": -71,
+      "x": -93.4,
+      "y": -96.1,
       "z": 384
     },
     {
@@ -1141,8 +1163,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -67.6,
-      "y": -115.7,
+      "x": -42.4,
+      "y": -127.1,
       "z": 384
     },
     {
@@ -1199,8 +1221,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": 11.9,
-      "y": -133.9,
+      "x": 34.9,
+      "y": -132.9,
       "z": 384
     },
     {
@@ -1221,8 +1243,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -24.1,
-      "y": -133.9,
+      "x": -1.1,
+      "y": -132.9,
       "z": 384
     },
     {
@@ -1233,18 +1255,18 @@
       "group": "app",
       "module": "app/sshd",
       "doc": "Package sshd is the daemon's sshd machine module: the link-only read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the CTL service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
-      "loc": 135,
+      "loc": 136,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 135
+          "loc": 136
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
-      "x": 56.8,
-      "y": -121.4,
+      "x": 72.9,
+      "y": -112.4,
       "z": 384
     },
     {
@@ -1273,8 +1295,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 106.7,
-      "y": -81.1,
+      "x": 114.5,
+      "y": -69.6,
       "z": 384
     },
     {
@@ -1303,8 +1325,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 132.1,
-      "y": -22.2,
+      "x": 133.4,
+      "y": -13.1,
       "z": 384
     },
     {
@@ -1315,7 +1337,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 631,
+      "loc": 639,
       "testLoc": 250,
       "files": [
         {
@@ -1324,14 +1346,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 92
+          "loc": 95
         },
         {
           "name": "wiring.go",
-          "loc": 413
+          "loc": 418
         }
       ],
-      "imports": 21,
+      "imports": 22,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1571,8 +1593,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 185.3,
-      "y": 41.7,
+      "x": 183.8,
+      "y": 46.1,
       "z": 384
     },
     {
@@ -1593,8 +1615,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 177.6,
-      "y": 70.7,
+      "x": 176.1,
+      "y": 75.1,
       "z": 384
     },
     {
@@ -1619,8 +1641,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 156.3,
-      "y": 92,
+      "x": 154.8,
+      "y": 96.3,
       "z": 396
     },
     {
@@ -1641,8 +1663,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 127.3,
-      "y": 99.7,
+      "x": 125.8,
+      "y": 104.1,
       "z": 384
     },
     {
@@ -1671,8 +1693,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 98.3,
-      "y": 92,
+      "x": 96.8,
+      "y": 96.3,
       "z": 384
     },
     {
@@ -1697,8 +1719,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 77.1,
-      "y": 70.7,
+      "x": 75.6,
+      "y": 75.1,
       "z": 384
     },
     {
@@ -1719,8 +1741,8 @@
       ],
       "imports": 3,
       "importedBy": 12,
-      "x": 69.3,
-      "y": 41.7,
+      "x": 67.8,
+      "y": 46.1,
       "z": 360
     },
     {
@@ -1741,8 +1763,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 77.1,
-      "y": 12.7,
+      "x": 75.6,
+      "y": 17.1,
       "z": 384
     },
     {
@@ -1763,8 +1785,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 98.3,
-      "y": -8.5,
+      "x": 96.8,
+      "y": -4.1,
       "z": 384
     },
     {
@@ -1785,8 +1807,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 127.3,
-      "y": -16.3,
+      "x": 125.8,
+      "y": -11.9,
       "z": 384
     },
     {
@@ -1807,8 +1829,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 156.3,
-      "y": -8.5,
+      "x": 154.8,
+      "y": -4.1,
       "z": 384
     },
     {
@@ -1837,8 +1859,8 @@
       ],
       "imports": 13,
       "importedBy": 2,
-      "x": 177.6,
-      "y": 12.7,
+      "x": 176.1,
+      "y": 17.1,
       "z": 408
     },
     {
@@ -2165,7 +2187,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 18,
+      "importedBy": 19,
       "x": 83.3,
       "y": 89,
       "z": 102
@@ -2266,16 +2288,20 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 132,
-      "testLoc": 85,
+      "loc": 206,
+      "testLoc": 104,
       "files": [
         {
           "name": "dropin.go",
           "loc": 132
+        },
+        {
+          "name": "owned.go",
+          "loc": 74
         }
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 5,
       "x": -118.7,
       "y": 27.6,
       "z": 102
@@ -2546,7 +2572,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 832,
+      "loc": 851,
       "testLoc": 0,
       "files": [
         {
@@ -2590,6 +2616,10 @@
           "loc": 30
         },
         {
+          "name": "owned.go",
+          "loc": 18
+        },
+        {
           "name": "procs.go",
           "loc": 46
         },
@@ -2599,7 +2629,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 199
+          "loc": 200
         },
         {
           "name": "units.go",
@@ -2610,8 +2640,8 @@
           "loc": 54
         }
       ],
-      "imports": 8,
-      "importedBy": 41,
+      "imports": 9,
+      "importedBy": 42,
       "x": -30,
       "y": 0,
       "z": 180
@@ -3009,7 +3039,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2636,
+      "testLoc": 2733,
       "files": [
         {
           "name": "world.go",
@@ -3420,6 +3450,10 @@
     },
     {
       "from": "internal/adapter/sqlite",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/adapter/sqlite",
       "to": "internal/domain/monitor"
     },
     {
@@ -3787,6 +3821,30 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/owned",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/owned",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/owned",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/owned",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/owned",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/app/owned",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/plan",
       "to": "internal/api"
     },
@@ -4020,6 +4078,10 @@
     },
     {
       "from": "internal/app/sshd",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/app/sshd",
       "to": "internal/domain/sshd"
     },
     {
@@ -4141,6 +4203,10 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/monitor"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/owned"
     },
     {
       "from": "internal/app/wiring",
@@ -4688,6 +4754,10 @@
     },
     {
       "from": "internal/port",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/port",
       "to": "internal/domain/monitor"
     },
     {
@@ -4876,10 +4946,10 @@
     }
   ],
   "stats": {
-    "packages": 109,
-    "loc": 35397,
-    "testLoc": 8821,
-    "edges": 456,
+    "packages": 110,
+    "loc": 35728,
+    "testLoc": 8937,
+    "edges": 466,
     "violations": 0,
     "unassigned": 0
   }

@@ -37,6 +37,9 @@ type UnitStatus struct {
 	WorkingDir     string
 	ExecStart      []string
 	DropInPaths    []string
+	// ReloadedUsec is when the last ExecReload= of a service started
+	// (realtime microseconds, 0 = never reloaded).
+	ReloadedUsec uint64
 }
 
 // Event kinds.
@@ -400,6 +403,7 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 			st.Group = str(sp, "Group")
 			st.WorkingDir = str(sp, "WorkingDirectory")
 			st.ExecStart = execStart(sp["ExecStart"])
+			st.ReloadedUsec = execStarted(sp["ExecReload"])
 		}
 	}
 	return st, nil
@@ -413,6 +417,17 @@ func execStart(v dbus.Variant) []string {
 	}
 	argv, _ := rows[0][1].([]string)
 	return argv
+}
+
+// execStarted is the start time (realtime µs) of the last run of the
+// first entry of an a(sasbttttuii) exec property, 0 when it never ran.
+func execStarted(v dbus.Variant) uint64 {
+	rows, ok := v.Value().([][]any)
+	if !ok || len(rows) == 0 || len(rows[0]) < 4 {
+		return 0
+	}
+	t, _ := rows[0][3].(uint64)
+	return t
 }
 
 // List returns loaded units and unit files matching pattern.

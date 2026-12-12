@@ -86,7 +86,7 @@ func setup() {
 		panic(err)
 	}
 	cfg := map[string]any{"root": root, "ops_user": "ops", "ops_group": "ops", "unit_dir": "/etc/systemd/system",
-		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": "ssh.service",
+		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": sshUnit,
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"reconcile_interval_seconds": 3,
 		"gateway":                    map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "unit": gwUnit, "console_socket": gwConsole},

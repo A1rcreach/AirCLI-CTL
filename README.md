@@ -25,7 +25,7 @@ sudo airctl admin uninstall             # 停用并删除单元与命令链接�
 完整命令树见 `docs/spec/cli.md`。写命令需要 `--yes` 或交互确认；`--json` 输出原始 API 结果。退出码：0 成功、1 失败、2 参数错误、3 拒绝、4 不存在、5 冲突、6 守护进程不可用。
 
 ```sh
-airctl whoami
+airctl identity whoami
 airctl service create web --kind server --exec /aircreach/server/web/run --rw-path data --yes
 airctl service install web --yes
 airctl status

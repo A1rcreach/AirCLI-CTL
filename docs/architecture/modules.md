@@ -933,7 +933,7 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 ### 6.4 API / CLI / 页面
 
 - op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
-- CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl whoami` 顺带显示未读数。
+- CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl identity whoami` 顺带显示未读数。
 - 页面（L6 `internal/webui`，`airctl ui` 子命令）：以调用者身份运行的无特权进程，监听 `127.0.0.1:<随机端口>`，启动时打印带一次性 token 的 URL；token 换成 `HttpOnly; SameSite=Strict` cookie；页面由 `embed` 内嵌的 HTML + 少量原生 JS 组成，功能：未读/全部切换、按 topic/severity 过滤、单条/全部标已读、标未读、20s 轮询未读数。页面后端只把请求翻译成上面的 op，经 `apiclient` 以调用者身份发给守护进程，所以**授权仍在守护进程里的唯一策略入口**。远程访问用 `ssh -L`。（规划：并入 §13 的完整网页前端，通知页成为 `notify` 页面包。）
 
 ### 6.5 数据模型

@@ -32,7 +32,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 4. 停旧 broker：`systemctl disable --now airctl-broker.socket`，确认没有 `airctl-broker@*.service` 实例在跑。
 5. 删除旧规则与单元：`rm /etc/sudoers.d/airctl /etc/sudoers.d/ops-airctl`（存在才删），`visudo -c`；`rm /etc/systemd/system/airctl-broker.socket /etc/systemd/system/airctl-broker@.service`；`systemctl daemon-reload`。
 6. 安装：`./airctl-<ver>-linux-amd64 admin install`。它会建（或复用）ops、把 `/aircreach` 布局定型到新权限（根 3771、分类目录 3770 root:ops、`.system` 0755、`state` 与 `state/secrets` 0700）、装单元并启动，最后打印 health。守护进程第一次启动时建库并播种管理组 `sudo` 与 `ops` 组的服务操作授权。安装前会对将被改动的每个路径做快照（`state/releases/`），`airctl admin rollback` 可逐字节还原。
-7. 冒烟：普通用户 `airctl whoami`（角色 anyone）、管理员 `airctl whoami`（admin）、`airctl audit exec verify`、`airctl policy show`（应有 `ops` 组的种子授权）。
+7. 冒烟：普通用户 `airctl identity whoami`（角色 anyone）、管理员 `airctl identity whoami`（admin）、`airctl audit exec verify`、`airctl policy show`（应有 `ops` 组的种子授权）。
 
 ## 3. 重建服务（按 installs.json 的 type 分三类）
 
@@ -80,7 +80,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 旧版的告警（`alerts`、`airctl.audit_gap` 规则）不迁移。新版的收件箱就是表 `notifications`：监控发现（warn 及以上）、通道投递失败、启动时的 journal 恢复结果都会通知管理员。
 
-1. 管理员 `airctl notify list --unread`、`airctl notify read --all`；`airctl whoami` 显示未读数。
+1. 管理员 `airctl notify list --unread`、`airctl notify read --all`；`airctl identity whoami` 显示未读数。
 2. 浏览器查看：在服务器上 `airctl ui`（只监听 127.0.0.1，打印一次性登录链接），本机经 `ssh -L <端口>:127.0.0.1:<端口>` 转发后打开链接。
 3. 外发通道在 `/etc/airctl/config.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了守护进程会拒绝启动），保持为空。
 

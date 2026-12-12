@@ -23,6 +23,9 @@ type UnitStatus struct {
 	WorkingDir     string
 	ExecStart      []string
 	DropInPaths    []string
+	// ReloadedUsec is when the last ExecReload= of a service started
+	// (realtime microseconds, 0 = never reloaded).
+	ReloadedUsec uint64
 }
 
 // UnitEvent kinds.

@@ -10,7 +10,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"golang.org/x/sys/unix"
 )
 
@@ -55,22 +55,22 @@ func Listen(path string, mode os.FileMode) (*net.UnixListener, error) {
 }
 
 // PeerCred reads SO_PEERCRED from a unix connection.
-func PeerCred(c *net.UnixConn) (dispatch.Peer, error) {
+func PeerCred(c *net.UnixConn) (access.Peer, error) {
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return dispatch.Peer{}, err
+		return access.Peer{}, err
 	}
 	var cred *unix.Ucred
 	var serr error
 	if err := raw.Control(func(fd uintptr) {
 		cred, serr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil {
-		return dispatch.Peer{}, err
+		return access.Peer{}, err
 	}
 	if serr != nil {
-		return dispatch.Peer{}, serr
+		return access.Peer{}, serr
 	}
-	return dispatch.Peer{UID: cred.Uid, GID: cred.Gid, PID: cred.Pid}, nil
+	return access.Peer{UID: cred.Uid, GID: cred.Gid, PID: cred.Pid}, nil
 }
 
 // Notify sends a state string to systemd's notify socket, if any.

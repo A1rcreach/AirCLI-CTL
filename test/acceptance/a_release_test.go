@@ -43,7 +43,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	if link(t) != base || readFile(t, "/etc/systemd/system/airctl.service") != unitBefore {
 		t.Fatalf("rollback did not restore the previous release (link %s)", link(t))
 	}
-	ok(t, "alice", "whoami") // socket activation brings the old version back
+	ok(t, "alice", "identity", "whoami") // socket activation brings the old version back
 	if n := len(decode[api.ServiceListResult](t, ok(t, "alice", "service", "list")).Services); n != len(svcBefore.Services) {
 		t.Fatal("data lost by rollback")
 	}
@@ -63,7 +63,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	}
 
 	must(filepath.Join(binDir, "airctl"), "admin", "install")
-	ok(t, "alice", "whoami")
+	ok(t, "alice", "identity", "whoami")
 	ok(t, "root", "admin", "uninstall")
 	if _, err := os.Lstat("/usr/local/bin/airctl"); err == nil {
 		t.Fatal("command link kept after uninstall")
@@ -72,7 +72,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 		t.Fatalf("after uninstall: %s", r)
 	}
 	must(filepath.Join(binDir, "airctl"), "admin", "install")
-	ok(t, "alice", "whoami")
+	ok(t, "alice", "identity", "whoami")
 	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "verify"))
 	if !v.OK {
 		t.Fatalf("%+v", v)

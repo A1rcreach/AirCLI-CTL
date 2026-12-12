@@ -62,10 +62,10 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	admin, j := access.AdminOnly, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: j, Resource: m.resource, Handler: m.approveRunAs},
-		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: j, Resource: m.resource, Handler: m.revoke(svc.ApprovalRunAs)},
-		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: j, Resource: m.resource, Handler: m.approveSandbox},
-		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: j, Resource: m.resource, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: j, Confirm: true, Resource: m.resource, Handler: m.approveRunAs},
+		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: j, Confirm: true, Resource: m.resource, Handler: m.revoke(svc.ApprovalRunAs)},
+		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: j, Confirm: true, Resource: m.resource, Handler: m.approveSandbox},
+		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: j, Confirm: true, Resource: m.resource, Handler: m.revoke(svc.ApprovalSandbox)},
 	}
 }
 

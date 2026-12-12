@@ -35,11 +35,11 @@ func update(t *testing.T, w *World, user, name string, mut func(*api.ServiceSpec
 func TestWhoami(t *testing.T) {
 	w := New(t)
 	var r api.WhoamiResult
-	w.Must("alice", api.OpSystemWhoami, struct{}{}, &r)
+	w.Must("alice", api.OpIdentityWhoami, struct{}{}, &r)
 	if r.Role != "admin" || r.User != "alice" {
 		t.Fatalf("%+v", r)
 	}
-	w.Must("bob", api.OpSystemWhoami, struct{}{}, &r)
+	w.Must("bob", api.OpIdentityWhoami, struct{}{}, &r)
 	if r.Role == "admin" {
 		t.Fatalf("bob is admin: %+v", r)
 	}

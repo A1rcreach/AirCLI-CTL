@@ -21,6 +21,13 @@ type Request struct {
 	ID     string          `json:"id"`
 	Op     Op              `json:"op"`
 	Params json.RawMessage `json:"params"`
+	// As names the host user a delegate connection acts for (only the
+	// configured delegate account may set it); Via names the channel
+	// ("web"); Confirm repeats the op name to confirm a sensitive
+	// operation on a delegated request.
+	As      string `json:"as,omitempty"`
+	Via     string `json:"via,omitempty"`
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // Response answers one request. Streaming operations send several responses

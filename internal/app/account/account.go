@@ -90,18 +90,18 @@ func (m *Module) Ops() []module.OpDef {
 	groupGone := func(n string) bool { _, err := m.Directory.Group(n); return errors.Is(err, fault.NotFound) }
 	return []module.OpDef{
 		{Op: api.OpUserCreate, Class: admin, Effect: j, Resource: user, Handler: m.userCreate},
-		{Op: api.OpUserDelete, Class: admin, Effect: j, Resource: user, Handler: m.userDelete, Recover: deleted(userGone, forgetUser)},
+		{Op: api.OpUserDelete, Class: admin, Effect: j, Confirm: true, Resource: user, Handler: m.userDelete, Recover: deleted(userGone, forgetUser)},
 		{Op: api.OpUserDisable, Class: admin, Effect: j, Resource: user, Handler: m.userShell(api.OpUserDisable)},
 		{Op: api.OpUserEnable, Class: admin, Effect: j, Resource: user, Handler: m.userShell(api.OpUserEnable)},
 		{Op: api.OpUserList, Class: pub, Effect: module.Read, Resource: module.NoResource, Handler: m.userList},
 		{Op: api.OpUserShow, Class: pub, Effect: module.Read, Resource: user, Handler: m.userShow},
-		{Op: api.OpUserSudoGrant, Class: admin, Effect: j, Resource: user, Handler: m.grantSudo},
-		{Op: api.OpUserSudoRevoke, Class: admin, Effect: j, Resource: user, Handler: m.revokeSudo},
+		{Op: api.OpUserSudoGrant, Class: admin, Effect: j, Confirm: true, Resource: user, Handler: m.grantSudo},
+		{Op: api.OpUserSudoRevoke, Class: admin, Effect: j, Confirm: true, Resource: user, Handler: m.revokeSudo},
 		{Op: api.OpGroupCreate, Class: admin, Effect: j, Resource: group, Handler: m.groupCreate},
-		{Op: api.OpGroupDelete, Class: admin, Effect: j, Resource: group, Handler: m.groupDelete,
+		{Op: api.OpGroupDelete, Class: admin, Effect: j, Confirm: true, Resource: group, Handler: m.groupDelete,
 			Recover: deleted(groupGone, func(r Repo, n string) error { return r.RemoveGroup(n) })},
 		{Op: api.OpGroupAddMember, Class: admin, Effect: j, Resource: group, Handler: m.member(api.OpGroupAddMember)},
-		{Op: api.OpGroupRemoveMember, Class: admin, Effect: j, Resource: group, Handler: m.member(api.OpGroupRemoveMember)},
+		{Op: api.OpGroupRemoveMember, Class: admin, Effect: j, Confirm: true, Resource: group, Handler: m.member(api.OpGroupRemoveMember)},
 		{Op: api.OpGroupList, Class: pub, Effect: module.Read, Resource: module.NoResource, Handler: m.groupList},
 	}
 }

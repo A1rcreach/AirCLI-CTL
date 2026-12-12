@@ -84,7 +84,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceCreate, Class: svcOp, Effect: j, Resource: m.createResource, Handler: m.create},
 		{Op: api.OpServiceUpdate, Class: svcOp, Effect: j, Resource: m.updateResource, Handler: m.update},
 		{Op: api.OpServiceSetDesired, Class: svcOp, Effect: j, Resource: one, Handler: m.setDesired},
-		{Op: api.OpServiceDelete, Class: svcOp, Effect: j, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceDelete, Class: svcOp, Effect: j, Confirm: true, Resource: one, Handler: m.delete},
 		{Op: api.OpServiceInstall, Class: svcOp, Effect: j, Resource: one, Handler: m.install},
 		{Op: api.OpServiceStart, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
 		{Op: api.OpServiceStop, Class: svcOp, Effect: j, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
@@ -99,7 +99,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
 		{Op: api.OpServiceAdopt, Class: admin, Effect: j, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRestore, Class: admin, Effect: j, Resource: one, Handler: m.restore},
+		{Op: api.OpServiceRestore, Class: admin, Effect: j, Confirm: true, Resource: one, Handler: m.restore},
 		{Op: api.OpServiceRegister, Class: admin, Effect: j, Resource: one, Handler: m.register},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}

@@ -79,8 +79,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpSecretRotate, Class: admin, Effect: j, Resource: resource, Handler: m.rotate},
 		{Op: api.OpSecretList, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.list},
 		{Op: api.OpSecretShow, Class: admin, Effect: module.Read, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Class: admin, Effect: j, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Class: admin, Effect: j, Resource: resource, Handler: m.prune},
+		{Op: api.OpSecretDelete, Class: admin, Effect: j, Confirm: true, Resource: resource, Handler: m.delete},
+		{Op: api.OpSecretPrune, Class: admin, Effect: j, Confirm: true, Resource: resource, Handler: m.prune},
 	}
 }
 

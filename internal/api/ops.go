@@ -4,10 +4,10 @@ package api
 type Op string
 
 const (
-	OpSystemWhoami Op = "system.whoami"
-	OpSystemHealth Op = "system.health"
-	OpSystemStatus Op = "system.status"
-	OpSystemEvents Op = "system.events"
+	OpIdentityWhoami Op = "identity.whoami"
+	OpSystemHealth   Op = "system.health"
+	OpSystemStatus   Op = "system.status"
+	OpSystemEvents   Op = "system.events"
 
 	OpServiceCreate         Op = "service.create"
 	OpServiceUpdate         Op = "service.update"
@@ -115,10 +115,10 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpSystemWhoami: {New: p[Empty]()},
-	OpSystemHealth: {New: p[Empty]()},
-	OpSystemStatus: {New: p[Empty]()},
-	OpSystemEvents: {New: p[EventsParams](), Stream: true},
+	OpIdentityWhoami: {New: p[Empty]()},
+	OpSystemHealth:   {New: p[Empty]()},
+	OpSystemStatus:   {New: p[Empty]()},
+	OpSystemEvents:   {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams]()},
 	OpServiceUpdate:         {New: p[ServiceUpdateParams]()},
@@ -444,7 +444,7 @@ type PolicyRevokeParams struct {
 // another user, admin only; empty = the caller) on a resource (a service,
 // user or key owner name, depending on the op).
 type PolicyExplainParams struct {
-	As       string `json:"as"`
+	Subject  string `json:"subject"`
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
 }
@@ -457,6 +457,10 @@ type WhoamiResult struct {
 	Groups []string `json:"groups"`
 	Role   string   `json:"role"`
 	Unread int64    `json:"unread"` // unread notifications
+	// Delegate is the account that acted for User ("" = direct); Via is
+	// the channel the request named.
+	Delegate string `json:"delegate,omitempty"`
+	Via      string `json:"via,omitempty"`
 }
 
 type HealthResult struct {

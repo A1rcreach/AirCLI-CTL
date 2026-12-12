@@ -142,7 +142,11 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   request_sha256 TEXT NOT NULL,                     -- 敏感 op：Redacted 请求的摘要
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
   outcome TEXT NOT NULL, code TEXT NOT NULL, op_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,                         -- 分派器生成的请求 ID（日志、响应同一个）
+  delegate TEXT NOT NULL,                           -- 代为执行的委托账号；直连为空
+  via TEXT NOT NULL,                                -- 请求自报的渠道（web）；只作标注
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```

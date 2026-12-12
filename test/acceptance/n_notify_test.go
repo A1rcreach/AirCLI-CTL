@@ -41,7 +41,7 @@ func TestN_1_InboxCLIAndPage(t *testing.T) {
 	if r := decode[api.NotifyMarkResult](t, ok(t, "bob", "notify", "read", "1", "2", "3")); r.Changed != 0 {
 		t.Fatal("bob marked admins notifications")
 	}
-	if w := decode[api.WhoamiResult](t, ok(t, "adm1", "whoami")); w.Unread == 0 {
+	if w := decode[api.WhoamiResult](t, ok(t, "adm1", "identity", "whoami")); w.Unread == 0 {
 		t.Fatal("whoami shows no unread")
 	}
 	ok(t, "adm1", "notify", "read", "--all")

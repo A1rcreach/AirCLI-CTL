@@ -48,7 +48,7 @@ func roundTrip(t *testing.T, c net.Conn, req any) (api.Response, error) {
 }
 
 func whoami(id string) api.Request {
-	return api.Request{ID: id, Op: api.OpSystemWhoami, Params: json.RawMessage(`{}`)}
+	return api.Request{ID: id, Op: api.OpIdentityWhoami, Params: json.RawMessage(`{}`)}
 }
 
 func lastAudit(t *testing.T, w *world.World) api.AuditRecord {
@@ -86,7 +86,7 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 func TestBadEnvelopeClosesConnection(t *testing.T) {
 	w := start(t)
 	c := dial(t, w)
-	r, err := roundTrip(t, c, map[string]any{"id": "2", "op": "system.whoami", "params": map[string]any{}, "user": "root"})
+	r, err := roundTrip(t, c, map[string]any{"id": "2", "op": "identity.whoami", "params": map[string]any{}, "user": "root"})
 	if err != nil || r.OK || r.Error.Code != api.CodeInvalid {
 		t.Fatalf("envelope: %+v %v", r, err)
 	}

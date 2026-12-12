@@ -50,7 +50,7 @@ func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 
 func TestSEC_C1c_WhoamiRoles(t *testing.T) {
 	for user, role := range map[string]string{"alice": "anyone", "ops": "anyone", "adm1": "admin", "root": "admin"} {
-		w := decode[api.WhoamiResult](t, ok(t, user, "whoami"))
+		w := decode[api.WhoamiResult](t, ok(t, user, "identity", "whoami"))
 		if w.Role != role || w.User != user {
 			t.Errorf("%s: %+v", user, w)
 		}
@@ -142,7 +142,7 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	ctx := context.Background()
 	must("chmod", "-t", root)
 	_, _ = m.Restart(ctx, "airctl.service")
-	r := as("alice", "whoami")
+	r := as("alice", "identity", "whoami")
 	must("chmod", "+t", root)
 	if r.Code == 0 {
 		t.Fatalf("daemon served with an unsealed root: %s", r)
@@ -151,7 +151,7 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	if _, err := m.Restart(ctx, "airctl.service"); err != nil {
 		t.Fatal(err)
 	}
-	ok(t, "alice", "whoami")
+	ok(t, "alice", "identity", "whoami")
 }
 
 func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {
@@ -285,7 +285,7 @@ func TestSEC_D3_NoSudoersRules(t *testing.T) {
 	if strings.TrimSpace(out) != "" {
 		t.Fatalf("sudoers mentions airctl: %s", out)
 	}
-	w := decode[api.WhoamiResult](t, ok(t, "bob", "whoami"))
+	w := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami"))
 	if w.User != "bob" {
 		t.Fatalf("%+v", w)
 	}

@@ -29,8 +29,12 @@ type Entry struct {
 	// RequestID is the id the dispatcher generated for the request; the
 	// same id is in the journal log and the response.
 	RequestID string `json:"request_id"`
-	PrevHash  string `json:"prev_hash"`
-	Hash      string `json:"-"`
+	// Delegate is the account that acted for User ("" = direct); Via is
+	// the channel the request named ("web").
+	Delegate string `json:"delegate"`
+	Via      string `json:"via"`
+	PrevHash string `json:"prev_hash"`
+	Hash     string `json:"-"`
 }
 
 // ComputeHash returns sha256(prev_hash || canonical JSON of the entry

@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
@@ -40,8 +41,23 @@ type fixture struct {
 
 type resolver struct{}
 
-func (resolver) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
-	return access.Subject{UID: uid, GID: gid, PID: pid, User: "tester"}, nil
+func (resolver) Resolve(_ context.Context, p access.Peer) (access.Subject, error) {
+	user := "tester"
+	if p.UID == delegateUID {
+		user = "airctl-web"
+	}
+	return access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: user}, nil
+}
+
+const delegateUID = 900
+
+func (resolver) IsDelegate(s access.Subject) bool { return s.User == "airctl-web" }
+
+func (r resolver) Represent(_ context.Context, d access.Subject, as, via string) (access.Subject, error) {
+	if !r.IsDelegate(d) {
+		return d, fault.New(fault.Denied, "only the delegate account may act for another user")
+	}
+	return access.Subject{UID: 1000, User: as, Delegate: d.User, Via: via}, nil
 }
 
 func (resolver) Lookup(context.Context, string) (access.Subject, error) { return access.Subject{}, nil }
@@ -66,7 +82,7 @@ func setup(t *testing.T, uid uint32) *fixture {
 	}
 	pub, r := access.PublicRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{
-		api.OpSystemWhoami: {Op: api.OpSystemWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
+		api.OpIdentityWhoami: {Op: api.OpIdentityWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			f.calls++
 			return api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User}, nil
 		}},
@@ -115,7 +131,7 @@ func (f *fixture) lastAudit(t *testing.T) audit.Entry {
 }
 
 func session(t *testing.T, f *fixture, uid uint32) *Session {
-	s, err := f.d.Open(context.Background(), Peer{UID: uid, GID: uid, PID: 42})
+	s, err := f.d.Open(context.Background(), access.Peer{UID: uid, GID: uid, PID: 42})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +142,7 @@ func session(t *testing.T, f *fixture, uid uint32) *Session {
 func TestEvaluateOncePerRequest(t *testing.T) {
 	f := setup(t, 1000)
 	s := session(t, f, 1000)
-	if r := f.call(t, s, map[string]any{"id": "1", "op": "system.whoami", "params": map[string]any{}}); !r[0].OK {
+	if r := f.call(t, s, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}}); !r[0].OK {
 		t.Fatalf("%+v", r)
 	}
 	if f.evals != 1 || f.calls != 1 {
@@ -153,14 +169,14 @@ func TestEvaluateOncePerRequest(t *testing.T) {
 func TestStrictDecoding(t *testing.T) {
 	f := setup(t, 1000)
 	s := session(t, f, 0)
-	r := f.call(t, s, map[string]any{"id": "1", "op": "system.whoami", "params": map[string]any{"uid": 0, "confirm_root": true}})
+	r := f.call(t, s, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{"uid": 0, "confirm_root": true}})
 	if r[0].OK || r[0].Error.Code != api.CodeInvalid || f.calls != 0 {
 		t.Fatalf("%+v", r)
 	}
 	if a := f.lastAudit(t); a.Decision != "invalid" {
 		t.Fatalf("audit %+v", a)
 	}
-	raw, _ := json.Marshal(map[string]any{"id": "2", "op": "system.whoami", "params": map[string]any{}, "user": "root"})
+	raw, _ := json.Marshal(map[string]any{"id": "2", "op": "identity.whoami", "params": map[string]any{}, "user": "root"})
 	if f.d.Handle(context.Background(), s, raw, func(api.Response) bool { return true }) {
 		t.Fatal("bad envelope must close the connection")
 	}
@@ -168,7 +184,7 @@ func TestStrictDecoding(t *testing.T) {
 	if r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
 		t.Fatalf("unknown op: %+v", r)
 	}
-	r = f.call(t, s, map[string]any{"v": 1, "id": "4", "op": "system.whoami", "params": map[string]any{}})
+	r = f.call(t, s, map[string]any{"v": 1, "id": "4", "op": "identity.whoami", "params": map[string]any{}})
 	if r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
 		t.Fatalf("a protocol version field must be rejected: %+v", r)
 	}
@@ -214,7 +230,7 @@ func TestStreamAndPanicIsolation(t *testing.T) {
 	if r[0].Error == nil || r[0].Error.Code != api.CodeInternal {
 		t.Fatalf("loader panic: %+v", r)
 	}
-	if r = f.call(t, s, map[string]any{"id": "3", "op": "system.whoami", "params": map[string]any{}}); !r[0].OK {
+	if r = f.call(t, s, map[string]any{"id": "3", "op": "identity.whoami", "params": map[string]any{}}); !r[0].OK {
 		t.Fatalf("after panic: %+v", r)
 	}
 }

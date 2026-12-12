@@ -27,7 +27,7 @@ func (e *env) whoami() *cobra.Command {
 	return &cobra.Command{Use: "whoami", Short: "show caller identity and role", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.WhoamiResult
-			return e.call(api.OpSystemWhoami, api.Empty{}, &r, func() {
+			return e.call(api.OpIdentityWhoami, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "user: %s (uid %d)\nrole: %s\ngroups: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, strings.Join(r.Groups, ","), r.Unread)
 			})
 		}}
@@ -388,10 +388,10 @@ func (e *env) policyCmd() *cobra.Command {
 			}
 			return e.write(api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, fmt.Sprintf("revoke grant %d?", id))
 		}})
-	var as string
+	var subject string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			q := api.PolicyExplainParams{As: as, Op: a[0]}
+			q := api.PolicyExplainParams{Subject: subject, Op: a[0]}
 			if len(a) == 2 {
 				q.Resource = a[1]
 			}
@@ -407,7 +407,7 @@ func (e *env) policyCmd() *cobra.Command {
 				}
 			})
 		}}
-	explain.Flags().StringVar(&as, "as", "", "explain for another user (admin)")
+	explain.Flags().StringVar(&subject, "subject", "", "explain for another user (admin)")
 	return group("policy", "admin lists and group grants", show, setGroups, setUsers, grant, revoke, explain)
 }
 

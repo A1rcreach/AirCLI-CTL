@@ -1,7 +1,6 @@
 // Package policy owns the access policy: the admin lists and group grants
-// (policy.show, policy.set_admin_*, policy.grant, policy.revoke), and
-// resolves kernel credentials into subjects carrying their admin standing
-// (system.whoami). It never decides access: app/authz does.
+// (policy.show, policy.set_admin_*, policy.grant, policy.revoke). Who a
+// caller is belongs to app/identity; deciding access belongs to app/authz.
 package policy
 
 import (
@@ -24,17 +23,11 @@ import (
 var Contract = module.Contract{
 	Module:   "policy",
 	Owns:     []string{"PolicyRepo"},
-	Requires: []module.Name{"notify.inbox"},
-	Provides: []module.Name{"policy.resolver", "policy.admins"},
+	Provides: []module.Name{"policy.admins"},
 }
 
 // Repo is what the module persists: the admin lists and group grants.
 type Repo = port.PolicyRepo
-
-// Inbox counts a subject's unread notifications (for whoami).
-type Inbox interface {
-	Unread(ctx context.Context, s access.Subject, admin bool) int64
-}
 
 // Module is the policy use-case module.
 type Module struct {
@@ -42,7 +35,6 @@ type Module struct {
 	Store     port.UnitOfWork[Repo]
 	Journal   journal.Scope[Repo]
 	Directory port.Directory
-	Inbox     Inbox
 	// Delegable reports whether an op may be named by a group grant
 	// (the composition root derives it from the operation table).
 	Delegable func(op string) bool
@@ -68,53 +60,17 @@ func (m *Module) Admins(ctx context.Context) ([]string, error) {
 	return users, err
 }
 
-// Resolve maps uid/gid/pid to a subject using the account database.
-// Unknown uids are rejected.
-func (m *Module) Resolve(_ context.Context, uid, gid uint32, pid int32) (access.Subject, error) {
-	s := access.Subject{UID: uid, GID: gid, PID: pid}
-	if uid == 0 {
-		s.User = "root"
-	}
-	u, err := m.Directory.UserByUID(uid)
-	if err != nil {
-		if uid != 0 {
-			return s, fmt.Errorf("uid %d has no account: %w", uid, err)
-		}
-	} else {
-		s.User = u.Name
-	}
-	if s.User != "" {
-		groups, err := m.Directory.GroupsOf(s.User)
-		if err != nil {
-			return s, err
-		}
-		s.Groups = groups
-	}
-	return s, nil
-}
-
 // Ops is the module's operation table. Its writes only touch the
 // database: an unfinished one is rolled back.
 func (m *Module) Ops() []module.OpDef {
 	sys, j := module.SystemResource, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpSystemWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
 		{Op: api.OpPolicyShow, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
-		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
-		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.grant},
-		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Resource: sys, Handler: m.revoke},
+		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
+		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
+		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.grant},
+		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.revoke},
 	}
-}
-
-func (m *Module) whoami(c *module.Call) (any, error) {
-	role := "anyone"
-	if c.Grant.Full() {
-		role = "admin"
-	}
-	r := api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Groups: c.Subject.Groups, Role: role}
-	r.Unread = m.Inbox.Unread(c.Ctx, c.Subject, c.Grant.Full())
-	return r, nil
 }
 
 func grantAPI(g access.GroupGrant) api.GroupGrant {
@@ -286,13 +242,4 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 		return nil, op.Abort(c.Ctx, err)
 	}
 	return api.OpResult{OpID: op.ID(), Message: "grant revoked"}, nil
-}
-
-// Lookup resolves a subject by user name (policy.explain --as).
-func (m *Module) Lookup(ctx context.Context, name string) (access.Subject, error) {
-	u, err := m.Directory.User(name)
-	if err != nil {
-		return access.Subject{}, fault.New(fault.NotFound, "user %s does not exist", name)
-	}
-	return m.Resolve(ctx, u.UID, u.GID, 0)
 }

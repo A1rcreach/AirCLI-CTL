@@ -30,11 +30,11 @@ func (m explainModule) explain(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "unknown operation %q", p.Op)
 	}
 	subj := c.Subject
-	if p.As != "" && p.As != subj.User {
+	if p.Subject != "" && p.Subject != subj.User {
 		if !c.Grant.Full() {
 			return nil, fault.New(fault.Denied, "explaining another user's decisions requires admin")
 		}
-		s, err := m.d.Resolver.Lookup(c.Ctx, p.As)
+		s, err := m.d.Resolver.Lookup(c.Ctx, p.Subject)
 		if err != nil {
 			return nil, err
 		}

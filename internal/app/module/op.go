@@ -44,6 +44,10 @@ type OpDef struct {
 	Op     api.Op
 	Class  access.Class
 	Effect Effect
+	// Confirm marks a sensitive operation: a delegated (web) request must
+	// carry confirm equal to the op name or the dispatcher refuses it
+	// (AIR-INVALID); the CLI asks [y/N] itself.
+	Confirm bool
 	// Recover decides an unfinished operation at daemon start (journaled
 	// ops only; the zero value rolls back).
 	Recover  journal.Recoverer

@@ -33,6 +33,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treescan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -111,9 +112,10 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds:    &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
-		CredExec: install.BinLink,
-		Channels: chans,
+		Creds:      &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
+		CredExec:   install.BinLink,
+		Channels:   chans,
+		Delegation: delegation(cfg), MaxPerRepresented: maxPerUser(cfg),
 	})
 	if err != nil {
 		units.Close()
@@ -121,6 +123,9 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
+	if cfg.Web != nil {
+		srv.MaxDelegate = cfg.Web.MaxConns
+	}
 	return &app{server: srv, core: a, units: units, db: db}, nil
 }
 
@@ -206,4 +211,20 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 		}
 	}
 	return out, nil
+}
+
+// delegation is the identity module's delegation setting from the web
+// section (zero: delegation off).
+func delegation(cfg install.Config) identity.Delegation {
+	if cfg.Web == nil {
+		return identity.Delegation{}
+	}
+	return identity.Delegation{User: cfg.Web.DelegateUser, Group: cfg.Web.DelegateGroup}
+}
+
+func maxPerUser(cfg install.Config) int {
+	if cfg.Web == nil {
+		return 0
+	}
+	return cfg.Web.MaxPerUser
 }

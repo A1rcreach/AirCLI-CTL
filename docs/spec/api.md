@@ -52,6 +52,7 @@
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
+| `identity.whoami` | public-read |  | `{}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
@@ -61,7 +62,7 @@
 | `notify.read` | self-or-admin | 本地写 | `{ids}` |
 | `notify.read_all` | self-or-admin | 本地写 | `{}` |
 | `notify.unread` | self-or-admin | 本地写 | `{ids}` |
-| `policy.explain` | public-read |  | `{as, op, resource}` |
+| `policy.explain` | public-read |  | `{subject, op, resource}` |
 | `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
 | `policy.revoke` | admin-only | 写（journal） | `{id}` |
 | `policy.set_admin_groups` | admin-only | 写（journal） | `{groups}` |
@@ -114,7 +115,6 @@
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
 | `system.status` | public-read |  | `{}` |
-| `system.whoami` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |
 | `user.disable` | admin-only | 写（journal） | `{name}` |

@@ -60,7 +60,7 @@ func waitDaemon(t *testing.T) {
 	m := units(t)
 	for i := 0; i < 100; i++ {
 		_ = m.ResetFailed(context.Background(), "airctl.service")
-		if as("adm1", "whoami").Code == 0 {
+		if as("adm1", "identity", "whoami").Code == 0 {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)

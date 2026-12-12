@@ -20,24 +20,27 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// Peer is the kernel-reported identity of a connection.
-type Peer struct {
-	UID uint32
-	GID uint32
-	PID int32
+// Session is an accepted connection: its kernel peer and whether it is
+// the delegate account. The subject is resolved again for every request
+// (account and group changes apply at once; a delegate connection acts
+// for a different user per request).
+type Session struct {
+	peer     access.Peer
+	opened   access.Subject // the peer as resolved at open (frames that fail before a request is read)
+	delegate bool
 }
 
-// Session is an authenticated connection: the resolved subject.
-type Session struct{ subject access.Subject }
+// Delegate reports whether the connection is the delegate account (the
+// daemon gives such connections their own limit).
+func (s *Session) Delegate() bool { return s.delegate }
 
-// Subject returns who the session is.
-func (s *Session) Subject() access.Subject { return s.subject }
-
-// Resolver resolves kernel credentials and user names into subjects
-// (app/policy provides it as policy.resolver).
+// Resolver resolves kernel credentials, user names and delegated
+// requests into subjects (app/identity provides it as identity.resolver).
 type Resolver interface {
-	Resolve(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)
+	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
 	Lookup(ctx context.Context, name string) (access.Subject, error)
+	IsDelegate(s access.Subject) bool
+	Represent(ctx context.Context, delegate access.Subject, as, via string) (access.Subject, error)
 }
 
 // Recorder appends to the audit chain.
@@ -57,12 +60,18 @@ type Dispatcher struct {
 	Clock    port.Clock
 	IDs      port.IDs
 	Log      *slog.Logger
+	// MaxPerRepresented bounds the requests in flight for one represented
+	// user across all delegate connections (0 = 4).
+	MaxPerRepresented int
 	// Evaluator builds the evaluator over one read of the policy (nil:
 	// authz.New). Tests substitute it to count evaluations.
 	Evaluator func(port.PolicyRepo) authz.Evaluator
 
 	defs    map[api.Op]module.OpDef
 	writeMu sync.Mutex // serializes journaled use cases
+
+	inflightMu sync.Mutex
+	inflight   map[string]int // represented user → requests in flight
 }
 
 // SetOps installs the operation table (wiring builds it from every
@@ -71,22 +80,73 @@ func (d *Dispatcher) SetOps(defs map[api.Op]module.OpDef) { d.defs = defs }
 
 // Open resolves a connection's peer into a session. A peer without an
 // account is rejected and audited.
-func (d *Dispatcher) Open(ctx context.Context, p Peer) (*Session, error) {
-	s, err := d.Resolver.Resolve(ctx, p.UID, p.GID, p.PID)
+func (d *Dispatcher) Open(ctx context.Context, p access.Peer) (*Session, error) {
+	s, err := d.Resolver.Resolve(ctx, p)
 	if err != nil {
 		ctx = d.request(ctx)
 		d.Log.ErrorContext(ctx, "resolve peer", "uid", p.UID, "err", err)
-		d.audit(ctx, access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}, "", nil,
-			access.Decision{Rule: "default-deny", Reason: err.Error()}, "invalid", api.AsError(err), "")
+		d.audit(ctx, unknown(p), "", nil, access.Decision{Rule: "default-deny", Reason: err.Error()}, "invalid", api.AsError(err), "")
 		return nil, api.Errorf(api.CodeDenied, "unknown caller")
 	}
-	return &Session{subject: s}, nil
+	return &Session{peer: p, opened: s, delegate: d.Resolver.IsDelegate(s)}, nil
+}
+
+func unknown(p access.Peer) access.Subject {
+	return access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}
+}
+
+// subject resolves the caller of one request: the connection owner, or
+// (on a delegate connection naming as) the represented user.
+func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (access.Subject, error) {
+	conn, err := d.Resolver.Resolve(ctx, s.peer)
+	if err != nil {
+		return unknown(s.peer), api.Errorf(api.CodeDenied, "unknown caller")
+	}
+	if req.As == "" {
+		return conn, d.annotate(&conn, req.Via)
+	}
+	return d.Resolver.Represent(ctx, conn, req.As, req.Via)
+}
+
+func (d *Dispatcher) annotate(s *access.Subject, via string) error {
+	if via == "" {
+		return nil
+	}
+	if len(via) > 64 {
+		return api.Errorf(api.CodeInvalid, "via: at most 64 characters")
+	}
+	s.Via = via
+	return nil
+}
+
+// acquire takes one in-flight slot of a represented user.
+func (d *Dispatcher) acquire(user string) (release func(), ok bool) {
+	limit := d.MaxPerRepresented
+	if limit == 0 {
+		limit = 4
+	}
+	d.inflightMu.Lock()
+	defer d.inflightMu.Unlock()
+	if d.inflight == nil {
+		d.inflight = map[string]int{}
+	}
+	if d.inflight[user] >= limit {
+		return nil, false
+	}
+	d.inflight[user]++
+	return func() {
+		d.inflightMu.Lock()
+		defer d.inflightMu.Unlock()
+		if d.inflight[user]--; d.inflight[user] == 0 {
+			delete(d.inflight, user)
+		}
+	}, true
 }
 
 // Reject audits a frame that could not be read.
 func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err error) {
 	ctx = d.request(ctx)
-	d.audit(ctx, s.subject, "", nil, access.Decision{Rule: "default-deny", Reason: reason}, "invalid", api.AsError(err), "")
+	d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "default-deny", Reason: reason}, "invalid", api.AsError(err), "")
 }
 
 // Handle serves one request frame. reply sends a response (the dispatcher
@@ -108,7 +168,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	var req api.Request
 	if err := api.DecodeStrict(raw, &req); err != nil {
 		// an unreadable frame is not hashed: it might hold a secret value
-		d.audit(ctx, s.subject, "", nil, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
+		d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
 		_ = reply(api.Response{Error: api.AsError(err), RequestID: rid})
 		return false
 	}
@@ -117,9 +177,25 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		r.RequestID = rid
 		return reply(r)
 	}
-	if _, ok := d.defs[req.Op]; !ok {
+	subj, err := d.subject(ctx, s, req)
+	if err != nil {
+		e := toAPI(err)
+		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegation"}, "deny", e, "")
+		return send(api.Response{Error: e})
+	}
+	if subj.Delegate != "" {
+		release, ok := d.acquire(subj.User)
+		if !ok {
+			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
+			d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegate limit"}, "deny", e, "")
+			return send(api.Response{Error: e})
+		}
+		defer release()
+	}
+	def, ok := d.defs[req.Op]
+	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
-		d.audit(ctx, s.subject, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")
+		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")
 		return send(api.Response{Error: e})
 	}
 	spec := api.Ops[req.Op]
@@ -129,7 +205,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		raw = redacted(req.Op, nil)
 	}
 	if err := api.DecodeStrict(req.Params, params); err != nil {
-		d.audit(ctx, s.subject, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")
+		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")
 		return send(api.Response{Error: api.AsError(err)})
 	}
 	if spec.Sensitive {
@@ -138,6 +214,10 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 			return send(api.Response{Error: api.Errorf(api.CodeInternal, "sensitive operation %s has no redacted form", req.Op)})
 		}
 		raw = redacted(req.Op, r.Redacted())
+	}
+	if err := confirmed(def, subj, req); err != nil {
+		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")
+		return send(api.Response{Error: err})
 	}
 	alive = true
 	var emit func(any) error
@@ -154,7 +234,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 			return nil
 		}
 	}
-	res, err := d.run(ctx, s.subject, req.Op, params, raw, emit)
+	res, err := d.run(ctx, subj, req.Op, params, raw, emit)
 	if err != nil {
 		return send(api.Response{Error: api.AsError(err)}) && alive
 	}
@@ -163,6 +243,16 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		return send(api.Response{Error: api.Errorf(api.CodeInternal, "encode: %v", err)})
 	}
 	return send(api.Response{OK: true, Result: b}) && alive
+}
+
+// confirmed enforces the lightweight confirmation of sensitive
+// operations on delegated (web) requests: confirm must equal the op
+// name. Direct connections confirm on the client ([y/N]).
+func confirmed(def module.OpDef, s access.Subject, req api.Request) *api.Error {
+	if !def.Confirm || s.Delegate == "" || req.Confirm == string(req.Op) {
+		return nil
+	}
+	return api.Errorf(api.CodeInvalid, "%s is a sensitive operation: confirm it by sending confirm=%q", req.Op, req.Op)
 }
 
 // redacted is what a Sensitive request is audited as: the operation and
@@ -282,7 +372,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 	entry := audit.Entry{
 		TS: d.Clock.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
 		Request: hex.EncodeToString(sum[:]), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
-		Outcome: "ok", OpID: opID, RequestID: module.RequestID(ctx),
+		Outcome: "ok", OpID: opID, RequestID: module.RequestID(ctx), Delegate: s.Delegate, Via: s.Via,
 	}
 	if e != nil {
 		entry.Outcome = "error"

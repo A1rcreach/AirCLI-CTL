@@ -18,7 +18,7 @@ func installPlain(t *testing.T, w *World, name string) {
 func explain(t *testing.T, w *World, as, user, op, res string) api.PolicyExplainResult {
 	t.Helper()
 	var r api.PolicyExplainResult
-	w.Must(as, api.OpPolicyExplain, api.PolicyExplainParams{As: user, Op: op, Resource: res}, &r)
+	w.Must(as, api.OpPolicyExplain, api.PolicyExplainParams{Subject: user, Op: op, Resource: res}, &r)
 	return r
 }
 
@@ -113,7 +113,7 @@ func TestPolicyGrantValidation(t *testing.T) {
 		t.Errorf("non-admin granted: %v", err)
 	}
 	// explaining someone else's decisions requires admin
-	if err := w.As("bob", api.OpPolicyExplain, api.PolicyExplainParams{As: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpPolicyExplain, api.PolicyExplainParams{Subject: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
 		t.Errorf("bob explained ops: %v", err)
 	}
 	ex := explain(t, w, "bob", "", "service.create", "x")

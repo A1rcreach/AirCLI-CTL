@@ -50,7 +50,7 @@ func TestNotifyInbox(t *testing.T) {
 		t.Fatal("bob touched an admins notification")
 	}
 	var who api.WhoamiResult
-	w.Must("dave", api.OpSystemWhoami, api.Empty{}, &who)
+	w.Must("dave", api.OpIdentityWhoami, api.Empty{}, &who)
 	if who.Unread != 1 {
 		t.Fatalf("whoami unread %d", who.Unread)
 	}

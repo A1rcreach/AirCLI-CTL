@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -75,6 +76,8 @@ type Options struct {
 	MaxPerUID int
 	// Channels are extra notification channels.
 	Channels []port.NotifyChannel
+	// Delegation configures the delegate account (zero: off).
+	Delegation identity.Delegation
 }
 
 // New starts a world with an admin user "alice" (sudo) and a plain user
@@ -142,6 +145,7 @@ func (w *World) start() {
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
+		Delegation: w.Opts.Delegation,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -174,8 +178,9 @@ type asUID struct {
 	w *World
 }
 
-func (a asUID) Resolve(ctx context.Context, _, gid uint32, pid int32) (access.Subject, error) {
-	return a.Resolver.Resolve(ctx, a.w.uid.Load(), gid, pid)
+func (a asUID) Resolve(ctx context.Context, p access.Peer) (access.Subject, error) {
+	p.UID = a.w.uid.Load()
+	return a.Resolver.Resolve(ctx, p)
 }
 
 // Stop stops the daemon (idempotent).

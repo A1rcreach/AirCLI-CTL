@@ -44,6 +44,24 @@ type Config struct {
 	// Log configures the daemon's structured log (JSON on stderr, which
 	// journald stores with the unit's fields).
 	Log LogConfig `json:"log"`
+	// Web enables delegation for the gateway-mode web bridge (absent:
+	// no connection may act for another user).
+	Web *WebConfig `json:"web,omitempty"`
+}
+
+// WebConfig is the web section: who the bridge runs as, whom it may
+// represent and its limits. Every field is required when the section is
+// present.
+type WebConfig struct {
+	// DelegateUser is the account the bridge runs as; only its
+	// connections may name another user (as).
+	DelegateUser string `json:"delegate_user"`
+	// DelegateGroup is the group whose members the bridge may represent.
+	DelegateGroup string `json:"delegate_group"`
+	// MaxConns bounds the delegate account's connections; MaxPerUser
+	// bounds one represented user's requests in flight.
+	MaxConns   int `json:"max_conns"`
+	MaxPerUser int `json:"max_per_user"`
 }
 
 // LogConfig is the log section.
@@ -97,6 +115,19 @@ func (c Config) Validate() error {
 	for _, ch := range c.NotifyChannels {
 		// the inbox is always on; no further channel is implemented yet
 		bad("notify_channels", fmt.Errorf("channel %q is not implemented", ch))
+	}
+	if w := c.Web; w != nil {
+		bad("web.delegate_user", validate.UserName(w.DelegateUser, "web.delegate_user"))
+		bad("web.delegate_group", validate.UserName(w.DelegateGroup, "web.delegate_group"))
+		if w.DelegateUser == "root" {
+			bad("web.delegate_user", fmt.Errorf("root cannot be the delegate account"))
+		}
+		if w.MaxConns < 1 || w.MaxConns > 1024 {
+			bad("web.max_conns", fmt.Errorf("%d is out of range 1..1024", w.MaxConns))
+		}
+		if w.MaxPerUser < 1 || w.MaxPerUser > 64 {
+			bad("web.max_per_user", fmt.Errorf("%d is out of range 1..64", w.MaxPerUser))
+		}
 	}
 	if _, ok := LogLevels[c.Log.Level]; !ok {
 		bad("log.level", fmt.Errorf("%q: want debug, info, warn or error", c.Log.Level))

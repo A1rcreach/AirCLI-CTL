@@ -17,20 +17,20 @@ func handler(*module.Call) (any, error) { return nil, nil }
 // The table check rejects missing, duplicate, unclassified and
 // inconsistent definitions.
 func TestTablesSelfCheck(t *testing.T) {
-	if _, err := tables(); err == nil || !strings.Contains(err.Error(), "no definition: system.whoami") {
+	if _, err := tables(); err == nil || !strings.Contains(err.Error(), "no definition: identity.whoami") {
 		t.Fatalf("empty tables: %v", err)
 	}
-	ok := module.OpDef{Op: api.OpSystemWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}
+	ok := module.OpDef{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}
 	bad := []struct {
 		name string
 		defs []module.OpDef
 		want string
 	}{
-		{"duplicate", []module.OpDef{ok, ok}, "duplicate definition: system.whoami"},
-		{"class", []module.OpDef{{Op: api.OpSystemWhoami, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "no policy class"},
-		{"effect", []module.OpDef{{Op: api.OpSystemWhoami, Class: access.PublicRead, Resource: module.NoResource, Handler: handler}}, "no effect"},
-		{"incomplete", []module.OpDef{{Op: api.OpSystemWhoami, Class: access.PublicRead, Effect: module.Read}}, "incomplete definition"},
-		{"recover", []module.OpDef{{Op: api.OpSystemWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler,
+		{"duplicate", []module.OpDef{ok, ok}, "duplicate definition: identity.whoami"},
+		{"class", []module.OpDef{{Op: api.OpIdentityWhoami, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "no policy class"},
+		{"effect", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Resource: module.NoResource, Handler: handler}}, "no effect"},
+		{"incomplete", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read}}, "incomplete definition"},
+		{"recover", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler,
 			Recover: journal.Recoverer{Verify: func(_ context.Context, _ port.Operation) (bool, journal.Change, error) {
 				return false, journal.Change{}, nil
 			}}}},

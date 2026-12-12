@@ -11,8 +11,17 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 )
 
-// Subject is the kernel-attested caller, resolved once per connection.
-// There is deliberately no Admin field: only policy decides roles.
+// Peer is the kernel-reported identity of a connection (SO_PEERCRED).
+type Peer struct {
+	UID uint32
+	GID uint32
+	PID int32
+}
+
+// Subject is the caller of one request: the kernel-attested connection
+// owner, or the user a delegate connection represents (Delegate names
+// the delegate account then). Resolved per request. There is
+// deliberately no Admin field: only policy decides roles.
 type Subject struct {
 	UID    uint32
 	GID    uint32
@@ -22,6 +31,10 @@ type Subject struct {
 	// Internal names a background loop of the daemon itself ("reconciler",
 	// "monitor"); empty for external requests.
 	Internal string
+	// Delegate is the account that acted for User ("" = direct).
+	Delegate string
+	// Via is the channel the request names ("web"); an annotation only.
+	Via string
 }
 
 // Internal returns the subject of a daemon background loop.

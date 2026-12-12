@@ -24,9 +24,12 @@ type Server struct {
 	Log        *slog.Logger
 	Clock      port.Clock
 
-	// IdleTimeout closes idle connections; MaxPerUID bounds connections per uid.
+	// IdleTimeout closes idle connections; MaxPerUID bounds connections
+	// per uid; MaxDelegate bounds the delegate account's connections (all
+	// web users share its uid, so it gets its own limit).
 	IdleTimeout time.Duration
 	MaxPerUID   int
+	MaxDelegate int
 
 	connMu sync.Mutex
 	perUID map[uint32]int
@@ -40,6 +43,9 @@ func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
 	}
 	if s.MaxPerUID == 0 {
 		s.MaxPerUID = 16
+	}
+	if s.MaxDelegate == 0 {
+		s.MaxDelegate = 64
 	}
 	s.perUID = map[uint32]int{}
 	go func() { <-ctx.Done(); l.Close() }()
@@ -77,8 +83,17 @@ func (s *Server) handleConn(ctx context.Context, c *net.UnixConn) {
 		s.Log.Error("peercred", "err", err)
 		return
 	}
+	sess, err := s.Dispatcher.Open(ctx, peer)
+	if err != nil {
+		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.AsError(err)})
+		return
+	}
+	limit := s.MaxPerUID
+	if sess.Delegate() {
+		limit = s.MaxDelegate
+	}
 	s.connMu.Lock()
-	if s.perUID[peer.UID] >= s.MaxPerUID {
+	if s.perUID[peer.UID] >= limit {
 		s.connMu.Unlock()
 		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.Errorf(api.CodeDenied, "too many connections")})
 		return
@@ -86,12 +101,6 @@ func (s *Server) handleConn(ctx context.Context, c *net.UnixConn) {
 	s.perUID[peer.UID]++
 	s.connMu.Unlock()
 	defer func() { s.connMu.Lock(); s.perUID[peer.UID]--; s.connMu.Unlock() }()
-
-	sess, err := s.Dispatcher.Open(ctx, peer)
-	if err != nil {
-		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.AsError(err)})
-		return
-	}
 	reply := func(r api.Response) bool { return api.WriteFrame(c, r) == nil }
 	for {
 		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))

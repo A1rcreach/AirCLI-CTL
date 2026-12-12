@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 6,
-      "loc": 2887
+      "packages": 7,
+      "loc": 2955
     },
     {
       "level": 0,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 916
+      "loc": 912
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 32,
-      "loc": 5879
+      "loc": 5894
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10281
+      "loc": 10264
     },
     {
       "level": 5,
@@ -228,12 +228,12 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 101,
-      "testLoc": 57,
+      "loc": 98,
+      "testLoc": 54,
       "files": [
         {
           "name": "nohup.go",
-          "loc": 101
+          "loc": 98
         }
       ],
       "imports": 5,
@@ -250,12 +250,12 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package systemd is the systemd service backend: it renders the contract with domain/unit and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 166,
+      "loc": 161,
       "testLoc": 0,
       "files": [
         {
           "name": "systemd.go",
-          "loc": 166
+          "loc": 161
         }
       ],
       "imports": 4,
@@ -271,16 +271,16 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/caddy",
-      "doc": "Package caddy is the gateway module's adapter for Caddy: it implements port.GatewayRuntime by translating the gateway model into a Caddyfile, validating it with \"caddy validate\" (through execx, never a shell) and installing it into the directory the gateway account owns.",
-      "loc": 106,
-      "testLoc": 56,
+      "doc": "Package caddy is the gateway module's adapter for Caddy: it implements port.GatewayRuntime by translating the gateway model into a Caddyfile and driving Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
+      "loc": 142,
+      "testLoc": 91,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 106
+          "loc": 142
         }
       ],
-      "imports": 4,
+      "imports": 3,
       "importedBy": 2,
       "x": 94.8,
       "y": 138.8,
@@ -613,12 +613,12 @@
       "group": "adapter",
       "module": "adapter/systemdbus",
       "doc": "Package systemdbus implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
-      "loc": 217,
-      "testLoc": 199,
+      "loc": 209,
+      "testLoc": 176,
       "files": [
         {
           "name": "systemdbus.go",
-          "loc": 217
+          "loc": 209
         }
       ],
       "imports": 4,
@@ -903,16 +903,16 @@
       "sub": 2,
       "group": "app",
       "module": "app/gateway",
-      "doc": "Package gateway is the gateway module's use cases: it stores the sites (host names, routes, upstreams), renders them through the gateway runtime (adapter/caddy is the one implementation), installs the configuration as a journal operation and reloads the gateway service through its service backend.",
-      "loc": 230,
+      "doc": "Package gateway is the gateway module's use cases: it stores the sites (host names, routes, upstreams), renders them through the gateway runtime (adapter/caddy is the one implementation), installs the configuration as a journal operation and loads it into the running gateway through the runtime's management interface (no restart).",
+      "loc": 215,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 230
+          "loc": 215
         }
       ],
-      "imports": 9,
+      "imports": 8,
       "importedBy": 3,
       "x": -16.7,
       "y": 130.9,
@@ -948,12 +948,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 699,
-      "testLoc": 173,
+      "loc": 697,
+      "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 288
+          "loc": 286
         },
         {
           "name": "errors.go",
@@ -1394,7 +1394,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 56,
+      "x": 60,
       "y": 0,
       "z": -90
     },
@@ -1750,7 +1750,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 22,
+      "importedBy": 21,
       "x": 3.6,
       "y": -95.1,
       "z": 102
@@ -1895,7 +1895,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 916,
+      "loc": 912,
       "testLoc": 0,
       "files": [
         {
@@ -1904,7 +1904,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 90
+          "loc": 87
         },
         {
           "name": "channel.go",
@@ -1928,7 +1928,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 35
+          "loc": 37
         },
         {
           "name": "host.go",
@@ -1956,7 +1956,7 @@
         },
         {
           "name": "units.go",
-          "loc": 99
+          "loc": 96
         },
         {
           "name": "watch.go",
@@ -1977,12 +1977,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 560,
+      "loc": 555,
       "testLoc": 12,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 560
+          "loc": 555
         }
       ],
       "external": [
@@ -2036,7 +2036,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 10,
+      "importedBy": 9,
       "x": 0,
       "y": 42,
       "z": 270
@@ -2165,6 +2165,28 @@
       "z": 270
     },
     {
+      "id": "internal/testkit/fakecaddy",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package fakecaddy is Caddy's admin API on a unix socket for tests: POST /adapt refuses a Caddyfile containing the word \"invalid-directive\", POST /load records the configuration (or fails while SetFail is on).",
+      "loc": 83,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "fakecaddy.go",
+          "loc": 83
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 0,
+      "y": 52,
+      "z": -90
+    },
+    {
       "id": "internal/testkit/fakes",
       "layer": "测试与工具",
       "level": -1,
@@ -2172,7 +2194,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1283,
+      "loc": 1271,
       "testLoc": 0,
       "files": [
         {
@@ -2205,13 +2227,13 @@
         },
         {
           "name": "units.go",
-          "loc": 313
+          "loc": 301
         }
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": -2,
-      "y": 48.5,
+      "x": -20.7,
+      "y": 80.5,
       "z": -90
     },
     {
@@ -2222,12 +2244,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakesystemd runs a private dbus-daemon and exports a fake org.freedesktop.systemd1 with the subset of the Manager API airctl uses.",
-      "loc": 404,
+      "loc": 393,
       "testLoc": 0,
       "files": [
         {
           "name": "fake.go",
-          "loc": 404
+          "loc": 393
         }
       ],
       "external": [
@@ -2235,8 +2257,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": -28,
-      "y": 74.5,
+      "x": -54.3,
+      "y": 69.6,
       "z": -90
     },
     {
@@ -2257,8 +2279,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -54,
-      "y": 48.5,
+      "x": -54.3,
+      "y": 34.3,
       "z": -90
     },
     {
@@ -2269,18 +2291,18 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 276,
-      "testLoc": 1923,
+      "loc": 284,
+      "testLoc": 1910,
       "files": [
         {
           "name": "world.go",
-          "loc": 276
+          "loc": 284
         }
       ],
-      "imports": 21,
+      "imports": 22,
       "importedBy": 0,
-      "x": -28,
-      "y": 22.5,
+      "x": -20.7,
+      "y": 23.4,
       "z": -90
     },
     {
@@ -2327,8 +2349,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -28,
-      "y": -48.5,
+      "x": -30,
+      "y": -52,
       "z": -90
     }
   ],
@@ -2572,10 +2594,6 @@
     {
       "from": "internal/adapter/caddy",
       "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/caddy",
-      "to": "internal/primitive/execx"
     },
     {
       "from": "internal/adapter/channel/email",
@@ -2956,10 +2974,6 @@
     {
       "from": "internal/app/gateway",
       "to": "internal/domain/gateway"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/domain/service"
     },
     {
       "from": "internal/app/gateway",
@@ -3795,6 +3809,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/testkit/fakecaddy"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/testkit/fakes"
     },
     {
@@ -3819,10 +3837,10 @@
     }
   ],
   "stats": {
-    "packages": 84,
-    "loc": 27675,
-    "testLoc": 6222,
-    "edges": 371,
+    "packages": 85,
+    "loc": 27737,
+    "testLoc": 6240,
+    "edges": 370,
     "violations": 0,
     "unassigned": 0
   }

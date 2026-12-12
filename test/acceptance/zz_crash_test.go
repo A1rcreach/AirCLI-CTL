@@ -321,7 +321,7 @@ func crashCases(t *testing.T) []crashCase {
 			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=127.0.0.1:3000")
 		}, []string{"gateway", "site", "delete", "crgs"}, nil},
 		{api.OpGatewayApply, func(t *testing.T) {
-			gwReady(t)
+			gwCaddy.SetFail(false)
 			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=console")
 			_ = os.Remove(gwConfig)
 		}, []string{"gateway", "apply"},

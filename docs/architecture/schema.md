@@ -207,7 +207,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
 | gateway.site.list | PublicRead | | | system |
 | gateway.site.set | AdminOnly（click） | W | | system |
-| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 校验、落地并经后端 Reload 网关服务） | W | | system |
+| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 经 Caddy 管理接口校验并热加载） | W | | system |
 | policy.explain ★ | PublicRead（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。

@@ -78,6 +78,7 @@ func setup() {
 	must("mkdir", "-p", "/etc/airctl", "/usr/local/sbin", gwDir)
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", gwUser)
 	must("chown", gwUser+":"+gwUser, gwDir)
+	startCaddy()
 	// apt-get stand-in: records argv, fails for "failpkg".
 	if err := os.WriteFile(fakeApt, []byte("#!/bin/bash\necho \"$*\" >> "+aptLog+"\n[ \"${@: -1}\" != failpkg ]\n"), 0o755); err != nil {
 		panic(err)
@@ -86,7 +87,7 @@ func setup() {
 		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": "ssh.service",
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"reconcile_interval_seconds": 3,
-		"gateway":                    map[string]any{"caddy": "/bin/true", "config": gwConfig, "service": gwService, "console_socket": gwConsole}}
+		"gateway":                    map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "console_socket": gwConsole}}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o644); err != nil {
 		panic(err)

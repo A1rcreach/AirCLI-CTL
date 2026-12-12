@@ -129,8 +129,8 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Passwords: argon2id.New(gen), Delegation: delegation(cfg), WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
 	}
 	if g := cfg.Gateway; g != nil {
-		deps.GatewayRuntime = &caddy.Runtime{Binary: g.Caddy, Config: g.Config, Scratch: l.Scratch(), Files: fs}
-		deps.Gateway = gatewayapp.Settings{Service: g.Service, Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}}
+		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
+		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}}
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

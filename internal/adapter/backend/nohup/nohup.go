@@ -49,9 +49,6 @@ func (b *Backend) Stop(context.Context, string) (port.JobResult, error) {
 func (b *Backend) Restart(context.Context, string) (port.JobResult, error) {
 	return "", unsupported("restart")
 }
-func (b *Backend) Reload(context.Context, string) (port.JobResult, error) {
-	return "", unsupported("reload")
-}
 func (b *Backend) SetEnabled(context.Context, string, bool) error { return unsupported("enable") }
 func (b *Backend) ReadArtifact(context.Context, string) (port.Original, error) {
 	return port.Original{}, unsupported("read artifact")

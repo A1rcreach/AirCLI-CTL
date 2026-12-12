@@ -38,25 +38,16 @@ func TestGatewaySites(t *testing.T) {
 	}
 }
 
-// apply renders, validates, installs into the gateway's directory and
-// reloads the gateway service through its backend; a failed reload puts
-// the previous configuration back.
+// apply renders, validates through Caddy's admin API, installs into the
+// gateway's directory and loads the configuration; a failed load puts the
+// previous configuration back.
 func TestGatewayApply(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
-	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeNotFound {
-		t.Fatalf("apply without the gateway service: %v", err)
-	}
-	if err := create(w, "alice", GatewayService, nil); err != nil {
-		t.Fatal(err)
-	}
-	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: GatewayService}, nil)
-	w.Must("alice", api.OpServiceStart, api.NameParams{Name: GatewayService}, nil)
 	if err := w.As("bob", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob applied: %v", err)
 	}
-	var r api.OpResult
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, &r)
+	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	conf, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -64,21 +55,17 @@ func TestGatewayApply(t *testing.T) {
 	if !strings.Contains(string(conf), "reverse_proxy unix/"+ConsoleSocket) || fi.UID != GatewayUID || fi.Mode != 0o640 {
 		t.Fatalf("installed %o uid %d:\n%s", fi.Mode, fi.UID, conf)
 	}
-	reloaded := false
-	for _, c := range w.Units.Calls {
-		reloaded = reloaded || c == "reload "+GatewayService+".service"
+	if w.Caddy.Current() != string(conf) {
+		t.Fatalf("caddy runs %q", w.Caddy.Current())
 	}
-	if !reloaded {
-		t.Fatalf("gateway not reloaded: %v", w.Units.Calls)
-	}
-	// A stopped gateway cannot reload: the new configuration is rolled back.
+	// Caddy refuses the load: the file goes back to the previous one.
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org", "www.example.org"}, consoleRoute), nil)
-	w.Must("alice", api.OpServiceStop, api.NameParams{Name: GatewayService}, nil)
+	w.Caddy.SetFail(true)
 	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
-		t.Fatalf("apply with a stopped gateway: %v", err)
+		t.Fatalf("apply with a failing load: %v", err)
 	}
 	after, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if string(after) != string(conf) {
+	if string(after) != string(conf) || w.Caddy.Current() != string(conf) {
 		t.Fatalf("configuration not restored:\n%s", after)
 	}
 }

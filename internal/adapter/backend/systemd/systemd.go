@@ -28,7 +28,7 @@ var _ port.Backend = (*Backend)(nil)
 func (b *Backend) Kind() service.BackendKind { return service.BackendSystemd }
 
 func (b *Backend) Caps() port.BackendCaps {
-	return port.BackendCaps{Install: true, Remove: true, Start: true, Stop: true, Restart: true, Reload: true, Enable: true, Logs: true, Observe: true}
+	return port.BackendCaps{Install: true, Remove: true, Start: true, Stop: true, Restart: true, Enable: true, Logs: true, Observe: true}
 }
 
 func (b *Backend) Render(s service.Spec, o unit.Options) (port.Artifact, error) {
@@ -79,11 +79,6 @@ func (b *Backend) Stop(ctx context.Context, name string) (port.JobResult, error)
 
 func (b *Backend) Restart(ctx context.Context, name string) (port.JobResult, error) {
 	return b.Units.Restart(ctx, name)
-}
-
-// Reload reloads the unit over D-Bus (ReloadUnit).
-func (b *Backend) Reload(ctx context.Context, name string) (port.JobResult, error) {
-	return b.Units.ReloadUnit(ctx, name)
 }
 
 func (b *Backend) SetEnabled(ctx context.Context, name string, on bool) error {

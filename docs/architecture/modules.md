@@ -188,7 +188,7 @@ func Quote(arg string) string
 package port
 
 type BackendCaps struct {
-	Install, Remove, Start, Stop, Restart, Reload, Enable, Logs bool
+	Install, Remove, Start, Stop, Restart, Enable, Logs bool
 	Observe bool // 所有后端都必须为 true
 }
 
@@ -223,7 +223,6 @@ type Backend interface {
 	Start(ctx context.Context, name string) (JobResult, error)
 	Stop(ctx context.Context, name string) (JobResult, error)
 	Restart(ctx context.Context, name string) (JobResult, error)
-	Reload(ctx context.Context, name string) (JobResult, error)     // 运行中的服务重读配置（ExecReload=），不重启；未运行是 AIR-UNIT
 	SetEnabled(ctx context.Context, name string, on bool) error
 	Observe(ctx context.Context, s service.Spec) (Observation, error)
 	ReadArtifact(ctx context.Context, name string) ([]byte, error) // adopt 时保存原文
@@ -231,7 +230,7 @@ type Backend interface {
 // 不具备的能力返回 port.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
 ```
 
-- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/ReloadUnit/EnableUnitFiles/Reload，JobRemoved 关联；`Reload` 能力即 D-Bus `ReloadUnit`，不解析 systemctl 输出）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
+- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/Reload，JobRemoved 关联）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
 - `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
 - `adapter/backend.Registry`：`func (r *Registry) For(k service.BackendKind) (port.Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
 
@@ -1039,12 +1038,12 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ### 7.8 网关 `internal/app/gateway`（L4.2）
 
-- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；需要 `service.catalog`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）。
+- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）。
 - 模型：`domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务的 unix socket 或回环地址）。模型和生成的配置都不含任何凭证。
-- 执行：`port.GatewayRuntime`（渲染、校验、配置路径、安装），唯一实现是 Caddy 适配器 `adapter/caddy`；校验经 `execx` 调 `caddy validate`，安装只写入网关账户拥有的目录（0640，属主随目录）。
-- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → 校验 → 入日志并备份 → 安装 → `Backend.Reload`（网关服务经 `service.catalog` 查出后端与 unit）。重载失败与崩溃都按日志恢复旧配置。
-- 配置：守护进程配置的 `gateway` 段（`caddy`、`config`、`service`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply` 返回 `AIR-UNSUPPORTED`。
-- 验收：world 端到端测试覆盖权限、重复主机、非回环上游、未登记服务、安装属主与权限、重载调用、重载失败回滚。
+- 执行：`port.GatewayRuntime`（渲染、校验、加载、配置路径、安装），唯一实现是 Caddy 适配器 `adapter/caddy`：校验与加载走 Caddy 管理接口（unix socket 上的 `POST /adapt`、`POST /load`，`Content-Type: text/caddyfile`），不执行 caddy 程序；安装只写入网关账户拥有的目录（0640，属主随目录）。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → `/adapt` 校验 → 入日志并备份 → 安装 → `/load`。加载失败时恢复旧文件并把旧配置加载回去；崩溃按日志恢复旧文件。
+- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply` 返回 `AIR-UNSUPPORTED`。
+- 验收：world 与真机 harness（Caddy 管理接口由 testkit/fakecaddy 扮演）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
 ## 8. L3 适配器清单（现状，实现哪个端口）
 

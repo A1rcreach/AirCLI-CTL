@@ -53,15 +53,14 @@ type Config struct {
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
 }
 
-// GatewayConfig is the gateway section. Caddy is the gateway program;
-// Config is the Caddyfile airctl owns (its directory must belong to the
-// gateway account); Service is the registered airctl service running
-// Caddy; the console route reaches the CTL service at exactly one of
-// ConsoleSocket or ConsoleAddr.
+// GatewayConfig is the gateway section. Caddy is built in: AdminSocket
+// is its admin API (the rendered configuration keeps it there); Config is
+// the Caddyfile Caddy starts from (its directory must belong to the
+// gateway account); the console route reaches the CTL service at exactly
+// one of ConsoleSocket or ConsoleAddr.
 type GatewayConfig struct {
-	Caddy         string `json:"caddy"`
+	AdminSocket   string `json:"admin_socket"`
 	Config        string `json:"config"`
-	Service       string `json:"service"`
 	ConsoleSocket string `json:"console_socket,omitempty"`
 	ConsoleAddr   string `json:"console_addr,omitempty"`
 }
@@ -191,9 +190,8 @@ func (c Config) Validate() error {
 		}
 	}
 	if g := c.Gateway; g != nil {
-		bad("gateway.caddy", validate.AbsPath(g.Caddy))
+		bad("gateway.admin_socket", validate.AbsPath(g.AdminSocket))
 		bad("gateway.config", validate.AbsPath(g.Config))
-		bad("gateway.service", validate.ServiceName(g.Service))
 		switch {
 		case (g.ConsoleSocket == "") == (g.ConsoleAddr == ""):
 			bad("gateway", fmt.Errorf("set exactly one of console_socket and console_addr"))

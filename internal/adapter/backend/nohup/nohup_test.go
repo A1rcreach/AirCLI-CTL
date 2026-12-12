@@ -25,9 +25,6 @@ func TestWritesUnsupported(t *testing.T) {
 	if _, err := b.Stop(ctx, "x"); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
-	if _, err := b.Reload(ctx, "x"); !errors.Is(err, fault.Unsupported) || b.Caps().Reload {
-		t.Fatal(err)
-	}
 	if err := b.Install(ctx, port.Artifact{}); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}

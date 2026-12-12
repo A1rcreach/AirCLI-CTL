@@ -1,8 +1,8 @@
 // Package gateway is the gateway module's use cases: it stores the sites
 // (host names, routes, upstreams), renders them through the gateway
 // runtime (adapter/caddy is the one implementation), installs the
-// configuration as a journal operation and reloads the gateway service
-// through its service backend. The gateway holds no credential: the CTL
+// configuration as a journal operation and loads it into the running
+// gateway through the runtime's management interface (no restart). The gateway holds no credential: the CTL
 // service and the daemon authenticate.
 package gateway
 
@@ -18,17 +18,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
-	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 // Contract declares the module to the composition root.
 var Contract = module.Contract{
-	Module:   "gateway",
-	Owns:     []string{"GatewayRepo"},
-	Requires: []module.Name{"service.catalog"},
-	Emits:    []string{"gateway"},
+	Module: "gateway",
+	Owns:   []string{"GatewayRepo"},
+	Emits:  []string{"gateway"},
 }
 
 // Repo is the module's view of a transaction.
@@ -36,29 +34,20 @@ type Repo interface {
 	port.GatewayRepo
 }
 
-// Services finds the gateway service's record (service.catalog).
-type Services interface {
-	Record(ctx context.Context, name string) (svc.Record, error)
-}
-
-// Settings come from the daemon configuration's gateway section. The
-// gateway is configured when Service is set.
+// Settings come from the daemon configuration's gateway section.
 type Settings struct {
-	// Service is the registered airctl service that runs the gateway
-	// program; apply reloads it through its backend.
-	Service string
 	// Console is where the console route reaches the CTL service.
 	Console dgw.Console
 }
 
 // Module is the gateway use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Journal  journal.Scope[Repo]
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Journal journal.Scope[Repo]
+	// Runtime is nil when the gateway is not configured.
 	Runtime  port.GatewayRuntime
-	Backends port.Backends
-	Services Services
+	Files    port.Files
 	Settings Settings
 }
 
@@ -161,9 +150,10 @@ func (m *Module) del(c *module.Call) (any, error) {
 
 // apply renders every stored site, validates the result with the gateway
 // program, installs it (restored from the journal backup on failure or
-// crash) and reloads the gateway service without a restart.
+// crash) and loads it into the running gateway; when the load fails the
+// previous configuration is restored and loaded back.
 func (m *Module) apply(c *module.Call) (any, error) {
-	if m.Runtime == nil || m.Settings.Service == "" {
+	if m.Runtime == nil {
 		return nil, fault.New(fault.Unsupported, "the gateway is not configured (gateway section of the daemon configuration)")
 	}
 	sites, err := m.sites(c.Ctx)
@@ -174,29 +164,19 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec, err := m.Services.Record(c.Ctx, m.Settings.Service)
-	if err != nil {
-		return nil, fault.New(fault.NotFound, "gateway service %s is not registered: %v", m.Settings.Service, err)
-	}
-	b, err := m.Backends.For(rec.Spec.Backend)
-	if err != nil {
-		return nil, err
-	}
-	if !b.Caps().Reload {
-		return nil, fault.New(fault.Unsupported, "the %s backend of %s cannot reload", rec.Spec.Backend, rec.Spec.Name)
-	}
 	if err := m.Runtime.Validate(c.Ctx, conf); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(conf)
 	digest := hex.EncodeToString(sum[:])
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpGatewayApply), rec.Spec.Name, c.Subject.UID,
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpGatewayApply), "gateway", c.Subject.UID,
 		map[string]any{"sites": len(sites), "sha256": digest}, nil)
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	previous, _, prevErr := m.Files.ReadFile(m.Runtime.ConfigPath(), 1<<20)
 	restore, err := op.BackupFile(m.Runtime.ConfigPath())
 	if err != nil {
 		return fail(err)
@@ -210,8 +190,13 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err := m.Runtime.Install(conf); err != nil {
 		return fail(err)
 	}
-	if _, err := b.Reload(c.Ctx, rec.UnitName()); err != nil {
-		return fail(fault.New(fault.Unit, "reload %s: %v (configuration restored)", rec.UnitName(), err))
+	if err := m.Runtime.Load(c.Ctx, conf); err != nil {
+		res, abortErr := fail(fault.New(fault.Unit, "%v (previous configuration restored)", err))
+		if prevErr == nil {
+			// the file is back; put the running gateway back on it too
+			_ = m.Runtime.Load(c.Ctx, previous)
+		}
+		return res, abortErr
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
@@ -219,8 +204,8 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "gateway.applied", rec.Spec.Name)
-	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%d site(s) applied, %s reloaded (sha256 %s)", len(sites), rec.UnitName(), digest[:12])}, nil
+	m.publish(c.Ctx, "gateway.applied", "gateway")
+	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("%d site(s) applied and loaded (sha256 %s)", len(sites), digest[:12])}, nil
 }
 
 func (m *Module) publish(ctx context.Context, kind, subject string) {

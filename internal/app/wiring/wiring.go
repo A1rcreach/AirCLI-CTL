@@ -78,7 +78,7 @@ type Deps struct {
 	WebReadOnly bool
 	// GatewayRuntime is the gateway program's executor (nil: the gateway
 	// is not configured and gateway.apply is unsupported); Gateway names
-	// the gateway service and the CTL service's address.
+	// the CTL service's address.
 	GatewayRuntime port.GatewayRuntime
 	Gateway        gateway.Settings
 }
@@ -182,7 +182,7 @@ func Build(d Deps) (*App, error) {
 		{gateway.Contract, func(r *registry) any {
 			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
-				Backends: d.Backends, Services: need[gateway.Services](r, "service.catalog"), Settings: d.Gateway}
+				Files: d.Files, Settings: d.Gateway}
 		}},
 		{sshd.Contract, func(r *registry) any {
 			return &sshd.Module{Env: env(sshd.Contract, r), Journal: journal.NewScope(j, nothing), Sshd: d.Sshd, Files: d.Files,

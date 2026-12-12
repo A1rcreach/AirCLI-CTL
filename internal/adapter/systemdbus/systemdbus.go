@@ -135,14 +135,6 @@ func (m *Manager) Restart(ctx context.Context, unit string) (port.JobResult, err
 	return job(r, err)
 }
 
-// ReloadUnit reloads a running unit (ReloadUnit over D-Bus) and waits
-// for the job.
-func (m *Manager) ReloadUnit(ctx context.Context, unit string) (port.JobResult, error) {
-	var r dbusx.JobResult
-	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.ReloadUnit(ctx, unit); return err })
-	return job(r, err)
-}
-
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
 func (m *Manager) ReloadOrRestart(ctx context.Context, unit string) (port.JobResult, error) {
 	var r dbusx.JobResult

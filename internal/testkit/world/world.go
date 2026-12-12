@@ -32,6 +32,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
@@ -46,6 +47,7 @@ type World struct {
 	DB         *sqlite.DB
 	DBPath     string
 	ProcRoot   string // the /proc the nohup backend reads
+	Caddy      *fakecaddy.Admin
 	Creds      *fakes.Creds
 	Files      *fakes.Files
 	Accounts   *fakes.Accounts
@@ -83,13 +85,13 @@ type Options struct {
 	Delegation identity.Delegation
 }
 
-// The world's gateway: Caddy is replaced by /bin/true for validation,
-// the configuration directory belongs to the gateway account.
+// The world's gateway: Caddy's admin API is fakecaddy on a socket in the
+// test's directory; the configuration directory belongs to the gateway
+// account.
 const (
-	GatewayService = "gw"
-	GatewayConfig  = "/etc/caddy/airctl.caddyfile"
-	GatewayUID     = 997
-	ConsoleSocket  = "/run/airctl-ctl/http.sock"
+	GatewayConfig = "/etc/caddy/airctl.caddyfile"
+	GatewayUID    = 997
+	ConsoleSocket = "/run/airctl-ctl/http.sock"
 )
 
 // New starts a world with an admin user "alice" (sudo) and a plain user
@@ -139,6 +141,12 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Creds = &fakes.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
+	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Caddy = caddyAdmin
+	t.Cleanup(func() { _ = caddyAdmin.Close() })
 	w.start()
 	t.Cleanup(w.Stop)
 	return w
@@ -159,8 +167,8 @@ func (w *World) start() {
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
 		Delegation:     w.Opts.Delegation,
-		GatewayRuntime: &caddy.Runtime{Binary: "/bin/true", Config: GatewayConfig, Scratch: w.Layout.Scratch(), Files: w.Files},
-		Gateway:        gateway.Settings{Service: GatewayService, Console: dgateway.Console{Socket: ConsoleSocket}},
+		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
+		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}},
 	})
 	if err != nil {
 		t.Fatal(err)

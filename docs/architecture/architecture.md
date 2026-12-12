@@ -550,7 +550,7 @@ graph LR
 
 **已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`port.GatewayRuntime` 与 Caddy 适配器。
 
-**网关用例模块 `app/gateway`**（L4.2，拥有 `GatewayRepo` / 表 `gateway_sites`，需要 `service.catalog`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。apply 渲染全部站点 → `caddy validate` → 入日志并备份旧配置 → 写入网关账户拥有的目录 → 经网关服务的 `port.Backend.Reload` 重载（systemd 后端走 D-Bus `ReloadUnit`，不解析 systemctl 输出；nohup 后端不支持）；重载失败或崩溃时恢复旧配置。网关服务是一个已登记的 airctl 服务，名字写在守护进程配置的 `gateway.service`。
+**网关用例模块 `app/gateway`**（L4.2，拥有 `GatewayRepo` / 表 `gateway_sites`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。Caddy 内置：apply 渲染全部站点 → 经 Caddy 管理接口（unix socket 上的 admin 端点）`POST /adapt` 校验 → 入日志并备份旧配置 → 写入网关账户拥有的目录（Caddy 启动时读的文件）→ `POST /load` 热加载，不重启；加载失败或崩溃时恢复旧文件，并把旧配置重新加载回 Caddy。渲染出的配置固定 `admin unix/<admin_socket>`，加载后管理端点不会移位。不执行 caddy 程序，也不经 systemd。
 
 **验收标准**：
 

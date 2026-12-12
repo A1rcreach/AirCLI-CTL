@@ -46,8 +46,7 @@ type Recorder interface {
 }
 
 // Dispatcher is the single path from a request to a handler (decode →
-// load resource → authz.Evaluate once → handler) and the single audit
-// exit point.
+// load resource → Decide → handler) and the single audit exit point.
 type Dispatcher struct {
 	Resolver Resolver
 	Audit    Recorder

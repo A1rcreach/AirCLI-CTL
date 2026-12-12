@@ -17,8 +17,8 @@ import (
 )
 
 // Call is one authorized invocation. Grant is the only proof of
-// authorization; modules never decide roles themselves (they cannot see
-// app/authz). Read operations shape their output by Grant.Decision.Scope.
+// authorization; modules never decide roles themselves (the grant comes
+// from the CTL service). Read operations shape their output by Grant.Decision.Scope.
 type Call struct {
 	Ctx     context.Context
 	Subject access.Subject

@@ -1,7 +1,9 @@
 // Package access is the pure access model: who asks (Subject), about what
 // (Resource), the question (Request), the answer (Decision) and the proof
 // handed to a use case (Grant). Role permissions extend the built-in rules.
-// The only evaluator is app/authz, called once per request by app/dispatch.
+// The daemon's only authorization is app/dispatch.Decide (root and the CTL
+// service); the CTL service decides for accounts (control/app/authz) and
+// forwards its grant.
 package access
 
 // Peer is the kernel-reported identity of a connection (SO_PEERCRED).
@@ -18,11 +20,10 @@ type Peer struct {
 	TCP bool
 }
 
-// Subject is the caller of one request: an account of the own account
-// store (a local uid bound to it, or a token naming it), root on a local
-// connection, the CTL service's own connection, or a daemon background
-// loop. Resolved per request by app/identity; app/authz decides what the
-// role allows.
+// Subject is the caller of one request: root on a local connection, the
+// CTL service's own connection (acting for an account it has resolved,
+// control/app/identity), or a daemon background loop. Resolved per
+// connection by the Resolver.
 type Subject struct {
 	UID  uint32 // kernel uid of the connection (audit)
 	PID  int32

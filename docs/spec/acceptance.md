@@ -60,6 +60,13 @@
 | R-3 | 期望端口没在监听 → medium；被其他进程（测试进程）占用 → high 且写明占用者 pid；auto 下不启动 |
 | R-4 | `apply` 策略：自身不动；非管理员的计划没有 ID、`reconcile apply` 被拒（AIR-DENIED）；计划后经 D-Bus 改了状态 → apply 返回 AIR-CONFLICT；重新计划后 apply 成功；计划单次使用 |
 
+## 远程 CLI
+
+| ID | 场景 |
+|---|---|
+| R-CLI | 远程 airctl 带链路密钥访问 CTL 服务的远程入口（`127.0.0.1:7445`，只监听回环）：未登录读被拒、错口令登录被拒、登录后以该账号的权限行动（管理操作 AIR-DENIED）、错误链路密钥被拒、退出后会话失效（`TestR_RemoteCLI`；链路密钥轮换 `TestR_RemoteLinkRotate`） |
+| R-CLI-SSH | 一个只听回环、临时主机密钥和用户密钥、只允许转发到远程入口地址的 sshd；`ssh -L` 建隧道后经隧道登录并执行读操作（`identity whoami` 得到 bob、`cli-remote`）；转发到别的地址被拒；隧道断开后够不到入口（`TestR_RemoteCLIOverSSHTunnel`，T-09） |
+
 ## 崩溃恢复
 
 | ID | 场景 |

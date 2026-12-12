@@ -26,7 +26,7 @@ type Auditor interface {
 }
 
 // Authorizer decides whether a caller may perform an operation of a class
-// on a resource (control/app/authz; rewritten in step 2 of the plan).
+// on a resource (control/app/authz).
 type Authorizer interface {
 	Authorize(ctx context.Context, caller module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, error)
 }

@@ -121,7 +121,6 @@ func TestLayerTable(t *testing.T) {
 		{"internal/app/service", "internal/app/module", true},
 		{"internal/app/service", "internal/fault", true},
 		{"internal/app/journal", "internal/domain/service", false},
-		{"internal/app/service", "internal/app/authz", false},
 		{"internal/app/service", "internal/app/secret", false},
 		{"internal/adapter/file", "internal/primitive/fsx", true},
 		{"internal/adapter/file", "internal/adapter/sqlite", false},

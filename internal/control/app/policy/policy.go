@@ -2,7 +2,7 @@
 // permissions (policy.show, policy.role.create/delete, policy.grant,
 // policy.revoke). The built-in roles admin and member are not stored.
 // Which role an account holds belongs to app/identity; deciding access
-// belongs to app/authz.
+// belongs to control/app/authz.
 package policy
 
 import (

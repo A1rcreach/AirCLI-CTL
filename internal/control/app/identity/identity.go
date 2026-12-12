@@ -7,7 +7,7 @@
 // account (root is always admin; an unbound uid is refused), the web and
 // other token holders by a delegation session. Disabling or deleting an
 // account revokes its sessions at once. It never decides access
-// (app/authz does).
+// (control/app/authz does).
 package identity
 
 import (

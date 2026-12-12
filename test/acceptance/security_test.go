@@ -329,7 +329,7 @@ func writeUnit(t *testing.T, name, text string) {
 	if err := os.WriteFile("/etc/systemd/system/"+name, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := units(t).Reload(context.Background()); err != nil {
+	if err := units(t).DaemonReload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }

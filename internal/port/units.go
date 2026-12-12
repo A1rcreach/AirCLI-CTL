@@ -53,7 +53,11 @@ type UnitListEntry struct {
 
 // UnitControl drives unit jobs (the systemd backend, sshd, install).
 type UnitControl interface {
-	Reload(ctx context.Context) error
+	// DaemonReload makes systemd re-read unit files (daemon-reload).
+	DaemonReload(ctx context.Context) error
+	// ReloadUnit asks a running unit to reload its configuration
+	// (ExecReload=) and waits for the job; an inactive unit is an error.
+	ReloadUnit(ctx context.Context, unit string) (JobResult, error)
 	Start(ctx context.Context, unit string) (JobResult, error)
 	Stop(ctx context.Context, unit string) (JobResult, error)
 	Restart(ctx context.Context, unit string) (JobResult, error)

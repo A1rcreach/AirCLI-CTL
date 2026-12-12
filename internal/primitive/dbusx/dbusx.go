@@ -336,6 +336,11 @@ func (m *Conn) Restart(ctx context.Context, unit string) (JobResult, error) {
 	return m.job(ctx, "RestartUnit", unit, "replace")
 }
 
+// ReloadUnit reloads a running unit (ExecReload=) and waits for the job.
+func (m *Conn) ReloadUnit(ctx context.Context, unit string) (JobResult, error) {
+	return m.job(ctx, "ReloadUnit", unit, "replace")
+}
+
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
 func (m *Conn) ReloadOrRestart(ctx context.Context, unit string) (JobResult, error) {
 	return m.job(ctx, "ReloadOrRestartUnit", unit, "replace")

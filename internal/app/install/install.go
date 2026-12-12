@@ -188,7 +188,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.Files.WriteFile(in.unitPath(ServiceUnit), []byte(svc), 0o644, 0, 0); err != nil {
 		return m, err
 	}
-	if err := in.Units.Reload(ctx); err != nil {
+	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
 	for _, u := range []string{SocketUnit, ServiceUnit} {
@@ -277,7 +277,7 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.Files.Remove(BinLink); err != nil && !isNotExist(err) {
 		return err
 	}
-	if err := in.Units.Reload(ctx); err != nil {
+	if err := in.Units.DaemonReload(ctx); err != nil {
 		return err
 	}
 	in.say("airctl units and %s removed; data in %s kept", BinLink, in.Config.Root)
@@ -312,7 +312,7 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 			}
 		}
 	}
-	if err := in.Units.Reload(ctx); err != nil {
+	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
 	for _, u := range m.Units {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -22,12 +23,12 @@ func TestRealSystemd(t *testing.T) {
 	defer m.Close()
 	unit := "airctl-it.service"
 	path := "/etc/systemd/system/" + unit
-	text := "[Unit]\nDescription=airctl integration\n[Service]\nExecStart=/bin/sleep 600\n[Install]\nWantedBy=multi-user.target\n"
+	text := "[Unit]\nDescription=airctl integration\n[Service]\nExecStart=/bin/sleep 600\nExecReload=/bin/true\n[Install]\nWantedBy=multi-user.target\n"
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	defer os.Remove(path)
-	if err := m.Reload(ctx); err != nil {
+	if err := m.DaemonReload(ctx); err != nil {
 		t.Fatal(err)
 	}
 	wctx, cancel := context.WithCancel(ctx)
@@ -50,6 +51,13 @@ func TestRealSystemd(t *testing.T) {
 		t.Fatalf("exec start %v", st.ExecStart)
 	}
 	waitState(t, events, "active")
+	// ReloadUnit runs ExecReload= on the running unit; the main process stays.
+	if r, err := m.ReloadUnit(ctx, unit); err != nil || r != "done" {
+		t.Fatalf("reload unit: %v %v", r, err)
+	}
+	if st2, _ := m.Status(ctx, unit); st2.MainPID != st.MainPID || st2.ActiveState != "active" {
+		t.Fatalf("reload restarted the unit: %+v", st2)
+	}
 	if _, err := m.Restart(ctx, unit); err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +65,9 @@ func TestRealSystemd(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, events, "inactive")
+	if _, err := m.ReloadUnit(ctx, unit); fault.KindOf(err) != fault.Unit {
+		t.Fatalf("reload of a stopped unit: %v", err)
+	}
 	if err := m.Disable(ctx, unit); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +83,7 @@ func TestRealSystemd(t *testing.T) {
 	bad := "airctl-bad.service"
 	_ = os.WriteFile("/etc/systemd/system/"+bad, []byte("[Service]\nType=oneshot\nExecStart=/bin/false\n"), 0o644)
 	defer os.Remove("/etc/systemd/system/" + bad)
-	_ = m.Reload(ctx)
+	_ = m.DaemonReload(ctx)
 	if r, err := m.Start(ctx, bad); err == nil || r != "failed" {
 		t.Fatalf("bad start: %v %v", r, err)
 	}

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2849
+      "loc": 2872
     },
     {
       "level": 0,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 897
+      "loc": 904
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 32,
-      "loc": 5802
+      "loc": 5823
     },
     {
       "level": 4,
@@ -228,12 +228,12 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 98,
-      "testLoc": 54,
+      "loc": 101,
+      "testLoc": 57,
       "files": [
         {
           "name": "nohup.go",
-          "loc": 98
+          "loc": 101
         }
       ],
       "imports": 5,
@@ -250,12 +250,12 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package systemd is the systemd service backend: it renders the contract with domain/unit and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 161,
+      "loc": 166,
       "testLoc": 0,
       "files": [
         {
           "name": "systemd.go",
-          "loc": 161
+          "loc": 166
         }
       ],
       "imports": 4,
@@ -613,12 +613,12 @@
       "group": "adapter",
       "module": "adapter/systemdbus",
       "doc": "Package systemdbus implements port.Units on the systemd bus primitive (adapter/sys/dbusx): it translates bus types into port types and bus failures into API error codes.",
-      "loc": 209,
-      "testLoc": 176,
+      "loc": 217,
+      "testLoc": 199,
       "files": [
         {
           "name": "systemdbus.go",
-          "loc": 209
+          "loc": 217
         }
       ],
       "imports": 4,
@@ -1869,7 +1869,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 897,
+      "loc": 904,
       "testLoc": 0,
       "files": [
         {
@@ -1878,7 +1878,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 87
+          "loc": 90
         },
         {
           "name": "channel.go",
@@ -1930,7 +1930,7 @@
         },
         {
           "name": "units.go",
-          "loc": 95
+          "loc": 99
         },
         {
           "name": "watch.go",
@@ -1951,12 +1951,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 555,
+      "loc": 560,
       "testLoc": 12,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 555
+          "loc": 560
         }
       ],
       "external": [
@@ -2146,7 +2146,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1271,
+      "loc": 1283,
       "testLoc": 0,
       "files": [
         {
@@ -2179,7 +2179,7 @@
         },
         {
           "name": "units.go",
-          "loc": 301
+          "loc": 313
         }
       ],
       "imports": 5,
@@ -2196,12 +2196,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakesystemd runs a private dbus-daemon and exports a fake org.freedesktop.systemd1 with the subset of the Manager API airctl uses.",
-      "loc": 393,
+      "loc": 404,
       "testLoc": 0,
       "files": [
         {
           "name": "fake.go",
-          "loc": 393
+          "loc": 404
         }
       ],
       "external": [
@@ -3726,8 +3726,8 @@
   ],
   "stats": {
     "packages": 83,
-    "loc": 27155,
-    "testLoc": 6104,
+    "loc": 27206,
+    "testLoc": 6130,
     "edges": 354,
     "violations": 0,
     "unassigned": 0

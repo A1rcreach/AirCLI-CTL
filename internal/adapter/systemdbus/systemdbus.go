@@ -109,8 +109,8 @@ func job(r dbusx.JobResult, err error) (port.JobResult, error) {
 	return port.JobResult(r), mapErr(err)
 }
 
-// Reload reloads unit files.
-func (m *Manager) Reload(ctx context.Context) error {
+// DaemonReload re-reads unit files (Manager.Reload).
+func (m *Manager) DaemonReload(ctx context.Context) error {
 	return mapErr(m.call(ctx, true, func(c *dbusx.Conn) error { return c.Reload(ctx) }))
 }
 
@@ -132,6 +132,14 @@ func (m *Manager) Stop(ctx context.Context, unit string) (port.JobResult, error)
 func (m *Manager) Restart(ctx context.Context, unit string) (port.JobResult, error) {
 	var r dbusx.JobResult
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Restart(ctx, unit); return err })
+	return job(r, err)
+}
+
+// ReloadUnit reloads a running unit (ReloadUnit over D-Bus) and waits
+// for the job.
+func (m *Manager) ReloadUnit(ctx context.Context, unit string) (port.JobResult, error) {
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.ReloadUnit(ctx, unit); return err })
 	return job(r, err)
 }
 

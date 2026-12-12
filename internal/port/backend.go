@@ -9,8 +9,8 @@ import (
 
 // BackendCaps lists what a backend can do; Observe is always true.
 type BackendCaps struct {
-	Install, Remove, Start, Stop, Restart, Enable, Logs bool
-	Observe                                             bool
+	Install, Remove, Start, Stop, Restart, Reload, Enable, Logs bool
+	Observe                                                     bool
 }
 
 // Artifact is what a backend puts on the system for a spec.
@@ -71,6 +71,9 @@ type Backend interface {
 	Start(ctx context.Context, name string) (JobResult, error)
 	Stop(ctx context.Context, name string) (JobResult, error)
 	Restart(ctx context.Context, name string) (JobResult, error)
+	// Reload asks a running service to re-read its configuration without
+	// a restart (Caps().Reload; otherwise AIR-UNSUPPORTED).
+	Reload(ctx context.Context, name string) (JobResult, error)
 	SetEnabled(ctx context.Context, name string, on bool) error
 	Observe(ctx context.Context, s service.Spec) (Observation, error)
 	// ReadArtifact reads the artifact the runtime currently uses for name.

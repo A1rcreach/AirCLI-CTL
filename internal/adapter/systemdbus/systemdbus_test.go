@@ -69,6 +69,29 @@ func TestErrorsMapToCodes(t *testing.T) {
 	}
 }
 
+// ReloadUnit is a D-Bus job on a running unit; an inactive unit is a
+// unit error.
+func TestReloadUnit(t *testing.T) {
+	f, m := setup(t)
+	ctx := context.Background()
+	f.Add(&fakesystemd.Unit{Name: "gw.service"})
+	if _, err := m.ReloadUnit(ctx, "gw.service"); fault.KindOf(err) != fault.Unit {
+		t.Fatalf("reload of an inactive unit: %v", err)
+	}
+	if _, err := m.Start(ctx, "gw.service"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m.ReloadUnit(ctx, "gw.service"); err != nil || r != "done" {
+		t.Fatalf("reload: %v %v", r, err)
+	}
+	if _, err := m.ReloadUnit(ctx, "missing.service"); fault.KindOf(err) != fault.NotFound {
+		t.Fatalf("reload of a missing unit: %v", err)
+	}
+	if u, _ := f.Get("gw.service"); u.Active != "active" {
+		t.Fatalf("reload changed state: %+v", u)
+	}
+}
+
 func TestListClassifiesLoadedAndFiles(t *testing.T) {
 	f, m := setup(t)
 	f.Add(&fakesystemd.Unit{Name: "a.service", Active: "active", Sub: "running", FileState: "enabled"})

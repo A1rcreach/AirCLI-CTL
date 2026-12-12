@@ -188,7 +188,7 @@ func Quote(arg string) string
 package port
 
 type BackendCaps struct {
-	Install, Remove, Start, Stop, Restart, Enable bool
+	Install, Remove, Start, Stop, Restart, Reload, Enable, Logs bool
 	Observe bool // 所有后端都必须为 true
 }
 
@@ -223,6 +223,7 @@ type Backend interface {
 	Start(ctx context.Context, name string) (JobResult, error)
 	Stop(ctx context.Context, name string) (JobResult, error)
 	Restart(ctx context.Context, name string) (JobResult, error)
+	Reload(ctx context.Context, name string) (JobResult, error)     // 运行中的服务重读配置（ExecReload=），不重启；未运行是 AIR-UNIT
 	SetEnabled(ctx context.Context, name string, on bool) error
 	Observe(ctx context.Context, s service.Spec) (Observation, error)
 	ReadArtifact(ctx context.Context, name string) ([]byte, error) // adopt 时保存原文
@@ -230,7 +231,7 @@ type Backend interface {
 // 不具备的能力返回 port.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
 ```
 
-- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/Reload，JobRemoved 关联）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
+- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/ReloadUnit/EnableUnitFiles/Reload，JobRemoved 关联；`Reload` 能力即 D-Bus `ReloadUnit`，不解析 systemctl 输出）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
 - `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
 - `adapter/backend.Registry`：`func (r *Registry) For(k service.BackendKind) (port.Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
 

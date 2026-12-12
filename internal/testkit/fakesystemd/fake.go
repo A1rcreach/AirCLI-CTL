@@ -205,6 +205,17 @@ func (m *manager) RestartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) 
 	return m.jobFor("RestartUnit", name, start)
 }
 
+func (m *manager) ReloadUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	m.f.mu.Lock()
+	u, ok := m.f.Units[name]
+	inactive := ok && u.Active != "active"
+	m.f.mu.Unlock()
+	if inactive {
+		return "", dbus.NewError("org.freedesktop.systemd1.UnitInactive", []any{"Unit " + name + " is not active."})
+	}
+	return m.jobFor("ReloadUnit", name, func(*Unit) string { return "done" })
+}
+
 func (m *manager) ReloadOrRestartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
 	return m.jobFor("ReloadOrRestartUnit", name, start)
 }

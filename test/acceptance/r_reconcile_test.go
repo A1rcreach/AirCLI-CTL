@@ -103,7 +103,7 @@ func eventCount(t *testing.T, kind, subject string) int {
 func removeSvc(t *testing.T, name string) {
 	t.Cleanup(func() {
 		_ = os.RemoveAll("/etc/systemd/system/" + name + ".service.d")
-		_ = units(t).Reload(context.Background())
+		_ = units(t).DaemonReload(context.Background())
 		_ = as("adm1", "service", "set-desired", name, "--policy", "report", "--yes")
 		_ = as("adm1", "service", "uninstall", name, "--yes")
 		_ = as("adm1", "service", "delete", name, "--yes")
@@ -177,7 +177,7 @@ func TestR_2_RunAsDriftOnlyReported(t *testing.T) {
 	if err := os.WriteFile("/etc/systemd/system/r2.service.d/zz.conf", []byte("[Service]\nUser=alice\nGroup=alice\nWorkingDirectory=/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := units(t).Reload(ctx); err != nil {
+	if err := units(t).DaemonReload(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := units(t).Restart(ctx, "r2.service"); err != nil {

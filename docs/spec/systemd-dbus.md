@@ -10,6 +10,7 @@
 | Manager | `Reload()` | 早于 v200 | 写 unit 文件后重新加载 |
 | Manager | `StartUnit(s name, s mode) → o job` | 早于 v200 | start |
 | Manager | `StopUnit` / `RestartUnit` / `ReloadOrRestartUnit` | 早于 v200 | |
+| Manager | `ReloadUnit(s name, s mode) → o job` | 早于 v200 | `port.Backend.Reload`（网关配置生效）；未运行的 unit 返回 `UnitInactive` |
 | Manager | `EnableUnitFiles(as files, b runtime, b force) → (b, a(sss))` | v189 | enable |
 | Manager | `DisableUnitFiles(as files, b runtime) → a(sss)` | v189 | disable |
 | Manager | `GetUnitFileState(s) → s` | v189 | enabled/disabled |

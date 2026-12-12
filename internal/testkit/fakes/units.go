@@ -48,8 +48,8 @@ func (u *Units) has(unit string) bool {
 	return err == nil
 }
 
-// Reload reloads.
-func (u *Units) Reload(ctx context.Context) error {
+// DaemonReload counts a daemon-reload.
+func (u *Units) DaemonReload(ctx context.Context) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Reloads++
@@ -161,6 +161,18 @@ func (u *Units) Stop(ctx context.Context, unit string) (port.JobResult, error) {
 // Restart restarts.
 func (u *Units) Restart(ctx context.Context, unit string) (port.JobResult, error) {
 	return u.job("restart", unit, func(s *port.UnitStatus) { u.spawn(unit, s); running(s) })
+}
+
+// ReloadUnit reloads a running unit; an inactive one is an error, as on
+// systemd.
+func (u *Units) ReloadUnit(ctx context.Context, unit string) (port.JobResult, error) {
+	u.mu.Lock()
+	inactive := u.has(unit) && u.st(unit).ActiveState != "active"
+	u.mu.Unlock()
+	if inactive {
+		return "", fault.New(fault.Unit, "%s", "unit "+unit+" is not active")
+	}
+	return u.job("reload", unit, func(*port.UnitStatus) {})
 }
 
 // ReloadOrRestart reloads or restarts.

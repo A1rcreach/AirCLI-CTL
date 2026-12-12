@@ -86,6 +86,34 @@ type Module struct {
 
 	keyMu sync.Mutex
 	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
+
+	decoyOnce sync.Once
+	decoy     string // a password hash a login without one verifies against
+}
+
+// The real reasons of a failed login: recorded in the audit result
+// (reason_code), never told to the caller.
+const (
+	LoginNoAccount   = "login-no-account" // unknown, disabled or without a password
+	LoginBadPassword = "login-bad-password"
+	LoginBadCode     = "login-bad-code"
+	LoginLocked      = "login-locked"
+)
+
+// loginRefused is the one answer of every failed login: it does not tell
+// a wrong password from a wrong code, an unknown, disabled or
+// passwordless account, or a locked one.
+var loginRefused = fault.New(fault.Denied, "sign-in refused: wrong user name, password or code, or the account is locked for now")
+
+// decoyHash is the hash a login with no account (or no password) checks
+// the given password against, so that it costs the same as a real one.
+func (m *Module) decoyHash() string {
+	m.decoyOnce.Do(func() {
+		if h, err := m.Passwords.Hash("airctl login decoy " + m.Env.IDs.Token()); err == nil {
+			m.decoy = h
+		}
+	})
+	return m.decoy
 }
 
 // Channels an entry names on the callers it resolves.
@@ -322,27 +350,34 @@ func (m *Module) whoami(c *module.Call) (any, error) {
 // account is known. Failed attempts count towards the
 // lockout (the settings identity.login.max_failures and
 // identity.login.lock_seconds, read at each failure); a
-// locked account is refused even with the right password, and the
-// answer never says which factor was wrong.
+// locked account is refused even with the right password. Every failure
+// gets the one answer loginRefused after the same password check (a decoy
+// hash when there is no account); the real reason goes to the audit
+// result only (fault.WithReason).
 func (m *Module) login(c *module.Call) (any, error) {
 	if c.Caller.User != "" || (c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb)) {
 		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry sign accounts in")
 	}
 	p := c.Params.(*api.LoginParams)
-	bad := fault.New(fault.Denied, "wrong user name, password or code")
-	if did.ValidName(p.User, "account") != nil {
-		return nil, bad
+	decoy := m.decoyHash()
+	var a port.Account
+	err := did.ValidName(p.User, "account")
+	if err == nil {
+		a, err = m.usable(c.Ctx, p.User)
 	}
-	a, err := m.usable(c.Ctx, p.User)
 	if err != nil || a.Hash == "" {
-		return nil, bad
+		// the same password check a real account costs
+		m.Passwords.Verify(decoy, p.Password)
+		return nil, fault.WithReason(loginRefused, LoginNoAccount)
 	}
 	now := m.Env.Now()
 	at := did.Attempts{Failures: a.Failures, LockedUntil: a.LockedUntil}
 	if at.Locked(now) {
-		return nil, fault.New(fault.Denied, "account %s is locked after repeated failed logins until %s", p.User, time.Unix(a.LockedUntil, 0).UTC().Format(time.RFC3339))
+		m.Passwords.Verify(a.Hash, p.Password)
+		return nil, fault.WithReason(loginRefused, LoginLocked)
 	}
 	ok := m.Passwords.Verify(a.Hash, p.Password)
+	reason := LoginBadPassword
 	step := a.TOTPLastStep
 	if ok && a.TOTPSecret != nil {
 		secret, err := m.openTOTP(a.User, a.TOTPSecret)
@@ -351,8 +386,10 @@ func (m *Module) login(c *module.Call) (any, error) {
 		}
 		step, ok = did.Verify(secret, p.TOTP, now, a.TOTPLastStep)
 		clear(secret)
+		reason = LoginBadCode
 	}
 	if !ok {
+		bad := fault.WithReason(loginRefused, reason)
 		rule, err := m.lockout(c.Ctx)
 		if err != nil {
 			return nil, err

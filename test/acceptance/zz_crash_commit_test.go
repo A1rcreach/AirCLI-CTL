@@ -636,7 +636,7 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 				t.Fatal("login with a wrong password")
 			}
 		}
-		if r := login(pw); r.Code == 0 || !strings.Contains(r.Err, "locked") {
+		if r := login(pw); r.Code == 0 || lastLoginReason(t) != "login-locked" {
 			t.Fatalf("the crashed failure was not counted: %s", r)
 		}
 	})

@@ -2,10 +2,12 @@ package world
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
@@ -29,5 +31,45 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 	}
 	if e := call(ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}, api.OpNotifyReadAll, api.Empty{}); e == nil || e.Code != api.CodeInvalid {
 		t.Fatalf("signed-in web write without confirmation: %+v", e)
+	}
+}
+
+// TestLoginFailureAuditedWithReason: failed web logins all answer the
+// same; their audit results record the real reason (reason_code).
+func TestLoginFailureAuditedWithReason(t *testing.T) {
+	w := New(t)
+	login := func(user, password string) *api.Error {
+		raw, _ := json.Marshal(api.LoginParams{User: user, Password: password})
+		var last api.Response
+		w.CTL.Dispatcher.Dispatch(context.Background(), ctlmodule.Caller{Via: "web"}, "rid-"+user, api.Request{ID: "1", Op: api.OpIdentityLogin, Params: raw}, func(r api.Response) bool {
+			last = r
+			return true
+		})
+		return last.Error
+	}
+	reason := func() string {
+		t.Helper()
+		d, err := sql.Open("sqlite", "file:"+w.CTLDBPath+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		var rc string
+		if err := d.QueryRow("SELECT reason_code FROM audit WHERE op=? AND phase='result' ORDER BY seq DESC LIMIT 1", string(api.OpIdentityLogin)).Scan(&rc); err != nil {
+			t.Fatal(err)
+		}
+		return rc
+	}
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "alice", Password: "a long enough password"}, nil)
+	a := login("nobody", "a password")
+	if got := reason(); got != identity.LoginNoAccount {
+		t.Fatalf("unknown account audited as %q", got)
+	}
+	b := login("alice", "not the password")
+	if got := reason(); got != identity.LoginBadPassword {
+		t.Fatalf("wrong password audited as %q", got)
+	}
+	if a == nil || b == nil || *a != *b {
+		t.Fatalf("the answers differ: %+v %+v", a, b)
 	}
 }

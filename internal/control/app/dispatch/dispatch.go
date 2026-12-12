@@ -286,7 +286,9 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome st
 	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
 		Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
 	if err != nil {
-		r.Outcome, r.Code = "error", string(module.Code(err))
+		// the real reason of a failure the caller is not told (a failed
+		// login) is recorded here only
+		r.Outcome, r.Code, r.ReasonCode = "error", string(module.Code(err)), fault.ReasonOf(err)
 	}
 	if _, aerr := d.Audit.Append(context.WithoutCancel(ctx), r); aerr != nil {
 		return api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")

@@ -411,3 +411,70 @@ func TestTOTPSecretEncryptedAtRest(t *testing.T) {
 	}
 	check("bound secret", stored().TOTPSecret)
 }
+
+// countedPasswords counts the password checks.
+type countedPasswords struct {
+	plain
+	verified int
+}
+
+func (c *countedPasswords) Verify(h, p string) bool { c.verified++; return c.plain.Verify(h, p) }
+
+// TestLoginFailureIndistinguishable: a wrong password, a wrong code, an
+// unknown account and a locked one get the same error code and text,
+// each after exactly one password check (a decoy hash for the unknown
+// account), and only the audit reason tells them apart.
+func TestLoginFailureIndistinguishable(t *testing.T) {
+	m, clk := newModule(t)
+	clk.Set(time.Unix(1_700_000_000, 0))
+	pws := &countedPasswords{}
+	m.Passwords = pws
+	ctx := context.Background()
+	ctl := module.Caller{Via: ViaWeb}
+	alice, _ := m.ResolveUID(ctx, 1000)
+	bob, _ := m.ResolveUID(ctx, 1001)
+	pw := "long enough password"
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	_, _ = m.passwd(call(ctx, bob, &api.PasswdParams{User: "bob", Password: pw}))
+	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := did.DecodeSecret(res.(api.TOTPBeginResult).Secret)
+	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: did.Code(secret, did.Step(clk.Now()))})); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	wrongCode := did.Code(secret, did.Step(clk.Now())+5)
+	for i := 0; i < 5; i++ {
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "bob", Password: "wrong"}))
+	}
+	cases := []struct {
+		name, reason string
+		p            api.LoginParams
+	}{
+		{"wrong password", LoginBadPassword, api.LoginParams{User: "alice", Password: "wrong", TOTP: wrongCode}},
+		{"wrong code", LoginBadCode, api.LoginParams{User: "alice", Password: pw, TOTP: wrongCode}},
+		{"unknown account", LoginNoAccount, api.LoginParams{User: "nobody", Password: pw}},
+		{"malformed account", LoginNoAccount, api.LoginParams{User: "Not A Name", Password: pw}},
+		{"locked account", LoginLocked, api.LoginParams{User: "bob", Password: pw}},
+	}
+	var first *api.Error
+	for _, c := range cases {
+		before := pws.verified
+		_, err := m.login(call(ctx, ctl, &c.p))
+		e := module.APIError(err)
+		if first == nil {
+			first = e
+		}
+		if e.Code != api.CodeDenied || *e != *first {
+			t.Errorf("%s answered %+v, the others %+v", c.name, e, first)
+		}
+		if got := fault.ReasonOf(err); got != c.reason {
+			t.Errorf("%s: audit reason %q, want %q", c.name, got, c.reason)
+		}
+		if n := pws.verified - before; n != 1 {
+			t.Errorf("%s: %d password checks, want 1", c.name, n)
+		}
+	}
+}

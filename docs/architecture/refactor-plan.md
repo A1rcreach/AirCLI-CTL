@@ -275,7 +275,7 @@
 
 - `identity_accounts.totp_secret`、`totp_pending` 存主密钥加密后的密文（4.3）。
 - 系统设置 `identity.login.max_failures`（默认 5，范围 3～20）、`identity.login.lock_seconds`（默认 900，范围 60～86400），即时生效。
-- 失败回答不区分口令错还是验证码错；锁定期间的提示只说“已锁定，到某时解锁”，不说是哪一项触发的。
+- 失败回答不分原因：口令错、验证码错、账号不存在（含停用、未设口令）、已锁定都回同一个 `AIR-DENIED` 和同一句话（"sign-in refused: wrong user name, password or code, or the account is locked for now"），不给解锁时间；每种失败都做恰好一次口令哈希校验（没有账号时对一个诱饵哈希校验），响应时间不泄露原因。真实原因只写进审计结果的 `reason_code`（`login-bad-password`、`login-bad-code`、`login-no-account`、`login-locked`，经 `fault.WithReason` 带给分发器）。已实现（T-52）：`TestLoginFailureIndistinguishable`、`TestLoginFailureAuditedWithReason`，harness `TestI_LoginLockoutAndTOTP` 核对锁定与不存在账号的回答一致、审计原因不同。
 - 旧的明文 TOTP 密钥不迁移：部署时让已绑定 TOTP 的账号重新绑定（manual-migration.md 写操作步骤，仅作参考说明）。
 - 已实现（T-50、T-51）：两列登记在 `port.SealedColumns`（绑定 `(identity_accounts, 账号, totp)`，rekey 自动覆盖）；`totp begin` 封存后入库、明文只在回答里出现一次，confirm、login、disable 解开校验后清零；`domain/identity.Lockout` 取代 `MaxFailures`、`LockFor` 两个常量，规则在每次失败时从设置现读。表结构不变（列本来就是 BLOB），没有迁移代码。测试：`TestTOTPSecretEncryptedAtRest`、`TestLockoutDefaults`、`TestLockoutConfigurableBounds`、`TestLockoutHotReload`、harness `TestI_LoginLockoutAndTOTP`（明文扫描）与 `TestSYS_CTLRekey`（轮换前绑定的 TOTP 轮换后仍能登录）。
 

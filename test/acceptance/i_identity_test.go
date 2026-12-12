@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +36,14 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	for i := int64(0); i < setting.Of(setting.LoginMaxFailures).Default; i++ {
 		_ = linkLogin(t, user, "wrong password", "")
 	}
-	if err := linkLogin(t, user, pw, ""); err == nil || !strings.Contains(err.Error(), "locked") {
+	if err := linkLogin(t, user, pw, ""); err == nil || lastLoginReason(t) != "login-locked" {
 		t.Fatalf("locked account: %v", err)
+	}
+	// the answer does not tell a locked account from an unknown one
+	locked := linkLogin(t, user, pw, "")
+	unknown := linkLogin(t, "no-such-account", pw, "")
+	if locked == nil || unknown == nil || withoutRequestID(locked) != withoutRequestID(unknown) || lastLoginReason(t) != "login-no-account" {
+		t.Fatalf("locked %v, unknown %v", locked, unknown)
 	}
 	if r := asIn("root", pw+"\n", "identity", "passwd", user, "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
@@ -75,4 +82,30 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	if err := linkLogin(t, user, pw, ""); err != nil {
 		t.Fatalf("login after the second factor was removed: %v", err)
 	}
+}
+
+// lastLoginReason is the audit reason of the latest login result in
+// ctl.db (read only): the real cause the caller is not told.
+func lastLoginReason(t *testing.T) string {
+	t.Helper()
+	d, err := sql.Open("sqlite", "file:"+ctlDB+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var rc string
+	if err := d.QueryRow("SELECT reason_code FROM audit WHERE op=? AND phase='result' ORDER BY seq DESC LIMIT 1", string(api.OpIdentityLogin)).Scan(&rc); err != nil {
+		t.Fatal(err)
+	}
+	return rc
+}
+
+// withoutRequestID is an error's text up to its request ID (each answer
+// has its own).
+func withoutRequestID(err error) string {
+	s := err.Error()
+	if i := strings.Index(s, "request_id"); i >= 0 {
+		s = s[:i]
+	}
+	return s
 }

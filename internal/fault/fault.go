@@ -61,3 +61,25 @@ func KindOf(err error) Kind {
 	}
 	return ""
 }
+
+// reasoned is a failure whose real reason is kept for the audit only:
+// the caller sees the wrapped error alone.
+type reasoned struct {
+	error
+	reason string
+}
+
+func (e *reasoned) Unwrap() error { return e.error }
+
+// WithReason attaches the real reason of err (a fixed word) for the
+// audit record; the error's kind and text stay those of err.
+func WithReason(err error, reason string) error { return &reasoned{err, reason} }
+
+// ReasonOf is the reason WithReason attached to err ("" = none).
+func ReasonOf(err error) string {
+	var r *reasoned
+	if errors.As(err, &r) {
+		return r.reason
+	}
+	return ""
+}

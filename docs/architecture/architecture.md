@@ -77,7 +77,7 @@
 
 | 层 | 包 | 可 import（internal） |
 |---|---|---|
-| 控制面 L1 领域 | `internal/control/domain/*` | `control/domain`、`fault` |
+| 控制面 L1 领域 | `internal/control/domain/*`（`audit` 审计链；`policy` 授权求值：内置类别、admin/member、自定义角色的服务权限，由守护进程原样搬来，第②步在此原地重写） | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
 | 控制面 L3b 适配器 | `internal/control/adapter/*` | `control/port`、`control/domain`、`primitive`、`fault` |
 | 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |

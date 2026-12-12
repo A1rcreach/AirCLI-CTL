@@ -33,8 +33,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 18,
-      "loc": 3691
+      "packages": 19,
+      "loc": 3977
     },
     {
       "level": 2,
@@ -1739,8 +1739,30 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 114.6,
-      "y": 48.5,
+      "x": 137.9,
+      "y": 50.7,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/policy",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
+      "loc": 286,
+      "testLoc": 77,
+      "files": [
+        {
+          "name": "access.go",
+          "loc": 286
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 101.9,
+      "y": 50.7,
       "z": 102
     },
     {
@@ -1862,8 +1884,8 @@
       ],
       "imports": 1,
       "importedBy": 24,
-      "x": 89.4,
-      "y": 86.6,
+      "x": 93.5,
+      "y": 90.6,
       "z": 102
     },
     {
@@ -1884,8 +1906,8 @@
       ],
       "imports": 2,
       "importedBy": 9,
-      "x": 52.1,
-      "y": 113,
+      "x": 54.5,
+      "y": 118.3,
       "z": 102
     },
     {
@@ -1906,8 +1928,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 7.7,
-      "y": 124.2,
+      "x": 8.1,
+      "y": 129.9,
       "z": 102
     },
     {
@@ -1928,8 +1950,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -37.7,
-      "y": 118.6,
+      "x": -39.4,
+      "y": 124.1,
       "z": 102
     },
     {
@@ -1950,8 +1972,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -78,
-      "y": 97,
+      "x": -81.6,
+      "y": 101.5,
       "z": 102
     },
     {
@@ -1972,8 +1994,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -107.8,
-      "y": 62.3,
+      "x": -112.7,
+      "y": 65.1,
       "z": 102
     },
     {
@@ -1998,8 +2020,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -123,
-      "y": 19.1,
+      "x": -128.6,
+      "y": 20,
       "z": 102
     },
     {
@@ -2020,8 +2042,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -121.6,
-      "y": -26.6,
+      "x": -127.2,
+      "y": -27.8,
       "z": 102
     },
     {
@@ -2046,8 +2068,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -103.8,
-      "y": -68.7,
+      "x": -108.6,
+      "y": -71.9,
       "z": 102
     },
     {
@@ -2068,8 +2090,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -71.9,
-      "y": -101.6,
+      "x": -75.3,
+      "y": -106.2,
       "z": 102
     },
     {
@@ -2090,8 +2112,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -30.4,
-      "y": -120.7,
+      "x": -31.8,
+      "y": -126.2,
       "z": 102
     },
     {
@@ -2124,8 +2146,8 @@
       ],
       "imports": 2,
       "importedBy": 22,
-      "x": 15.2,
-      "y": -123.5,
+      "x": 15.9,
+      "y": -129.2,
       "z": 102
     },
     {
@@ -2146,8 +2168,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 58.8,
-      "y": -109.7,
+      "x": 61.5,
+      "y": -114.7,
       "z": 102
     },
     {
@@ -2168,8 +2190,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 94.5,
-      "y": -81,
+      "x": 98.8,
+      "y": -84.7,
       "z": 102
     },
     {
@@ -2190,8 +2212,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 117.4,
-      "y": -41.4,
+      "x": 122.8,
+      "y": -43.3,
       "z": 102
     },
     {
@@ -2212,8 +2234,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 124.4,
-      "y": 3.8,
+      "x": 130.1,
+      "y": 4,
       "z": 102
     },
     {
@@ -4440,9 +4462,9 @@
     }
   ],
   "stats": {
-    "packages": 99,
-    "loc": 32941,
-    "testLoc": 7954,
+    "packages": 100,
+    "loc": 33227,
+    "testLoc": 8031,
     "edges": 419,
     "violations": 0,
     "unassigned": 0

@@ -5,15 +5,16 @@
 package fakesystemd
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -60,15 +61,13 @@ func Start(t testing.TB) *Fake {
 	if err := os.WriteFile(conf, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("/usr/bin/dbus-daemon", "--nofork", "--nopidfile", "--config-file="+conf)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
+	bus, err := execx.Start(context.Background(), []string{"/usr/bin/dbus-daemon", "--nofork", "--nopidfile", "--config-file=" + conf}, execx.Options{})
+	if err != nil {
 		t.Skipf("dbus-daemon unavailable: %v", err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(bus.Stop)
 	addr := "unix:path=" + sock
 	var conn *dbus.Conn
-	var err error
 	for i := 0; i < 100; i++ {
 		if conn, err = dbus.Connect(addr); err == nil {
 			break

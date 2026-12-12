@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -69,27 +70,8 @@ func Run(ctx context.Context, argv []string, o Options) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = o.Env
-	if cmd.Env == nil {
-		cmd.Env = DefaultEnv
-	}
-	cmd.Dir = o.Dir
-	if cmd.Dir == "" {
-		cmd.Dir = "/"
-	}
-	if o.Stdin != nil {
-		cmd.Stdin = bytes.NewReader(o.Stdin)
-	}
 	var stdout, stderr bytes.Buffer
-	if o.Stdout != nil {
-		cmd.Stdout = o.Stdout
-	} else {
-		cmd.Stdout = &stdout
-	}
-	cmd.Stderr = &stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL, Credential: o.Credential}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd := command(ctx, argv, o, &stdout, &stderr)
 	err := cmd.Run()
 	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	if cmd.ProcessState != nil {
@@ -103,6 +85,68 @@ func Run(ctx context.Context, argv []string, o Options) (Result, error) {
 		return res, &Error{Argv: argv, Code: -1, Stderr: stderr.String(), Err: err}
 	}
 	return res, nil
+}
+
+// command builds the process of argv under o: explicit environment,
+// working directory /, its own process group killed with ctx, killed
+// with the parent too.
+func command(ctx context.Context, argv []string, o Options, stdout, stderr io.Writer) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = o.Env
+	if cmd.Env == nil {
+		cmd.Env = DefaultEnv
+	}
+	cmd.Dir = o.Dir
+	if cmd.Dir == "" {
+		cmd.Dir = "/"
+	}
+	if o.Stdin != nil {
+		cmd.Stdin = bytes.NewReader(o.Stdin)
+	}
+	cmd.Stdout = stdout
+	if o.Stdout != nil {
+		cmd.Stdout = o.Stdout
+	}
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL, Credential: o.Credential}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	return cmd
+}
+
+// Process is a process started in the background by Start.
+type Process struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+	err  error
+}
+
+// Start starts argv in the background under the same rules as Run
+// (absolute argv[0], no shell, explicit environment); o.Timeout does not
+// apply: the process ends with ctx or Stop. Stdout goes to o.Stdout,
+// stderr is discarded.
+func Start(ctx context.Context, argv []string, o Options) (*Process, error) {
+	if len(argv) == 0 || !strings.HasPrefix(argv[0], "/") {
+		return nil, &Error{Argv: append(argv, ""), Err: errors.New("argv[0] must be an absolute path")}
+	}
+	cmd := command(ctx, argv, o, io.Discard, io.Discard)
+	if err := cmd.Start(); err != nil {
+		return nil, &Error{Argv: argv, Code: -1, Err: err}
+	}
+	p := &Process{cmd: cmd, done: make(chan struct{})}
+	go func() { p.err = cmd.Wait(); close(p.done) }()
+	return p, nil
+}
+
+// Wait waits for the process to end.
+func (p *Process) Wait() error {
+	<-p.done
+	return p.err
+}
+
+// Stop kills the process group and waits for it.
+func (p *Process) Stop() {
+	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	<-p.done
 }
 
 // Replace replaces the current process image with argv (execve: no

@@ -20,6 +20,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -71,11 +72,43 @@ func (in *Installer) layout() layout.Layout { return layout.Layout{Root: in.Conf
 
 func (in *Installer) unitPath(u string) string { return path.Join(in.Config.UnitDir, u) }
 
+// MasterKeyFile is where the daemon seals the CTL service's master key.
+func MasterKeyFile(cfg Config) string {
+	return layout.Layout{Root: cfg.Root}.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey)
+}
+
+// MasterKeyDropIn is the drop-in of the CTL unit that loads the master
+// key ("" without a web section).
+func MasterKeyDropIn(cfg Config) string {
+	if cfg.Web == nil {
+		return ""
+	}
+	return path.Join(cfg.UnitDir, cfg.Web.CTLUnit+".d", "airctl-master-key.conf")
+}
+
+// RenderMasterKeyDropIn renders that drop-in: systemd decrypts the
+// sealed key into the CTL service's $CREDENTIALS_DIRECTORY at start.
+func RenderMasterKeyDropIn(cfg Config) string {
+	return "[Service]\nLoadCredentialEncrypted=" + api.CTLMasterKey + ":" + MasterKeyFile(cfg) + "\n"
+}
+
+// MasterKeyPlan is the plan that seals a fresh master key (key: a
+// one-time idempotency key); the daemon draws the key itself, so its
+// value never leaves the daemon.
+func MasterKeyPlan(key string) api.Plan {
+	payload, _ := json.Marshal(api.CredSeal{Generate: &api.CredGenerate{Bytes: api.CTLMasterKeySize}})
+	return api.Plan{RequestID: key, Key: key, Subject: api.CTLMasterKey,
+		Steps: []api.Step{{Intent: api.IntentCredSeal, Target: api.CTLMasterKeyOwner + "/" + api.CTLMasterKey, Payload: payload}}}
+}
+
 // touched lists every file the install may replace or create.
 func (in *Installer) touched() (files, dirs []string) {
 	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Release))
+	if d := MasterKeyDropIn(in.Config); d != "" {
+		files = append(files, d)
+	}
 	l := in.layout()
-	dirs = []string{l.Root, l.System(), l.State(), l.Secrets(), l.Archives(), LibDir, EtcDir}
+	dirs = []string{l.Root, l.System(), l.State(), l.Secrets(), l.Creds(), l.Archives(), LibDir, EtcDir}
 	for _, k := range kinds() {
 		dirs = append(dirs, l.Kind(k))
 	}
@@ -192,6 +225,14 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.Files.WriteFile(in.unitPath(ServiceUnit), []byte(svc), 0o644, 0, 0); err != nil {
 		return m, err
 	}
+	if d := MasterKeyDropIn(in.Config); d != "" {
+		if err := in.ensureDir(path.Dir(d), 0o755, 0); err != nil {
+			return m, err
+		}
+		if err := in.Files.WriteFile(d, []byte(RenderMasterKeyDropIn(in.Config)), 0o644, 0, 0); err != nil {
+			return m, err
+		}
+	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
@@ -250,7 +291,7 @@ func (in *Installer) ensureLayout(opsGID int) error {
 		gid  int
 	}
 	steps := []step{{l.Root, layout.RootMode, opsGID}, {l.System(), layout.SystemMode, 0}, {l.State(), layout.StateMode, 0},
-		{l.Secrets(), layout.StateMode, 0}, {l.Archives(), layout.BackupsMode, opsGID}}
+		{l.Secrets(), layout.StateMode, 0}, {l.Creds(), layout.StateMode, 0}, {l.Archives(), layout.BackupsMode, opsGID}}
 	for _, k := range kinds() {
 		steps = append(steps, step{l.Kind(k), layout.KindMode, opsGID})
 	}
@@ -280,6 +321,11 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	}
 	if err := in.Files.Remove(BinLink); err != nil && !isNotExist(err) {
 		return err
+	}
+	if d := MasterKeyDropIn(in.Config); d != "" {
+		if err := in.Files.Remove(d); err != nil && !isNotExist(err) {
+			return err
+		}
 	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return err

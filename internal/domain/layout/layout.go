@@ -6,7 +6,7 @@
 //	<root>/backups         root:ops   2750
 //	<root>/backups/<name>  root:ops   2750  archives root:ops 0640
 //	<root>/.system         root:root  0755
-//	<root>/.system/state   root:root  0700  airctl.db (0600), backups/, unit-backups/, keys/, scratch/
+//	<root>/.system/state   root:root  0700  airctl.db (0600), backups/, unit-backups/, keys/, secrets/, creds/, scratch/
 package layout
 
 import "path"
@@ -45,6 +45,15 @@ func (l Layout) Keys() string { return path.Join(l.State(), "generated-keys") }
 
 // Secrets holds the encrypted secret versions (<name>/<v>.cred).
 func (l Layout) Secrets() string { return path.Join(l.State(), "secrets") }
+
+// Creds holds the credentials the daemon sealed (cred.seal):
+// <owner>/<name>.cred.
+func (l Layout) Creds() string { return path.Join(l.State(), "creds") }
+
+// CredFile is the sealed credential <name> of <owner>.
+func (l Layout) CredFile(owner, name string) string {
+	return path.Join(l.Creds(), owner, name+".cred")
+}
 
 // Scratch is a root-only scratch directory.
 func (l Layout) Scratch() string { return path.Join(l.State(), "scratch") }

@@ -50,4 +50,15 @@ func (g *IDs) New() string { return fmt.Sprintf("id-%06d", g.next()) }
 // Token returns the next token (64 hex digits, distinct per call).
 func (g *IDs) Token() string { return fmt.Sprintf("%064x", g.next()) }
 
+// Secret returns n bytes derived from the next counter value (distinct
+// per call).
+func (g *IDs) Secret(n int) []byte {
+	seed := []byte(fmt.Sprintf("secret-%016x", g.next()))
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = seed[i%len(seed)] ^ byte(i)
+	}
+	return b
+}
+
 func (g *IDs) next() int { g.mu.Lock(); defer g.mu.Unlock(); g.n++; return g.n }

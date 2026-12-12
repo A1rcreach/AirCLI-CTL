@@ -13,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/snapshot"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
@@ -105,5 +106,28 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 		return err
 	}
 	fmt.Fprintf(out, "health: unfinished=%d audit=%s\n", h.Unfinished, h.AuditChain)
+	return sealMasterKey(c, out, cfg)
+}
+
+// sealMasterKey has the daemon seal the CTL service's master key once
+// (web section only): a cred.seal generate plan, so the key is drawn and
+// sealed inside the daemon. An existing key is kept (the rows ctl.db
+// sealed under it stay readable); airctl system ctl rekey replaces it.
+func sealMasterKey(c *apiclient.Client, out io.Writer, cfg install.Config) error {
+	if cfg.Web == nil {
+		return nil
+	}
+	file := install.MasterKeyFile(cfg)
+	if _, err := os.Lstat(file); err == nil {
+		fmt.Fprintf(out, "CTL master key kept: %s\n", file)
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var st api.PlanStatus
+	if err := c.Call(api.OpPlanApply, install.MasterKeyPlan("install:ctl-master:"+ids.Random{Clock: clock.System{}}.New()), &st); err != nil {
+		return fmt.Errorf("seal the CTL master key: %w", err)
+	}
+	fmt.Fprintf(out, "CTL master key sealed: %s (operation %s)\n", file, st.OpID)
 	return nil
 }

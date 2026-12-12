@@ -42,7 +42,7 @@ func (h hostDirectory) User(name string) (port.HostUser, error) {
 // (LoadCredentialEncrypted=); without it the service refuses to start.
 func assembleControl(cfg ctlserver.Config, db *ctlsqlite.DB, link ctlserver.Link, log *slog.Logger) (*ctlwiring.App, error) {
 	gen := ids.Random{Clock: clock.System{}}
-	key, err := masterkey.Load(os.Getenv("CREDENTIALS_DIRECTORY"), gen)
+	key, err := masterkey.Load(os.Getenv("CREDENTIALS_DIRECTORY"), api.CTLMasterKey, gen)
 	if err != nil {
 		return nil, err
 	}

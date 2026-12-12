@@ -4,10 +4,12 @@ package acceptance
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 // S-*: secrets against real systemd-creds and LoadCredentialEncrypted=.
@@ -71,7 +74,13 @@ func randomSecret(t *testing.T) string {
 
 // scanFor reports where value (or its base64/hex) occurs.
 func scanFor(t *testing.T, value string, outputs []string) []string {
-	forms := [][]byte{[]byte(value), []byte(base64.StdEncoding.EncodeToString([]byte(value))), []byte(hex.EncodeToString([]byte(value)))}
+	return scanBytes(t, []byte(value), outputs)
+}
+
+// scanBytes is scanFor for a binary value; it also looks into the
+// temporary directories.
+func scanBytes(t *testing.T, value []byte, outputs []string) []string {
+	forms := [][]byte{value, []byte(base64.StdEncoding.EncodeToString(value)), []byte(hex.EncodeToString(value))}
 	has := func(b []byte) bool {
 		for _, f := range forms {
 			if bytes.Contains(b, f) {
@@ -81,7 +90,7 @@ func scanFor(t *testing.T, value string, outputs []string) []string {
 		return false
 	}
 	var found []string
-	for _, dir := range []string{root + "/.system/state", "/var/lib/airctl", "/etc/systemd/system"} {
+	for _, dir := range []string{root + "/.system/state", "/var/lib/airctl", "/etc/systemd/system", "/tmp", "/var/tmp", "/run/airctl", "/run/airctl-ctl"} {
 		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || strings.HasSuffix(p, ".cred") {
 				return nil
@@ -177,5 +186,30 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 		if l := scanFor(t, v, outs); len(l) > 0 {
 			t.Fatalf("secret value found in %v", l)
 		}
+	}
+}
+
+// TestS_CredSealLeavesNoPlaintext: a cred.seal generate plan leaves its
+// value only inside the ciphertext: after the seal (decrypted here as
+// root, never printed) the value is in none of airctl.db (journal,
+// audit), ctl.db, the journal's backups, the temporary directories,
+// journald or the reply.
+func TestS_CredSealLeavesNoPlaintext(t *testing.T) {
+	name := fmt.Sprintf("probe-%d", time.Now().UnixNano())
+	b, _ := json.Marshal(api.CredSeal{Generate: &api.CredGenerate{Bytes: 32}})
+	frame := rawPlan("scan", "credscan", api.Step{Intent: api.IntentCredSeal, Target: "scan/" + name, Payload: b})
+	out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame, helper)
+	if err != nil || !strings.Contains(out, `"ok":true`) {
+		t.Fatalf("cred.seal: %v %s", err, out)
+	}
+	file := root + "/.system/state/creds/scan/" + name + ".cred"
+	r, err := execx.Run(context.Background(), []string{"/usr/bin/systemd-creds", "decrypt", "--name=", file, "-"}, execx.Options{})
+	value := r.Stdout
+	defer clear(value)
+	if err != nil || len(value) != 32 {
+		t.Fatalf("the sealed credential does not decrypt to 32 bytes (%d): %v", len(value), err)
+	}
+	if found := scanBytes(t, value, []string{out}); len(found) > 0 {
+		t.Fatalf("the generated value was found in %v", found)
 	}
 }

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3382
+      "loc": 3392
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3293
+      "loc": 3326
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4351
+      "loc": 4360
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1428
+      "loc": 1431
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7477
+      "loc": 7526
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15566
+      "loc": 15754
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 873
+      "loc": 897
     }
   ],
   "nodes": [
@@ -120,12 +120,12 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 728,
-      "testLoc": 97,
+      "loc": 752,
+      "testLoc": 107,
       "files": [
         {
           "name": "admin.go",
-          "loc": 109
+          "loc": 133
         },
         {
           "name": "control.go",
@@ -367,12 +367,12 @@
       "group": "adapter",
       "module": "adapter/ids",
       "doc": "Package ids implements port.IDs with crypto/rand.",
-      "loc": 32,
+      "loc": 39,
       "testLoc": 22,
       "files": [
         {
           "name": "ids.go",
-          "loc": 32
+          "loc": 39
         }
       ],
       "imports": 1,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2524,
+      "loc": 2557,
       "testLoc": 135,
       "files": [
         {
@@ -745,7 +745,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 352
+          "loc": 385
         },
         {
           "name": "plane.go",
@@ -761,7 +761,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 37,
+      "importedBy": 38,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -873,7 +873,7 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 731,
+      "loc": 777,
       "testLoc": 293,
       "files": [
         {
@@ -886,14 +886,14 @@
         },
         {
           "name": "install.go",
-          "loc": 365
+          "loc": 411
         },
         {
           "name": "units.go",
           "loc": 67
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 93.7,
       "y": 137,
@@ -1083,9 +1083,13 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 1807,
+      "loc": 1948,
       "testLoc": 0,
       "files": [
+        {
+          "name": "creds.go",
+          "loc": 141
+        },
         {
           "name": "dropins.go",
           "loc": 250
@@ -1203,7 +1207,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 567,
+      "loc": 568,
       "testLoc": 258,
       "files": [
         {
@@ -1216,7 +1220,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 363
+          "loc": 364
         }
       ],
       "imports": 18,
@@ -1408,12 +1412,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package masterkey is the CTL service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted=ctl-master:\u003csealed file\u003e in the unit) into $CREDENTIALS_DIRECTORY, a memory file system only the service reads.",
-      "loc": 89,
-      "testLoc": 89,
+      "loc": 87,
+      "testLoc": 91,
       "files": [
         {
           "name": "masterkey.go",
-          "loc": 89
+          "loc": 87
         }
       ],
       "imports": 2,
@@ -1688,7 +1692,7 @@
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
       "loc": 1363,
-      "testLoc": 912,
+      "testLoc": 910,
       "files": [
         {
           "name": "accounts.go",
@@ -2600,12 +2604,12 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 56,
+      "loc": 65,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 56
+          "loc": 65
         }
       ],
       "imports": 0,
@@ -2770,7 +2774,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 721,
+      "loc": 724,
       "testLoc": 0,
       "files": [
         {
@@ -2807,7 +2811,7 @@
         },
         {
           "name": "ids.go",
-          "loc": 14
+          "loc": 17
         },
         {
           "name": "linkkeys.go",
@@ -2906,16 +2910,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package execx is the only place that starts external processes.",
-      "loc": 115,
+      "loc": 159,
       "testLoc": 0,
       "files": [
         {
           "name": "execx.go",
-          "loc": 115
+          "loc": 159
         }
       ],
       "imports": 1,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": 8,
       "y": 45.3,
       "z": 270
@@ -3161,7 +3165,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1385,
+      "loc": 1396,
       "testLoc": 0,
       "files": [
         {
@@ -3170,7 +3174,7 @@
         },
         {
           "name": "clock.go",
-          "loc": 53
+          "loc": 64
         },
         {
           "name": "creds.go",
@@ -3219,18 +3223,18 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakesystemd runs a private dbus-daemon and exports a fake org.freedesktop.systemd1 with the subset of the Manager API airctl uses.",
-      "loc": 393,
+      "loc": 392,
       "testLoc": 0,
       "files": [
         {
           "name": "fake.go",
-          "loc": 393
+          "loc": 392
         }
       ],
       "external": [
         "github.com/godbus/dbus/v5"
       ],
-      "imports": 0,
+      "imports": 1,
       "importedBy": 0,
       "x": -66,
       "y": 55.4,
@@ -3267,7 +3271,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 538,
-      "testLoc": 4335,
+      "testLoc": 4409,
       "files": [
         {
           "name": "world.go",
@@ -3857,6 +3861,10 @@
     {
       "from": "internal/app/event",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/install",
+      "to": "internal/api"
     },
     {
       "from": "internal/app/install",
@@ -5131,6 +5139,10 @@
       "to": "internal/validate"
     },
     {
+      "from": "internal/testkit/fakesystemd",
+      "to": "internal/primitive/execx"
+    },
+    {
       "from": "internal/testkit/teststore",
       "to": "internal/adapter/sqlite"
     },
@@ -5265,9 +5277,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 40194,
-    "testLoc": 13162,
-    "edges": 482,
+    "loc": 40510,
+    "testLoc": 13246,
+    "edges": 484,
     "violations": 0,
     "unassigned": 0
   }

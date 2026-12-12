@@ -14,10 +14,10 @@ import (
 func TestSealAndFailClosed(t *testing.T) {
 	dir := t.TempDir()
 	raw := bytes.Repeat([]byte{7}, Size)
-	if err := os.WriteFile(filepath.Join(dir, Credential), raw, 0o400); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, cred), raw, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Load(dir, tokens{})
+	k, err := Load(dir, cred, tokens{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,20 +38,20 @@ func TestSealAndFailClosed(t *testing.T) {
 	if _, err := other.Open(b, s2); err == nil {
 		t.Fatal("record opened under another key")
 	}
-	if _, err := Load("", tokens{}); err == nil {
+	if _, err := Load("", cred, tokens{}); err == nil {
 		t.Fatal("no credentials directory accepted")
 	}
-	if _, err := Load(t.TempDir(), tokens{}); err == nil {
+	if _, err := Load(t.TempDir(), cred, tokens{}); err == nil {
 		t.Fatal("missing key accepted")
 	}
 	if _, err := New(raw[:16], tokens{}); err == nil {
 		t.Fatal("short key accepted")
 	}
 	long := t.TempDir()
-	if err := os.WriteFile(filepath.Join(long, Credential), append(raw, 1), 0o400); err != nil {
+	if err := os.WriteFile(filepath.Join(long, cred), append(raw, 1), 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(long, tokens{}); err == nil {
+	if _, err := Load(long, cred, tokens{}); err == nil {
 		t.Fatal("long key accepted")
 	}
 }
@@ -82,6 +82,8 @@ func TestSealedRowBoundToKey(t *testing.T) {
 		t.Fatalf("own row: %v", err)
 	}
 }
+
+const cred = "ctl-master"
 
 type tokens struct{}
 

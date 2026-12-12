@@ -50,6 +50,7 @@ const (
 	IntentSSHKeysCleanup   Intent = "ssh.keys.cleanup"
 	IntentSecretSeal       Intent = "secret.version.seal"
 	IntentSecretRemove     Intent = "secret.version.remove"
+	IntentCredSeal         Intent = "cred.seal"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
 	IntentProxyApply       Intent = "proxy.apply"
 )
@@ -59,7 +60,7 @@ const (
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
-	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentSshdFragment, IntentProxyApply}
+	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -343,6 +344,38 @@ type SecretSeal struct {
 	Version int    `json:"version"`
 	Value   []byte `json:"value,omitempty"`
 }
+
+// CredSeal is the payload of cred.seal (target: <owner>/<name>): the
+// daemon seals a value with systemd-creds into the credential file the
+// layout derives from the target (<state>/creds/<owner>/<name>.cred,
+// owned cred-file). Generate is the one source so far: the daemon draws
+// Bytes random bytes and seals them at once, so the value never leaves
+// it. Expect "" requires that no file exists yet; otherwise it is the
+// sha256 of the ciphertext the step replaces. The undo removes the new
+// ciphertext or restores the replaced one; neither needs the value.
+type CredSeal struct {
+	Generate *CredGenerate `json:"generate"`
+}
+
+// CredGenerate is the generate source of cred.seal.
+type CredGenerate struct {
+	Bytes int `json:"bytes"`
+}
+
+// Bounds of a generated credential.
+const (
+	CredGenerateMin = 16
+	CredGenerateMax = 64
+)
+
+// The CTL service's master key: the daemon seals it (cred.seal generate)
+// into <state>/creds/airctl/ctl-master.cred and the CTL unit's drop-in
+// loads it with LoadCredentialEncrypted=ctl-master:<file>.
+const (
+	CTLMasterKeyOwner = "airctl"
+	CTLMasterKey      = "ctl-master"
+	CTLMasterKeySize  = 32
+)
 
 // SecretRemove is the payload of secret.version.remove (target: the
 // secret's name): the daemon deletes the version's file, unless a unit

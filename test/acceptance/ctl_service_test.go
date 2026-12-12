@@ -3,14 +3,10 @@
 package acceptance
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 )
 
 // The CTL service as the harness deploys it: its own unit running as the
@@ -34,24 +29,7 @@ const (
 	ctlSock          = "/run/airctl-ctl/ctl.sock"
 	ctlDB            = "/var/lib/airctl/ctl.db"
 	ctlHTTPAddr      = "127.0.0.1:7446"
-	// ctlMasterKey is the CTL service's master key sealed by
-	// systemd-creds; systemd decrypts it into $CREDENTIALS_DIRECTORY.
-	ctlMasterKey = "/etc/airctl/ctl-master.cred"
 )
-
-// sealMasterKey seals a fresh random master key with systemd-creds (the
-// plaintext only passes through a pipe).
-func sealMasterKey() {
-	key := make([]byte, masterkey.Size)
-	if _, err := rand.Read(key); err != nil {
-		panic(err)
-	}
-	cmd := exec.Command("systemd-creds", "encrypt", "--name="+masterkey.Credential, "-", ctlMasterKey)
-	cmd.Stdin = bytes.NewReader(key)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		panic(fmt.Sprintf("systemd-creds encrypt: %v %s", err, out))
-	}
-}
 
 // startCTLService installs the CTL service's configuration and unit and
 // starts it; the daemon must already listen on the link.
@@ -71,9 +49,7 @@ func startCTLService() {
 		panic(err)
 	}
 	must("chown", "root:"+linkUser, ctlServiceConfig)
-	sealMasterKey()
 	unit := "[Service]\nUser=" + linkUser + "\nExecStart=" + ctlServiceBin + " ctl-service --config " + ctlServiceConfig +
-		"\nLoadCredentialEncrypted=" + masterkey.Credential + ":" + ctlMasterKey +
 		"\nStateDirectory=airctl\nStateDirectoryMode=0700\nRuntimeDirectory=airctl-ctl\nRuntimeDirectoryMode=0755\nRuntimeDirectoryPreserve=yes\nUMask=0077\n"
 	if err := os.WriteFile("/etc/systemd/system/"+ctlServiceUnit, []byte(unit), 0o644); err != nil {
 		panic(err)
@@ -89,14 +65,98 @@ func startCTLService() {
 	if _, err := units.Start(ctx, ctlServiceUnit); err != nil {
 		panic(err)
 	}
+	if !ctlAnswers() {
+		st, _ := units.Status(ctx, ctlServiceUnit)
+		panic("ctl service did not answer on " + ctlSock + ": " + st.ActiveState)
+	}
+}
+
+// ctlAnswers waits up to 10 s for the CTL service to answer a frame on
+// its local socket.
+func ctlAnswers() bool {
 	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(ctlSock); err == nil {
-			return
+		if c, err := net.DialTimeout("unix", ctlSock, time.Second); err == nil {
+			_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+			err = api.WriteFrame(c, api.Request{ID: "up", Op: "no.such"})
+			if err == nil {
+				_, err = api.ReadFrame(c)
+			}
+			c.Close()
+			if err == nil {
+				return true
+			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	st, _ := units.Status(ctx, ctlServiceUnit)
-	panic("ctl service did not open " + ctlSock + ": " + st.ActiveState)
+	return false
+}
+
+// TestCTLServiceMasterKeyFromInstall: admin install had the daemon seal
+// the master key at the layout's path (root-only, a systemd-creds
+// ciphertext, an owned cred-file) and wrote the CTL unit's drop-in that
+// loads it; without that drop-in the CTL service refuses to start, and
+// with it back the service starts and signs again.
+func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
+	key := root + "/.system/state/creds/airctl/ctl-master.cred"
+	mode, owner := stat(t, key)
+	if mode.Perm() != 0o600 || owner != "root:root" {
+		t.Fatalf("%s %v %s", key, mode, owner)
+	}
+	dropIn := "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-master-key.conf"
+	b, err := os.ReadFile(dropIn)
+	if err != nil || string(b) != "[Service]\nLoadCredentialEncrypted=ctl-master:"+key+"\n" {
+		t.Fatalf("drop-in %q %v", b, err)
+	}
+	d := db(t)
+	var n int
+	if err := d.QueryRow("SELECT COUNT(*) FROM owned WHERE kind='cred-file' AND path=?", key).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("owned cred-file rows %d %v", n, err)
+	}
+	ctx := context.Background()
+	m := units(t)
+	aside := dropIn + ".aside" // same directory; systemd reads only *.conf
+	if err := os.Rename(dropIn, aside); err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		if _, err := os.Stat(aside); err == nil {
+			_ = os.Rename(aside, dropIn)
+		}
+		_ = m.DaemonReload(ctx)
+		_ = m.ResetFailed(ctx, ctlServiceUnit)
+		_, _ = m.Restart(ctx, ctlServiceUnit)
+		ctlAnswers()
+	}
+	defer restore()
+	if err := m.DaemonReload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Restart(ctx, ctlServiceUnit)
+	refused := false
+	for i := 0; i < 100 && !refused; i++ {
+		st, _ := m.Status(ctx, ctlServiceUnit)
+		refused = st.ActiveState == "failed" || (st.ActiveState == "inactive" && i > 10)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !refused {
+		st, _ := m.Status(ctx, ctlServiceUnit)
+		t.Fatalf("the CTL service runs without its master key: %+v", st)
+	}
+	if out, _ := sh("journalctl", "-u", ctlServiceUnit, "-o", "cat", "--no-pager", "-n", "50"); !strings.Contains(out, "master key: CREDENTIALS_DIRECTORY is not set") {
+		t.Errorf("no refusal reason in the journal:\n%s", out)
+	}
+	restore()
+	if !ctlAnswers() {
+		t.Fatal("the CTL service did not come back with its master key")
+	}
+	if r := as("root", "identity", "oidc", "key", "list"); r.Code != 0 {
+		t.Fatalf("key list after restart: %s", r)
+	}
 }
 
 // TestCTLServiceLocalSocket: the deployed CTL service answers on its local

@@ -8,13 +8,11 @@
 package acceptance
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 const (
@@ -36,9 +35,28 @@ const (
 
 var binDir string // directory with airctl, airctl-next, airctl-crash
 
-func sh(argv ...string) (string, error) {
-	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
-	return string(out), err
+// bin resolves a command name on the system path: execx takes only
+// absolute paths.
+func bin(name string) string {
+	if strings.HasPrefix(name, "/") {
+		return name
+	}
+	for _, d := range []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"} {
+		if fi, err := os.Stat(filepath.Join(d, name)); err == nil && !fi.IsDir() {
+			return filepath.Join(d, name)
+		}
+	}
+	return name
+}
+
+// argv is a command line with its program resolved.
+func argv(name string, args ...string) []string { return append([]string{bin(name)}, args...) }
+
+// sh runs a command through execx (argv, no shell) with the harness's
+// environment and returns stdout followed by stderr.
+func sh(cmd ...string) (string, error) {
+	r, err := execx.Run(context.Background(), argv(cmd[0], cmd[1:]...), execx.Options{Env: os.Environ(), Timeout: 5 * time.Minute})
+	return string(r.Stdout) + string(r.Stderr), err
 }
 
 func must(argv ...string) string {
@@ -89,7 +107,7 @@ func setup() {
 		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": sshUnit,
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"gateway": map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "unit": gwUnit},
-		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlUnit,
+		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlServiceUnit,
 			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
 	cfg["remote_cli"] = map[string]any{"key_file": remoteKey}
 	writeRemoteKey()
@@ -156,25 +174,18 @@ func as(user string, args ...string) result { return asIn(user, "", args...) }
 
 // asIn is as with stdin.
 func asIn(user, stdin string, args ...string) result {
-	argv := append([]string{"/usr/local/bin/airctl", "--json"}, args...)
+	line := append([]string{"/usr/local/bin/airctl", "--json"}, args...)
 	if user != "root" {
-		argv = append([]string{"runuser", "-u", user, "--"}, argv...)
+		line = append(argv("runuser", "-u", user, "--"), line...)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
-	cmd.Stdin = strings.NewReader(stdin)
-	var o, e bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &o, &e
-	err := cmd.Run()
-	code := 0
-	if x, ok := err.(*exec.ExitError); ok {
-		code = x.ExitCode()
-	} else if err != nil {
+	r, err := execx.Run(ctx, line, execx.Options{Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}, Stdin: []byte(stdin), Timeout: 60 * time.Second})
+	code := r.Code
+	if err != nil && code == 0 {
 		code = -1
 	}
-	return result{o.String(), e.String(), code}
+	return result{string(r.Stdout), string(r.Stderr), code}
 }
 
 // ok runs as() and fails the test unless it exits 0.
@@ -308,8 +319,8 @@ func rawHelper(frame string) int {
 
 func raw(t *testing.T, user, frame string) api.Response {
 	t.Helper()
-	cmd := exec.Command("runuser", "-u", user, "--", "env", "AIRCTL_ACCEPT_RAW="+frame, helper)
-	out, err := cmd.Output()
+	res, err := execx.Run(context.Background(), argv("runuser", "-u", user, "--", "/usr/bin/env", "AIRCTL_ACCEPT_RAW="+frame, helper), execx.Options{Env: os.Environ()})
+	out := res.Stdout
 	if err != nil {
 		t.Fatalf("raw helper: %v %s", err, out)
 	}

@@ -23,6 +23,13 @@ func (r Random) New() string {
 // Token returns 256 random bits as 64 hex digits.
 func (Random) Token() string { return random(32) }
 
+// Secret returns n random bytes.
+func (Random) Secret(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return b
+}
+
 // random returns n random bytes in hex. crypto/rand.Read never fails (the
 // runtime aborts if the kernel source is unavailable).
 func random(n int) string {

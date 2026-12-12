@@ -5,8 +5,8 @@ package acceptance
 import (
 	"bufio"
 	"context"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 func createDemo(t *testing.T, name string) {
@@ -117,19 +118,18 @@ func TestF_SVC_9_NohupObserveOnly(t *testing.T) {
 	dir := "/opt/nohup-acc"
 	must("mkdir", "-p", dir)
 	must("cp", "/usr/bin/sleep", dir+"/loop")
-	cmd := exec.Command(dir+"/loop", "300")
-	if err := cmd.Start(); err != nil {
+	loop, err := execx.Start(context.Background(), []string{dir + "/loop", "300"}, execx.Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait(); _ = os.RemoveAll(dir) })
+	t.Cleanup(func() { loop.Stop(); _ = os.RemoveAll(dir) })
 	ok(t, "adm1", "service", "register", "nh", "--kind", "workspace", "--backend", "nohup", "--monitor-path", dir, "--yes")
 	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh"))
 	if st.Backend != "nohup" || st.ActiveState != "active" {
 		t.Fatalf("nohup status: %+v", st)
 	}
 	deny(t, api.CodeConflict, "adm1", "service", "stop", "nh", "--yes")
-	_ = cmd.Process.Kill()
-	_, _ = cmd.Process.Wait()
+	loop.Stop()
 	if st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh")); st.ActiveState != "inactive" {
 		t.Fatalf("after kill: %+v", st)
 	}
@@ -363,12 +363,14 @@ func TestF_EVT_1_Follow(t *testing.T) {
 	ok(t, "alice", "service", "install", "ev", "--yes")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "runuser", "-u", "bob", "--", "/usr/local/bin/airctl", "--json", "events", "--follow", "-n", "0")
-	out, _ := cmd.StdoutPipe()
-	if err := cmd.Start(); err != nil {
+	out, w := io.Pipe()
+	follow, err := execx.Start(ctx, argv("runuser", "-u", "bob", "--", "/usr/local/bin/airctl", "--json", "events", "--follow", "-n", "0"), execx.Options{Env: os.Environ(), Stdout: w})
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { cancel(); _ = cmd.Wait() }()
+	go func() { _ = follow.Wait(); _ = w.Close() }()
+	// closing the reader ends the copy into the pipe, so Wait returns
+	defer func() { cancel(); _ = out.Close(); _ = follow.Wait() }()
 	time.Sleep(500 * time.Millisecond)
 	ok(t, "alice", "service", "stop", "ev", "--yes")
 	sc := bufio.NewScanner(out)

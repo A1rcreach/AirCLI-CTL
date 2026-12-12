@@ -14,13 +14,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// ctlUnit stands in for the CTL service's unit (web.ctl_unit), gwUnit for
-// the gateway program's (gateway.unit): both are sleeping placeholder
-// units so the real systemd restarts something.
-const (
-	ctlUnit = "ctlacc.service"
-	gwUnit  = "caddyacc.service"
-)
+// gwUnit stands in for the gateway program's unit (gateway.unit): a
+// sleeping placeholder unit so the real systemd restarts something. The
+// CTL service's unit (web.ctl_unit) is the deployed one.
+const gwUnit = "caddyacc.service"
 
 // placeholder starts a sleeping unit and returns its main PID.
 func placeholder(t *testing.T, unit string) (*systemdbus.Manager, uint32) {
@@ -65,11 +62,19 @@ func restartedAfterReceipt(t *testing.T, units port.UnitObserver, unit string, b
 }
 
 // SYS-CTL: system ctl restart answers with the receipt, then the real
-// systemd restarts the unit.
+// systemd restarts the deployed CTL service, which comes back with its
+// master key.
 func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
-	units, before := placeholder(t, ctlUnit)
+	m := units(t)
+	st, err := m.Status(context.Background(), ctlServiceUnit)
+	if err != nil || st.MainPID == 0 {
+		t.Fatalf("%s %+v %v", ctlServiceUnit, st, err)
+	}
 	deny(t, api.CodeDenied, "bob", "system", "ctl", "restart", "--yes")
-	restartedAfterReceipt(t, units, ctlUnit, before, ok(t, "root", "system", "ctl", "restart", "--yes"))
+	restartedAfterReceipt(t, m, ctlServiceUnit, st.MainPID, ok(t, "root", "system", "ctl", "restart", "--yes"))
+	if !ctlAnswers() {
+		t.Fatal("the CTL service did not answer after the restart")
+	}
 }
 
 // SYS-BUILTIN: the built-in overview lists the CTL service and the
@@ -79,7 +84,7 @@ func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
 func TestSYS_BuiltinServices(t *testing.T) {
 	units, before := placeholder(t, gwUnit)
 	l := decode[api.BuiltinListResult](t, ok(t, "bob", "service", "builtin", "list"))
-	if len(l.Services) != 2 || l.Services[0].Unit != ctlUnit || l.Services[1].Unit != gwUnit || l.Services[1].ActiveState != "active" {
+	if len(l.Services) != 2 || l.Services[0].Unit != ctlServiceUnit || l.Services[1].Unit != gwUnit || l.Services[1].ActiveState != "active" {
 		t.Fatalf("builtins %+v", l.Services)
 	}
 	st := decode[api.GatewayStatusResult](t, ok(t, "bob", "gateway", "status"))

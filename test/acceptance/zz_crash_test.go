@@ -121,6 +121,10 @@ var crashFrames = map[string]crashFrame{
 		crashSecretValue = fmt.Sprintf("crash-seal-%s-%d", state, time.Now().UnixNano())
 		return rawPlan(state, crs, secretStep(api.IntentSecretSeal, api.SecretSeal{Version: crashSecretVersion, Value: []byte(crashSecretValue)}))
 	}},
+	"cred-seal": {api.IntentCredSeal, func(state string) string {
+		crashCredName = fmt.Sprintf("c-%s-%d", state, time.Now().UnixNano())
+		return rawPlan(state, "crcred", credStep(crashCredName))
+	}},
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
 		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
 	}},
@@ -297,6 +301,18 @@ var (
 )
 
 func secretStep(intent api.Intent, payload any) api.Step { return hostStep(intent, crs, payload) }
+
+// crashCredName is the credential the cred-seal crash case seals (owner
+// crash).
+var crashCredName string
+
+// credStep seals a generated 32-byte credential crash/<name>.
+func credStep(name string) api.Step {
+	b, _ := json.Marshal(api.CredSeal{Generate: &api.CredGenerate{Bytes: 32}})
+	return api.Step{Intent: api.IntentCredSeal, Target: "crash/" + name, Payload: b}
+}
+
+func crashCredFile() string { return root + "/.system/state/creds/crash/" + crashCredName + ".cred" }
 
 func crsFile() string { return fmt.Sprintf("%s/%d.cred", crsDir, crashSecretVersion) }
 
@@ -513,6 +529,13 @@ func crashCases(t *testing.T) []crashCase {
 			}
 			if l := scanFor(t, crashSecretValue, nil); len(l) > 0 {
 				t.Errorf("sealed value found in %v", l)
+			}
+		}},
+		// a generated credential is there exactly when the plan committed
+		// (the undo removes the new ciphertext and the directories it made)
+		{api.OpPlanApply, nil, []string{"%raw", "cred-seal"}, func(t *testing.T, c bool) {
+			if exists(crashCredFile()) != c {
+				t.Errorf("credential present=%v, committed=%v", !c, c)
 			}
 		}},
 		{api.OpPlanApply, func(t *testing.T) {

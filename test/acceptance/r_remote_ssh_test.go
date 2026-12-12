@@ -6,7 +6,6 @@ import (
 	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
 // freePort is a loopback TCP port nobody listens on now.
@@ -31,7 +31,7 @@ func freePort(t *testing.T) string {
 // its output on error.
 func run(t *testing.T, name string, args ...string) {
 	t.Helper()
-	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+	if out, err := sh(append([]string{name}, args...)...); err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
 }
@@ -39,11 +39,11 @@ func run(t *testing.T, name string, args ...string) {
 // start starts a background process that ends with the test.
 func start(t *testing.T, name string, args ...string) {
 	t.Helper()
-	cmd := exec.Command(name, args...)
-	if err := cmd.Start(); err != nil {
+	p, err := execx.Start(context.Background(), argv(name, args...), execx.Options{Env: os.Environ()})
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(p.Stop)
 }
 
 // waitListening waits until addr accepts connections.
@@ -111,16 +111,14 @@ func TestR_RemoteCLIOverSSHTunnel(t *testing.T) {
 	waitListening(t, "127.0.0.1:"+sshPort)
 
 	ctx, stop := context.WithCancel(context.Background())
-	tunnel := exec.CommandContext(ctx, "ssh", "-N", "-F", "/dev/null", "-i", userKey, "-p", sshPort,
+	tunnel, err := execx.Start(ctx, argv("ssh", "-N", "-F", "/dev/null", "-i", userKey, "-p", sshPort,
 		"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ExitOnForwardFailure=yes",
 		"-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+known,
-		"-L", "127.0.0.1:"+tunnelPort+":"+remoteAddr, "root@127.0.0.1")
-	if err := tunnel.Start(); err != nil {
+		"-L", "127.0.0.1:"+tunnelPort+":"+remoteAddr, "root@127.0.0.1"), execx.Options{Env: os.Environ()})
+	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() { _ = tunnel.Wait(); close(done) }()
-	t.Cleanup(func() { stop(); <-done })
+	t.Cleanup(func() { stop(); _ = tunnel.Wait() })
 	waitListening(t, "127.0.0.1:"+tunnelPort)
 
 	viaTunnel := func(args ...string) []string {
@@ -135,13 +133,13 @@ func TestR_RemoteCLIOverSSHTunnel(t *testing.T) {
 		t.Fatalf("whoami through the tunnel: %+v", who)
 	}
 	// the tunnel carries nothing else: the sshd forwards to the entry only
-	if out, err := exec.Command("ssh", "-F", "/dev/null", "-i", userKey, "-p", sshPort, "-o", "BatchMode=yes",
-		"-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+known, "-W", "127.0.0.1:22", "root@127.0.0.1").CombinedOutput(); err == nil {
+	if out, err := sh("ssh", "-F", "/dev/null", "-i", userKey, "-p", sshPort, "-o", "BatchMode=yes",
+		"-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+known, "-W", "127.0.0.1:22", "root@127.0.0.1"); err == nil {
 		t.Fatalf("the throwaway sshd forwarded to another address: %s", out)
 	}
 	ok(t, "root", viaTunnel("identity", "logout")...)
 	stop()
-	<-done
+	_ = tunnel.Wait()
 	if r := as("root", viaTunnel("identity", "whoami")...); r.Code == 0 {
 		t.Fatal("reached the entry with the tunnel gone")
 	}

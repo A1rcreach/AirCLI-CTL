@@ -3,6 +3,9 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 )
 
 func TestEmailChannelRefused(t *testing.T) {
@@ -14,5 +17,12 @@ func TestEmailChannelRefused(t *testing.T) {
 	}
 	if c, err := channels(nil); err != nil || len(c) != 0 {
 		t.Fatal("inbox only")
+	}
+}
+
+// The master key the daemon generates is the size the CTL service loads.
+func TestMasterKeySizeAgrees(t *testing.T) {
+	if api.CTLMasterKeySize != masterkey.Size {
+		t.Fatalf("daemon seals %d bytes, the CTL service loads %d", api.CTLMasterKeySize, masterkey.Size)
 	}
 }

@@ -11,4 +11,7 @@ type IDs interface {
 	// Token returns an unguessable capability: 256 random bits as 64 hex
 	// digits (one-time login links, session cookies).
 	Token() string
+	// Secret returns n random bytes for a value the caller seals at once
+	// (cred.seal generate); the caller clears them.
+	Secret(n int) []byte
 }

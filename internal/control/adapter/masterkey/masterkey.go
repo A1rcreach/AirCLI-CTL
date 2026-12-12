@@ -19,9 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
 
-// Credential is the credential name of the master key in the unit.
-const Credential = "ctl-master"
-
 // Size is the key length (AES-256).
 const Size = 32
 
@@ -33,13 +30,14 @@ type Key struct {
 
 var _ port.Sealer = (*Key)(nil)
 
-// Load reads the master key from dir (the unit's $CREDENTIALS_DIRECTORY);
-// nonces come from ids (the one source of randomness).
-func Load(dir string, ids port.IDs) (*Key, error) {
+// Load reads the master key, the credential name, from dir (the unit's
+// $CREDENTIALS_DIRECTORY); nonces come from ids (the one source of
+// randomness).
+func Load(dir, name string, ids port.IDs) (*Key, error) {
 	if dir == "" {
-		return nil, errors.New("master key: CREDENTIALS_DIRECTORY is not set (the unit needs LoadCredentialEncrypted=" + Credential + ":...)")
+		return nil, errors.New("master key: CREDENTIALS_DIRECTORY is not set (the unit needs LoadCredentialEncrypted=" + name + ":...)")
 	}
-	raw, err := fsx.ReadCredential(dir, Credential, Size)
+	raw, err := fsx.ReadCredential(dir, name, Size)
 	if err != nil {
 		return nil, fmt.Errorf("master key: %w", err)
 	}

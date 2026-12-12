@@ -211,8 +211,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 	production := !isTest && !testkit && !strings.HasPrefix(pkg, "test") && !devTool(pkg) && pkg != "internal/archtest"
 	for _, im := range f.Imports {
 		ip, _ := strconv.Unquote(im.Path.Value)
-		if ip == "os/exec" && pkg != "internal/primitive/execx" && !testkit && !devTool(pkg) && !(isTest && strings.HasPrefix(pkg, "test")) {
-			add("exec", "os/exec may only be imported by internal/primitive/execx (and test support, dev tools)")
+		if ip == "os/exec" && pkg != "internal/primitive/execx" && !devTool(pkg) {
+			add("exec", "os/exec may only be imported by internal/primitive/execx (and dev tools); tests and test support start processes through execx too")
 		}
 		if isPure(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {

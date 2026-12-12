@@ -25,7 +25,7 @@ func opClasses(t *testing.T) map[string]policy.Class {
 		}
 		classes[string(op)] = c
 	}
-	app, err := wiring.Build(wiring.Deps{})
+	app, err := wiring.Build(wiring.Deps{LoginDecoy: "archtest"})
 	if err != nil {
 		t.Fatal(err)
 	}

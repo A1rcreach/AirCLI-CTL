@@ -211,13 +211,10 @@ func (u *Units) Status(ctx context.Context, unit string) (port.UnitStatus, error
 	s := *u.st(unit)
 	s.LoadState = "loaded"
 	s.User, s.Group, s.ExecStart = unitConfig(u.text(unit))
-	s.FragmentPath = path.Join(u.Files.UnitDir, unit)
+	s.FragmentPath, _, _ = u.Files.fragment(unit)
 	s.DropInPaths = nil
 	if _, _, err := u.Files.Read(unit); err == nil {
 		s.DropInPaths = []string{u.Files.DropInPath(unit)}
-	}
-	if s.FragmentPath == "" {
-		s.FragmentPath = "/etc/systemd/system/" + unit
 	}
 	return s, nil
 }
@@ -261,13 +258,16 @@ func (u *Units) RunTransient(ctx context.Context, name string, argv []string, en
 type UnitFiles struct {
 	FS      *Files
 	UnitDir string
-	Invalid map[string]bool // units whose verification fails
-	Journal map[string][]string
+	// VendorDir holds vendor unit files (/usr/lib/systemd/system): a unit
+	// file in UnitDir overrides one there, as in systemd.
+	VendorDir string
+	Invalid   map[string]bool // units whose verification fails
+	Journal   map[string][]string
 }
 
 // NewUnitFiles creates unit files under dir in fs.
 func NewUnitFiles(fs *Files, dir string) *UnitFiles {
-	return &UnitFiles{FS: fs, UnitDir: dir, Invalid: map[string]bool{}, Journal: map[string][]string{}}
+	return &UnitFiles{FS: fs, UnitDir: dir, VendorDir: "/usr/lib/systemd/system", Invalid: map[string]bool{}, Journal: map[string][]string{}}
 }
 
 // names lists the units that have a fragment (systemd ignores a unit with
@@ -293,8 +293,32 @@ func (uf *UnitFiles) DropInPath(unit string) string {
 	return path.Join(uf.UnitDir, unit+".d", unitfile.DropIn)
 }
 
-// Fragment reads the unit file (vendor stand-in or base).
+// Fragment reads the unit file systemd loads: the one in UnitDir (an
+// admin unit, a vendor stand-in written there by a test, or airctl's
+// base), else the vendor one.
 func (uf *UnitFiles) Fragment(unit string) ([]byte, error) {
+	_, b, err := uf.fragment(unit)
+	return b, err
+}
+
+// fragment is Fragment with its path.
+func (uf *UnitFiles) fragment(unit string) (string, []byte, error) {
+	for _, dir := range []string{uf.UnitDir, uf.VendorDir} {
+		if dir == "" {
+			continue
+		}
+		p := path.Join(dir, unit)
+		b, _, err := uf.FS.ReadFile(p, 1<<20)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		return p, b, err
+	}
+	return "", nil, nf(unit)
+}
+
+// own reads the unit file in UnitDir only.
+func (uf *UnitFiles) own(unit string) ([]byte, error) {
 	b, _, err := uf.FS.ReadFile(path.Join(uf.UnitDir, unit), 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nf(unit)
@@ -315,7 +339,7 @@ func (uf *UnitFiles) Read(unit string) ([]byte, uint32, error) {
 // is there.
 func (uf *UnitFiles) Write(unit string, dropIn []byte, base bool) error {
 	if base {
-		if _, err := uf.Fragment(unit); err != nil {
+		if _, err := uf.own(unit); err != nil {
 			if err := uf.FS.WriteFile(path.Join(uf.UnitDir, unit), unitfile.Base(unit), 0o644, 0, 0); err != nil {
 				return err
 			}
@@ -331,7 +355,7 @@ func (uf *UnitFiles) Write(unit string, dropIn []byte, base bool) error {
 func (uf *UnitFiles) Remove(unit string) error {
 	_ = uf.FS.Remove(uf.DropInPath(unit))
 	_ = uf.FS.Remove(path.Join(uf.UnitDir, unit+".d"))
-	if b, err := uf.Fragment(unit); err == nil && unitfile.IsBase(b) {
+	if b, err := uf.own(unit); err == nil && unitfile.IsBase(b) {
 		return uf.FS.Remove(path.Join(uf.UnitDir, unit))
 	}
 	return nil

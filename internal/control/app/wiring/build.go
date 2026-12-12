@@ -2,6 +2,7 @@ package wiring
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -54,6 +55,8 @@ type Deps struct {
 	Clock     port.Clock
 	IDs       port.IDs
 	Passwords port.Passwords
+	// LoginDecoy is a password hash made at the start (identity.Module.Decoy).
+	LoginDecoy string
 	// Sealer seals the OIDC signing keys (the master key).
 	Sealer   port.Sealer
 	KeyGen   port.SigningKeys
@@ -142,6 +145,9 @@ func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
 // Build assembles the control plane (the composition root of its use
 // cases; the CTL service's main and the test worlds both call it).
 func Build(d Deps) (*App, error) {
+	if d.LoginDecoy == "" {
+		return nil, errors.New("control plane: no login decoy hash (made at the start)")
+	}
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	cls := &classes{daemon: d.Daemon}
 	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: cls}
@@ -149,7 +155,7 @@ func Build(d Deps) (*App, error) {
 		Configured: api.SystemSettingsResult{CTL: d.CTL}, Daemon: d.Daemon}
 	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
 	id := &identity.Module{Env: env, Store: View(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-		Hosts: d.Hosts, Passwords: d.Passwords, Inbox: inbox, Roles: pol, Settings: set,
+		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Settings: set,
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	pol.Notifier = note

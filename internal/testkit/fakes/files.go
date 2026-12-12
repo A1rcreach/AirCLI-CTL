@@ -245,3 +245,17 @@ func (f *Files) Symlink(target, link string) error {
 	f.M[link] = &entry{data: []byte("symlink:" + target), info: port.FileInfo{Mode: 0o777}}
 	return nil
 }
+
+// Paths lists every file (not directory) path, sorted.
+func (f *Files) Paths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for p, e := range f.M {
+		if !e.info.IsDir {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

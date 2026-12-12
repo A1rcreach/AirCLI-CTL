@@ -86,9 +86,10 @@ type Module struct {
 
 	keyMu sync.Mutex
 	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
-
-	decoyOnce sync.Once
-	decoy     string // a password hash a login without one verifies against
+	// Decoy is a password hash a login without an account (or a password)
+	// verifies against, made once at the service's start (composition
+	// root) so that every failed login costs the same password check.
+	Decoy string
 }
 
 // The real reasons of a failed login: recorded in the audit result
@@ -104,17 +105,6 @@ const (
 // a wrong password from a wrong code, an unknown, disabled or
 // passwordless account, or a locked one.
 var loginRefused = fault.New(fault.Denied, "sign-in refused: wrong user name, password or code, or the account is locked for now")
-
-// decoyHash is the hash a login with no account (or no password) checks
-// the given password against, so that it costs the same as a real one.
-func (m *Module) decoyHash() string {
-	m.decoyOnce.Do(func() {
-		if h, err := m.Passwords.Hash("airctl login decoy " + m.Env.IDs.Token()); err == nil {
-			m.decoy = h
-		}
-	})
-	return m.decoy
-}
 
 // Channels an entry names on the callers it resolves.
 const (
@@ -359,7 +349,6 @@ func (m *Module) login(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry sign accounts in")
 	}
 	p := c.Params.(*api.LoginParams)
-	decoy := m.decoyHash()
 	var a port.Account
 	err := did.ValidName(p.User, "account")
 	if err == nil {
@@ -367,7 +356,7 @@ func (m *Module) login(c *module.Call) (any, error) {
 	}
 	if err != nil || a.Hash == "" {
 		// the same password check a real account costs
-		m.Passwords.Verify(decoy, p.Password)
+		m.Passwords.Verify(m.Decoy, p.Password)
 		return nil, fault.WithReason(loginRefused, LoginNoAccount)
 	}
 	now := m.Env.Now()

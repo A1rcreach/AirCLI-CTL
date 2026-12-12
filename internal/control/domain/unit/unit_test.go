@@ -103,3 +103,18 @@ func TestDependsOnNotRendered(t *testing.T) {
 		}
 	}
 }
+
+// TestNoExecReloadInDropIn: the rendered drop-in never sets ExecReload=
+// (systemd would run it on every reload); the daemon's floor refuses one
+// (TestPlanDropInFloor, "exec-reload").
+func TestNoExecReloadInDropIn(t *testing.T) {
+	for _, o := range []Options{{Root: "/aircreach"}, {Root: "/aircreach", CredentialPaths: map[string]string{"token": "/aircreach/.system/state/creds/web/token.cred"}, CredExec: "/usr/local/bin/airctl"}} {
+		fs, err := Overrides(spec(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := field(fs, "ExecReload"); ok {
+			t.Fatalf("ExecReload= rendered (%+v)", o)
+		}
+	}
+}

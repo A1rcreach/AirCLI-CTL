@@ -15,6 +15,12 @@ func addUnit(t *testing.T, w *World, unit string) {
 	if err := w.UnitFiles.Write(unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n"), true); err != nil {
 		t.Fatal(err)
 	}
+	registerUnit(t, w, unit)
+}
+
+// registerUnit registers the service planweb with unit (no unit file).
+func registerUnit(t *testing.T, w *World, unit string) {
+	t.Helper()
 	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Backend: "systemd", Unit: unit,
 		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Dirs: []string{}})
 	p := api.Plan{RequestID: "req-reg-" + unit, Key: "ctl:reg-" + unit, Subject: "planweb",

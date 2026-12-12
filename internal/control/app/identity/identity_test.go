@@ -92,7 +92,7 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 	}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
-		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}, Sealer: &fakes.Sealer{}}
+		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}, Sealer: &fakes.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
@@ -415,8 +415,10 @@ func TestTOTPSecretEncryptedAtRest(t *testing.T) {
 // countedPasswords counts the password checks.
 type countedPasswords struct {
 	plain
-	verified int
+	hashed, verified int
 }
+
+func (c *countedPasswords) Hash(p string) (string, error) { c.hashed++; return c.plain.Hash(p) }
 
 func (c *countedPasswords) Verify(h, p string) bool { c.verified++; return c.plain.Verify(h, p) }
 
@@ -446,6 +448,9 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 	}
 	clk.Advance(time.Minute)
 	wrongCode := did.Code(secret, did.Step(clk.Now())+5)
+	// from the very first login on, no login hashes (the decoy is made at
+	// the start)
+	hashed := pws.hashed
 	for i := 0; i < 5; i++ {
 		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "bob", Password: "wrong"}))
 	}
@@ -476,5 +481,9 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 		if n := pws.verified - before; n != 1 {
 			t.Errorf("%s: %d password checks, want 1", c.name, n)
 		}
+	}
+	// the decoy was made at the start: no login, the first included, hashes
+	if pws.hashed != hashed {
+		t.Errorf("logins hashed %d times", pws.hashed-hashed)
 	}
 }

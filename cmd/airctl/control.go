@@ -74,7 +74,14 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		return nil, false, err
 	}
 	webTTL, remoteTTL := cfg.SessionTTLs()
-	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: argon2id.New(gen), Sealer: key,
+	// the login decoy hash is made here, with the rest of the start, so
+	// that no login pays for it
+	passwords := argon2id.New(gen)
+	decoy, err := passwords.Hash("airctl login decoy " + gen.Token())
+	if err != nil {
+		return nil, false, err
+	}
+	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,

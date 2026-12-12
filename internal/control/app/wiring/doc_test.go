@@ -19,7 +19,7 @@ const apiDoc = "../../../../docs/spec/api.md"
 // control modules declare. Regenerate it with:
 // AIRCTL_WRITE_DOC=1 go test ./internal/control/app/wiring -run TestAPIDocMatchesOps
 func TestAPIDocMatchesOps(t *testing.T) {
-	app, err := Build(Deps{})
+	app, err := Build(Deps{LoginDecoy: "doc"})
 	if err != nil {
 		t.Fatal(err)
 	}

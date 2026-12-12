@@ -1,7 +1,11 @@
 package world
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"path"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -81,6 +85,8 @@ func TestPlanDropInFloor(t *testing.T) {
 		"protected": dropInStep(w, CTLUnit, goodDropIn),
 		"timer":     dropInStep(w, "planweb.timer", goodDropIn),
 		"payload":   {Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Payload: json.RawMessage(`{}`)},
+		// systemd runs ExecReload= on every reload: a drop-in never sets it
+		"exec-reload": dropInStep(w, "planweb.service", goodDropIn+"ExecReload=/bin/kill -HUP $MAINPID\n"),
 	} {
 		err := w.Daemon(api.OpPlanApply, unitPlan("ctl:floor-"+name, s), nil)
 		if Code(err) != api.CodeUnsafe {
@@ -89,5 +95,115 @@ func TestPlanDropInFloor(t *testing.T) {
 	}
 	if got, _, _ := w.UnitFiles.Read("planweb.service"); string(got) != string(before) {
 		t.Fatal("a refused plan wrote the drop-in")
+	}
+}
+
+// vendorUnit writes a vendor unit file (outside the unit directory).
+func vendorUnit(t *testing.T, w *World, unit string) (string, []byte) {
+	t.Helper()
+	p := path.Join(w.UnitFiles.VendorDir, unit)
+	text := []byte("[Unit]\nDescription=vendor " + unit + "\n[Service]\nExecStart=/usr/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n")
+	for _, d := range []string{"/usr", "/usr/lib", "/usr/lib/systemd", w.UnitFiles.VendorDir} {
+		if err := w.UnitFiles.FS.EnsureDir(d, 0o755, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.UnitFiles.FS.WriteFile(p, text, 0o644, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	return p, text
+}
+
+// TestVendorUnitUntouched: a unit with a vendor file gets airctl's
+// drop-in only: no unit file is written over or beside it, and the vendor
+// file keeps every byte through apply and remove.
+func TestVendorUnitUntouched(t *testing.T) {
+	w := New(t)
+	vp, text := vendorUnit(t, w, "planweb.service")
+	registerUnit(t, w, "planweb.service")
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:vendor-1", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.UnitFiles.FS.ReadFile(path.Join(w.UnitFiles.UnitDir, "planweb.service"), 1<<20); err == nil {
+		t.Fatal("a unit file was written in the unit directory over the vendor unit")
+	}
+	if st, _ := w.Units.Status(context.Background(), "planweb.service"); st.FragmentPath != vp {
+		t.Fatalf("fragment %q, want the vendor file", st.FragmentPath)
+	}
+	rm := api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Expect: current(w, "planweb.service")}
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:vendor-2", rm), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := w.UnitFiles.FS.ReadFile(vp, 1<<20); err != nil || !bytes.Equal(got, text) {
+		t.Fatalf("vendor unit changed: %q %v", got, err)
+	}
+}
+
+// TestBaseUnitMarkerAndInstall: a unit with no file gets airctl's base
+// unit, marked on its first line and keeping [Install] WantedBy=
+// multi-user.target (systemd does not load a unit with drop-ins only);
+// removing the drop-in removes the base, never an admin's own unit file.
+func TestBaseUnitMarkerAndInstall(t *testing.T) {
+	w := New(t)
+	registerUnit(t, w, "planweb.service")
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:base-1", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
+		t.Fatal(err)
+	}
+	base, err := w.UnitFiles.Fragment("planweb.service")
+	if err != nil || !strings.HasPrefix(string(base), "# airctl base unit") || !strings.Contains(string(base), "[Install]\nWantedBy=multi-user.target\n") {
+		t.Fatalf("base unit %q %v", base, err)
+	}
+	if strings.Contains(string(base), "ExecStart") {
+		t.Fatal("the base unit carries settings (they belong in the drop-in)")
+	}
+	rm := api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Expect: current(w, "planweb.service")}
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:base-2", rm), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.UnitFiles.Fragment("planweb.service"); err == nil {
+		t.Fatal("the base unit outlived its drop-in")
+	}
+	// an admin's own unit file is extended, and kept on removal
+	own := []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n")
+	if err := w.UnitFiles.FS.WriteFile(path.Join(w.UnitFiles.UnitDir, "planweb.service"), own, 0o644, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:base-3", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
+		t.Fatal(err)
+	}
+	rm.Expect = current(w, "planweb.service")
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:base-4", rm), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := w.UnitFiles.Fragment("planweb.service"); !bytes.Equal(got, own) {
+		t.Fatalf("the admin's unit file changed: %q", got)
+	}
+}
+
+// TestDropInOnlyPath: applying a drop-in changes exactly one file,
+// <unit>.d/50-airctl.conf (plus the base unit when the unit has none).
+func TestDropInOnlyPath(t *testing.T) {
+	w := New(t)
+	vendorUnit(t, w, "planweb.service")
+	registerUnit(t, w, "planweb.service")
+	before := map[string]string{}
+	for _, p := range w.UnitFiles.FS.Paths() {
+		b, _, _ := w.UnitFiles.FS.ReadFile(p, 1<<20)
+		before[p] = string(b)
+	}
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:only-1", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
+		t.Fatal(err)
+	}
+	var changed []string
+	for _, p := range w.UnitFiles.FS.Paths() {
+		if strings.HasPrefix(p, w.UnitFiles.UnitDir+"/") || strings.HasPrefix(p, w.UnitFiles.VendorDir+"/") {
+			if b, _, _ := w.UnitFiles.FS.ReadFile(p, 1<<20); before[p] != string(b) {
+				changed = append(changed, p)
+			}
+		}
+	}
+	want := path.Join(w.UnitFiles.UnitDir, "planweb.service.d", "50-airctl.conf")
+	if len(changed) != 1 || changed[0] != want || w.UnitFiles.DropInPath("planweb.service") != want {
+		t.Fatalf("changed %v, want only %s", changed, want)
 	}
 }

@@ -1084,152 +1084,45 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 
 > 以下 §9–§12 是**规划中**的设计，尚未实现。每节固定七项：职责与现状 / 层与包 / Contract / op 与 CLI / 数据模型 / 依赖规则 / 验收标准。命名遵循 `architecture.md` §10：一个概念一个名字，op 为 `module.object.action`。
 
-## 9. 统一审计（audit）
+## 9. 两层审计（exec_log 与 CTL audit）
 
-### 9.1 职责与现状
+审计分两层，各在自己的进程和库里，**两层都是写不进就拒绝**（读和写都一样）：守护进程的 `exec_log` 记"机器上执行了什么"，CTL 服务的 `audit` 记"谁凭什么规则请求了什么"。两层用 `exec_seq` 串起来：CTL 的结果记录带上守护进程为这个 plan 写的结果记录的 seq。
 
-现状（代码）：审计分两层，都在 `airctl audit` 命令组下，按层分子组，语义对称（`list [-n]` 取最新 N 条、按 seq 从旧到新；`verify` 从头重算哈希链）：
-- **授权审计**（CTL 服务，`ctl.db` 表 `audit`）：`internal/control/app/dispatch` 对每个请求先记 `phase=intent`（记不下即拒绝），处理后记 `phase=result`；被拒绝的请求只在这一层。查询模块 `internal/control/app/audit`（op `audit.authz.list`、`audit.authz.verify`，控制面操作，`AdminOnly` 读），CLI `airctl audit authz list|verify`。
-- **执行审计**（守护进程，`airctl.db` 表 `audit`）：`app/audit`，Contract 为 `Owns: AuditRepo`、`Provides: audit.recorder, audit.chain`；op 是 `audit.exec.list`/`verify`/`anchor`（都是 `AdminOnly` 读，经 CTL 转发），CLI `airctl audit exec list|verify|anchor`。以下 9.1–9.4 的缺口与目标说的是这一层。
-- 表 `audit` 已存在，是哈希链（`prev_hash`、`hash`），链头每小时写进 journald。
-- `dispatch.Dispatcher` 是唯一审计出口：每个请求（含拒绝与畸形请求）一条；记录请求体的 sha256，敏感 op 先脱敏。
-- 缺口：
-  1. 写入失败只打一条 `AUDIT WRITE FAILED` 日志，写操作照常完成（fail-open）。
-  2. 没有 module、object（资源）、请求 ID、渠道字段；只能按"最近 N 条"列，没有过滤。
-  3. "所有写操作都经过审计"靠"分派器碰巧是唯一入口"，没有机制保证，也没有测试盯着。
+### 9.1 守护进程：exec_log（`internal/app/audit`，airctl.db）
 
-目标：写操作**先记意图、后记结果**，记不下就不执行；记录带齐"谁、何时、哪个模块、做什么、对谁、结果如何、哪个请求"；可按时间/模块/对象查询；CLI 提供查询命令。读操作仍只记结果（失败只告警，不拦截）。
+- **每个请求两条记录**：分派器（`app/dispatch`）在处理器运行之前写一条意图记录（`phase=intent`），运行之后写一条结果记录（`phase=result`），两条同一个 `request_id`。意图写不进，请求以 `AIR-INTERNAL` 拒绝，处理器不运行（`TestExecLogFailureRefusesAll`，读 `state.*` 也一样）。处理器之前就被拒绝的请求（参数错误、未授权、未确认、TCP 上的明文……）在一个事务里写意图和结果；写不进则回复 `AIR-INTERNAL`，请求照样不执行。`access.describe`、`access.classes` 这类不改机器的应答在回复之前写这一对记录，写不进就不回复结果。
+- **内容**：时间、阶段、调用者（uid、pid、用户、委托、via）、op、请求 sha256、决定与规则、结果（ok/error、错误码、原因）、journal 操作 id、链哈希。Journaled 操作（`plan.apply` 等）的意图记录在 `body` 里保存去掉敏感字段的请求（`Plan.Redacted`：secret 版本的明文不进库），结果记录保存回复：plan 的状态和各步骤的结果（`api.StepResult`：意图、目标、写下的机器对象）。读操作的 `body` 为空。
+- **结果写失败**：已经执行的不能撤回。分派器把失败报给调用者（"已执行但结果没写进，下次启动补结算"），不只记日志。
+- **启动补结算**：journal 恢复之后，`Module.Settle` 用专门查询 `OpenIntents`（索引 `(request_id, phase)`，只取没有结果的意图）找出崩溃留下的请求：`plan.apply` 按意图里的幂等键查 journal 操作，已提交写 ok（带 op id），否则写 `AIR-INTERRUPTED`；其它请求一律 `AIR-INTERRUPTED`（`TestSettleOpenIntents`；崩溃套件在每个 plan.apply 用例恢复后检查补结算的结果与 journal 状态一致，且没有悬空的 plan 意图）。
+- **哈希链**：每条记录的哈希覆盖上一条的哈希和本条全部字段（含阶段与 body）；`audit.exec.verify` 校验整条链并定位第一条坏记录。
+- **送到 journald**：`Module.Sync` 从持久化的位置（meta `exec_log.journald_seq`）起把每条记录写进 journald（`MESSAGE_ID=airctl-exec-log`，字段 `AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`），送出后才推进位置，所以至少送达一次（重复的按 seq 识别）。启动时、每 10 秒（`audit.SyncEvery`）、关闭时各同步一次；`audit.exec.anchor` 立即同步。journald 写不进只告警，下次从同一位置接着送，不拒绝操作（`TestSyncToJournaldAtLeastOnce`）。
 
-### 9.2 层与包
+### 9.2 CTL 服务：audit（`internal/control/app/audit`，ctl.db）
 
-| 层 | 包 | 内容 |
-|---|---|---|
-| L1 | `domain/audit` | `Entry`（扩展字段）、`Phase`、`Query`（过滤条件，纯值）、`ComputeHash`、`Verify` |
-| L2 | `port` | `Auditor`（分派器的审计出口，新增）；`AuditRepo`（扩展 `QueryAudit`，去掉 `ListAudit`） |
-| L3b | `adapter/sqlite` | `audit` 表与索引、`QueryAudit` |
-| L4.2 | `app/audit` | 模块：实现 `port.Auditor`（写链、悬空意图收尾）、`audit.*` op、链头锚定 |
-| L4.3 | `app/dispatch` | 唯一调用 `port.Auditor` 的地方；写 op 的意图/结果流程 |
-| L6 | `cli` | `airctl audit exec …`（授权审计是 `airctl audit authz …`） |
+- **每个请求两条记录**：控制面分派在授权判定之后、处理器之前写意图（决定、规则、原因、资源），之后写结果（ok/error、错误码、`exec_seq`）。被拒绝的请求同样一条意图一条结果。意图写不进以 `AIR-INTERNAL` 拒绝，读写都一样，什么也不改（`TestCTLAuditFailureRefuses`）；结果写不进时把失败报给调用者。每个请求恰好一条意图加一条结果（`TestWriteOpsAudited`）。CTL 自己发起的动作（对账自动纠正）经 `Dispatcher.Internal` 写同样的两条记录，via 为 `internal:<who>`。
+- **补结算**：CTL 启动时和之后每轮 Settle，用专门查询 `OpenIntents(upTo)`（索引 `(request_id, phase)`）取出 upTo（启动时的链头）以内没有结果的意图，按 `plan.query` 的状态补写：committed → ok（带 exec_seq），rolled_back 或守护进程没收到 plan → `AIR-INTERRUPTED`，仍在恢复的留到下一轮。不再每次扫描整条审计链。
+- **查询**：`audit.authz.list`、`audit.authz.verify`（AdminOnly），哈希链与守护进程相同的规则。
 
-```go
-// port/audit.go（L2）：分派器的审计出口。除 app/dispatch 外没有人调用（archtest 规则 audit-entry）。
-type Auditor interface {
-	// Intent 记录"即将执行一个写操作"，返回意图记录的 seq。失败则写操作不得执行。
-	Intent(ctx context.Context, e audit.Entry) (seq int64, err error)
-	// Result 记录一个请求的结果；写操作的结果引用它的意图（Entry.RefSeq）。
-	Result(ctx context.Context, e audit.Entry) error
-}
+### 9.3 op 与 CLI
 
-// AuditRepo 在现有基础上增加过滤查询，替换 ListAudit。
-type AuditRepo interface {
-	AppendAudit(e audit.Entry) (audit.Entry, error) // 分配 seq、prev_hash、hash
-	QueryAudit(q audit.Query) ([]audit.Entry, error)
-	AllAudit() ([]audit.Entry, error)
-	AuditHead() (seq int64, hash string, err error)
-	DanglingIntents() ([]audit.Entry, error)         // 没有结果引用的意图
-}
-```
+| op | 层 | 类别 | 说明 |
+|---|---|---|---|
+| `audit.exec.list` | 守护进程 | AdminOnly / Read | 最近的 exec_log 记录（含阶段、request_id） |
+| `audit.exec.verify` | 守护进程 | AdminOnly / Read | 校验 exec_log 哈希链 |
+| `audit.exec.anchor` | 守护进程 | AdminOnly / Read | 立即把未送出的记录写进 journald |
+| `audit.authz.list`、`audit.authz.verify` | CTL | AdminOnly / Read | CTL 审计的查询与校验 |
 
-`dispatch.Recorder`（分派器自己定义的消费方接口）被 `port.Auditor` 取代并删除；不留别名。
+`airctl audit exec list|verify|anchor`，`airctl audit authz list|verify`。
 
-### 9.3 记录字段
+### 9.4 数据模型
 
-| 字段 | 含义 | 来源 |
-|---|---|---|
-| `seq`、`ts` | 序号、时间（Unix 秒，注入的 `Clock`） | 仓库分配 / 分派器 |
-| `phase` | `intent`（写操作开始前）或 `result` | 分派器 |
-| `ref_seq` | 结果记录引用的意图 `seq`（读操作与拒绝为 0） | 分派器 |
-| `request_id` | 每个请求帧由守护进程生成的 ID（`port.IDs`，不是客户端的 `Request.ID`）；同一个 ID 出现在日志、审计和响应里 | 分派器 |
-| `actor`、`uid`、`pid` | 操作者（原 `user` 列改名 `actor`，内部主体为 `internal:reconciler` 等）、内核报告的 uid/pid | `Subject` |
-| `via` | 渠道：空（CLI 直连）、`web`、`web:plugin:<id>`（§13.8） | 请求信封 |
-| `module` | op 所属模块，如 `service`、`secret` | op 表（`wiring` 按 `Contract.Module` 填入，不手写） |
-| `op` | 动作，`module.object.action` | 请求 |
-| `object_kind`、`object` | 对象：资源种类与名字（`service`/`web-api`、`secret`/`komari-token`；系统级 op 为 `system`/空） | 资源载入器的 `access.Resource` |
-| `request_sha256` | 请求体摘要；敏感 op 是脱敏形式的摘要 | 分派器 |
-| `decision`、`rule`、`reason` | allow/deny/invalid、决定它的策略规则、原因 | `authz` |
-| `outcome`、`code` | `ok`/`error`/`pending`（意图）；`code` 是 `AIR-*`（与错误种类一一对应） | 处理结果 |
-| `op_id` | journal 操作 ID（入 journal 的 op） | handler |
-| `prev_hash`、`hash` | 哈希链；`hash` 覆盖以上全部字段 | 仓库 |
+- airctl.db `exec_log`：`seq`、`ts`、`phase`（intent/result）、`uid`、`pid`、`user`、`op`、`request_sha256`、`decision`、`rule`、`reason`、`outcome`、`code`、`op_id`、`request_id`、`delegate`、`via`、`body`、`prev_hash`、`hash`；索引 `exec_log_request(request_id, phase)`。journald 位置存在 `meta`。
+- ctl.db `audit`：`seq`、`ts`、`phase`、`request_id`、`user`、`via`、`op`、`request_sha256`、`decision`、`rule`、`reason`、`outcome`、`code`、`exec_seq`、`prev_hash`、`hash`；索引 `audit_request(request_id, phase)`。
 
-`Response` 增加可选的 `request_id`，CLI 在出错时打印它，便于按 ID 查审计与日志。
+### 9.5 依赖规则与验收
 
-### 9.4 写操作必经审计：怎么保证
-
-1. **结构上只有一条路**：模块的 handler 只能被 `Dispatcher.run` 调用；后台循环的写操作经 `Dispatcher.Internal`；`port.Auditor` 只在 `app/dispatch` 里被调用（archtest 规则 `audit-entry`，与 `policy-entry` 同类）。
-2. **写操作的流程**（`Effect.Write()`，即 `Local` 或 `Journaled`）：授权通过 → `Intent`（失败 → 返回 `AIR-INTERNAL`"审计不可用"，handler 不执行）→ handler → `Result`（`ref_seq` 指向意图）。授权被拒或请求畸形时没有任何东西执行，只写一条 `result`。读操作：执行后写一条 `result`，写入失败只记日志并计入指标 `airctl_audit_write_failures_total`。
-3. **崩溃收尾**：意图写了、结果没写（守护进程在 handler 中途死亡）。启动时 `Scheduler.Recover` 在 journal 恢复之后，对每条悬空意图补一条 `result`（`outcome=error`，`reason="daemon stopped before the result was recorded"`，若有 `op_id` 附上 journal 的恢复结论）。
-4. **op 表自检**（`wiring` 的 tables 检查，启动时和单元测试里都跑）：写 op 的 `Module` 非空；写 op 的资源载入器不得是 `NoResource`（系统级的用 `SystemResource`），保证 `object` 永远有值。archtest 规则 `write-resource`（AST）在源码层面再查一遍 `OpDef` 字面量。
-5. **行为测试** `TestWriteOpsAudited`：用 `testkit/world` 逐个跑所有写 op——审计器故意失败时 handler 一次都不能被调用；审计器正常时每个写 op 恰好产生一条意图加一条结果，且 `module`、`object`、`request_id` 非空。
-6. **明确的例外**：不经守护进程的本地用例（`airctl admin install|uninstall|rollback|restore`，root 在本机运行，数据库由守护进程独占）不写审计链，只写 journald（`SYSLOG_IDENTIFIER=airctl-admin`，含操作者 uid、动作、结果）。`restore` 另外在下次启动时补一条审计（§10.5）。后台循环对自己簿记表的写入（monitor 的扫描记录、通知清理）不是 op；CTL 服务 reconcile 的 `reconcile_drift` 同理，不审计。
-
-### 9.5 Contract、op 与 CLI
-
-```go
-var Contract = module.Contract{
-	Module:   "audit",
-	Owns:     []string{"AuditRepo"},
-	Provides: []module.Name{"audit.recorder" /* port.Auditor */, "audit.chain"},
-}
-```
-
-| op | 类别 | 效果 | 资源 | 说明 |
-|---|---|---|---|---|
-| `audit.exec.list` | AdminOnly | Read | system | 参数扩展：`from`、`to`（Unix 秒，含/不含）、`module`、`op`、`object`（`kind:name` 或 `name`）、`actor`、`result`（`ok`/`error`/`denied`/`invalid`）、`request_id`、`before_seq`、`limit`（≤1000，默认 100）；按 `seq` 倒序 |
-| `audit.exec.show` | AdminOnly | Read | system | 新增：一条记录，若是意图或结果则附上配对的另一条 |
-| `audit.exec.verify`、`audit.exec.anchor` | AdminOnly | Read | system | 不变 |
-
-```
-airctl audit exec list [--since 2h|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
-                  [--actor U] [--result ok|error|denied|invalid] [--request-id ID] [--before SEQ] [--limit N]
-airctl audit exec show SEQ
-airctl audit exec verify | anchor
-```
-
-表格输出的列：`seq 时间 actor module op object result request_id`；`--json` 原样输出。`--since 2h` 这类相对时间由 CLI 换算成 `from`，守护进程只认 Unix 秒。
-
-### 9.6 数据模型
-
-```sql
-CREATE TABLE audit(
-  seq INTEGER PRIMARY KEY,
-  ts INTEGER NOT NULL,
-  phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
-  ref_seq INTEGER NOT NULL DEFAULT 0,
-  request_id TEXT NOT NULL,
-  actor TEXT NOT NULL, uid INTEGER NOT NULL, pid INTEGER NOT NULL,
-  via TEXT NOT NULL DEFAULT '',
-  module TEXT NOT NULL DEFAULT '',            -- 畸形/未知 op 为空
-  op TEXT NOT NULL,
-  object_kind TEXT NOT NULL DEFAULT '', object TEXT NOT NULL DEFAULT '',
-  request_sha256 TEXT NOT NULL,
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
-  outcome TEXT NOT NULL CHECK(outcome IN ('ok','error','pending')),
-  code TEXT NOT NULL DEFAULT '', op_id TEXT NOT NULL DEFAULT '',
-  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE INDEX audit_ts ON audit(ts);
-CREATE INDEX audit_module_ts ON audit(module, ts);
-CREATE INDEX audit_op_ts ON audit(op, ts);
-CREATE INDEX audit_object ON audit(object_kind, object, ts);
-CREATE INDEX audit_actor_ts ON audit(actor, ts);
-CREATE INDEX audit_request ON audit(request_id);
-CREATE INDEX audit_ref ON audit(ref_seq) WHERE ref_seq != 0;
-```
-
-- 仍是独立的一张表（哈希链要求单序列），查询靠索引而不是拆表。
-- 不做保留期清理：清理会切断哈希链；以后要做，须配合"把被截断段的链头写进 journald"，列为正式发布后的事项。
-- 这是新库的 schema（本项目不带迁移）；旧表的 `user` 列改名 `actor`，其余列语义不变，手动迁移时对照 `docs/operations/manual-migration.md`。
-
-### 9.7 依赖规则与验收标准
-
-- 依赖：`app/audit` 依赖 `port.UnitOfWork[AuditRepo]`、`port.Anchor`、`port.Clock`；`app/dispatch` 依赖 `port.Auditor`、`port.IDs`；模块之间互不 import（层表已保证）。
-- 验收：
-  1. `TestWriteOpsAudited`（见 §9.4-5）。
-  2. 审计库不可写时：写 op 返回 `AIR-INTERNAL` 且 handler 未执行；读 op 成功、指标计数加一。
-  3. 在 handler 中途杀进程再启动：悬空意图被补上一条 `error` 结果；`audit exec verify` 仍通过。
-  4. 过滤查询：按时间区间、模块、对象、操作者、请求 ID 各一条用例，结果与分别手算一致；`limit` 与 `before_seq` 翻页不重不漏。
-  5. archtest 规则 `audit-entry`、`write-resource` 各有正反例（`archtest/testdata`）。
-
----
+- 只有两层的分派器写审计；用例模块不直接写。exec_log 的记录器是 `app/audit`（`Provides audit.recorder`），CTL 的是 `control/app/audit.Log`。
+- 验收：`TestExecLogFailureRefusesAll`、`TestSettleOpenIntents`、`TestSyncToJournaldAtLeastOnce`、`TestCTLAuditFailureRefuses`、`TestWriteOpsAudited`、`TestSEC_AUD_TamperEvidentChain`（篡改定位、记录进 journald）、`TestSEC_AUD_AuthorizationChain`、崩溃套件的补结算检查。
 
 ## 10. 备份（backup）
 

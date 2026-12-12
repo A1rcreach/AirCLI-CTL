@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
@@ -39,6 +38,12 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("journal recovery: %w", err)
 	}
+	// requests a crash left without a result, settled from the journal
+	if n, err := s.Audit.Settle(ctx); err != nil {
+		return fmt.Errorf("exec_log settle: %w", err)
+	} else if n > 0 {
+		s.Log.Warn("settled interrupted requests", "count", n)
+	}
 	if len(rep.Committed)+len(rep.RolledBack)+len(rep.Failed) > 0 {
 		s.Log.Warn("recovered unfinished operations", "committed", rep.Committed, "rolled_back", rep.RolledBack, "failed", rep.Failed)
 		summary := fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed))
@@ -53,14 +58,21 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	return nil
 }
 
-// Start anchors the audit chain and starts the background loops; they stop
-// when ctx is cancelled.
+// Start sends the exec_log to journald and starts the background loops;
+// they stop when ctx is cancelled.
 func (s *Scheduler) Start(ctx context.Context) {
-	if _, _, err := s.Audit.AnchorNow(ctx); err != nil {
-		s.Log.Error("audit anchor", "err", err)
-	}
-	go s.Audit.Run(ctx, time.Hour)
+	s.Flush(ctx)
+	go s.Audit.Run(ctx, audit.SyncEvery)
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
 	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
+}
+
+// Flush sends the exec_log records journald has not seen (at start and at
+// shutdown); a failure only warns: the next sync continues from the same
+// position.
+func (s *Scheduler) Flush(ctx context.Context) {
+	if _, err := s.Audit.Sync(ctx); err != nil {
+		s.Log.Warn("exec_log not sent to journald; retried at the next sync", "err", err)
+	}
 }

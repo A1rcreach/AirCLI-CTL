@@ -293,20 +293,22 @@ func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
 	}
 	d := db(t)
 	var orig string
-	if err := d.QueryRow(`SELECT user FROM audit WHERE seq=3`).Scan(&orig); err != nil {
+	if err := d.QueryRow(`SELECT user FROM exec_log WHERE seq=3`).Scan(&orig); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`UPDATE audit SET user='mallory' WHERE seq=3`); err != nil {
+	if _, err := d.Exec(`UPDATE exec_log SET user='mallory' WHERE seq=3`); err != nil {
 		t.Fatal(err)
 	}
 	r := as("adm1", "audit", "exec", "verify")
-	_, _ = d.Exec(`UPDATE audit SET user=? WHERE seq=3`, orig)
+	_, _ = d.Exec(`UPDATE exec_log SET user=? WHERE seq=3`, orig)
 	if !strings.Contains(r.Out+r.Err, `"bad_seq": 3`) && !strings.Contains(r.Out+r.Err, `"bad_seq":3`) {
 		t.Fatalf("tamper not located: %s", r)
 	}
+	// every record reaches journald with its seq (the sync runs every 10 s;
+	// audit exec anchor sends now)
 	ok(t, "adm1", "audit", "exec", "anchor")
-	if out := must("journalctl", "MESSAGE_ID=airctl-audit-anchor", "-o", "cat", "--no-pager"); !strings.Contains(out, "airctl audit head") {
-		t.Fatalf("no anchor in journal: %q", out)
+	if out := must("journalctl", "MESSAGE_ID=airctl-exec-log", "AIRCTL_EXEC_SEQ=3", "-o", "cat", "--no-pager"); !strings.Contains(out, "airctl exec_log seq=3 ") {
+		t.Fatalf("exec_log seq 3 not in journal: %q", out)
 	}
 }
 

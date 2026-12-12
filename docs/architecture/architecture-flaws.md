@@ -182,7 +182,7 @@
 
 ## 顺带发现的相关问题（不属于四个硬伤，但会影响网页接入）
 
-- **审计在出错时不拦操作**：\`internal/app/dispatch/dispatch.go:296-298\` 写审计失败只记一条 \`AUDIT WRITE FAILED\` 日志，操作照常完成，和 \`modules.md\` §9.4（1137 行起）要求的"写操作先记意图，记不下就不执行"相反。已拍板要做到"记不下就不执行"，应在网页接入写操作之前完成。
+- **审计在出错时不拦操作**：已修复（refactor-plan 15.18）：两层审计都是写不进就拒绝，"只记日志"的分支已删除。
 - **现有通知页的 CSP 允许内联样式**：\`internal/webui/webui.go:90\` 的 \`style-src 'unsafe-inline'\`，而 \`modules.md\` §13.6 规划的 CSP 是 \`style-src 'self'\`。改造成桥时一并收紧。
 
 ---

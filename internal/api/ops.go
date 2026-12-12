@@ -957,21 +957,23 @@ type SshdResult struct {
 }
 
 type AuditRecord struct {
-	Seq      int64  `json:"seq"`
-	TS       int64  `json:"ts"`
-	UID      uint32 `json:"uid"`
-	PID      int32  `json:"pid"`
-	User     string `json:"user"`
-	Op       string `json:"op"`
-	Request  string `json:"request_sha256"`
-	Decision string `json:"decision"`
-	Rule     string `json:"rule"`
-	Reason   string `json:"reason"`
-	Outcome  string `json:"outcome"`
-	Code     string `json:"code"`
-	OpID     string `json:"op_id"`
-	PrevHash string `json:"prev_hash"`
-	Hash     string `json:"hash"`
+	Seq       int64  `json:"seq"`
+	TS        int64  `json:"ts"`
+	UID       uint32 `json:"uid"`
+	PID       int32  `json:"pid"`
+	User      string `json:"user"`
+	Op        string `json:"op"`
+	Request   string `json:"request_sha256"`
+	Decision  string `json:"decision"`
+	Rule      string `json:"rule"`
+	Reason    string `json:"reason"`
+	Outcome   string `json:"outcome"`
+	Code      string `json:"code"`
+	OpID      string `json:"op_id"`
+	RequestID string `json:"request_id"`
+	Phase     string `json:"phase"`
+	PrevHash  string `json:"prev_hash"`
+	Hash      string `json:"hash"`
 }
 
 type AuditVerifyResult struct {

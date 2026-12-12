@@ -136,6 +136,16 @@ type PlanStatus struct {
 	State   string `json:"state"`
 	ExecSeq int64  `json:"exec_seq"`
 	Error   string `json:"error,omitempty"`
+	// Steps are the applied steps and the machine objects each wrote
+	// (only in the reply of the run that applied them).
+	Steps []StepResult `json:"steps,omitempty"`
+}
+
+// StepResult is one applied step of a plan.
+type StepResult struct {
+	Intent  Intent   `json:"intent"`
+	Target  string   `json:"target"`
+	Objects []string `json:"objects,omitempty"`
 }
 
 // WithExecSeq sets the seq of the daemon's audit record of the plan's

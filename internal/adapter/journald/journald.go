@@ -1,5 +1,5 @@
 // Package journald writes structured entries to the systemd journal over
-// its native datagram socket (used to anchor the audit chain head).
+// its native datagram socket (every exec_log record is sent there).
 package journald
 
 import (
@@ -7,6 +7,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 )
 
 // Socket is the journald native protocol socket.
@@ -17,19 +19,22 @@ type Anchor struct {
 	Socket string
 }
 
-// Write sends MESSAGE_ID=airctl-audit-anchor with the head seq and hash.
-func (a *Anchor) Write(seq int64, hash string) error {
+// Write sends one exec_log record as MESSAGE_ID=airctl-exec-log with its
+// seq and hash (the chain can be checked against the journal).
+func (a *Anchor) Write(e audit.Entry) error {
 	sock := a.Socket
 	if sock == "" {
 		sock = Socket
 	}
 	fields := []string{
-		"MESSAGE=airctl audit head seq=" + strconv.FormatInt(seq, 10) + " hash=" + hash,
-		"MESSAGE_ID=airctl-audit-anchor",
+		fmt.Sprintf("MESSAGE=airctl exec_log seq=%d %s %s request=%s outcome=%s %s hash=%s", e.Seq, e.Phase, e.Op, e.RequestID, e.Outcome, e.Code, e.Hash),
+		"MESSAGE_ID=airctl-exec-log",
 		"PRIORITY=5",
 		"SYSLOG_IDENTIFIER=airctl",
-		"AIRCTL_AUDIT_SEQ=" + strconv.FormatInt(seq, 10),
-		"AIRCTL_AUDIT_HASH=" + hash,
+		"AIRCTL_EXEC_SEQ=" + strconv.FormatInt(e.Seq, 10),
+		"AIRCTL_EXEC_PHASE=" + e.Phase,
+		"AIRCTL_EXEC_REQUEST=" + e.RequestID,
+		"AIRCTL_EXEC_HASH=" + e.Hash,
 	}
 	for _, f := range fields {
 		if strings.ContainsAny(f, "\n") {

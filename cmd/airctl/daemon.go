@@ -186,6 +186,9 @@ func runDaemon(configPath, listen string) error {
 		return err
 	}
 	a.core.Scheduler.Start(ctx)
+	// the last exec_log records reach journald at shutdown (before the
+	// database closes: deferred calls run in reverse)
+	defer a.core.Scheduler.Flush(context.WithoutCancel(ctx))
 	var ln *net.UnixListener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)

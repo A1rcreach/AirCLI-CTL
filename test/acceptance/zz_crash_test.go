@@ -628,6 +628,9 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				if h.Unfinished != 0 || h.AuditChain != "ok" {
 					t.Fatalf("%+v", h)
 				}
+				if c.op == api.OpPlanApply {
+					settledAtStart(t, st)
+				}
 				if c.check != nil {
 					c.check(t, st == "committed")
 				}
@@ -880,4 +883,29 @@ func mainPID(t *testing.T, unit string) uint32 {
 		t.Fatal(err)
 	}
 	return st.MainPID
+}
+
+// settledAtStart checks the exec_log of a crashed plan: the daemon wrote
+// the intent before it ran and settled the result at start from the
+// journal (ok when committed, AIR-INTERRUPTED when rolled back); no plan
+// intent is left without a result.
+func settledAtStart(t *testing.T, state string) {
+	t.Helper()
+	d := db(t)
+	var open int
+	if err := d.QueryRow(`SELECT count(*) FROM exec_log i WHERE i.op='plan.apply' AND i.phase='intent' AND NOT EXISTS
+	  (SELECT 1 FROM exec_log r WHERE r.request_id=i.request_id AND r.phase='result')`).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != 0 {
+		t.Fatalf("%d plan intents without a result", open)
+	}
+	var outcome, code string
+	if err := d.QueryRow(`SELECT outcome, code FROM exec_log WHERE phase='result' AND op_id=
+	  (SELECT id FROM operations WHERE type='plan.apply' ORDER BY created_at DESC, rowid DESC LIMIT 1) ORDER BY seq LIMIT 1`).Scan(&outcome, &code); err != nil {
+		t.Fatalf("no result for the crashed plan: %v", err)
+	}
+	if want := map[string]string{"committed": "ok/", "rolled_back": "error/" + string(api.CodeInterrupted)}[state]; outcome+"/"+code != want {
+		t.Fatalf("crashed plan settled as %s/%s, want %s", outcome, code, want)
+	}
 }

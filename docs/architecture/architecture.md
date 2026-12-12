@@ -609,13 +609,7 @@ graph LR
 
 ### 15.4 第 3 项：审计记不下就不执行
 
-**目标**：落实 `modules.md` §9.4。现在 `app/dispatch/dispatch.go` 在审计写失败时只记一条日志（"AUDIT WRITE FAILED"），操作照常执行。
-
-**依赖**：第 1 项（审计表的 `delegate`、`via` 两列先加好，审计表只改一次设计）；现有 `modules.md` §9 统一审计设计。
-
-**预计产出**：`port.Auditor` 取代 `dispatch.Recorder`；写操作先记意图，失败返回 `AIR-INTERNAL`（审计不可用），处理函数不执行；启动时为悬空意图补结果；archtest 规则 `audit-entry`；`TestWriteOpsAudited`。
-
-**验收标准**：审计器故意失败时，任何写 op 的处理函数一次都不被调用；正常时每个写 op 恰好一条意图加一条结果。
+**已完成**（refactor-plan 15.18，T-12/T-13）：两层审计都是写不进就拒绝，读写都一样；守护进程 `exec_log` 先写意图后执行，崩溃留下的意图启动时按 journal 补结算，记录逐条送进 journald；CTL 的悬空意图用专门查询补结算。设计见 `modules.md` §9。
 
 ### 15.5 第 4 项：前端实施（AirCLI-Web 仓库）
 

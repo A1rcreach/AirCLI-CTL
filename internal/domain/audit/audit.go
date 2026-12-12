@@ -13,7 +13,9 @@ var Genesis = strings.Repeat("0", 64)
 
 // Entry is one audit record.
 type Entry struct {
-	Seq      int64  `json:"seq"`
+	Seq int64 `json:"seq"`
+	// Phase is intent (written before the handler runs) or result.
+	Phase    string `json:"phase"`
 	TS       int64  `json:"ts"`
 	UID      uint32 `json:"uid"`
 	PID      int32  `json:"pid"`
@@ -33,6 +35,10 @@ type Entry struct {
 	// the channel the request named ("web").
 	Delegate string `json:"delegate"`
 	Via      string `json:"via"`
+	// Body is the redacted request of a journaled intent (a plan without
+	// its secret values) and the reply of its result (the plan's status
+	// with its steps); empty for reads.
+	Body     string `json:"body"`
 	PrevHash string `json:"prev_hash"`
 	Hash     string `json:"-"`
 }
@@ -56,3 +62,9 @@ func Verify(entries []Entry) (badSeq int64, head string) {
 	}
 	return 0, prev
 }
+
+// Phases of a request's two records.
+const (
+	Intent = "intent"
+	Result = "result"
+)

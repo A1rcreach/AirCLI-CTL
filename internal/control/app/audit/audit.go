@@ -46,6 +46,18 @@ func (l *Log) List(ctx context.Context, after int64, limit int) ([]audit.Record,
 	return out, err
 }
 
+// OpenIntents returns the intents at or below upTo without a result: the
+// requests a stopped CTL service left unsettled.
+func (l *Log) OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, error) {
+	var out []audit.Record
+	err := l.Store.Read(ctx, func(tx port.AuditRepo) error {
+		var err error
+		out, err = tx.OpenIntents(upTo)
+		return err
+	})
+	return out, err
+}
+
 // Verify checks the whole chain.
 func (l *Log) Verify(ctx context.Context) (head string, err error) {
 	rs, err := l.List(ctx, 0, 0)

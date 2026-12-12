@@ -153,12 +153,18 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	var wrote []machine.Owned
+	var steps []api.StepResult
 	for _, s := range p.Steps {
 		objs, err := by[s.Intent].Run(c.Ctx, op, s)
 		if err != nil {
 			return fail(err)
 		}
 		wrote = append(wrote, objs...)
+		r := api.StepResult{Intent: s.Intent, Target: s.Target}
+		for _, o := range objs {
+			r.Objects = append(r.Objects, o.Path)
+		}
+		steps = append(steps, r)
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
@@ -169,7 +175,9 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if m.Env.Events != nil {
 		m.Env.Events.Publish(c.Ctx, api.EventPlanApply, p.Subject, p.Key)
 	}
-	return Status(op.Record()), nil
+	st := Status(op.Record())
+	st.Steps = steps
+	return st, nil
 }
 
 // verify commits a crashed plan whose one irreversible step already took

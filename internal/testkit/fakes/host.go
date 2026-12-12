@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -86,10 +87,19 @@ func (p *Packages) Installed(ctx context.Context, pkg string) (bool, error) {
 }
 
 // Anchor records anchors.
-type Anchor struct{ Seq int64 }
+type Anchor struct {
+	Seq  int64
+	Fail bool
+}
 
 // Write records the head.
-func (a *Anchor) Write(seq int64, hash string) error { a.Seq = seq; return nil }
+func (a *Anchor) Write(e audit.Entry) error {
+	if a.Fail {
+		return errors.New("journald unavailable")
+	}
+	a.Seq = e.Seq
+	return nil
+}
 
 // Sshd fakes sshd -t/-T.
 type Sshd struct {

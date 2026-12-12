@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
@@ -45,12 +46,12 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', 
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
-CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
   pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
-  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE INDEX audit_request ON audit(request_id);
+  body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX exec_log_request ON exec_log(request_id, phase);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
@@ -229,18 +230,18 @@ func (t *txn) CountOps() (port.OpCounts, error) {
 
 // ---- audit ----
 
-const auditCols = `seq,ts,uid,pid,user,op,request_sha256,decision,rule,reason,outcome,code,op_id,request_id,delegate,via,prev_hash,hash`
+const auditCols = `seq,ts,phase,uid,pid,user,op,request_sha256,decision,rule,reason,outcome,code,op_id,request_id,delegate,via,body,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Entry, error) {
 	var e audit.Entry
-	err := sc.Scan(&e.Seq, &e.TS, &e.UID, &e.PID, &e.User, &e.Op, &e.Request, &e.Decision, &e.Rule, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.RequestID, &e.Delegate, &e.Via, &e.PrevHash, &e.Hash)
+	err := sc.Scan(&e.Seq, &e.TS, &e.Phase, &e.UID, &e.PID, &e.User, &e.Op, &e.Request, &e.Decision, &e.Rule, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.RequestID, &e.Delegate, &e.Via, &e.Body, &e.PrevHash, &e.Hash)
 	return e, err
 }
 
 func (t *txn) AuditHead() (int64, string, error) {
 	var seq int64
 	var hash string
-	err := t.tx.QueryRow(`SELECT seq,hash FROM audit ORDER BY seq DESC LIMIT 1`).Scan(&seq, &hash)
+	err := t.tx.QueryRow(`SELECT seq,hash FROM exec_log ORDER BY seq DESC LIMIT 1`).Scan(&seq, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, audit.Genesis, nil
 	}
@@ -255,8 +256,8 @@ func (t *txn) AppendAudit(e audit.Entry) (audit.Entry, error) {
 	e.Seq = seq + 1
 	e.PrevHash = prev
 	e.Hash = audit.ComputeHash(e)
-	_, err = t.exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.Seq, e.TS, e.UID, e.PID, e.User, e.Op, e.Request, e.Decision, e.Rule, e.Reason, e.Outcome, e.Code, e.OpID, e.RequestID, e.Delegate, e.Via, e.PrevHash, e.Hash)
+	_, err = t.exec(`INSERT INTO exec_log(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.Seq, e.TS, e.Phase, e.UID, e.PID, e.User, e.Op, e.Request, e.Decision, e.Rule, e.Reason, e.Outcome, e.Code, e.OpID, e.RequestID, e.Delegate, e.Via, e.Body, e.PrevHash, e.Hash)
 	return e, err
 }
 
@@ -279,7 +280,7 @@ func (t *txn) queryAudit(q string, a ...any) ([]audit.Entry, error) {
 
 func (t *txn) PlanAuditSeq(opID string) (int64, error) {
 	var seq int64
-	err := t.tx.QueryRow(`SELECT seq FROM audit WHERE op='plan.apply' AND op_id=? ORDER BY seq LIMIT 1`, opID).Scan(&seq)
+	err := t.tx.QueryRow(`SELECT seq FROM exec_log WHERE op='plan.apply' AND phase='result' AND op_id=? ORDER BY seq LIMIT 1`, opID).Scan(&seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -287,7 +288,7 @@ func (t *txn) PlanAuditSeq(opID string) (int64, error) {
 }
 
 func (t *txn) ListAudit(limit int) ([]audit.Entry, error) {
-	out, err := t.queryAudit(`SELECT `+auditCols+` FROM audit ORDER BY seq DESC LIMIT ?`, limit)
+	out, err := t.queryAudit(`SELECT `+auditCols+` FROM exec_log ORDER BY seq DESC LIMIT ?`, limit)
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
@@ -295,7 +296,36 @@ func (t *txn) ListAudit(limit int) ([]audit.Entry, error) {
 }
 
 func (t *txn) AllAudit() ([]audit.Entry, error) {
-	return t.queryAudit(`SELECT ` + auditCols + ` FROM audit ORDER BY seq`)
+	return t.queryAudit(`SELECT ` + auditCols + ` FROM exec_log ORDER BY seq`)
+}
+
+func (t *txn) AuditAfter(seq int64, limit int) ([]audit.Entry, error) {
+	return t.queryAudit(`SELECT `+auditCols+` FROM exec_log WHERE seq>? ORDER BY seq LIMIT ?`, seq, limit)
+}
+
+func (t *txn) OpenIntents() ([]audit.Entry, error) {
+	return t.queryAudit(`SELECT ` + auditCols + ` FROM exec_log i WHERE phase='intent' AND NOT EXISTS
+	  (SELECT 1 FROM exec_log r WHERE r.request_id=i.request_id AND r.phase='result') ORDER BY seq`)
+}
+
+// journaledKey is the meta key of the last exec_log seq sent to journald.
+const journaledKey = "exec_log.journald_seq"
+
+func (t *txn) JournaledSeq() (int64, error) {
+	var v string
+	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key=?`, journaledKey).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(v, 10, 64)
+}
+
+func (t *txn) SetJournaledSeq(seq int64) error {
+	_, err := t.exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, journaledKey, strconv.FormatInt(seq, 10))
+	return err
 }
 
 // ---- events ----

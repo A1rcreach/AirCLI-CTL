@@ -1,10 +1,15 @@
-// Package audit records and exposes the tamper-evident audit chain
-// (record, list, verify) and anchors its head in journald so a rewrite of
-// the database is visible.
+// Package audit keeps the daemon's execution log (exec_log): the
+// dispatcher writes an intent record before a request runs (a request
+// whose intent cannot be written is refused) and a result record after.
+// The hash chain is listed and verified here, every record is sent to
+// journald from a persisted position (at least once; a journald failure
+// only warns and is retried), and requests a crash left without a result
+// are settled at start from the plan journal.
 package audit
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -23,8 +28,15 @@ var Contract = module.Contract{
 	Provides: []module.Name{"audit.recorder", "audit.chain"},
 }
 
-// Repo is what the module persists: the audit chain.
-type Repo = port.AuditRepo
+// Repo is what the module reads and writes: the chain, and the plan
+// journal's operations to settle open intents.
+type Repo interface {
+	port.AuditRepo
+	OpByKey(key string) (port.Operation, error)
+}
+
+// SyncEvery is how often new records are sent to journald.
+const SyncEvery = 10 * time.Second
 
 // Module is the audit use-case module.
 type Module struct {
@@ -43,17 +55,70 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-// Record appends an entry to the chain (the dispatcher's single audit
-// exit point).
-// Record appends e and returns its seq.
-func (m *Module) Record(ctx context.Context, e audit.Entry) (int64, error) {
+// Record appends es in one transaction and returns the seq of the last
+// (the dispatcher's single exec_log exit point).
+func (m *Module) Record(ctx context.Context, es ...audit.Entry) (int64, error) {
 	var seq int64
 	err := m.Store.Write(ctx, func(r Repo) error {
-		got, err := r.AppendAudit(e)
-		seq = got.Seq
-		return err
+		for _, e := range es {
+			got, err := r.AppendAudit(e)
+			if err != nil {
+				return err
+			}
+			seq = got.Seq
+		}
+		return nil
 	})
 	return seq, err
+}
+
+// Settle writes the missing result of every intent a crash left open: a
+// plan whose journal operation committed is ok (with its op id),
+// anything else AIR-INTERRUPTED. Run at start, after journal recovery.
+func (m *Module) Settle(ctx context.Context) (int, error) {
+	n := 0
+	err := m.Store.Write(ctx, func(r Repo) error {
+		n = 0
+		open, err := r.OpenIntents()
+		if err != nil {
+			return err
+		}
+		for _, in := range open {
+			res := in
+			res.Phase, res.Body, res.Outcome, res.Code = audit.Result, "", "error", string(api.CodeInterrupted)
+			res.Reason = "interrupted: the daemon stopped while the request ran"
+			if op, ok := planOp(r, in); ok {
+				res.OpID = op.ID
+				if op.State == "committed" {
+					res.Outcome, res.Code, res.Reason = "ok", "", in.Reason
+				} else {
+					res.Reason = "interrupted: plan " + op.State
+				}
+			}
+			if _, err := r.AppendAudit(res); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// planOp finds the journal operation of a plan.apply intent by the plan's
+// idempotency key (kept in the intent's redacted body).
+func planOp(r Repo, in audit.Entry) (port.Operation, bool) {
+	if in.Op != string(api.OpPlanApply) {
+		return port.Operation{}, false
+	}
+	var body struct {
+		Params api.Plan `json:"params"`
+	}
+	if json.Unmarshal([]byte(in.Body), &body) != nil || body.Params.Key == "" {
+		return port.Operation{}, false
+	}
+	op, err := r.OpByKey(body.Params.Key)
+	return op, err == nil
 }
 
 // PlanSeq is the seq of the audit record of the plan.apply request that
@@ -72,7 +137,7 @@ func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
 func toRecord(e audit.Entry) api.AuditRecord {
 	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, User: e.User, Op: e.Op,
 		Request: e.Request, Decision: e.Decision, Rule: e.Rule, Reason: e.Reason, Outcome: e.Outcome, Code: e.Code,
-		OpID: e.OpID, PrevHash: e.PrevHash, Hash: e.Hash}
+		OpID: e.OpID, RequestID: e.RequestID, Phase: e.Phase, PrevHash: e.PrevHash, Hash: e.Hash}
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
@@ -116,49 +181,69 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 
 func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }
 
-// AnchorNow writes the current head to the external anchor.
-func (m *Module) AnchorNow(ctx context.Context) (int64, string, error) {
-	var seq int64
-	var hash string
-	if err := m.Store.Read(ctx, func(tx Repo) error {
-		var err error
-		seq, hash, err = tx.AuditHead()
-		return err
-	}); err != nil {
-		return 0, "", err
+// Sync sends the records after the journald position to journald and
+// moves the position past each one sent (at least once: a crash between
+// sending and moving repeats a record; each carries its seq).
+func (m *Module) Sync(ctx context.Context) (int, error) {
+	sent := 0
+	for {
+		var from int64
+		var es []audit.Entry
+		if err := m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			if from, err = tx.JournaledSeq(); err != nil {
+				return err
+			}
+			es, err = tx.AuditAfter(from, 500)
+			return err
+		}); err != nil {
+			return sent, err
+		}
+		if len(es) == 0 {
+			return sent, nil
+		}
+		last := from
+		var werr error
+		for _, e := range es {
+			if werr = m.Anchor.Write(e); werr != nil {
+				break
+			}
+			last = e.Seq
+			sent++
+		}
+		if last > from {
+			if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error { return tx.SetJournaledSeq(last) }); err != nil {
+				return sent, err
+			}
+		}
+		if werr != nil {
+			return sent, werr
+		}
 	}
-	return seq, hash, m.Anchor.Write(seq, hash)
 }
 
 func (m *Module) anchor(c *module.Call) (any, error) {
-	seq, hash, err := m.AnchorNow(c.Ctx)
+	n, err := m.Sync(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: fmt.Sprintf("anchored seq %d", seq), Detail: map[string]any{"seq": seq, "hash": hash}}, nil
+	return api.OpResult{Message: fmt.Sprintf("sent %d exec_log records to journald", n), Detail: map[string]any{"sent": n}}, nil
 }
 
-// Run anchors the head every interval (only when it moved) until ctx ends.
+// Run sends new records to journald every interval until ctx ends; a
+// failure is logged and retried at the next tick. The final send at
+// shutdown is the caller's (Sync).
 func (m *Module) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
-	var last int64 = -1
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			var seq int64
-			_ = m.Store.Read(ctx, func(tx Repo) error { var err error; seq, _, err = tx.AuditHead(); return err })
-			if seq == last {
-				continue
+			if _, err := m.Sync(ctx); err != nil && ctx.Err() == nil {
+				m.Log.Warn("exec_log not sent to journald; retried at the next sync", "err", err)
 			}
-			s, _, err := m.AnchorNow(ctx)
-			if err != nil {
-				m.Log.Error("audit anchor", "err", err)
-				continue
-			}
-			last = s
 		}
 	}
 }

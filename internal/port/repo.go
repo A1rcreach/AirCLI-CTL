@@ -112,12 +112,21 @@ type OpRepo interface {
 	CountOps() (OpCounts, error)
 }
 
-// AuditRepo stores the hash-chained audit log. Owned by app/audit.
+// AuditRepo stores the hash-chained execution log (exec_log): an intent
+// record before every request runs and a result record after it. Owned
+// by app/audit.
 type AuditRepo interface {
 	AppendAudit(e audit.Entry) (audit.Entry, error) // assigns seq, prev, hash
 	ListAudit(limit int) ([]audit.Entry, error)
 	AllAudit() ([]audit.Entry, error)
-	AuditHead() (seq int64, hash string, err error)
+	// AuditAfter returns records with seq > seq, oldest first, at most limit.
+	AuditAfter(seq int64, limit int) ([]audit.Entry, error)
+	// OpenIntents returns the intents that have no result (index
+	// (request_id, phase)), oldest first.
+	OpenIntents() ([]audit.Entry, error)
+	// JournaledSeq is the last seq sent to journald; SetJournaledSeq moves it.
+	JournaledSeq() (int64, error)
+	SetJournaledSeq(seq int64) error
 	// PlanAuditSeq is the seq of the record that audited the plan.apply
 	// request which ran operation opID (0 when there is none).
 	PlanAuditSeq(opID string) (int64, error)

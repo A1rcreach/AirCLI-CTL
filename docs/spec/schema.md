@@ -43,12 +43,12 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', 
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
-CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
   pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
-  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE INDEX audit_request ON audit(request_id);
+  body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX exec_log_request ON exec_log(request_id, phase);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
@@ -190,7 +190,7 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-CREATE INDEX audit_request ON audit(request_id);
+CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
@@ -208,8 +208,8 @@ CREATE TABLE reconcile_drift(
 
 两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
-- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求只在这一层。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
-- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`）与结果。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.exec.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
+- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求同样一条意图一条结果；意图写不进即拒绝。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
+- **守护进程执行审计**（`airctl.db` `exec_log`）：每个请求在执行前记一条 `phase=intent`（调用方 `local-root` 或 `ctl-link` 带代理的账号与 `ctl:<规则>`；Journaled 操作带去掉敏感字段的请求），执行后记 `phase=result`（结果、错误码、journal 操作 id；plan 带各步骤结果）。意图写不进即拒绝；崩溃留下的意图在启动时按 journal 补结算（ok 或 `AIR-INTERRUPTED`）。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；每条记录按持久化位置送进 journald（`MESSAGE_ID=airctl-exec-log`、`AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`，原生协议 `/run/systemd/journal/socket`）：启动时、每 10 秒、关闭时与 `audit.exec.anchor` 时，至少送达一次，失败只告警。
 
 ## 操作日志（journal）状态机
 

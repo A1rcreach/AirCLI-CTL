@@ -72,8 +72,7 @@ func (d *Dispatcher) granted(ctx context.Context, s access.Subject, def module.O
 func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subject, req api.Request, raw []byte, send func(api.Response) bool) bool {
 	link := access.Decision{Rule: "builtin:ctl-link", Reason: "facts for the CTL service"}
 	fail := func(decision string, e *api.Error) bool {
-		d.audit(ctx, subj, req.Op, raw, link, decision, e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, link, decision, e, "")})
 	}
 	if req.Acting == nil {
 		return fail("deny", api.Errorf(api.CodeDenied, "%s needs the account it describes for (acting)", req.Op))
@@ -108,7 +107,9 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 		return fail("allow", api.Errorf(api.CodeInternal, "encode: %v", err))
 	}
 	link.Allow = true
-	d.audit(ctx, subj, req.Op, raw, link, "allow", nil, "")
+	if e := d.audit(ctx, subj, req.Op, raw, link, "allow", nil, ""); e != nil {
+		return send(api.Response{Error: e})
+	}
 	return send(api.Response{OK: true, Result: b})
 }
 
@@ -125,19 +126,19 @@ func (d *Dispatcher) classes(ctx context.Context, subj access.Subject, req api.R
 	}
 	if !dec.Allow {
 		e := api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Reason)
-		d.audit(ctx, subj, req.Op, raw, dec, "deny", e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, dec, "deny", e, "")})
 	}
 	if err := api.DecodeStrict(req.Params, &api.Empty{}); err != nil {
 		e := api.AsError(err)
-		d.audit(ctx, subj, req.Op, raw, dec, "invalid", e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, dec, "invalid", e, "")})
 	}
 	res := api.ClassesResult{Classes: map[string]string{}}
 	for op, def := range d.defs {
 		res.Classes[string(op)] = def.Class.String()
 	}
 	b, _ := json.Marshal(res)
-	d.audit(ctx, subj, req.Op, raw, dec, "allow", nil, "")
+	if e := d.audit(ctx, subj, req.Op, raw, dec, "allow", nil, ""); e != nil {
+		return send(api.Response{Error: e})
+	}
 	return send(api.Response{OK: true, Result: b})
 }

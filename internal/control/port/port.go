@@ -87,6 +87,9 @@ type AuditRepo interface {
 	InsertAudit(r audit.Record) error
 	// ListAudit returns records with seq > after, oldest first, at most limit (0 = all).
 	ListAudit(after int64, limit int) ([]audit.Record, error)
+	// OpenIntents returns the intents at or below seq upTo that have no
+	// result (index (request_id, phase)), oldest first.
+	OpenIntents(upTo int64) ([]audit.Record, error)
 }
 
 // DriftRepo keeps the drift the last reconcile pass found per service

@@ -723,6 +723,15 @@ flowchart TD
 - 崩溃覆盖：CTL 侧 `TestCR_CTLMonitorCrash`（ctl.monitor before/after）。CTL 崩溃点抽到 `control/app/module.Crashpoint`，plan 与 monitor 共用。
 - 仍留在守护进程、随后续任务处理：条目的业务归类（`category`、`service` 列）依赖守护进程 `services` 里的监控范围，随 services 瘦身一起搬到 CTL。
 
+### 15.18 T-12/T-13：两层审计写不进即拒绝 <a id="t-12-13"></a>
+
+- 守护进程 `audit` 表改为 `exec_log`：按请求记，先写意图（Journaled 操作带去掉敏感字段的请求）后执行，再写结果（带 plan 各步骤的结果，`api.PlanStatus.Steps`），索引 `(request_id, phase)`。意图写不进即拒绝，读写都一样；"审计写失败只记日志"的分支删除，结果写不进报给调用者。
+- 启动补结算：journal 恢复后用 `OpenIntents` 找有意图没结果的请求，plan 按 journal 状态补 ok 或 `AIR-INTERRUPTED`，其它补 `AIR-INTERRUPTED`。
+- journald：从持久化位置逐条同步（启动、每 10 秒、关闭时），至少送达一次，失败只告警；原来"每小时写一次链头"的锚点删除，`port.Anchor.Write` 改为写一条记录，`audit.exec.anchor` 改为立即同步。
+- CTL：`AuditRepo.OpenIntents(upTo)` 专门查询（索引 `(request_id, phase)`），`machine.Settle` 不再扫整条链；新增 `TestCTLAuditFailureRefuses`，`TestWriteOpsAudited` 在控制面（每个请求恰好一条意图一条结果）。
+- 崩溃覆盖：没有新意图；崩溃套件每个 plan.apply 用例恢复后检查补结算结果与 journal 状态一致、没有悬空的 plan 意图。守护进程表仍是 8 张（`exec_log` 取代 `audit`，`TestDaemonSchemaTables`）。
+- 文档：modules §9 按两层重写。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

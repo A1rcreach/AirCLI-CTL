@@ -93,7 +93,7 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 
 // Ledger is the authorization audit as Settle needs it.
 type Ledger interface {
-	List(ctx context.Context, after int64, limit int) ([]audit.Record, error)
+	OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, error)
 	Append(ctx context.Context, r audit.Record) (int64, error)
 }
 
@@ -110,20 +110,11 @@ type Ledger interface {
 // A pending change of the request is applied by the Finisher of its kind
 // when the plan committed, and dropped otherwise.
 func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[string]module.Finisher, upTo int64) (open int, err error) {
-	rs, err := l.List(ctx, 0, 0)
+	rs, err := l.OpenIntents(ctx, upTo)
 	if err != nil {
 		return 0, err
 	}
-	done := map[string]bool{}
 	for _, r := range rs {
-		if r.Phase == audit.Result {
-			done[r.RequestID] = true
-		}
-	}
-	for _, r := range rs {
-		if r.Seq > upTo || r.Phase != audit.Intent || done[r.RequestID] {
-			continue
-		}
 		res := audit.Record{Phase: audit.Result, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Request: r.Request}
 		st, qerr := link.Query(ctx, Key(r.RequestID))
 		switch {
@@ -146,7 +137,6 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 		if _, err := l.Append(context.WithoutCancel(ctx), res); err != nil {
 			return open + 1, err
 		}
-		done[r.RequestID] = true
 	}
 	return open, nil
 }

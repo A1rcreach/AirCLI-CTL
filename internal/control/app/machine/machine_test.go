@@ -13,7 +13,22 @@ import (
 
 type ledger struct{ recs []audit.Record }
 
-func (l *ledger) List(context.Context, int64, int) ([]audit.Record, error) { return l.recs, nil }
+// OpenIntents is the repository's query over the in-memory records.
+func (l *ledger) OpenIntents(_ context.Context, upTo int64) ([]audit.Record, error) {
+	done := map[string]bool{}
+	for _, r := range l.recs {
+		if r.Phase == audit.Result {
+			done[r.RequestID] = true
+		}
+	}
+	var out []audit.Record
+	for _, r := range l.recs {
+		if r.Phase == audit.Intent && r.Seq <= upTo && !done[r.RequestID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
 func (l *ledger) Append(_ context.Context, r audit.Record) (int64, error) {
 	r.Seq = int64(len(l.recs) + 1)
 	l.recs = append(l.recs, r)

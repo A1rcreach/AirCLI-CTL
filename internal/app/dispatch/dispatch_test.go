@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -20,24 +21,40 @@ type fixture struct {
 	d     *Dispatcher
 	store port.Store
 	calls int
+	fail  bool
 }
 
 // ctlUID is the CTL service's host uid in these tests.
 const ctlUID = 900
 
 // store adapts the test store to the narrow views the dispatcher holds.
-type store struct{ s port.Store }
+type store struct {
+	s    port.Store
+	fail *bool
+}
 
-func (s store) Record(ctx context.Context, e audit.Entry) (int64, error) {
+func (s store) Record(ctx context.Context, es ...audit.Entry) (int64, error) {
+	if s.fail != nil && *s.fail {
+		return 0, errors.New("disk full")
+	}
 	var seq int64
-	err := s.s.Write(ctx, func(tx port.Tx) error { got, err := tx.AppendAudit(e); seq = got.Seq; return err })
+	err := s.s.Write(ctx, func(tx port.Tx) error {
+		for _, e := range es {
+			got, err := tx.AppendAudit(e)
+			if err != nil {
+				return err
+			}
+			seq = got.Seq
+		}
+		return nil
+	})
 	return seq, err
 }
 
 func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
-	st := store{f.store}
+	st := store{f.store, &f.fail}
 	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &fakes.Clock{}, IDs: &fakes.IDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	pub, r := access.PublicRead, module.Read
@@ -162,5 +179,38 @@ func TestStreamAndPanicIsolation(t *testing.T) {
 	}
 	if r = f.call(t, s, map[string]any{"id": "3", "op": "identity.whoami", "params": map[string]any{}}); !r[0].OK {
 		t.Fatalf("after panic: %+v", r)
+	}
+}
+
+// T-12: no exec_log intent, no request. With the log unwritable a read and
+// a write are both refused and neither handler runs; a request that runs
+// leaves exactly an intent and then a result under one request id.
+func TestExecLogFailureRefusesAll(t *testing.T) {
+	f := setup(t, 0)
+	f.d.defs[api.OpMonitorScan] = module.OpDef{Op: api.OpMonitorScan, Class: access.AdminOnly, Effect: module.Local, Resource: module.NoResource,
+		Handler: func(*module.Call) (any, error) { f.calls++; return api.OpResult{}, nil }}
+	s := session(t, f, 0)
+	f.fail = true
+	for _, op := range []api.Op{api.OpIdentityWhoami, api.OpMonitorScan} {
+		rs := f.call(t, s, map[string]any{"id": "1", "op": op, "params": map[string]any{}})
+		if len(rs) != 1 || rs[0].Error == nil || rs[0].Error.Code != api.CodeInternal {
+			t.Fatalf("%s with the exec_log unwritable: %+v", op, rs)
+		}
+	}
+	if f.calls != 0 {
+		t.Fatalf("%d handlers ran without an intent record", f.calls)
+	}
+	f.fail = false
+	f.call(t, s, map[string]any{"id": "2", "op": api.OpIdentityWhoami, "params": map[string]any{}})
+	var es []audit.Entry
+	_ = f.store.Read(context.Background(), func(tx port.Tx) error { var err error; es, err = tx.AllAudit(); return err })
+	n := len(es)
+	if n < 2 || es[n-2].Phase != audit.Intent || es[n-1].Phase != audit.Result || es[n-2].RequestID != es[n-1].RequestID || es[n-1].Outcome != "ok" {
+		t.Fatalf("records %+v", es)
+	}
+	var open []audit.Entry
+	_ = f.store.Read(context.Background(), func(tx port.Tx) error { var err error; open, err = tx.OpenIntents(); return err })
+	if len(open) != 0 {
+		t.Fatalf("open intents %+v", open)
 	}
 }

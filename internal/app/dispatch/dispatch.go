@@ -39,9 +39,10 @@ type Resolver interface {
 	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
 }
 
-// Recorder appends to the audit chain.
+// Recorder appends to the exec_log chain: all of es in one transaction,
+// returning the seq of the last.
 type Recorder interface {
-	Record(ctx context.Context, e audit.Entry) (int64, error)
+	Record(ctx context.Context, es ...audit.Entry) (int64, error)
 }
 
 // Dispatcher is the single path from a request to a handler (decode →
@@ -173,15 +174,13 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	subj, err := d.subject(ctx, s, req)
 	if err != nil {
 		e := toAPI(err)
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegation"}, "deny", e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegation"}, "deny", e, "")})
 	}
 	if subj.Delegate != "" {
 		release, ok := d.acquire(subj.User)
 		if !ok {
 			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
-			d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegate limit"}, "deny", e, "")
-			return send(api.Response{Error: e})
+			return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegate limit"}, "deny", e, "")})
 		}
 		defer release()
 	}
@@ -194,8 +193,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	def, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")})
 	}
 	spec := api.Ops[req.Op]
 	params := spec.New()
@@ -204,8 +202,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		raw = redacted(req.Op, nil)
 	}
 	if err := api.DecodeStrict(req.Params, params); err != nil {
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")
-		return send(api.Response{Error: api.AsError(err)})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")})
 	}
 	if spec.Sensitive {
 		r, ok := params.(api.Redactor)
@@ -216,12 +213,10 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	}
 	if p, ok := params.(api.Plaintext); ok && s.peer.TCP && p.CarriesPlaintext() {
 		e := api.Errorf(api.CodeUnsafe, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "plaintext over tcp"}, "deny", e, "")
-		return send(api.Response{Error: e})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "plaintext over tcp"}, "deny", e, "")})
 	}
 	if err := confirmed(def, subj, req); err != nil {
-		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")
-		return send(api.Response{Error: err})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")})
 	}
 	alive = true
 	var emit func(any) error
@@ -331,19 +326,26 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	r, dec, err := d.decide(ctx, s, def, params, grant)
 	if err != nil {
 		e := toAPI(err)
-		d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")
-		return nil, e
+		return nil, d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")
 	}
 	if !dec.Allow {
 		e := api.Errorf(api.CodeDenied, "%s: %s", op, dec.Reason)
-		d.audit(ctx, s, op, raw, dec, "deny", e, "")
-		return nil, e
+		return nil, d.audit(ctx, s, op, raw, dec, "deny", e, "")
 	}
 	if r.Resource.Name != "" {
 		// audit names the resource the decision was about
 		dec.Reason = fmt.Sprintf("%s (%s %s)", dec.Reason, r.Resource.Kind, r.Resource.Name)
 	}
 	call := &module.Call{Ctx: ctx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit}
+	// the intent is written before anything runs: no record, no request
+	intent := d.entry(ctx, s, op, raw, dec, "allow", nil, "")
+	intent.Phase = audit.Intent
+	if def.Effect == module.Journaled {
+		intent.Body = string(raw)
+	}
+	if _, err := d.Audit.Record(context.WithoutCancel(ctx), intent); err != nil {
+		return nil, api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
+	}
 	// Journaled writes are serialized; Local writes (own bookkeeping
 	// tables only) rely on the store's single writer and may run long.
 	serial := def.Effect == module.Journaled
@@ -360,11 +362,26 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		if e.Code == api.CodeDenied {
 			decision = "deny"
 		}
-		d.audit(ctx, s, op, raw, dec, decision, e, call.OpID)
+		result := d.entry(ctx, s, op, raw, dec, decision, e, call.OpID)
+		if _, rerr := d.Audit.Record(context.WithoutCancel(ctx), result); rerr != nil {
+			return nil, api.Errorf(e.Code, "%s (its exec_log result was not written; settled at the next start: %v)", e.Message, rerr)
+		}
 		return nil, e
 	}
-	seq := d.audit(ctx, s, op, raw, dec, "allow", nil, call.OpID)
-	if r, ok := res.(execSeqer); ok && seq > 0 {
+	result := d.entry(ctx, s, op, raw, dec, "allow", nil, call.OpID)
+	if def.Effect == module.Journaled {
+		reply := res
+		if rc, ok := res.(module.Receipt); ok {
+			reply = rc.Result
+		}
+		b, _ := json.Marshal(reply)
+		result.Body = string(b)
+	}
+	seq, err := d.Audit.Record(context.WithoutCancel(ctx), result)
+	if err != nil {
+		return nil, api.Errorf(api.CodeInternal, "%s ran but its exec_log result was not written (settled at the next start): %v", op, err)
+	}
+	if r, ok := res.(execSeqer); ok {
 		res = r.WithExecSeq(seq)
 	}
 	return res, nil
@@ -392,12 +409,18 @@ func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
 	*err = fault.New(fault.Internal, "internal error in %s (see the journal log for this request)", op)
 }
 
-func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) int64 {
+// entry is a request's result record (Phase result); the intent is the
+// same record with Phase intent.
+func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) audit.Entry {
 	sum := sha256.Sum256(raw)
+	id := module.RequestID(ctx)
+	if id == "" {
+		id = d.IDs.New() // a connection-level rejection has no request yet
+	}
 	entry := audit.Entry{
-		TS: d.Clock.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
+		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
 		Request: hex.EncodeToString(sum[:]), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
-		Outcome: "ok", OpID: opID, RequestID: module.RequestID(ctx), Delegate: s.Delegate, Via: s.Via,
+		Outcome: "ok", OpID: opID, RequestID: id, Delegate: s.Delegate, Via: s.Via,
 	}
 	if e != nil {
 		entry.Outcome = "error"
@@ -408,11 +431,21 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 		}
 		entry.Reason = dec.Reason + ": " + msg
 	}
-	seq, err := d.Audit.Record(context.WithoutCancel(ctx), entry)
-	if err != nil {
-		d.Log.ErrorContext(ctx, "AUDIT WRITE FAILED", "err", err, "op", op, "uid", s.UID)
+	return entry
+}
+
+// audit records a request refused before its handler: its intent and its
+// result in one transaction. It returns the error to send: e, or, when
+// the records cannot be written, an internal error (the request stays
+// refused either way).
+func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) *api.Error {
+	res := d.entry(ctx, s, op, raw, dec, decision, e, opID)
+	in := res
+	in.Phase, in.Outcome, in.Code, in.Reason = audit.Intent, "", "", dec.Reason
+	if _, err := d.Audit.Record(context.WithoutCancel(ctx), in, res); err != nil {
+		return api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
 	}
-	return seq
+	return e
 }
 
 // apiCodes maps error kinds to API codes: the one place a fault becomes

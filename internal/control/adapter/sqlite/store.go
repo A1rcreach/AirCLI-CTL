@@ -130,6 +130,24 @@ func (t *txn) ListAudit(after int64, limit int) ([]audit.Record, error) {
 	return out, rows.Err()
 }
 
+func (t *txn) OpenIntents(upTo int64) ([]audit.Record, error) {
+	rows, err := t.tx.Query(`SELECT `+auditCols+` FROM audit i WHERE i.phase='intent' AND i.seq <= ? AND NOT EXISTS
+	  (SELECT 1 FROM audit r WHERE r.request_id=i.request_id AND r.phase='result') ORDER BY i.seq`, upTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []audit.Record
+	for rows.Next() {
+		r, err := scanAudit(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ---- drift ----
 
 func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {

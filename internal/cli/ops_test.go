@@ -17,7 +17,9 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	// the link protocol: the CTL service sends its plans and asks after them
 	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateHost: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpAccessDescribe: true,
 	// the CTL service asks these over the link (no user command)
-	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true}
+	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true,
+	// the CTL service asks for the promotion after resealing at its start
+	api.OpSystemCTLRekeyPromote: true}
 
 // opOf maps a command path to its operation name: the path joined by ".",
 // "-" written "_", and top-level commands under "system.".

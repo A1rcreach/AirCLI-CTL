@@ -590,3 +590,13 @@ func ReadCredential(dir, name string, size int) ([]byte, error) {
 	}
 	return buf[:size], nil
 }
+
+// CredentialExists reports whether systemd placed the credential name in
+// dir (an lstat: a symlink counts, ReadCredential then refuses it).
+func CredentialExists(dir, name string) (bool, error) {
+	_, err := os.Lstat(path.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}

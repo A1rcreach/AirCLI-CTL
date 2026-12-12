@@ -11,6 +11,8 @@ package masterkey
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -26,7 +28,11 @@ const Size = 32
 type Key struct {
 	aead cipher.AEAD
 	ids  port.IDs
+	id   string
 }
+
+// idLabel is the HKDF label of a key's identifier.
+const idLabel = "airctl ctl master key id"
 
 var _ port.Sealer = (*Key)(nil)
 
@@ -58,7 +64,29 @@ func New(raw []byte, ids port.IDs) (*Key, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Key{aead: aead, ids: ids}, nil
+	// the identifier is derived (HKDF-SHA256 with a fixed label), so it
+	// reveals nothing of the key: not a hash prefix, not the key
+	id, err := hkdf.Key(sha256.New, raw, nil, idLabel, 16)
+	if err != nil {
+		return nil, err
+	}
+	return &Key{aead: aead, ids: ids, id: hex.EncodeToString(id)}, nil
+}
+
+// ID identifies the key (ctl.db meta master_key_id records which key the
+// sealed rows are under).
+func (k *Key) ID() string { return k.id }
+
+// LoadNext reads the next key of a rotation, name, from dir: nil when
+// the unit does not load one.
+func LoadNext(dir, name string, ids port.IDs) (*Key, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	if ok, err := fsx.CredentialExists(dir, name); err != nil || !ok {
+		return nil, err
+	}
+	return Load(dir, name, ids)
 }
 
 // Seal encrypts plaintext bound to b: a random nonce, then the

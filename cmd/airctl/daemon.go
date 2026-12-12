@@ -121,7 +121,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Sink:       &journald.Sink{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, CTLUnit: ctlUnit(cfg), DaemonUnit: install.ServiceUnit,
+		Creds: creds, CTLUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
 	}

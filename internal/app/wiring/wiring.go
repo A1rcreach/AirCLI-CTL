@@ -79,6 +79,9 @@ type Deps struct {
 	DaemonSettings api.DaemonSettings
 	// CTLUnit is the CTL service's unit ("" = no CTL service).
 	CTLUnit string
+	// MasterKeyDropIn is the CTL unit's drop-in loading its master key
+	// ("" = no CTL service).
+	MasterKeyDropIn string
 	// DaemonUnit is the daemon's own unit; plans may not touch it.
 	DaemonUnit string
 	// GatewayRuntime is the gateway program as the proxy.apply executor
@@ -171,7 +174,10 @@ func Build(d Deps) (*App, error) {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
 				AptGet: d.AptGet, Links: d.Links,
-				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}, Settings: d.DaemonSettings}
+				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
+					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
+					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
+				Settings: d.DaemonSettings}
 		}},
 	}
 	built, err := assemble(parts)

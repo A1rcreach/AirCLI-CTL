@@ -12,6 +12,8 @@ import (
 type CTLService struct {
 	Unit  string
 	Units port.UnitControl
+	// Key is its master key on the machine (rekey, promotion).
+	Key MasterKey
 }
 
 // ctlRestart restarts the CTL service with the receipt first (see
@@ -33,7 +35,5 @@ func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	if err := op.Commit(c.Ctx); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	restart := module.SelfRestart{Units: m.CTL.Units, Unit: unit, Event: "ctl", Title: "CTL service restart failed"}
-	return module.Receipt{Result: api.RestartReceipt{OpID: op.ID(), Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"},
-		Then: restart.After(m.Env, op.ID())}, nil
+	return m.restartAfter(op.ID(), unit, "receipt recorded; "+unit+" restarts after this reply"), nil
 }

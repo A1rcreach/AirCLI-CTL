@@ -28,3 +28,6 @@ func View[R any](store port.Store, pick func(port.Tx) R) port.UnitOfWork[R] {
 
 // AuditRepo picks the audit chain's repository.
 func AuditRepo(tx port.Tx) port.AuditRepo { return tx }
+
+// SealedRepo picks the sealed records' repository (master key rotation).
+func SealedRepo(tx port.Tx) port.SealedRepo { return tx }

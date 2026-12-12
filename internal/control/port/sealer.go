@@ -30,3 +30,38 @@ func (b Binding) AdditionalData() []byte {
 	}
 	return out
 }
+
+// SealedColumn is a column whose values are sealed with the master key:
+// the row's key column and where the binding's purpose comes from (a
+// column, or a fixed word).
+type SealedColumn struct {
+	Table         string
+	Key           string
+	Column        string
+	PurposeColumn string
+	Purpose       string
+}
+
+// SealedColumns registers every column sealed with the master key. A
+// master key rotation reseals exactly these rows; archtest (rule sealed)
+// refuses a Binding whose table is not registered here, so a new sealed
+// use cannot escape the rotation.
+var SealedColumns = []SealedColumn{
+	{Table: "identity_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
+}
+
+// SealedRecord is one sealed value with its binding.
+type SealedRecord struct {
+	Binding Binding
+	Sealed  []byte
+}
+
+// SealedRepo reads and rewrites the sealed records and the identifier of
+// the master key they are sealed under (meta master_key_id).
+type SealedRepo interface {
+	MasterKeyID() (string, error)
+	PutMasterKeyID(id string) error
+	// SealedRecords lists the rows of every registered sealed column.
+	SealedRecords() ([]SealedRecord, error)
+	PutSealed(r SealedRecord) error
+}

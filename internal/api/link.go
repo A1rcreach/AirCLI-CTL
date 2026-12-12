@@ -11,6 +11,14 @@ const (
 	// OpSystemCTLRestart restarts the CTL service: the receipt (a
 	// committed journal operation) is the reply; the restart follows it.
 	OpSystemCTLRestart Op = "system.ctl.restart"
+	// OpSystemCTLRekey rotates the CTL service's master key: the daemon
+	// seals a next key, the CTL unit loads both and restarts (receipt
+	// first); the CTL service reseals its records at start.
+	OpSystemCTLRekey Op = "system.ctl.rekey"
+	// OpSystemCTLRekeyPromote (the CTL service, after resealing) makes the
+	// next key current and restarts the CTL service (receipt first);
+	// without a next key it answers success.
+	OpSystemCTLRekeyPromote Op = "system.ctl.rekey.promote"
 )
 
 // LinkReload is one hot reload of the link key.

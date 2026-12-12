@@ -263,7 +263,11 @@
 - 方案：安装时守护进程生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；CTL 服务 unit（`web.ctl_unit`）的 drop-in `airctl-master-key.conf` 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动 CTL 服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
 - CTL 服务用主密钥做 AES-256-GCM 加密每条记录，附加数据是“表名 + 主键 + 算法”，防止把一条密文挪到另一行。
 - 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
-- 主密钥轮换：`airctl system ctl rekey`（root），重新封存新主密钥并在一个事务里重新加密全部记录，之后重启 CTL 服务（先回执再重启）。
+- 主密钥轮换 `airctl system ctl rekey`（管理员）分三步，每步可单独崩溃恢复：
+  1. 守护进程操作 `system.ctl.rekey`：`cred.seal` generate 封存 `ctl-master-next`，drop-in 增加 `LoadCredentialEncrypted=ctl-master-next:<路径>`，D-Bus 重载；提交后先回执再重启 CTL 服务。崩溃回滚删除新密文、恢复 drop-in 并重载。
+  2. CTL 服务启动时同时载入两把钥：`meta.master_key_id` 等于当前钥的 ID 时，先写审计意图（写不进就拒绝启动），再在一个写事务里按 `port.SealedColumns` 登记的全部封存列，用当前钥解开、用 next 钥重新封存，并把 ID 改为 next 钥的 ID，最后写审计结果（意图与结果都进哈希链）；ID 已等于 next 钥时跳过重新封存；随后经链路请求转正，转正前服务用 next 钥运行。
+  3. 守护进程操作 `system.ctl.rekey.promote`（链路）：next 密文替换正式密文、删除 next 文件、drop-in 回到一行、重载，提交后先回执再重启 CTL 服务；next 已不存在时直接回成功（幂等），由 CTL 服务在启动时核对已载入的钥 ID 与 meta 一致，不一致拒绝启动。
+- 钥 ID 是 `HKDF-SHA256(主密钥, 无盐, "airctl ctl master key id")` 的 16 字节，不是密钥哈希的前缀，也不是密钥本身。
 
 ### 4.4 TOTP <a id="d4-4"></a>
 
@@ -829,6 +833,7 @@ flowchart TD
 - 守护进程侧的 `Unseal`（原 `port.Unsealer`）已删除，`Creds` 只剩封存与校验。
 - 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<state>/creds/<owner>/<name>.cred`，随机值经 `port.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
 - 安装：`airctl admin install` 在有 web 段时写 CTL 服务 unit 的 drop-in `<unit_dir>/<web.ctl_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.system/state/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；守护进程起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由守护进程生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
+- 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`port.SealedColumns` 登记表与 `SealedRepo`、守护进程 `system.ctl.rekey` 与 `system.ctl.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.ctl.rekey` 与 `system.ctl.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
 - 测试与 harness：`TestCredSealGenerate`（world：新建、无 expect 覆盖被拒、按摘要替换、失败 plan 回滚删除新文件与目录、非法 target 与字节数被拒）；崩溃套件新增 `cred-seal`（planned/prepared/applied 三点，提交与否和文件是否存在一致）；harness `TestCTLServiceMasterKeyFromInstall`（主密钥由安装经守护进程封存、root 0600、owned 登记；drop-in 内容正确；拿掉 drop-in 后 CTL 服务拒绝启动并在 journal 写明原因，放回后恢复）；`TestS_CredSealLeavesNoPlaintext`（以 root 解开探针凭据，值不在 `airctl.db`、`ctl.db`、journal 备份、临时目录、journald 和回复里）。harness 不再生成主密钥，所有外部进程（含后台进程）都经 `execx`（新增 `execx.Start`），archtest 规则 exec 对测试与测试支撑同样适用。
 - 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。
 

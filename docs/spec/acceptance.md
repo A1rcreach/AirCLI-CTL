@@ -91,6 +91,7 @@
 | I-OIDC-ALGS | EdDSA、ES256、RS256 各签发一次：令牌头的算法是客户端的算法，`kid` 在 JWKS 中且算法一致，CTL 服务接受令牌（`TestI_OIDCEachAlg`） |
 | CTL-MK | 主密钥由 `admin install` 经守护进程 `cred.seal` 生成并封存（root 0600、owned cred-file），CTL unit 的 drop-in 用 `LoadCredentialEncrypted` 交付；拿掉 drop-in 后 CTL 服务拒绝启动，放回后恢复（`TestCTLServiceMasterKeyFromInstall`） |
 | S-CRED | `cred.seal` generate 的值只在密文里：数据库、journal 备份、临时目录、journald、回复里都找不到（`TestS_CredSealLeavesNoPlaintext`） |
+| SYS-REKEY | `system ctl rekey`：CTL 服务重启后把全部封存行换到新钥（审计意图与结果进哈希链），守护进程转正后只载入一把钥；每行密文都变了，用户能登录，OIDC 能签发（`TestSYS_CTLRekey`） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |
 | N-1 | 监控发现通知进 adm1 收件箱、bob 看不到；`whoami` 显示未读数；`notify read --all` 后为 0（`TestN_1_InboxCLI`） |

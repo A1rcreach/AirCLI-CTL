@@ -191,6 +191,11 @@ func Check(root string) ([]Violation, error) {
 	if err != nil {
 		return nil, err
 	}
+	sealed, err := checkSealed(root)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, sealed...)
 	docs, err := checkDocs(root)
 	out = append(out, docs...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })

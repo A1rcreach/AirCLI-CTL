@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
@@ -124,6 +125,10 @@ var crashFrames = map[string]crashFrame{
 	"cred-seal": {api.IntentCredSeal, func(state string) string {
 		crashCredName = fmt.Sprintf("c-%s-%d", state, time.Now().UnixNano())
 		return rawPlan(state, "crcred", credStep(crashCredName))
+	}},
+	"rekey-promote": {"", func(state string) string {
+		b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpSystemCTLRekeyPromote, "params": api.Empty{}})
+		return string(b)
 	}},
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
 		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
@@ -312,6 +317,18 @@ func credStep(name string) api.Step {
 	return api.Step{Intent: api.IntentCredSeal, Target: "crash/" + name, Payload: b}
 }
 
+// crashKeyDigest is the current master key file's digest before a
+// promotion crash case.
+var crashKeyDigest string
+
+func digestOf(t *testing.T, p string) string {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return machine.Digest(b)
+}
+
 func crashCredFile() string { return root + "/.system/state/creds/crash/" + crashCredName + ".cred" }
 
 func crsFile() string { return fmt.Sprintf("%s/%d.cred", crsDir, crashSecretVersion) }
@@ -381,6 +398,42 @@ func crashCases(t *testing.T) []crashCase {
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
+		// a rotation that crashed rolls back whole: no next key, the
+		// drop-in loads the current key alone (the CTL service is not
+		// restarted before the commit); the restart case before it leaves
+		// the CTL service coming back up, the CLI needs it answering
+		{api.OpSystemCTLRekey, func(t *testing.T) {
+			if !ctlAnswers() {
+				t.Fatal("ctl service does not answer")
+			}
+		}, []string{"system", "ctl", "rekey"}, func(t *testing.T, c bool) {
+			if c || exists(ctlNextFile) {
+				t.Errorf("committed=%v next key present=%v", c, exists(ctlNextFile))
+			}
+			if b, _ := os.ReadFile(ctlKeyDrop); string(b) != api.MasterKeyDropIn(ctlKeyFile, "") {
+				t.Errorf("drop-in after recovery:\n%s", b)
+			}
+		}},
+		// a promotion that crashed rolls back whole: the current key file,
+		// the next key file and the drop-in are as before (the setup seals
+		// a next key that the CTL unit does not load)
+		{api.OpSystemCTLRekeyPromote, func(t *testing.T) {
+			expect := ""
+			if b, err := os.ReadFile(ctlNextFile); err == nil {
+				expect = machine.Digest(b)
+			}
+			step := credStep("x")
+			step.Target, step.Expect = api.CTLMasterKeyOwner+"/"+api.CTLMasterKeyNext, expect
+			rawOK(t, rawPlan("setup", "crnext", step))
+			crashKeyDigest = digestOf(t, ctlKeyFile)
+		}, []string{"%raw", "rekey-promote"}, func(t *testing.T, c bool) {
+			if c || !exists(ctlNextFile) || digestOf(t, ctlKeyFile) != crashKeyDigest {
+				t.Errorf("committed=%v next present=%v current key changed=%v", c, exists(ctlNextFile), digestOf(t, ctlKeyFile) != crashKeyDigest)
+			}
+			if b, _ := os.ReadFile(ctlKeyDrop); string(b) != api.MasterKeyDropIn(ctlKeyFile, "") {
+				t.Errorf("drop-in after recovery:\n%s", b)
+			}
+		}},
 		// policy.* are the CTL service's (ctl.db transactions, no daemon journal)
 		// plan.apply has no CLI command (the CTL service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.

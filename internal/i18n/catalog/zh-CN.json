@@ -175,6 +175,7 @@
  "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌",
  "cli.cmd.airctl.system.ctl": "CTL 服务",
  "cli.cmd.airctl.system.ctl.restart": "重启 CTL 服务：先返回回执，随后重启（管理员）",
+ "cli.cmd.airctl.system.ctl.rekey": "轮换 CTL 服务主密钥：封存新钥，CTL 服务重启后把全部封存记录换到新钥并转正（管理员）",
  "cli.cmd.airctl.gateway.status": "网关程序的 unit 状态",
  "cli.cmd.airctl.gateway.restart": "重启网关程序：先返回回执，随后重启（管理员）",
  "cli.cmd.airctl.service.builtin.list": "airctl 自带的服务（CTL 服务、网关）及管理它们的命令",

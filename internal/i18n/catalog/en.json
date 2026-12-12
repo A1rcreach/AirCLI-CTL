@@ -175,6 +175,7 @@
  "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token",
  "cli.cmd.airctl.system.ctl": "the CTL service",
  "cli.cmd.airctl.system.ctl.restart": "restart the CTL service: the receipt comes back first, the restart follows it (admin)",
+ "cli.cmd.airctl.system.ctl.rekey": "rotate the CTL service's master key: a next key is sealed, the CTL service restarts, reseals every sealed record and makes the next key current (admin)",
  "cli.cmd.airctl.gateway.status": "the gateway program's unit state",
  "cli.cmd.airctl.gateway.restart": "restart the gateway program: the receipt comes back first, the restart follows it (admin)",
  "cli.cmd.airctl.service.builtin.list": "airctl's own services (CTL service, gateway) and the commands that manage them",

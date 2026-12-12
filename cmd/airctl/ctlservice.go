@@ -49,7 +49,8 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			defer db.Close()
-			ctl, err := assembleControl(cfg, db, link, log)
+			daemon := &ctlserver.Daemon{Link: link}
+			ctl, promote, err := assembleControl(ctx, cfg, db, daemon, log)
 			if err != nil {
 				return err
 			}
@@ -68,6 +69,16 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			go ctl.SettleOpen(ctx, head, 2*time.Second)
+			if promote {
+				// the records are under the next key: the daemon makes it
+				// current and restarts this service; a failure is retried at
+				// the next start (the service runs on the next key meanwhile)
+				go func() {
+					if _, err := daemon.PromoteMasterKey(ctx); err != nil {
+						log.Error("master key promotion", "err", err)
+					}
+				}()
+			}
 			go ctl.Feed.Run(ctx)
 			go ctl.Reconcile.Run(ctx)
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())

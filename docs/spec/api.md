@@ -71,6 +71,8 @@
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
 | `state.units` | link-only |  | `{units, all}` |
+| `system.ctl.rekey` | admin-only | 写（journal） | `{}` |
+| `system.ctl.rekey.promote` | link-only | 写（journal） | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
 | `system.health` | public-read |  | `{}` |

@@ -753,9 +753,17 @@ func (e *env) systemCmd() *cobra.Command {
 			var r api.RestartReceipt
 			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
+	ctlRekey := e.yesFlag(&cobra.Command{Use: "rekey", Short: "rotate the CTL service's master key: a next key is sealed, the CTL service restarts, reseals every sealed record and makes the next key current (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.confirm("rotate the CTL service's master key (the CTL service restarts twice)?"); err != nil {
+				return err
+			}
+			var r api.RestartReceipt
+			return e.call(api.OpSystemCTLRekey, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
+		}})
 	return group("system", "the System section: settings, link keys, CTL service",
 		group("settings", "the System section's settings", settingsShow, settingsSet),
-		group("link", "the TCP links' keys (ctl, remote)", status, rotate), group("ctl", "the CTL service", ctlRestart))
+		group("link", "the TCP links' keys (ctl, remote)", status, rotate), group("ctl", "the CTL service", ctlRestart, ctlRekey))
 }
 
 // totpCmd binds and removes the TOTP second factor of an account.

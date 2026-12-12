@@ -2,8 +2,11 @@ package masterkey
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -89,3 +92,20 @@ type tokens struct{}
 
 func (tokens) New() string   { return "id" }
 func (tokens) Token() string { return "000102030405060708090a0b0c0d0e0f" }
+
+// TestKeyIDDerived: the ID is derived with HKDF and a fixed label: stable
+// for a key, different between keys, and neither the key nor a prefix of
+// its sha256.
+func TestKeyIDDerived(t *testing.T) {
+	raw := bytes.Repeat([]byte{3}, Size)
+	a, _ := New(raw, tokens{})
+	again, _ := New(raw, tokens{})
+	b, _ := New(bytes.Repeat([]byte{4}, Size), tokens{})
+	sum := sha256.Sum256(raw)
+	if a.ID() != again.ID() || a.ID() == b.ID() || len(a.ID()) != 32 {
+		t.Fatalf("ids %s %s %s", a.ID(), again.ID(), b.ID())
+	}
+	if strings.HasPrefix(hex.EncodeToString(sum[:]), a.ID()[:8]) || strings.Contains(hex.EncodeToString(raw), a.ID()[:8]) {
+		t.Fatal("the ID reveals the key")
+	}
+}

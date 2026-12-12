@@ -149,6 +149,14 @@ func (d *Daemon) own(op api.Op, params, out any) error {
 	return nil
 }
 
+// PromoteMasterKey asks the daemon to make the next master key current
+// (system.ctl.rekey.promote); the daemon restarts this service after the
+// receipt.
+func (d *Daemon) PromoteMasterKey(_ context.Context) (api.RestartReceipt, error) {
+	var out api.RestartReceipt
+	return out, d.own(api.OpSystemCTLRekeyPromote, api.Empty{}, &out)
+}
+
 // StateService reads the machine facts of services (state.service).
 func (d *Daemon) StateService(_ context.Context, names []string) (api.StateServiceResult, error) {
 	var out api.StateServiceResult

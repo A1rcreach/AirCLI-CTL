@@ -22,7 +22,7 @@ import (
 // table: health reads the other modules' provided queries.
 var Contract = module.Contract{
 	Module:   "system",
-	Requires: []module.Name{"journal.stats", "audit.chain", "event.log", "notify.notifier"},
+	Requires: []module.Name{"journal.stats", "audit.chain", "event.log", "notify.notifier", "owned.ledger"},
 	Emits:    []string{"apt", "ctl"},
 }
 
@@ -87,6 +87,13 @@ func (m *Module) Ops() []module.OpDef {
 		// the receipt commits before the restart, which follows the reply
 		// (a crash before the commit rolls back: nothing was restarted)
 		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRestart,
+			Recover: journal.Recoverer{}},
+		// a master key rotation and its promotion roll back whole (the
+		// undo restores the key files and the drop-in, then reloads); the
+		// CTL service restarts only after the commit
+		{Op: api.OpSystemCTLRekey, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRekey,
+			Recover: journal.Recoverer{}},
+		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,

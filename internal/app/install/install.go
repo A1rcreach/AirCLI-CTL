@@ -86,12 +86,6 @@ func MasterKeyDropIn(cfg Config) string {
 	return path.Join(cfg.UnitDir, cfg.Web.CTLUnit+".d", "airctl-master-key.conf")
 }
 
-// RenderMasterKeyDropIn renders that drop-in: systemd decrypts the
-// sealed key into the CTL service's $CREDENTIALS_DIRECTORY at start.
-func RenderMasterKeyDropIn(cfg Config) string {
-	return "[Service]\nLoadCredentialEncrypted=" + api.CTLMasterKey + ":" + MasterKeyFile(cfg) + "\n"
-}
-
 // MasterKeyPlan is the plan that seals a fresh master key (key: a
 // one-time idempotency key); the daemon draws the key itself, so its
 // value never leaves the daemon.
@@ -229,7 +223,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		if err := in.ensureDir(path.Dir(d), 0o755, 0); err != nil {
 			return m, err
 		}
-		if err := in.Files.WriteFile(d, []byte(RenderMasterKeyDropIn(in.Config)), 0o644, 0, 0); err != nil {
+		if err := in.Files.WriteFile(d, []byte(api.MasterKeyDropIn(MasterKeyFile(in.Config), "")), 0o644, 0, 0); err != nil {
 			return m, err
 		}
 	}

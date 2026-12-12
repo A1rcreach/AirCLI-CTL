@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
@@ -40,22 +42,40 @@ func (h hostDirectory) User(name string) (port.HostUser, error) {
 // assembleControl builds the control plane over ctl.db and the daemon
 // link. The master key comes from the unit's credentials
 // (LoadCredentialEncrypted=); without it the service refuses to start.
-func assembleControl(cfg ctlserver.Config, db *ctlsqlite.DB, link ctlserver.Link, log *slog.Logger) (*ctlwiring.App, error) {
+// During a rotation the unit also loads the next key: the records are
+// resealed under it first, and promote reports that the daemon must
+// still make it current.
+func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, daemon *ctlserver.Daemon, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
 	gen := ids.Random{Clock: clock.System{}}
-	key, err := masterkey.Load(os.Getenv("CREDENTIALS_DIRECTORY"), api.CTLMasterKey, gen)
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	cur, err := masterkey.Load(dir, api.CTLMasterKey, gen)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	next, err := masterkey.LoadNext(dir, api.CTLMasterKeyNext, gen)
+	if err != nil {
+		return nil, false, err
+	}
+	keys := &identity.MasterKeys{Store: ctlwiring.View(db, ctlwiring.SealedRepo), IDs: gen, Current: cur,
+		Audit: &ctlaudit.Log{Store: ctlwiring.View(db, ctlwiring.AuditRepo), Clock: clock.System{}}}
+	if next != nil {
+		keys.Next = next
+	}
+	key, promote, err := keys.Open(ctx)
+	if err != nil {
+		return nil, false, err
 	}
 	chans, err := channels(cfg.NotifyChannels)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	webTTL, remoteTTL := cfg.SessionTTLs()
-	return ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: argon2id.New(gen), Sealer: key,
-		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: &ctlserver.Daemon{Link: link}, Channels: chans, Log: log,
+	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: argon2id.New(gen), Sealer: key,
+		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
+	return ctl, promote, err
 }
 
 // channels builds the enabled notification channels.

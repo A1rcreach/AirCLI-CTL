@@ -31,6 +31,7 @@ type UnitOfWork[R any] interface {
 // module sees only its own repository (the composition root narrows Tx).
 type Tx interface {
 	AuditRepo
+	SealedRepo
 	IdentityRepo
 	OIDCRepo
 	PolicyRepo

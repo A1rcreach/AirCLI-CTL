@@ -374,8 +374,20 @@ const (
 const (
 	CTLMasterKeyOwner = "airctl"
 	CTLMasterKey      = "ctl-master"
+	CTLMasterKeyNext  = "ctl-master-next"
 	CTLMasterKeySize  = 32
 )
+
+// MasterKeyDropIn renders the CTL unit's drop-in that loads the master
+// key from its sealed file current and, during a rotation, the next key
+// from next ("" outside a rotation).
+func MasterKeyDropIn(current, next string) string {
+	s := "[Service]\nLoadCredentialEncrypted=" + CTLMasterKey + ":" + current + "\n"
+	if next != "" {
+		s += "LoadCredentialEncrypted=" + CTLMasterKeyNext + ":" + next + "\n"
+	}
+	return s
+}
 
 // SecretRemove is the payload of secret.version.remove (target: the
 // secret's name): the daemon deletes the version's file, unless a unit

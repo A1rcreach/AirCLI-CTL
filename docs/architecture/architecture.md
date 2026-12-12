@@ -550,7 +550,7 @@ graph LR
 
 **已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`port.GatewayRuntime` 与 Caddy 适配器。
 
-**仍未完成**：`app/gateway` 用例模块（站点的增删改、渲染、落地与 reload 的 op 与 CLI、`gateway_sites` 表）以及 `port.Backend` 的 reload 能力。
+**网关用例模块 `app/gateway`**（L4.2，拥有 `GatewayRepo` / 表 `gateway_sites`，需要 `service.catalog`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。apply 渲染全部站点 → `caddy validate` → 入日志并备份旧配置 → 写入网关账户拥有的目录 → 经网关服务的 `port.Backend.Reload` 重载（systemd 后端走 D-Bus `ReloadUnit`，不解析 systemctl 输出；nohup 后端不支持）；重载失败或崩溃时恢复旧配置。网关服务是一个已登记的 airctl 服务，名字写在守护进程配置的 `gateway.service`。
 
 **验收标准**：
 

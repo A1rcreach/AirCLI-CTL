@@ -1037,6 +1037,15 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ---
 
+### 7.8 网关 `internal/app/gateway`（L4.2）
+
+- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；需要 `service.catalog`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）。
+- 模型：`domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务的 unix socket 或回环地址）。模型和生成的配置都不含任何凭证。
+- 执行：`port.GatewayRuntime`（渲染、校验、配置路径、安装），唯一实现是 Caddy 适配器 `adapter/caddy`；校验经 `execx` 调 `caddy validate`，安装只写入网关账户拥有的目录（0640，属主随目录）。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → 校验 → 入日志并备份 → 安装 → `Backend.Reload`（网关服务经 `service.catalog` 查出后端与 unit）。重载失败与崩溃都按日志恢复旧配置。
+- 配置：守护进程配置的 `gateway` 段（`caddy`、`config`、`service`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply` 返回 `AIR-UNSUPPORTED`。
+- 验收：world 端到端测试覆盖权限、重复主机、非回环上游、未登记服务、安装属主与权限、重载调用、重载失败回滚。
+
 ## 8. L3 适配器清单（现状，实现哪个端口）
 
 | 包 | 实现 / 角色 |
@@ -1058,6 +1067,8 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `adapter/journald` | `port.Anchor`（审计链头写入 journald） |
 | `adapter/sshd`、`adapter/sshkeygen`、`adapter/dpkg`、`adapter/unitfile` | `port.Sshd`、`port.KeyGen`、`port.Packages`、`port.UnitFiles` |
 | `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
+| `adapter/caddy` | `port.GatewayRuntime`（网关模块的 Caddy 适配器） |
+| `adapter/argon2id` | `port.Passwords`（网页口令哈希） |
 | `adapter/channel/email` | `port.NotifyChannel`（未实现的空壳） |
 
 规划中新增的适配器见 §10（`backupsink/local`、`backupsink/sftp`）。

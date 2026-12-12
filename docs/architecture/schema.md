@@ -154,6 +154,9 @@ CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
                                    -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
+-- 网关（app/gateway）-------------------------------------------------------
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
+                                   -- site：domain/gateway.Site 的 JSON（hosts、cert、routes）；不含任何凭证
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
@@ -202,6 +205,9 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | identity.whoami | PublicRead | | | 任意 |
 | identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
 | identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
+| gateway.site.list | PublicRead | | | system |
+| gateway.site.set | AdminOnly（click） | W | | system |
+| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 校验、落地并经后端 Reload 网关服务） | W | | system |
 | policy.explain ★ | PublicRead（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。

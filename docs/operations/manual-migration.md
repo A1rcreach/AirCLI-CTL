@@ -128,9 +128,9 @@ CREATE INDEX audit_request ON audit(request_id);
 
 `delegate` 是代为执行的委托账号（直连为空），`via` 是请求自报的渠道（如 `web`）。两列同样进入哈希，所以已经按旧表建过的库也要再归档、重建一次（同一段 SQL）。
 
-### 7.2 新增身份表（自建认证）
+### 7.2 新增身份表与网关表
 
-网页登录的口令与会话存在身份模块自己的两张表里。已有的库手动建表：
+网页登录的口令与会话存在身份模块自己的两张表里，网关站点存在网关模块的表里。已有的库手动建表：
 
 ```sql
 -- 身份（app/identity）------------------------------------------------------
@@ -140,9 +140,14 @@ CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
                                    -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
+-- 网关（app/gateway）-------------------------------------------------------
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
+                                   -- site：domain/gateway.Site 的 JSON（hosts、cert、routes）；不含任何凭证
 ```
 
 建表后用 `airctl identity passwd USER` 为需要网页登录的运维组成员设口令（至少 12 个字符；口令从终端读取，不回显，或 `--from-stdin`）。守护进程配置加 `web` 段（`delegate_user`、`session_ttl_seconds`、`read_only`、`link`），CTL 服务的配置写在 `/etc/airctl/ctl-service.json`。
+
+网关：先把运行 Caddy 的服务登记为 airctl 服务（例如 `caddy`，systemd 后端，unit 带 `ExecReload=`），守护进程配置加 `gateway` 段（`caddy`、`config`、`service`，`console_socket` 与 `console_addr` 二选一），`config` 所在目录必须属于网关账户；主 Caddyfile 用 `import` 引入该文件。然后用 `airctl gateway site set` 登记站点、`airctl gateway apply` 生效。原先手写的站点配置按站点逐个登记后删除，不保留并行的手写文件。
 
 ### 7.3 表 `ssh_keys` 改名 `sshkeys`
 

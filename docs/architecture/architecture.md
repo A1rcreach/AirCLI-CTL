@@ -80,7 +80,10 @@
 | 控制面 L1 领域 | `internal/control/domain/*` | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
 | 控制面 L3b 适配器 | `internal/control/adapter/*` | `control/port`、`control/domain`、`primitive`、`fault` |
-| 控制面 L4 用例 | `internal/control/app/*` | `api`、`control/domain`、`control/port`、`fault` |
+| 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
+| 控制面 L4 用例 | `internal/control/app/*`（现有 `audit`） | 上一行 + `control/app/module` |
+| 控制面 L4.3 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4 用例 |
+| 控制面 L4.4 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4 用例 + `control/app/*` |
 | 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
 
 两面之间只共享 `internal/api`（链路契约）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。

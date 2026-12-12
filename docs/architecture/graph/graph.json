@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3094
+      "loc": 3097
     },
     {
       "level": 0,
@@ -29,21 +29,23 @@
       "label": "L1 领域 domain",
       "names": [
         "L1 领域",
-        "L1 领域底座"
+        "L1 领域底座",
+        "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 17,
-      "loc": 3628
+      "packages": 18,
+      "loc": 3691
     },
     {
       "level": 2,
       "label": "L2 端口 port",
       "names": [
-        "L2 端口"
+        "L2 端口",
+        "控制面 L2 端口"
       ],
       "z": 180,
-      "packages": 1,
-      "loc": 1070
+      "packages": 2,
+      "loc": 1113
     },
     {
       "level": 3,
@@ -55,7 +57,7 @@
       ],
       "z": 270,
       "packages": 36,
-      "loc": 6850
+      "loc": 6931
     },
     {
       "level": 4,
@@ -65,11 +67,15 @@
         "L4.1 授权",
         "L4.2 用例模块",
         "L4.3 分派",
-        "L4.4 装配"
+        "L4.4 装配",
+        "控制面 L4 用例",
+        "控制面 L4.0 底座",
+        "控制面 L4.3 分派",
+        "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 22,
-      "loc": 11625
+      "packages": 26,
+      "loc": 11923
     },
     {
       "level": 5,
@@ -805,7 +811,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 24,
+      "importedBy": 27,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -854,8 +860,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 92,
-      "y": 94.7,
+      "x": 97.5,
+      "y": 100.4,
       "z": 384
     },
     {
@@ -876,8 +882,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 45.5,
-      "y": 123.9,
+      "x": 51.7,
+      "y": 130.1,
       "z": 384
     },
     {
@@ -927,8 +933,8 @@
       ],
       "imports": 7,
       "importedBy": 3,
-      "x": 68.1,
-      "y": 175.2,
+      "x": 73.9,
+      "y": 190.1,
       "z": 396
     },
     {
@@ -979,8 +985,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -8.8,
-      "y": 131.7,
+      "x": -2,
+      "y": 140,
       "z": 384
     },
     {
@@ -1009,8 +1015,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -61.6,
-      "y": 116.7,
+      "x": -55.5,
+      "y": 128.5,
       "z": 384
     },
     {
@@ -1043,8 +1049,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": -103.8,
-      "y": 81.6,
+      "x": -100.4,
+      "y": 97.5,
       "z": 384
     },
     {
@@ -1149,8 +1155,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -128,
-      "y": 32.3,
+      "x": -130.1,
+      "y": 51.7,
       "z": 384
     },
     {
@@ -1171,8 +1177,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -130.1,
-      "y": -22.6,
+      "x": -140,
+      "y": -2,
       "z": 384
     },
     {
@@ -1193,8 +1199,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -109.6,
-      "y": -73.5,
+      "x": -128.5,
+      "y": -55.5,
       "z": 384
     },
     {
@@ -1235,8 +1241,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -70.3,
-      "y": -111.7,
+      "x": -97.5,
+      "y": -100.4,
       "z": 384
     },
     {
@@ -1261,8 +1267,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -18.7,
-      "y": -130.7,
+      "x": -51.7,
+      "y": -130.1,
       "z": 384
     },
     {
@@ -1319,8 +1325,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 54,
-      "y": -127,
+      "x": 20,
+      "y": -140,
       "z": 384
     },
     {
@@ -1341,8 +1347,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 18,
-      "y": -127,
+      "x": -16,
+      "y": -140,
       "z": 384
     },
     {
@@ -1363,8 +1369,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 84.6,
-      "y": -101.4,
+      "x": 55.5,
+      "y": -128.5,
       "z": 384
     },
     {
@@ -1385,8 +1391,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 118.5,
-      "y": -58.2,
+      "x": 100.4,
+      "y": -97.5,
       "z": 384
     },
     {
@@ -1415,8 +1421,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 131.9,
-      "y": -5,
+      "x": 130.1,
+      "y": -51.7,
       "z": 384
     },
     {
@@ -1445,8 +1451,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 122.5,
-      "y": 49.1,
+      "x": 140,
+      "y": 2,
       "z": 384
     },
     {
@@ -1487,7 +1493,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 475,
+      "loc": 478,
       "testLoc": 146,
       "files": [
         {
@@ -1496,7 +1502,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 112
+          "loc": 115
         }
       ],
       "imports": 0,
@@ -1571,22 +1577,162 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 224,
+      "loc": 305,
       "testLoc": 93,
       "files": [
         {
           "name": "sqlite.go",
           "loc": 224
+        },
+        {
+          "name": "store.go",
+          "loc": 81
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 1,
+      "imports": 3,
       "importedBy": 0,
       "x": 187.9,
       "y": 28.1,
       "z": 282
+    },
+    {
+      "id": "internal/control/app/audit",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package audit writes and reads the CTL service's audit chain.",
+      "loc": 60,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "audit.go",
+          "loc": 60
+        }
+      ],
+      "imports": 3,
+      "importedBy": 0,
+      "x": 154.5,
+      "y": 55.5,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/dispatch",
+      "layer": "控制面 L4.3 分派",
+      "level": 4,
+      "sub": 3,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler and write the audit result.",
+      "loc": 125,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "dispatch.go",
+          "loc": 125
+        }
+      ],
+      "imports": 4,
+      "importedBy": 0,
+      "x": 128.5,
+      "y": 81.5,
+      "z": 396
+    },
+    {
+      "id": "internal/control/app/module",
+      "layer": "控制面 L4.0 底座",
+      "level": 4,
+      "sub": 0,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package module is the control plane's module base: the operation definition, the call a handler gets and the contract a module declares.",
+      "loc": 56,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "module.go",
+          "loc": 56
+        }
+      ],
+      "imports": 1,
+      "importedBy": 2,
+      "x": 102.5,
+      "y": 55.5,
+      "z": 360
+    },
+    {
+      "id": "internal/control/app/wiring",
+      "layer": "控制面 L4.4 装配",
+      "level": 4,
+      "sub": 4,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package wiring assembles the control plane's modules into one op table.",
+      "loc": 57,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "view.go",
+          "loc": 30
+        },
+        {
+          "name": "wiring.go",
+          "loc": 27
+        }
+      ],
+      "imports": 3,
+      "importedBy": 0,
+      "x": 128.5,
+      "y": 29.5,
+      "z": 408
+    },
+    {
+      "id": "internal/control/domain/audit",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package audit is the CTL service's audit chain: every request gets an intent record before anything happens and a result record after; each record chains the hash of the one before it.",
+      "loc": 63,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "audit.go",
+          "loc": 63
+        }
+      ],
+      "imports": 0,
+      "importedBy": 4,
+      "x": 114.6,
+      "y": 48.5,
+      "z": 102
+    },
+    {
+      "id": "internal/control/port",
+      "layer": "控制面 L2 端口",
+      "level": 2,
+      "sub": 0,
+      "group": "control",
+      "module": "control",
+      "doc": "Package port holds the control plane's ports: interfaces and data types only.",
+      "loc": 43,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "port.go",
+          "loc": 43
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 30,
+      "y": 0,
+      "z": 180
     },
     {
       "id": "internal/ctlservice",
@@ -1681,8 +1827,8 @@
       ],
       "imports": 1,
       "importedBy": 24,
-      "x": 107.9,
-      "y": 45.6,
+      "x": 89.4,
+      "y": 86.6,
       "z": 102
     },
     {
@@ -1703,8 +1849,8 @@
       ],
       "imports": 2,
       "importedBy": 9,
-      "x": 82.2,
-      "y": 83.4,
+      "x": 52.1,
+      "y": 113,
       "z": 102
     },
     {
@@ -1725,8 +1871,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 44,
-      "y": 108.5,
+      "x": 7.7,
+      "y": 124.2,
       "z": 102
     },
     {
@@ -1747,8 +1893,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -0.9,
-      "y": 117.1,
+      "x": -37.7,
+      "y": 118.6,
       "z": 102
     },
     {
@@ -1769,8 +1915,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -45.6,
-      "y": 107.9,
+      "x": -78,
+      "y": 97,
       "z": 102
     },
     {
@@ -1791,8 +1937,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -83.4,
-      "y": 82.2,
+      "x": -107.8,
+      "y": 62.3,
       "z": 102
     },
     {
@@ -1817,8 +1963,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -108.5,
-      "y": 44,
+      "x": -123,
+      "y": 19.1,
       "z": 102
     },
     {
@@ -1839,8 +1985,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -117.1,
-      "y": -0.9,
+      "x": -121.6,
+      "y": -26.6,
       "z": 102
     },
     {
@@ -1865,8 +2011,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -107.9,
-      "y": -45.6,
+      "x": -103.8,
+      "y": -68.7,
       "z": 102
     },
     {
@@ -1887,8 +2033,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -82.2,
-      "y": -83.4,
+      "x": -71.9,
+      "y": -101.6,
       "z": 102
     },
     {
@@ -1909,8 +2055,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -44,
-      "y": -108.5,
+      "x": -30.4,
+      "y": -120.7,
       "z": 102
     },
     {
@@ -1943,8 +2089,8 @@
       ],
       "imports": 2,
       "importedBy": 21,
-      "x": 0.9,
-      "y": -117.1,
+      "x": 15.2,
+      "y": -123.5,
       "z": 102
     },
     {
@@ -1965,8 +2111,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 45.6,
-      "y": -107.9,
+      "x": 58.8,
+      "y": -109.7,
       "z": 102
     },
     {
@@ -1987,8 +2133,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 83.4,
-      "y": -82.2,
+      "x": 94.5,
+      "y": -81,
       "z": 102
     },
     {
@@ -2009,8 +2155,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 108.5,
-      "y": -44,
+      "x": 117.4,
+      "y": -41.4,
       "z": 102
     },
     {
@@ -2031,8 +2177,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 117.1,
-      "y": 0.9,
+      "x": 124.4,
+      "y": 3.8,
       "z": 102
     },
     {
@@ -2074,7 +2220,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 37,
+      "importedBy": 39,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2187,7 +2333,7 @@
       ],
       "imports": 11,
       "importedBy": 48,
-      "x": 0,
+      "x": -30,
       "y": 0,
       "z": 180
     },
@@ -3859,7 +4005,63 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/audit",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/app/audit",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/audit",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/dispatch",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/dispatch",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/dispatch",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/app/dispatch",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/module",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/audit"
     },
     {
       "from": "internal/ctlservice",
@@ -4155,10 +4357,10 @@
     }
   ],
   "stats": {
-    "packages": 92,
-    "loc": 31960,
+    "packages": 98,
+    "loc": 32448,
     "testLoc": 7879,
-    "edges": 393,
+    "edges": 407,
     "violations": 0,
     "unassigned": 0
   }

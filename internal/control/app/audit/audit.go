@@ -1,0 +1,60 @@
+// Package audit writes and reads the CTL service's audit chain. Writing
+// is fail-closed: the dispatcher refuses a request whose intent record
+// cannot be written.
+package audit
+
+import (
+	"context"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// Log is the audit chain over the CTL database.
+type Log struct {
+	Store port.UnitOfWork[port.AuditRepo]
+	Clock port.Clock
+}
+
+// Append chains r after the newest record in one transaction and returns
+// its seq.
+func (l *Log) Append(ctx context.Context, r audit.Record) (int64, error) {
+	err := l.Store.Write(ctx, func(tx port.AuditRepo) error {
+		last, err := tx.LastAudit()
+		if err != nil {
+			return err
+		}
+		r.Seq, r.TS, r.PrevHash = last.Seq+1, l.Clock.Now().Unix(), audit.Genesis
+		if last.Seq > 0 {
+			r.PrevHash = last.Hash
+		}
+		r.Hash = audit.ComputeHash(r)
+		return tx.InsertAudit(r)
+	})
+	return r.Seq, err
+}
+
+// List returns records after seq, oldest first, at most limit.
+func (l *Log) List(ctx context.Context, after int64, limit int) ([]audit.Record, error) {
+	var out []audit.Record
+	err := l.Store.Read(ctx, func(tx port.AuditRepo) error {
+		var err error
+		out, err = tx.ListAudit(after, limit)
+		return err
+	})
+	return out, err
+}
+
+// Verify checks the whole chain.
+func (l *Log) Verify(ctx context.Context) (head string, err error) {
+	rs, err := l.List(ctx, 0, 0)
+	if err != nil {
+		return "", err
+	}
+	bad, head := audit.Verify(rs)
+	if bad != 0 {
+		return head, fault.New(fault.Internal, "audit chain broken at seq %d", bad)
+	}
+	return head, nil
+}

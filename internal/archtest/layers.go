@@ -67,7 +67,10 @@ var Layers = []Layer{
 	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/control/domain", "internal/fault"}},
 	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/control/domain", "internal/fault"}},
 	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault"}},
-	{"internal/control/app", 4, 2, "控制面 L4 用例", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault"}},
+	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault"}},
+	{"internal/control/app", 4, 2, "控制面 L4 用例", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/control/app/module"}},
+	{"internal/control/app/dispatch", 4, 3, "控制面 L4.3 分派", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/control/app/module"}},
+	{"internal/control/app/wiring", 4, 4, "控制面 L4.4 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/control/app"}},
 	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault"}},
 
 	// L6 clients

@@ -174,6 +174,6 @@ func TestPlanQuery(t *testing.T) {
 		t.Fatalf("bad key: %v", err)
 	}
 	if err := w.As("bob", api.OpPlanQuery, api.PlanQueryParams{Key: "ctl:never-sent-1"}, &st); Code(err) != api.CodeDenied {
-		t.Fatalf("a member asked: %v", err)
+		t.Fatalf("an account of the user role asked: %v", err)
 	}
 }

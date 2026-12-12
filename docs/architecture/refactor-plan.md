@@ -749,6 +749,12 @@ flowchart TD
 - 单一入口：`policy.Explain` 并入 `policy.Evaluate`（返回决定与逐步记录），archtest `policy-entry` 重新有意义：只有 `control/app/authz` 调用它。
 - 测试：`TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf`、`TestSelfOpNeverPermitted`（world）、`TestEvaluateRoleUnion`、`TestEvaluateNoRole`、`TestCheckDelegable`（领域）、`TestFreshDBHasNoCustomRoles`、`TestAssignments`（ctl.db）。崩溃：`TestCR_CTLAssignmentCrash` 在 `ctl.assignment:before-commit` / `after` 杀掉 CTL 服务，重启后请求被结算、分配要么不变要么已变。本地写在提交后崩溃也结算为 `AIR-INTERRUPTED`（结算只问守护进程的计划），这一点留给 T-26/T-28 的审计字段一起处理。
 
+### 15.21 T-25：admin 锁死、member 改名 user <a id="t-25"></a>
+
+- 内置默认角色直接改名 `user`（`policy.RoleUser`），不留别名、不做迁移代码；守护进程 `internal/domain/access` 里不再有任何角色（删掉 `RoleAdmin`/`RoleMember`/`BuiltinRole` 和 `Subject.Role`：守护进程只认链路调用方）。角色只存在于控制面 `control/domain/policy`。
+- `admin` 锁死：以它为名的创建、删除、加规则一律 `AIR-INVALID`，root 也一样（`TestAdminImmutable`）。`user` 的可改、可重置、版本表在 T-21/T-22。
+- `rg -n '"member"' internal` 为空；CLI、i18n、测试夹具、文档同步改名；`policy role delete` 的帮助改成"仍有账号持有时拒绝"（随 T-20 的语义）。手工迁移文档的 SQL 同步到无 `role` 列 + `policy_assignments`。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

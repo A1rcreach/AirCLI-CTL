@@ -1,6 +1,6 @@
 // Package identity answers "who is asking". It keeps the own account
 // store, independent of host accounts, groups and uid rules: each account
-// has a role (built-in admin/member or a custom role of app/policy), an
+// has a role (built-in admin/user or a custom role of app/policy), an
 // optional bound host account, an argon2id password, an optional TOTP
 // second factor and the failed-login lockout. Every entry point turns into
 // the same kind of subject: the local CLI by the kernel uid bound to an

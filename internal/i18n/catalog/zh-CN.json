@@ -148,7 +148,7 @@
  "web.notify.title": "通知",
  "cli.cmd.airctl.policy.role": "自定义角色",
  "cli.cmd.airctl.policy.role.create": "新建自定义角色（管理员）",
- "cli.cmd.airctl.policy.role.delete": "删除自定义角色及其权限，持有者改为 member（管理员）",
+ "cli.cmd.airctl.policy.role.delete": "删除自定义角色及其权限；仍有账号持有时拒绝（管理员）",
  "cli.cmd.airctl.identity.account": "账号库（管理员）",
  "cli.cmd.airctl.identity.account.list": "列出账号（管理员）",
  "cli.cmd.airctl.identity.account.create": "新建账号（管理员）",

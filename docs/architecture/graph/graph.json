@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4122
+      "loc": 4110
     },
     {
       "level": 2,
@@ -2179,12 +2179,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 333,
+      "loc": 335,
       "testLoc": 150,
       "files": [
         {
           "name": "access.go",
-          "loc": 324
+          "loc": 326
         },
         {
           "name": "role.go",
@@ -2514,12 +2514,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 157,
+      "loc": 143,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 130
+          "loc": 116
         },
         {
           "name": "class.go",
@@ -3247,7 +3247,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 488,
-      "testLoc": 3773,
+      "testLoc": 3795,
       "files": [
         {
           "name": "world.go",
@@ -5213,8 +5213,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38846,
-    "testLoc": 11763,
+    "loc": 38834,
+    "testLoc": 11785,
     "edges": 474,
     "violations": 0,
     "unassigned": 0

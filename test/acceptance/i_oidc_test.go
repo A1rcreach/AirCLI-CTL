@@ -20,7 +20,7 @@ import (
 // the real systemd-creds and rotates, and deleting the client refuses
 // its tokens.
 func TestI_OIDCClientCredentials(t *testing.T) {
-	ok(t, "root", "identity", "account", "create", "probe-svc", "--role", "member", "--yes")
+	ok(t, "root", "identity", "account", "create", "probe-svc", "--role", "user", "--yes")
 	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "probe",
 		"--account", "probe-svc", "--yes"))
 	if created.Secret == "" {
@@ -38,7 +38,7 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	}
 	var who api.WhoamiResult
 	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil ||
-		who.User != "probe-svc" || !slices.Equal(who.Roles, []string{"member"}) || who.Via != "oidc" {
+		who.User != "probe-svc" || !slices.Equal(who.Roles, []string{"user"}) || who.Via != "oidc" {
 		t.Fatalf("whoami with the access token: %+v %v", who, err)
 	}
 	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list"))

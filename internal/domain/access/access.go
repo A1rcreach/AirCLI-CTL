@@ -28,9 +28,6 @@ type Subject struct {
 	UID  uint32 // kernel uid of the connection (audit)
 	PID  int32
 	User string // account name, Root, CTLService or "internal:<loop>"
-	// Role is the account's role (RoleAdmin for root; "" for the CTL
-	// service's own connection and internal loops).
-	Role string
 	// Host is the host account the subject is bound to ("" if none): it
 	// owns host resources (the host user itself, its SSH keys).
 	Host string
@@ -48,17 +45,6 @@ const (
 	// link key: it may only sign in, sign out and present session tokens.
 	RemoteCLI = "remote-cli"
 )
-
-// Built-in roles: RoleAdmin may do everything; RoleMember holds no
-// permission (public reads and its own resources only). Custom roles are
-// defined by app/policy and carry permissions.
-const (
-	RoleAdmin  = "admin"
-	RoleMember = "member"
-)
-
-// BuiltinRole reports whether name is a built-in role.
-func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMember }
 
 // Name is the subject as recorded in audit and journal.
 func (s Subject) Name() string { return s.User }

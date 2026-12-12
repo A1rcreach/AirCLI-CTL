@@ -43,7 +43,7 @@ func TestEvaluateMatrix(t *testing.T) {
 	admin := Subject{User: "admin", Roles: []string{RoleAdmin}, Host: "root"}
 	carol := Subject{User: "carol", Roles: []string{"deployer", RoleAdmin}}
 	ops := Subject{User: "ops", Roles: []string{"deployer"}}
-	bob := Subject{User: "bob", Roles: []string{RoleMember}, Host: "bob-host"}
+	bob := Subject{User: "bob", Roles: []string{RoleUser}, Host: "bob-host"}
 	anon := Subject{}
 	svc := func(f *Facts) Resource { return Resource{Kind: Service, Name: f.Name, Service: f} }
 	cases := []struct {

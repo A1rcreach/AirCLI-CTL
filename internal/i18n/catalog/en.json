@@ -148,7 +148,7 @@
  "web.notify.title": "Notifications",
  "cli.cmd.airctl.policy.role": "custom roles",
  "cli.cmd.airctl.policy.role.create": "create a custom role (admin)",
- "cli.cmd.airctl.policy.role.delete": "delete a custom role and its permissions; its holders become members (admin)",
+ "cli.cmd.airctl.policy.role.delete": "delete a custom role and its permissions; refused while an account holds it (admin)",
  "cli.cmd.airctl.identity.account": "the account store (admin)",
  "cli.cmd.airctl.identity.account.list": "list accounts (admin)",
  "cli.cmd.airctl.identity.account.create": "create an account (admin)",

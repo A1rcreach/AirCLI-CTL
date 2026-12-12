@@ -53,10 +53,10 @@ func TestOIDCProvider(t *testing.T) {
 	}
 	bad := *az
 	bad.RedirectURI = "https://evil.example/cb"
-	if _, err := m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"member"}}, &bad)); err == nil {
+	if _, err := m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"user"}}, &bad)); err == nil {
 		t.Error("unregistered redirect accepted")
 	}
-	out, err := m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"member"}}, az))
+	out, err := m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"user"}}, az))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestOIDCProvider(t *testing.T) {
 		t.Fatalf("wrong verifier: %v", err)
 	}
 	// the code was spent by the failed attempt: redeem a fresh one
-	out, _ = m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"member"}}, az))
+	out, _ = m.oidcAuthorize(call(ctx, module.Caller{User: "bob", Roles: []string{"user"}}, az))
 	loc, _ = url.Parse(out.(api.OIDCAuthorizeResult).Location)
 	tp.Code = loc.Query().Get("code")
 	tr, err := m.oidcToken(call(ctx, ctl, tp))
@@ -90,7 +90,7 @@ func TestOIDCProvider(t *testing.T) {
 		t.Error("a code was redeemed twice")
 	}
 	s, err := m.Bearer(ctx, tok.AccessToken, did.CTLService, "oidc")
-	if err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Delegate != did.CTLService {
+	if err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"user"}) || s.Delegate != did.CTLService {
 		t.Fatalf("represent: %+v %v", s, err)
 	}
 	if _, err := m.Bearer(ctx, tok.IDToken, did.CTLService, "oidc"); err == nil {

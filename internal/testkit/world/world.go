@@ -247,7 +247,7 @@ func (w *World) start() {
 // startCTL starts the control plane in front of the daemon: ctl.db,
 // the link to the daemon (its own socket, admitted as the CTL service's
 // account) and ctl.sock, whose peers the world resolves as its current
-// user. The accounts alice (admin), bob (member) and ops (member) are
+// user. The accounts alice (admin), bob (user) and ops (user) are
 // bound to the host users of the same names.
 func (w *World) startCTL() {
 	t := w.T
@@ -271,8 +271,8 @@ func (w *World) startCTL() {
 	go func() { _ = local.Serve(ctx, l); close(done) }()
 	t.Cleanup(func() { cancel(); _ = l.Close(); <-done })
 	w.Account("alice", "admin", "alice")
-	w.Account("bob", "member", "bob")
-	w.Account("ops", "member", "ops")
+	w.Account("bob", "user", "bob")
+	w.Account("ops", "user", "ops")
 }
 
 // OIDCIssuer is the OIDC provider issuer of the world's CTL service.
@@ -462,7 +462,7 @@ func Code(err error) api.Code {
 
 // Grant has admin alice permit role (created if missing) the operations
 // on plain services. Role "bob" is a convenience: bob is given it (on
-// top of member).
+// top of user).
 func (w *World) Grant(role string, ops ...string) int64 {
 	w.T.Helper()
 	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role}, nil)

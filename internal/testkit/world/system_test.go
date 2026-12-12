@@ -27,7 +27,7 @@ func TestCTLRestartReceiptFirst(t *testing.T) {
 	w := New(t)
 	var r api.RestartReceipt
 	if err := w.As("bob", api.OpSystemCTLRestart, api.Empty{}, &r); err == nil {
-		t.Fatal("a member restarted the CTL service")
+		t.Fatal("an account of the user role restarted the CTL service")
 	}
 	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+CTLUnit, []byte("[Service]\nExecStart=/usr/local/bin/airctl ctl-service\n"), 0o644, 0, 0); err != nil {
 		t.Fatal(err)

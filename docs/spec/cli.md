@@ -70,7 +70,7 @@
 | `airctl policy grant ROLE --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | permit a custom role service operations (admin) |
 | `airctl policy revoke ID [flags]` | --yes | remove a permission (admin) |
 | `airctl policy role create NAME [flags]` | --note --yes | create a custom role (admin) |
-| `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; its holders become members (admin) |
+| `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; refused while an account holds it (admin) |
 | `airctl policy show [flags]` |  | roles and their permissions (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |

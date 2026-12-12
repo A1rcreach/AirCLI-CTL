@@ -106,7 +106,7 @@ func TestPolicyGrantValidation(t *testing.T) {
 			t.Errorf("grant %v: %v", ops, err)
 		}
 	}
-	for _, role := range []string{"nosuchrole", "admin", "member"} {
+	for _, role := range []string{"nosuchrole", "admin", "user"} {
 		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: []string{"service.stop"}}, nil); Code(err) == "" {
 			t.Errorf("permission for role %s accepted", role)
 		}

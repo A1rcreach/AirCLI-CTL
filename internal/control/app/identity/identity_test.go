@@ -88,7 +88,7 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"member"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
+	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestResolve(t *testing.T) {
 	if s, err := m.ResolveUID(ctx, 900); err == nil {
 		t.Fatalf("the CTL service's own uid resolved: %+v", s)
 	}
-	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Host != "bob" {
+	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"user"}) || s.Host != "bob" {
 		t.Fatalf("bob: %+v %v", s, err)
 	}
 	if _, err := m.ResolveUID(ctx, 1003); err == nil {

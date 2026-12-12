@@ -460,9 +460,9 @@ func (e *env) policyCmd() *cobra.Command {
 			return e.write(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote}, fmt.Sprintf("create role %s?", a[0]))
 		}})
 	roleCreate.Flags().StringVar(&roleNote, "note", "", "what the role is for")
-	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its permissions; its holders become members (admin)", Args: cobra.ExactArgs(1),
+	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its permissions; refused while an account holds it (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpPolicyRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s? Its holders become members.", a[0]))
+			return e.write(api.OpPolicyRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s?", a[0]))
 		}})
 	var p api.PolicyGrantParams
 	var ops, names, kinds string
@@ -542,7 +542,7 @@ func (e *env) accountCmd() *cobra.Command {
 			cp.Name = a[0]
 			return e.write(api.OpIdentityAccountCreate, cp, fmt.Sprintf("create account %s with roles %s?", cp.Name, roles(cp.Roles)))
 		}})
-	create.Flags().StringArrayVar(&cp.Roles, "role", nil, "admin, member or a custom role (repeat for several; none = only its own resources)")
+	create.Flags().StringArrayVar(&cp.Roles, "role", nil, "admin, user or a custom role (repeat for several; none = only its own resources)")
 	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
 	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
 	named := func(use, short string, op api.Op, prompt string) *cobra.Command {

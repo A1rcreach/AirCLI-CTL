@@ -59,7 +59,7 @@ func TestR_RemoteCLI(t *testing.T) {
 		t.Fatalf("login: %s", r)
 	}
 	who := decode[api.WhoamiResult](t, ok(t, "root", remote("identity", "whoami")...))
-	if who.User != "bob" || !slices.Equal(who.Roles, []string{"member"}) || who.Delegate != "remote-cli" || who.Via != "cli-remote" {
+	if who.User != "bob" || !slices.Equal(who.Roles, []string{"user"}) || who.Delegate != "remote-cli" || who.Via != "cli-remote" {
 		t.Fatalf("whoami remote: %+v", who)
 	}
 	// bob's rights, not root's (the local caller): admin operations are refused

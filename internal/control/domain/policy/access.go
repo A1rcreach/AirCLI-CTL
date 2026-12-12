@@ -2,7 +2,7 @@
 // which operation on what (refactor-plan T-08: every account request is
 // decided here, the daemon only checks the link). It is the policy the
 // daemon used to evaluate: built-in classes per operation, the built-in
-// roles admin and member, and the permissions of custom roles over
+// roles admin and user, and the permissions of custom roles over
 // service operations; an account holds any number of roles and their
 // union applies. Pure: the caller loads the permissions
 // and the facts of the target (access.describe for daemon-owned targets).
@@ -74,14 +74,16 @@ func CheckDelegable(classes map[string]Class, op string) error {
 	return nil
 }
 
-// Built-in roles.
+// Built-in roles: admin may do everything and is locked (it cannot be
+// changed, deleted or given rules); user is the default role (public
+// reads and its own resources).
 const (
-	RoleAdmin  = "admin"
-	RoleMember = "member"
+	RoleAdmin = "admin"
+	RoleUser  = "user"
 )
 
 // BuiltinRole reports whether name is a built-in role.
-func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMember }
+func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleUser }
 
 // Subject is the account a request runs for.
 type Subject struct {

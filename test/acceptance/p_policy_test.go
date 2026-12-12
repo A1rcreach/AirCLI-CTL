@@ -56,7 +56,7 @@ func TestP_PolicyGrants(t *testing.T) {
 	deny(t, api.CodeConflict, "adm1", "policy", "role", "delete", "bobrole", "--yes")
 	ok(t, "adm1", "identity", "account", "role", "remove", "bob", "bobrole", "--yes")
 	ok(t, "adm1", "policy", "role", "delete", "bobrole", "--yes")
-	if who := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami")); !slices.Equal(who.Roles, []string{"member"}) {
+	if who := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami")); !slices.Equal(who.Roles, []string{"user"}) {
 		t.Fatalf("roles after removal: %+v", who)
 	}
 

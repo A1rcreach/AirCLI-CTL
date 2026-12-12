@@ -44,7 +44,7 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	}
 	role(api.OpIdentityAccountRoleAdd, "stopper")
 	role(api.OpIdentityAccountRoleAdd, "restarter")
-	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"member", "restarter", "stopper"}) {
+	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"restarter", "stopper", "user"}) {
 		t.Fatalf("roles %v", got)
 	}
 	if !allowed(api.OpServiceRestart) || !allowed(api.OpServiceStop) {
@@ -72,7 +72,7 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	}
 	w.Must("alice", api.OpPolicyRoleDelete, api.NameParams{Name: "stopper"}, nil)
 	if err := w.As("bob", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}, nil); Code(err) != api.CodeDenied {
-		t.Errorf("a member assigned itself admin: %v", err)
+		t.Errorf("an account of the user role assigned itself admin: %v", err)
 	}
 }
 
@@ -117,5 +117,27 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "never part of a role") {
 			t.Errorf("%s: %v", op, err)
 		}
+	}
+}
+
+// TestAdminImmutable: the built-in admin role is locked: it cannot be
+// created over, deleted or given rules (AIR-INVALID), even by root.
+func TestAdminImmutable(t *testing.T) {
+	w := New(t)
+	for _, as := range []string{"root", "alice"} {
+		if err := w.As(as, api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "admin", Note: "changed"}, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("%s changed admin: %v", as, err)
+		}
+		if err := w.As(as, api.OpPolicyRoleDelete, api.NameParams{Name: "admin"}, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("%s deleted admin: %v", as, err)
+		}
+		if err := w.As(as, api.OpPolicyGrant, api.PolicyGrantParams{Role: "admin", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("%s added a rule to admin: %v", as, err)
+		}
+	}
+	var pol api.PolicyResult
+	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
+	if pol.Roles[0].Name != "admin" || !pol.Roles[0].Builtin || pol.Roles[1].Name != "user" || !pol.Roles[1].Builtin {
+		t.Errorf("built-in roles %+v", pol.Roles)
 	}
 }

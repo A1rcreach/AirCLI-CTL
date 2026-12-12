@@ -16,7 +16,7 @@ func TestSystemSection(t *testing.T) {
 	w := New(t)
 	var s api.SystemSettingsResult
 	if err := w.As("bob", api.OpSystemSettingsShow, api.Empty{}, &s); err == nil {
-		t.Fatal("a member read the System section")
+		t.Fatal("an account of the user role read the System section")
 	}
 	w.Must("alice", api.OpSystemSettingsShow, api.Empty{}, &s)
 	if len(s.Links) != 0 {
@@ -57,7 +57,7 @@ func TestRuntimeSettings(t *testing.T) {
 		return w.As(user, api.OpSystemSettingsSet, api.SettingSetParams{Key: key, Value: v}, nil)
 	}
 	if err := set("bob", 120); err == nil || Code(err) != api.CodeDenied {
-		t.Fatalf("a member changed a setting: %v", err)
+		t.Fatalf("an account of the user role changed a setting: %v", err)
 	}
 	for _, bad := range []int64{59, 0, -1, 86401} {
 		if err := set("alice", bad); Code(err) != api.CodeInvalid {

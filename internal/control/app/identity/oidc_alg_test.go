@@ -100,7 +100,7 @@ func (p *provider) clientToken(alg oidc.Alg) string {
 func (p *provider) codeTokens(alg oidc.Alg) api.OIDCTokenResult {
 	p.t.Helper()
 	verifier := strings.Repeat("v", 60)
-	out, err := p.m.oidcAuthorize(call(p.ctx, module.Caller{User: "bob", Roles: []string{"member"}}, &api.OIDCAuthorizeParams{ClientID: clientOf(alg),
+	out, err := p.m.oidcAuthorize(call(p.ctx, module.Caller{User: "bob", Roles: []string{"user"}}, &api.OIDCAuthorizeParams{ClientID: clientOf(alg),
 		RedirectURI: "https://app.example/cb", Scope: "openid airctl", Nonce: "n", CodeChallenge: pkce(verifier), CodeChallengeMethod: "S256"}))
 	if err != nil {
 		p.t.Fatal(err)

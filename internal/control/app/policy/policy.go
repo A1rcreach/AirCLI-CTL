@@ -1,6 +1,6 @@
 // Package policy owns the access policy: the custom roles and their
 // permissions (policy.show, policy.role.create/delete, policy.grant,
-// policy.revoke). The built-in roles admin and member are not stored.
+// policy.revoke). The built-in roles admin and user are not stored.
 // Which roles an account holds belongs to app/identity; deciding access
 // belongs to control/app/authz.
 package policy
@@ -80,7 +80,7 @@ func permissionAPI(g policy.Permission) api.Permission {
 func (m *Module) policyShow(c *module.Call) (any, error) {
 	res := api.PolicyResult{Roles: []api.Role{
 		{Name: policy.RoleAdmin, Builtin: true, Note: "everything"},
-		{Name: policy.RoleMember, Builtin: true, Note: "public reads and own resources"},
+		{Name: policy.RoleUser, Builtin: true, Note: "public reads and own resources"},
 	}, Permissions: []api.Permission{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		rs, err := tx.ListRoles()

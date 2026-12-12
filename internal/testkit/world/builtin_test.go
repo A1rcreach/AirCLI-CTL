@@ -33,7 +33,7 @@ func TestBuiltinServices(t *testing.T) {
 	// a restart is a plan (unit.restart), answered once the unit runs again
 	var r api.OpResult
 	if err := w.As("bob", api.OpGatewayRestart, api.Empty{}, &r); err == nil {
-		t.Fatal("a member restarted the gateway")
+		t.Fatal("an account of the user role restarted the gateway")
 	}
 	w.Must("alice", api.OpGatewayRestart, api.Empty{}, &r)
 	if r.OpID == "" || !slices.Contains(w.Units.CallLog(), "restart "+GatewayUnit) {

@@ -114,7 +114,7 @@ func setup() {
 	fmt.Print(must(a, "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
 	fmt.Print(must(a, "policy", "role", "create", deployerRole, "--yes"))
 	fmt.Print(must(a, "policy", "grant", deployerRole, "--ops", "service.start,service.stop,service.restart,service.backup,monitor.check", "--note", "acceptance", "--yes"))
-	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", deployerRole}, {"alice", "alice"}, {"bob", "member"}} {
+	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", deployerRole}, {"alice", "alice"}, {"bob", "user"}} {
 		fmt.Print(must(a, "identity", "account", "create", acc[0], "--role", acc[1], "--host", acc[0], "--yes"))
 	}
 }

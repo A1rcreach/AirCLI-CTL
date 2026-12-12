@@ -209,9 +209,15 @@ CREATE TABLE policy_permissions(
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX policy_permissions_role ON policy_permissions(role);
--- 保留已有口令与 TOTP：账号名沿用旧用户名，角色先给 member，暂不绑定主机账号
-INSERT INTO identity_accounts(user,role,hash,totp_secret,totp_pending,totp_last_step,created_at,updated_at)
-  SELECT user,'member',hash,totp_secret,totp_pending,totp_last_step,updated_at,updated_at FROM identity_accounts_old;
+CREATE TABLE policy_assignments(
+  account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  PRIMARY KEY(account, role));
+CREATE INDEX policy_assignments_role ON policy_assignments(role);
+-- 保留已有口令与 TOTP：账号名沿用旧用户名，角色先给 user，暂不绑定主机账号
+INSERT INTO identity_accounts(user,hash,totp_secret,totp_pending,totp_last_step,created_at,updated_at)
+  SELECT user,hash,totp_secret,totp_pending,totp_last_step,updated_at,updated_at FROM identity_accounts_old;
+INSERT INTO policy_assignments(account,role) SELECT user,'user' FROM identity_accounts_old;
 DROP TABLE identity_accounts_old;
 DELETE FROM identity_sessions;
 ```

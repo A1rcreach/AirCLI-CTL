@@ -298,7 +298,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - 每个 op 的资源载入器在 `module.OpDef.Resource` 注册。
 ### 2.5 数据模型
 
-表 `policy_roles`（自定义角色）、`policy_permissions`（角色权限：op 列表 + 服务选择器）与 `policy_assignments`（账号 × 角色，主键 `(account, role)`，账号删除时级联删除），见 schema 文档。内置角色 `admin`（一切）与 `member`（公开读与本人资源）不入表、不能挂权限，但可以分配。还有人持有的自定义角色不能删除（`AIR-CONFLICT`，先收回）。不预置任何自定义角色：内置角色只有 `admin` 与 `member`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
+表 `policy_roles`（自定义角色）、`policy_permissions`（角色权限：op 列表 + 服务选择器）与 `policy_assignments`（账号 × 角色，主键 `(account, role)`，账号删除时级联删除），见 schema 文档。内置角色 `admin`（一切，锁死：不能改、不能删、不能加规则，`AIR-INVALID`）与 `user`（默认角色，公开读与本人资源）不入表、不能挂权限，但可以分配。还有人持有的自定义角色不能删除（`AIR-CONFLICT`，先收回）。不预置任何自定义角色：内置角色只有 `admin` 与 `user`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
 
 ### 2.6 依赖规则
 
@@ -308,7 +308,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 
 ### 2.7 验收标准
 
-1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, 自定义角色账号（测试夹具角色，如 deployer）, member 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
+1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, 自定义角色账号（测试夹具角色，如 deployer）, user 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
 2. archtest `policy-entry`：`control/app/authz` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的 CTL 审计恰好一条意图、一条结果，且 `rule` 字段非空（`TestEveryRequestAuditedTwice`，含拒绝、含 handler 出错）。
 4. 组授权不能越权：给组授予 `secret.set` 或 `policy.grant` → `policy.grant` 本身返回 `AIR-INVALID: non-delegable`。
@@ -857,7 +857,7 @@ type Spec struct {
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，CTL 服务）
 
 - 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`policy_assignments`、`identity_sessions`）与 `OIDCRepo`（ctl.db 表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）与 `control/domain/oidc`（EdDSA、ES256、RS256 三种 JWT 与 JWKS、PKCE、重定向 URI 规则、发现文档）；密钥对由 `port.SigningKeys` 生成，私钥统一编成 PKCS #8，经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）、`settings.reader`（读 `oidc.key_grace_seconds`，每次判断都现读）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
-- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`，权限取并集）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
+- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色（内置 `admin`/`user` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`，权限取并集）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
 - **主体解析（各入口换成同一种主体）**：本机 CLI 经 `ctl.sock`，按对端内核 uid 解析（`ResolveUID`）：uid 0 → `root`（角色 `admin`）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（验签名、签发者、`aud`、过期、客户端在册），其余是会话令牌。之后全部交给 `control/app/authz` 一处判断；守护进程不参与，只认 root 与 CTL 链路。
 - 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete`（`create` 带 `sign_alg`，默认 EdDSA）与 `identity.oidc.key.list/rotate`（管理员；`rotate` 必须指明算法，只轮换该算法）。清扫同时删除过期授权码与宽限期已过的签名密钥，并在启动时补齐三种算法各一把当前密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
 - 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；每种算法的两个流程（授权码、client credentials）都能签发并验证；JWKS 含三种算法的全部有效公钥且 kty/crv/alg/use/kid 正确；各算法独立轮换，旧密钥在宽限期内可验、过期后不可验；改 `oidc.key_grace_seconds` 立即生效（缩短即失效、延长恢复未删除的）（单元测试 `TestOIDCJWKSAndDiscovery`、`TestOIDCFlowsPerAlgorithm`、`TestOIDCRotationPerAlgorithm`、`TestOIDCKeyGraceFollowsTheSetting`）；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。

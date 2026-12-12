@@ -56,22 +56,22 @@ func TestAssignments(t *testing.T) {
 		if err := tx.PutAccount(port.Account{User: "ops", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			return err
 		}
-		for _, r := range []string{"stopper", "member"} {
+		for _, r := range []string{"stopper", "user"} {
 			if err := tx.Assign("ops", r); err != nil {
 				return err
 			}
 		}
-		if err := tx.Assign("ops", "member"); fault.KindOf(err) != fault.Conflict {
+		if err := tx.Assign("ops", "user"); fault.KindOf(err) != fault.Conflict {
 			t.Errorf("second assign: %v", err)
 		}
-		if err := tx.Assign("ghost", "member"); err == nil {
+		if err := tx.Assign("ghost", "user"); err == nil {
 			t.Error("assigned a role to no account")
 		}
 		if err := tx.Unassign("ops", "nope"); fault.KindOf(err) != fault.NotFound {
 			t.Errorf("unassign of a role not held: %v", err)
 		}
 		roles, err := tx.RolesOf("ops")
-		if err != nil || len(roles) != 2 || roles[0] != "member" || roles[1] != "stopper" {
+		if err != nil || len(roles) != 2 || roles[0] != "stopper" || roles[1] != "user" {
 			t.Errorf("roles of ops %v %v", roles, err)
 		}
 		holders, err := tx.RoleHolders("stopper")

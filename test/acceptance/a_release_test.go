@@ -68,7 +68,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	if _, err := os.Lstat("/usr/local/bin/airctl"); err == nil {
 		t.Fatal("command link kept after uninstall")
 	}
-	if r, _ := sh("runuser", "-u", "alice", "--", "/usr/local/lib/airctl/airctl-1.0.0", "whoami"); !strings.Contains(r, "unavailable") {
+	if r, _ := sh("runuser", "-u", "alice", "--", "/usr/local/lib/airctl/airctl-1.0.0", "identity", "whoami"); !strings.Contains(r, "unavailable") {
 		t.Fatalf("after uninstall: %s", r)
 	}
 	must(filepath.Join(binDir, "airctl"), "admin", "install")

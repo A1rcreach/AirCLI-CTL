@@ -36,11 +36,11 @@ func TestP_PolicyGrants(t *testing.T) {
 	ok(t, "ops", "service", "start", "pg1", "--yes")
 	deny(t, api.CodeDenied, "ops", "service", "uninstall", "pg1", "--yes")
 
-	ex := decode[api.PolicyExplainResult](t, ok(t, "adm1", "policy", "explain", "--as", "ops", "service.stop", "pg1"))
+	ex := decode[api.PolicyExplainResult](t, ok(t, "adm1", "policy", "explain", "--subject", "ops", "service.stop", "pg1"))
 	if !ex.Decision.Allow || ex.Decision.Rule != "grant:"+itoa(opsGrant.ID) || len(ex.Trace) == 0 {
 		t.Fatalf("explain: %+v", ex)
 	}
-	deny(t, api.CodeDenied, "bob", "policy", "explain", "--as", "ops", "service.stop", "pg1")
+	deny(t, api.CodeDenied, "bob", "policy", "explain", "--subject", "ops", "service.stop", "pg1")
 	if ex := decode[api.PolicyExplainResult](t, ok(t, "bob", "policy", "explain", "service.stop", "pg1")); ex.Decision.Allow {
 		t.Fatalf("bob explain: %+v", ex)
 	}

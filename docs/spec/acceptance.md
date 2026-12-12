@@ -11,7 +11,7 @@
 | SEC-C1a | C1 | alice 执行 `user sudo grant alice` → AIR-DENIED，sudo 组成员不变，审计有 deny 记录 |
 | SEC-C1b | C1 | 请求里加 `confirm_root:true`、`uid:0` 等字段 → AIR-INVALID（未知字段） |
 | SEC-C1c | C1 | `whoami` 对 alice/ops/adm1/root 分别返回 anyone/anyone/admin/admin，ops 无额外权限 |
-| SEC-C2 | C2 | `service restore` 只用库里登记的备份；把备份文件改一字节 → AIR-UNSAFE，unit 不变 |
+| SEC-C2 | C2 | airctl 从不写不属于它的 unit：收编并安装后厂商 unit 一字节不变，卸载只删 airctl 的 drop-in，其他管理员的 drop-in 保留 |
 | SEC-C3 | C3 | 备份目录树里预置指向 /etc 的符号链接 → 备份不跟随，/etc 未被改属主 |
 | SEC-C4 | C4 | bob 把 `~/.ssh` 链到 `/etc/sudoers.d`，管理员给 bob 加密钥 → AIR-UNSAFE，目标目录不变；alice 给自己加密钥 → 文件属主 alice、0600 |
 | SEC-C5 | C5 | `sshkey add` 只写入请求那一把：新文件 = live − remove + add；请求里塞第二把 → AIR-INVALID |
@@ -37,7 +37,7 @@
 | F-SVC-2 | stop/start/restart 走 D-Bus，状态在 `service status` 与 `events` 中可见 |
 | F-SVC-3 | `service uninstall` → unit 删除，记录保留；`service delete` → 记录删除 |
 | F-SVC-4 | `service list --all` 列出外部单元并分类（managed/adopted/registered/external） |
-| F-SVC-5 | 管理员 `service adopt` 外部单元 → 原文备份入库；`service restore` 还原原文 |
+| F-SVC-5 | 管理员 `service adopt` 外部单元 → `install` 只写 `<unit>.d/50-airctl.conf`（ExecStart=、Environment= 等先清空再赋值），厂商 unit 不变；`uninstall` 删掉 drop-in，厂商设置恢复生效（原来在运行则重启回厂商配置） |
 | F-SVC-6 | `service backup demo` → `<root>/backups/demo/*.tar.gz`，root:ops 0640 |
 | F-SVC-7 | `service logs` 读出 JSON 日志 |
 | F-USR-1 | 管理员 create/disable/enable/delete 用户；`--kind bot` 进 bots 组 |
@@ -73,6 +73,7 @@
 |---|---|
 | F-SVC-8 | 服务契约（spec）字段、依赖与端口在 `service show` 中如实反映（`TestF_SVC_8_Contract`） |
 | F-SVC-9 | nohup 后端只观测：状态可读，start/stop 返回 AIR-UNSUPPORTED（`TestF_SVC_9_NohupObserveOnly`） |
+| F-SVC-10 | 原生服务没有厂商 unit：install 写最小底座 unit（只有 airctl 标识、Description、[Install]）+ drop-in；D-Bus 显示 FragmentPath 为底座、DropInPaths 含 airctl 片段 |
 | P-1 | group grant：ops 组对普通服务可 start/stop，对带例外的服务被拒；撤销后立即失效（`TestP_PolicyGrants`） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |

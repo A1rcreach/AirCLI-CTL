@@ -81,7 +81,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
 	}
 	fs := &file.Root{Allowed: allowed}
-	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
+	for _, d := range []string{l.OpBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
 		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
 			return nil, err
 		}
@@ -108,7 +108,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
 	backends := backend.NewRegistry(
-		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}, FS: fs},
+		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}},
 		&nohup.Backend{Root: cfg.Root},
 	)
 	deps := wiring.Deps{

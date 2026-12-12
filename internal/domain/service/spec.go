@@ -20,7 +20,7 @@ type Origin string
 // Origins.
 const (
 	OriginManaged    Origin = "managed"    // airctl renders and owns the artifact (unit)
-	OriginAdopted    Origin = "adopted"    // external unit taken over; original saved; then like managed
+	OriginAdopted    Origin = "adopted"    // external unit taken over by airctl's drop-in; then like managed
 	OriginRegistered Origin = "registered" // only recorded and supervised; airctl never changes it
 )
 
@@ -165,15 +165,6 @@ func (a Approvals) Kinds() []string {
 func (a Approvals) Bound(kind string, s Spec) (has, valid bool) {
 	ap, ok := a[kind]
 	return ok, ok && ap.SpecDigest == Digest(s)
-}
-
-// ArtifactOriginal is the original text of an adopted unit.
-type ArtifactOriginal struct {
-	Service   string
-	Unit      string
-	SHA256    string
-	Path      string
-	CreatedAt int64
 }
 
 // UnitName is the unit airctl generates for a managed service.

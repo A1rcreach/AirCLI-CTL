@@ -18,19 +18,9 @@ import (
 )
 
 // currentArtifact returns airctl's artifact for name as the backend has it
-// now (nil when there is none, or when only a vendor original exists).
+// now (nil when there is none).
 func currentArtifact(ctx context.Context, b port.Backend, name string) ([]byte, error) {
-	o, err := b.ReadArtifact(ctx, name)
-	if errors.Is(err, fault.NotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if o.Vendor {
-		return nil, nil
-	}
-	return o.Body, nil
+	return b.Current(ctx, name)
 }
 
 // renderOptions resolves what Render needs beyond the contract: the
@@ -69,9 +59,6 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	}
 	if rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it first", name)
-	}
-	if rec.Origin == svc.OriginAdopted {
-		return nil, fault.New(fault.Conflict, "service %s is adopted; restore it first", name)
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpServiceDelete), name, c.Subject.UID, map[string]any{"revision": rec.Revision}, unchanged(rec))
 	if err != nil {
@@ -333,8 +320,9 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err := module.Stale(c.Grant, rec.Revision); err != nil {
 		return nil, err
 	}
-	if rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "service %s is %s; use restore for adopted units", name, rec.Origin)
+	adopted := rec.Origin == svc.OriginAdopted
+	if !adopted && rec.Origin != svc.OriginManaged {
+		return nil, fault.New(fault.Conflict, "service %s is %s and has no airctl unit", name, rec.Origin)
 	}
 	if !rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
@@ -363,28 +351,44 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
+	// A managed unit is stopped, disabled and removed. An adopted unit
+	// stays: only airctl's drop-in goes, and a running unit is restarted
+	// so that it runs with its vendor settings again (undo, last in first
+	// out: stop, put the drop-in back, start).
 	var undo []journal.Step
 	if before.Active() {
 		undo = append(undo, step(undoStart, s))
 	}
-	if before.UnitFileState == "enabled" {
+	if !adopted && before.UnitFileState == "enabled" {
 		undo = append(undo, step(undoEnable, s))
 	}
 	undo = append(undo, restore)
+	if adopted && before.Active() {
+		undo = append(undo, step(undoStop, s))
+	}
 	if err := op.Undo(c.Ctx, undo...); err != nil {
 		return fail(err)
 	}
 	if err := op.Prepared(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if _, err := b.Stop(c.Ctx, unitName); err != nil && !errors.Is(err, fault.NotFound) {
-		return fail(err)
+	if !adopted || before.Active() {
+		if _, err := b.Stop(c.Ctx, unitName); err != nil && !errors.Is(err, fault.NotFound) {
+			return fail(err)
+		}
 	}
-	if err := b.SetEnabled(c.Ctx, unitName, false); err != nil && !errors.Is(err, fault.NotFound) {
-		return fail(err)
+	if !adopted {
+		if err := b.SetEnabled(c.Ctx, unitName, false); err != nil && !errors.Is(err, fault.NotFound) {
+			return fail(err)
+		}
 	}
 	if err := b.Remove(c.Ctx, unitName); err != nil {
 		return fail(err)
+	}
+	if adopted && before.Active() {
+		if _, err := b.Start(c.Ctx, unitName); err != nil {
+			return fail(err)
+		}
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
@@ -393,6 +397,10 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 		rec.Installed = false
 		rec.ArtifactDigest = ""
 		rec.UpdatedAt = m.Env.Now().Unix()
+		if adopted { // the vendor unit is released
+			rec.Origin = svc.OriginManaged
+			rec.Spec.Unit.Name = svc.UnitName(name)
+		}
 		return tx.PutService(rec, rec.Revision)
 	})
 	if err != nil {

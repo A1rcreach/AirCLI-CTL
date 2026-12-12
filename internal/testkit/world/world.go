@@ -105,7 +105,7 @@ func NewWith(t *testing.T, o Options) *World {
 		o.MaxPerUID = 64
 	}
 	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
-	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.UnitBackups(), w.Layout.Keys(), w.Layout.Scratch(),
+	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.Keys(), w.Layout.Scratch(),
 		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
 		"/home/ops", "/home/alice", "/home/bob")
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
@@ -160,7 +160,7 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts,
-		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles, FS: w.Files},
+		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,

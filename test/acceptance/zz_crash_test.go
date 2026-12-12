@@ -86,12 +86,11 @@ func crashCases(t *testing.T) []crashCase {
 	}
 	reset := func(u string) { _ = units(t).ResetFailed(context.Background(), u) } // repeated restarts hit StartLimitBurst
 	svcInstalled := func() { reset("cr.service"); svcCreated(); q("service", "install", "cr"); q("service", "start", "cr") }
-	unitFile := "/etc/systemd/system/cr.service"
+	unitFile := "/etc/systemd/system/cr.service.d/50-airctl.conf"
 	active := func() string { a, _ := unitState(t, "cr.service"); return a }
 	extOrig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	extFresh := func(t *testing.T) {
 		reset("crx.service")
-		q("service", "restore", "crx")
 		q("service", "uninstall", "crx")
 		q("service", "delete", "crx")
 		writeUnit(t, "crx.service", extOrig)
@@ -177,19 +176,6 @@ func crashCases(t *testing.T) []crashCase {
 			func(t *testing.T, c bool) {
 				if readFile(t, "/etc/systemd/system/crx.service") != extOrig {
 					t.Error("adopt changed the unit")
-				}
-			}},
-		{api.OpServiceRestore, func(t *testing.T) {
-			extFresh(t)
-			ok(t, "adm1", "service", "adopt", "crx.service", "--name", "crx", "--kind", "server", "--yes")
-			ok(t, "adm1", "service", "install", "crx", "--yes")
-			if readFile(t, "/etc/systemd/system/crx.service") == extOrig {
-				t.Fatal("setup: install did not replace the adopted unit")
-			}
-		}, []string{"service", "restore", "crx"},
-			func(t *testing.T, c bool) {
-				if (readFile(t, "/etc/systemd/system/crx.service") == extOrig) != c {
-					t.Errorf("original restored=%v, committed=%v", !c, c)
 				}
 			}},
 		{api.OpServiceRegister, func(t *testing.T) { q("service", "delete", "crreg") },
@@ -363,7 +349,7 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "install", "crsvc")
 		}, []string{"<crash-value-2", "secret", "rotate", "crs", "--from-stdin"},
 			func(t *testing.T, c bool) {
-				unit, _ := os.ReadFile("/etc/systemd/system/crsvc.service")
+				unit, _ := os.ReadFile("/etc/systemd/system/crsvc.service.d/50-airctl.conf")
 				if strings.Contains(string(unit), "crs/2.cred") != c || exists(crsDir+"/2.cred") != c || !exists(crsDir+"/1.cred") {
 					t.Errorf("unit uses version 2=%v, file 2 present=%v, committed=%v", strings.Contains(string(unit), "crs/2.cred"), exists(crsDir+"/2.cred"), c)
 				}

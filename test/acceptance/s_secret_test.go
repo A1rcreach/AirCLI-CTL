@@ -55,7 +55,7 @@ func waitOr(t *testing.T, what string, cond func() bool, diag func() string) {
 func unitDiag(t *testing.T, unit string) string {
 	a, f := unitState(t, unit)
 	out, _ := sh("journalctl", "-u", unit, "-o", "cat", "--no-pager", "-n", "30")
-	body, _ := os.ReadFile("/etc/systemd/system/" + unit)
+	body, _ := os.ReadFile("/etc/systemd/system/" + unit + ".d/50-airctl.conf")
 	return fmt.Sprintf("state %s/%s\njournal:\n%s\nunit:\n%s", a, f, out, body)
 }
 

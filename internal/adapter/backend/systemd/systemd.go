@@ -1,6 +1,7 @@
-// Package systemd is the systemd service backend: it renders the contract
-// with domain/unit and drives units through the Units (D-Bus) and
-// UnitFiles ports it is given.
+// Package systemd is the systemd service backend: it renders the
+// overrides domain/unit derives from the contract as a drop-in and drives
+// units through the Units (D-Bus) and UnitFiles ports it is given. Vendor
+// units are never rewritten.
 package systemd
 
 import (
@@ -20,7 +21,6 @@ import (
 type Backend struct {
 	Units     port.UnitControl
 	UnitFiles port.UnitFiles
-	FS        port.Files // reads vendor unit fragments
 }
 
 var _ port.Backend = (*Backend)(nil)
@@ -31,22 +31,77 @@ func (b *Backend) Caps() port.BackendCaps {
 	return port.BackendCaps{Install: true, Remove: true, Start: true, Stop: true, Restart: true, Enable: true, Logs: true, Observe: true}
 }
 
+// Render renders the overrides of domain/unit as airctl's drop-in. List
+// settings start with their empty assignment (ExecStart=, Environment=,
+// ...), which systemd reads as "clear what was set before".
 func (b *Backend) Render(s service.Spec, o unit.Options) (port.Artifact, error) {
-	body, err := unit.Render(s, o)
+	fields, err := unit.Overrides(s, o)
 	if err != nil {
 		return port.Artifact{}, err
 	}
+	body := DropIn(fields)
 	return port.Artifact{Name: s.Unit.Name, Body: body, Digest: service.TextDigest(body)}, nil
 }
 
-func (b *Backend) Verify(ctx context.Context, a port.Artifact) error {
-	return b.UnitFiles.Verify(ctx, a.Name, a.Body)
+// DropIn renders fields as drop-in text, one section after the other in
+// the order the fields name them.
+func DropIn(fields []unit.Field) []byte {
+	var b strings.Builder
+	b.WriteString("# Managed by airctl. Do not edit; changes are overwritten.\n")
+	section := ""
+	for _, f := range fields {
+		if f.Section != section {
+			if section != "" {
+				b.WriteByte('\n')
+			}
+			section = f.Section
+			b.WriteString("[" + section + "]\n")
+		}
+		if f.Reset {
+			b.WriteString(f.Key + "=\n")
+		}
+		for _, v := range f.Values {
+			b.WriteString(f.Key + "=" + v + "\n")
+		}
+	}
+	return []byte(b.String())
 }
 
-// Install writes the unit (0644: units carry no secrets), reloads systemd
-// and checks that it loaded.
+// fragment finds what the drop-in extends: the vendor or admin fragment
+// systemd loaded (its path), or none (base: airctl writes its base unit
+// unless a unit file is already in the admin directory).
+func (b *Backend) fragment(ctx context.Context, name string) (frag string, base bool, err error) {
+	st, err := b.Units.Status(ctx, name)
+	if errors.Is(err, fault.NotFound) || (err == nil && (st.LoadState == "not-found" || st.FragmentPath == "")) {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if st.FragmentPath == path.Join(b.UnitFiles.Dir(), name) {
+		return "", true, nil
+	}
+	return st.FragmentPath, false, nil
+}
+
+// Verify checks the drop-in on top of the fragment it will extend.
+func (b *Backend) Verify(ctx context.Context, a port.Artifact) error {
+	frag, _, err := b.fragment(ctx, a.Name)
+	if err != nil {
+		return err
+	}
+	return b.UnitFiles.Verify(ctx, a.Name, frag, a.Body)
+}
+
+// Install writes the drop-in (0644: it carries no secrets), the base unit
+// when the unit has no fragment, reloads systemd over D-Bus and checks
+// that the unit loaded.
 func (b *Backend) Install(ctx context.Context, a port.Artifact) error {
-	if err := b.UnitFiles.Write(a.Name, a.Body, 0o644); err != nil {
+	_, base, err := b.fragment(ctx, a.Name)
+	if err != nil {
+		return err
+	}
+	if err := b.UnitFiles.Write(a.Name, a.Body, base); err != nil {
 		return err
 	}
 	if err := b.Units.DaemonReload(ctx); err != nil {
@@ -62,11 +117,21 @@ func (b *Backend) Install(ctx context.Context, a port.Artifact) error {
 	return nil
 }
 
+// Remove deletes airctl's drop-in (and base unit) and reloads systemd.
 func (b *Backend) Remove(ctx context.Context, name string) error {
 	if err := b.UnitFiles.Remove(name); err != nil && !errors.Is(err, fault.NotFound) {
 		return err
 	}
 	return b.Units.DaemonReload(ctx)
+}
+
+// Current returns airctl's drop-in for name (nil: none).
+func (b *Backend) Current(ctx context.Context, name string) ([]byte, error) {
+	text, _, err := b.UnitFiles.Read(name)
+	if errors.Is(err, fault.NotFound) {
+		return nil, nil
+	}
+	return text, err
 }
 
 func (b *Backend) Start(ctx context.Context, name string) (port.JobResult, error) {
@@ -89,7 +154,7 @@ func (b *Backend) SetEnabled(ctx context.Context, name string, on bool) error {
 }
 
 // Observe reads the unit's D-Bus properties and the digest of airctl's
-// unit file.
+// drop-in; DropIns lists the other drop-ins (airctl's own is not drift).
 func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation, error) {
 	if s.Unit.Name == "" {
 		return port.Observation{}, nil
@@ -101,7 +166,7 @@ func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation
 	o := port.Observation{
 		Present:   err == nil && st.LoadState != "" && st.LoadState != "not-found",
 		LoadState: st.LoadState, ActiveState: st.ActiveState, SubState: st.SubState, UnitFileState: st.UnitFileState,
-		FragmentPath: st.FragmentPath, DropIns: st.DropInPaths, ExecStart: st.ExecStart, User: st.User, Group: st.Group,
+		FragmentPath: st.FragmentPath, DropIns: b.foreign(s.Unit.Name, st.DropInPaths), ExecStart: st.ExecStart, User: st.User, Group: st.Group,
 		WorkingDir: st.WorkingDir, MainPID: st.MainPID, NRestarts: st.NRestarts, ExecMainStatus: st.ExecMainStatus,
 	}
 	if text, _, err := b.UnitFiles.Read(s.Unit.Name); err == nil {
@@ -112,50 +177,18 @@ func (b *Backend) Observe(ctx context.Context, s service.Spec) (port.Observation
 	return o, nil
 }
 
-// ReadArtifact reads the fragment systemd loaded for name: airctl's unit
-// directory or a vendor directory (/lib/systemd/system, /usr/lib/...).
-func (b *Backend) ReadArtifact(ctx context.Context, name string) (port.Original, error) {
-	if text, _, err := b.UnitFiles.Read(name); err == nil {
-		return port.Original{Name: name, Body: text, Path: path.Join(b.UnitFiles.Dir(), name)}, nil
-	} else if !errors.Is(err, fault.NotFound) {
-		return port.Original{}, err
-	}
-	st, err := b.Units.Status(ctx, name)
-	if err != nil {
-		return port.Original{}, err
-	}
-	frag := st.FragmentPath
-	if st.LoadState == "not-found" || frag == "" {
-		return port.Original{}, fmt.Errorf("unit %s: %w", name, fault.NotFound)
-	}
-	if !vendorDir(frag) || path.Base(frag) != name {
-		return port.Original{}, fmt.Errorf("unit %s is loaded from %s, which airctl does not take over", name, frag)
-	}
-	text, _, err := b.FS.ReadFile(frag, 1<<20)
-	if err != nil {
-		return port.Original{}, err
-	}
-	return port.Original{Name: name, Body: text, Path: frag, Vendor: true}, nil
-}
-
-// Restore removes airctl's unit when the original is a vendor unit (systemd
-// then loads it again), otherwise reinstalls the original text.
-func (b *Backend) Restore(ctx context.Context, o port.Original) error {
-	if vendorDir(o.Path) {
-		return b.Remove(ctx, o.Name)
-	}
-	return b.Install(ctx, port.Artifact{Name: o.Name, Body: o.Body, Digest: service.TextDigest(o.Body)})
-}
-
-func vendorDir(p string) bool {
-	for _, d := range []string{"/lib/systemd/system/", "/usr/lib/systemd/system/"} {
-		if strings.HasPrefix(p, d) && !strings.Contains(strings.TrimPrefix(p, d), "/") {
-			return true
-		}
-	}
-	return false
-}
-
 func (b *Backend) Logs(ctx context.Context, name string, lines int) ([]string, error) {
 	return b.UnitFiles.Logs(ctx, name, lines)
+}
+
+// foreign drops airctl's own drop-in from the unit's drop-in paths.
+func (b *Backend) foreign(name string, paths []string) []string {
+	own := b.UnitFiles.DropInPath(name)
+	var out []string
+	for _, p := range paths {
+		if p != own {
+			out = append(out, p)
+		}
+	}
+	return out
 }

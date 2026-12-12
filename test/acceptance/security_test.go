@@ -57,30 +57,33 @@ func TestSEC_C1c_WhoamiRoles(t *testing.T) {
 	}
 }
 
-func TestSEC_C2_RestoreOnlyRegisteredBackup(t *testing.T) {
+// SEC-C2: airctl never writes a unit it does not own. Adopting and
+// installing leaves the vendor unit byte for byte; uninstall removes only
+// airctl's drop-in and leaves another administrator's drop-in in place.
+func TestSEC_C2_VendorUnitNeverWritten(t *testing.T) {
 	orig := "[Unit]\nDescription=external c2\n[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	writeUnit(t, "extc2.service", orig)
+	if err := os.MkdirAll("/etc/systemd/system/extc2.service.d", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	foreign := "/etc/systemd/system/extc2.service.d/10-local.conf"
+	if err := os.WriteFile(foreign, []byte("[Unit]\nDocumentation=man:true(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ok(t, "adm1", "service", "create", "extc2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "adm1", "service", "adopt", "extc2.service", "--name", "extc2", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "install", "extc2", "--yes")
-	installed := readFile(t, "/etc/systemd/system/extc2.service")
-	backups, _ := filepath.Glob(root + "/.system/state/unit-backups/extc2-*.service")
-	if len(backups) != 1 {
-		t.Fatalf("backups %v", backups)
+	if readFile(t, "/etc/systemd/system/extc2.service") != orig {
+		t.Fatal("vendor unit written")
 	}
-	good := readFile(t, backups[0])
-	if err := os.WriteFile(backups[0], append([]byte(good), 'X'), 0o600); err != nil {
-		t.Fatal(err)
+	ok(t, "adm1", "service", "uninstall", "extc2", "--yes")
+	if readFile(t, "/etc/systemd/system/extc2.service") != orig || !exists(foreign) {
+		t.Fatal("uninstall touched files airctl does not own")
 	}
-	deny(t, api.CodeUnsafe, "adm1", "service", "restore", "extc2", "--yes")
-	if readFile(t, "/etc/systemd/system/extc2.service") != installed {
-		t.Fatal("unit changed by a refused restore")
+	if exists("/etc/systemd/system/extc2.service.d/50-airctl.conf") {
+		t.Fatal("airctl drop-in kept")
 	}
-	_ = os.WriteFile(backups[0], []byte(good), 0o600)
-	ok(t, "adm1", "service", "restore", "extc2", "--yes")
-	if got := readFile(t, "/etc/systemd/system/extc2.service"); got != orig {
-		t.Fatalf("restored %q", got)
-	}
+	_ = os.RemoveAll("/etc/systemd/system/extc2.service.d")
 }
 
 func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
@@ -243,7 +246,7 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 	ok(t, "alice", "service", "create", "m3", "--kind", "server", "--exec", "/usr/bin/echo", "--exec", "password=s3cr3t-value",
 		"--restart", "no", "--yes")
 	ok(t, "alice", "service", "install", "m3", "--yes")
-	if m, _ := stat(t, "/etc/systemd/system/m3.service"); m != 0o644 {
+	if m, _ := stat(t, "/etc/systemd/system/m3.service.d/50-airctl.conf"); m != 0o644 {
 		t.Fatalf("unit mode %o (units carry no secrets)", m)
 	}
 	deny(t, api.CodeDenied, "alice", "service", "unit", "m3")

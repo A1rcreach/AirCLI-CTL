@@ -41,9 +41,6 @@ CREATE TABLE approvals(
   reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE artifact_originals(     -- adopt 时保存的外部 unit 原文（restore 的撤销材料）
-  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
-  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE drift_state(
   service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
   fingerprint TEXT NOT NULL,
@@ -161,7 +158,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` → `artifact_originals`；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
+旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
@@ -178,7 +175,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | service.list / show ★ / status / logs | PublicRead（Scope 裁剪） | | | service 或 none |
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
-| service.adopt / restore / register | AdminOnly（不可下放） | W | | service |
+| service.adopt / register | AdminOnly（不可下放） | W | | service |
 | service.run_as.approve / run_as.revoke / sandbox.approve / sandbox.revoke（`app/service/approval`） | AdminOnly（不可下放） | W | | service |
 | service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
 | reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |

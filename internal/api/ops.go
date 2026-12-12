@@ -26,7 +26,6 @@ const (
 	OpServiceUnit           Op = "service.unit"
 	OpServiceBackup         Op = "service.backup"
 	OpServiceAdopt          Op = "service.adopt"
-	OpServiceRestore        Op = "service.restore"
 	OpServiceRegister       Op = "service.register"
 	OpServiceRunAsApprove   Op = "service.run_as.approve"
 	OpServiceRunAsRevoke    Op = "service.run_as.revoke"
@@ -140,7 +139,6 @@ var Ops = map[Op]Spec{
 	OpServiceUnit:           {New: p[NameParams]()},
 	OpServiceBackup:         {New: p[NameParams]()},
 	OpServiceAdopt:          {New: p[ServiceAdoptParams]()},
-	OpServiceRestore:        {New: p[NameParams]()},
 	OpServiceRegister:       {New: p[ServiceRegisterParams]()},
 	OpServiceRunAsApprove:   {New: p[ApproveRunAsParams]()},
 	OpServiceRunAsRevoke:    {New: p[NameParams]()},

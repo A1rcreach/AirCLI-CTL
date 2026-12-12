@@ -320,7 +320,6 @@ func (e *env) serviceCmd() *cobra.Command {
 		list, statusCmd, logs, unit,
 		name(api.OpServiceBackup, "backup", "archive the service directory as the service user", "back up"),
 		adopt,
-		name(api.OpServiceRestore, "restore", "restore the original unit of an adopted service (admin)", "restore"),
 		register,
 		e.setDesired(),
 		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),

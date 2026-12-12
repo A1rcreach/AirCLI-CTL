@@ -75,7 +75,6 @@ type Store interface {
 type Tx interface {
 	ServiceRepo
 	ApprovalRepo
-	OriginalRepo
 	DriftRepo
 	MonitorRepo
 	NotificationRepo
@@ -108,14 +107,6 @@ type ApprovalRepo interface {
 	GetApproval(svc, kind string) (service.Approval, error)
 	PutApproval(a service.Approval) error
 	DeleteApproval(svc, kind string) error
-}
-
-// OriginalRepo keeps the original text of adopted external units (undo
-// material for restore). Owned by app/service.
-type OriginalRepo interface {
-	GetOriginal(svc string) (service.ArtifactOriginal, error)
-	PutOriginal(o service.ArtifactOriginal) error
-	DeleteOriginal(svc string) error
 }
 
 // DriftRepo keeps the last drift found per service. Owned by app/reconcile.

@@ -13,22 +13,12 @@ type BackendCaps struct {
 	Observe                                             bool
 }
 
-// Artifact is what a backend puts on the system for a spec.
+// Artifact is what a backend puts on the system for a spec: for systemd
+// the drop-in with airctl's overrides of the unit.
 type Artifact struct {
 	Name   string // unit name
-	Body   []byte // unit text
+	Body   []byte // drop-in text
 	Digest string // sha256 of Body
-}
-
-// Original is an external artifact as found (adopt saves it; restore
-// puts it back).
-type Original struct {
-	Name string
-	Body []byte
-	Path string
-	// Vendor: the original lives outside the admin unit directory, so
-	// removing airctl's artifact restores it.
-	Vendor bool
 }
 
 // Observation is backend-neutral live state.
@@ -66,18 +56,16 @@ type Backend interface {
 	Verify(ctx context.Context, a Artifact) error
 	// Install writes the artifact atomically and makes the runtime load it.
 	Install(ctx context.Context, a Artifact) error
-	// Remove deletes airctl's artifact and makes the runtime forget it.
+	// Remove deletes airctl's artifact and makes the runtime reload; a
+	// vendor unit is then back to its own settings.
 	Remove(ctx context.Context, name string) error
 	Start(ctx context.Context, name string) (JobResult, error)
 	Stop(ctx context.Context, name string) (JobResult, error)
 	Restart(ctx context.Context, name string) (JobResult, error)
 	SetEnabled(ctx context.Context, name string, on bool) error
 	Observe(ctx context.Context, s service.Spec) (Observation, error)
-	// ReadArtifact reads the artifact the runtime currently uses for name.
-	ReadArtifact(ctx context.Context, name string) (Original, error)
-	// Restore puts an original back: a vendor original by removing
-	// airctl's artifact, any other by reinstalling its body.
-	Restore(ctx context.Context, o Original) error
+	// Current returns airctl's artifact for name as installed (nil: none).
+	Current(ctx context.Context, name string) ([]byte, error)
 	Logs(ctx context.Context, name string, lines int) ([]string, error)
 }
 

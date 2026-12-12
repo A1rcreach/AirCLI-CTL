@@ -173,7 +173,7 @@ daemon.handleConn
 |---|---|---|
 | `app/policy` | `policy.*`（除 explain）、`system.whoami` | policy、policy_grants |
 | `app/dispatch` | `policy.explain` | — |
-| `app/service` | `service.*`（除审批）、`system.status` | services、artifact_originals |
+| `app/service` | `service.*`（除审批）、`system.status` | services |
 | `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
 | `app/reconcile` | `reconcile.*` | drift_state |
 | `app/monitor` | `monitor.*` | monitor_items、monitor_findings、monitor_scans |

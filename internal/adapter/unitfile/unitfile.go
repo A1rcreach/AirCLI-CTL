@@ -1,5 +1,7 @@
-// Package unitfile reads and writes unit files under /etc/systemd/system,
-// verifies them with systemd-analyze and reads journald logs as JSON.
+// Package unitfile keeps airctl's drop-ins (and, for units without a
+// fragment of their own, airctl's minimal base units) under
+// /etc/systemd/system, verifies them with systemd-analyze and reads
+// journald logs as JSON.
 package unitfile
 
 import (
@@ -7,9 +9,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
@@ -18,6 +22,26 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
+
+// DropIn is the file name of airctl's drop-in inside <unit>.d/.
+const DropIn = "50-airctl.conf"
+
+// baseMarker opens every base unit airctl writes; Remove deletes a unit
+// file only when it starts with it.
+const baseMarker = "# airctl base unit"
+
+// Base is the minimal base unit of a unit without a fragment of its own:
+// systemd does not load a unit that has drop-ins only (verified on the
+// harness, systemd 257: LoadState=not-found), so the base gives it a
+// fragment; every setting still lives in the drop-in. [Install] is here
+// because systemctl enable reads it from the fragment.
+func Base(unit string) []byte {
+	return []byte(baseMarker + "; settings live in " + unit + ".d/" + DropIn + ". Do not edit.\n" +
+		"[Unit]\nDescription=airctl managed service " + unit + "\n\n[Install]\nWantedBy=multi-user.target\n")
+}
+
+// IsBase reports whether a unit file is an airctl base unit.
+func IsBase(text []byte) bool { return bytes.HasPrefix(text, []byte(baseMarker)) }
 
 // Store implements port.UnitFiles.
 type Store struct {
@@ -31,47 +55,120 @@ var _ port.UnitFiles = (*Store)(nil)
 // Dir returns the unit directory.
 func (s *Store) Dir() string { return s.UnitDir }
 
-func (s *Store) path(unit string) (string, error) {
+// DropInPath is <dir>/<unit>.d/50-airctl.conf.
+func (s *Store) DropInPath(unit string) string { return path.Join(s.UnitDir, unit+".d", DropIn) }
+
+func (s *Store) paths(unit string) (frag, dir, file string, err error) {
 	if err := validate.UnitName(unit); err != nil {
-		return "", err
+		return "", "", "", err
 	}
-	return path.Join(s.UnitDir, unit), nil
+	dir = path.Join(s.UnitDir, unit+".d")
+	return path.Join(s.UnitDir, unit), dir, path.Join(dir, DropIn), nil
 }
 
-// Read returns the unit file content and mode.
+// Read returns airctl's drop-in and its mode.
 func (s *Store) Read(unit string) ([]byte, uint32, error) {
-	p, err := s.path(unit)
+	_, _, p, err := s.paths(unit)
 	if err != nil {
 		return nil, 0, err
 	}
 	b, st, err := fsx.ReadFileAt(p, 1<<20)
 	if fsx.IsNotExist(err) {
-		return nil, 0, fmt.Errorf("unit file %s: %w", unit, fault.NotFound)
+		return nil, 0, fmt.Errorf("drop-in of %s: %w", unit, fault.NotFound)
 	}
 	return b, st.Mode & 0o7777, err
 }
 
-// Write atomically writes a unit file owned by root.
-func (s *Store) Write(unit string, data []byte, mode uint32) error {
-	p, err := s.path(unit)
+// Write atomically writes the drop-in (and the base unit when asked and
+// no unit file is there).
+func (s *Store) Write(unit string, dropIn []byte, base bool) error {
+	frag, _, _, err := s.paths(unit)
 	if err != nil {
 		return err
 	}
-	return fsx.WriteFileAt(p, data, mode, 0, 0)
+	d, err := fsx.OpenDir(s.UnitDir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if base {
+		ok, err := fsx.Exists(frag)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if err := d.WriteFile(unit, Base(unit), 0o644, 0, 0); err != nil {
+				return err
+			}
+		}
+	}
+	sub, _, err := d.EnsureDir(unit+".d", 0o755, 0, 0)
+	if err != nil {
+		return err
+	}
+	defer sub.Close()
+	return sub.WriteFile(DropIn, dropIn, 0o644, 0, 0)
 }
 
-// Remove deletes a unit file.
+// Remove deletes the drop-in, its directory when empty, and airctl's base
+// unit. Absent files are not an error.
 func (s *Store) Remove(unit string) error {
-	p, err := s.path(unit)
+	frag, _, _, err := s.paths(unit)
 	if err != nil {
 		return err
 	}
-	return fsx.RemoveAt(p)
+	d, err := fsx.OpenDir(s.UnitDir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if sub, err := d.OpenDir(unit + ".d"); err == nil {
+		err := sub.Remove(DropIn)
+		names, _ := sub.Names()
+		sub.Close()
+		if err != nil && !fsx.IsNotExist(err) {
+			return err
+		}
+		if len(names) == 0 {
+			if err := d.RemoveDir(unit + ".d"); err != nil && !fsx.IsNotExist(err) {
+				return err
+			}
+		}
+	} else if !fsx.IsNotExist(err) {
+		return err
+	}
+	text, _, err := fsx.ReadFileAt(frag, 1<<20)
+	if fsx.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if IsBase(text) {
+		return d.Remove(unit)
+	}
+	return nil
 }
 
-// Verify runs systemd-analyze verify on a private copy named like the unit.
-func (s *Store) Verify(ctx context.Context, unit string, data []byte) error {
-	if _, err := s.path(unit); err != nil {
+// Verify runs systemd-analyze verify on a private copy: the fragment
+// (vendor file, the admin unit file or airctl's base) named like the unit
+// with the drop-in beside it in <unit>.d/.
+func (s *Store) Verify(ctx context.Context, unit, fragment string, dropIn []byte) error {
+	frag, _, _, err := s.paths(unit)
+	if err != nil {
+		return err
+	}
+	var text []byte
+	switch {
+	case fragment != "":
+		text, _, err = fsx.ReadFileAt(fragment, 1<<20)
+	default:
+		text, _, err = fsx.ReadFileAt(frag, 1<<20)
+		if fsx.IsNotExist(err) {
+			text, err = Base(unit), nil
+		}
+	}
+	if err != nil {
 		return err
 	}
 	d, err := fsx.OpenDir(s.ScratchDir)
@@ -85,19 +182,27 @@ func (s *Store) Verify(ctx context.Context, unit string, data []byte) error {
 		return err
 	}
 	defer func() { vd.Close(); _ = d.RemoveTree(sub) }()
-	if err := vd.CreateExcl(unit, data, 0o600, 0, 0); err != nil {
+	if err := vd.CreateExcl(unit, text, 0o600, 0, 0); err != nil {
+		return err
+	}
+	dd, _, err := vd.EnsureDir(unit+".d", 0o700, 0, 0)
+	if err != nil {
+		return err
+	}
+	defer dd.Close()
+	if err := dd.CreateExcl(DropIn, dropIn, 0o600, 0, 0); err != nil {
 		return err
 	}
 	res, err := execx.Run(ctx, []string{"/usr/bin/systemd-analyze", "verify", "--man=no", path.Join(s.ScratchDir, sub, unit)}, execx.Options{Timeout: time.Minute})
 	if err != nil {
-		return fmt.Errorf("unit verification failed: %s", bytes.TrimSpace(append(res.Stderr, res.Stdout...)))
+		return errors.New("unit verification failed: " + strings.TrimSpace(string(append(res.Stderr, res.Stdout...))))
 	}
 	return nil
 }
 
 // Logs returns the last lines of the unit's journal (MESSAGE fields).
 func (s *Store) Logs(ctx context.Context, unit string, lines int) ([]string, error) {
-	if _, err := s.path(unit); err != nil {
+	if err := validate.UnitName(unit); err != nil {
 		return nil, err
 	}
 	res, err := execx.Run(ctx, []string{"/usr/bin/journalctl", "-u", unit, "-o", "json", "--no-pager", "-n", strconv.Itoa(lines)}, execx.Options{Timeout: time.Minute})

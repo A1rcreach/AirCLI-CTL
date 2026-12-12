@@ -62,9 +62,6 @@ CREATE TABLE approvals(
   reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE artifact_originals(
-  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
-  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE drift_state(
   service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
   fingerprint TEXT NOT NULL,
@@ -390,7 +387,7 @@ func (t *txn) DeleteService(name string, expect int64) error {
 	return nil
 }
 
-// ---- approvals / originals ----
+// ---- approvals ----
 
 func (t *txn) GetApproval(svc, kind string) (service.Approval, error) {
 	var a service.Approval
@@ -408,26 +405,6 @@ ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=
 
 func (t *txn) DeleteApproval(svc, kind string) error {
 	_, err := t.exec(`DELETE FROM approvals WHERE service=? AND kind=?`, svc, kind)
-	return err
-}
-
-func (t *txn) GetOriginal(svc string) (service.ArtifactOriginal, error) {
-	var b service.ArtifactOriginal
-	err := t.tx.QueryRow(`SELECT service,unit,sha256,path,created_at FROM artifact_originals WHERE service=?`, svc).
-		Scan(&b.Service, &b.Unit, &b.SHA256, &b.Path, &b.CreatedAt)
-	return b, notFound(err)
-}
-
-func (t *txn) PutOriginal(b service.ArtifactOriginal) error {
-	_, err := t.exec(`INSERT INTO artifact_originals(service,unit,sha256,path,created_at) VALUES(?,?,?,?,?)`, b.Service, b.Unit, b.SHA256, b.Path, b.CreatedAt)
-	if err != nil {
-		return fmt.Errorf("%w: original artifact for %s exists", fault.Conflict, b.Service)
-	}
-	return nil
-}
-
-func (t *txn) DeleteOriginal(svc string) error {
-	_, err := t.exec(`DELETE FROM artifact_originals WHERE service=?`, svc)
 	return err
 }
 

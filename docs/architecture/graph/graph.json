@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 2956
+      "loc": 3006
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1408
+      "loc": 1406
     },
     {
       "level": 1,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 942
+      "loc": 936
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 34,
-      "loc": 6223
+      "loc": 6337
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10335
+      "loc": 10216
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2312
+      "loc": 2311
     },
     {
       "level": 7,
@@ -228,12 +228,12 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 98,
+      "loc": 97,
       "testLoc": 54,
       "files": [
         {
           "name": "nohup.go",
-          "loc": 98
+          "loc": 97
         }
       ],
       "imports": 5,
@@ -249,13 +249,13 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/backend",
-      "doc": "Package systemd is the systemd service backend: it renders the contract with domain/unit and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 161,
+      "doc": "Package systemd is the systemd service backend: it renders the overrides domain/unit derives from the contract as a drop-in and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
+      "loc": 194,
       "testLoc": 0,
       "files": [
         {
           "name": "systemd.go",
-          "loc": 161
+          "loc": 194
         }
       ],
       "imports": 4,
@@ -558,7 +558,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1385,
+      "loc": 1362,
       "testLoc": 229,
       "files": [
         {
@@ -571,7 +571,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 1055
+          "loc": 1032
         }
       ],
       "external": [
@@ -722,17 +722,17 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/unitfile",
-      "doc": "Package unitfile reads and writes unit files under /etc/systemd/system, verifies them with systemd-analyze and reads journald logs as JSON.",
-      "loc": 135,
+      "doc": "Package unitfile keeps airctl's drop-ins (and, for units without a fragment of their own, airctl's minimal base units) under /etc/systemd/system, verifies them with systemd-analyze and reads journald logs as JSON.",
+      "loc": 240,
       "testLoc": 15,
       "files": [
         {
           "name": "unitfile.go",
-          "loc": 135
+          "loc": 240
         }
       ],
       "imports": 5,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 174,
       "y": 22.2,
       "z": 282
@@ -745,7 +745,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1192,
+      "loc": 1190,
       "testLoc": 79,
       "files": [
         {
@@ -762,7 +762,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 900
+          "loc": 898
         },
         {
           "name": "wire.go",
@@ -1222,7 +1222,7 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
-      "loc": 1890,
+      "loc": 1771,
       "testLoc": 62,
       "files": [
         {
@@ -1239,19 +1239,19 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 429
+          "loc": 437
         },
         {
           "name": "module.go",
-          "loc": 259
+          "loc": 256
         },
         {
           "name": "origin.go",
-          "loc": 262
+          "loc": 135
         },
         {
           "name": "query.go",
-          "loc": 299
+          "loc": 302
         },
         {
           "name": "spec.go",
@@ -1432,7 +1432,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1536,
+      "loc": 1535,
       "testLoc": 119,
       "files": [
         {
@@ -1461,7 +1461,7 @@
         },
         {
           "name": "service.go",
-          "loc": 329
+          "loc": 328
         }
       ],
       "external": [
@@ -1641,12 +1641,12 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 59,
+      "loc": 56,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 59
+          "loc": 56
         }
       ],
       "imports": 0,
@@ -1755,7 +1755,7 @@
       "group": "domain",
       "module": "domain/service",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 700,
+      "loc": 691,
       "testLoc": 194,
       "files": [
         {
@@ -1768,7 +1768,7 @@
         },
         {
           "name": "spec.go",
-          "loc": 321
+          "loc": 312
         },
         {
           "name": "validate.go",
@@ -1832,13 +1832,13 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/unit",
-      "doc": "Package unit translates a service contract into a hardened systemd unit text.",
-      "loc": 141,
-      "testLoc": 85,
+      "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
+      "loc": 153,
+      "testLoc": 105,
       "files": [
         {
           "name": "unit.go",
-          "loc": 141
+          "loc": 153
         }
       ],
       "imports": 1,
@@ -1921,7 +1921,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 942,
+      "loc": 936,
       "testLoc": 0,
       "files": [
         {
@@ -1930,7 +1930,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 87
+          "loc": 75
         },
         {
           "name": "channel.go",
@@ -1982,11 +1982,11 @@
         },
         {
           "name": "repo.go",
-          "loc": 238
+          "loc": 229
         },
         {
           "name": "units.go",
-          "loc": 96
+          "loc": 111
         },
         {
           "name": "watch.go",
@@ -2246,7 +2246,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1271,
+      "loc": 1321,
       "testLoc": 0,
       "files": [
         {
@@ -2279,10 +2279,10 @@
         },
         {
           "name": "units.go",
-          "loc": 301
+          "loc": 351
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 2,
       "x": -20.7,
       "y": 80.5,
@@ -2344,7 +2344,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
       "loc": 284,
-      "testLoc": 1910,
+      "testLoc": 1904,
       "files": [
         {
           "name": "world.go",
@@ -3781,6 +3781,10 @@
     },
     {
       "from": "internal/testkit/fakes",
+      "to": "internal/adapter/unitfile"
+    },
+    {
+      "from": "internal/testkit/fakes",
       "to": "internal/domain/account"
     },
     {
@@ -3918,9 +3922,9 @@
   ],
   "stats": {
     "packages": 87,
-    "loc": 28272,
-    "testLoc": 6398,
-    "edges": 377,
+    "loc": 28308,
+    "testLoc": 6412,
+    "edges": 378,
     "violations": 0,
     "unassigned": 0
   }

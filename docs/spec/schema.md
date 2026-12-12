@@ -31,9 +31,6 @@ CREATE TABLE approvals(
   reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE artifact_originals(
-  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
-  unit TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE drift_state(
   service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
   fingerprint TEXT NOT NULL,

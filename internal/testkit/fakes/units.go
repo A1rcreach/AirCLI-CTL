@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -44,8 +45,18 @@ func (u *Units) st(unit string) *port.UnitStatus {
 }
 
 func (u *Units) has(unit string) bool {
-	_, _, err := u.Files.Read(unit)
+	_, err := u.Files.Fragment(unit)
 	return err == nil
+}
+
+// text is the unit as systemd sees it: fragment, then airctl's drop-in.
+func (u *Units) text(unit string) string {
+	frag, _ := u.Files.Fragment(unit)
+	drop, _, err := u.Files.Read(unit)
+	if err != nil {
+		return string(frag)
+	}
+	return string(frag) + "\n" + string(drop)
 }
 
 // DaemonReload counts a daemon-reload.
@@ -129,8 +140,7 @@ func (u *Units) spawn(unit string, s *port.UnitStatus) {
 	if s.MainPID != 0 {
 		delete(u.Procs, s.MainPID)
 	}
-	text, _, _ := u.Files.Read(unit)
-	user, group, _ := unitConfig(string(text))
+	user, group, _ := unitConfig(u.text(unit))
 	var uid, gid uint32
 	if u.Identity != nil {
 		uid, gid = u.Identity(user, group)
@@ -200,9 +210,12 @@ func (u *Units) Status(ctx context.Context, unit string) (port.UnitStatus, error
 	}
 	s := *u.st(unit)
 	s.LoadState = "loaded"
-	text, _, _ := u.Files.Read(unit)
-	s.User, s.Group, s.ExecStart = unitConfig(string(text))
+	s.User, s.Group, s.ExecStart = unitConfig(u.text(unit))
 	s.FragmentPath = path.Join(u.Files.UnitDir, unit)
+	s.DropInPaths = nil
+	if _, _, err := u.Files.Read(unit); err == nil {
+		s.DropInPaths = []string{u.Files.DropInPath(unit)}
+	}
 	if s.FragmentPath == "" {
 		s.FragmentPath = "/etc/systemd/system/" + unit
 	}
@@ -241,7 +254,10 @@ func (u *Units) RunTransient(ctx context.Context, name string, argv []string, en
 	return "done", 0, nil
 }
 
-// UnitFiles is an in-memory unit directory backed by Files.
+// UnitFiles is an in-memory admin unit directory backed by Files: unit
+// files (vendor stand-ins written by tests, or airctl's base units) and
+// airctl's drop-ins in <unit>.d/, laid out exactly as adapter/unitfile
+// does.
 type UnitFiles struct {
 	FS      *Files
 	UnitDir string
@@ -254,6 +270,8 @@ func NewUnitFiles(fs *Files, dir string) *UnitFiles {
 	return &UnitFiles{FS: fs, UnitDir: dir, Invalid: map[string]bool{}, Journal: map[string][]string{}}
 }
 
+// names lists the units that have a fragment (systemd ignores a unit with
+// drop-ins only).
 func (uf *UnitFiles) names() []string {
 	uf.FS.mu.Lock()
 	defer uf.FS.mu.Unlock()
@@ -270,25 +288,57 @@ func (uf *UnitFiles) names() []string {
 // Dir returns the unit dir.
 func (uf *UnitFiles) Dir() string { return uf.UnitDir }
 
-// Read reads a unit.
+// DropInPath is airctl's drop-in of unit.
+func (uf *UnitFiles) DropInPath(unit string) string {
+	return path.Join(uf.UnitDir, unit+".d", unitfile.DropIn)
+}
+
+// Fragment reads the unit file (vendor stand-in or base).
+func (uf *UnitFiles) Fragment(unit string) ([]byte, error) {
+	b, _, err := uf.FS.ReadFile(path.Join(uf.UnitDir, unit), 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nf(unit)
+	}
+	return b, err
+}
+
+// Read reads airctl's drop-in.
 func (uf *UnitFiles) Read(unit string) ([]byte, uint32, error) {
-	b, fi, err := uf.FS.ReadFile(path.Join(uf.UnitDir, unit), 1<<20)
+	b, fi, err := uf.FS.ReadFile(uf.DropInPath(unit), 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, nf(unit)
 	}
 	return b, fi.Mode, err
 }
 
-// Write writes a unit.
-func (uf *UnitFiles) Write(unit string, data []byte, mode uint32) error {
-	return uf.FS.WriteFile(path.Join(uf.UnitDir, unit), data, mode, 0, 0)
+// Write writes the drop-in and, with base, the base unit when no unit file
+// is there.
+func (uf *UnitFiles) Write(unit string, dropIn []byte, base bool) error {
+	if base {
+		if _, err := uf.Fragment(unit); err != nil {
+			if err := uf.FS.WriteFile(path.Join(uf.UnitDir, unit), unitfile.Base(unit), 0o644, 0, 0); err != nil {
+				return err
+			}
+		}
+	}
+	if err := uf.FS.EnsureDir(path.Join(uf.UnitDir, unit+".d"), 0o755, 0, 0); err != nil {
+		return err
+	}
+	return uf.FS.WriteFile(uf.DropInPath(unit), dropIn, 0o644, 0, 0)
 }
 
-// Remove removes a unit.
-func (uf *UnitFiles) Remove(unit string) error { return uf.FS.Remove(path.Join(uf.UnitDir, unit)) }
+// Remove removes the drop-in and airctl's base unit.
+func (uf *UnitFiles) Remove(unit string) error {
+	_ = uf.FS.Remove(uf.DropInPath(unit))
+	_ = uf.FS.Remove(path.Join(uf.UnitDir, unit+".d"))
+	if b, err := uf.Fragment(unit); err == nil && unitfile.IsBase(b) {
+		return uf.FS.Remove(path.Join(uf.UnitDir, unit))
+	}
+	return nil
+}
 
 // Verify fails for units in Invalid.
-func (uf *UnitFiles) Verify(ctx context.Context, unit string, data []byte) error {
+func (uf *UnitFiles) Verify(ctx context.Context, unit, fragment string, dropIn []byte) error {
 	if uf.Invalid[unit] {
 		return errors.New("verification failed")
 	}

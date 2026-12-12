@@ -58,7 +58,6 @@
  "cli.cmd.airctl.service.logs": "recent journal lines (secrets redacted)",
  "cli.cmd.airctl.service.register": "record a service airctl only supervises (admin)",
  "cli.cmd.airctl.service.restart": "restart the unit",
- "cli.cmd.airctl.service.restore": "restore the original unit of an adopted service (admin)",
  "cli.cmd.airctl.service.run-as": "run-as exceptions",
  "cli.cmd.airctl.service.run-as.approve": "approve the contract's run-as identity (admin)",
  "cli.cmd.airctl.service.run-as.revoke": "revoke the run-as exception",

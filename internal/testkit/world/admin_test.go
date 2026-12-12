@@ -159,7 +159,11 @@ func TestAptInstallRunsTransientUnit(t *testing.T) {
 	}
 }
 
-func TestAdoptAndRestore(t *testing.T) { // SEC-C2
+// Adoption never touches the vendor unit: install adds airctl's drop-in
+// (list settings reset first), uninstall removes it and the unit is back to
+// its vendor settings. No base unit is written over a unit that has a
+// fragment.
+func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 	w := New(t)
 	orig := "[Service]\nExecStart=/usr/bin/legacy\n"
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte(orig), 0o644, 0, 0)
@@ -169,29 +173,19 @@ func TestAdoptAndRestore(t *testing.T) { // SEC-C2
 	}
 	w.Must("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Unit: "legacy.service", Name: "legacy", Kind: "server"}, nil)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "legacy"}, nil)
-	got, _, _ := w.UnitFiles.Read("legacy.service")
-	if string(got) == orig {
-		t.Fatal("install did not replace the adopted unit")
+	if got, _ := w.UnitFiles.Fragment("legacy.service"); string(got) != orig {
+		t.Fatalf("install changed the vendor unit: %q", got)
 	}
-	// tampering with the stored backup is detected
-	var backup string
-	for p := range w.Files.M {
-		if strings.HasPrefix(p, w.Layout.UnitBackups()+"/legacy-") {
-			backup = p
-		}
+	drop, mode, err := w.UnitFiles.Read("legacy.service")
+	if err != nil || mode != 0o644 || !strings.Contains(string(drop), "ExecStart=\nExecStart=") {
+		t.Fatalf("drop-in %o %v:\n%s", mode, err, drop)
 	}
-	if backup == "" {
-		t.Fatal("no unit backup")
+	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "legacy"}, nil)
+	if _, _, err := w.UnitFiles.Read("legacy.service"); err == nil {
+		t.Fatal("drop-in left after uninstall")
 	}
-	_ = w.Files.WriteFile(backup, []byte("[Service]\nExecStart=/tmp/evil\n"), 0o600, 0, 0)
-	if err := w.As("alice", api.OpServiceRestore, api.NameParams{Name: "legacy"}, nil); Code(err) != api.CodeUnsafe && Code(err) != api.CodeConflict {
-		t.Fatalf("tampered backup restored: %v", err)
-	}
-	_ = w.Files.WriteFile(backup, []byte(orig), 0o600, 0, 0)
-	w.Must("alice", api.OpServiceRestore, api.NameParams{Name: "legacy"}, nil)
-	got, _, _ = w.UnitFiles.Read("legacy.service")
-	if string(got) != orig {
-		t.Fatalf("restored %q", got)
+	if got, _ := w.UnitFiles.Fragment("legacy.service"); string(got) != orig {
+		t.Fatalf("vendor unit after uninstall: %q", got)
 	}
 }
 

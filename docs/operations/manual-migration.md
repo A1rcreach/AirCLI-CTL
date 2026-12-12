@@ -162,3 +162,13 @@ CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at
 ```sql
 ALTER TABLE ssh_keys RENAME TO sshkeys;
 ```
+
+### 7.4 systemd unit 改为 drop-in，删除表 `artifact_originals`
+
+airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收编 unit 的原文；`service restore` 操作已删除（收编服务 `service uninstall` 即删除 airctl 的 drop-in，厂商 unit 原样生效）。已有 Go 版数据库和主机按下面手工处理（root，守护进程停止时）：
+
+1. 记下仍处于收编状态的服务：`sqlite3 /aircreach/.system/state/airctl.db "SELECT service, unit, path FROM artifact_originals;"`
+2. 对每个收编服务，把旧版写进 `/etc/systemd/system/<unit>` 的整份 unit 换回厂商原文：`path` 在 `/lib/systemd/system` 或 `/usr/lib/systemd/system` 下的，直接 `rm /etc/systemd/system/<unit>`；其他的用 `/aircreach/.system/state/unit-backups/<服务名>-<sha256 前 16 位>.service` 覆盖回 `/etc/systemd/system/<unit>`（先 `sha256sum` 核对与表里 `sha256` 一致）。
+3. 对 airctl 原生服务，旧版的整份 unit `/etc/systemd/system/<服务名>.service` 首行是 `# Managed by airctl`；删除它即可，新版下一次 `service install` 会写底座 unit 与 `<服务名>.service.d/50-airctl.conf`。
+4. 删表与旧备份目录：`sqlite3 /aircreach/.system/state/airctl.db "DROP TABLE artifact_originals;"`，`rm -r /aircreach/.system/state/unit-backups`。
+5. `systemctl daemon-reload`，启动新版守护进程，对每个已安装的服务执行 `airctl service install NAME` 重新落地为 drop-in（收编服务需先重新 `airctl service adopt`）。之后 `airctl reconcile plan` 应无 `unit.file` 漂移。

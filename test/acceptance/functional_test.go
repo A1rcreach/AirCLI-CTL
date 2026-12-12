@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,8 +43,10 @@ func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 	}
 	// F-SVC-3
 	ok(t, "alice", "service", "uninstall", "demo", "--yes")
-	if _, err := os.Stat("/etc/systemd/system/demo.service"); err == nil {
-		t.Fatal("unit kept after uninstall")
+	for _, p := range []string{"/etc/systemd/system/demo.service", "/etc/systemd/system/demo.service.d"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("%s kept after uninstall", p)
+		}
 	}
 	st = decode[api.ServiceInfo](t, ok(t, "alice", "service", "status", "demo"))
 	if st.Installed {
@@ -70,10 +73,10 @@ func TestF_SVC_8_Contract(t *testing.T) {
 		t.Fatalf("show after update: %+v", sh)
 	}
 	ok(t, "alice", "service", "install", "ct", "--yes")
-	if !strings.Contains(readFile(t, "/etc/systemd/system/ct.service"), "1001") {
+	if !strings.Contains(readFile(t, "/etc/systemd/system/ct.service.d/50-airctl.conf"), "1001") {
 		t.Fatal("reinstall did not apply the update")
 	}
-	if m, _ := stat(t, "/etc/systemd/system/ct.service"); m != 0o644 {
+	if m, _ := stat(t, "/etc/systemd/system/ct.service.d/50-airctl.conf"); m != 0o644 {
 		t.Fatalf("unit mode %o", m)
 	}
 	ok(t, "alice", "service", "disable", "ct", "--yes")
@@ -134,22 +137,60 @@ func TestF_SVC_4_ListAllClassifies(t *testing.T) {
 	}
 }
 
-func TestF_SVC_5_AdoptRestore(t *testing.T) {
+// An adopted vendor unit is overridden by airctl's drop-in only: the
+// unit file is never written, and uninstall removes the drop-in so the
+// unit runs with its vendor settings again.
+func TestF_SVC_5_AdoptOverridesWithDropIn(t *testing.T) {
 	orig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	writeUnit(t, "ext5.service", orig)
 	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
-	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
+	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "1000", "--yes")
 	deny(t, api.CodeConflict, "adm1", "service", "install", "ext5", "--yes") // never over an unadopted unit
 	deny(t, api.CodeDenied, "alice", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "install", "ext5", "--yes")
-	if readFile(t, "/etc/systemd/system/ext5.service") == orig {
-		t.Fatal("unit not replaced")
-	}
-	ok(t, "adm1", "service", "restore", "ext5", "--yes")
 	if readFile(t, "/etc/systemd/system/ext5.service") != orig {
-		t.Fatal("original not restored")
+		t.Fatal("install wrote the vendor unit")
 	}
+	drop := readFile(t, "/etc/systemd/system/ext5.service.d/50-airctl.conf")
+	if !strings.Contains(drop, "ExecStart=\nExecStart=") || !strings.Contains(drop, "Environment=\n") {
+		t.Fatalf("drop-in does not reset list settings:\n%s", drop)
+	}
+	ok(t, "adm1", "service", "start", "ext5", "--yes")
+	if st, err := units(t).Status(context.Background(), "ext5.service"); err != nil || strings.Join(st.ExecStart, " ") != "/usr/bin/sleep 1000" {
+		t.Fatalf("drop-in ExecStart not in effect: %v %v", st.ExecStart, err)
+	}
+	ok(t, "adm1", "service", "uninstall", "ext5", "--yes")
+	if _, err := os.Stat("/etc/systemd/system/ext5.service.d"); err == nil {
+		t.Fatal("drop-in directory kept")
+	}
+	if readFile(t, "/etc/systemd/system/ext5.service") != orig {
+		t.Fatal("vendor unit changed by uninstall")
+	}
+	if a, _ := unitState(t, "ext5.service"); a != "active" {
+		t.Fatalf("vendor unit not running again: %s", a)
+	}
+	_, _ = units(t).Stop(context.Background(), "ext5.service")
+}
+
+// A native service has no vendor unit and systemd does not load a unit
+// that has drop-ins only, so airctl writes a minimal base unit (marker,
+// Description, [Install]); every setting is in the drop-in.
+func TestF_SVC_10_NativeServiceBaseAndDropIn(t *testing.T) {
+	ok(t, "alice", "service", "create", "nb7", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
+	ok(t, "alice", "service", "install", "nb7", "--yes")
+	base := readFile(t, "/etc/systemd/system/nb7.service")
+	if !strings.HasPrefix(base, "# airctl base unit") || strings.Contains(base, "[Service]") {
+		t.Fatalf("base unit:\n%s", base)
+	}
+	st, err := units(t).Status(context.Background(), "nb7.service")
+	if err != nil || st.LoadState != "loaded" || st.FragmentPath != "/etc/systemd/system/nb7.service" ||
+		!slices.Contains(st.DropInPaths, "/etc/systemd/system/nb7.service.d/50-airctl.conf") {
+		t.Fatalf("unit %+v %v", st, err)
+	}
+	ok(t, "alice", "service", "enable", "nb7", "--yes")
+	ok(t, "alice", "service", "uninstall", "nb7", "--yes")
+	ok(t, "alice", "service", "delete", "nb7", "--yes")
 }
 
 func TestF_SVC_6_Backup(t *testing.T) {

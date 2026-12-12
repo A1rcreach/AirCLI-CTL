@@ -26,17 +26,15 @@ import (
 // Contract declares the module to the composition root.
 var Contract = module.Contract{
 	Module:   "service",
-	Owns:     []string{"ServiceRepo", "OriginalRepo"},
+	Owns:     []string{"ServiceRepo"},
 	Requires: []module.Name{"service.catalog", "approval.forgetter", "secret.resolver", "reconcile.observer"},
 	Provides: []module.Name{"service.redeliverer"},
 	Emits:    []string{"service"},
 }
 
-// Repo is what the module persists: service records and the originals
-// of adopted units.
+// Repo is what the module persists: service records.
 type Repo interface {
 	port.ServiceRepo
-	port.OriginalRepo
 }
 
 // Forgetter deletes a service's approvals in the deleting commit.
@@ -99,7 +97,6 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
 		{Op: api.OpServiceAdopt, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRestore, Class: admin, Effect: j, Confirm: module.ConfirmHold, Resource: one, Handler: m.restore},
 		{Op: api.OpServiceRegister, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: one, Handler: m.register},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}

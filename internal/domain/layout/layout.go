@@ -40,9 +40,6 @@ func (l Layout) DB() string { return path.Join(l.State(), "airctl.db") }
 // OpBackups holds per-operation undo material.
 func (l Layout) OpBackups() string { return path.Join(l.State(), "journal") }
 
-// UnitBackups holds original texts of adopted units.
-func (l Layout) UnitBackups() string { return path.Join(l.State(), "unit-backups") }
-
 // Keys holds generated private keys (root only).
 func (l Layout) Keys() string { return path.Join(l.State(), "generated-keys") }
 

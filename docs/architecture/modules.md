@@ -225,12 +225,19 @@ type Backend interface {
 	Restart(ctx context.Context, name string) (JobResult, error)
 	SetEnabled(ctx context.Context, name string, on bool) error
 	Observe(ctx context.Context, s service.Spec) (Observation, error)
-	ReadArtifact(ctx context.Context, name string) ([]byte, error) // adopt 时保存原文
+	Current(ctx context.Context, name string) ([]byte, error) // airctl 当前装着的产物（drop-in 文本），无则 nil
 }
 // 不具备的能力返回 port.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
 ```
 
-- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/Reload，JobRemoved 关联）、`primitive/fsx`（openat2 原子写 `/etc/systemd/system/<unit>`）、`domain/unit.Render`。Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
+- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/DaemonReload，JobRemoved 关联）、`port.UnitFiles`（`adapter/unitfile`，`primitive/fsx` 原子写）、`domain/unit.Overrides`。**systemd unit 一律用 drop-in**：
+  - `domain/unit.Overrides` 是唯一数据源，只产出"要覆盖哪些字段"（`[]Field{Section, Key, Values, Reset}`），不碰文件；列表型字段（`ExecStart`、`Environment`、`LoadCredentialEncrypted`、`ReadWritePaths`、`SupplementaryGroups`、`CapabilityBoundingSet`）带 `Reset`。只渲染服务契约里本来就有的字段，没有 `ExecReload`，也没有 `[Install]`。
+  - 适配层把字段渲染成 `/etc/systemd/system/<unit>.d/50-airctl.conf`：按节输出，`Reset` 字段先写一行空赋值（如 `ExecStart=`）清空厂商的值再写新值，符合 systemd 的列表语义。厂商 unit 一字节不动。
+  - **底座**：systemd 不加载"只有 drop-in、没有主 unit"的单元（真机 harness，systemd 257 实测：`LoadState=not-found`，`start` 报 Unit not found；放上最小底座后 `loaded` 并能启动）。所以 airctl 原生服务（没有厂商 unit）由 `adapter/unitfile` 在 `/etc/systemd/system/<unit>` 写一个最小底座：首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`（`systemctl enable` 只从主 unit 读 `[Install]`），覆盖字段仍全部在 drop-in 里。已经有 unit 文件（厂商或管理员）时从不写底座。
+  - Install：drop-in（和需要时的底座）原子写，root 0644 → 经 D-Bus `DaemonReload` → 核对 `LoadState=loaded`。Verify 在私有目录里把主 unit（厂商文件、已有的管理员文件或底座）和 drop-in 按同样布局放好后跑 `systemd-analyze verify`。
+  - 卸载与清理：删 airctl 的片段文件，目录空了连目录一起删；底座只在首行是 airctl 标识时删；然后经 D-Bus `DaemonReload`。其他管理员的 drop-in 不动。
+  - Observe 的 `DropIns` 不含 airctl 自己的片段（它不是漂移）；`ArtifactDigest` 是 drop-in 的 sha256。
+Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
 - `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
 - `adapter/backend.Registry`：`func (r *Registry) For(k service.BackendKind) (port.Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
 
@@ -247,7 +254,7 @@ type Backend interface {
 3. `domain/unit.Render` golden 测试：同一输入两次渲染字节相同；含凭据时出现 `LoadCredentialEncrypted=` 且不出现任何凭据值。
 4. `Digest` 只随 Run/Exec/Unit/Credentials 变化：改 `Desired`、`Monitor`、`DependsOn` 后 run_as 批准仍有效；改 `Run.User` 后批准失效（`AIR-UNSAFE: approval stale`）。
 5. `depends_on` 写入一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生任何与之相关的漂移、unit 中没有 `After=`/`Requires=` 来自它。
-6. `[harness]` systemd 后端：install → start → Observe(active) → stop → uninstall，unit 文件消失且 daemon-reload 后 `LoadState=not-found`。
+6. `[harness]` systemd 后端：install → start → Observe(active) → stop → uninstall，drop-in 与底座消失且 DaemonReload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置。
 7. nohup 后端：对 Start/Stop/Install 返回 `ErrUnsupported`，CLI 显示 `AIR-UNSUPPORTED`；Observe 能找到一个用测试进程模拟的服务。
 8. archtest：`app/service` 若 import `adapter/...` 或引用 `port.UnitFiles` 即失败。
 
@@ -357,7 +364,7 @@ const (
 
 // NonDelegable ops can never be granted to a group: policy.*, secret.*,
 // user.*, group.*, sshd.set, audit.*, apt.install, service.run_as.*,
-// service.sandbox.*, service.adopt, service.restore.
+// service.sandbox.*, service.adopt.
 var NonDelegable map[string]bool
 
 func New(repo port.PolicyRepo, ops service.Identity) *Policy // 实现 Evaluator
@@ -653,7 +660,7 @@ func (m *Module) Run(ctx context.Context, correct func(ctx context.Context, serv
 2. `report` 服务：手动 stop 后 ≤ 5s 出现 `state` 漂移事件与一条通知；守护进程不调用任何 Start。
 3. `auto` + Plain：手动 stop → ≤ 5s 内被自动 start；审计里有一条 `user=internal:reconciler op=reconcile.correct rule=builtin:internal-auto`。`[harness]`
 4. `auto` 但服务有 run_as 批准（非 Plain）：`service.set_desired policy=auto` 被拒（`AIR-INVALID`）；绕过（直接改库）后循环也不执行（policy 拒绝，审计记录 deny）。
-5. unit 文件被外部改动（摘要不符）→ 高风险漂移，start/enable 项 `blocked`；auto 不执行任何动作。
+5. airctl 的 drop-in 被外部改动（摘要不符）→ 高风险漂移，start/enable 项 `blocked`；auto 不执行任何动作。
 6. `reconcile.apply` 时观测已变（指纹不符）→ `AIR-CONFLICT`，无副作用。
 7. 漂移不变时重复检查 100 次只产生 1 条通知、1 条事件。
 8. kill -9 在 `reconcile.correct` 每个 journal 状态点 → 重启恢复后服务状态与库一致（崩溃套件）。
@@ -770,7 +777,7 @@ type SecretSetParams struct {
 **轮换（`secret.rotate`，AdminOnly，Sensitive）**
 1. Begin：计划 = `{name, from:v, to:v+1, services:[绑定且已安装的服务]}`。
 2. 加密新版本到 `<N+1>.cred`（staging → rename）。
-3. 对每个绑定服务：重新渲染 unit（路径换到新版本）→ `Backend.Install` → 若在运行则 `Restart` → 核对 active。撤销步骤：恢复旧 unit 文本并重启。
+3. 对每个绑定服务：重新渲染 unit（路径换到新版本）→ `Backend.Install` → 若在运行则 `Restart` → 核对 active。撤销步骤：恢复旧 drop-in 并重启。
 4. Commit：`current=v+1`，旧版本 `state=retiring`。
 5. 清理：`secret.prune NAME` 或下一次启动的维护任务把 `retiring` 且没有任何 unit 引用的版本删除（`retired`）。保留至少一个旧版本直到清理，保证回滚可行。
 
@@ -784,7 +791,7 @@ type SecretSetParams struct {
 2. 在 komari 面板里为该节点**生成新 token**，旧 token 作废。
 3. `airctl secret set komari-agent/token`（TTY 输入新 token）。
 4. 重建服务：`service create komari-agent --kind agents --backend systemd --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as approve`（非 ops 身份需要批准）；`service install`。
-5. 销毁旧材料：旧 unit 文件、旧收编原文备份（它们含旧 token 明文）用 `shred -u` 删除；确认 `rg` 在 `/etc/systemd`、`/aircreach/.system/state`、`journalctl` 输出里找不到旧 token。
+5. 销毁旧材料：旧 drop-in（含旧 token 明文时）用 `shred -u` 删除；确认 `rg` 在 `/etc/systemd`、`/aircreach/.system/state`、`journalctl` 输出里找不到旧 token。
 6. `monitor.check komari-agent` 通过。
 
 ### 5.6 依赖规则

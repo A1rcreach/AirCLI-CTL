@@ -206,11 +206,14 @@ func (m *Module) unit(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, err := b.ReadArtifact(c.Ctx, rec.UnitName())
+	text, err := b.Current(c.Ctx, rec.UnitName())
 	if err != nil {
 		return nil, err
 	}
-	return api.UnitTextResult{Unit: rec.UnitName(), Text: string(o.Body)}, nil
+	if text == nil {
+		return nil, fault.New(fault.NotFound, "service %s has no airctl drop-in (not installed)", name)
+	}
+	return api.UnitTextResult{Unit: rec.UnitName(), Text: string(text)}, nil
 }
 
 // backup archives the service directory, read by a child running as the

@@ -85,12 +85,27 @@ type Units interface {
 	TransientRunner
 }
 
-// UnitFiles reads/writes unit files and verifies them.
+// UnitFiles keeps airctl's files for a unit under the admin unit
+// directory: the drop-in <dir>/<unit>.d/50-airctl.conf holding every
+// setting airctl overrides, and, only for a unit that has no fragment of
+// its own (airctl's native services), a minimal base unit <dir>/<unit>
+// that carries nothing but airctl's marker, a Description and [Install].
+// Vendor units are never written. Implemented by adapter/unitfile.
 type UnitFiles interface {
 	Dir() string
-	Read(unit string) ([]byte, uint32, error) // content, mode
-	Write(unit string, data []byte, mode uint32) error
+	// DropInPath is the path of airctl's drop-in of unit.
+	DropInPath(unit string) string
+	// Read returns airctl's drop-in of unit and its mode.
+	Read(unit string) ([]byte, uint32, error)
+	// Write atomically writes airctl's drop-in (root, 0644); with base it
+	// also makes sure a fragment exists: airctl's base unit is written
+	// unless a unit file is already there.
+	Write(unit string, dropIn []byte, base bool) error
+	// Remove deletes airctl's drop-in (and the .d directory once empty)
+	// and airctl's base unit; other files are left alone.
 	Remove(unit string) error
-	Verify(ctx context.Context, unit string, data []byte) error
+	// Verify checks the fragment at fragment ("" = airctl's base unit or
+	// the admin unit file already there) together with dropIn.
+	Verify(ctx context.Context, unit, fragment string, dropIn []byte) error
 	Logs(ctx context.Context, unit string, lines int) ([]string, error)
 }

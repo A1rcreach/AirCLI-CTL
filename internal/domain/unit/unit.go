@@ -1,7 +1,10 @@
-// Package unit translates a service contract into a hardened systemd unit
-// text. It is pure and deterministic: the same input renders the same
-// bytes. Secrets cannot appear in the output: the contract only carries
-// secret:// references, and credentials are loaded by systemd from
+// Package unit translates a service contract into the systemd settings
+// airctl overrides for it. It is the only source of those settings and is
+// pure and deterministic: the same input yields the same fields in the
+// same order. It says nothing about files: adapter/backend/systemd renders
+// the fields as a drop-in (<unit>.d/50-airctl.conf) and leaves the vendor
+// unit alone. Secrets cannot appear in the output: the contract only
+// carries secret:// references, and credentials are loaded by systemd from
 // encrypted files.
 package unit
 
@@ -15,15 +18,34 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 )
 
-// Options are the facts Render needs beyond the contract.
+// Options are the facts Overrides needs beyond the contract.
 type Options struct {
 	Root            string            // the managed root (/aircreach)
 	CredentialPaths map[string]string // credential name → encrypted file (resolved by the secret use case)
 	CredExec        string            // absolute path of the __credexec launcher (env:/arg: delivery only)
 }
 
-// Render renders the unit of a managed or adopted spec.
-func Render(s service.Spec, o Options) ([]byte, error) {
+// Field is one overridden setting. Values are assigned in order; Reset
+// first clears what the vendor unit (or an earlier file) assigned, as
+// systemd requires for list settings such as ExecStart= and Environment=
+// (an empty assignment empties the list). A Reset field without values is
+// just the empty assignment (SupplementaryGroups=, CapabilityBoundingSet=).
+type Field struct {
+	Section string // Unit or Service
+	Key     string
+	Values  []string
+	Reset   bool
+}
+
+func one(section, key, v string) Field { return Field{Section: section, Key: key, Values: []string{v}} }
+
+func list(section, key string, v ...string) Field {
+	return Field{Section: section, Key: key, Values: v, Reset: true}
+}
+
+// Overrides returns the settings airctl sets for a managed or adopted
+// spec. Values are already in systemd syntax (quoted where needed).
+func Overrides(s service.Spec, o Options) ([]Field, error) {
 	if len(s.Exec.Argv) == 0 {
 		return nil, fmt.Errorf("service %s has no exec", s.Name)
 	}
@@ -46,7 +68,7 @@ func Render(s service.Spec, o Options) ([]byte, error) {
 		if !ok || !strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf("credential %s of %s is not resolved", c.Name, s.Name)
 		}
-		creds = append(creds, "LoadCredentialEncrypted="+c.Name+":"+p)
+		creds = append(creds, c.Name+":"+p)
 		launcher = launcher || c.Deliver != "file"
 	}
 	if launcher && !strings.HasPrefix(o.CredExec, "/") {
@@ -73,48 +95,38 @@ func Render(s service.Spec, o Options) ([]byte, error) {
 	if restartSec == 0 {
 		restartSec = 3
 	}
-	keys := slices.Sorted(maps.Keys(env))
-
-	var b strings.Builder
-	w := func(l string) { b.WriteString(l); b.WriteByte('\n') }
-	w("# Managed by airctl. Do not edit; changes are overwritten.")
-	w("[Unit]")
-	w("Description=" + oneLine(desc))
-	w("After=network.target")
-	w("")
-	w("[Service]")
-	w("Type=simple")
-	w("User=" + s.Run.User)
-	w("Group=" + s.Run.Group)
-	w("SupplementaryGroups=")
-	for _, k := range keys {
-		w("Environment=" + Quote(k+"="+env[k]))
+	var envs []string
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		envs = append(envs, Quote(k+"="+env[k]))
 	}
-	for _, c := range creds {
-		w(c)
-	}
-	w("WorkingDirectory=" + work)
-	w("ExecStart=" + strings.Join(quoted, " "))
-	w("Restart=" + s.Unit.Restart)
-	w(fmt.Sprintf("RestartSec=%ds", restartSec))
-	w("UMask=0007")
-	w("NoNewPrivileges=" + nnp)
-	w("ProtectSystem=strict")
-	w("ProtectHome=yes")
-	w("ReadWritePaths=" + strings.Join(rw, " "))
-	w("PrivateTmp=yes")
-	w("PrivateDevices=yes")
-	w("ProtectKernelTunables=yes")
-	w("ProtectKernelModules=yes")
-	w("ProtectControlGroups=yes")
-	w("RestrictSUIDSGID=yes")
-	w("LockPersonality=yes")
-	w("RestrictNamespaces=yes")
-	w("CapabilityBoundingSet=")
-	w("")
-	w("[Install]")
-	w("WantedBy=multi-user.target")
-	return []byte(b.String()), nil
+	return []Field{
+		one("Unit", "Description", oneLine(desc)),
+		one("Unit", "After", "network.target"),
+		one("Service", "Type", "simple"),
+		one("Service", "User", s.Run.User),
+		one("Service", "Group", s.Run.Group),
+		list("Service", "SupplementaryGroups"),
+		list("Service", "Environment", envs...),
+		list("Service", "LoadCredentialEncrypted", creds...),
+		one("Service", "WorkingDirectory", work),
+		list("Service", "ExecStart", strings.Join(quoted, " ")),
+		one("Service", "Restart", s.Unit.Restart),
+		one("Service", "RestartSec", fmt.Sprintf("%ds", restartSec)),
+		one("Service", "UMask", "0007"),
+		one("Service", "NoNewPrivileges", nnp),
+		one("Service", "ProtectSystem", "strict"),
+		one("Service", "ProtectHome", "yes"),
+		list("Service", "ReadWritePaths", strings.Join(rw, " ")),
+		one("Service", "PrivateTmp", "yes"),
+		one("Service", "PrivateDevices", "yes"),
+		one("Service", "ProtectKernelTunables", "yes"),
+		one("Service", "ProtectKernelModules", "yes"),
+		one("Service", "ProtectControlGroups", "yes"),
+		one("Service", "RestrictSUIDSGID", "yes"),
+		one("Service", "LockPersonality", "yes"),
+		one("Service", "RestrictNamespaces", "yes"),
+		list("Service", "CapabilityBoundingSet"),
+	}, nil
 }
 
 func oneLine(s string) string { return strings.NewReplacer("\n", " ", "\r", " ").Replace(s) }

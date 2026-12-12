@@ -70,7 +70,6 @@
 | `airctl service logs NAME [flags]` | --lines | recent journal lines (secrets redacted) |
 | `airctl service register NAME [flags]` | --backend --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --yes | record a service airctl only supervises (admin) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
-| `airctl service restore NAME [flags]` | --yes | restore the original unit of an adopted service (admin) |
 | `airctl service run-as approve NAME [flags]` | --group --reason --user --yes | approve the contract's run-as identity (admin) |
 | `airctl service run-as revoke NAME [flags]` | --yes | revoke the run-as exception |
 | `airctl service sandbox approve NAME [flags]` | --reason --yes | approve the contract's relaxed hardening (admin) |

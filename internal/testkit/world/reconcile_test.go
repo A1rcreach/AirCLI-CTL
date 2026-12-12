@@ -150,8 +150,8 @@ func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
 	if err := desired(t, w, "bob", "who", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
 		t.Fatal(err)
 	}
-	text, mode, _ := w.UnitFiles.Read("who.service")
-	_ = w.UnitFiles.Write("who.service", []byte(strings.Replace(string(text), "User=ops", "User=bob", 1)), mode)
+	text, _, _ := w.UnitFiles.Read("who.service")
+	_ = w.UnitFiles.Write("who.service", []byte(strings.Replace(string(text), "User=ops", "User=bob", 1)), false)
 	_, _ = w.Units.Restart(ctx, "who.service")
 	f := fields(plan(t, w, "alice", "who"), "who")
 	for _, k := range []string{"unit.file", "run_as.user", "process.uid"} {

@@ -58,7 +58,6 @@
  "cli.cmd.airctl.service.logs": "最近的日志（密钥已脱敏）",
  "cli.cmd.airctl.service.register": "登记只由 airctl 监管的服务（管理员）",
  "cli.cmd.airctl.service.restart": "重启单元",
- "cli.cmd.airctl.service.restore": "恢复已接管服务的原始单元（管理员）",
  "cli.cmd.airctl.service.run-as": "运行身份例外",
  "cli.cmd.airctl.service.run-as.approve": "批准契约中的运行身份（管理员）",
  "cli.cmd.airctl.service.run-as.revoke": "撤销运行身份例外",

@@ -50,10 +50,9 @@ func (b *Backend) Restart(context.Context, string) (port.JobResult, error) {
 	return "", unsupported("restart")
 }
 func (b *Backend) SetEnabled(context.Context, string, bool) error { return unsupported("enable") }
-func (b *Backend) ReadArtifact(context.Context, string) (port.Original, error) {
-	return port.Original{}, unsupported("read artifact")
+func (b *Backend) Current(context.Context, string) ([]byte, error) {
+	return nil, unsupported("read artifact")
 }
-func (b *Backend) Restore(context.Context, port.Original) error { return unsupported("restore") }
 func (b *Backend) Logs(context.Context, string, int) ([]string, error) {
 	return nil, unsupported("logs")
 }

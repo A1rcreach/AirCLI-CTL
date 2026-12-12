@@ -96,7 +96,6 @@
 | `service.logs` | public-read |  | `{name, lines}` |
 | `service.register` | admin-only | 写（journal） | `{name, kind, backend, unit, run, ports, paths, containers, external_deps, note}` |
 | `service.restart` | service-op | 写（journal） | `{name}` |
-| `service.restore` | admin-only | 写（journal） | `{name}` |
 | `service.run_as.approve` | admin-only | 写（journal） | `{name, user, group, reason}` |
 | `service.run_as.revoke` | admin-only | 写（journal） | `{name}` |
 | `service.sandbox.approve` | admin-only | 写（journal） | `{name, reason}` |

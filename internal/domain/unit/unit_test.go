@@ -1,16 +1,12 @@
 package unit
 
 import (
-	"flag"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 )
-
-var update = flag.Bool("update", false, "rewrite golden files")
 
 func spec() service.Spec {
 	s := service.Spec{Name: "web", Kind: "server", Description: "demo",
@@ -21,56 +17,78 @@ func spec() service.Spec {
 	return s
 }
 
-func golden(t *testing.T, name string, got []byte) {
-	t.Helper()
-	p := filepath.Join("testdata", name)
-	if *update {
-		if err := os.WriteFile(p, got, 0o644); err != nil {
-			t.Fatal(err)
+func field(fs []Field, key string) (Field, bool) {
+	for _, f := range fs {
+		if f.Key == key {
+			return f, true
 		}
 	}
-	want, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		t.Fatalf("%s differs:\n%s", name, got)
-	}
+	return Field{}, false
 }
 
-func TestRenderGolden(t *testing.T) {
+// List settings reset the vendor's values before assigning airctl's; the
+// result is deterministic and carries no [Install] section (enablement
+// belongs to the unit, not to an override).
+func TestOverrides(t *testing.T) {
 	o := Options{Root: "/aircreach"}
-	a, err := Render(spec(), o)
+	a, err := Overrides(spec(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := Render(spec(), o)
-	if string(a) != string(b) {
-		t.Fatal("render is not deterministic")
+	b, _ := Overrides(spec(), o)
+	if !slices.EqualFunc(a, b, func(x, y Field) bool {
+		return x.Key == y.Key && x.Reset == y.Reset && slices.Equal(x.Values, y.Values)
+	}) {
+		t.Fatal("overrides are not deterministic")
 	}
-	golden(t, "plain.service", a)
+	exec, _ := field(a, "ExecStart")
+	if !exec.Reset || len(exec.Values) != 1 || exec.Values[0] != `"/aircreach/server/web/bin/web" "--listen" "127.0.0.1:8080" "50%%$$x"` {
+		t.Fatalf("ExecStart %+v", exec)
+	}
+	env, _ := field(a, "Environment")
+	if !env.Reset || !slices.Equal(env.Values, []string{`"HOME=/aircreach/server/web"`, `"MODE=prod"`, `"TMPDIR=/aircreach/server/web"`, `"XDG_CACHE_HOME=/aircreach/server/web/cache"`}) {
+		t.Fatalf("Environment %+v", env)
+	}
+	for _, k := range []string{"SupplementaryGroups", "CapabilityBoundingSet", "LoadCredentialEncrypted"} {
+		if f, ok := field(a, k); !ok || !f.Reset || len(f.Values) != 0 {
+			t.Fatalf("%s %+v", k, f)
+		}
+	}
+	if u, _ := field(a, "User"); u.Reset || u.Values[0] != "ops" {
+		t.Fatalf("User %+v", u)
+	}
+	if rw, _ := field(a, "ReadWritePaths"); !rw.Reset || rw.Values[0] != "/aircreach/server/web /aircreach/server/web/data" {
+		t.Fatalf("ReadWritePaths %+v", rw)
+	}
+	for _, f := range a {
+		if f.Section != "Unit" && f.Section != "Service" {
+			t.Fatalf("section %s", f.Section)
+		}
+	}
 }
 
-func TestRenderCredentials(t *testing.T) {
+func TestOverridesCredentials(t *testing.T) {
 	s := spec()
 	s.Credentials = []service.Credential{{Name: "tok", Ref: "secret://agent-token", Deliver: "arg:2"},
 		{Name: "cfg", Ref: "secret://cfg", Deliver: "file"}}
 	s.Unit.Hardening = service.HardeningRelaxed
 	o := Options{Root: "/aircreach", CredExec: "/usr/local/bin/airctl",
 		CredentialPaths: map[string]string{"tok": "/aircreach/.system/state/secrets/agent-token/1.cred", "cfg": "/aircreach/.system/state/secrets/cfg/3.cred"}}
-	got, err := Render(s, o)
+	got, err := Overrides(s, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"LoadCredentialEncrypted=tok:/aircreach/.system/state/secrets/agent-token/1.cred", "NoNewPrivileges=no",
-		`ExecStart="/usr/local/bin/airctl" "__credexec" "--arg" "2=tok" "--" "/aircreach/server/web/bin/web"`} {
-		if !strings.Contains(string(got), want) {
-			t.Fatalf("missing %q:\n%s", want, got)
-		}
+	if c, _ := field(got, "LoadCredentialEncrypted"); !slices.Equal(c.Values, []string{"tok:/aircreach/.system/state/secrets/agent-token/1.cred", "cfg:/aircreach/.system/state/secrets/cfg/3.cred"}) {
+		t.Fatalf("credentials %+v", c)
 	}
-	golden(t, "credentials.service", got)
+	if n, _ := field(got, "NoNewPrivileges"); n.Values[0] != "no" {
+		t.Fatal("relaxed hardening")
+	}
+	if e, _ := field(got, "ExecStart"); !strings.HasPrefix(e.Values[0], `"/usr/local/bin/airctl" "__credexec" "--arg" "2=tok" "--" "/aircreach/server/web/bin/web"`) {
+		t.Fatalf("launcher %q", e.Values[0])
+	}
 	delete(o.CredentialPaths, "cfg")
-	if _, err := Render(s, o); err == nil {
+	if _, err := Overrides(s, o); err == nil {
 		t.Fatal("unresolved credential rendered")
 	}
 }
@@ -78,8 +96,10 @@ func TestRenderCredentials(t *testing.T) {
 func TestDependsOnNotRendered(t *testing.T) {
 	s := spec()
 	s.DependsOn = []string{"db.service"}
-	got, _ := Render(s, Options{Root: "/aircreach"})
-	if strings.Contains(string(got), "db.service") {
-		t.Fatal("depends_on reached the unit")
+	got, _ := Overrides(s, Options{Root: "/aircreach"})
+	for _, f := range got {
+		if strings.Contains(strings.Join(f.Values, " "), "db.service") {
+			t.Fatal("depends_on reached the unit")
+		}
 	}
 }

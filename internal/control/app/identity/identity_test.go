@@ -83,7 +83,7 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 		"alice": {Name: "alice", UID: 1000}, "bob": {Name: "bob", UID: 1001}, "dave": {Name: "dave", UID: 1003},
 	}}
 	clk := &fakes.Clock{}
-	db := ctlstore.New(t)
+	db := ctlstore.New(t, "test")
 	if err := db.Write(context.Background(), func(tx port.Tx) error {
 		return tx.CreateRole(policy.Role{Name: "deployer", CreatedBy: "root"}, policy.Version{Role: "deployer", Version: 1, Source: policy.SourceEdit, CreatedBy: "root"})
 	}); err != nil {

@@ -37,7 +37,6 @@ const OpReseal = "system.ctl.rekey.reseal"
 // Open returns the key the service seals with and whether the rotation
 // still needs its promotion (system.ctl.rekey.promote):
 //
-//   - ctl.db records no key yet: the current key is recorded;
 //   - no next key: the recorded key must be the current one, or the start
 //     is refused (ctl.db sealed under another key);
 //   - a next key and rows under the current key: every registered sealed
@@ -52,14 +51,6 @@ func (m *MasterKeys) Open(ctx context.Context) (port.Sealer, bool, error) {
 	}
 	cur := m.Current
 	switch {
-	case recorded == "":
-		if err := m.Store.Write(ctx, func(r port.SealedRepo) error { return r.PutMasterKeyID(cur.ID()) }); err != nil {
-			return nil, false, err
-		}
-		if m.Next != nil {
-			return m.reseal(ctx)
-		}
-		return cur, false, nil
 	case m.Next == nil && recorded == cur.ID():
 		return cur, false, nil
 	case m.Next != nil && recorded == m.Next.ID():

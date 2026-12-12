@@ -190,10 +190,11 @@ var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identit
 type DB struct{ db *sql.DB }
 
 // Open opens the database at path, creating it when the directory has
-// none. The directory must be private to its owner (no group or other
+// none: the schema, the built-in roles and keyID (the ID of the master
+// key the rows are sealed under, port.SealedRepo) in one transaction. The directory must be private to its owner (no group or other
 // bits) and so must an existing file: the database holds password
 // hashes, session token hashes and sealed key material.
-func Open(path string) (*DB, error) {
+func Open(path, keyID string) (*DB, error) {
 	if err := private(filepath.Dir(path), true); err != nil {
 		return nil, err
 	}
@@ -212,7 +213,7 @@ func Open(path string) (*DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &DB{db: db}
-	if err := s.create(); err != nil {
+	if err := s.create(keyID); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -238,7 +239,7 @@ func private(p string, dir bool) error {
 // Close closes the database.
 func (s *DB) Close() error { return s.db.Close() }
 
-func (s *DB) create() error {
+func (s *DB) create(keyID string) error {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
 		return err
@@ -253,6 +254,12 @@ func (s *DB) create() error {
 	defer tx.Rollback()
 	if _, err := tx.Exec(schema); err != nil {
 		return fmt.Errorf("create ctl schema: %w", err)
+	}
+	if keyID == "" {
+		return fmt.Errorf("create ctl schema: no master key ID")
+	}
+	if err := (&txn{tx: tx}).PutMasterKeyID(keyID); err != nil {
+		return fmt.Errorf("record the master key ID: %w", err)
 	}
 	if err := builtinRoles(&txn{tx: tx}); err != nil {
 		return fmt.Errorf("create the built-in roles: %w", err)

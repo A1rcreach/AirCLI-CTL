@@ -267,7 +267,7 @@
   1. 守护进程操作 `system.ctl.rekey`：`cred.seal` generate 封存 `ctl-master-next`，drop-in 增加 `LoadCredentialEncrypted=ctl-master-next:<路径>`，D-Bus 重载；提交后先回执再重启 CTL 服务。崩溃回滚删除新密文、恢复 drop-in 并重载。
   2. CTL 服务启动时同时载入两把钥：`meta.master_key_id` 等于当前钥的 ID 时，先写审计意图（写不进就拒绝启动），再在一个写事务里按 `port.SealedColumns` 登记的全部封存列，用当前钥解开、用 next 钥重新封存，并把 ID 改为 next 钥的 ID，最后写审计结果（意图与结果都进哈希链）；ID 已等于 next 钥时跳过重新封存；随后经链路请求转正，转正前服务用 next 钥运行。
   3. 守护进程操作 `system.ctl.rekey.promote`（链路）：next 密文替换正式密文、删除 next 文件、drop-in 回到一行、重载，提交后先回执再重启 CTL 服务；next 已不存在时直接回成功（幂等），由 CTL 服务在启动时核对已载入的钥 ID 与 meta 一致，不一致拒绝启动。
-- 钥 ID 是 `HKDF-SHA256(主密钥, 无盐, "airctl ctl master key id")` 的 16 字节，不是密钥哈希的前缀，也不是密钥本身。
+- 钥 ID 是 `HKDF-SHA256(主密钥, 无盐, "airctl ctl master key id")` 的 16 字节，不是密钥哈希的前缀，也不是密钥本身。建库时在建 schema 的同一个事务里写入 `meta.master_key_id`（当前钥的 ID），启动时没有任何额外的写事务；记录的 ID 与载入的钥都对不上时拒绝启动。
 
 ### 4.4 TOTP <a id="d4-4"></a>
 

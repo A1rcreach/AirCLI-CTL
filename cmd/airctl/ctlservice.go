@@ -44,13 +44,18 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			db, err := ctlsqlite.Open(cfg.DatabaseFile())
+			cur, next, err := loadMasterKeys()
+			if err != nil {
+				return err
+			}
+			// a fresh ctl.db records the current key's ID with its schema
+			db, err := ctlsqlite.Open(cfg.DatabaseFile(), cur.ID())
 			if err != nil {
 				return err
 			}
 			defer db.Close()
 			daemon := &ctlserver.Daemon{Link: link}
-			ctl, promote, err := assembleControl(ctx, cfg, db, daemon, log)
+			ctl, promote, err := assembleControl(ctx, cfg, db, cur, next, daemon, log)
 			if err != nil {
 				return err
 			}

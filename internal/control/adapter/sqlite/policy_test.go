@@ -19,7 +19,7 @@ func fresh(t *testing.T) *DB {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(filepath.Join(dir, "ctl.db"))
+	s, err := Open(filepath.Join(dir, "ctl.db"), "k1")
 	if err != nil {
 		t.Fatal(err)
 	}

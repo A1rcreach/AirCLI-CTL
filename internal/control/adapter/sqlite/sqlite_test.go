@@ -1,10 +1,13 @@
 package sqlite
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 func tables(t *testing.T, s *DB) []string {
@@ -33,7 +36,7 @@ func TestCTLSchemaFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "ctl.db")
-	s, err := Open(path)
+	s, err := Open(path, "k1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +55,7 @@ func TestCTLSchemaFresh(t *testing.T) {
 	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("database file mode %v %v, want 0600", st.Mode(), err)
 	}
-	s, err = Open(path)
+	s, err = Open(path, "k1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +70,44 @@ func TestCTLSchemaFresh(t *testing.T) {
 	}
 }
 
+// The schema's transaction records the master key ID; a reopened
+// database keeps the recorded one; no ID creates no database.
+func TestCTLSchemaRecordsKeyID(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "airctl")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(filepath.Join(dir, "none.db"), ""); err == nil {
+		t.Error("a schema without a master key ID was created")
+	}
+	path := filepath.Join(dir, "ctl.db")
+	id := func(key string) string {
+		s, err := Open(path, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		var v string
+		if err := s.Read(context.Background(), func(tx port.Tx) (err error) { v, err = tx.MasterKeyID(); return }); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := id("k1"); got != "k1" {
+		t.Fatalf("fresh database records %q", got)
+	}
+	if got := id("k2"); got != "k1" {
+		t.Fatalf("reopened database records %q, want k1", got)
+	}
+}
+
 // The database refuses a directory or file others can read.
 func TestCTLDatabasePrivate(t *testing.T) {
 	open := filepath.Join(t.TempDir(), "open")
 	if err := os.Mkdir(open, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(filepath.Join(open, "ctl.db")); err == nil {
+	if _, err := Open(filepath.Join(open, "ctl.db"), "k1"); err == nil {
 		t.Error("a 0755 directory was accepted")
 	}
 	dir := filepath.Join(t.TempDir(), "airctl")
@@ -87,7 +121,7 @@ func TestCTLDatabasePrivate(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path); err == nil {
+	if _, err := Open(path, "k1"); err == nil {
 		t.Error("a 0644 database file was accepted")
 	}
 }

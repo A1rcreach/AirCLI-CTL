@@ -91,7 +91,7 @@ func setup(t *testing.T, store port.Store) (*dispatch.Dispatcher, *probe, *audit
 	return &dispatch.Dispatcher{Ops: ops, Authz: allowAdmin{}, Audit: log}, p, log
 }
 
-func openDB(t *testing.T) *sqlite.DB { return ctlstore.New(t) }
+func openDB(t *testing.T) *sqlite.DB { return ctlstore.New(t, "ctlworld") }
 
 func req(op api.Op, params string) api.Request {
 	return api.Request{ID: "1", Op: op, Params: []byte(params)}

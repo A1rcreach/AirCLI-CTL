@@ -257,13 +257,13 @@ func (w *World) start() {
 // bound to the host users of the same names.
 func (w *World) startCTL() {
 	t := w.T
-	w.CTLDB, w.CTLDBPath = ctlstore.NewPath(t)
 	raw := make([]byte, masterkey.Size)
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
 	}
 	w.MasterKey, _ = masterkey.New(raw, ids.Random{Clock: clock.System{}})
 	clear(raw)
+	w.CTLDB, w.CTLDBPath = ctlstore.NewPath(t, w.MasterKey.ID())
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{},
 		Sealer: w.MasterKey, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},

@@ -39,23 +39,27 @@ func (h hostDirectory) User(name string) (port.HostUser, error) {
 	return port.HostUser{Name: u.Name, UID: u.UID}, err
 }
 
-// assembleControl builds the control plane over ctl.db and the daemon
-// link. The master key comes from the unit's credentials
-// (LoadCredentialEncrypted=); without it the service refuses to start.
-// During a rotation the unit also loads the next key: the records are
-// resealed under it first, and promote reports that the daemon must
-// still make it current.
-func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, daemon *ctlserver.Daemon, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
+// loadMasterKeys loads the master key from the unit's credentials
+// (LoadCredentialEncrypted=), without which the service refuses to
+// start, and during a rotation the next key (nil outside one).
+func loadMasterKeys() (cur, next *masterkey.Key, err error) {
 	gen := ids.Random{Clock: clock.System{}}
 	dir := os.Getenv("CREDENTIALS_DIRECTORY")
-	cur, err := masterkey.Load(dir, api.CTLMasterKey, gen)
-	if err != nil {
-		return nil, false, err
+	if cur, err = masterkey.Load(dir, api.CTLMasterKey, gen); err != nil {
+		return nil, nil, err
 	}
-	next, err := masterkey.LoadNext(dir, api.CTLMasterKeyNext, gen)
-	if err != nil {
-		return nil, false, err
+	if next, err = masterkey.LoadNext(dir, api.CTLMasterKeyNext, gen); err != nil {
+		return nil, nil, err
 	}
+	return cur, next, nil
+}
+
+// assembleControl builds the control plane over ctl.db and the daemon
+// link. During a rotation (next) the records are resealed under the next
+// key first, and promote reports that the daemon must still make it
+// current.
+func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, cur, next *masterkey.Key, daemon *ctlserver.Daemon, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
+	gen := ids.Random{Clock: clock.System{}}
 	keys := &identity.MasterKeys{Store: ctlwiring.View(db, ctlwiring.SealedRepo), IDs: gen, Current: cur,
 		Audit: &ctlaudit.Log{Store: ctlwiring.View(db, ctlwiring.AuditRepo), Clock: clock.System{}}}
 	if next != nil {

@@ -8,8 +8,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// MasterKeyID implements port.SealedRepo ("" before the first start
-// that recorded it).
+// MasterKeyID implements port.SealedRepo (recorded when the schema was
+// created, Open).
 func (t *txn) MasterKeyID() (string, error) {
 	var v string
 	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key='master_key_id'`).Scan(&v)

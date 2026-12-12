@@ -11,7 +11,7 @@ import (
 )
 
 func withConfirmOp(f *fixture) {
-	f.d.defs[api.OpSecretDelete] = module.OpDef{Op: api.OpSecretDelete, Class: access.PublicRead, Effect: module.Read, Confirm: true,
+	f.d.defs[api.OpSecretDelete] = module.OpDef{Op: api.OpSecretDelete, Class: access.PublicRead, Effect: module.Local, Confirm: module.ConfirmHold,
 		Resource: module.NoResource, Handler: func(*module.Call) (any, error) { f.calls++; return api.OpResult{}, nil }}
 }
 
@@ -24,7 +24,7 @@ func TestDelegatedRequestResolvedPerRequest(t *testing.T) {
 		t.Fatal("delegate connection not recognized")
 	}
 	for _, as := range []string{"alice", "bob"} {
-		r := f.call(t, web, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "as": as, "via": "web"})
+		r := f.call(t, web, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "token": as, "via": "web"})
 		var who api.WhoamiResult
 		if !r[0].OK || json.Unmarshal(r[0].Result, &who) != nil || who.User != as {
 			t.Fatalf("as %s: %+v", as, r[0])
@@ -34,7 +34,7 @@ func TestDelegatedRequestResolvedPerRequest(t *testing.T) {
 		}
 	}
 	plain := session(t, f, 1000)
-	r := f.call(t, plain, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "as": "alice", "via": "web"})
+	r := f.call(t, plain, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "token": "alice", "via": "web"})
 	if r[0].OK || r[0].Error.Code != api.CodeDenied {
 		t.Fatalf("non-delegate as: %+v", r[0])
 	}
@@ -54,8 +54,8 @@ func TestConfirmOnDelegatedRequests(t *testing.T) {
 		ok      bool
 	}{
 		{"web without confirm", delegateUID, "alice", "", false},
-		{"web with wrong confirm", delegateUID, "alice", "secret.set", false},
-		{"web confirmed", delegateUID, "alice", "secret.delete", true},
+		{"web with the click tier", delegateUID, "alice", "click:secret.delete", false},
+		{"web hold-confirmed", delegateUID, "alice", "hold:secret.delete", true},
 		{"direct without confirm", 1000, "", "", true},
 	}
 	for _, c := range cases {
@@ -64,7 +64,7 @@ func TestConfirmOnDelegatedRequests(t *testing.T) {
 			withConfirmOp(f)
 			req := map[string]any{"id": "1", "op": "secret.delete", "params": map[string]any{"name": "x"}}
 			if c.as != "" {
-				req["as"], req["via"] = c.as, "web"
+				req["token"], req["via"] = c.as, "web"
 			}
 			if c.confirm != "" {
 				req["confirm"] = c.confirm
@@ -89,7 +89,7 @@ func TestPerRepresentedLimit(t *testing.T) {
 	if !ok {
 		t.Fatal("first slot refused")
 	}
-	req := map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "as": "alice", "via": "web"}
+	req := map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "token": "alice", "via": "web"}
 	if r := f.call(t, session(t, f, delegateUID), req); r[0].OK || r[0].Error.Code != api.CodeDenied {
 		t.Fatalf("over limit: %+v", r[0])
 	}

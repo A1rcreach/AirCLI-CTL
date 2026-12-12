@@ -77,9 +77,9 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Class: access.PublicRead, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Class: access.PublicRead, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Class: access.SelfOrAdmin, Effect: module.Local, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyRead, Class: access.SelfOrAdmin, Effect: module.Local, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Class: access.SelfOrAdmin, Effect: module.Local, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Class: access.SelfOrAdmin, Effect: module.Local, Confirm: module.ConfirmClick, Resource: self, Handler: m.markAll},
 	}
 }
 

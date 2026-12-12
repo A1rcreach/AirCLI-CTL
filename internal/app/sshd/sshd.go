@@ -33,7 +33,7 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSshdShow, Class: access.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Class: access.AdminOnly, Effect: module.Journaled, Confirm: true, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpSshdSet, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.set},
 	}
 }
 

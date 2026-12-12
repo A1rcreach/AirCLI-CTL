@@ -9,9 +9,11 @@ import (
 	"os/signal"
 
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/argon2id"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
@@ -39,6 +41,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -112,10 +115,10 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds:      &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
-		CredExec:   install.BinLink,
-		Channels:   chans,
-		Delegation: delegation(cfg), MaxPerRepresented: maxPerUser(cfg),
+		Creds:     &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
+		CredExec:  install.BinLink,
+		Channels:  chans,
+		Passwords: argon2id.New(gen), Delegation: delegation(cfg), WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
 	})
 	if err != nil {
 		units.Close()
@@ -123,9 +126,6 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
-	if cfg.Web != nil {
-		srv.MaxDelegate = cfg.Web.MaxConns
-	}
 	return &app{server: srv, core: a, units: units, db: db}, nil
 }
 
@@ -178,7 +178,10 @@ func runDaemon(configPath, listen string) error {
 		log.Info("watchdog heartbeat", "every", every.String())
 	}
 	log.Info("airctld serving", "version", version, "root", cfg.Root)
-	err = a.server.Serve(ctx, ln)
+	if err := serveLink(ctx, a, cfg, log); err != nil {
+		return err
+	}
+	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
 	_ = daemon.Notify("STOPPING=1")
 	return err
 }
@@ -214,17 +217,42 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 }
 
 // delegation is the identity module's delegation setting from the web
-// section (zero: delegation off).
+// section (zero: delegation off): the CTL service account, the ops group
+// as the only delegable group, the session lifetime.
 func delegation(cfg install.Config) identity.Delegation {
 	if cfg.Web == nil {
 		return identity.Delegation{}
 	}
-	return identity.Delegation{User: cfg.Web.DelegateUser, Group: cfg.Web.DelegateGroup}
+	return identity.Delegation{User: cfg.Web.DelegateUser, Group: cfg.OpsGroup, TTL: time.Duration(cfg.Web.SessionTTL) * time.Second}
 }
 
-func maxPerUser(cfg install.Config) int {
-	if cfg.Web == nil {
-		return 0
+// serveLink starts the TCP link of the CTL service when the web section
+// chooses it: loopback only, every connection admitted by the shared
+// link secret and counted as the CTL service account.
+func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
+		return nil
 	}
-	return cfg.Web.MaxPerUser
+	secret, _, err := (&file.Root{}).ReadFile(cfg.Web.Link.SecretFile, 4<<10)
+	if err != nil {
+		return fmt.Errorf("web.link.secret_file: %w", err)
+	}
+	if len(secret) < 32 {
+		return fmt.Errorf("web.link.secret_file: the link secret must be at least 32 bytes")
+	}
+	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
+	if err != nil {
+		return fmt.Errorf("web.delegate_user: %w", err)
+	}
+	tl, err := net.Listen("tcp", cfg.Web.Link.Listen)
+	if err != nil {
+		return err
+	}
+	adm := daemon.SharedSecretAdmission{Secret: secret, Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}}
+	go func() {
+		if err := a.server.Serve(ctx, tl, adm); err != nil {
+			log.Error("ctl link", "err", err)
+		}
+	}()
+	return nil
 }

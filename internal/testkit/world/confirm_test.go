@@ -1,16 +1,17 @@
 package world
 
 import (
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 )
 
-// sensitive is the reviewed list of operations a web request must
-// confirm (OpDef.Confirm): privilege changes, approvals, sshd and
-// deletions. Changing an op's Confirm flag means changing this list.
-var sensitive = []string{
+// highRisk is the reviewed list of operations a web request must
+// confirm by press-and-hold (module.ConfirmHold): privilege changes,
+// approvals, sshd and removals. Every other write is click-confirmed.
+var highRisk = []string{
 	"group.delete", "group.remove_member",
 	"policy.grant", "policy.revoke", "policy.set_admin_groups", "policy.set_admin_users",
 	"secret.delete", "secret.prune",
@@ -24,19 +25,19 @@ func TestConfirmTable(t *testing.T) {
 	w := New(t)
 	var got []string
 	for op, def := range w.App.Ops {
-		if def.Confirm {
+		if def.Confirm == module.ConfirmHold {
 			got = append(got, string(op))
 		}
 		name := string(op)
-		if (strings.HasSuffix(name, ".delete") || strings.HasSuffix(name, ".approve") || strings.HasPrefix(name, "user.sudo.")) && !def.Confirm {
-			t.Errorf("%s must be confirmed on the web", op)
+		if (strings.HasSuffix(name, ".delete") || strings.HasSuffix(name, ".approve") || strings.HasPrefix(name, "user.sudo.")) && def.Confirm != module.ConfirmHold {
+			t.Errorf("%s must be hold-confirmed on the web", op)
 		}
-		if def.Confirm && !def.Effect.Write() {
-			t.Errorf("%s is confirmed but writes nothing", op)
+		if def.Effect.Write() != (def.Confirm != module.ConfirmNone) {
+			t.Errorf("%s: tier %s does not fit effect %s", op, def.Confirm, def.Effect)
 		}
 	}
 	sort.Strings(got)
-	if !slices.Equal(got, sensitive) {
-		t.Fatalf("confirmed ops\n got %v\nwant %v", got, sensitive)
+	if !slices.Equal(got, highRisk) {
+		t.Fatalf("confirmed ops\n got %v\nwant %v", got, highRisk)
 	}
 }

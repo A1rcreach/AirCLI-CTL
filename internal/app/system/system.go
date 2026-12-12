@@ -61,7 +61,7 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
-		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
+		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)
 				return err == nil && ok, journal.Change{}, err

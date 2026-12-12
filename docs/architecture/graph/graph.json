@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 6,
-      "loc": 2847
+      "loc": 2849
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1270
+      "loc": 1329
     },
     {
       "level": 1,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 839
+      "loc": 873
     },
     {
       "level": 3,
@@ -53,8 +53,8 @@
         "L3b 适配器"
       ],
       "z": 270,
-      "packages": 30,
-      "loc": 5568
+      "packages": 31,
+      "loc": 5696
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 20,
-      "loc": 9760
+      "loc": 10009
     },
     {
       "level": 5,
@@ -78,7 +78,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 263
+      "loc": 337
     },
     {
       "level": 6,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2316
+      "loc": 2241
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 631
+      "loc": 660
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 486,
+      "loc": 515,
       "testLoc": 18,
       "files": [
         {
@@ -122,8 +122,12 @@
           "loc": 19
         },
         {
+          "name": "ctlservice.go",
+          "loc": 54
+        },
+        {
           "name": "daemon.go",
-          "loc": 230
+          "loc": 258
         },
         {
           "name": "local.go",
@@ -136,16 +140,12 @@
         {
           "name": "ui.go",
           "loc": 43
-        },
-        {
-          "name": "web.go",
-          "loc": 53
         }
       ],
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 38,
+      "imports": 40,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -174,6 +174,31 @@
       "z": 630
     },
     {
+      "id": "internal/adapter/argon2id",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/argon2id",
+      "doc": "Package argon2id implements port.Passwords with argon2id in the PHC string format ($argon2id$v=19$m=65536,t=3,p=2$\u003csalt\u003e$\u003chash\u003e).",
+      "loc": 73,
+      "testLoc": 21,
+      "files": [
+        {
+          "name": "argon2id.go",
+          "loc": 73
+        }
+      ],
+      "external": [
+        "golang.org/x/crypto/argon2"
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 148.1,
+      "y": 62.6,
+      "z": 282
+    },
+    {
       "id": "internal/adapter/backend",
       "layer": "L3b 适配器",
       "level": 3,
@@ -191,8 +216,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 163.3,
-      "y": 59.7,
+      "x": 145,
+      "y": 103.5,
       "z": 282
     },
     {
@@ -213,8 +238,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 130.3,
-      "y": 78.8,
+      "x": 112,
+      "y": 122.5,
       "z": 282
     },
     {
@@ -235,8 +260,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 130.3,
-      "y": 40.7,
+      "x": 112,
+      "y": 84.4,
       "z": 282
     },
     {
@@ -257,8 +282,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 115.9,
-      "y": 100.5,
+      "x": 87.1,
+      "y": 135.1,
       "z": 282
     },
     {
@@ -279,8 +304,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 79.2,
-      "y": 131.4,
+      "x": 43.4,
+      "y": 154.8,
       "z": 282
     },
     {
@@ -301,8 +326,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 34.7,
-      "y": 149.4,
+      "x": -4.2,
+      "y": 160.7,
       "z": 282
     },
     {
@@ -323,8 +348,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -13.2,
-      "y": 152.9,
+      "x": -51.4,
+      "y": 152.3,
       "z": 282
     },
     {
@@ -345,8 +370,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -59.7,
-      "y": 141.3,
+      "x": -94,
+      "y": 130.4,
       "z": 282
     },
     {
@@ -367,8 +392,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -100.5,
-      "y": 115.9,
+      "x": -128.2,
+      "y": 96.9,
       "z": 282
     },
     {
@@ -389,8 +414,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -131.4,
-      "y": 79.2,
+      "x": -151.1,
+      "y": 54.8,
       "z": 282
     },
     {
@@ -411,8 +436,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -149.4,
-      "y": 34.7,
+      "x": -160.6,
+      "y": 7.8,
       "z": 282
     },
     {
@@ -433,8 +458,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -152.9,
-      "y": -13.2,
+      "x": -155.7,
+      "y": -39.8,
       "z": 282
     },
     {
@@ -455,8 +480,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -141.3,
-      "y": -59.7,
+      "x": -137.1,
+      "y": -84,
       "z": 282
     },
     {
@@ -477,8 +502,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -115.9,
-      "y": -100.5,
+      "x": -106.2,
+      "y": -120.6,
       "z": 282
     },
     {
@@ -489,7 +514,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1274,
+      "loc": 1329,
       "testLoc": 229,
       "files": [
         {
@@ -502,7 +527,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 944
+          "loc": 999
         }
       ],
       "external": [
@@ -510,8 +535,8 @@
       ],
       "imports": 12,
       "importedBy": 3,
-      "x": -79.2,
-      "y": -131.4,
+      "x": -66,
+      "y": -146.6,
       "z": 282
     },
     {
@@ -532,8 +557,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -34.7,
-      "y": -149.4,
+      "x": -19.8,
+      "y": -159.5,
       "z": 282
     },
     {
@@ -554,8 +579,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 13.2,
-      "y": -152.9,
+      "x": 28.1,
+      "y": -158.3,
       "z": 282
     },
     {
@@ -576,8 +601,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 59.7,
-      "y": -141.3,
+      "x": 73.5,
+      "y": -143,
       "z": 282
     },
     {
@@ -598,8 +623,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 100.5,
-      "y": -115.9,
+      "x": 112.4,
+      "y": -115,
       "z": 282
     },
     {
@@ -620,8 +645,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 131.4,
-      "y": -79.2,
+      "x": 141.3,
+      "y": -76.7,
       "z": 282
     },
     {
@@ -642,8 +667,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 149.4,
-      "y": -34.7,
+      "x": 157.6,
+      "y": -31.7,
       "z": 282
     },
     {
@@ -664,8 +689,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 152.9,
-      "y": 13.2,
+      "x": 159.9,
+      "y": 16.2,
       "z": 282
     },
     {
@@ -676,16 +701,20 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1054,
+      "loc": 1113,
       "testLoc": 79,
       "files": [
         {
+          "name": "identity.go",
+          "loc": 47
+        },
+        {
           "name": "ops.go",
-          "loc": 889
+          "loc": 892
         },
         {
           "name": "wire.go",
-          "loc": 165
+          "loc": 174
         }
       ],
       "imports": 0,
@@ -702,12 +731,12 @@
       "group": "apiclient",
       "module": "apiclient",
       "doc": "Package apiclient connects to airctld and performs API calls.",
-      "loc": 129,
+      "loc": 134,
       "testLoc": 0,
       "files": [
         {
           "name": "client.go",
-          "loc": 129
+          "loc": 134
         }
       ],
       "imports": 1,
@@ -797,12 +826,12 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 477,
+      "loc": 487,
       "testLoc": 337,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 410
+          "loc": 420
         },
         {
           "name": "explain.go",
@@ -836,7 +865,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 8,
+      "importedBy": 9,
       "x": 38,
       "y": 0,
       "z": 360
@@ -848,16 +877,16 @@
       "sub": 2,
       "group": "app",
       "module": "app/identity",
-      "doc": "Package identity answers \"who is asking\": it resolves kernel peer credentials (SO_PEERCRED) and user names into subjects, and turns a delegated request (the web bridge acting for a logged-in user) into the represented user's subject.",
-      "loc": 142,
-      "testLoc": 83,
+      "doc": "Package identity answers \"who is asking\".",
+      "loc": 294,
+      "testLoc": 138,
       "files": [
         {
           "name": "identity.go",
-          "loc": 142
+          "loc": 294
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 3,
       "x": -25.7,
       "y": 129.5,
@@ -871,12 +900,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 623,
-      "testLoc": 145,
+      "loc": 668,
+      "testLoc": 173,
       "files": [
         {
           "name": "config.go",
-          "loc": 212
+          "loc": 257
         },
         {
           "name": "errors.go",
@@ -939,7 +968,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 218,
+      "loc": 255,
       "testLoc": 22,
       "files": [
         {
@@ -952,7 +981,7 @@
         },
         {
           "name": "op.go",
-          "loc": 56
+          "loc": 93
         },
         {
           "name": "request.go",
@@ -1273,7 +1302,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 574,
+      "loc": 579,
       "testLoc": 229,
       "files": [
         {
@@ -1286,7 +1315,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 355
+          "loc": 360
         }
       ],
       "imports": 23,
@@ -1303,16 +1332,16 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 443,
+      "loc": 445,
       "testLoc": 136,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 343
+          "loc": 344
         },
         {
           "name": "layers.go",
-          "loc": 100
+          "loc": 101
         }
       ],
       "imports": 0,
@@ -1329,12 +1358,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1437,
-      "testLoc": 117,
+      "loc": 1464,
+      "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 427
+          "loc": 454
         },
         {
           "name": "monitor.go",
@@ -1367,8 +1396,38 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 51.6,
-      "y": 21.8,
+      "x": 35,
+      "y": 14.8,
+      "z": 552
+    },
+    {
+      "id": "internal/ctlservice",
+      "layer": "L6 客户端",
+      "level": 6,
+      "sub": 1,
+      "group": "ctlservice",
+      "module": "ctlservice",
+      "doc": "Package ctlservice is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
+      "loc": 433,
+      "testLoc": 235,
+      "files": [
+        {
+          "name": "config.go",
+          "loc": 153
+        },
+        {
+          "name": "link.go",
+          "loc": 95
+        },
+        {
+          "name": "server.go",
+          "loc": 185
+        }
+      ],
+      "imports": 2,
+      "importedBy": 1,
+      "x": -30.3,
+      "y": 22.9,
       "z": 552
     },
     {
@@ -1379,12 +1438,16 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 263,
-      "testLoc": 164,
+      "loc": 337,
+      "testLoc": 246,
       "files": [
         {
+          "name": "admission.go",
+          "loc": 69
+        },
+        {
           "name": "server.go",
-          "loc": 124
+          "loc": 129
         },
         {
           "name": "transport.go",
@@ -1425,7 +1488,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 21,
+      "importedBy": 22,
       "x": 80.9,
       "y": 34.2,
       "z": 102
@@ -1762,7 +1825,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 839,
+      "loc": 873,
       "testLoc": 0,
       "files": [
         {
@@ -1798,6 +1861,10 @@
           "loc": 22
         },
         {
+          "name": "identity.go",
+          "loc": 33
+        },
+        {
           "name": "ids.go",
           "loc": 14
         },
@@ -1811,7 +1878,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 236
+          "loc": 237
         },
         {
           "name": "units.go",
@@ -1823,7 +1890,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 42,
+      "importedBy": 43,
       "x": 0,
       "y": 0,
       "z": 180
@@ -1974,7 +2041,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 1,
       "x": -29.7,
       "y": -29.7,
       "z": 270
@@ -2129,7 +2196,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
       "loc": 261,
-      "testLoc": 1837,
+      "testLoc": 1838,
       "files": [
         {
           "name": "world.go",
@@ -2160,38 +2227,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -33.6,
-      "y": -21.8,
-      "z": 552
-    },
-    {
-      "id": "internal/webui/bridge",
-      "layer": "L6 客户端",
-      "level": 6,
-      "sub": 1,
-      "group": "webui",
-      "module": "webui",
-      "doc": "Package bridge is the gateway-mode web bridge (airctl web): it sits behind Caddy + Authelia, checks that each request really comes from the gateway (the transport), maps Remote-User to the host account the daemon represents, and forwards the operation to the daemon over api.sock as the delegate account.",
-      "loc": 540,
-      "testLoc": 265,
-      "files": [
-        {
-          "name": "config.go",
-          "loc": 187
-        },
-        {
-          "name": "server.go",
-          "loc": 153
-        },
-        {
-          "name": "transport.go",
-          "loc": 200
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -69.6,
-      "y": -21.8,
+      "x": -4.7,
+      "y": -37.7,
       "z": 552
     },
     {
@@ -2225,6 +2262,10 @@
     {
       "from": "cmd/airctl",
       "to": "cmd/airctl/credexec"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/argon2id"
     },
     {
       "from": "cmd/airctl",
@@ -2348,7 +2389,15 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/ctlservice"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/daemon"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/domain/access"
     },
     {
       "from": "cmd/airctl",
@@ -2371,12 +2420,12 @@
       "to": "internal/webui"
     },
     {
-      "from": "cmd/airctl",
-      "to": "internal/webui/bridge"
-    },
-    {
       "from": "cmd/airctl/credexec",
       "to": "internal/primitive/execx"
+    },
+    {
+      "from": "internal/adapter/argon2id",
+      "to": "internal/port"
     },
     {
       "from": "internal/adapter/backend",
@@ -2781,6 +2830,10 @@
     {
       "from": "internal/app/identity",
       "to": "internal/api"
+    },
+    {
+      "from": "internal/app/identity",
+      "to": "internal/app/event"
     },
     {
       "from": "internal/app/identity",
@@ -3351,6 +3404,14 @@
       "to": "internal/i18n"
     },
     {
+      "from": "internal/ctlservice",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/ctlservice",
+      "to": "internal/apiclient"
+    },
+    {
       "from": "internal/daemon",
       "to": "internal/api"
     },
@@ -3587,27 +3648,15 @@
       "to": "internal/i18n"
     },
     {
-      "from": "internal/webui/bridge",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/webui/bridge",
-      "to": "internal/apiclient"
-    },
-    {
-      "from": "internal/webui/bridge",
-      "to": "internal/primitive/peercred"
-    },
-    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
-    "packages": 80,
-    "loc": 26361,
-    "testLoc": 5896,
-    "edges": 345,
+    "packages": 81,
+    "loc": 26861,
+    "testLoc": 6055,
+    "edges": 348,
     "violations": 0,
     "unassigned": 0
   }

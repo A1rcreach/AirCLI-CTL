@@ -12,7 +12,9 @@ import (
 // opNames are the operations without a command of their own name:
 // notify.read_all is "notify read --all"; reconcile.correct is issued only
 // by the daemon's reconciler.
-var opNames = map[api.Op]bool{api.OpNotifyReadAll: true, api.OpReconcileCorrect: true}
+var opNames = map[api.Op]bool{api.OpNotifyReadAll: true, api.OpReconcileCorrect: true,
+	// issued only by the CTL service for the web console
+	api.OpIdentityLogin: true, api.OpIdentityLogout: true}
 
 // opOf maps a command path to its operation name: the path joined by ".",
 // "-" written "_", and top-level commands under "system.".

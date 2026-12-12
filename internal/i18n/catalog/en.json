@@ -99,6 +99,7 @@
  "cli.cmd.airctl.user.sudo.revoke": "revoke sudo (admin)",
  "cli.cmd.airctl.identity": "who is asking",
  "cli.cmd.airctl.identity.whoami": "show caller identity and role",
+ "cli.cmd.airctl.identity.passwd": "set a web console password (argon2id; signs the user out everywhere)",
  "cli.confirm.refused": "not confirmed (use --yes)",
  "cli.confirm.suffix": "[y/N]",
  "cli.error": "{title} ({code}): {detail}",

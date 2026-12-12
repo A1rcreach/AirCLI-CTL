@@ -66,10 +66,10 @@ func (m *Module) Ops() []module.OpDef {
 	sys, j := module.SystemResource, module.Journaled
 	return []module.OpDef{
 		{Op: api.OpPolicyShow, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
-		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
-		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.grant},
-		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Confirm: true, Resource: sys, Handler: m.revoke},
+		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
+		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
+		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.grant},
+		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.revoke},
 	}
 }
 

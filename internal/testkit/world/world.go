@@ -161,7 +161,7 @@ func (w *World) start() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { _ = srv.Serve(ctx, l); close(done) }()
+	go func() { _ = srv.Serve(ctx, l, daemon.PeerCredAdmission{}); close(done) }()
 	w.stop = func() { cancel(); <-done; db.Close() }
 }
 

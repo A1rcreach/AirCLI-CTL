@@ -30,6 +30,10 @@ import (
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX identity_sessions_user ON identity_sessions(user);
 CREATE TABLE policy_grants(
   id INTEGER PRIMARY KEY,
   grp TEXT NOT NULL,
@@ -941,4 +945,55 @@ func (t *txn) ListEvents(since int64, limit int) ([]port.Event, error) {
 func (s *DB) Exec(q string, a ...any) error {
 	_, err := s.db.Exec(q, a...)
 	return err
+}
+
+// ---- identity ----
+
+func (t *txn) SetPassword(user, hash string, at int64) error {
+	_, err := t.exec(`INSERT INTO identity_passwords(user,hash,updated_at) VALUES(?,?,?)
+		ON CONFLICT(user) DO UPDATE SET hash=excluded.hash, updated_at=excluded.updated_at`, user, hash, at)
+	return err
+}
+
+func (t *txn) Password(user string) (string, error) {
+	var h string
+	err := t.tx.QueryRow(`SELECT hash FROM identity_passwords WHERE user=?`, user).Scan(&h)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("password of %s: %w", user, fault.NotFound)
+	}
+	return h, err
+}
+
+func (t *txn) DeletePassword(user string) error {
+	_, err := t.exec(`DELETE FROM identity_passwords WHERE user=?`, user)
+	return err
+}
+
+func (t *txn) AddSession(s port.Session) error {
+	_, err := t.exec(`INSERT INTO identity_sessions(token_sha256,user,created_at,expires_at) VALUES(?,?,?,?)`,
+		s.TokenSHA256, s.User, s.CreatedAt, s.ExpiresAt)
+	return err
+}
+
+func (t *txn) Session(tokenSHA256 string) (port.Session, error) {
+	s := port.Session{TokenSHA256: tokenSHA256}
+	err := t.tx.QueryRow(`SELECT user,created_at,expires_at FROM identity_sessions WHERE token_sha256=?`, tokenSHA256).
+		Scan(&s.User, &s.CreatedAt, &s.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, fmt.Errorf("session: %w", fault.NotFound)
+	}
+	return s, err
+}
+
+func (t *txn) DeleteSession(tokenSHA256 string) error {
+	_, err := t.exec(`DELETE FROM identity_sessions WHERE token_sha256=?`, tokenSHA256)
+	return err
+}
+
+func (t *txn) DeleteSessionsOf(user string) (int64, error) {
+	return t.exec(`DELETE FROM identity_sessions WHERE user=?`, user)
+}
+
+func (t *txn) PruneSessions(now int64) (int64, error) {
+	return t.exec(`DELETE FROM identity_sessions WHERE expires_at<=?`, now)
 }

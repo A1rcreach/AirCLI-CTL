@@ -44,13 +44,50 @@ type OpDef struct {
 	Op     api.Op
 	Class  access.Class
 	Effect Effect
-	// Confirm marks a sensitive operation: a delegated (web) request must
-	// carry confirm equal to the op name or the dispatcher refuses it
-	// (AIR-INVALID); the CLI asks [y/N] itself.
-	Confirm bool
+	// Confirm is the confirmation tier a delegated (web) request must
+	// carry: none for reads, click for ordinary writes, hold for
+	// high-risk ones (the dispatcher refuses a mismatch with AIR-INVALID;
+	// the CLI asks [y/N] itself).
+	Confirm Confirm
 	// Recover decides an unfinished operation at daemon start (journaled
 	// ops only; the zero value rolls back).
 	Recover  journal.Recoverer
 	Resource ResourceLoader
 	Handler  Handler
+}
+
+// Confirm is the confirmation tier of an operation on the web.
+type Confirm int
+
+// Tiers.
+const (
+	// ConfirmNone: reads.
+	ConfirmNone Confirm = iota
+	// ConfirmClick: ordinary create/change/delete; a click and a
+	// confirmation bubble.
+	ConfirmClick
+	// ConfirmHold: high-risk (deleting users, root-level policy, sudo,
+	// sshd, approvals, secret removal); press and hold.
+	ConfirmHold
+)
+
+func (c Confirm) String() string {
+	switch c {
+	case ConfirmNone:
+		return "none"
+	case ConfirmClick:
+		return "click"
+	case ConfirmHold:
+		return "hold"
+	}
+	return "invalid"
+}
+
+// Token is what a delegated request sends as confirm: "<tier>:<op>"
+// ("" for reads).
+func (c Confirm) Token(op api.Op) string {
+	if c == ConfirmNone {
+		return ""
+	}
+	return c.String() + ":" + string(op)
 }

@@ -79,13 +79,13 @@ func (m *Module) Ops() []module.OpDef {
 	self, admin, j := access.SelfOrAdmin, access.AdminOnly, module.Journaled
 	return []module.OpDef{
 		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpSSHKeyAdd, Class: self, Effect: j, Resource: owner, Handler: m.add},
-		{Op: api.OpSSHKeyDisable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
-		{Op: api.OpSSHKeyEnable, Class: self, Effect: j, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
-		{Op: api.OpSSHKeyRevoke, Class: self, Effect: j, Confirm: true, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
-		{Op: api.OpSSHKeyRotate, Class: self, Effect: j, Resource: owner, Handler: m.rotate},
-		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: j, Resource: owner, Handler: m.generate},
-		{Op: api.OpSSHKeyCleanup, Class: admin, Effect: j, Resource: owner, Handler: m.cleanup,
+		{Op: api.OpSSHKeyAdd, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Class: self, Effect: j, Confirm: module.ConfirmHold, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.generate},
+		{Op: api.OpSSHKeyCleanup, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.cleanup,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Files.Exists(path.Join(m.Env.Layout.Keys(), op.Subject))
 				return err == nil && !ok, journal.Change{}, err

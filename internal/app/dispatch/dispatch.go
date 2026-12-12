@@ -40,7 +40,7 @@ type Resolver interface {
 	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
 	Lookup(ctx context.Context, name string) (access.Subject, error)
 	IsDelegate(s access.Subject) bool
-	Represent(ctx context.Context, delegate access.Subject, as, via string) (access.Subject, error)
+	Represent(ctx context.Context, delegate access.Subject, token, via string) (access.Subject, error)
 }
 
 // Recorder appends to the audit chain.
@@ -63,6 +63,9 @@ type Dispatcher struct {
 	// MaxPerRepresented bounds the requests in flight for one represented
 	// user across all delegate connections (0 = 4).
 	MaxPerRepresented int
+	// WebReadOnly refuses every write on delegated requests (internal
+	// test mode of the web; release runs read-write).
+	WebReadOnly bool
 	// Evaluator builds the evaluator over one read of the policy (nil:
 	// authz.New). Tests substitute it to count evaluations.
 	Evaluator func(port.PolicyRepo) authz.Evaluator
@@ -96,16 +99,16 @@ func unknown(p access.Peer) access.Subject {
 }
 
 // subject resolves the caller of one request: the connection owner, or
-// (on a delegate connection naming as) the represented user.
+// (on the CTL service's connection presenting a token) the logged-in user.
 func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (access.Subject, error) {
 	conn, err := d.Resolver.Resolve(ctx, s.peer)
 	if err != nil {
 		return unknown(s.peer), api.Errorf(api.CodeDenied, "unknown caller")
 	}
-	if req.As == "" {
+	if req.Token == "" {
 		return conn, d.annotate(&conn, req.Via)
 	}
-	return d.Resolver.Represent(ctx, conn, req.As, req.Via)
+	return d.Resolver.Represent(ctx, conn, req.Token, req.Via)
 }
 
 func (d *Dispatcher) annotate(s *access.Subject, via string) error {
@@ -215,6 +218,11 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		}
 		raw = redacted(req.Op, r.Redacted())
 	}
+	if subj.Delegate != "" && d.WebReadOnly && def.Effect.Write() {
+		e := api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
+		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "web read-only"}, "deny", e, "")
+		return send(api.Response{Error: e})
+	}
 	if err := confirmed(def, subj, req); err != nil {
 		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")
 		return send(api.Response{Error: err})
@@ -245,14 +253,16 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	return send(api.Response{OK: true, Result: b}) && alive
 }
 
-// confirmed enforces the lightweight confirmation of sensitive
-// operations on delegated (web) requests: confirm must equal the op
-// name. Direct connections confirm on the client ([y/N]).
+// confirmed enforces the confirmation tier of an operation on delegated
+// (web) requests: confirm must be "<tier>:<op>" for the op's tier
+// (click for ordinary writes, hold for high-risk ones). Direct
+// connections confirm on the client ([y/N]).
 func confirmed(def module.OpDef, s access.Subject, req api.Request) *api.Error {
-	if !def.Confirm || s.Delegate == "" || req.Confirm == string(req.Op) {
+	want := def.Confirm.Token(req.Op)
+	if s.Delegate == "" || req.Confirm == want {
 		return nil
 	}
-	return api.Errorf(api.CodeInvalid, "%s is a sensitive operation: confirm it by sending confirm=%q", req.Op, req.Op)
+	return api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)
 }
 
 // redacted is what a Sensitive request is audited as: the operation and

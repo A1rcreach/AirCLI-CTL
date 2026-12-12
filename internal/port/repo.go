@@ -83,6 +83,7 @@ type Tx interface {
 	AccountRepo
 	SSHKeyRepo
 	PolicyRepo
+	IdentityRepo
 	OpRepo
 	AuditRepo
 	EventRepo

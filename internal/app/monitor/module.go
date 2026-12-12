@@ -88,7 +88,7 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpMonitorItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
 		{Op: api.OpMonitorFindings, Class: admin, Effect: module.Read, Resource: none, Handler: m.findings},
-		{Op: api.OpMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
+		{Op: api.OpMonitorScan, Class: admin, Effect: module.Local, Confirm: module.ConfirmClick, Resource: none, Handler: m.scanOp},
 		{Op: api.OpMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
 	}
 }

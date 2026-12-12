@@ -21,11 +21,11 @@ type Request struct {
 	ID     string          `json:"id"`
 	Op     Op              `json:"op"`
 	Params json.RawMessage `json:"params"`
-	// As names the host user a delegate connection acts for (only the
-	// configured delegate account may set it); Via names the channel
-	// ("web"); Confirm repeats the op name to confirm a sensitive
-	// operation on a delegated request.
-	As      string `json:"as,omitempty"`
+	// Token is a delegation token (identity.login) the CTL service
+	// presents for the logged-in user; only the delegate account's
+	// connections may send one. Via names the channel ("web"); Confirm is
+	// the confirmation of a write on a delegated request ("<tier>:<op>").
+	Token   string `json:"token,omitempty"`
 	Via     string `json:"via,omitempty"`
 	Confirm string `json:"confirm,omitempty"`
 }
@@ -162,4 +162,13 @@ func DecodeStrict(raw []byte, dst any) error {
 		return Errorf(CodeInvalid, "invalid params: trailing data")
 	}
 	return nil
+}
+
+// LinkHello is the first frame of the CTL service on a TCP link to the
+// daemon: the shared link secret (the daemon compares it in constant
+// time). Unix-socket connections send no hello: the kernel vouches.
+// LinkHello is the first frame on the CTL service's TCP link; Proof is the
+// hex-encoded shared link secret.
+type LinkHello struct {
+	Proof string `json:"proof"`
 }

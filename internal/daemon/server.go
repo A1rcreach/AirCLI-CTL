@@ -16,6 +16,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
+// MaxDelegate bounds the CTL service account's connections in total.
+const MaxDelegate = 16
+
 // Server is the socket transport: it accepts connections, reads kernel
 // peer credentials, frames requests and hands each to the dispatcher.
 // It makes no authorization decision and writes no audit itself.
@@ -25,32 +28,33 @@ type Server struct {
 	Clock      port.Clock
 
 	// IdleTimeout closes idle connections; MaxPerUID bounds connections
-	// per uid; MaxDelegate bounds the delegate account's connections (all
-	// web users share its uid, so it gets its own limit).
+	// per uid. The CTL service's connections (all web users share its
+	// uid) have their own bound, MaxDelegate.
 	IdleTimeout time.Duration
 	MaxPerUID   int
-	MaxDelegate int
 
 	connMu sync.Mutex
 	perUID map[uint32]int
 	wg     sync.WaitGroup
 }
 
-// Serve accepts connections until ctx is cancelled.
-func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
+// Serve accepts connections until ctx is cancelled; adm establishes the
+// peer of each one.
+func (s *Server) Serve(ctx context.Context, l net.Listener, adm Admission) error {
+	s.connMu.Lock()
 	if s.IdleTimeout == 0 {
 		s.IdleTimeout = 60 * time.Second
 	}
 	if s.MaxPerUID == 0 {
 		s.MaxPerUID = 16
 	}
-	if s.MaxDelegate == 0 {
-		s.MaxDelegate = 64
+	if s.perUID == nil {
+		s.perUID = map[uint32]int{}
 	}
-	s.perUID = map[uint32]int{}
+	s.connMu.Unlock()
 	go func() { <-ctx.Done(); l.Close() }()
 	for {
-		c, err := l.AcceptUnix()
+		c, err := l.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
 				s.wg.Wait()
@@ -71,16 +75,17 @@ func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
 					c.Close()
 				}
 			}()
-			s.handleConn(ctx, c)
+			s.handleConn(ctx, c, adm)
 		}()
 	}
 }
 
-func (s *Server) handleConn(ctx context.Context, c *net.UnixConn) {
+func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	defer c.Close()
-	peer, err := PeerCred(c)
+	peer, err := adm.Admit(c)
 	if err != nil {
-		s.Log.Error("peercred", "err", err)
+		s.Log.Error("admission", "remote", c.RemoteAddr().String(), "err", err)
+		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.Errorf(api.CodeDenied, "connection not admitted")})
 		return
 	}
 	sess, err := s.Dispatcher.Open(ctx, peer)
@@ -90,7 +95,7 @@ func (s *Server) handleConn(ctx context.Context, c *net.UnixConn) {
 	}
 	limit := s.MaxPerUID
 	if sess.Delegate() {
-		limit = s.MaxDelegate
+		limit = MaxDelegate
 	}
 	s.connMu.Lock()
 	if s.perUID[peer.UID] >= limit {

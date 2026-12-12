@@ -75,12 +75,12 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	admin, j := access.AdminOnly, module.Journaled
 	return []module.OpDef{
-		{Op: api.OpSecretSet, Class: admin, Effect: j, Resource: resource, Handler: m.set},
-		{Op: api.OpSecretRotate, Class: admin, Effect: j, Resource: resource, Handler: m.rotate},
+		{Op: api.OpSecretSet, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: resource, Handler: m.set},
+		{Op: api.OpSecretRotate, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: resource, Handler: m.rotate},
 		{Op: api.OpSecretList, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.list},
 		{Op: api.OpSecretShow, Class: admin, Effect: module.Read, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Class: admin, Effect: j, Confirm: true, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Class: admin, Effect: j, Confirm: true, Resource: resource, Handler: m.prune},
+		{Op: api.OpSecretDelete, Class: admin, Effect: j, Confirm: module.ConfirmHold, Resource: resource, Handler: m.delete},
+		{Op: api.OpSecretPrune, Class: admin, Effect: j, Confirm: module.ConfirmHold, Resource: resource, Handler: m.prune},
 	}
 }
 

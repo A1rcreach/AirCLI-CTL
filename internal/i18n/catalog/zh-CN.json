@@ -99,6 +99,7 @@
  "cli.cmd.airctl.user.sudo.revoke": "撤销 sudo（管理员）",
  "cli.cmd.airctl.identity": "身份：谁在调用",
  "cli.cmd.airctl.identity.whoami": "显示调用者身份与角色",
+ "cli.cmd.airctl.identity.passwd": "设置网页控制台密码（argon2id；该用户所有会话立即退出）",
  "cli.confirm.refused": "未确认（可用 --yes 跳过确认）",
  "cli.confirm.suffix": "[y/N]",
  "cli.error": "{title}（{code}）：{detail}",

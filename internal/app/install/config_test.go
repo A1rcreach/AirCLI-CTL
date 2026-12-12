@@ -56,3 +56,31 @@ func TestParseConfigStrict(t *testing.T) {
 		t.Fatalf("all problems reported with their field: %v", err)
 	}
 }
+
+func TestWebSection(t *testing.T) {
+	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
+"sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
+"apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
+	unix := `{"delegate_user":"airctl-ctl","session_ttl_seconds":28800,"read_only":false,"link":{"mode":"unix"}}`
+	tcp := `{"delegate_user":"airctl-ctl","session_ttl_seconds":28800,"read_only":true,"link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","secret_file":"/run/credentials/airctl.service/link"}}`
+	for _, w := range []string{unix, tcp} {
+		if _, err := ParseConfig([]byte(full + w + "}")); err != nil {
+			t.Errorf("valid web section refused: %v", err)
+		}
+	}
+	for name, w := range map[string]string{
+		"tcp without trust": strings.Replace(tcp, `,"trust":"shared_secret"`, "", 1),
+		"tcp mutual tls":    strings.Replace(tcp, `"shared_secret"`, `"mutual_tls"`, 1),
+		"tcp public listen": strings.Replace(tcp, "127.0.0.1", "0.0.0.0", 1),
+		"unix with listen":  strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
+		"no link mode":      strings.Replace(unix, `"mode":"unix"`, "", 1),
+		"read_only missing": strings.Replace(unix, `"read_only":false,`, "", 1),
+		"delegate is root":  strings.Replace(unix, "airctl-ctl", "root", 1),
+		"delegate is ops":   strings.Replace(unix, "airctl-ctl", "ops", 1),
+		"ttl too short":     strings.Replace(unix, "28800", "10", 1),
+	} {
+		if _, err := ParseConfig([]byte(full + w + "}")); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

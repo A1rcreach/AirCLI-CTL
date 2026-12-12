@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -44,24 +45,48 @@ type Config struct {
 	// Log configures the daemon's structured log (JSON on stderr, which
 	// journald stores with the unit's fields).
 	Log LogConfig `json:"log"`
-	// Web enables delegation for the gateway-mode web bridge (absent:
-	// no connection may act for another user).
+	// Web enables the web console: the CTL service may present delegation
+	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
 }
 
-// WebConfig is the web section: who the bridge runs as, whom it may
-// represent and its limits. Every field is required when the section is
-// present.
+// WebConfig is the web section: the CTL service's account, the session
+// lifetime and the read-only switch. Every field is required when the
+// section is present. Only members of the ops group may sign in on the
+// web; root and system accounts never.
 type WebConfig struct {
-	// DelegateUser is the account the bridge runs as; only its
-	// connections may name another user (as).
+	// DelegateUser is the account the CTL service runs as; only its
+	// connections may present delegation tokens.
 	DelegateUser string `json:"delegate_user"`
-	// DelegateGroup is the group whose members the bridge may represent.
-	DelegateGroup string `json:"delegate_group"`
-	// MaxConns bounds the delegate account's connections; MaxPerUser
-	// bounds one represented user's requests in flight.
-	MaxConns   int `json:"max_conns"`
-	MaxPerUser int `json:"max_per_user"`
+	// SessionTTL is a delegation session's lifetime in seconds.
+	SessionTTL int `json:"session_ttl_seconds"`
+	// ReadOnly refuses writes on delegated requests: the internal test
+	// mode of the first web phase; a release sets it to false.
+	ReadOnly *bool `json:"read_only"`
+	// Link is how the CTL service reaches the daemon.
+	Link LinkConfig `json:"link"`
+}
+
+// Link modes and trust strategies.
+const (
+	// LinkUnix (default): the CTL service dials api.sock; SO_PEERCRED
+	// identifies its account.
+	LinkUnix = "unix"
+	// LinkTCP (alternative): the daemon also listens on loopback TCP and
+	// admits a connection only with the mutual link credential.
+	LinkTCP = "tcp"
+	// TrustSharedSecret: the CTL service presents a shared secret in its
+	// first frame (systemd credential from a secret:// reference).
+	TrustSharedSecret = "shared_secret"
+)
+
+// LinkConfig is the CTL service → daemon link. The mode has no default;
+// tcp needs a trust strategy.
+type LinkConfig struct {
+	Mode       string `json:"mode"`
+	Listen     string `json:"listen,omitempty"`
+	Trust      string `json:"trust,omitempty"`
+	SecretFile string `json:"secret_file,omitempty"`
 }
 
 // LogConfig is the log section.
@@ -118,15 +143,35 @@ func (c Config) Validate() error {
 	}
 	if w := c.Web; w != nil {
 		bad("web.delegate_user", validate.UserName(w.DelegateUser, "web.delegate_user"))
-		bad("web.delegate_group", validate.UserName(w.DelegateGroup, "web.delegate_group"))
-		if w.DelegateUser == "root" {
-			bad("web.delegate_user", fmt.Errorf("root cannot be the delegate account"))
+		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {
+			bad("web.delegate_user", fmt.Errorf("the CTL service needs its own account (not root or the ops user)"))
 		}
-		if w.MaxConns < 1 || w.MaxConns > 1024 {
-			bad("web.max_conns", fmt.Errorf("%d is out of range 1..1024", w.MaxConns))
+		if w.SessionTTL < 300 || w.SessionTTL > 7*86400 {
+			bad("web.session_ttl_seconds", fmt.Errorf("%d is out of range 300..604800", w.SessionTTL))
 		}
-		if w.MaxPerUser < 1 || w.MaxPerUser > 64 {
-			bad("web.max_per_user", fmt.Errorf("%d is out of range 1..64", w.MaxPerUser))
+		if w.ReadOnly == nil {
+			bad("web.read_only", fmt.Errorf("required: true (internal test mode) or false (release)"))
+		}
+		l := w.Link
+		switch l.Mode {
+		case LinkUnix:
+			if l.Listen != "" || l.Trust != "" || l.SecretFile != "" {
+				bad("web.link", fmt.Errorf("mode unix takes no listen, trust or secret_file"))
+			}
+		case LinkTCP:
+			if ap, err := netip.ParseAddrPort(l.Listen); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
+				bad("web.link.listen", fmt.Errorf("want a loopback address:port"))
+			}
+			switch l.Trust {
+			case TrustSharedSecret:
+				bad("web.link.secret_file", validate.AbsPath(l.SecretFile))
+			case "mutual_tls":
+				bad("web.link.trust", fmt.Errorf("mutual_tls arrives with the certificate module; use shared_secret"))
+			default:
+				bad("web.link.trust", fmt.Errorf("required with mode tcp: shared_secret"))
+			}
+		default:
+			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))
 		}
 	}
 	if _, ok := LogLevels[c.Log.Level]; !ok {

@@ -35,6 +35,10 @@ func Dial(path string) (*Client, error) {
 	return &Client{c: c}, nil
 }
 
+// Wrap makes a client of an open connection (the CTL service's TCP link
+// after its hello frame).
+func Wrap(c net.Conn) *Client { return &Client{c: c} }
+
 // Close closes the connection.
 func (c *Client) Close() error { return c.c.Close() }
 
@@ -54,10 +58,11 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 }
 
 // Envelope is what a delegated request adds to the frame: the
-// represented user, the channel and the confirmation of a sensitive op.
-// Only the configured delegate account's connections may set As.
+// delegation token of the logged-in user, the channel and the
+// confirmation of a write. Only the delegate account's connections may
+// send a token.
 type Envelope struct {
-	As, Via, Confirm string
+	Token, Via, Confirm string
 }
 
 // CallAs sends one request with an envelope and decodes its final result.
@@ -80,7 +85,7 @@ func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.
 		return err
 	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
-	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, As: env.As, Via: env.Via, Confirm: env.Confirm}); err != nil {
+	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Confirm: env.Confirm}); err != nil {
 		return &UnavailableError{err}
 	}
 	for {

@@ -33,6 +33,33 @@ func (e *env) whoami() *cobra.Command {
 		}}
 }
 
+// passwd sets a web password (read from the terminal without echo or
+// from stdin, never an argument); USER defaults to the caller.
+func (e *env) passwd() *cobra.Command {
+	var fromStdin bool
+	c := &cobra.Command{Use: "passwd [USER]", Short: "set a web console password (argon2id; signs the user out everywhere)", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			user := ""
+			if len(a) == 1 {
+				user = a[0]
+			} else {
+				var who api.WhoamiResult
+				if err := e.call(api.OpIdentityWhoami, api.Empty{}, &who, func() {}); err != nil {
+					return err
+				}
+				user = who.User
+			}
+			pw, err := e.readSecret(fromStdin)
+			if err != nil {
+				return err
+			}
+			var r api.OpResult
+			return e.call(api.OpIdentityPasswd, api.PasswdParams{User: user, Password: string(pw)}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+		}}
+	c.Flags().BoolVar(&fromStdin, "from-stdin", false, "read the password from stdin")
+	return c
+}
+
 func (e *env) status() *cobra.Command {
 	var watch bool
 	c := &cobra.Command{Use: "status", Short: "managed services, live state and drift", Args: cobra.NoArgs,

@@ -68,11 +68,13 @@ type Deps struct {
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
-	// Delegation names the delegate account and the group it may
-	// represent (zero: delegation off); MaxPerRepresented bounds one
-	// represented user's requests in flight.
-	Delegation        identity.Delegation
-	MaxPerRepresented int
+	// Passwords hashes web passwords (argon2id).
+	Passwords port.Passwords
+	// Delegation names the CTL service account, the delegable group and
+	// the session lifetime (zero: delegation off); WebReadOnly refuses
+	// writes on delegated requests (internal test mode).
+	Delegation  identity.Delegation
+	WebReadOnly bool
 }
 
 // App is the composed application.
@@ -120,8 +122,8 @@ func Build(d Deps) (*App, error) {
 				Delegable: func(op string) bool { return delegable(op) }}
 		}},
 		{identity.Contract, func(r *registry) any {
-			return &identity.Module{Env: env(identity.Contract, r), Directory: d.Accounts,
-				Inbox: need[identity.Inbox](r, "notify.inbox"), Delegation: d.Delegation}
+			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
+				Directory: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"), Delegation: d.Delegation}
 		}},
 		{notify.Contract, func(r *registry) any {
 			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
@@ -199,7 +201,7 @@ func Build(d Deps) (*App, error) {
 		return nil, err
 	}
 	disp := &dispatch.Dispatcher{Policy: scope(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
-		Resolver: built["identity"].(*identity.Module), MaxPerRepresented: d.MaxPerRepresented, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
+		Resolver: built["identity"].(*identity.Module), WebReadOnly: d.WebReadOnly, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
 	defs, err := tables(append(opTables(parts, built), disp.Explain())...)
 	if err != nil {
 		return nil, err
@@ -230,7 +232,7 @@ func Build(d Deps) (*App, error) {
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: note,
 		Daemon: bus.For("daemon"), Dispatcher: disp,
-		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
+		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored, built["identity"].(*identity.Module).Sweep}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 
@@ -311,6 +313,9 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			if d.Effect.String() == "invalid" {
 				problems = append(problems, "no effect: "+string(d.Op))
+			}
+			if d.Effect.Write() != (d.Confirm != module.ConfirmNone) || d.Confirm.String() == "invalid" {
+				problems = append(problems, "confirmation tier "+d.Confirm.String()+" does not fit effect "+d.Effect.String()+": "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

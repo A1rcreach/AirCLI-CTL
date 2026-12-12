@@ -56,6 +56,14 @@ func ctlServiceCmd() *cobra.Command {
 			if err := ctl.Identity.Sweep(ctx); err != nil {
 				return err
 			}
+			// requests a previous run left between its audit intent and
+			// result are settled through plan.query (before anything new is
+			// served, the head bounds what is settled)
+			head, err := ctl.Head(ctx)
+			if err != nil {
+				return err
+			}
+			go ctl.SettleOpen(ctx, head, 2*time.Second)
 			go ctl.Feed.Run(ctx, time.Second)
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {

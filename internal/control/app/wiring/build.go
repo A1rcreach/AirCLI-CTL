@@ -1,10 +1,12 @@
 package wiring
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
@@ -12,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
@@ -25,6 +28,7 @@ type Daemon interface {
 	settings.Daemon
 	feed.Source
 	policy.Classes
+	machine.Link
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -57,6 +61,45 @@ type App struct {
 	Feed       *feed.Reader
 	// Audit is the control plane's audit chain.
 	Audit *audit.Log
+	// Planner sends the business operations' plans.
+	Planner *machine.Planner
+	link    machine.Link
+	log     *slog.Logger
+}
+
+// Head is the newest seq of the audit chain (0 when empty).
+func (a *App) Head(ctx context.Context) (int64, error) {
+	rs, err := a.Audit.Recent(ctx, 1)
+	if err != nil || len(rs) == 0 {
+		return 0, err
+	}
+	return rs[0].Seq, nil
+}
+
+// SettleOpen settles the requests open at or below upTo, retrying every
+// interval while the daemon is unavailable or still recovering a plan.
+func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
+	for {
+		open, err := a.Settle(ctx, upTo)
+		if err == nil && open == 0 {
+			return
+		}
+		if a.log != nil {
+			a.log.Warn("open requests not settled yet", "open", open, "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+// Settle writes the missing audit results of the requests a previous run
+// of the CTL service left open (intent at or below upTo, the chain head
+// when this run started); it returns how many are still open.
+func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
+	return machine.Settle(ctx, a.Audit, a.link, upTo)
 }
 
 // Build assembles the control plane (the composition root of its use
@@ -73,6 +116,7 @@ func Build(d Deps) (*App, error) {
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
+	planner := &machine.Planner{Link: d.Daemon}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
 	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log})
@@ -85,7 +129,7 @@ func Build(d Deps) (*App, error) {
 	disp.Ops = ops
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) port.CursorRepo { return tx }), Notify: note, Accounts: id,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Audit: log}, nil
+	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

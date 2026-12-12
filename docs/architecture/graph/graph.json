@@ -35,7 +35,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4121
+      "loc": 4126
     },
     {
       "level": 2,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 28,
-      "loc": 12698
+      "packages": 29,
+      "loc": 12856
     },
     {
       "level": 5,
@@ -96,7 +96,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3199
+      "loc": 3223
     },
     {
       "level": 7,
@@ -106,7 +106,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 845
+      "loc": 853
     }
   ],
   "nodes": [
@@ -118,7 +118,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 700,
+      "loc": 708,
       "testLoc": 97,
       "files": [
         {
@@ -135,7 +135,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 90
+          "loc": 98
         },
         {
           "name": "daemon.go",
@@ -751,7 +751,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 31,
+      "importedBy": 32,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -800,8 +800,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 87.8,
-      "y": 90.4,
+      "x": 90.6,
+      "y": 93.3,
       "z": 384
     },
     {
@@ -822,8 +822,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 35.7,
-      "y": 120.8,
+      "x": 36.9,
+      "y": 124.7,
       "z": 384
     },
     {
@@ -833,7 +833,7 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 636,
+      "loc": 639,
       "testLoc": 296,
       "files": [
         {
@@ -842,7 +842,7 @@
         },
         {
           "name": "forward.go",
-          "loc": 161
+          "loc": 164
         },
         {
           "name": "peers.go",
@@ -851,8 +851,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 77.5,
-      "y": 199.5,
+      "x": 80.4,
+      "y": 206.9,
       "z": 396
     },
     {
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -24.5,
-      "y": 123.6,
+      "x": -25.3,
+      "y": 127.5,
       "z": 384
     },
     {
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -79.1,
-      "y": 98,
+      "x": -81.7,
+      "y": 101.2,
       "z": 384
     },
     {
@@ -983,7 +983,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 308,
+      "loc": 314,
       "testLoc": 22,
       "files": [
         {
@@ -996,7 +996,7 @@
         },
         {
           "name": "op.go",
-          "loc": 93
+          "loc": 99
         },
         {
           "name": "request.go",
@@ -1043,8 +1043,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -115.6,
-      "y": 50,
+      "x": -119.3,
+      "y": 51.6,
       "z": 384
     },
     {
@@ -1069,8 +1069,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -125.6,
-      "y": -9.4,
+      "x": -129.6,
+      "y": -9.7,
       "z": 384
     },
     {
@@ -1111,8 +1111,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -106.9,
-      "y": -66.8,
+      "x": -110.3,
+      "y": -68.9,
       "z": 384
     },
     {
@@ -1137,8 +1137,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -63.6,
-      "y": -108.8,
+      "x": -65.6,
+      "y": -112.2,
       "z": 384
     },
     {
@@ -1195,8 +1195,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": 12.2,
-      "y": -125.9,
+      "x": 12,
+      "y": -129.9,
       "z": 384
     },
     {
@@ -1217,8 +1217,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -23.8,
-      "y": -125.9,
+      "x": -24,
+      "y": -129.9,
       "z": 384
     },
     {
@@ -1239,8 +1239,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 53.4,
-      "y": -114.1,
+      "x": 55.1,
+      "y": -117.8,
       "z": 384
     },
     {
@@ -1269,8 +1269,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 100.3,
-      "y": -76.3,
+      "x": 103.5,
+      "y": -78.7,
       "z": 384
     },
     {
@@ -1299,8 +1299,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 124.3,
-      "y": -20.9,
+      "x": 128.2,
+      "y": -21.6,
       "z": 384
     },
     {
@@ -1311,7 +1311,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 623,
+      "loc": 627,
       "testLoc": 239,
       "files": [
         {
@@ -1324,7 +1324,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 405
+          "loc": 409
         }
       ],
       "imports": 21,
@@ -1567,8 +1567,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 169.7,
-      "y": 39.2,
+      "x": 177.5,
+      "y": 40.5,
       "z": 384
     },
     {
@@ -1589,8 +1589,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 160.2,
-      "y": 68.6,
+      "x": 169,
+      "y": 69.7,
       "z": 384
     },
     {
@@ -1615,8 +1615,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 135.2,
-      "y": 86.8,
+      "x": 146,
+      "y": 89.6,
       "z": 396
     },
     {
@@ -1637,8 +1637,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 104.3,
-      "y": 86.8,
+      "x": 115.9,
+      "y": 93.9,
       "z": 384
     },
     {
@@ -1667,8 +1667,30 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 79.3,
-      "y": 68.6,
+      "x": 88.2,
+      "y": 81.3,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/machine",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
+      "loc": 101,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "machine.go",
+          "loc": 101
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": 71.7,
+      "y": 55.7,
       "z": 384
     },
     {
@@ -1688,9 +1710,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 10,
-      "x": 69.7,
-      "y": 39.2,
+      "importedBy": 11,
+      "x": 71.7,
+      "y": 25.3,
       "z": 360
     },
     {
@@ -1711,8 +1733,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 79.3,
-      "y": 9.8,
+      "x": 88.2,
+      "y": -0.3,
       "z": 384
     },
     {
@@ -1733,8 +1755,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 104.3,
-      "y": -8.3,
+      "x": 115.9,
+      "y": -13,
       "z": 384
     },
     {
@@ -1755,8 +1777,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 135.2,
-      "y": -8.3,
+      "x": 146,
+      "y": -8.6,
       "z": 384
     },
     {
@@ -1767,12 +1789,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 174,
+      "loc": 218,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 110
+          "loc": 154
         },
         {
           "name": "view.go",
@@ -1783,10 +1805,10 @@
           "loc": 34
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 2,
-      "x": 160.2,
-      "y": 9.8,
+      "x": 169,
+      "y": 11.3,
       "z": 408
     },
     {
@@ -1806,7 +1828,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 5,
+      "importedBy": 6,
       "x": 138.4,
       "y": 44.1,
       "z": 102
@@ -1893,12 +1915,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 322,
+      "loc": 326,
       "testLoc": 77,
       "files": [
         {
           "name": "access.go",
-          "loc": 296
+          "loc": 300
         },
         {
           "name": "names.go",
@@ -1995,7 +2017,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1045,
+      "loc": 1069,
       "testLoc": 413,
       "files": [
         {
@@ -2004,7 +2026,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 171
+          "loc": 195
         },
         {
           "name": "link.go",
@@ -2078,7 +2100,7 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 240,
+      "loc": 241,
       "testLoc": 0,
       "files": [
         {
@@ -2087,7 +2109,7 @@
         },
         {
           "name": "class.go",
-          "loc": 27
+          "loc": 28
         }
       ],
       "imports": 1,
@@ -2415,7 +2437,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 42,
+      "importedBy": 43,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2913,7 +2935,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2415,
+      "testLoc": 2522,
       "files": [
         {
           "name": "world.go",
@@ -4259,6 +4281,22 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/app/machine",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/machine",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/machine",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/app/machine",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/app/module",
       "to": "internal/api"
     },
@@ -4365,6 +4403,10 @@
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/app/identity"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/machine"
     },
     {
       "from": "internal/control/app/wiring",
@@ -4736,10 +4778,10 @@
     }
   ],
   "stats": {
-    "packages": 105,
-    "loc": 34732,
-    "testLoc": 8476,
-    "edges": 445,
+    "packages": 106,
+    "loc": 34927,
+    "testLoc": 8583,
+    "edges": 450,
     "violations": 0,
     "unassigned": 0
   }

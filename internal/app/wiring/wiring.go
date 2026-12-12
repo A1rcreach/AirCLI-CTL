@@ -30,6 +30,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -319,6 +320,9 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			if d.Effect.Write() != (d.Confirm != module.ConfirmNone) || d.Confirm.String() == "invalid" {
 				problems = append(problems, "confirmation tier "+d.Confirm.String()+" does not fit effect "+d.Effect.String()+": "+string(d.Op))
+			}
+			if (d.Confirm == module.ConfirmUpstream) != (d.Class == access.LinkOnly && d.Effect.Write()) {
+				problems = append(problems, "confirmation tier upstream is for link-only writes, and link-only writes take it: "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

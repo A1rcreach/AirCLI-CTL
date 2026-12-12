@@ -59,12 +59,12 @@ func (m *Module) RegisterCompensators(j *journal.Journal) {
 }
 
 // Ops is the module's operation table. A crashed plan rolls back whole:
-// its recoverer has no Verify, so recovery replays the undo steps. The
-// confirmation belongs to the business operation and is asked by the CTL
-// service before it renders the plan; the link only sees the plan.
+// its recoverer has no Verify, so recovery replays the undo steps. Only
+// local root and the CTL service itself send plans (link-only); the
+// confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apply,
+		{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.apply,
 			Recover: journal.Recoverer{}},
 	}
 }

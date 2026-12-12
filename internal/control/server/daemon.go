@@ -110,6 +110,30 @@ func unavailable(err error) error {
 	return err
 }
 
+// Apply sends a plan as the CTL service itself (plan.apply is
+// link-only: no acting account).
+func (d *Daemon) Apply(_ context.Context, p api.Plan) (api.PlanStatus, error) {
+	return d.self(api.OpPlanApply, p)
+}
+
+// Query asks what became of the plan sent under key.
+func (d *Daemon) Query(_ context.Context, key string) (api.PlanStatus, error) {
+	return d.self(api.OpPlanQuery, api.PlanQueryParams{Key: key})
+}
+
+func (d *Daemon) self(op api.Op, params any) (api.PlanStatus, error) {
+	var out api.PlanStatus
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return out, unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, op, params, &out); err != nil {
+		return out, unavailable(err)
+	}
+	return out, nil
+}
+
 // Settings reads the daemon's part of the System section as the CTL
 // service itself (no acting account).
 func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {

@@ -69,6 +69,10 @@ const (
 	// ConfirmHold: high-risk (deleting users, root-level policy, sudo,
 	// sshd, approvals, secret removal); press and hold.
 	ConfirmHold
+	// ConfirmUpstream: the confirmation was asked upstream, by the CTL
+	// service on the business operation the request carries out; only
+	// for link-only operations (plan.apply), which no account sends.
+	ConfirmUpstream
 )
 
 func (c Confirm) String() string {
@@ -79,6 +83,8 @@ func (c Confirm) String() string {
 		return "click"
 	case ConfirmHold:
 		return "hold"
+	case ConfirmUpstream:
+		return "upstream"
 	}
 	return "invalid"
 }
@@ -86,7 +92,7 @@ func (c Confirm) String() string {
 // Token is what a delegated request sends as confirm: "<tier>:<op>"
 // ("" for reads).
 func (c Confirm) Token(op api.Op) string {
-	if c == ConfirmNone {
+	if c == ConfirmNone || c == ConfirmUpstream {
 		return ""
 	}
 	return c.String() + ":" + string(op)

@@ -66,7 +66,7 @@
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
-| `plan.apply` | admin-only | 写（journal） | `{request_id, idempotency_key, subject, revision, steps}` |
+| `plan.apply` | link-only | 写（journal） | `{request_id, idempotency_key, subject, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
 | `reconcile.apply` | service-op | 写（journal） | `{plan_id}` |
 | `reconcile.correct` | internal-only | 写（journal） | `{name, actions}` |

@@ -59,6 +59,9 @@ func (d *Dispatcher) granted(ctx context.Context, s access.Subject, def module.O
 	if def.Class == access.InternalOnly {
 		return r, access.Decision{Allow: false, Rule: "default-deny", Reason: string(def.Op) + " is internal to the daemon"}, nil
 	}
+	if def.Class == access.LinkOnly {
+		return r, access.Decision{Allow: false, Rule: "default-deny", Reason: string(def.Op) + " is sent by the CTL service itself, never for an account"}, nil
+	}
 	res, err := def.Resource(ctx, s, params)
 	if err != nil {
 		return r, access.Decision{}, err

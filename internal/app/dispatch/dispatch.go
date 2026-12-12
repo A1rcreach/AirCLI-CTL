@@ -318,7 +318,7 @@ func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.
 // services.
 func Decide(r access.Request) access.Decision {
 	deny := func(reason string) access.Decision { return access.Decision{Rule: "default-deny", Reason: reason} }
-	if r.Class < access.PublicRead || r.Class > access.InternalOnly {
+	if r.Class < access.PublicRead || r.Class > access.LinkOnly {
 		return deny("unknown operation")
 	}
 	if r.Subject.Internal != "" {

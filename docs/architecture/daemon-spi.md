@@ -652,7 +652,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 3. **类别表**：CTL 服务每次连上守护进程时发一次 `access.classes`（无参数），守护进程返回全部守护进程操作的类别（`{classes: {op: class}}`），CTL 服务缓存它，用于校验策略授权（`policy.grant` 只接受 ServiceOp 类的守护进程操作）与 `policy explain`。同样只有 CTL 服务链路能调用。
 
-`access.describe` 与 `access.classes` 不进守护进程的操作表（`docs/spec/api.md` 的守护进程操作表也不列），由分派器直接处理。只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。确认档在 CTL 服务检查：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。守护进程连不上时 CTL 服务回 `AIR-UNAVAILABLE`（HTTP 503）。
+`access.describe` 与 `access.classes` 不进守护进程的操作表（`docs/spec/api.md` 的守护进程操作表也不列），由分派器直接处理。只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。只由 CTL 服务自己或本机 root 发的链路操作（类别 `LinkOnly`，如 `plan.apply`）也不能经转发执行，CTL 服务的授权对任何账号都拒绝它；它的确认档是 `upstream`（确认已在 CTL 服务的业务操作上完成）。确认档在 CTL 服务检查：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。守护进程连不上时 CTL 服务回 `AIR-UNAVAILABLE`（HTTP 503）。
 
 ## 8. 会过时的现有段落
 

@@ -22,18 +22,19 @@ const (
 	SelfOrAdmin                   // the resource owner or admin
 	ServiceOp                     // admin, or a role permission on the service(s)
 	InternalOnly                  // the daemon's own loops: never through the CTL service
+	LinkOnly                      // the CTL service's own link requests (plans): never for an account
 )
 
 func (c Class) String() string {
-	if c < PublicRead || c > InternalOnly {
+	if c < PublicRead || c > LinkOnly {
 		return "invalid"
 	}
-	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "internal-only"}[c]
+	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "internal-only", "link-only"}[c]
 }
 
 // ParseClass is the class a name (String) stands for.
 func ParseClass(s string) (Class, bool) {
-	for c := PublicRead; c <= InternalOnly; c++ {
+	for c := PublicRead; c <= LinkOnly; c++ {
 		if c.String() == s {
 			return c, true
 		}
@@ -211,13 +212,16 @@ func Explain(r Request, perms []Permission) (Decision, []string) {
 	var trace []string
 	step := func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }
 	class := r.Class
-	if class < PublicRead || class > InternalOnly {
+	if class < PublicRead || class > LinkOnly {
 		step("no built-in class for %s", r.Op)
 		return deny("default-deny", "unknown operation"), trace
 	}
 	step("class %s", class)
 	if class == InternalOnly {
 		return deny("default-deny", r.Op+" is internal to the daemon"), trace
+	}
+	if class == LinkOnly {
+		return deny("default-deny", r.Op+" is sent by the CTL service itself, never for an account"), trace
 	}
 	if r.Subject.Role == RoleAdmin {
 		step("role admin")

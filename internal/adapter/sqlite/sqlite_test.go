@@ -22,7 +22,7 @@ func open(t *testing.T) *DB {
 	return db
 }
 
-var seed = Seed{AdminGroups: []string{"sudo"}, OpsGroup: "ops", OpsOps: []string{"service.start"}, Now: 1}
+var seed = Seed{Role: "operator", Ops: []string{"service.start"}, Now: 1}
 
 // A new database is created and seeded once; reopening keeps its state
 // and never seeds again.
@@ -34,11 +34,11 @@ func TestCreateSeedAndReopen(t *testing.T) {
 	}
 	ctx := context.Background()
 	if err := db.Write(ctx, func(tx port.Tx) error {
-		gs, err := tx.ListGrants()
-		if err != nil || len(gs) != 1 || gs[0].Group != "ops" || !gs[0].Selector.PlainOnly {
-			t.Fatalf("seeded grants %+v %v", gs, err)
+		gs, err := tx.ListPermissions()
+		if err != nil || len(gs) != 1 || gs[0].Role != "operator" || !gs[0].Selector.PlainOnly {
+			t.Fatalf("seeded permissions %+v %v", gs, err)
 		}
-		return tx.DeleteGrant(gs[0].ID)
+		return tx.DeletePermission(gs[0].ID)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,10 +49,10 @@ func TestCreateSeedAndReopen(t *testing.T) {
 	}
 	defer db.Close()
 	_ = db.Read(ctx, func(tx port.Tx) error {
-		gs, _ := tx.ListGrants()
-		pol, _ := tx.GetPolicy()
-		if len(gs) != 0 || len(pol.AdminGroups) != 1 || pol.AdminGroups[0] != "sudo" {
-			t.Fatalf("reopen reseeded or lost policy: %+v %+v", gs, pol)
+		gs, _ := tx.ListPermissions()
+		rs, _ := tx.ListRoles()
+		if len(gs) != 0 || len(rs) != 1 || rs[0].Name != "operator" {
+			t.Fatalf("reopen reseeded or lost roles: %+v %+v", gs, rs)
 		}
 		return nil
 	})
@@ -134,9 +134,8 @@ func TestPolicyDefaultsAndEvents(t *testing.T) {
 	db := open(t)
 	ctx := context.Background()
 	db.Read(ctx, func(tx port.Tx) error {
-		p, _ := tx.GetPolicy()
-		if len(p.AdminGroups) != 1 || p.AdminGroups[0] != "sudo" {
-			t.Errorf("default policy %+v", p)
+		if _, err := tx.Role("operator"); err != nil {
+			t.Errorf("seeded role: %v", err)
 		}
 		return nil
 	})

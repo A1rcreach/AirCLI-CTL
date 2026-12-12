@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -27,14 +26,14 @@ const Retention = 90 * 24 * time.Hour
 var Contract = module.Contract{
 	Module:   "notify",
 	Owns:     []string{"NotificationRepo"},
-	Requires: []module.Name{"policy.admins"},
+	Requires: []module.Name{"identity.members"},
 	Provides: []module.Name{"notify.notifier"},
 	Emits:    []string{"notify"},
 }
 
 // InboxContract declares the read side: unread counts for whoami. It is
 // a separate component so identity (which notify needs for the admins
-// audience) can show them without a cycle.
+// and role audiences) can show them without a cycle.
 var InboxContract = module.Contract{
 	Module:   "notify.inbox",
 	Provides: []module.Name{"notify.inbox"},
@@ -43,22 +42,17 @@ var InboxContract = module.Contract{
 // Repo is what the module persists: notifications, reads, deliveries.
 type Repo = port.NotificationRepo
 
-// Admins lists the admin users (audience "admins").
-type Admins interface {
-	Admins(ctx context.Context) ([]string, error)
-}
-
-// Groups resolves a group's members (audience "group:<name>").
-type Groups interface {
-	Group(name string) (account.Group, error)
+// Members lists the accounts holding a role (audiences "admins" and
+// "role:<name>"; app/identity).
+type Members interface {
+	Members(ctx context.Context, role string) ([]string, error)
 }
 
 // Module is the notify use-case module.
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
-	Admins   Admins
-	Groups   Groups
+	Members  Members
 	Channels []port.NotifyChannel
 	Log      *slog.Logger
 }
@@ -132,12 +126,10 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 	switch a.Kind {
 	case dn.User:
 		users = []string{a.Value}
-	case dn.Group:
-		if g, err := m.Groups.Group(a.Value); err == nil {
-			users = g.Members
-		}
+	case dn.Role:
+		users, _ = m.Members.Members(ctx, a.Value)
 	case dn.Admins:
-		users, _ = m.Admins.Admins(ctx)
+		users, _ = m.Members.Members(ctx, access.RoleAdmin)
 	}
 	slices.Sort(users)
 	users = slices.Compact(users)
@@ -149,7 +141,7 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 }
 
 func reader(c *module.Call) port.NotifyReader {
-	return port.NotifyReader{User: c.Subject.Name(), Groups: c.Subject.Groups, Admin: c.Grant.Full()}
+	return port.NotifyReader{User: c.Subject.Name(), Role: c.Subject.Role, Admin: c.Grant.Full()}
 }
 
 // Unread counts the subject's unread notifications (for whoami).
@@ -157,7 +149,7 @@ func (in *Inbox) Unread(ctx context.Context, s access.Subject, admin bool) int64
 	var unread int64
 	_ = in.Store.Read(ctx, func(tx Repo) error {
 		var err error
-		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.Name(), Groups: s.Groups, Admin: admin})
+		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.Name(), Role: s.Role, Admin: admin})
 		return err
 	})
 	return unread

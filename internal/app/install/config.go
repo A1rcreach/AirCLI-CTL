@@ -16,10 +16,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// OpsGrant are the operations the ops group may perform on plain
-// services; the daemon seeds this group grant when it creates the
-// database.
-var OpsGrant = []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"}
+// OperatorRole is the custom role the daemon creates with the database,
+// permitted OperatorOps on plain services.
+const OperatorRole = "operator"
+
+// OperatorOps are the operations the seeded operator role may perform on
+// plain services.
+var OperatorOps = []string{"service.start", "service.stop", "service.restart", "service.backup", "monitor.check"}
 
 // ConfigPath is the daemon configuration (root:root, sealed).
 const ConfigPath = "/etc/airctl/config.json"
@@ -67,8 +70,8 @@ type GatewayConfig struct {
 
 // WebConfig is the web section: the CTL service's account, the session
 // lifetime and the read-only switch. Every field is required when the
-// section is present. Only members of the ops group may sign in on the
-// web; root and system accounts never.
+// section is present. Any enabled account of the account store with a
+// password may sign in on the web; root is not an account.
 type WebConfig struct {
 	// DelegateUser is the account the CTL service runs as; only its
 	// connections may present delegation tokens.

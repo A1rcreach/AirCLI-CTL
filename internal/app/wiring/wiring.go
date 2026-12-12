@@ -71,10 +71,10 @@ type Deps struct {
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
-	// Passwords hashes web passwords (argon2id).
+	// Passwords hashes account passwords (argon2id).
 	Passwords port.Passwords
-	// Delegation names the CTL service account, the delegable group and
-	// the session lifetime (zero: delegation off); WebReadOnly refuses
+	// Delegation names the CTL service's host account and the session
+	// lifetime (zero: delegation off); WebReadOnly refuses
 	// writes on delegated requests (internal test mode).
 	Delegation  identity.Delegation
 	WebReadOnly bool
@@ -126,16 +126,17 @@ func Build(d Deps) (*App, error) {
 		}},
 		{policy.Contract, func(r *registry) any {
 			return &policy.Module{Env: env(policy.Contract, r), Store: scope(d.Store, func(tx port.Tx) policy.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) policy.Repo { return tx }), Directory: d.Accounts,
+				Journal:   journal.NewScope(j, func(tx port.Tx) policy.Repo { return tx }),
 				Delegable: func(op string) bool { return delegable(op) }}
 		}},
 		{identity.Contract, func(r *registry) any {
 			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-				Directory: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"), Delegation: d.Delegation}
+				Hosts: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"),
+				Roles: need[identity.Roles](r, "policy.roles"), Delegation: d.Delegation}
 		}},
 		{notify.Contract, func(r *registry) any {
 			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
-				Admins: need[notify.Admins](r, "policy.admins"), Groups: d.Accounts, Channels: d.Channels, Log: d.Log}
+				Members: need[notify.Members](r, "identity.members"), Channels: d.Channels, Log: d.Log}
 		}},
 		{secret.ResolverContract, func(*registry) any {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}

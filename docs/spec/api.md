@@ -28,7 +28,7 @@
 | 类别 | 判定 |
 |---|---|
 | `public-read` | 任何本地账户；结果按资源可见范围裁剪（自己的 / 公开的），admin 全部可见 |
-| `admin-only` | uid 0，或在 `policy.admin_users`，或属于 `policy.admin_groups`（默认 `["sudo"]`） |
+| `admin-only` | 主体角色为内置 `admin`（本机 root 固定为 `admin`） |
 | `self-or-admin` | 资源属主（未指定目标时即调用者）或 admin |
 | `service-op` | admin，或调用者所在组有匹配的 group grant（选择器 + op 列表）；数据库首次创建时播种 ops 组对普通服务的 start/stop/restart/backup 与 `monitor.check`（`install.OpsGrant`） |
 | `internal-only` | 只由守护进程自己的后台循环发出（如 `reconcile.correct`） |
@@ -56,6 +56,14 @@
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
+| `identity.account.bind` | admin-only | 本地写 | `{name, host}` |
+| `identity.account.create` | admin-only | 本地写 | `{name, role, host, note}` |
+| `identity.account.delete` | admin-only | 本地写 | `{name}` |
+| `identity.account.disable` | admin-only | 本地写 | `{name}` |
+| `identity.account.enable` | admin-only | 本地写 | `{name}` |
+| `identity.account.list` | admin-only |  | `{}` |
+| `identity.account.set_role` | admin-only | 本地写 | `{name, role}` |
+| `identity.account.unbind` | admin-only | 本地写 | `{name}` |
 | `identity.login` | public-read | 本地写 敏感 | `{user, password, totp}` |
 | `identity.logout` | public-read | 本地写 敏感 | `{token}` |
 | `identity.passwd` | self-or-admin | 本地写 敏感 | `{user, password}` |
@@ -75,8 +83,8 @@
 | `policy.explain` | public-read |  | `{subject, op, resource}` |
 | `policy.grant` | admin-only | 写（journal） | `{group, ops, services, kinds, allow_privileged, note}` |
 | `policy.revoke` | admin-only | 写（journal） | `{id}` |
-| `policy.set_admin_groups` | admin-only | 写（journal） | `{groups}` |
-| `policy.set_admin_users` | admin-only | 写（journal） | `{users}` |
+| `policy.role.create` | admin-only | 写（journal） | `{name, note}` |
+| `policy.role.delete` | admin-only | 写（journal） | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
 | `reconcile.apply` | service-op | 写（journal） | `{plan_id}` |
 | `reconcile.correct` | internal-only | 写（journal） | `{name, actions}` |

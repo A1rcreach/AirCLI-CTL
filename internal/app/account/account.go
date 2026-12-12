@@ -65,7 +65,7 @@ func (m *Module) Ops() []module.OpDef {
 		case *api.UserCreateParams:
 			name = p.Name
 		}
-		return access.Resource{Kind: access.User, Name: name, Owner: name}, nil
+		return access.Resource{Kind: access.User, Name: name, HostOwner: name}, nil
 	}
 	group := func(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 		var name string

@@ -266,6 +266,10 @@ func TestF_GRP_1_Groups(t *testing.T) {
 
 func TestF_KEY_1_2_Keys(t *testing.T) {
 	ok(t, "adm1", "user", "create", "kuser", "--yes")
+	if r := as("kuser", "sshkey", "list", "kuser"); r.Code == 0 || !r.Has(api.CodeDenied) {
+		t.Fatalf("a uid bound to no account: %s", r)
+	}
+	ok(t, "adm1", "identity", "account", "create", "kuser", "--role", "member", "--host", "kuser", "--yes")
 	ok(t, "adm1", "sshkey", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
 	keys := decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser"))
 	if len(keys) != 1 {

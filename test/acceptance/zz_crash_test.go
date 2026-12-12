@@ -326,12 +326,12 @@ func crashCases(t *testing.T) []crashCase {
 					t.Errorf("key file version %d after %d, committed=%v", v, linkFrom, c)
 				}
 			}},
-		{api.OpPolicySetAdminGroups, nil, []string{"policy", "set-admin-groups", "sudo"}, nil},
-		{api.OpPolicySetAdminUsers, nil, []string{"policy", "set-admin-users", "root"}, nil},
-		{api.OpPolicyGrant, func(t *testing.T) { q("group", "create", "crg") },
+		{api.OpPolicyRoleCreate, func(t *testing.T) { q("policy", "role", "delete", "crashrole") }, []string{"policy", "role", "create", "crashrole"}, nil},
+		{api.OpPolicyRoleDelete, func(t *testing.T) { q("policy", "role", "create", "crashrole") }, []string{"policy", "role", "delete", "crashrole"}, nil},
+		{api.OpPolicyGrant, func(t *testing.T) { q("policy", "role", "create", "crg") },
 			[]string{"policy", "grant", "crg", "--ops", "service.stop", "--note", "crash"}, nil},
 		{api.OpPolicyRevoke, func(t *testing.T) {
-			q("group", "create", "crg")
+			q("policy", "role", "create", "crg")
 			q("policy", "grant", "crg", "--ops", "service.stop", "--note", "crash")
 		}, []string{"policy", "revoke", "%grant"}, nil},
 		{api.OpSecretSet, func(t *testing.T) { secretClean() }, []string{"<crash-value-1", "secret", "set", "crs", "--from-stdin"},
@@ -378,11 +378,11 @@ func crashCases(t *testing.T) []crashCase {
 	}
 }
 
-// lastGrant returns the newest grant id of group.
-func lastGrant(t *testing.T, group string) string {
+// lastGrant returns the newest permission id of role.
+func lastGrant(t *testing.T, role string) string {
 	id := int64(0)
-	for _, g := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Grants {
-		if g.Group == group && g.ID > id {
+	for _, g := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Permissions {
+		if g.Role == role && g.ID > id {
 			id = g.ID
 		}
 	}

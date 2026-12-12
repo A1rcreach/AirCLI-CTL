@@ -34,7 +34,8 @@ func list(t *testing.T, w *World, user string) []api.NotificationInfo {
 // without existence leaks, deduplication that resurfaces as unread.
 func TestNotifyInbox(t *testing.T) {
 	w := New(t)
-	w.Accounts.AddUser("dave", "sudo")
+	w.Accounts.AddUser("dave")
+	w.Account("dave", "admin", "dave")
 	notifyAdmins(w, "")
 	if unread(t, w, "alice") != 1 || unread(t, w, "dave") != 1 || unread(t, w, "bob") != 0 {
 		t.Fatal("admins audience")

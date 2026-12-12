@@ -4,15 +4,16 @@
 
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE policy_grants(
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE policy_permissions(
   id INTEGER PRIMARY KEY,
-  grp TEXT NOT NULL,
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
   ops TEXT NOT NULL,
   selector TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_grants_grp ON policy_grants(grp);
+CREATE INDEX policy_permissions_role ON policy_permissions(role);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -116,9 +117,14 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
-  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);

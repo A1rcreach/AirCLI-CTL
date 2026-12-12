@@ -26,13 +26,13 @@ type AudienceKind string
 const (
 	Admins AudienceKind = "admins"
 	User   AudienceKind = "user"
-	Group  AudienceKind = "group"
+	Role   AudienceKind = "role"
 )
 
 // Audience is the recipients of a notification.
 type Audience struct {
 	Kind  AudienceKind `json:"kind"`
-	Value string       `json:"value,omitempty"` // user or group name; empty for admins
+	Value string       `json:"value,omitempty"` // account or role name; empty for admins
 }
 
 // Limits on producer-supplied text.
@@ -82,12 +82,12 @@ func (d Draft) Validate() error {
 		if d.Audience.Value != "" {
 			return errors.New("admins audience takes no value")
 		}
-	case User, Group:
+	case User, Role:
 		if d.Audience.Value == "" {
 			return fmt.Errorf("%s audience needs a name", d.Audience.Kind)
 		}
 	default:
-		return fmt.Errorf("notification audience %q is not admins|user|group", d.Audience.Kind)
+		return fmt.Errorf("notification audience %q is not admins|user|role", d.Audience.Kind)
 	}
 	return nil
 }

@@ -43,9 +43,9 @@ func TestPolicyMatrix(t *testing.T) {
 	rows := []row{
 		{"alice", api.OpServiceStop, "web", "", "builtin:admin"},
 		{"root", api.OpServiceStop, "web", "", "builtin:admin"},
-		{"ops", api.OpServiceStop, "web", "", "grant:1"},
-		{"ops", api.OpServiceStart, "web", "", "grant:1"},
-		{"ops", api.OpServiceRestart, "web", "", "grant:1"},
+		{"ops", api.OpServiceStop, "web", "", "permission:1"},
+		{"ops", api.OpServiceStart, "web", "", "permission:1"},
+		{"ops", api.OpServiceRestart, "web", "", "permission:1"},
 		{"ops", api.OpServiceUninstall, "web", api.CodeDenied, "default-deny"},
 		{"ops", api.OpServiceDelete, "web", api.CodeDenied, "default-deny"},
 		{"ops", api.OpServiceStop, "priv", api.CodeDenied, "default-deny"},
@@ -89,7 +89,7 @@ func TestPolicyMatrix(t *testing.T) {
 		t.Fatalf("revoked grant still works: %v", err)
 	}
 	var pr api.PolicyGrantResult
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.stop"},
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.stop"},
 		Services: []string{"priv"}, AllowPrivileged: true}, &pr)
 	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow {
 		t.Fatalf("allow_privileged grant: %+v", ex)
@@ -101,15 +101,18 @@ func TestPolicyMatrix(t *testing.T) {
 
 func TestPolicyGrantValidation(t *testing.T) {
 	w := New(t)
+	w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "bob"}, nil)
 	for _, ops := range [][]string{{"user.create"}, {"policy.grant"}, {"reconcile.correct"}, {"service.run_as.approve"}, {"*"}} {
-		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: ops}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: ops}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("grant %v: %v", ops, err)
 		}
 	}
-	if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "nosuchgroup", Ops: []string{"service.stop"}}, nil); Code(err) == "" {
-		t.Error("grant to a missing group accepted")
+	for _, role := range []string{"nosuchrole", "admin", "member"} {
+		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: []string{"service.stop"}}, nil); Code(err) == "" {
+			t.Errorf("permission for role %s accepted", role)
+		}
 	}
-	if err := w.As("bob", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeDenied {
 		t.Errorf("non-admin granted: %v", err)
 	}
 	// explaining someone else's decisions requires admin
@@ -122,16 +125,20 @@ func TestPolicyGrantValidation(t *testing.T) {
 	}
 	var pol api.PolicyResult
 	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
-	if len(pol.Grants) != 1 || pol.Grants[0].Group != "ops" {
-		t.Errorf("seeded grants: %+v", pol.Grants)
+	if len(pol.Permissions) != 1 || pol.Permissions[0].Role != "operator" || len(pol.Roles) != 4 {
+		t.Errorf("seeded roles and permissions: %+v %+v", pol.Roles, pol.Permissions)
 	}
 }
 
-// Group grants cover new services by kind and the proposed facts: a
+// Permissions cover new services by kind and the proposed facts: a
 // create that would make a service privileged is not covered.
 func TestGrantCoversProposedService(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: "bob", Ops: []string{"service.create", "service.install"}, Kinds: []string{"server"}}, nil)
+	w.Grant("bob", "service.create", "service.install")
+	var pol api.PolicyResult
+	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
+	w.Must("alice", api.OpPolicyRevoke, api.PolicyRevokeParams{ID: pol.Permissions[len(pol.Permissions)-1].ID}, nil)
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.create", "service.install"}, Kinds: []string{"server"}}, nil)
 	if err := create(w, "bob", "mine", nil); err != nil {
 		t.Fatalf("granted create: %v", err)
 	}

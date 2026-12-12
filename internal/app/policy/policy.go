@@ -1,10 +1,13 @@
-// Package policy owns the access policy: the admin lists and group grants
-// (policy.show, policy.set_admin_*, policy.grant, policy.revoke). Who a
-// caller is belongs to app/identity; deciding access belongs to app/authz.
+// Package policy owns the access policy: the custom roles and their
+// permissions (policy.show, policy.role.create/delete, policy.grant,
+// policy.revoke). The built-in roles admin and member are not stored.
+// Which role an account holds belongs to app/identity; deciding access
+// belongs to app/authz.
 package policy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +16,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -23,41 +25,33 @@ import (
 var Contract = module.Contract{
 	Module:   "policy",
 	Owns:     []string{"PolicyRepo"},
-	Provides: []module.Name{"policy.admins"},
+	Provides: []module.Name{"policy.roles"},
+	Emits:    []string{"role"},
 }
 
-// Repo is what the module persists: the admin lists and group grants.
+// Repo is what the module persists: the custom roles and permissions.
 type Repo = port.PolicyRepo
 
 // Module is the policy use-case module.
 type Module struct {
-	Env       module.Env
-	Store     port.UnitOfWork[Repo]
-	Journal   journal.Scope[Repo]
-	Directory port.Directory
-	// Delegable reports whether an op may be named by a group grant
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Journal journal.Scope[Repo]
+	// Delegable reports whether an op may be named by a permission
 	// (the composition root derives it from the operation table).
 	Delegable func(op string) bool
 }
 
-// Admins returns the admin users and the members of the admin groups
-// (notification audience "admins").
-func (m *Module) Admins(ctx context.Context) ([]string, error) {
-	var users []string
-	err := m.Store.Read(ctx, func(r Repo) error {
-		p, err := r.GetPolicy()
-		if err != nil {
-			return err
-		}
-		users = append(users, p.AdminUsers...)
-		for _, g := range p.AdminGroups {
-			if gr, err := m.Directory.Group(g); err == nil {
-				users = append(users, gr.Members...)
-			}
-		}
+// RoleExists checks that a role can be assigned: built-in or defined.
+func (m *Module) RoleExists(ctx context.Context, name string) error {
+	if access.BuiltinRole(name) {
 		return nil
-	})
-	return users, err
+	}
+	err := m.Store.Read(ctx, func(r Repo) error { _, err := r.Role(name); return err })
+	if errors.Is(err, fault.NotFound) {
+		return fault.New(fault.NotFound, "role %s does not exist", name)
+	}
+	return err
 }
 
 // Ops is the module's operation table. Its writes only touch the
@@ -66,32 +60,37 @@ func (m *Module) Ops() []module.OpDef {
 	sys, j := module.SystemResource, module.Journaled
 	return []module.OpDef{
 		{Op: api.OpPolicyShow, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpPolicySetAdminGroups, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminGroups)},
-		{Op: api.OpPolicySetAdminUsers, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.setAdmins(api.OpPolicySetAdminUsers)},
+		{Op: api.OpPolicyRoleCreate, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmClick, Resource: sys, Handler: m.roleCreate},
+		{Op: api.OpPolicyRoleDelete, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleDelete},
 		{Op: api.OpPolicyGrant, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.grant},
 		{Op: api.OpPolicyRevoke, Class: access.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.revoke},
 	}
 }
 
-func grantAPI(g access.GroupGrant) api.GroupGrant {
-	return api.GroupGrant{ID: g.ID, Group: g.Group, Ops: g.Ops, Note: g.Note, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt,
+func permissionAPI(g access.Permission) api.Permission {
+	return api.Permission{ID: g.ID, Role: g.Role, Ops: g.Ops, Note: g.Note, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt,
 		Selector: api.ServiceSelector{Names: g.Selector.Names, Kinds: g.Selector.Kinds, PlainOnly: g.Selector.PlainOnly}}
 }
 
 func (m *Module) policyShow(c *module.Call) (any, error) {
-	var res api.PolicyResult
+	res := api.PolicyResult{Roles: []api.Role{
+		{Name: access.RoleAdmin, Builtin: true, Note: "everything"},
+		{Name: access.RoleMember, Builtin: true, Note: "public reads and own resources"},
+	}, Permissions: []api.Permission{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
-		pol, err := tx.GetPolicy()
+		rs, err := tx.ListRoles()
 		if err != nil {
 			return err
 		}
-		gs, err := tx.ListGrants()
+		for _, r := range rs {
+			res.Roles = append(res.Roles, api.Role{Name: r.Name, Note: r.Note, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt})
+		}
+		gs, err := tx.ListPermissions()
 		if err != nil {
 			return err
 		}
-		res = api.PolicyResult{AdminGroups: pol.AdminGroups, AdminUsers: pol.AdminUsers, Grants: []api.GroupGrant{}}
 		for _, g := range gs {
-			res.Grants = append(res.Grants, grantAPI(g))
+			res.Permissions = append(res.Permissions, permissionAPI(g))
 		}
 		return nil
 	})
@@ -104,98 +103,72 @@ func uniqueSorted(in []string) []string {
 	return slices.Compact(out)
 }
 
-func (m *Module) setAdmins(which api.Op) module.Handler {
-	return func(c *module.Call) (any, error) {
-		var names []string
-		groups := which == api.OpPolicySetAdminGroups
-		if groups {
-			names = c.Params.(*api.PolicyGroupsParams).Groups
-			if len(names) == 0 || len(names) > 16 {
-				return nil, fault.New(fault.Invalid, "1..16 groups required")
-			}
-		} else {
-			names = c.Params.(*api.PolicyUsersParams).Users
-			if len(names) > 16 {
-				return nil, fault.New(fault.Invalid, "at most 16 users")
-			}
-		}
-		for _, n := range names {
-			if groups {
-				if err := validate.UserName(n, "group"); err != nil {
-					return nil, err
-				}
-				if _, err := m.Directory.Group(n); err != nil {
-					return nil, fault.New(fault.NotFound, "group %s does not exist", n)
-				}
-				if account.ReservedUsers[n] && n != "root" {
-					return nil, fault.New(fault.Invalid, "group %s cannot be an admin group", n)
-				}
-			} else {
-				if err := validate.UserName(n, "user"); err != nil {
-					return nil, err
-				}
-				if _, err := m.Directory.User(n); err != nil {
-					return nil, fault.New(fault.NotFound, "user %s does not exist", n)
-				}
-			}
-		}
-		names = uniqueSorted(names)
-		if names == nil {
-			names = []string{}
-		}
-		var cur port.Policy
-		if err := m.Store.Read(c.Ctx, func(tx Repo) error { var err error; cur, err = tx.GetPolicy(); return err }); err != nil {
-			return nil, err
-		}
-		next := cur
-		if groups {
-			next.AdminGroups = names
-		} else {
-			next.AdminUsers = names
-		}
-		// An admin must not lock themselves (and everyone but root) out.
-		if c.Subject.UID != 0 && !listed(c.Subject, next) {
-			return nil, fault.New(fault.Conflict, "the new admin lists would remove your own admin role")
-		}
-		op, err := m.Journal.Begin(c.Ctx, string(which), "policy", c.Subject.UID, names, nil)
-		if err != nil {
-			return nil, err
-		}
-		c.OpID = op.ID()
-		if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error {
-			pol, err := tx.GetPolicy()
-			if err != nil {
-				return err
-			}
-			if groups {
-				pol.AdminGroups = names
-			} else {
-				pol.AdminUsers = names
-			}
-			return tx.SetPolicy(pol)
-		}); err != nil {
-			return nil, op.Abort(c.Ctx, err)
-		}
-		return api.OpResult{OpID: op.ID(), Message: "admin list set"}, nil
+func note(n string) error {
+	if len(n) > 200 || strings.ContainsAny(n, "\n\r") {
+		return fault.New(fault.Invalid, "note: one line, at most 200 characters")
 	}
+	return nil
 }
 
-func listed(s access.Subject, p port.Policy) bool {
-	for _, u := range p.AdminUsers {
-		if u == s.User {
-			return true
-		}
+// customRole validates the name of a custom role.
+func customRole(name string) error {
+	if err := validate.UserName(name, "role"); err != nil {
+		return err
 	}
-	return s.MemberOf(p.AdminGroups)
+	if access.BuiltinRole(name) {
+		return fault.New(fault.Invalid, "%s is a built-in role", name)
+	}
+	return nil
+}
+
+func (m *Module) roleCreate(c *module.Call) (any, error) {
+	p := c.Params.(*api.PolicyRoleParams)
+	if err := customRole(p.Name); err != nil {
+		return nil, err
+	}
+	if err := note(p.Note); err != nil {
+		return nil, err
+	}
+	r := access.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Subject.Name(), CreatedAt: m.Env.Now().Unix()}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyRoleCreate), p.Name, c.Subject.UID, p, func(tx Repo) error {
+		if _, err := tx.Role(p.Name); err == nil {
+			return fault.New(fault.Conflict, "role %s exists", p.Name)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.PutRole(r) }); err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	return api.OpResult{OpID: op.ID(), Message: "role " + p.Name + " created"}, nil
+}
+
+// roleDelete deletes a custom role and its permissions; app/identity
+// observes role.deleted and moves its holders to the member role.
+func (m *Module) roleDelete(c *module.Call) (any, error) {
+	p := c.Params.(*api.NameParams)
+	if err := customRole(p.Name); err != nil {
+		return nil, err
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyRoleDelete), p.Name, c.Subject.UID, p, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.DeleteRole(p.Name) }); err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	m.Env.Events.Publish(c.Ctx, "role.deleted", p.Name, "")
+	return api.OpResult{OpID: op.ID(), Message: "role " + p.Name + " deleted"}, nil
 }
 
 func (m *Module) grant(c *module.Call) (any, error) {
 	p := c.Params.(*api.PolicyGrantParams)
-	if err := validate.UserName(p.Group, "group"); err != nil {
+	if err := customRole(p.Role); err != nil {
 		return nil, err
-	}
-	if _, err := m.Directory.Group(p.Group); err != nil {
-		return nil, fault.New(fault.NotFound, "group %s does not exist", p.Group)
 	}
 	if len(p.Ops) == 0 || len(p.Ops) > 32 {
 		return nil, fault.New(fault.Invalid, "1..32 operations required")
@@ -203,7 +176,7 @@ func (m *Module) grant(c *module.Call) (any, error) {
 	ops := uniqueSorted(p.Ops)
 	for _, op := range ops {
 		if m.Delegable == nil || !m.Delegable(op) {
-			return nil, fault.New(fault.Invalid, "%s is non-delegable: only service operations can be granted to a group", op)
+			return nil, fault.New(fault.Invalid, "%s cannot be permitted to a role: only service operations can", op)
 		}
 	}
 	for _, n := range p.Services {
@@ -211,18 +184,25 @@ func (m *Module) grant(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	if len(p.Note) > 200 || strings.ContainsAny(p.Note, "\n\r") {
-		return nil, fault.New(fault.Invalid, "note: one line, at most 200 characters")
+	if err := note(p.Note); err != nil {
+		return nil, err
 	}
-	g := access.GroupGrant{Group: p.Group, Ops: ops, Note: p.Note, CreatedBy: c.Subject.User, CreatedAt: m.Env.Now().Unix(),
+	g := access.Permission{Role: p.Role, Ops: ops, Note: p.Note, CreatedBy: c.Subject.Name(), CreatedAt: m.Env.Now().Unix(),
 		Selector: access.ServiceSelector{Names: uniqueSorted(p.Services), Kinds: uniqueSorted(p.Kinds), PlainOnly: !p.AllowPrivileged}}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyGrant), p.Group, c.Subject.UID, grantAPI(g), nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyGrant), p.Role, c.Subject.UID, permissionAPI(g), func(tx Repo) error {
+		if _, err := tx.Role(p.Role); errors.Is(err, fault.NotFound) {
+			return fault.New(fault.NotFound, "role %s does not exist", p.Role)
+		} else if err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
 	var id int64
-	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { var err error; id, err = tx.AddGrant(g); return err }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { var err error; id, err = tx.AddPermission(g); return err }); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
 	return api.PolicyGrantResult{ID: id}, nil
@@ -231,15 +211,15 @@ func (m *Module) grant(c *module.Call) (any, error) {
 func (m *Module) revoke(c *module.Call) (any, error) {
 	p := c.Params.(*api.PolicyRevokeParams)
 	if p.ID <= 0 {
-		return nil, fault.New(fault.Invalid, "grant id required")
+		return nil, fault.New(fault.Invalid, "permission id required")
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpPolicyRevoke), fmt.Sprint(p.ID), c.Subject.UID, p, nil)
 	if err != nil {
 		return nil, err
 	}
 	c.OpID = op.ID()
-	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.DeleteGrant(p.ID) }); err != nil {
+	if err := m.Journal.Commit(c.Ctx, op, func(tx Repo) error { return tx.DeletePermission(p.ID) }); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	return api.OpResult{OpID: op.ID(), Message: "grant revoked"}, nil
+	return api.OpResult{OpID: op.ID(), Message: "permission revoked"}, nil
 }

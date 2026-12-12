@@ -6,7 +6,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 )
 
-// Delegable reports whether a group grant may name op: an exact
+// Delegable reports whether a role permission may name op: an exact
 // delegable operation, or "prefix.*" covering at least one. classes is
 // the operation table's class column.
 func Delegable(classes map[string]access.Class, op string) bool {

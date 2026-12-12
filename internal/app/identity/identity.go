@@ -1,13 +1,13 @@
-// Package identity answers "who is asking". It resolves kernel peer
-// credentials (SO_PEERCRED) and user names into subjects, keeps the own
-// account store of the web channel (argon2id password hashes, optional
-// TOTP second factor, failed-login lockout, delegation sessions), issues
-// delegation tokens bound to a user and an expiry (identity.login), and
-// turns a delegated request of the CTL service into the logged-in user's
-// subject. Host accounts stay the only source
-// of user names: deleting or disabling an account revokes its sessions
-// at once (it observes the account events). It never decides access
-// (app/authz does); the admin lists stay with app/policy.
+// Package identity answers "who is asking". It keeps the own account
+// store, independent of host accounts, groups and uid rules: each account
+// has a role (built-in admin/member or a custom role of app/policy), an
+// optional bound host account, an argon2id password, an optional TOTP
+// second factor and the failed-login lockout. Every entry point turns into
+// the same kind of subject: the local CLI by the kernel uid bound to an
+// account (root is always admin; an unbound uid is refused), the web and
+// other token holders by a delegation session. Disabling or deleting an
+// account revokes its sessions at once. It never decides access
+// (app/authz does).
 package identity
 
 import (
@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -34,12 +33,12 @@ import (
 var Contract = module.Contract{
 	Module:     "identity",
 	Owns:       []string{"IdentityRepo"},
-	Requires:   []module.Name{"notify.inbox"},
-	Provides:   []module.Name{"identity.resolver"},
-	Subscribes: []string{"user"},
+	Requires:   []module.Name{"notify.inbox", "policy.roles"},
+	Provides:   []module.Name{"identity.resolver", "identity.members"},
+	Subscribes: []string{"user", "role"},
 }
 
-// Repo is what the module persists: web passwords and sessions.
+// Repo is what the module persists: accounts and sessions.
 type Repo = port.IdentityRepo
 
 // Inbox counts a subject's unread notifications (for whoami).
@@ -47,18 +46,19 @@ type Inbox interface {
 	Unread(ctx context.Context, s access.Subject, admin bool) int64
 }
 
-// FirstHumanUID is the lowest uid of a human account; lower uids are
-// system accounts and are never delegated.
-const FirstHumanUID = 1000
+// Roles checks that a role can be assigned (app/policy).
+type Roles interface {
+	RoleExists(ctx context.Context, name string) error
+}
 
-// Delegation is the root-owned delegation setting: the account the CTL
-// service runs as (the only one whose connections may present tokens),
-// the group whose members may be delegated (the ops group) and the
-// session lifetime. The zero value disables delegation.
+// Delegation is the root-owned delegation setting: the host account the
+// CTL service runs as (its uid is the only one whose connections may
+// present tokens) and the session lifetime. The zero value disables
+// delegation.
 type Delegation struct {
-	User  string
-	Group string
-	TTL   time.Duration
+	UID  uint32
+	User string
+	TTL  time.Duration
 }
 
 // Enabled reports whether a delegate account is configured.
@@ -66,11 +66,14 @@ func (d Delegation) Enabled() bool { return d.User != "" }
 
 // Module is the identity use-case module.
 type Module struct {
-	Env        module.Env
-	Store      port.UnitOfWork[Repo]
-	Directory  port.Directory
+	Env   module.Env
+	Store port.UnitOfWork[Repo]
+	// Hosts looks up a host account when one is bound (never used to
+	// authenticate).
+	Hosts      port.Directory
 	Passwords  port.Passwords
 	Inbox      Inbox
+	Roles      Roles
 	Delegation Delegation
 }
 
@@ -78,60 +81,83 @@ type Module struct {
 // "web:plugin:<id>".
 var viaRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}(:[a-z0-9][a-z0-9._-]{0,31}){0,2}$`)
 
-// Resolve maps a peer to a subject using the account database. Unknown
-// uids are rejected (root is always known).
-func (m *Module) Resolve(_ context.Context, p access.Peer) (access.Subject, error) {
-	s := access.Subject{UID: p.UID, GID: p.GID, PID: p.PID}
+// rootSubject is uid 0 on a local connection: always admin.
+func rootSubject(p access.Peer) access.Subject {
+	return access.Subject{UID: p.UID, PID: p.PID, User: access.Root, Role: access.RoleAdmin, Host: access.Root}
+}
+
+func subjectOf(a port.Account) access.Subject {
+	return access.Subject{UID: a.HostUID, User: a.User, Role: a.Role, Host: a.HostUser}
+}
+
+// Resolve maps a kernel peer to a subject: root, the CTL service's own
+// connection, or the enabled account bound to the uid. Any other uid is
+// refused.
+func (m *Module) Resolve(ctx context.Context, p access.Peer) (access.Subject, error) {
 	if p.UID == 0 {
-		s.User = "root"
+		return rootSubject(p), nil
 	}
-	u, err := m.Directory.UserByUID(p.UID)
+	if m.Delegation.Enabled() && p.UID == m.Delegation.UID {
+		return access.Subject{UID: p.UID, PID: p.PID, User: access.CTLService, Host: m.Delegation.User}, nil
+	}
+	var a port.Account
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.AccountByHostUID(p.UID); return err })
 	if err != nil {
-		if p.UID != 0 {
-			return s, fmt.Errorf("uid %d has no account: %w", p.UID, err)
-		}
-	} else {
-		s.User = u.Name
+		return access.Subject{UID: p.UID, PID: p.PID}, fmt.Errorf("uid %d is not bound to an account: %w", p.UID, err)
 	}
-	groups, err := m.Directory.GroupsOf(s.User)
-	if err != nil {
-		return s, err
+	if a.Disabled {
+		return access.Subject{UID: p.UID, PID: p.PID}, fault.New(fault.Denied, "account %s is disabled", a.User)
 	}
-	s.Groups = groups
+	s := subjectOf(a)
+	s.UID, s.PID = p.UID, p.PID
 	return s, nil
 }
 
-// Lookup resolves a subject by user name (policy.explain --subject).
+// Lookup resolves a subject by account name (policy.explain --subject).
 func (m *Module) Lookup(ctx context.Context, name string) (access.Subject, error) {
-	if err := validate.UserName(name, "user"); err != nil {
+	if name == access.Root {
+		return rootSubject(access.Peer{}), nil
+	}
+	if err := validate.UserName(name, "account"); err != nil {
 		return access.Subject{}, err
 	}
-	u, err := m.Directory.User(name)
-	if err != nil {
-		return access.Subject{}, fault.New(fault.NotFound, "user %s does not exist", name)
+	var a port.Account
+	if err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err }); err != nil {
+		return access.Subject{}, fault.New(fault.NotFound, "account %s does not exist", name)
 	}
-	return m.Resolve(ctx, access.Peer{UID: u.UID, GID: u.GID})
+	return subjectOf(a), nil
 }
 
-// IsDelegate reports whether a connection's subject is the delegate account.
+// Members lists the enabled accounts holding a role (notification
+// audiences "admins" and "role:<name>").
+func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
+	var out []string
+	err := m.Store.Read(ctx, func(r Repo) error {
+		as, err := r.ListAccounts()
+		for _, a := range as {
+			if a.Role == role && !a.Disabled {
+				out = append(out, a.User)
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+// IsDelegate reports whether a connection's subject is the CTL service's own.
 func (m *Module) IsDelegate(s access.Subject) bool {
-	return m.Delegation.Enabled() && s.Internal == "" && s.Delegate == "" && s.UID != 0 && s.User == m.Delegation.User
+	return m.Delegation.Enabled() && s.Internal == "" && s.Delegate == "" && s.User == access.CTLService
 }
 
-// delegable checks that a user may act through the web: a human account
-// (uid ≥ FirstHumanUID, login shell) in the delegation group; never root
-// or a system account.
-func (m *Module) delegable(ctx context.Context, name string) (access.Subject, error) {
-	deny := fault.New(fault.Denied, "%s cannot sign in on the web", name)
-	u, err := m.Directory.User(name)
-	if err != nil || u.UID < FirstHumanUID || u.IsDisabled() {
-		return access.Subject{}, deny
+// usable loads an account that may act through a session: it exists and
+// is enabled.
+func (m *Module) usable(ctx context.Context, name string) (port.Account, error) {
+	var a port.Account
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err })
+	if err != nil || a.Disabled {
+		return a, fault.New(fault.Denied, "%s cannot sign in", name)
 	}
-	s, err := m.Resolve(ctx, access.Peer{UID: u.UID, GID: u.GID})
-	if err != nil || !slices.Contains(s.Groups, m.Delegation.Group) {
-		return access.Subject{}, deny
-	}
-	return s, nil
+	return a, nil
 }
 
 func tokenHash(token string) string {
@@ -139,13 +165,13 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Represent turns a delegated request into the logged-in user's subject:
-// only the delegate account may present a token; the token must name a
-// live session whose user is still delegable. The result is authorized
-// exactly as that user on the CLI.
+// Represent turns a request carrying a session token into the account's
+// subject: only the CTL service's connection may present a token; the
+// token must name a live session of an enabled account. The result is
+// authorized exactly as that account on the CLI.
 func (m *Module) Represent(ctx context.Context, delegate access.Subject, token, via string) (access.Subject, error) {
 	if !m.IsDelegate(delegate) {
-		return delegate, fault.New(fault.Denied, "only the CTL service account may present a delegation token")
+		return delegate, fault.New(fault.Denied, "only the CTL service may present a session token")
 	}
 	if !viaRe.MatchString(via) {
 		return delegate, fault.New(fault.Invalid, "a delegated request must name its channel (via)")
@@ -155,30 +181,43 @@ func (m *Module) Represent(ctx context.Context, delegate access.Subject, token, 
 	if err != nil || sess.ExpiresAt <= m.Env.Now().Unix() {
 		return delegate, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
 	}
-	s, err := m.delegable(ctx, sess.User)
+	a, err := m.usable(ctx, sess.User)
 	if err != nil {
 		return delegate, err
 	}
-	s.PID = delegate.PID
+	s := subjectOf(a)
+	s.UID, s.PID = delegate.UID, delegate.PID
 	s.Delegate = delegate.User
 	s.Via = via
 	return s, nil
 }
 
-// On observes account events: deleting or disabling a host account
-// revokes its sessions at once (and a deleted account's password).
+// On observes events: a deleted host account is unbound from its
+// account; a deleted custom role leaves its holders with the member role.
 func (m *Module) On(ctx context.Context, e event.Event) {
 	switch e.Kind {
-	case "user.deleted", event.Kind(api.OpUserDisable):
+	case "user.deleted", "role.deleted":
 	default:
 		return
 	}
 	_ = m.Store.Write(ctx, func(r Repo) error {
-		if _, err := r.DeleteSessionsOf(e.Subject); err != nil {
+		as, err := r.ListAccounts()
+		if err != nil {
 			return err
 		}
-		if e.Kind == "user.deleted" {
-			return r.DeleteAccount(e.Subject)
+		for _, a := range as {
+			switch {
+			case e.Kind == "user.deleted" && a.HostUser == e.Subject:
+				a.HostUser, a.HostUID = "", 0
+			case e.Kind == "role.deleted" && a.Role == e.Subject:
+				a.Role = access.RoleMember
+			default:
+				continue
+			}
+			a.UpdatedAt = m.Env.Now().Unix()
+			if err := r.PutAccount(a); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -193,14 +232,14 @@ func (m *Module) Sweep(ctx context.Context) error {
 func (m *Module) Ops() []module.OpDef {
 	user := func(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 		p := params.(*api.PasswdParams)
-		return access.Resource{Kind: access.User, Name: p.User, Owner: p.User}, nil
+		return access.Resource{Kind: access.Account, Name: p.User, Owner: p.User}, nil
 	}
 	totpUser := func(_ context.Context, _ access.Subject, params any) (access.Resource, error) {
 		p := params.(*api.TOTPDisableParams)
-		return access.Resource{Kind: access.User, Name: p.User, Owner: p.User}, nil
+		return access.Resource{Kind: access.Account, Name: p.User, Owner: p.User}, nil
 	}
 	local := module.Local
-	return []module.OpDef{
+	ops := []module.OpDef{
 		{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
 		{Op: api.OpIdentityLogin, Class: access.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.login},
 		{Op: api.OpIdentityLogout, Class: access.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
@@ -210,14 +249,11 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpIdentityTOTPConfirm, Class: access.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
 		{Op: api.OpIdentityTOTPDisable, Class: access.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
 	}
+	return append(ops, m.accountOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {
-	role := "anyone"
-	if c.Grant.Full() {
-		role = "admin"
-	}
-	r := api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Groups: c.Subject.Groups, Role: role,
+	r := api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User, Role: c.Subject.Role, Host: c.Subject.Host,
 		Delegate: c.Subject.Delegate, Via: c.Subject.Via}
 	r.Unread = m.Inbox.Unread(c.Ctx, c.Subject, c.Grant.Full())
 	return r, nil
@@ -235,18 +271,12 @@ func (m *Module) login(c *module.Call) (any, error) {
 	}
 	p := c.Params.(*api.LoginParams)
 	bad := fault.New(fault.Denied, "wrong user name, password or code")
-	if validate.UserName(p.User, "user") != nil {
+	if validate.UserName(p.User, "account") != nil {
 		return nil, bad
 	}
-	if _, err := m.delegable(c.Ctx, p.User); err != nil {
+	a, err := m.usable(c.Ctx, p.User)
+	if err != nil || a.Hash == "" {
 		return nil, bad
-	}
-	var a port.Account
-	if err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.User); return err }); err != nil {
-		if errors.Is(err, fault.NotFound) {
-			return nil, bad
-		}
-		return nil, err
 	}
 	now := m.Env.Now()
 	at := did.Attempts{Failures: a.Failures, LockedUntil: a.LockedUntil}
@@ -288,7 +318,7 @@ func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(c.Subject.User); return err })
 	if errors.Is(err, fault.NotFound) {
-		return a, fault.New(fault.Conflict, "%s has no web password: set one first (identity passwd)", c.Subject.User)
+		return a, fault.New(fault.Conflict, "%s is not an account of the account store", c.Subject.User)
 	}
 	return a, err
 }
@@ -300,6 +330,9 @@ func (m *Module) totpBegin(c *module.Call) (any, error) {
 	a, err := m.ownAccount(c)
 	if err != nil {
 		return nil, err
+	}
+	if a.Hash == "" {
+		return nil, fault.New(fault.Conflict, "%s has no password: set one first (identity passwd)", a.User)
 	}
 	raw, err := hex.DecodeString(m.Env.IDs.Token())
 	if err != nil || len(raw) < did.SecretBytes {
@@ -342,7 +375,7 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.User); return err })
 	if errors.Is(err, fault.NotFound) {
-		return nil, fault.New(fault.NotFound, "%s has no web account", p.User)
+		return nil, fault.New(fault.NotFound, "account %s does not exist", p.User)
 	}
 	if err != nil {
 		return nil, err
@@ -374,22 +407,16 @@ func (m *Module) logout(c *module.Call) (any, error) {
 	return api.OpResult{Message: "signed out"}, nil
 }
 
-// MinPassword is the shortest accepted web password.
+// MinPassword is the shortest accepted password.
 const MinPassword = 12
 
-// passwd sets a web password (argon2id). Every session of the user ends:
-// a changed password signs out everywhere; a lockout is lifted.
+// passwd sets an account's password (argon2id). Every session of the
+// account ends: a changed password signs out everywhere; a lockout is
+// lifted.
 func (m *Module) passwd(c *module.Call) (any, error) {
 	p := c.Params.(*api.PasswdParams)
-	if err := validate.UserName(p.User, "user"); err != nil {
+	if err := validate.UserName(p.User, "account"); err != nil {
 		return nil, err
-	}
-	u, err := m.Directory.User(p.User)
-	if err != nil {
-		return nil, fault.New(fault.NotFound, "user %s does not exist", p.User)
-	}
-	if u.UID < FirstHumanUID {
-		return nil, fault.New(fault.Invalid, "%s is a system account: no web password", p.User)
 	}
 	if len(p.Password) < MinPassword || len(p.Password) > 1024 {
 		return nil, fault.New(fault.Invalid, "the password must have %d..1024 characters", MinPassword)
@@ -401,12 +428,11 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		a, err := r.Account(p.User)
 		if errors.Is(err, fault.NotFound) {
-			a, err = port.Account{User: p.User}, nil
+			return fault.New(fault.NotFound, "account %s does not exist", p.User)
 		}
 		if err != nil {
 			return err
 		}
-		// a new password also lifts a lockout
 		a.Hash, a.Failures, a.LockedUntil, a.UpdatedAt = hash, 0, 0, m.Env.Now().Unix()
 		if err := r.PutAccount(a); err != nil {
 			return err

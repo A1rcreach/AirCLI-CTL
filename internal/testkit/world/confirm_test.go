@@ -1,11 +1,12 @@
 package world
 
 import (
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 )
 
 // highRisk is the reviewed list of operations a web request must
@@ -14,7 +15,8 @@ import (
 var highRisk = []string{
 	"gateway.apply", "gateway.site.delete",
 	"group.delete", "group.remove_member",
-	"policy.grant", "policy.revoke", "policy.set_admin_groups", "policy.set_admin_users",
+	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.set_role", "identity.account.unbind",
+	"policy.grant", "policy.revoke", "policy.role.delete",
 	"secret.delete", "secret.prune",
 	"service.delete",
 	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",

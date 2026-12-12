@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
@@ -30,22 +31,28 @@ import (
 // migration: a database from another build is rebuilt by hand at deploy
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
-  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE policy_grants(
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE policy_permissions(
   id INTEGER PRIMARY KEY,
-  grp TEXT NOT NULL,
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
   ops TEXT NOT NULL,
   selector TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_grants_grp ON policy_grants(grp);
+CREATE INDEX policy_permissions_role ON policy_permissions(role);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -123,7 +130,7 @@ CREATE TABLE notifications(
   severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
   subject TEXT NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL,
-  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','role')),
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
@@ -153,13 +160,14 @@ CREATE INDEX audit_request ON audit(request_id);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
-// Seed is what a freshly created database starts with: the admin groups
-// and one group grant letting the ops group operate plain services.
+// Seed is what a freshly created database starts with: one custom role
+// permitted to operate plain services.
 type Seed struct {
-	AdminGroups []string
-	OpsGroup    string
-	OpsOps      []string
-	Now         int64
+	// Role is a custom role created with the database, holding one
+	// permission for Ops on plain services ("" = none).
+	Role string
+	Ops  []string
+	Now  int64
 }
 
 // DB is the SQLite store.
@@ -207,16 +215,16 @@ func (s *DB) create(seed Seed) error {
 		return fmt.Errorf("create schema: %w", err)
 	}
 	t := &txn{tx: tx}
-	if seed.AdminGroups != nil {
-		if err := t.SetPolicy(port.Policy{AdminGroups: seed.AdminGroups, AdminUsers: []string{}}); err != nil {
+	if seed.Role != "" {
+		if err := t.PutRole(access.Role{Name: seed.Role, Note: "seeded at creation", CreatedBy: "airctl", CreatedAt: seed.Now}); err != nil {
 			return err
 		}
-	}
-	if seed.OpsGroup != "" && len(seed.OpsOps) > 0 {
-		g := access.GroupGrant{Group: seed.OpsGroup, Ops: seed.OpsOps, Selector: access.ServiceSelector{PlainOnly: true},
-			Note: "seeded at creation", CreatedBy: "airctl", CreatedAt: seed.Now}
-		if _, err := t.AddGrant(g); err != nil {
-			return err
+		if len(seed.Ops) > 0 {
+			g := access.Permission{Role: seed.Role, Ops: seed.Ops, Selector: access.ServiceSelector{PlainOnly: true},
+				Note: "seeded at creation", CreatedBy: "airctl", CreatedAt: seed.Now}
+			if _, err := t.AddPermission(g); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -694,43 +702,63 @@ func (t *txn) DeleteKeys(user string) error {
 
 // ---- policy ----
 
-func (t *txn) GetPolicy() (port.Policy, error) {
-	p := port.Policy{AdminGroups: []string{"sudo"}, AdminUsers: []string{}}
-	rows, err := t.tx.Query(`SELECT key,value FROM policy`)
-	if err != nil {
-		return p, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
-			return p, err
-		}
-		var list []string
-		if err := json.Unmarshal([]byte(v), &list); err != nil {
-			return p, err
-		}
-		switch k {
-		case "admin_groups":
-			p.AdminGroups = list
-		case "admin_users":
-			p.AdminUsers = list
-		}
-	}
-	return p, rows.Err()
-}
-
-func (t *txn) ListGrants() ([]access.GroupGrant, error) {
-	rows, err := t.tx.Query(`SELECT id,grp,ops,selector,note,created_by,created_at FROM policy_grants ORDER BY id`)
+func (t *txn) ListRoles() ([]access.Role, error) {
+	rows, err := t.tx.Query(`SELECT name,note,created_by,created_at FROM policy_roles ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []access.GroupGrant{}
+	out := []access.Role{}
 	for rows.Next() {
-		var g access.GroupGrant
+		var r access.Role
+		if err := rows.Scan(&r.Name, &r.Note, &r.CreatedBy, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) Role(name string) (access.Role, error) {
+	r := access.Role{Name: name}
+	err := t.tx.QueryRow(`SELECT note,created_by,created_at FROM policy_roles WHERE name=?`, name).Scan(&r.Note, &r.CreatedBy, &r.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, fmt.Errorf("role %s: %w", name, fault.NotFound)
+	}
+	return r, err
+}
+
+func (t *txn) PutRole(r access.Role) error {
+	_, err := t.exec(`INSERT INTO policy_roles(name,note,created_by,created_at) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET note=excluded.note`,
+		r.Name, r.Note, r.CreatedBy, r.CreatedAt)
+	return err
+}
+
+func (t *txn) DeleteRole(name string) error {
+	if _, err := t.exec(`DELETE FROM policy_permissions WHERE role=?`, name); err != nil {
+		return err
+	}
+	n, err := t.exec(`DELETE FROM policy_roles WHERE name=?`, name)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("role %s: %w", name, fault.NotFound)
+	}
+	return nil
+}
+
+func (t *txn) ListPermissions() ([]access.Permission, error) {
+	rows, err := t.tx.Query(`SELECT id,role,ops,selector,note,created_by,created_at FROM policy_permissions ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []access.Permission{}
+	for rows.Next() {
+		var g access.Permission
 		var ops, sel string
-		if err := rows.Scan(&g.ID, &g.Group, &ops, &sel, &g.Note, &g.CreatedBy, &g.CreatedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.Role, &ops, &sel, &g.Note, &g.CreatedBy, &g.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(ops), &g.Ops); err != nil {
@@ -744,37 +772,24 @@ func (t *txn) ListGrants() ([]access.GroupGrant, error) {
 	return out, rows.Err()
 }
 
-func (t *txn) AddGrant(g access.GroupGrant) (int64, error) {
+func (t *txn) AddPermission(g access.Permission) (int64, error) {
 	ops, _ := json.Marshal(g.Ops)
 	sel, _ := json.Marshal(g.Selector)
-	res, err := t.tx.Exec(`INSERT INTO policy_grants(grp,ops,selector,note,created_by,created_at) VALUES(?,?,?,?,?,?)`,
-		g.Group, string(ops), string(sel), g.Note, g.CreatedBy, g.CreatedAt)
+	res, err := t.tx.Exec(`INSERT INTO policy_permissions(role,ops,selector,note,created_by,created_at) VALUES(?,?,?,?,?,?)`,
+		g.Role, string(ops), string(sel), g.Note, g.CreatedBy, g.CreatedAt)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-func (t *txn) DeleteGrant(id int64) error {
-	n, err := t.exec(`DELETE FROM policy_grants WHERE id=?`, id)
+func (t *txn) DeletePermission(id int64) error {
+	n, err := t.exec(`DELETE FROM policy_permissions WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("grant %d: %w", id, fault.NotFound)
-	}
-	return nil
-}
-
-func (t *txn) SetPolicy(p port.Policy) error {
-	for k, v := range map[string][]string{"admin_groups": p.AdminGroups, "admin_users": p.AdminUsers} {
-		if v == nil {
-			v = []string{}
-		}
-		b, _ := json.Marshal(v)
-		if _, err := t.exec(`INSERT INTO policy(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, string(b)); err != nil {
-			return err
-		}
+		return fmt.Errorf("permission %d: %w", id, fault.NotFound)
 	}
 	return nil
 }
@@ -930,28 +945,88 @@ func (s *DB) Exec(q string, a ...any) error {
 
 // ---- identity ----
 
+const accountCols = `user,role,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
+
+func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
+	var a port.Account
+	var hu sql.NullString
+	var huid sql.NullInt64
+	err := sc.Scan(&a.User, &a.Role, &hu, &huid, &a.Disabled, &a.Note, &a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep,
+		&a.Failures, &a.LockedUntil, &a.CreatedAt, &a.UpdatedAt)
+	a.HostUser, a.HostUID = hu.String, uint32(huid.Int64)
+	return a, err
+}
+
 func (t *txn) Account(user string) (port.Account, error) {
-	a := port.Account{User: user}
-	err := t.tx.QueryRow(`SELECT hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,updated_at
-		FROM identity_accounts WHERE user=?`, user).Scan(&a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep, &a.Failures, &a.LockedUntil, &a.UpdatedAt)
+	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE user=?`, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, fmt.Errorf("account %s: %w", user, fault.NotFound)
 	}
 	return a, err
 }
 
+func (t *txn) AccountByHostUID(uid uint32) (port.Account, error) {
+	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE host_uid=?`, uid))
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, fmt.Errorf("account of uid %d: %w", uid, fault.NotFound)
+	}
+	return a, err
+}
+
+func (t *txn) ListAccounts() ([]port.Account, error) {
+	rows, err := t.tx.Query(`SELECT ` + accountCols + ` FROM identity_accounts ORDER BY user`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []port.Account{}
+	for rows.Next() {
+		a, err := scanAccount(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (t *txn) PutAccount(a port.Account) error {
-	_, err := t.exec(`INSERT INTO identity_accounts(user,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,updated_at)
-		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user) DO UPDATE SET hash=excluded.hash, totp_secret=excluded.totp_secret,
+	var hu, huid any
+	if a.HostUser != "" {
+		hu, huid = a.HostUser, int64(a.HostUID)
+	}
+	_, err := t.exec(`INSERT INTO identity_accounts(`+accountCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(user) DO UPDATE SET role=excluded.role, host_user=excluded.host_user, host_uid=excluded.host_uid,
+		disabled=excluded.disabled, note=excluded.note, hash=excluded.hash, totp_secret=excluded.totp_secret,
 		totp_pending=excluded.totp_pending, totp_last_step=excluded.totp_last_step, failures=excluded.failures,
 		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
-		a.User, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.UpdatedAt)
+		a.User, a.Role, hu, huid, a.Disabled, a.Note, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.CreatedAt, a.UpdatedAt)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return fault.New(fault.Conflict, "host account %s is already bound to another account", a.HostUser)
+	}
 	return err
 }
 
 func (t *txn) DeleteAccount(user string) error {
 	_, err := t.exec(`DELETE FROM identity_accounts WHERE user=?`, user)
 	return err
+}
+
+func (t *txn) ListSessions() ([]port.Session, error) {
+	rows, err := t.tx.Query(`SELECT token_sha256,user,created_at,expires_at FROM identity_sessions ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []port.Session{}
+	for rows.Next() {
+		var s port.Session
+		if err := rows.Scan(&s.TokenSHA256, &s.User, &s.CreatedAt, &s.ExpiresAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }
 
 func (t *txn) AddSession(s port.Session) error {

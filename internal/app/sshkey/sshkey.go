@@ -72,9 +72,9 @@ func (m *Module) Ops() []module.OpDef {
 			name = p.User
 		}
 		if name == "" {
-			name = subj.User
+			name = subj.Host
 		}
-		return access.Resource{Kind: access.SSHKey, Name: name, Owner: name}, nil
+		return access.Resource{Kind: access.SSHKey, Name: name, HostOwner: name}, nil
 	}
 	self, admin, j := access.SelfOrAdmin, access.AdminOnly, module.Journaled
 	return []module.OpDef{
@@ -180,7 +180,10 @@ func (m *Module) list(c *module.Call) (any, error) {
 	p := c.Params.(*api.SSHKeyListParams)
 	name := p.User
 	if name == "" {
-		name = c.Subject.User
+		name = c.Subject.Host
+	}
+	if name == "" {
+		return nil, fault.New(fault.Invalid, "%s is bound to no host account: name the user", c.Subject.User)
 	}
 	u, err := m.target(name)
 	if err != nil {

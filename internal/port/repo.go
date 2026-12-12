@@ -13,12 +13,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 )
 
-// Policy is the admin policy.
-type Policy struct {
-	AdminGroups []string `json:"admin_groups"`
-	AdminUsers  []string `json:"admin_users"`
-}
-
 // Operation is one journal entry.
 type Operation struct {
 	ID           string
@@ -195,14 +189,18 @@ type SSHKeyRepo interface {
 	DeleteKeys(user string) error
 }
 
-// PolicyRepo stores the admin lists and the group grants. Owned by
+// PolicyRepo stores the custom roles and their permissions. Owned by
 // app/policy; app/authz reads it through a read-only view.
 type PolicyRepo interface {
-	GetPolicy() (Policy, error)
-	SetPolicy(p Policy) error
-	ListGrants() ([]access.GroupGrant, error)
-	AddGrant(g access.GroupGrant) (int64, error)
-	DeleteGrant(id int64) error
+	ListRoles() ([]access.Role, error)
+	// Role returns a custom role (ErrNotFound if none).
+	Role(name string) (access.Role, error)
+	PutRole(r access.Role) error
+	// DeleteRole deletes a custom role and its permissions.
+	DeleteRole(name string) error
+	ListPermissions() ([]access.Permission, error)
+	AddPermission(p access.Permission) (int64, error)
+	DeletePermission(id int64) error
 }
 
 // OpRepo stores journal operations. Owned by app/journal.

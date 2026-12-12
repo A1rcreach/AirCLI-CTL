@@ -1,7 +1,8 @@
 // Package authz is the single authorization point (L4.1). It answers,
 // exactly once per request, whether a subject may perform an operation on
-// a resource, by which rule, and with what visibility. It reads the admin
-// lists and group grants through port.PolicyRepo and never writes. The
+// a resource, by which rule, and with what visibility. The subject's role
+// comes from app/identity; the permissions of custom roles are read
+// through port.PolicyRepo, never written. The
 // class of an operation comes with the request (from the module's op
 // table). Only app/dispatch evaluates.
 package authz
@@ -9,7 +10,6 @@ package authz
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -23,8 +23,9 @@ type Evaluator interface {
 	Explain(ctx context.Context, r access.Request) (access.Decision, []string)
 }
 
-// Policy evaluates requests against the built-in classes and the group
-// grants read from one repository (one transaction).
+// Policy evaluates requests against the built-in classes, the built-in
+// roles and the permissions of custom roles read from one repository
+// (one transaction).
 type Policy struct{ repo port.PolicyRepo }
 
 // New returns the evaluator over repo.
@@ -67,18 +68,13 @@ func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, 
 		return deny("default-deny", r.Op+" is internal to the daemon"), trace
 	}
 
-	pol, err := p.repo.GetPolicy()
-	if err != nil {
-		step("policy unreadable: %v", err)
-		return deny("default-deny", "policy unreadable"), trace
-	}
-	if isAdmin(r.Subject, pol) {
-		step("admin (uid 0, admin user or admin group member)")
+	if r.Subject.Role == access.RoleAdmin {
+		step("role admin")
 		return access.Decision{Allow: true, Rule: "builtin:admin", Reason: "admin", Scope: access.ScopeFull}, trace
 	}
-	step("not admin")
+	step("role %q is not admin", r.Subject.Role)
 
-	own := r.Resource.Owner != "" && r.Resource.Owner == r.Subject.User
+	own := owns(r.Subject, r.Resource)
 	switch class {
 	case access.PublicRead:
 		scope := access.ScopePublic
@@ -100,21 +96,25 @@ func (p *Policy) Explain(_ context.Context, r access.Request) (access.Decision, 
 	return deny("default-deny", "no rule"), trace
 }
 
-// grants matches the group grants for a service operation: every service
-// involved (existing, proposed, or each planned one) must be selected.
+// grants matches the permissions of the subject's role for a service
+// operation: every service involved (existing, proposed, or each planned
+// one) must be selected.
 func (p *Policy) grants(r access.Request, step func(string, ...any), trace []string) (access.Decision, []string) {
 	facts := targets(r.Resource)
 	if len(facts) == 0 {
 		return deny("default-deny", "requires admin (no service facts to match a grant against)"), trace
 	}
-	all, err := p.repo.ListGrants()
-	if err != nil {
-		step("grants unreadable: %v", err)
-		return deny("default-deny", "grants unreadable"), trace
+	if r.Subject.Role == "" || access.BuiltinRole(r.Subject.Role) {
+		return deny("default-deny", fmt.Sprintf("role %q holds no permissions", r.Subject.Role)), trace
 	}
-	reason := "no grant for group(s) " + strings.Join(r.Subject.Groups, ",")
+	all, err := p.repo.ListPermissions()
+	if err != nil {
+		step("permissions unreadable: %v", err)
+		return deny("default-deny", "permissions unreadable"), trace
+	}
+	reason := "no permission of role " + r.Subject.Role + " covers " + r.Op
 	for _, g := range all {
-		if !r.Subject.MemberOf([]string{g.Group}) || !g.CoversOp(r.Op) {
+		if g.Role != r.Subject.Role || !g.CoversOp(r.Op) {
 			continue
 		}
 		ok, why := true, ""
@@ -124,12 +124,12 @@ func (p *Policy) grants(r access.Request, step func(string, ...any), trace []str
 			}
 		}
 		if !ok {
-			step("grant %d (group %s) does not apply: %s", g.ID, g.Group, why)
+			step("permission %d (role %s) does not apply: %s", g.ID, g.Role, why)
 			reason = why
 			continue
 		}
-		step("grant %d (group %s) matches", g.ID, g.Group)
-		return access.Decision{Allow: true, Rule: fmt.Sprintf("grant:%d", g.ID), Reason: "granted to group " + g.Group, Scope: access.ScopeOwn}, trace
+		step("permission %d (role %s) matches", g.ID, g.Role)
+		return access.Decision{Allow: true, Rule: fmt.Sprintf("permission:%d", g.ID), Reason: "permitted to role " + g.Role, Scope: access.ScopeOwn}, trace
 	}
 	return deny("default-deny", reason), trace
 }
@@ -145,15 +145,8 @@ func targets(res access.Resource) []service.Facts {
 	return append(out, res.Services...)
 }
 
-// isAdmin: uid 0, a listed user, or a member of a listed group.
-func isAdmin(s access.Subject, pol port.Policy) bool {
-	if s.UID == 0 {
-		return true
-	}
-	for _, u := range pol.AdminUsers {
-		if u == s.User {
-			return true
-		}
-	}
-	return s.MemberOf(pol.AdminGroups)
+// owns reports whether the subject owns the resource: an account
+// resource of its own, or a host resource of the host account bound to it.
+func owns(s access.Subject, res access.Resource) bool {
+	return res.Owner != "" && res.Owner == s.User || res.HostOwner != "" && res.HostOwner == s.Host
 }

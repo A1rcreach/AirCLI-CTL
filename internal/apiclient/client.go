@@ -97,6 +97,11 @@ func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.
 		if err := json.Unmarshal(raw, &resp); err != nil {
 			return err
 		}
+		if resp.ID == "" && resp.Error != nil {
+			// the connection was refused before any request was read
+			// (an unbound uid, too many connections)
+			return resp.Error
+		}
 		if resp.ID != id {
 			return fmt.Errorf("response id mismatch")
 		}

@@ -1,5 +1,5 @@
 // Package teststore opens a real SQLite store in a test's temp directory,
-// seeded like a fresh install (admin group sudo, ops group grant).
+// seeded like a fresh install (the operator role).
 package teststore
 
 import (
@@ -12,12 +12,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 )
 
-// OpsOps are the service operations the seeded ops group grant covers.
-var OpsOps = install.OpsGrant
-
-// Seed is the seed a fresh install uses, with ops group "ops".
+// Seed is the seed a fresh install uses: the operator role.
 func Seed() sqlite.Seed {
-	return sqlite.Seed{AdminGroups: []string{"sudo"}, OpsGroup: "ops", OpsOps: OpsOps, Now: fakes.Start.Unix()}
+	return sqlite.Seed{Role: install.OperatorRole, Ops: install.OperatorOps, Now: fakes.Start.Unix()}
 }
 
 // Open opens a store at path (created and seeded if absent).

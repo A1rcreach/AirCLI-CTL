@@ -12,15 +12,16 @@
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- instance_id
 
 -- 策略 ------------------------------------------------------------------
-CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);         -- admin_users / admin_groups（JSON 数组）
-CREATE TABLE policy_grants(
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE policy_permissions(
   id INTEGER PRIMARY KEY,
-  grp TEXT NOT NULL,
-  ops TEXT NOT NULL,                 -- JSON 数组：精确 op 或 "service.*"
-  selector TEXT NOT NULL,            -- JSON：{"names":[],"kinds":[],"plain_only":true}
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+  ops TEXT NOT NULL,
+  selector TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_grants_grp ON policy_grants(grp);
+CREATE INDEX policy_permissions_role ON policy_permissions(role);
 
 -- 服务 ------------------------------------------------------------------
 CREATE TABLE services(
@@ -145,9 +146,14 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
 -- 身份（app/identity）------------------------------------------------------
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
-  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE INDEX identity_accounts_role ON identity_accounts(role);
                                    -- hash：argon2id PHC 串；user 必须是主机账号
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
@@ -160,7 +166,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_grants`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
+旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_roles`、`policy_permissions`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
@@ -199,7 +205,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
 | audit.list / verify / anchor | AdminOnly | | | system |
-| policy.show / set_admin_groups / set_admin_users ★ | AdminOnly（不可下放） | W | | system |
+| policy.show / role.create / role.delete ★ | AdminOnly（不可下放） | W | | system |
+| identity.account.list / create / delete / disable / enable / set_role / bind / unbind | AdminOnly（Local；delete、disable、set_role、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
 | identity.whoami | PublicRead | | | 任意 |
 | identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
@@ -226,7 +233,7 @@ airctl reconcile plan [NAME...] | apply PLAN_ID | status
 airctl monitor items [--unregistered|--registered] | findings [--open] | scan | check NAME
 airctl secret set NAME [--from-stdin] | rotate NAME [--from-stdin] | list | show NAME | delete NAME | prune NAME
 airctl notify list [--unread] [--topic T] [--severity S] | read ID...|--all | unread ID... | count
-airctl policy show | set-admin-groups G... | set-admin-users U... | grant GROUP --ops OP... [--service N]... [--kind K]... [--allow-privileged]
+airctl policy show | role create NAME | role delete NAME | grant ROLE --ops OP... [--service N]... [--kind K]... [--allow-privileged]
              | revoke ID | explain [--as USER] OP [RESOURCE]
 airctl ui [--port N]                                        # 本地通知页（无特权，127.0.0.1）
 airctl user create NAME --kind human|bot|system
@@ -283,7 +290,7 @@ airctl daemon --env ENV [--config-dir DIR]        # 隐藏命令；--listen 删�
 ### 4.7 网页前端带来的变化（详见 `modules.md` §13）
 
 - 线协议：`Request` 增加可选字段 `as`（委托连接代表的主机用户）与 `via`（渠道标注）；`Response` 增加可选 `request_id`。
-- 策略类别新增 `AdminConsole`：管理员专用，且只能经非委托的直连；`policy.set_admin_groups/set_admin_users/grant/revoke`、`user.sudo.grant/revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve` 与全部 `plugin.*` 写 op 归入此类（实现时这些 op 的类别从 `AdminOnly` 改为 `AdminConsole`）。
+- 策略类别新增 `AdminConsole`：管理员专用，且只能经非委托的直连；`policy.role.create/role.delete/grant/revoke`、`identity.account.*` 写操作、`user.sudo.grant/revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve` 与全部 `plugin.*` 写 op 归入此类（实现时这些 op 的类别从 `AdminOnly` 改为 `AdminConsole`）。
 - 新增 op（`plugin.*`，模块 `app/plugin`）：
 
 | op | 类别 | W | 资源 | 说明 |

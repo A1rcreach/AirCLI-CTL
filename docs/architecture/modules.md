@@ -374,7 +374,7 @@ func New(repo port.PolicyRepo, ops service.Identity) *Policy // 实现 Evaluator
 求值顺序（短路，默认拒绝）：
 1. op 不在内置类别表 → `default-deny`（启动自检保证不会发生）。
 2. `Subject.Internal != ""`：只看 `InternalOnly` 与 `builtin:internal-auto`（reconcile 的 auto 档动作，且资源必须 Plain）；其余一律拒绝。
-3. 是否 admin：`uid==0` ∨ `User ∈ admin_users` ∨ `Groups ∩ admin_groups ≠ ∅` → `builtin:admin`，Scope=full。
+3. 是否 admin：主体角色为内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `app/identity` 在解析主体时给出，authz 不看主机账号、用户组或 uid。
 4. 按类别：`PublicRead` → 允许；`SelfOrAdmin` → Owner==User 则 `builtin:self`；`AdminOnly` → 拒绝。
 5. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配组授权；命中 → `grant:<id>`。
 6. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no grant for group(s) …"）。
@@ -398,7 +398,7 @@ type OpDef struct {
 
 ### 2.5 数据模型
 
-`policy`（键值：`admin_users`、`admin_groups`）与 `policy_grants` 表，见 schema 文档。安装时种子：`admin_groups=["sudo"]`；`policy_grants` 一行：`group=ops, ops=["service.start","service.stop","service.restart","service.backup","monitor.check"], selector={plain_only:true}`（读类 op 本来就是 PublicRead，无需授予）。
+表 `policy_roles`（自定义角色）与 `policy_permissions`（角色权限：op 列表 + 服务选择器），见 schema 文档。内置角色 `admin`（一切）与 `member`（只有公开读与本人资源）不入表、不能挂权限。建库种子：角色 `operator` 一条权限 `ops=["service.start","service.stop","service.restart","service.backup","monitor.check"], selector={plain_only:true}`。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
 
 ### 2.6 依赖规则
 
@@ -408,12 +408,12 @@ type OpDef struct {
 
 ### 2.7 验收标准
 
-1. **权限矩阵测试**：(主体 ∈ {root, admin 组成员, ops 组成员, 普通用户, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
+1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, operator 角色账号, member 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
 2. archtest `policy-entry`：`app/dispatch` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的审计记录恰好一条，且 `rule` 字段非空；用计数假 Evaluator 断言一次请求 `Evaluate` 只被调用 1 次（含拒绝、含 handler 出错）。
 4. 组授权不能越权：给组授予 `secret.set` 或 `policy.grant` → `policy.grant` 本身返回 `AIR-INVALID: non-delegable`。
-5. `selector.plain_only=true` 时，ops 组成员对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
-6. create/update 用 Proposed 事实：ops 组成员提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
+5. `selector.plain_only=true` 时，operator 角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
+6. create/update 用 Proposed 事实：operator 角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
 7. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。
 8. `policy.explain --as <user> <op> <resource>` 输出与真实 Evaluate 的决定一致（属性测试随机抽样 1000 组）。
 
@@ -978,10 +978,11 @@ type Spec struct {
 
 ### 7.2 身份 `internal/app/identity`（L4.2）
 
-- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）；操作 `identity.totp.begin/confirm/disable`；需要 `notify.inbox`；提供 `identity.resolver`；订阅 `user` 事件。
-- 职责：`Resolve(peer)`（SO_PEERCRED → 主体）、`Lookup(name)`；自建口令（argon2id，经 `port.Passwords`，实现是 `adapter/argon2id`）；委托令牌的签发（`identity.login`，只接受 CTL 服务账号）、解析（`Represent(conn, token, via)`：令牌 sha256 查库、校验过期与可委托性）与吊销（`identity.logout`、改口令、账号删除/停用事件）；`identity.whoami`（主体、policy 判定出的角色描述、未读通知数）。不判定授权，授权在 `app/policy`。
-- 可委托：运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不。会话有效期来自配置 `web.session_ttl_seconds`；过期会话由调度器清扫。
-- 验收：非 CTL 服务连接登录/带令牌、伪造与过期令牌、运维组外或系统账号都被拒；`user.deleted`、`user.disable` 之后会话立即失效。
+- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
+- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有角色（内置 `admin`/`member` 或 `app/policy` 定义的自定义角色）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
+- **主体解析（各入口换成同一种主体）**：本机连接 uid 0 → `root`（角色 `admin`）；uid 等于 CTL 服务账号 → `ctl-service`（无角色，只能登录、退出和出示令牌）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体。之后全部交给 `app/authz` 一处判断。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
@@ -1704,10 +1705,10 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 **CTL 服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `/etc/airctl/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到 CTL 服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
 
-- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定用户名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
-- **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号仍可委托（运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不），否则 `AIR-DENIED`。授权按被代表用户本人求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
+- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
+- **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
 - **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。
-- **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该用户全部会话失效；身份模块订阅 `user.deleted`、`user.disable` 事件，立即删除该账号的全部会话。
+- **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。
 - **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
 - 审计记录 `delegate`（CTL 服务账号）与 `via`；`via` 对任何连接都只是标注，不改变授权。
 

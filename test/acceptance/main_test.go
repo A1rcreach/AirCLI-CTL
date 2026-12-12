@@ -99,9 +99,15 @@ func setup() {
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
-	// alice operates plain services through a group grant (her own
-	// group); bob holds no grant.
-	fmt.Print(must(filepath.Join(binDir, "airctl"), "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
+	// Accounts of the own account store, bound to the host users: adm1
+	// is admin, ops holds the seeded operator role, alice operates plain
+	// services through her own custom role; bob is a member.
+	a := filepath.Join(binDir, "airctl")
+	fmt.Print(must(a, "policy", "role", "create", "alice", "--yes"))
+	fmt.Print(must(a, "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
+	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", "operator"}, {"alice", "alice"}, {"bob", "member"}} {
+		fmt.Print(must(a, "identity", "account", "create", acc[0], "--role", acc[1], "--host", acc[0], "--yes"))
+	}
 }
 
 // helper is a copy of the test binary every user can execute.

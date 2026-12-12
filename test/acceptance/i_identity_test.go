@@ -29,7 +29,10 @@ func linkLogin(t *testing.T, user, password, code string) error {
 // repeated failures, TOTP binding, codes required and used once.
 func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	const user, pw = "webu", "a long web password"
-	must("useradd", "-m", "-s", "/bin/bash", "-G", "ops", user)
+	// an account of the own store, in no host group, bound to a host
+	// account only so its own CLI can bind the second factor below
+	must("useradd", "-m", "-s", "/bin/bash", user)
+	ok(t, "root", "identity", "account", "create", user, "--role", "member", "--host", user, "--yes")
 	if r := asIn("root", pw+"\n", "identity", "passwd", user, "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
 	}

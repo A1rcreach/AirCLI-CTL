@@ -47,8 +47,9 @@
 | `airctl policy explain OP [RESOURCE] [flags]` | --as | show how policy decides an operation |
 | `airctl policy grant GROUP --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | grant a group service operations (admin) |
 | `airctl policy revoke ID [flags]` | --yes | remove a group grant (admin) |
-| `airctl policy set-admin-groups G[,G...] [flags]` | --yes | set the admin groups (admin) |
-| `airctl policy set-admin-users [U[,U...]] [flags]` | --yes | set the admin users (admin; empty clears) |
+| `airctl policy role create NAME [flags]` | --note, --yes | create a custom role (admin) |
+| `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; its holders become members (admin) |
+| `airctl identity account list|create|delete|disable|enable|set-role|bind|unbind` | --role, --host, --note, --yes | the account store (admin) |
 | `airctl policy show [flags]` |  | admin lists and group grants (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |

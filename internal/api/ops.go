@@ -91,12 +91,12 @@ const (
 	OpAuditVerify Op = "audit.verify"
 	OpAuditAnchor Op = "audit.anchor"
 
-	OpPolicyShow           Op = "policy.show"
-	OpPolicySetAdminGroups Op = "policy.set_admin_groups"
-	OpPolicySetAdminUsers  Op = "policy.set_admin_users"
-	OpPolicyGrant          Op = "policy.grant"
-	OpPolicyRevoke         Op = "policy.revoke"
-	OpPolicyExplain        Op = "policy.explain"
+	OpPolicyShow       Op = "policy.show"
+	OpPolicyRoleCreate Op = "policy.role.create"
+	OpPolicyRoleDelete Op = "policy.role.delete"
+	OpPolicyGrant      Op = "policy.grant"
+	OpPolicyRevoke     Op = "policy.revoke"
+	OpPolicyExplain    Op = "policy.explain"
 )
 
 // Spec describes an operation on the wire: its params type and framing.
@@ -114,16 +114,24 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpIdentityWhoami:      {New: p[Empty]()},
-	OpIdentityLogin:       {New: p[LoginParams](), Sensitive: true},
-	OpIdentityTOTPBegin:   {New: p[Empty]()},
-	OpIdentityTOTPConfirm: {New: p[TOTPCodeParams](), Sensitive: true},
-	OpIdentityTOTPDisable: {New: p[TOTPDisableParams](), Sensitive: true},
-	OpIdentityLogout:      {New: p[LogoutParams](), Sensitive: true},
-	OpIdentityPasswd:      {New: p[PasswdParams](), Sensitive: true},
-	OpSystemHealth:        {New: p[Empty]()},
-	OpSystemStatus:        {New: p[Empty]()},
-	OpSystemEvents:        {New: p[EventsParams](), Stream: true},
+	OpIdentityWhoami:         {New: p[Empty]()},
+	OpIdentityLogin:          {New: p[LoginParams](), Sensitive: true},
+	OpIdentityTOTPBegin:      {New: p[Empty]()},
+	OpIdentityTOTPConfirm:    {New: p[TOTPCodeParams](), Sensitive: true},
+	OpIdentityTOTPDisable:    {New: p[TOTPDisableParams](), Sensitive: true},
+	OpIdentityLogout:         {New: p[LogoutParams](), Sensitive: true},
+	OpIdentityPasswd:         {New: p[PasswdParams](), Sensitive: true},
+	OpIdentityAccountList:    {New: p[Empty]()},
+	OpIdentityAccountCreate:  {New: p[AccountCreateParams]()},
+	OpIdentityAccountDelete:  {New: p[NameParams]()},
+	OpIdentityAccountDisable: {New: p[NameParams]()},
+	OpIdentityAccountEnable:  {New: p[NameParams]()},
+	OpIdentityAccountSetRole: {New: p[AccountRoleParams]()},
+	OpIdentityAccountBind:    {New: p[AccountBindParams]()},
+	OpIdentityAccountUnbind:  {New: p[NameParams]()},
+	OpSystemHealth:           {New: p[Empty]()},
+	OpSystemStatus:           {New: p[Empty]()},
+	OpSystemEvents:           {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams]()},
 	OpServiceUpdate:         {New: p[ServiceUpdateParams]()},
@@ -213,12 +221,12 @@ var Ops = map[Op]Spec{
 	OpAuditVerify: {New: p[Empty]()},
 	OpAuditAnchor: {New: p[Empty]()},
 
-	OpPolicyShow:           {New: p[Empty]()},
-	OpPolicySetAdminGroups: {New: p[PolicyGroupsParams]()},
-	OpPolicySetAdminUsers:  {New: p[PolicyUsersParams]()},
-	OpPolicyGrant:          {New: p[PolicyGrantParams]()},
-	OpPolicyRevoke:         {New: p[PolicyRevokeParams]()},
-	OpPolicyExplain:        {New: p[PolicyExplainParams]()},
+	OpPolicyShow:       {New: p[Empty]()},
+	OpPolicyRoleCreate: {New: p[PolicyRoleParams]()},
+	OpPolicyRoleDelete: {New: p[NameParams]()},
+	OpPolicyGrant:      {New: p[PolicyGrantParams]()},
+	OpPolicyRevoke:     {New: p[PolicyRevokeParams]()},
+	OpPolicyExplain:    {New: p[PolicyExplainParams]()},
 }
 
 // ---- params ----
@@ -415,12 +423,10 @@ type AuditListParams struct {
 	Limit int `json:"limit"`
 }
 
-type PolicyGroupsParams struct {
-	Groups []string `json:"groups"`
-}
-
-type PolicyUsersParams struct {
-	Users []string `json:"users"`
+// PolicyRoleParams creates a custom role.
+type PolicyRoleParams struct {
+	Name string `json:"name"`
+	Note string `json:"note"`
 }
 
 // ReconcileCorrectParams names the service and the auto-permitted actions
@@ -430,17 +436,17 @@ type ReconcileCorrectParams struct {
 	Actions []string `json:"actions"`
 }
 
-// ServiceSelector narrows a group grant.
+// ServiceSelector narrows a permission.
 type ServiceSelector struct {
 	Names     []string `json:"names"`
 	Kinds     []string `json:"kinds"`
 	PlainOnly bool     `json:"plain_only"`
 }
 
-// PolicyGrantParams delegates service operations to a group. The grant
-// covers only plain services unless AllowPrivileged is set explicitly.
+// PolicyGrantParams permits service operations to a custom role. The
+// permission covers only plain services unless AllowPrivileged is set.
 type PolicyGrantParams struct {
-	Group           string   `json:"group"`
+	Role            string   `json:"group"`
 	Ops             []string `json:"ops"`
 	Services        []string `json:"services"`
 	Kinds           []string `json:"kinds"`
@@ -452,8 +458,8 @@ type PolicyRevokeParams struct {
 	ID int64 `json:"id"`
 }
 
-// PolicyExplainParams asks how policy decides op for a subject (As:
-// another user, admin only; empty = the caller) on a resource (a service,
+// PolicyExplainParams asks how policy decides op for a subject (another
+// account, admin only; empty = the caller) on a resource (a service,
 // user or key owner name, depending on the op).
 type PolicyExplainParams struct {
 	Subject  string `json:"subject"`
@@ -464,11 +470,11 @@ type PolicyExplainParams struct {
 // ---- results ----
 
 type WhoamiResult struct {
-	UID    uint32   `json:"uid"`
-	User   string   `json:"user"`
-	Groups []string `json:"groups"`
-	Role   string   `json:"role"`
-	Unread int64    `json:"unread"` // unread notifications
+	UID    uint32 `json:"uid"`
+	User   string `json:"user"` // account name (root, ctl-service)
+	Role   string `json:"role"`
+	Host   string `json:"host,omitempty"` // bound host account
+	Unread int64  `json:"unread"`         // unread notifications
 	// Delegate is the account that acted for User ("" = direct); Via is
 	// the channel the request named.
 	Delegate string `json:"delegate,omitempty"`
@@ -732,14 +738,22 @@ type AuditVerifyResult struct {
 }
 
 type PolicyResult struct {
-	AdminGroups []string     `json:"admin_groups"`
-	AdminUsers  []string     `json:"admin_users"`
-	Grants      []GroupGrant `json:"grants"`
+	Roles       []Role       `json:"roles"`
+	Permissions []Permission `json:"permissions"`
 }
 
-type GroupGrant struct {
+// Role is a built-in or custom role.
+type Role struct {
+	Name      string `json:"name"`
+	Builtin   bool   `json:"builtin"`
+	Note      string `json:"note"`
+	CreatedBy string `json:"created_by,omitempty"`
+	CreatedAt int64  `json:"created_at,omitempty"`
+}
+
+type Permission struct {
 	ID        int64           `json:"id"`
-	Group     string          `json:"group"`
+	Role      string          `json:"role"`
 	Ops       []string        `json:"ops"`
 	Selector  ServiceSelector `json:"selector"`
 	Note      string          `json:"note"`

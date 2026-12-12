@@ -171,7 +171,8 @@ daemon.handleConn
 
 | 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
-| `app/policy` | `policy.*`（除 explain）、`system.whoami` | policy、policy_grants |
+| `app/policy` | `policy.*`（除 explain） | policy_roles、policy_permissions |
+| `app/identity` | `identity.*` | identity_accounts、identity_sessions |
 | `app/dispatch` | `policy.explain` | — |
 | `app/service` | `service.*`（除审批）、`system.status` | services |
 | `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
@@ -304,7 +305,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
 | 秘密 | `domain/secretref`、`app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
 | 通知 | `domain/notify`、`app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
-| 访问策略（管理员名单 + 组授权） | `app/policy` | `policy.Module`、`port.PolicyRepo` | `policy.*` | `airctl policy` | — |
+| 访问策略（自定义角色 + 角色权限） | `app/policy` | `policy.Module`、`port.PolicyRepo`、`access.Role`、`access.Permission` | `policy.*` | `airctl policy` | — |
 | 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
 | 主机账号（用户 + 组） | `domain/account`、`app/account` | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
 | SSH 密钥 | `domain/sshkey`、`app/sshkey` | `sshkey.Key`、`port.SSHKeyRepo`、`api.SSHKeyInfo`、`access.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
@@ -528,7 +529,7 @@ graph LR
 | 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `port.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
 | CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
-| 身份模块 `app/identity` | 主体解析、自建账号库（argon2id 口令、TOTP 第二因素、登录锁定）、委托令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |
+| 身份模块 `app/identity` | 主体解析（本机 uid 绑定账号、root 固定 admin、令牌换账号）、独立账号库（角色、主机账号绑定、停用、argon2id 口令、TOTP 第二因素、登录锁定）、会话令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |
 | 凭据模块 `app/secret` | `secret://` 引用的存与取（systemd-creds 加密、`LoadCredentialEncrypted` 交付） | 只存取，不做签名、出示或验证 |
 | `__credexec` | 组合根的隐藏角色：服务启动时读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 规则注入后 `execve` 目标程序 | 只是凭据模块交付链的最后一步（把文件形态的凭据变成环境变量或参数），不参与认证，也不是链路凭证 |
 
@@ -536,11 +537,12 @@ graph LR
 
 **拍板结果（本项按此实现）**：
 
-1. **自建认证**：密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`），存在身份模块自己的账号库 `identity_accounts`。用户名单仍是主机账号：只有存在的主机账号才能设密码和登录。不依赖任何外部认证程序。设密码：`airctl identity passwd [USER]`（本人或管理员；至少 12 个字符；设完后该用户所有会话立即失效）。
+1. **自建认证，独立账号库**：账号与主机账号、用户组、uid 规则无关，存在身份模块自己的 `identity_accounts`。每个账号有一个角色、可选绑定一个主机账号、可停用。密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`）。账号由管理员建：`airctl identity account create NAME --role ROLE [--host 主机账号]`；设密码：`airctl identity passwd [ACCOUNT]`（本人或管理员；至少 12 个字符；设完后该账号所有会话立即失效）。不依赖任何外部认证程序。
+   - **角色与唯一授权入口**：内置角色 `admin`（一切）与 `member`（公开读与本人资源）；自定义角色及其权限（op 列表 + 服务选择器，只能是 ServiceOp 类）由 `app/policy` 管（`policy role create/delete`、`policy grant/revoke`，表 `policy_roles`、`policy_permissions`；建库种 `operator`）。五个操作类别不变，原来的"管理员名单 + 组授权"整体换成"角色"：AdminOnly 要 `admin` 角色，ServiceOp 按主体角色的权限匹配，SelfOrAdmin 的"本人"是账号本身或它绑定的主机账号（主机用户、SSH 密钥）。判断只在守护进程分派层调用的 `app/authz` 里做一次（只有守护进程打开数据库）；各入口先换成同一种账号主体：本机 CLI 按内核 uid 找绑定的账号（root 固定 `admin`，未绑定的 uid 一律拒绝），网页、OIDC、远程 CLI 带令牌由守护进程验令牌；CTL 服务只把 HTTP 请求翻译成操作，不做授权判断。
    - **第二因素（TOTP，RFC 6238）**：默认关闭，用户自助绑定与解除。`airctl identity totp begin` 生成 160 位密钥（`port.IDs` 随机源），作为"待绑定"存入账号并只显示这一次（base32 与 `otpauth://` URI）；`identity totp confirm CODE` 用这把新密钥校验通过一个验证码后才生效，生效前登录不受影响。参数：HMAC-SHA1、30 秒步长、6 位、前后各容忍 1 步；每个验证码只能用一次（记录最后一次接受的步数）。登录时口令和验证码一起校验，失败的回答不区分是哪一项错。解除：本人须给出当前验证码（`identity totp disable --code`），管理员可直接解除任何人的（设备丢失）。**密钥保护**：只存在守护进程独占的数据库里（库文件 root 0600、所在目录 0700），不出现在审计、日志、journal 计划里（参数标记为敏感、审计前脱敏）；没有另行加密——能读这个库的只有 root，而 root 本来就能改库。
    - **登录限速与锁定**：同一账号连续失败 5 次（`domain/identity.MaxFailures`）锁定 15 分钟（`LockFor`），锁定期间口令正确也拒绝，并告知锁到何时；登录成功清零计数；管理员用 `identity passwd` 重设口令会同时解除锁定。
-2. **委托令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定用户名与过期时间（`web.session_ttl_seconds`，300～604800）。只有运维组（`ops_group`）里、uid ≥ 1000、有登录 shell 的账号可被委托；root 与系统账号永远不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
-3. **会话吊销**：身份模块订阅账户事件（事件总线上的观察者），`user.deleted` 与 `user.disable` 立即删除该账户所有会话；删账户同时删口令。过期会话由调度器定时清扫。
+2. **会话令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定账号名与过期时间（`web.session_ttl_seconds`，300～604800）。任何启用且设了口令的账号都可以登录；`root` 不是账号，不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
+3. **会话吊销**：`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号所有会话，改口令同样；主机账号被删除时（事件 `user.deleted`）只解除绑定。过期会话由调度器定时清扫。
 4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
    - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate` 原子写入下一版本，旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
@@ -556,9 +558,9 @@ graph LR
 
 **验收标准**：
 
-1. 非 CTL 服务账号的连接带令牌、伪造令牌、过期令牌、运维组外账号、root 与系统账号，全部被拒；TCP 链路无证明、证明错误、首帧不是 hello 都被断开。
+1. 非 CTL 服务账号的连接带令牌、伪造令牌、过期令牌、停用账号、未绑定账号的 uid，全部被拒；TCP 链路无证明、证明错误、首帧不是 hello 都被断开。
 2. 同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝；网页请求的确认档或 op 不符时不执行。
-3. 删除或停用主机账号后，该账号的网页会话立即失效。
+3. 删除或停用账号后，该账号的会话立即失效。
 4. 网关渲染出的配置不含任何凭证；archtest 层表与新包一致；`scripts/check.sh` 与 harness 全绿。
 
 ### 15.3 第 2 项：证书模块

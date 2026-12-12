@@ -34,8 +34,8 @@ type Session struct {
 // daemon gives such connections their own limit).
 func (s *Session) Delegate() bool { return s.delegate }
 
-// Resolver resolves kernel credentials, user names and delegated
-// requests into subjects (app/identity provides it as identity.resolver).
+// Resolver resolves kernel credentials, account names and requests
+// carrying a session token into subjects (app/identity provides it as identity.resolver).
 type Resolver interface {
 	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
 	Lookup(ctx context.Context, name string) (access.Subject, error)
@@ -52,8 +52,8 @@ type Recorder interface {
 // load resource → authz.Evaluate once → handler) and the single audit
 // exit point.
 type Dispatcher struct {
-	// Policy is a read-only view of the admin lists and group grants
-	// (owned by app/policy) for the evaluator.
+	// Policy is a read-only view of the custom roles and their
+	// permissions (owned by app/policy) for the evaluator.
 	Policy   port.Reader[port.PolicyRepo]
 	Resolver Resolver
 	Audit    Recorder
@@ -95,7 +95,7 @@ func (d *Dispatcher) Open(ctx context.Context, p access.Peer) (*Session, error) 
 }
 
 func unknown(p access.Peer) access.Subject {
-	return access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: "?"}
+	return access.Subject{UID: p.UID, PID: p.PID, User: "?"}
 }
 
 // subject resolves the caller of one request: the connection owner, or

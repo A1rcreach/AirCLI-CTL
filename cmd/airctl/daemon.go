@@ -87,15 +87,19 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		}
 	}
 	db, err := sqlite.Open(l.DB(), sqlite.Seed{
-		AdminGroups: []string{"sudo"},
-		OpsGroup:    cfg.OpsGroup,
-		OpsOps:      install.OpsGrant,
-		Now:         clk.Now().Unix(),
+		Role: install.OperatorRole,
+		Ops:  install.OperatorOps,
+		Now:  clk.Now().Unix(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	chans, err := channels(cfg.NotifyChannels)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	dlg, err := delegation(cfg)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -130,7 +134,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Creds:     &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"},
 		CredExec:  install.BinLink,
 		Channels:  chans,
-		Passwords: argon2id.New(gen), Delegation: delegation(cfg), WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
+		Passwords: argon2id.New(gen), Delegation: dlg, WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
 	}
 	// the watch lives as long as the process
 	keys, peer, err := linkKeys(context.Background(), cfg, gen, log)
@@ -242,13 +246,17 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 }
 
 // delegation is the identity module's delegation setting from the web
-// section (zero: delegation off): the CTL service account, the ops group
-// as the only delegable group, the session lifetime.
-func delegation(cfg install.Config) identity.Delegation {
+// section (zero: delegation off): the CTL service's host account and the
+// session lifetime.
+func delegation(cfg install.Config) (identity.Delegation, error) {
 	if cfg.Web == nil {
-		return identity.Delegation{}
+		return identity.Delegation{}, nil
 	}
-	return identity.Delegation{User: cfg.Web.DelegateUser, Group: cfg.OpsGroup, TTL: time.Duration(cfg.Web.SessionTTL) * time.Second}
+	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
+	if err != nil {
+		return identity.Delegation{}, fmt.Errorf("web.delegate_user: %w", err)
+	}
+	return identity.Delegation{UID: u.UID, User: u.Name, TTL: time.Duration(cfg.Web.SessionTTL) * time.Second}, nil
 }
 
 // linkKeys opens the link key when the web section chooses the TCP link:

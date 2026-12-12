@@ -28,16 +28,20 @@ func (e *env) whoami() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.WhoamiResult
 			return e.call(api.OpIdentityWhoami, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "user: %s (uid %d)\nrole: %s\ngroups: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, strings.Join(r.Groups, ","), r.Unread)
+				host := r.Host
+				if host == "" {
+					host = "-"
+				}
+				fmt.Fprintf(e.out, "account: %s (uid %d)\nrole: %s\nhost: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, host, r.Unread)
 			})
 		}}
 }
 
-// passwd sets a web password (read from the terminal without echo or
-// from stdin, never an argument); USER defaults to the caller.
+// passwd sets an account's password (read from the terminal without echo
+// or from stdin, never an argument); ACCOUNT defaults to the caller.
 func (e *env) passwd() *cobra.Command {
 	var fromStdin bool
-	c := &cobra.Command{Use: "passwd [USER]", Short: "set a web console password (argon2id; signs the user out everywhere)", Args: cobra.MaximumNArgs(1),
+	c := &cobra.Command{Use: "passwd [ACCOUNT]", Short: "set an account password (argon2id; signs the account out everywhere)", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			user := ""
 			if len(a) == 1 {
@@ -395,13 +399,21 @@ func (e *env) auditCmd() *cobra.Command {
 }
 
 func (e *env) policyCmd() *cobra.Command {
-	show := &cobra.Command{Use: "show", Short: "admin lists and group grants (admin)", Args: cobra.NoArgs,
+	show := &cobra.Command{Use: "show", Short: "roles and their permissions (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.PolicyResult
 			return e.call(api.OpPolicyShow, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "admin groups: %s\nadmin users: %s\n", strings.Join(r.AdminGroups, ","), strings.Join(r.AdminUsers, ","))
+				var roles [][]string
+				for _, ro := range r.Roles {
+					kind := "custom"
+					if ro.Builtin {
+						kind = "built-in"
+					}
+					roles = append(roles, []string{ro.Name, kind, ro.Note})
+				}
+				e.table("ROLE\tKIND\tNOTE", roles)
 				var rows [][]string
-				for _, g := range r.Grants {
+				for _, g := range r.Permissions {
 					sel := "plain services"
 					if !g.Selector.PlainOnly {
 						sel = "any service"
@@ -412,54 +424,52 @@ func (e *env) policyCmd() *cobra.Command {
 					if len(g.Selector.Kinds) > 0 {
 						sel += " of kind " + strings.Join(g.Selector.Kinds, ",")
 					}
-					rows = append(rows, []string{fmt.Sprint(g.ID), g.Group, strings.Join(g.Ops, ","), sel, g.Note})
+					rows = append(rows, []string{fmt.Sprint(g.ID), g.Role, strings.Join(g.Ops, ","), sel, g.Note})
 				}
 				if len(rows) > 0 {
 					fmt.Fprintln(e.out)
-					e.table("ID\tGROUP\tOPS\tSERVICES\tNOTE", rows)
+					e.table("ID\tROLE\tOPS\tSERVICES\tNOTE", rows)
 				}
 			})
 		}}
-	setGroups := e.yesFlag(&cobra.Command{Use: "set-admin-groups G[,G...]", Short: "set the admin groups (admin)", Args: cobra.ExactArgs(1),
+	var roleNote string
+	roleCreate := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a custom role (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpPolicySetAdminGroups, api.PolicyGroupsParams{Groups: strings.Split(a[0], ",")}, fmt.Sprintf("set admin groups to %s?", a[0]))
+			return e.write(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote}, fmt.Sprintf("create role %s?", a[0]))
 		}})
-	setUsers := e.yesFlag(&cobra.Command{Use: "set-admin-users [U[,U...]]", Short: "set the admin users (admin; empty clears)", Args: cobra.MaximumNArgs(1),
+	roleCreate.Flags().StringVar(&roleNote, "note", "", "what the role is for")
+	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its permissions; its holders become members (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			users := []string{}
-			if len(a) == 1 && a[0] != "" {
-				users = strings.Split(a[0], ",")
-			}
-			return e.write(api.OpPolicySetAdminUsers, api.PolicyUsersParams{Users: users}, fmt.Sprintf("set admin users to %q?", strings.Join(users, ",")))
+			return e.write(api.OpPolicyRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s? Its holders become members.", a[0]))
 		}})
 	var p api.PolicyGrantParams
 	var ops, names, kinds string
-	grant := e.yesFlag(&cobra.Command{Use: "grant GROUP --ops OP[,OP...]", Short: "grant a group service operations (admin)", Args: cobra.ExactArgs(1),
+	grant := e.yesFlag(&cobra.Command{Use: "grant ROLE --ops OP[,OP...]", Short: "permit a custom role service operations (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			p.Group, p.Ops, p.Services, p.Kinds = a[0], split(ops), split(names), split(kinds)
+			p.Role, p.Ops, p.Services, p.Kinds = a[0], split(ops), split(names), split(kinds)
 			what := "plain services"
 			if p.AllowPrivileged {
 				what = "ANY service, privileged ones included"
 			}
-			if err := e.confirm(fmt.Sprintf("grant group %s %s on %s?", p.Group, ops, what)); err != nil {
+			if err := e.confirm(fmt.Sprintf("permit role %s %s on %s?", p.Role, ops, what)); err != nil {
 				return err
 			}
 			var r api.PolicyGrantResult
-			return e.call(api.OpPolicyGrant, p, &r, func() { fmt.Fprintf(e.out, "grant %d added\n", r.ID) })
+			return e.call(api.OpPolicyGrant, p, &r, func() { fmt.Fprintf(e.out, "permission %d added\n", r.ID) })
 		}})
 	grant.Flags().StringVar(&ops, "ops", "", "service operations (e.g. service.start,service.stop or service.*)")
 	grant.Flags().StringVar(&names, "services", "", "only these services (default: all)")
 	grant.Flags().StringVar(&kinds, "kinds", "", "only services of these kinds (default: all)")
 	grant.Flags().BoolVar(&p.AllowPrivileged, "allow-privileged", false, "also cover services that are not plain")
-	grant.Flags().StringVar(&p.Note, "note", "", "why the grant exists")
+	grant.Flags().StringVar(&p.Note, "note", "", "why the permission exists")
 	_ = grant.MarkFlagRequired("ops")
-	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "remove a group grant (admin)", Args: cobra.ExactArgs(1),
+	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "remove a permission (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			id, err := strconv.ParseInt(a[0], 10, 64)
 			if err != nil || id <= 0 {
-				return usagef("grant id must be a positive number")
+				return usagef("permission id must be a positive number")
 			}
-			return e.write(api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, fmt.Sprintf("revoke grant %d?", id))
+			return e.write(api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, fmt.Sprintf("revoke permission %d?", id))
 		}})
 	var subject string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
@@ -480,8 +490,60 @@ func (e *env) policyCmd() *cobra.Command {
 				}
 			})
 		}}
-	explain.Flags().StringVar(&subject, "subject", "", "explain for another user (admin)")
-	return group("policy", "admin lists and group grants", show, setGroups, setUsers, grant, revoke, explain)
+	explain.Flags().StringVar(&subject, "subject", "", "explain for another account (admin)")
+	return group("policy", "roles and their permissions", show, group("role", "custom roles", roleCreate, roleDelete), grant, revoke, explain)
+}
+
+// accountCmd administers the account store (admin).
+func (e *env) accountCmd() *cobra.Command {
+	list := &cobra.Command{Use: "list", Short: "list accounts (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r []api.AccountInfo
+			return e.call(api.OpIdentityAccountList, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, a := range r {
+					host, state := a.Host, "enabled"
+					if host == "" {
+						host = "-"
+					}
+					if a.Disabled {
+						state = "disabled"
+					}
+					rows = append(rows, []string{a.Name, a.Role, host, state, fmt.Sprint(a.Password), fmt.Sprint(a.TOTP)})
+				}
+				e.table("ACCOUNT\tROLE\tHOST\tSTATE\tPASSWORD\tTOTP", rows)
+			})
+		}}
+	var cp api.AccountCreateParams
+	create := e.yesFlag(&cobra.Command{Use: "create NAME --role ROLE", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			cp.Name = a[0]
+			return e.write(api.OpIdentityAccountCreate, cp, fmt.Sprintf("create account %s with role %s?", cp.Name, cp.Role))
+		}})
+	create.Flags().StringVar(&cp.Role, "role", "", "admin, member or a custom role")
+	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
+	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
+	_ = create.MarkFlagRequired("role")
+	named := func(use, short string, op api.Op, prompt string) *cobra.Command {
+		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, a []string) error {
+				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf(prompt, a[0]))
+			}})
+	}
+	setRole := e.yesFlag(&cobra.Command{Use: "set-role NAME ROLE", Short: "set an account's role (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]))
+		}})
+	bind := e.yesFlag(&cobra.Command{Use: "bind NAME HOST", Short: "bind a host account to an account (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityAccountBind, api.AccountBindParams{Name: a[0], Host: a[1]}, fmt.Sprintf("bind host account %s to %s?", a[1], a[0]))
+		}})
+	return group("account", "the account store (admin)", list, create,
+		named("delete", "delete an account and end its sessions (admin)", api.OpIdentityAccountDelete, "delete account %s?"),
+		named("disable", "disable an account and end its sessions (admin)", api.OpIdentityAccountDisable, "disable account %s?"),
+		named("enable", "enable an account (admin)", api.OpIdentityAccountEnable, "enable account %s?"),
+		setRole, bind,
+		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "unbind the host account of %s?"))
 }
 
 func split(s string) []string {
@@ -525,9 +587,9 @@ func (e *env) systemCmd() *cobra.Command {
 	return group("system", "airctl itself: link key", group("link", "the TCP links' shared key", status, rotate))
 }
 
-// totpCmd binds and removes the TOTP second factor of a web account.
+// totpCmd binds and removes the TOTP second factor of an account.
 func (e *env) totpCmd() *cobra.Command {
-	begin := &cobra.Command{Use: "begin", Short: "start binding a TOTP second factor to your own web account (shows the secret once)", Args: cobra.NoArgs,
+	begin := &cobra.Command{Use: "begin", Short: "start binding a TOTP second factor to your own account (shows the secret once)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.TOTPBeginResult
 			if err := e.confirm("start binding a second factor? The secret is shown once."); err != nil {
@@ -542,7 +604,7 @@ func (e *env) totpCmd() *cobra.Command {
 			return e.write(api.OpIdentityTOTPConfirm, api.TOTPCodeParams{Code: a[0]}, "bind the second factor?")
 		}}
 	var code string
-	disable := &cobra.Command{Use: "disable [USER]", Short: "remove a second factor (your own with --code; an administrator for anyone)", Args: cobra.MaximumNArgs(1),
+	disable := &cobra.Command{Use: "disable [ACCOUNT]", Short: "remove a second factor (your own with --code; an administrator for anyone)", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			user := ""
 			if len(a) == 1 {
@@ -557,5 +619,5 @@ func (e *env) totpCmd() *cobra.Command {
 			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{User: user, Code: code}, fmt.Sprintf("remove the second factor of %s?", user))
 		}}
 	disable.Flags().StringVar(&code, "code", "", "a current code (required for your own account unless you are an administrator)")
-	return group("totp", "TOTP second factor of web accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
+	return group("totp", "TOTP second factor of accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
 }

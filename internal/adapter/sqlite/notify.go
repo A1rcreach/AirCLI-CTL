@@ -52,11 +52,9 @@ func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, bo
 func visible(r port.NotifyReader) (string, []any) {
 	conds := []string{`(n.audience_kind='user' AND n.audience=?)`}
 	args := []any{r.User}
-	if len(r.Groups) > 0 {
-		conds = append(conds, `(n.audience_kind='group' AND n.audience IN (?`+strings.Repeat(",?", len(r.Groups)-1)+`))`)
-		for _, g := range r.Groups {
-			args = append(args, g)
-		}
+	if r.Role != "" {
+		conds = append(conds, `(n.audience_kind='role' AND n.audience=?)`)
+		args = append(args, r.Role)
 	}
 	if r.Admin {
 		conds = append(conds, `n.audience_kind='admins'`)

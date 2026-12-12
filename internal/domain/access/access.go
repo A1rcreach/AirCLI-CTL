@@ -1,6 +1,6 @@
 // Package access is the pure access model: who asks (Subject), about what
 // (Resource), the question (Request), the answer (Decision) and the proof
-// handed to a use case (Grant). Group grants extend the built-in rules.
+// handed to a use case (Grant). Role permissions extend the built-in rules.
 // The only evaluator is app/authz, called once per request by app/dispatch.
 package access
 
@@ -18,16 +18,21 @@ type Peer struct {
 	PID int32
 }
 
-// Subject is the caller of one request: the kernel-attested connection
-// owner, or the user a delegate connection represents (Delegate names
-// the delegate account then). Resolved per request. There is
-// deliberately no Admin field: only policy decides roles.
+// Subject is the caller of one request: an account of the own account
+// store (a local uid bound to it, or a token naming it), root on a local
+// connection, the CTL service's own connection, or a daemon background
+// loop. Resolved per request by app/identity; app/authz decides what the
+// role allows.
 type Subject struct {
-	UID    uint32
-	GID    uint32
-	PID    int32
-	User   string
-	Groups []string // names, from the group database (primary group included)
+	UID  uint32 // kernel uid of the connection (audit)
+	PID  int32
+	User string // account name, Root, CTLService or "internal:<loop>"
+	// Role is the account's role (RoleAdmin for root; "" for the CTL
+	// service's own connection and internal loops).
+	Role string
+	// Host is the host account the subject is bound to ("" if none): it
+	// owns host resources (the host user itself, its SSH keys).
+	Host string
 	// Internal names a background loop of the daemon itself ("reconciler",
 	// "monitor"); empty for external requests.
 	Internal string
@@ -36,6 +41,23 @@ type Subject struct {
 	// Via is the channel the request names ("web"); an annotation only.
 	Via string
 }
+
+// Reserved subject names: never account names.
+const (
+	Root       = "root"
+	CTLService = "ctl-service"
+)
+
+// Built-in roles: RoleAdmin may do everything; RoleMember holds no
+// permission (public reads and its own resources only). Custom roles are
+// defined by app/policy and carry permissions.
+const (
+	RoleAdmin  = "admin"
+	RoleMember = "member"
+)
+
+// BuiltinRole reports whether name is a built-in role.
+func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMember }
 
 // Internal returns the subject of a daemon background loop.
 func Internal(name string) Subject { return Subject{User: "internal:" + name, Internal: name} }
@@ -55,17 +77,20 @@ const (
 	SSHKey       ResourceKind = "sshkey"
 	Notification ResourceKind = "notification"
 	Secret       ResourceKind = "secret"
+	Account      ResourceKind = "account"
 	System       ResourceKind = "system"
 )
 
 // Resource are the facts policy may look at, loaded by the operation's
 // resource loader in one read transaction before evaluation.
 type Resource struct {
-	Kind     ResourceKind
-	Name     string
-	Owner    string         // key/user/notification: the owning user
-	Service  *service.Facts // existing service (nil if absent)
-	Proposed *service.Facts // create/update/set_desired: facts after the change
+	Kind  ResourceKind
+	Name  string
+	Owner string // account/notification: the owning account
+	// HostOwner is the host user owning a host resource (host user, SSH key).
+	HostOwner string
+	Service   *service.Facts // existing service (nil if absent)
+	Proposed  *service.Facts // create/update/set_desired: facts after the change
 	// Services is set when a request covers several services
 	// (reconcile.apply): every one must be permitted.
 	Services []service.Facts
@@ -111,17 +136,26 @@ type Grant struct {
 // Full reports whether the grant carries full (admin) visibility.
 func (g Grant) Full() bool { return g.Decision.Scope == ScopeFull }
 
-// ServiceSelector narrows a group grant to some services.
+// ServiceSelector narrows a permission to some services.
 type ServiceSelector struct {
 	Names     []string `json:"names"`      // empty = any
 	Kinds     []string `json:"kinds"`      // empty = any
 	PlainOnly bool     `json:"plain_only"` // only plain services
 }
 
-// GroupGrant delegates operations to the members of a group.
-type GroupGrant struct {
+// Role is a custom role: a name whose permissions app/policy keeps.
+type Role struct {
+	Name      string
+	Note      string
+	CreatedBy string
+	CreatedAt int64
+}
+
+// Permission lets the holders of a custom role perform service
+// operations on the selected services.
+type Permission struct {
 	ID        int64
-	Group     string
+	Role      string
 	Ops       []string // exact op names or a "service.*" style prefix wildcard
 	Selector  ServiceSelector
 	Note      string
@@ -129,8 +163,8 @@ type GroupGrant struct {
 	CreatedAt int64
 }
 
-// CoversOp reports whether the grant names op.
-func (g GroupGrant) CoversOp(op string) bool {
+// CoversOp reports whether the permission names op.
+func (g Permission) CoversOp(op string) bool {
 	for _, o := range g.Ops {
 		if o == op || strings.HasSuffix(o, ".*") && strings.HasPrefix(op, strings.TrimSuffix(o, "*")) {
 			return true
@@ -143,10 +177,10 @@ func (g GroupGrant) CoversOp(op string) bool {
 // explains a refusal.
 func (s ServiceSelector) Selects(f service.Facts) (bool, string) {
 	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
-		return false, "service " + f.Name + " is not selected by the grant"
+		return false, "service " + f.Name + " is not selected by the permission"
 	}
 	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
-		return false, "kind " + f.Kind + " is not selected by the grant"
+		return false, "kind " + f.Kind + " is not selected by the permission"
 	}
 	if s.PlainOnly && !f.Plain {
 		return false, "service " + f.Name + " is not plain" + notPlainWhy(f)
@@ -169,14 +203,4 @@ func notPlainWhy(f service.Facts) string {
 	default:
 		return ": runs as " + f.RunUser + ":" + f.RunGroup
 	}
-}
-
-// MemberOf reports whether the subject is in any of groups.
-func (s Subject) MemberOf(groups []string) bool {
-	for _, g := range s.Groups {
-		if slices.Contains(groups, g) {
-			return true
-		}
-	}
-	return false
 }

@@ -1,9 +1,10 @@
 package argon2id
 
 import (
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 )
 
 func TestHashVerify(t *testing.T) {

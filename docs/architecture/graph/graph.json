@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3006
+      "loc": 3032
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1445
+      "loc": 1504
     },
     {
       "level": 1,
@@ -33,7 +33,7 @@
       ],
       "z": 90,
       "packages": 15,
-      "loc": 3143
+      "loc": 3167
     },
     {
       "level": 2,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 951
+      "loc": 962
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 34,
-      "loc": 6343
+      "loc": 6416
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10342
+      "loc": 10515
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2350
+      "loc": 2412
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 718
+      "loc": 726
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 573,
+      "loc": 581,
       "testLoc": 18,
       "files": [
         {
@@ -127,7 +127,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 311
+          "loc": 319
         },
         {
           "name": "local.go",
@@ -182,7 +182,7 @@
       "module": "adapter/argon2id",
       "doc": "Package argon2id implements port.Passwords with argon2id in the PHC string format ($argon2id$v=19$m=65536,t=3,p=2$\u003csalt\u003e$\u003chash\u003e).",
       "loc": 73,
-      "testLoc": 21,
+      "testLoc": 22,
       "files": [
         {
           "name": "argon2id.go",
@@ -558,8 +558,8 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1368,
-      "testLoc": 229,
+      "loc": 1441,
+      "testLoc": 228,
       "files": [
         {
           "name": "monitor.go",
@@ -567,11 +567,11 @@
         },
         {
           "name": "notify.go",
-          "loc": 191
+          "loc": 189
         },
         {
           "name": "sqlite.go",
-          "loc": 1038
+          "loc": 1113
         }
       ],
       "external": [
@@ -745,7 +745,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1229,
+      "loc": 1288,
       "testLoc": 84,
       "files": [
         {
@@ -754,7 +754,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 83
+          "loc": 128
         },
         {
           "name": "link.go",
@@ -762,7 +762,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 901
+          "loc": 915
         },
         {
           "name": "wire.go",
@@ -853,12 +853,12 @@
       "group": "app",
       "module": "app/authz",
       "doc": "Package authz is the single authorization point (L4.1).",
-      "loc": 182,
-      "testLoc": 93,
+      "loc": 175,
+      "testLoc": 94,
       "files": [
         {
           "name": "authz.go",
-          "loc": 159
+          "loc": 152
         },
         {
           "name": "builtin.go",
@@ -879,7 +879,7 @@
       "group": "app",
       "module": "app/dispatch",
       "loc": 487,
-      "testLoc": 337,
+      "testLoc": 341,
       "files": [
         {
           "name": "dispatch.go",
@@ -952,12 +952,16 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 420,
-      "testLoc": 223,
+      "loc": 621,
+      "testLoc": 294,
       "files": [
         {
+          "name": "accounts.go",
+          "loc": 175
+        },
+        {
           "name": "identity.go",
-          "loc": 420
+          "loc": 446
         }
       ],
       "imports": 8,
@@ -974,12 +978,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 697,
+      "loc": 700,
       "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 286
+          "loc": 289
         },
         {
           "name": "errors.go",
@@ -1110,15 +1114,15 @@
       "group": "app",
       "module": "app/notify",
       "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 263,
+      "loc": 255,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 263
+          "loc": 255
         }
       ],
-      "imports": 7,
+      "imports": 6,
       "importedBy": 1,
       "x": -123.9,
       "y": -45.4,
@@ -1131,16 +1135,16 @@
       "sub": 2,
       "group": "app",
       "module": "app/policy",
-      "doc": "Package policy owns the access policy: the admin lists and group grants (policy.show, policy.set_admin_*, policy.grant, policy.revoke).",
-      "loc": 245,
+      "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
+      "loc": 225,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 245
+          "loc": 225
         }
       ],
-      "imports": 8,
+      "imports": 7,
       "importedBy": 1,
       "x": -92,
       "y": -94.7,
@@ -1320,12 +1324,12 @@
       "group": "app",
       "module": "app/sshkey",
       "doc": "Package sshkey implements SSH key management.",
-      "loc": 625,
+      "loc": 628,
       "testLoc": 0,
       "files": [
         {
           "name": "sshkey.go",
-          "loc": 462
+          "loc": 465
         },
         {
           "name": "sweep.go",
@@ -1376,7 +1380,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 592,
+      "loc": 593,
       "testLoc": 229,
       "files": [
         {
@@ -1389,7 +1393,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 373
+          "loc": 374
         }
       ],
       "imports": 24,
@@ -1432,12 +1436,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1574,
+      "loc": 1636,
       "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 561
+          "loc": 623
         },
         {
           "name": "monitor.go",
@@ -1549,12 +1553,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 209,
+      "loc": 233,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 182
+          "loc": 206
         },
         {
           "name": "class.go",
@@ -1584,7 +1588,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 11,
+      "importedBy": 9,
       "x": 67.7,
       "y": 76.9,
       "z": 102
@@ -1943,7 +1947,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 951,
+      "loc": 962,
       "testLoc": 0,
       "files": [
         {
@@ -1984,7 +1988,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 48
+          "loc": 61
         },
         {
           "name": "ids.go",
@@ -2004,7 +2008,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 229
+          "loc": 227
         },
         {
           "name": "units.go",
@@ -2343,12 +2347,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package teststore opens a real SQLite store in a test's temp directory, seeded like a fresh install (admin group sudo, ops group grant).",
-      "loc": 39,
+      "loc": 36,
       "testLoc": 0,
       "files": [
         {
           "name": "teststore.go",
-          "loc": 39
+          "loc": 36
         }
       ],
       "imports": 3,
@@ -2365,12 +2369,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 284,
-      "testLoc": 1904,
+      "loc": 313,
+      "testLoc": 1913,
       "files": [
         {
           "name": "world.go",
-          "loc": 284
+          "loc": 313
         }
       ],
       "imports": 22,
@@ -3223,10 +3227,6 @@
     },
     {
       "from": "internal/app/notify",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/notify",
       "to": "internal/domain/notify"
     },
     {
@@ -3252,10 +3252,6 @@
     {
       "from": "internal/app/policy",
       "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/policy",
-      "to": "internal/domain/account"
     },
     {
       "from": "internal/app/policy",
@@ -3948,9 +3944,9 @@
   ],
   "stats": {
     "packages": 88,
-    "loc": 28636,
-    "testLoc": 6563,
-    "edges": 379,
+    "loc": 29072,
+    "testLoc": 6648,
+    "edges": 377,
     "violations": 0,
     "unassigned": 0
   }

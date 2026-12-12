@@ -66,10 +66,11 @@ type World struct {
 	// Options in effect.
 	Opts Options
 
-	sock string
-	call sync.Mutex // serializes As so the principal is unambiguous
-	uid  atomic.Uint32
-	stop func()
+	sock   string
+	call   sync.Mutex // serializes As so the principal is unambiguous
+	seeded bool       // the accounts alice and bob exist
+	uid    atomic.Uint32
+	stop   func()
 }
 
 // Options adjust a world.
@@ -186,6 +187,29 @@ func (w *World) start() {
 	done := make(chan struct{})
 	go func() { _ = srv.Serve(ctx, l, daemon.PeerCredAdmission{}); close(done) }()
 	w.stop = func() { cancel(); <-done; db.Close() }
+	if !w.seeded {
+		w.seeded = true
+		w.Account("alice", access.RoleAdmin, "alice")
+		w.Account("bob", access.RoleMember, "bob")
+		w.Account("ops", "operator", "ops")
+	}
+}
+
+// Account stores an account bound to the host account host ("" =
+// unbound) directly in the database, as an administrator would create it.
+func (w *World) Account(name, role, host string) {
+	w.T.Helper()
+	a := port.Account{User: name, Role: role, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
+	if host != "" {
+		u, err := w.Accounts.User(host)
+		if err != nil {
+			w.T.Fatalf("no host user %s", host)
+		}
+		a.HostUser, a.HostUID = u.Name, u.UID
+	}
+	if err := w.DB.Write(context.Background(), func(tx port.Tx) error { return tx.PutAccount(a) }); err != nil {
+		w.T.Fatal(err)
+	}
 }
 
 // Sock is the daemon's socket path.
@@ -275,10 +299,15 @@ func Code(err error) api.Code {
 	return "?" + api.Code(err.Error())
 }
 
-// Grant has admin alice grant group the operations on plain services.
-func (w *World) Grant(group string, ops ...string) int64 {
+// Grant has admin alice permit role (created if missing) the operations
+// on plain services. Role "bob" is a convenience: bob is given it.
+func (w *World) Grant(role string, ops ...string) int64 {
 	w.T.Helper()
+	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role}, nil)
 	var r api.PolicyGrantResult
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Group: group, Ops: ops, Note: "test"}, &r)
+	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: ops, Note: "test"}, &r)
+	if role == "bob" {
+		w.Must("root", api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil)
+	}
 	return r.ID
 }

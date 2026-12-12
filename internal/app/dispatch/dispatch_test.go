@@ -46,7 +46,11 @@ func (resolver) Resolve(_ context.Context, p access.Peer) (access.Subject, error
 	if p.UID == delegateUID {
 		user = "airctl-web"
 	}
-	return access.Subject{UID: p.UID, GID: p.GID, PID: p.PID, User: user}, nil
+	s := access.Subject{UID: p.UID, PID: p.PID, User: user, Role: access.RoleMember}
+	if p.UID == 0 {
+		s.User, s.Role = "root", access.RoleAdmin
+	}
+	return s, nil
 }
 
 const delegateUID = 900

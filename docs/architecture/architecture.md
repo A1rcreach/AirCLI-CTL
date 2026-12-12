@@ -333,9 +333,9 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 备份（控制面：数据库 + 加密凭据，规划） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
 | 指标（规划） | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 配置与环境（规划） | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
-| 网页前端（规划） | `internal/webui`（+ `plugin`、`assets`）、`internal/ctlservice`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
+| 网页前端（规划） | `internal/webui`（+ `plugin`、`assets`）、`internal/control/server`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
 | 插件（网页扩展点，规划） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
-| 契约指纹（规划） | `tools/apigen`、`internal/ctlservice` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
+| 契约指纹（规划） | `tools/apigen`、`internal/control/server` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
 | 主机（规划） | `domain/config`、`port.Peers`（预留） | `config.Host`、`port.Peer` | — | `--host`（预留） | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
@@ -391,7 +391,7 @@ internal/
   adapter/caddy/                        L3b：网关模块的 Caddy 适配器（§15）
   adapter/argon2id/                     L3b：口令哈希（§15）
   webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物
-  ctlservice/                           L6：CTL 服务（网页控制台的 HTTP 服务进程）
+  control/server/                         L6：CTL 服务（网页控制台的 HTTP 服务进程）
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
 scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
@@ -453,16 +453,16 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ### 13.1 位置
 
-网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/ctlservice`，Go，L6），由它把请求翻译成同一批 op 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 保留本地通知页；`airctl ui`（本地模式）保留。
+网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 保留本地通知页；`airctl ui`（本地模式）保留。
 
 ```
-浏览器 SPA ──HTTP──▶ L6 ctlservice ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
+浏览器 SPA ──HTTP──▶ control/server ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
 前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──embed──▶ internal/webui/assets
 ```
 
 | 项 | 内容 |
 |---|---|
-| 层与包 | L6 `internal/ctlservice`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
+| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
 | 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
 | 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（保留，暂无 op）、`auth` |
 | 新 op | `plugin.install/remove/enable/disable/list/show` |
@@ -495,7 +495,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 现在做什么 | 预留到正式发布后 |
 |---|---|---|---|---|---|
-| 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；L6 `ctlservice` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
+| 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；`control/server` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
 | 升级通道（§15） | L4.2 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`port.Files`、`port.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
 | 多机预留（§16） | L1 `domain/config`（`host` 段、主机覆盖）；L2 `port.Peers`（只有接口） | `port.Files`、`port.Environ` | 无；`meta.host`；审计表将来增 `host` 列 | 设计主机 × 环境配置分层与 `host.id` 绑定 | `Peers` 适配器、请求信封的 `host`、CLI `--host`；认证走 SSH 转发 socket + 委托用户 |
 | 文档站（§17） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 | — |
@@ -544,7 +544,7 @@ graph LR
 | 角色 | 是什么 | 持有什么 |
 |---|---|---|
 | 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `port.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
-| CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
+| CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/control/server`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；本机 CLI 经它的本地 socket `/run/airctl-ctl/ctl.sock`（0666，按 SO_PEERCRED 的 uid 找绑定的账号，root 固定映射为 `admin`，未绑定或停用的 uid 拒绝；配置 `local_socket`）；它自己的库是 `/var/lib/airctl/ctl.db`（配置 `database`），请求经控制面分派（审计 intent 写不进即拒绝）；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
 | 身份模块 `app/identity` | 主体解析（本机 uid 绑定账号、root 固定 admin、令牌换账号）、独立账号库（角色、主机账号绑定、停用、argon2id 口令、TOTP 第二因素、登录锁定）、会话令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |
 | 凭据模块 `app/secret` | `secret://` 引用的存与取（systemd-creds 加密、`LoadCredentialEncrypted` 交付） | 只存取，不做签名、出示或验证 |
@@ -561,7 +561,7 @@ graph LR
    - **登录限速与锁定**：同一账号连续失败 5 次（`domain/identity.MaxFailures`）锁定 15 分钟（`LockFor`），锁定期间口令正确也拒绝，并告知锁到何时；登录成功清零计数；管理员用 `identity passwd` 重设口令会同时解除锁定。
 2. **会话令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定账号名与过期时间（`web.session_ttl_seconds`，300～604800）。任何启用且设了口令的账号都可以登录；`root` 不是账号，不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
 3. **会话吊销**：`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号所有会话，改口令同样；主机账号被删除时（事件 `user.deleted`）只解除绑定。过期会话由调度器定时清扫。
-4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
+4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `server.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
    - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate ctl` 原子写入下一版本（远程 CLI 的密钥用同一实现：`airctl system link rotate remote`），旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
    - 传输必须在配置里显式选择；选 TCP 却没有选信任方式拒绝启动。双向 TLS 由第 2 项证书模块在同一抽象下加一个实现，本项不放空实现，配置里写 `mutual_tls` 会被拒绝。
@@ -593,7 +593,7 @@ graph LR
 - 私钥只以 `secret://` 引用存在，交付给 Caddy 用 `LoadCredentialEncrypted`；数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时由 `adapter/caddy` 引用凭据路径。
 - 到期提醒复用 monitor 的定时扫描和 notify 的收件箱，不另建调度。
 - 证书来源两种都支持：ACME 自动签发与手工导入证书和私钥。op：`cert.import/list/show/delete` 与 ACME 站点登记；CLI `airctl cert …`。
-- CTL 服务 → 守护进程链路的双向 TLS 在本项落地：作为 `daemon.Admission` 与 `ctlservice.Link` 的第三种实现，链路 CA 与两端证书由本模块管理。
+- CTL 服务 → 守护进程链路的双向 TLS 在本项落地：作为 `daemon.Admission` 与 `server.Link` 的第三种实现，链路 CA 与两端证书由本模块管理。
 - 备份：私钥的 `.cred` 用主机密钥加密，只能在原机恢复；这与已定的"备份只在原机恢复、异地恢复第一批不做"一致，多机同步留到多机部署时再设计。
 - 文档：`modules.md` 新增证书一章，`schema.md` 加表。测试：私钥不出现在数据库、审计与日志的扫描测试；到期提醒的时钟测试（用 `port.Clock`）。
 

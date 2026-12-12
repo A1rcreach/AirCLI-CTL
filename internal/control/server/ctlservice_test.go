@@ -1,4 +1,4 @@
-package ctlservice
+package server
 
 import (
 	"encoding/hex"

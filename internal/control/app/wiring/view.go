@@ -26,5 +26,8 @@ func View[R any](store port.Store, pick func(port.Tx) R) port.UnitOfWork[R] {
 	return view[R]{store, pick}
 }
 
+// AccountRepo picks the account table.
+func AccountRepo(tx port.Tx) port.AccountRepo { return tx }
+
 // AuditRepo picks the audit chain's repository.
 func AuditRepo(tx port.Tx) port.AuditRepo { return tx }

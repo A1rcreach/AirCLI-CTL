@@ -1,4 +1,4 @@
-// Package ctlservice is the CTL service (airctl ctl-service): the HTTP
+// Package server is the CTL service (airctl ctl-service): the HTTP
 // service the web console talks to. The gateway module forwards browser
 // requests to it; it signs users in through identity.login, keeps their
 // delegation token in a session cookie, and forwards each operation to
@@ -6,7 +6,7 @@
 // carries the mutual credential (unix socket + SO_PEERCRED by default,
 // loopback TCP + shared secret as the alternative): the CTL service
 // presents it, the daemon verifies it. The gateway holds no credential.
-package ctlservice
+package server
 
 import (
 	"bytes"
@@ -31,6 +31,30 @@ type Config struct {
 	Listen ListenConfig `json:"listen"`
 	// Daemon is the link to the daemon.
 	Daemon LinkConfig `json:"daemon"`
+	// LocalSocket is the socket of the local CLI (default LocalSocket).
+	LocalSocket string `json:"local_socket,omitempty"`
+	// Database is the CTL service's database (default DatabasePath).
+	Database string `json:"database,omitempty"`
+}
+
+// DatabasePath is where the CTL service keeps its database by default:
+// the state directory systemd makes for airctl.service.
+const DatabasePath = "/var/lib/airctl/ctl.db"
+
+// LocalSocketPath is the local socket in force.
+func (c Config) LocalSocketPath() string {
+	if c.LocalSocket == "" {
+		return LocalSocket
+	}
+	return c.LocalSocket
+}
+
+// DatabaseFile is the database in force.
+func (c Config) DatabaseFile() string {
+	if c.Database == "" {
+		return DatabasePath
+	}
+	return c.Database
 }
 
 // Modes and trust strategies.
@@ -144,6 +168,12 @@ func (c Config) Validate() error {
 		}
 	default:
 		bad("daemon.mode", "choose unix or tcp (no default)")
+	}
+	if c.LocalSocket != "" && !absPath(c.LocalSocket) {
+		bad("local_socket", "want an absolute clean path")
+	}
+	if c.Database != "" && !absPath(c.Database) {
+		bad("database", "want an absolute clean path")
 	}
 	if len(errs) == 0 {
 		return nil

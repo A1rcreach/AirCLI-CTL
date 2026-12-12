@@ -30,6 +30,22 @@ type UnitOfWork[R any] interface {
 // module sees only its own repository (the composition root narrows Tx).
 type Tx interface {
 	AuditRepo
+	AccountRepo
+}
+
+// Account is an account of the CTL service's account store, as the
+// entry needs it to resolve a local caller.
+type Account struct {
+	User     string
+	HostUID  uint32
+	Disabled bool
+}
+
+// AccountRepo is the account table.
+type AccountRepo interface {
+	// AccountByUID finds the account bound to a host uid (fault.NotFound
+	// when none is).
+	AccountByUID(uid uint32) (Account, error)
 }
 
 // AuditRepo is the audit chain's table.

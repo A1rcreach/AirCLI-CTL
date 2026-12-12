@@ -1,0 +1,97 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/peercred"
+)
+
+// LocalSocket is the CTL service's socket for the local CLI. Any local
+// user may connect (mode 0666); the peer's uid, read from the kernel,
+// decides who it is.
+const LocalSocket = "/run/airctl-ctl/ctl.sock"
+
+// Resolver maps a local peer's uid to a caller (refusing unbound uids).
+type Resolver interface {
+	ResolveUID(ctx context.Context, uid uint32) (module.Caller, error)
+}
+
+// Dispatch runs one request for a caller under a request id.
+type Dispatch func(ctx context.Context, caller module.Caller, requestID string, req api.Request) api.Response
+
+// Local serves the local socket: length-prefixed JSON frames, one
+// request after another per connection.
+type Local struct {
+	Resolve  Resolver
+	Dispatch Dispatch
+	// NewID makes request ids.
+	NewID func() string
+}
+
+// ListenLocal creates the local socket at path (replacing a stale one) with
+// mode 0666.
+func ListenLocal(path string) (*net.UnixListener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o666); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+// Serve accepts connections until l is closed.
+func (s *Local) Serve(ctx context.Context, l *net.UnixListener) error {
+	for {
+		c, err := l.AcceptUnix()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		go s.conn(ctx, c)
+	}
+}
+
+func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
+	defer c.Close()
+	cred, err := peercred.Of(c)
+	var caller module.Caller
+	if err == nil {
+		caller, err = s.Resolve.ResolveUID(ctx, cred.UID)
+	}
+	for {
+		raw, rerr := api.ReadFrame(c)
+		if rerr != nil {
+			return
+		}
+		var req api.Request
+		if derr := api.DecodeStrict(raw, &req); derr != nil {
+			_ = api.WriteFrame(c, api.Response{Error: api.AsError(derr)})
+			return
+		}
+		if err != nil {
+			// an unbound or disabled uid gets one refusal, then the connection closes
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "%v", err)})
+			return
+		}
+		if req.Token != "" || req.Via != "" || req.Confirm != "" {
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "the local socket takes no token, channel or web confirmation")})
+			return
+		}
+		if werr := api.WriteFrame(c, s.Dispatch(ctx, caller, s.NewID(), req)); werr != nil {
+			return
+		}
+	}
+}

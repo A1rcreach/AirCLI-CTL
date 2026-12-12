@@ -35,6 +35,15 @@ type Authorizer interface {
 	Authorize(ctx context.Context, caller module.Caller, def module.OpDef, params any) (Decision, error)
 }
 
+// DenyAll refuses every operation: the authorizer of a control plane
+// whose policy module is not assembled yet.
+type DenyAll struct{}
+
+// Authorize refuses.
+func (DenyAll) Authorize(context.Context, module.Caller, module.OpDef, any) (Decision, error) {
+	return Decision{Rule: "default-deny", Reason: "no authorization policy is assembled"}, nil
+}
+
 // Dispatcher runs requests through the op table.
 type Dispatcher struct {
 	Ops   map[api.Op]module.OpDef

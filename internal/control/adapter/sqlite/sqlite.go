@@ -19,9 +19,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// DefaultPath is where the CTL service keeps its database.
-const DefaultPath = "/var/lib/airctl/ctl.db"
-
 // schema creates a fresh database. There is no schema version and no
 // migration: a database from another build is rebuilt by hand at deploy
 // time (docs/operations/manual-migration.md).

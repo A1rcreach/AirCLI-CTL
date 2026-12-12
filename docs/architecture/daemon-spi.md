@@ -62,7 +62,7 @@ flowchart TD
 
 1. **archtest 规则 `spi-imports`**：`internal/spi` 只能 import 标准库和 `internal/fault`；`internal/host/**` 只能 import 标准库、`internal/spi`、`internal/primitive/**`、`internal/fault` 和层表里列出的第三方包。禁止 import `internal/api`、`internal/domain/**`、`internal/port`、`internal/app/**`、`database/sql` 和任何 SQLite 驱动。
 2. **archtest 规则 `spi-neutral`**：扫描 `internal/spi` 与 `internal/host/**` 的导出标识符、结构体字段名、字符串字面量和注释，出现这些词就报错（不分大小写，按单词边界匹配）：`account`、`role`、`permission`、`session`、`token`、`oidc`、`audit`、`notif`、`approv`、`policy`、`tenant`、`site`。规则在 `archtest/testdata` 里各带一个正例和一个反例。
-3. **archtest 规则 `spi-callers`**：只有 `internal/app/**` 里的意图处理器和协调包可以 import `internal/spi`；`internal/daemon`、`internal/cli`、`internal/ctlservice` 不行。这保证每次调用 SPI 都在分派和记账之后。
+3. **archtest 规则 `spi-callers`**：只有 `internal/app/**` 里的意图处理器和协调包可以 import `internal/spi`；`internal/daemon`、`internal/cli`、`internal/control/server` 不行。这保证每次调用 SPI 都在分派和记账之后。
 4. **签名约束**：SPI 方法的参数和返回值只用 SPI 自己的类型和标准库类型，不出现 `any`。这样业务结构体塞不进来。
 5. **评审口径**：要往 SPI 加原语时，先回答 `2.1` 的判断标准；答不上来就放到 CTL 服务。
 

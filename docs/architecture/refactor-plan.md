@@ -50,7 +50,7 @@
 |---|---|---|
 | 浏览器 | 网关（Caddy）→ CTL 服务 HTTP | 会话 cookie → 账号 |
 | 外部服务 | 网关 → CTL 服务 `/api/op/*`（Bearer OIDC 访问令牌） | `sub` → 账号 |
-| 本机非 root CLI | CTL 服务的 unix socket（`/run/airctl/ctl.sock`，0666） | SO_PEERCRED uid → 绑定的账号；未绑定的 uid 拒绝 |
+| 本机非 root CLI | CTL 服务的 unix socket（`/run/airctl-ctl/ctl.sock`，CTL 服务的运行目录，0666） | SO_PEERCRED uid → 绑定的账号；未绑定的 uid 拒绝 |
 | 远程 CLI | SSH 隧道 → CTL 服务的回环 TCP 监听（独立链路密钥）→ `identity login` 换会话令牌 | 会话令牌 → 账号 |
 | 本机 root CLI | 业务命令同样经 CTL 服务 socket（root 固定映射为 `admin`）；应急命令 `airctl admin …` 直连守护进程 `api.sock` | 业务侧：`admin`；应急侧：`local-root` |
 | CTL 服务 | 链路：`api.sock`（SO_PEERCRED 认 CTL 服务账号）或回环 TCP + 链路密钥，证书模块完成后加双向 TLS | `ctl-link` |

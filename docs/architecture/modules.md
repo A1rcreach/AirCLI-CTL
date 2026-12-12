@@ -1601,7 +1601,7 @@ airctl metrics [--text]
 目标：完整的网页控制台——服务、密钥、监控、通知、网关、认证六个页面包，视觉上是 AirCreach 自己的品牌（见前端仓库 `docs/design/brand.md`），暗色黑色系为默认和主推，并为第三方插件留一个受限的扩展点。
 
 不变的原则：
-- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过 L6 的 CTL 服务（`internal/ctlservice`）把请求翻译成**同一批 op**，经 `apiclient` 发给守护进程；**从不碰数据库**，不在前端或 CTL 服务里做任何授权判断（被拒就显示守护进程给的原因）。
+- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过 L6 的 CTL 服务（`internal/control/server`）把请求翻译成**同一批 op**，经 `apiclient` 发给守护进程；**从不碰数据库**，不在前端或 CTL 服务里做任何授权判断（被拒就显示守护进程给的原因）。
 - 授权仍只在守护进程的唯一策略入口里求值一次。
 
 ### 13.2 总体结构
@@ -1610,7 +1610,7 @@ airctl metrics [--text]
 浏览器（React SPA，嵌在二进制里）
    │ HTTP（回环；经 Caddy forward_auth 时由网关终止 TLS）
    ▼
-airctl ctl-service       ← L6 internal/ctlservice：CTL 服务（登录、op 翻译）
+airctl ctl-service       ← L6 internal/control/server：CTL 服务（登录、op 翻译）
 airctl ui                ← L6 internal/webui：本地通知页 + 静态资源 + 插件宿主
    │ apiclient（unix socket，同一套帧协议）
    ▼
@@ -1626,7 +1626,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 | 包 | 内容 |
 |---|---|
 | `internal/webui` | 服务装配：监听、模式选择（本地/网关）、路由、安全头 |
-| `internal/ctlservice` | CTL 服务：HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
+| `internal/control/server` | CTL 服务：HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
 | `internal/webui/auth` | 两种身份模式（§13.7）；会话与 CSRF |
 | `internal/webui/plugin` | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
 | `internal/webui/assets` | `//go:embed all:dist`：前端构建产物 |
@@ -1686,7 +1686,7 @@ AirCLI-Web/
 - 例外：日志、长文本、文档类内容在**自己的滚动区**里滚动；确实适合整页流式的页面（登录页、错误页）可以整页滚。
 - 因为列表在固定高度的容器里，长列表必须虚拟化（§13.10）。
 
-### 13.6 CTL 服务（`internal/ctlservice`，Go）
+### 13.6 CTL 服务（`internal/control/server`，Go）
 
 CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 API 设计：
 
@@ -1722,7 +1722,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **OIDC**：CTL 服务额外提供 `/.well-known/openid-configuration`、`/oidc/jwks`（转发只读操作，按协议原样输出 JSON）、`/oidc/authorize`（302 到控制台同意页 `/console/oidc/authorize`）、`/oidc/token`（表单请求，`client_secret_basic` 或 `client_secret_post`；拒绝时按 RFC 6749 返回 `{"error":"invalid_client|invalid_grant|..."}`）。带 `Authorization: Bearer <访问令牌>` 的 `/api/op/*` 请求以 `via=oidc` 转发，与 cookie 会话走同一个 `Represent`。
 - 审计记录 `delegate`（CTL 服务账号）与 `via`；`via` 对任何连接都只是标注，不改变授权。
 
-**CTL 服务 → 守护进程的链路**（同一抽象：守护进程侧 `daemon.Admission` 验证，CTL 服务侧 `ctlservice.Link` 出示）：
+**CTL 服务 → 守护进程的链路**（同一抽象：守护进程侧 `daemon.Admission` 验证，CTL 服务侧 `server.Link` 出示）：
 
 | 模式 | 守护进程配置 `web.link` | CTL 服务配置 `daemon` | 校验 |
 |---|---|---|---|

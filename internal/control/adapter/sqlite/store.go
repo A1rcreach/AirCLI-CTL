@@ -7,6 +7,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // txn is one transaction; it implements port.Tx.
@@ -35,6 +36,15 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (t *txn) AccountByUID(uid uint32) (port.Account, error) {
+	a := port.Account{HostUID: uid}
+	err := t.tx.QueryRow(`SELECT user, disabled FROM identity_accounts WHERE host_uid=?`, uid).Scan(&a.User, &a.Disabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, fault.New(fault.NotFound, "no account is bound to uid %d", uid)
+	}
+	return a, err
 }
 
 const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,prev_hash,hash`

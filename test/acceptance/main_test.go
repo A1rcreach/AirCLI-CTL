@@ -110,6 +110,7 @@ func setup() {
 	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", "operator"}, {"alice", "alice"}, {"bob", "member"}} {
 		fmt.Print(must(a, "identity", "account", "create", acc[0], "--role", acc[1], "--host", acc[0], "--yes"))
 	}
+	startCTLService()
 }
 
 // helper is a copy of the test binary every user can execute.

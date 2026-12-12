@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3097
+      "loc": 3096
     },
     {
       "level": 0,
@@ -45,7 +45,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1113
+      "loc": 1129
     },
     {
       "level": 3,
@@ -57,7 +57,7 @@
       ],
       "z": 270,
       "packages": 36,
-      "loc": 6931
+      "loc": 6938
     },
     {
       "level": 4,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 26,
-      "loc": 11923
+      "packages": 27,
+      "loc": 11979
     },
     {
       "level": 5,
@@ -91,11 +91,12 @@
       "level": 6,
       "label": "L6 客户端 client",
       "names": [
-        "L6 客户端"
+        "L6 客户端",
+        "控制面入口"
       ],
       "z": 540,
       "packages": 3,
-      "loc": 2633
+      "loc": 2760
     },
     {
       "level": 7,
@@ -105,7 +106,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 780
+      "loc": 811
     }
   ],
   "nodes": [
@@ -117,7 +118,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 635,
+      "loc": 666,
       "testLoc": 18,
       "files": [
         {
@@ -130,7 +131,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 59
+          "loc": 90
         },
         {
           "name": "daemon.go",
@@ -148,7 +149,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 45,
+      "imports": 50,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -834,7 +835,7 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 0,
+      "x": 38,
       "y": 0,
       "z": 540
     },
@@ -860,8 +861,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 97.5,
-      "y": 100.4,
+      "x": 100.3,
+      "y": 103.3,
       "z": 384
     },
     {
@@ -882,8 +883,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 51.7,
-      "y": 130.1,
+      "x": 53.2,
+      "y": 133.8,
       "z": 384
     },
     {
@@ -933,8 +934,8 @@
       ],
       "imports": 7,
       "importedBy": 3,
-      "x": 73.9,
-      "y": 190.1,
+      "x": 76.8,
+      "y": 197.6,
       "z": 396
     },
     {
@@ -985,8 +986,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -2,
-      "y": 140,
+      "x": -2.1,
+      "y": 144,
       "z": 384
     },
     {
@@ -1015,8 +1016,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -55.5,
-      "y": 128.5,
+      "x": -57,
+      "y": 132.2,
       "z": 384
     },
     {
@@ -1049,8 +1050,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": -100.4,
-      "y": 97.5,
+      "x": -103.3,
+      "y": 100.3,
       "z": 384
     },
     {
@@ -1155,8 +1156,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -130.1,
-      "y": 51.7,
+      "x": -133.8,
+      "y": 53.2,
       "z": 384
     },
     {
@@ -1177,8 +1178,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -140,
-      "y": -2,
+      "x": -144,
+      "y": -2.1,
       "z": 384
     },
     {
@@ -1199,8 +1200,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -128.5,
-      "y": -55.5,
+      "x": -132.2,
+      "y": -57,
       "z": 384
     },
     {
@@ -1241,8 +1242,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -97.5,
-      "y": -100.4,
+      "x": -100.3,
+      "y": -103.3,
       "z": 384
     },
     {
@@ -1267,8 +1268,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -51.7,
-      "y": -130.1,
+      "x": -53.2,
+      "y": -133.8,
       "z": 384
     },
     {
@@ -1325,8 +1326,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 20,
-      "y": -140,
+      "x": 20.1,
+      "y": -144,
       "z": 384
     },
     {
@@ -1347,8 +1348,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -16,
-      "y": -140,
+      "x": -15.9,
+      "y": -144,
       "z": 384
     },
     {
@@ -1369,8 +1370,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 55.5,
-      "y": -128.5,
+      "x": 57,
+      "y": -132.2,
       "z": 384
     },
     {
@@ -1391,8 +1392,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 100.4,
-      "y": -97.5,
+      "x": 103.3,
+      "y": -100.3,
       "z": 384
     },
     {
@@ -1421,8 +1422,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 130.1,
-      "y": -51.7,
+      "x": 133.8,
+      "y": -53.2,
       "z": 384
     },
     {
@@ -1451,8 +1452,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 140,
-      "y": 2,
+      "x": 144,
+      "y": 2.1,
       "z": 384
     },
     {
@@ -1493,7 +1494,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 478,
+      "loc": 477,
       "testLoc": 146,
       "files": [
         {
@@ -1502,7 +1503,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 115
+          "loc": 114
         }
       ],
       "imports": 0,
@@ -1565,8 +1566,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 35,
-      "y": 14.8,
+      "x": 70,
+      "y": 29.6,
       "z": 552
     },
     {
@@ -1577,23 +1578,23 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 305,
+      "loc": 312,
       "testLoc": 93,
       "files": [
         {
           "name": "sqlite.go",
-          "loc": 224
+          "loc": 221
         },
         {
           "name": "store.go",
-          "loc": 81
+          "loc": 91
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
       "imports": 3,
-      "importedBy": 0,
+      "importedBy": 1,
       "x": 187.9,
       "y": 28.1,
       "z": 282
@@ -1615,9 +1616,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 0,
-      "x": 154.5,
-      "y": 55.5,
+      "importedBy": 1,
+      "x": 162.2,
+      "y": 57,
       "z": 384
     },
     {
@@ -1628,19 +1629,41 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler and write the audit result.",
-      "loc": 125,
+      "loc": 134,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 125
+          "loc": 134
         }
       ],
       "imports": 4,
-      "importedBy": 0,
-      "x": 128.5,
-      "y": 81.5,
+      "importedBy": 1,
+      "x": 141.5,
+      "y": 85.6,
       "z": 396
+    },
+    {
+      "id": "internal/control/app/identity",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package identity is the control plane's identity module: it turns the caller an entry saw into an account.",
+      "loc": 44,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "resolve.go",
+          "loc": 44
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 107.9,
+      "y": 74.7,
+      "z": 384
     },
     {
       "id": "internal/control/app/module",
@@ -1659,9 +1682,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 2,
-      "x": 102.5,
-      "y": 55.5,
+      "importedBy": 4,
+      "x": 107.9,
+      "y": 39.4,
       "z": 360
     },
     {
@@ -1672,12 +1695,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one op table.",
-      "loc": 57,
+      "loc": 60,
       "testLoc": 0,
       "files": [
         {
           "name": "view.go",
-          "loc": 30
+          "loc": 33
         },
         {
           "name": "wiring.go",
@@ -1685,9 +1708,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 0,
-      "x": 128.5,
-      "y": 29.5,
+      "importedBy": 1,
+      "x": 141.5,
+      "y": 28.5,
       "z": 408
     },
     {
@@ -1720,38 +1743,42 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 43,
+      "loc": 59,
       "testLoc": 0,
       "files": [
         {
           "name": "port.go",
-          "loc": 43
+          "loc": 59
         }
       ],
       "imports": 1,
-      "importedBy": 3,
+      "importedBy": 4,
       "x": 30,
       "y": 0,
       "z": 180
     },
     {
-      "id": "internal/ctlservice",
-      "layer": "L6 客户端",
+      "id": "internal/control/server",
+      "layer": "控制面入口",
       "level": 6,
-      "sub": 1,
-      "group": "ctlservice",
-      "module": "ctlservice",
-      "doc": "Package ctlservice is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 539,
+      "sub": 2,
+      "group": "control",
+      "module": "control",
+      "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
+      "loc": 666,
       "testLoc": 294,
       "files": [
         {
           "name": "config.go",
-          "loc": 153
+          "loc": 183
         },
         {
           "name": "link.go",
           "loc": 94
+        },
+        {
+          "name": "local.go",
+          "loc": 97
         },
         {
           "name": "oidc.go",
@@ -1762,11 +1789,11 @@
           "loc": 189
         }
       ],
-      "imports": 3,
+      "imports": 5,
       "importedBy": 1,
-      "x": -35,
-      "y": -14.8,
-      "z": 552
+      "x": 0,
+      "y": 0,
+      "z": 564
     },
     {
       "id": "internal/daemon",
@@ -2220,7 +2247,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 39,
+      "importedBy": 40,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2505,7 +2532,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": -23,
       "y": -39.8,
       "z": 270
@@ -2873,7 +2900,27 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/ctlservice"
+      "to": "internal/control/adapter/sqlite"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/audit"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/dispatch"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/identity"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/wiring"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/server"
     },
     {
       "from": "cmd/airctl",
@@ -4044,6 +4091,18 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/identity",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/app/module",
       "to": "internal/api"
     },
@@ -4064,16 +4123,24 @@
       "to": "internal/control/domain/audit"
     },
     {
-      "from": "internal/ctlservice",
+      "from": "internal/control/server",
       "to": "internal/api"
     },
     {
-      "from": "internal/ctlservice",
+      "from": "internal/control/server",
       "to": "internal/apiclient"
     },
     {
-      "from": "internal/ctlservice",
+      "from": "internal/control/server",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/server",
       "to": "internal/primitive/keyring"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/primitive/peercred"
     },
     {
       "from": "internal/daemon",
@@ -4357,10 +4424,10 @@
     }
   ],
   "stats": {
-    "packages": 98,
-    "loc": 32448,
+    "packages": 99,
+    "loc": 32684,
     "testLoc": 7879,
-    "edges": 407,
+    "edges": 417,
     "violations": 0,
     "unassigned": 0
   }

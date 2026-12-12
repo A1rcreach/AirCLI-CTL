@@ -354,7 +354,22 @@ func (e *env) gatewayCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpGatewayApply, api.Empty{}, "apply the gateway configuration and reload the gateway?")
 		}})
-	return group("gateway", "gateway module: sites and their configuration", group("site", "gateway sites", list, set, del), apply)
+	status := &cobra.Command{Use: "status", Short: "the gateway program's unit state", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.GatewayStatusResult
+			return e.call(api.OpGatewayStatus, api.Empty{}, &r, func() {
+				fmt.Fprintf(e.out, "%s  %s/%s (%s)  pid %d  restarts %d  sites %d\n", r.Unit, r.ActiveState, r.SubState, r.LoadState, r.MainPID, r.NRestarts, r.Sites)
+			})
+		}}
+	restart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the gateway program: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.confirm("restart the gateway? Every site, the console included, drops its connections."); err != nil {
+				return err
+			}
+			var r api.RestartReceipt
+			return e.call(api.OpGatewayRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
+		}})
+	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status, restart)
 }
 
 func (e *env) aptCmd() *cobra.Command {
@@ -589,7 +604,7 @@ func (e *env) systemCmd() *cobra.Command {
 			if err := e.confirm("restart the CTL service?"); err != nil {
 				return err
 			}
-			var r api.CTLRestartResult
+			var r api.RestartReceipt
 			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	return group("system", "airctl itself: link key, CTL service", group("link", "the TCP links' shared key", status, rotate),

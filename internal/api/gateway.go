@@ -12,7 +12,23 @@ const (
 	// OpGatewayApply renders the stored sites, validates and installs the
 	// gateway configuration and reloads the gateway service.
 	OpGatewayApply Op = "gateway.apply"
+	// OpGatewayStatus shows the gateway program's unit state.
+	OpGatewayStatus Op = "gateway.status"
+	// OpGatewayRestart restarts the gateway program, receipt first.
+	OpGatewayRestart Op = "gateway.restart"
 )
+
+// GatewayStatusResult is the gateway program's unit state and how many
+// sites are stored.
+type GatewayStatusResult struct {
+	Unit        string `json:"unit"`
+	LoadState   string `json:"load_state"`
+	ActiveState string `json:"active_state"`
+	SubState    string `json:"sub_state"`
+	MainPID     uint32 `json:"main_pid"`
+	NRestarts   uint32 `json:"n_restarts"`
+	Sites       int    `json:"sites"`
+}
 
 // GatewayRoute sends a path prefix to an upstream: "console" (the CTL
 // service), a loopback "host:port" or "unix:/path".

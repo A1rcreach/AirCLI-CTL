@@ -34,9 +34,10 @@ type LinkRotateResult struct {
 	Version int    `json:"version"`
 }
 
-// CTLRestartResult is the receipt of a CTL service restart: the restart
-// follows this reply (events ctl.restarted / ctl.restart_failed).
-type CTLRestartResult struct {
+// RestartReceipt is the receipt of a receipt-first restart (the CTL
+// service, the gateway): the restart follows this reply (events
+// <module>.restarted / <module>.restart_failed).
+type RestartReceipt struct {
 	OpID    string `json:"op_id"`
 	Unit    string `json:"unit"`
 	Message string `json:"message"`

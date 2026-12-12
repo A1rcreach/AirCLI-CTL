@@ -147,7 +147,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	}
 	if g := cfg.Gateway; g != nil {
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
-		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}}
+		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}, Unit: g.Unit}
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

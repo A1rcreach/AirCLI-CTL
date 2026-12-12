@@ -40,8 +40,12 @@ import (
 // Root is the managed root inside the fake filesystem.
 const Root = "/aircreach"
 
-// CTLUnit is the CTL service unit of the world's daemon.
-const CTLUnit = "airctl-ctl.service"
+// CTLUnit is the CTL service unit of the world's daemon; GatewayUnit
+// the gateway program's.
+const (
+	CTLUnit     = "airctl-ctl.service"
+	GatewayUnit = "caddy.service"
+)
 
 // OIDCIssuer is the OIDC provider issuer of the world's daemon.
 const OIDCIssuer = "https://ctl.test"
@@ -175,7 +179,7 @@ func (w *World) start() {
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, Unsealer: w.Creds, OIDC: identity.OIDC{Issuer: OIDCIssuer}, CTLUnit: CTLUnit, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
 		Delegation:     w.Opts.Delegation,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
-		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}},
+		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}, Unit: GatewayUnit},
 	})
 	if err != nil {
 		t.Fatal(err)

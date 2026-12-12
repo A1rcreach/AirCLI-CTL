@@ -23,6 +23,7 @@ const (
 	OpServiceList           Op = "service.list"
 	OpServiceStatus         Op = "service.status"
 	OpServiceLogs           Op = "service.logs"
+	OpServiceBuiltinList    Op = "service.builtin.list"
 	OpServiceUnit           Op = "service.unit"
 	OpServiceBackup         Op = "service.backup"
 	OpServiceAdopt          Op = "service.adopt"
@@ -156,6 +157,7 @@ var Ops = map[Op]Spec{
 	OpServiceList:           {New: p[ServiceListParams]()},
 	OpServiceStatus:         {New: p[NameParams]()},
 	OpServiceLogs:           {New: p[ServiceLogsParams]()},
+	OpServiceBuiltinList:    {New: p[Empty]()},
 	OpServiceUnit:           {New: p[NameParams]()},
 	OpServiceBackup:         {New: p[NameParams]()},
 	OpServiceAdopt:          {New: p[ServiceAdoptParams]()},
@@ -220,6 +222,8 @@ var Ops = map[Op]Spec{
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
 	OpGatewaySiteDelete: {New: p[NameParams]()},
 	OpGatewayApply:      {New: p[Empty]()},
+	OpGatewayStatus:     {New: p[Empty]()},
+	OpGatewayRestart:    {New: p[Empty]()},
 
 	OpSystemLinkStatus: {New: p[Empty]()},
 	OpSystemCTLRestart: {New: p[Empty]()},

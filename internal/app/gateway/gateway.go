@@ -27,6 +27,8 @@ var Contract = module.Contract{
 	Module: "gateway",
 	Owns:   []string{"GatewayRepo"},
 	Emits:  []string{"gateway"},
+	// notify.notifier: a failed restart notifies the administrators.
+	Requires: []module.Name{"notify.notifier"},
 }
 
 // Repo is the module's view of a transaction.
@@ -38,6 +40,8 @@ type Repo interface {
 type Settings struct {
 	// Console is where the console route reaches the CTL service.
 	Console dgw.Console
+	// Unit is the gateway program's systemd unit.
+	Unit string
 }
 
 // Module is the gateway use-case module.
@@ -48,6 +52,7 @@ type Module struct {
 	// Runtime is nil when the gateway is not configured.
 	Runtime  port.GatewayRuntime
 	Files    port.Files
+	Units    port.UnitControl
 	Settings Settings
 }
 
@@ -59,6 +64,9 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpGatewaySiteSet, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.set},
 		{Op: api.OpGatewaySiteDelete, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.del},
 		{Op: api.OpGatewayApply, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
+		{Op: api.OpGatewayStatus, Class: access.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
+		{Op: api.OpGatewayRestart, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource,
+			Handler: m.restart, Recover: journal.Recoverer{}},
 	}
 }
 

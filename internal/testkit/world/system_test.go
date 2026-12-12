@@ -25,7 +25,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // administrators. Only administrators may ask.
 func TestCTLRestartReceiptFirst(t *testing.T) {
 	w := New(t)
-	var r api.CTLRestartResult
+	var r api.RestartReceipt
 	if err := w.As("bob", api.OpSystemCTLRestart, api.Empty{}, &r); err == nil {
 		t.Fatal("a member restarted the CTL service")
 	}

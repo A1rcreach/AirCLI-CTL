@@ -70,7 +70,7 @@
  "cli.cmd.airctl.service.uninstall": "remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is restarted with its vendor settings and released (record kept)",
  "cli.cmd.airctl.service.unit": "full unit text (admin)",
  "cli.cmd.airctl.service.update": "replace a service's contract (compare-and-swap)",
- "cli.cmd.airctl.gateway": "gateway module: sites and their configuration",
+ "cli.cmd.airctl.gateway": "gateway module: sites, their configuration and the gateway program",
  "cli.cmd.airctl.gateway.site": "gateway sites",
  "cli.cmd.airctl.gateway.site.list": "stored gateway sites",
  "cli.cmd.airctl.gateway.site.set": "create or replace a gateway site (admin)",
@@ -164,5 +164,9 @@
  "cli.cmd.airctl.identity.login": "sign an account in on a remote daemon (--remote) and keep its session token",
  "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token",
  "cli.cmd.airctl.system.ctl": "the CTL service",
- "cli.cmd.airctl.system.ctl.restart": "restart the CTL service: the receipt comes back first, the restart follows it (admin)"
+ "cli.cmd.airctl.system.ctl.restart": "restart the CTL service: the receipt comes back first, the restart follows it (admin)",
+ "cli.cmd.airctl.gateway.status": "the gateway program's unit state",
+ "cli.cmd.airctl.gateway.restart": "restart the gateway program: the receipt comes back first, the restart follows it (admin)",
+ "cli.cmd.airctl.service.builtin.list": "airctl's own services (CTL service, gateway) and the commands that manage them",
+ "cli.cmd.airctl.service.builtin": "airctl's own services"
 }

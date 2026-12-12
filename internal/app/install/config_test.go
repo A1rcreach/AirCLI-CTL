@@ -89,7 +89,7 @@ func TestGatewaySection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","gateway":`
-	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","console_socket":"/run/airctl-ctl/http.sock"}`
+	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","unit":"caddy.service","console_socket":"/run/airctl-ctl/http.sock"}`
 	if _, err := ParseConfig([]byte(full + ok + "}")); err != nil {
 		t.Fatalf("valid gateway section refused: %v", err)
 	}

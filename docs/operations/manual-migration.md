@@ -249,3 +249,7 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 
 已有 `web` 段的配置加 `"ctl_unit": "<CTL 服务的 unit 名，如 airctl-ctl.service>"`，否则守护进程拒绝启动（配置校验报 `web.ctl_unit`）。`airctl system ctl restart` 重启的就是这个 unit。
 
+### 7.9 `gateway` 段新增必填字段 `unit`
+
+已有 `gateway` 段的配置加 `"unit": "<网关程序的 unit 名，如 caddy.service>"`，否则守护进程拒绝启动（配置校验报 `gateway.unit`）。`airctl gateway status|restart` 与 `airctl service builtin list` 读的就是这个 unit。
+

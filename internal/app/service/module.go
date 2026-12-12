@@ -69,6 +69,8 @@ type Module struct {
 	Secrets   SecretResolver
 	Catalog   *Catalog
 	Approvals Forgetter
+	// Builtins are airctl's own services, shown by service.builtin.list.
+	Builtins []Builtin
 }
 
 // Ops is the module's operation table. Every write rolls back an
@@ -95,6 +97,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
 		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
 		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
 		{Op: api.OpServiceAdopt, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: one, Handler: m.adopt},
 		{Op: api.OpServiceRegister, Class: admin, Effect: j, Confirm: module.ConfirmClick, Resource: one, Handler: m.register},

@@ -171,7 +171,7 @@ func Build(d Deps) (*App, error) {
 				Drift:     need[service.DriftObserver](r, "reconcile.observer"),
 				Secrets:   need[service.SecretResolver](r, "secret.resolver"),
 				Catalog:   need[*service.Catalog](r, "service.catalog"),
-				Approvals: need[service.Forgetter](r, "approval.forgetter")}
+				Approvals: need[service.Forgetter](r, "approval.forgetter"), Builtins: builtins(d)}
 		}},
 		{secret.Contract, func(r *registry) any {
 			return &secret.Module{Env: env(secret.Contract, r), Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }),
@@ -192,7 +192,7 @@ func Build(d Deps) (*App, error) {
 		{gateway.Contract, func(r *registry) any {
 			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
-				Files: d.Files, Settings: d.Gateway}
+				Files: d.Files, Units: d.Units, Settings: d.Gateway}
 		}},
 		{sshd.Contract, func(r *registry) any {
 			return &sshd.Module{Env: env(sshd.Contract, r), Journal: journal.NewScope(j, nothing), Sshd: d.Sshd, Files: d.Files,
@@ -385,4 +385,17 @@ func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 type sealer struct {
 	port.Creds
 	port.Unsealer
+}
+
+// builtins are airctl's own services the configuration names, each with
+// the commands of the module that manages it.
+func builtins(d Deps) []service.Builtin {
+	var out []service.Builtin
+	if d.CTLUnit != "" {
+		out = append(out, service.Builtin{Name: "ctl", Unit: d.CTLUnit, Manage: "airctl system ctl restart"})
+	}
+	if d.Gateway.Unit != "" {
+		out = append(out, service.Builtin{Name: "gateway", Unit: d.Gateway.Unit, Manage: "airctl gateway status|restart"})
+	}
+	return out
 }

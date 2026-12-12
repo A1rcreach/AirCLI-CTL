@@ -48,9 +48,11 @@
 | `audit.list` | admin-only |  | `{limit}` |
 | `audit.verify` | admin-only |  | `{}` |
 | `gateway.apply` | admin-only | 写（journal） | `{}` |
+| `gateway.restart` | admin-only | 写（journal） | `{}` |
 | `gateway.site.delete` | admin-only | 写（journal） | `{name}` |
 | `gateway.site.list` | public-read |  | `{}` |
 | `gateway.site.set` | admin-only | 写（journal） | `{site}` |
+| `gateway.status` | public-read |  | `{}` |
 | `group.add_member` | admin-only | 写（journal） | `{group, user}` |
 | `group.create` | admin-only | 写（journal） | `{name}` |
 | `group.delete` | admin-only | 写（journal） | `{name}` |
@@ -107,6 +109,7 @@
 | `secret.show` | admin-only |  | `{name}` |
 | `service.adopt` | admin-only | 写（journal） | `{unit, name, kind}` |
 | `service.backup` | service-op | 写（journal） | `{name}` |
+| `service.builtin.list` | public-read |  | `{}` |
 | `service.create` | service-op | 写（journal） | `{name, kind, description, backend, run, exec, unit, credentials, monitor, desired, depends_on}` |
 | `service.delete` | service-op | 写（journal） | `{name}` |
 | `service.disable` | service-op | 写（journal） | `{name}` |

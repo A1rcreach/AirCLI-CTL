@@ -329,6 +329,7 @@ func crashCases(t *testing.T) []crashCase {
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
+		{api.OpGatewayRestart, nil, []string{"gateway", "restart"}, nil},
 		{api.OpPolicyRoleCreate, func(t *testing.T) { q("policy", "role", "delete", "crashrole") }, []string{"policy", "role", "create", "crashrole"}, nil},
 		{api.OpPolicyRoleDelete, func(t *testing.T) { q("policy", "role", "create", "crashrole") }, []string{"policy", "role", "delete", "crashrole"}, nil},
 		{api.OpPolicyGrant, func(t *testing.T) { q("policy", "role", "create", "crg") },

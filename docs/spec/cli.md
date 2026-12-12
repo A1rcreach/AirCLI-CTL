@@ -14,6 +14,9 @@
 
 | 命令 | 选项 | 说明 |
 |---|---|---|
+| `airctl service builtin list` |  | airctl's own services (CTL service, gateway): unit state and the commands that manage them |
+| `airctl gateway status` |  | the gateway program's unit state and the stored sites count |
+| `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote daemon (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |

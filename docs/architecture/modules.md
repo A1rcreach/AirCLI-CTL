@@ -1026,7 +1026,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 | 模块 | op | 说明 |
 |---|---|---|
-| `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
+| `app/service` | service.builtin.list、service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
 | `app/sshd` | sshd.show/set | 不变 |
@@ -1047,11 +1047,18 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ### 7.8 网关 `internal/app/gateway`（L4.2）
 
-- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）。
+- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`、`gateway.restarted`、`gateway.restart_failed`）；依赖 `notify.notifier`（重启失败通知管理员）。
 - 模型：`domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务的 unix socket 或回环地址）。模型和生成的配置都不含任何凭证。
 - 执行：`port.GatewayRuntime`（渲染、校验、加载、配置路径、安装），唯一实现是 Caddy 适配器 `adapter/caddy`：校验与加载走 Caddy 管理接口（unix socket 上的 `POST /adapt`、`POST /load`，`Content-Type: text/caddyfile`），不执行 caddy 程序；安装只写入网关账户拥有的目录（0640，属主随目录）。
-- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → `/adapt` 校验 → 入日志并备份 → 安装 → `/load`。加载失败时恢复旧文件并把旧配置加载回去；崩溃按日志恢复旧文件。
-- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply` 返回 `AIR-UNSUPPORTED`。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → `/adapt` 校验 → 入日志并备份 → 安装 → `/load`。加载失败时恢复旧文件并把旧配置加载回去；崩溃按日志恢复旧文件。
+- 网关程序：`gateway.status` 经 D-Bus 读 `gateway.unit` 的状态（加载/活动/子状态、主进程、重启次数）和已登记站点数；`gateway.restart` 重启这个 unit，与 CTL 服务重启同一套先回执后重启（`module.SelfRestart`，见下文“重启 CTL 服务（先回执后重启）”）：控制台路由经过网关，先重启网页请求就收不到回复。应用配置从不需要重启（`apply` 原地加载），重启只用于网关卡住或程序升级之后。
+- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`unit`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply`、`status`、`restart` 返回 `AIR-UNSUPPORTED`。
+
+### 7.8.1 内置服务管理（两层）
+
+airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理：
+- 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，PublicRead）把它们并排列出（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单由组装层按配置生成（`web.ctl_unit` → `ctl`，`gateway.unit` → `gateway`），作为 `service.Builtin` 注入。
+- 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`），网关归网关模块（`gateway.status`、`gateway.restart`）。两者的先回执后重启共用 `app/module` 的 `SelfRestart`，不各写一份。
 - 验收：world 与真机 harness（Caddy 管理接口由 testkit/fakecaddy 扮演）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
 ## 8. L3 适配器清单（现状，实现哪个端口）
@@ -1732,7 +1739,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **轮换**：`airctl system link rotate`（op `system.link.rotate`，仅管理员，按住确认，记日志）在守护进程里生成下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。轮换不可撤销：崩溃恢复时文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。没有配置 TCP 链路时两者都返回 `AIR-UNSUPPORTED`。
 **远程 CLI**（另一台机器上的 airctl）：守护进程配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个 TCP 监听，准入与 CTL 服务链路同一个 `daemon.SharedSecretAdmission`（第一帧 `LinkHello`，同一套 `keyring` 文件格式、热加载与宽限期）。差别只有三点：密钥文件属主与属组都是 root、模式不宽于 `0600`（客户端保存一份属于自己、模式 `0600` 的副本）；准入后的连接带 `Peer.Link = remote-cli`，主体解析为 `remote-cli`（不看 uid），与 `ctl-service` 一样只能登录、退出和出示会话令牌；会话有效期取 `remote_cli.session_ttl_seconds`。监听只能是回环地址：链路密钥与登录口令不能明文经过网络，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达；跨网络的加密传输随证书模块的双向 TLS 一起提供。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`）把会话令牌存到 `~/.config/airctl/session`（`0600`，不打印），之后每个请求带令牌、`via=cli-remote`，授权与该账号在本机 CLI 上完全相同；`identity logout` 删除会话与令牌文件。确认档只约束 CTL 服务代网页发出的请求；CLI（本机或远程）在客户端用 [y/N] 确认，`web.read_only` 也只作用于 CTL 服务。轮换远程密钥：以 root 原子写入更高版本的密钥文件（守护进程经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。
 
-**重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）。
+**重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）。
 
 **谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；链路密钥由 `airctl system link rotate` 生成，出示在 CTL 服务，验证在守护进程；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。
 

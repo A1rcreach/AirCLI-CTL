@@ -70,7 +70,7 @@
  "cli.cmd.airctl.service.uninstall": "移除 airctl 的 drop-in：自建服务的单元会被停止、禁用并删除；收编的单元会以厂商配置重启并解除收编（保留记录）",
  "cli.cmd.airctl.service.unit": "完整单元文本（管理员）",
  "cli.cmd.airctl.service.update": "替换服务契约（比较后交换）",
- "cli.cmd.airctl.gateway": "网关模块：站点及其配置",
+ "cli.cmd.airctl.gateway": "网关模块：站点、配置与网关程序",
  "cli.cmd.airctl.gateway.site": "网关站点",
  "cli.cmd.airctl.gateway.site.list": "已保存的网关站点",
  "cli.cmd.airctl.gateway.site.set": "新建或替换网关站点（管理员）",
@@ -164,5 +164,9 @@
  "cli.cmd.airctl.identity.login": "在远程守护进程（--remote）上登录账号并保存会话令牌",
  "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌",
  "cli.cmd.airctl.system.ctl": "CTL 服务",
- "cli.cmd.airctl.system.ctl.restart": "重启 CTL 服务：先返回回执，随后重启（管理员）"
+ "cli.cmd.airctl.system.ctl.restart": "重启 CTL 服务：先返回回执，随后重启（管理员）",
+ "cli.cmd.airctl.gateway.status": "网关程序的 unit 状态",
+ "cli.cmd.airctl.gateway.restart": "重启网关程序：先返回回执，随后重启（管理员）",
+ "cli.cmd.airctl.service.builtin.list": "airctl 自带的服务（CTL 服务、网关）及管理它们的命令",
+ "cli.cmd.airctl.service.builtin": "airctl 自带的服务"
 }

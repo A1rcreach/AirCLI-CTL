@@ -307,8 +307,20 @@ func (e *env) serviceCmd() *cobra.Command {
 		}})
 	sbApprove.Flags().StringVar(&sb.Reason, "reason", "", "reason")
 
+	builtin := &cobra.Command{Use: "list", Short: "airctl's own services (CTL service, gateway) and the commands that manage them", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.BuiltinListResult
+			return e.call(api.OpServiceBuiltinList, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, b := range r.Services {
+					rows = append(rows, []string{b.Name, b.Unit, b.ActiveState + "/" + b.SubState, fmt.Sprint(b.MainPID), b.Manage})
+				}
+				e.table("NAME\tUNIT\tSTATE\tPID\tMANAGE", rows)
+			})
+		}}
+
 	return group("service", "managed services",
-		e.serviceCreate(), e.serviceUpdate(), e.serviceShow(),
+		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(),
 		name(api.OpServiceInstall, "install", "render, write, enable and start the unit", "install"),
 		name(api.OpServiceStart, "start", "start the unit", "start"),
 		name(api.OpServiceStop, "stop", "stop the unit", "stop"),

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3053
+      "loc": 3057
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1640
+      "loc": 1679
     },
     {
       "level": 1,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 11110
+      "loc": 11250
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2774
+      "loc": 2801
     },
     {
       "level": 7,
@@ -745,12 +745,16 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1424,
+      "loc": 1463,
       "testLoc": 86,
       "files": [
         {
+          "name": "builtin.go",
+          "loc": 18
+        },
+        {
           "name": "gateway.go",
-          "loc": 41
+          "loc": 57
         },
         {
           "name": "identity.go",
@@ -758,7 +762,7 @@
         },
         {
           "name": "link.go",
-          "loc": 43
+          "loc": 44
         },
         {
           "name": "oidc.go",
@@ -766,7 +770,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 925
+          "loc": 929
         },
         {
           "name": "wire.go",
@@ -934,12 +938,16 @@
       "group": "app",
       "module": "app/gateway",
       "doc": "Package gateway is the gateway module's use cases: it stores the sites (host names, routes, upstreams), renders them through the gateway runtime (adapter/caddy is the one implementation), installs the configuration as a journal operation and loads it into the running gateway through the runtime's management interface (no restart).",
-      "loc": 215,
+      "loc": 283,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 215
+          "loc": 223
+        },
+        {
+          "name": "unit.go",
+          "loc": 60
         }
       ],
       "imports": 8,
@@ -986,12 +994,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 735,
+      "loc": 738,
       "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 324
+          "loc": 327
         },
         {
           "name": "errors.go",
@@ -1054,7 +1062,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 264,
+      "loc": 308,
       "testLoc": 22,
       "files": [
         {
@@ -1072,6 +1080,10 @@
         {
           "name": "request.go",
           "loc": 42
+        },
+        {
+          "name": "restart.go",
+          "loc": 44
         }
       ],
       "imports": 9,
@@ -1234,9 +1246,13 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
-      "loc": 1771,
+      "loc": 1803,
       "testLoc": 62,
       "files": [
+        {
+          "name": "builtin.go",
+          "loc": 29
+        },
         {
           "name": "catalog.go",
           "loc": 108
@@ -1255,7 +1271,7 @@
         },
         {
           "name": "module.go",
-          "loc": 256
+          "loc": 259
         },
         {
           "name": "origin.go",
@@ -1362,12 +1378,12 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 351,
+      "loc": 331,
       "testLoc": 0,
       "files": [
         {
           "name": "ctl.go",
-          "loc": 59
+          "loc": 39
         },
         {
           "name": "events.go",
@@ -1378,7 +1394,7 @@
           "loc": 230
         }
       ],
-      "imports": 9,
+      "imports": 8,
       "importedBy": 2,
       "x": 123.9,
       "y": 45.4,
@@ -1392,7 +1408,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 607,
+      "loc": 620,
       "testLoc": 229,
       "files": [
         {
@@ -1405,7 +1421,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 388
+          "loc": 401
         }
       ],
       "imports": 24,
@@ -1448,12 +1464,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1886,
+      "loc": 1913,
       "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 632
+          "loc": 647
         },
         {
           "name": "monitor.go",
@@ -1485,7 +1501,7 @@
         },
         {
           "name": "service.go",
-          "loc": 332
+          "loc": 344
         }
       ],
       "external": [
@@ -1748,7 +1764,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 10,
+      "importedBy": 9,
       "x": -107.8,
       "y": -20.8,
       "z": 102
@@ -2415,12 +2431,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 319,
-      "testLoc": 1966,
+      "loc": 323,
+      "testLoc": 2019,
       "files": [
         {
           "name": "world.go",
-          "loc": 319
+          "loc": 323
         }
       ],
       "imports": 22,
@@ -3589,10 +3605,6 @@
     },
     {
       "from": "internal/app/system",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/system",
       "to": "internal/domain/validate"
     },
     {
@@ -4006,9 +4018,9 @@
   ],
   "stats": {
     "packages": 89,
-    "loc": 30670,
-    "testLoc": 7015,
-    "edges": 381,
+    "loc": 30880,
+    "testLoc": 7068,
+    "edges": 380,
     "violations": 0,
     "unassigned": 0
   }

@@ -55,7 +55,7 @@ type Deps struct {
 	IDs       port.IDs
 	Passwords port.Passwords
 	// Sealer seals the OIDC signing keys (the master key).
-	Sealer   identity.Sealer
+	Sealer   port.Sealer
 	KeyGen   port.SigningKeys
 	Hosts    port.Directory
 	Daemon   Daemon

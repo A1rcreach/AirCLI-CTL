@@ -36,7 +36,7 @@ const (
 	ctlHTTPAddr      = "127.0.0.1:7446"
 	// ctlMasterKey is the CTL service's master key sealed by
 	// systemd-creds; systemd decrypts it into $CREDENTIALS_DIRECTORY.
-	ctlMasterKey = "/etc/airctl/ctl-master-key.cred"
+	ctlMasterKey = "/etc/airctl/ctl-master.cred"
 )
 
 // sealMasterKey seals a fresh random master key with systemd-creds (the

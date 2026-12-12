@@ -12,6 +12,7 @@ import (
 	"time"
 
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -27,7 +28,7 @@ type provider struct {
 	t       *testing.T
 	m       *Module
 	clk     *fakes.Clock
-	creds   *fakes.Creds
+	sealer  *fakes.Sealer
 	set     *testSettings
 	ctx     context.Context
 	root    module.Caller
@@ -39,9 +40,9 @@ func clientOf(a oidc.Alg) string { return "c-" + strings.ToLower(string(a)) }
 
 func newProvider(t *testing.T) *provider {
 	m, clk := newModule(t)
-	p := &provider{t: t, m: m, clk: clk, creds: &fakes.Creds{}, set: m.Settings.(*testSettings), ctx: context.Background(),
+	p := &provider{t: t, m: m, clk: clk, sealer: &fakes.Sealer{}, set: m.Settings.(*testSettings), ctx: context.Background(),
 		root: RootCaller(), ctl: module.Caller{Via: ViaWeb}, secrets: map[oidc.Alg]string{}}
-	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, p.creds
+	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, p.sealer
 	for _, a := range oidc.Algs {
 		params := &api.OIDCClientCreateParams{ID: clientOf(a), RedirectURIs: []string{"https://app.example/cb"}, Account: "carol", SignAlg: string(a)}
 		if a == oidc.DefaultAlg {
@@ -153,19 +154,21 @@ func TestJWKSListsAllAlgs(t *testing.T) {
 		t.Fatalf("discovery %+v %v", d, err)
 	}
 	// the private halves are sealed, never stored as they are
-	var recs [][]byte
+	var recs []port.OIDCKey
 	_ = p.m.Store.Read(p.ctx, func(r Repo) error {
 		ks, err := r.ListOIDCKeys()
-		for _, k := range ks {
-			recs = append(recs, k.Sealed)
-		}
+		recs = append(recs, ks...)
 		return err
 	})
-	for _, sealed := range recs {
-		if _, err := x509.ParsePKCS8PrivateKey(sealed); err == nil || !bytes.HasPrefix(sealed, []byte("FAKECRED")) {
+	for _, k := range recs {
+		if _, err := x509.ParsePKCS8PrivateKey(k.Sealed); err == nil || !bytes.HasPrefix(k.Sealed, []byte("FAKESEAL")) {
 			t.Fatal("a signing key is stored unsealed")
 		}
-		if _, err := x509.ParsePKCS8PrivateKey(p.creds.Decrypt(sealed)); err != nil {
+		der, err := p.sealer.Open(keyBinding(k.ID, oidc.Alg(k.Alg)), k.Sealed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := x509.ParsePKCS8PrivateKey(der); err != nil {
 			t.Fatalf("a sealed key does not hold a PKCS #8 key: %v", err)
 		}
 	}

@@ -74,8 +74,8 @@ type Module struct {
 	// ServiceUID is the CTL service's own host uid (never bound).
 	ServiceUID uint32
 	OIDC       OIDC
-	// Sealer seals and unseals the OIDC signing keys.
-	Sealer Sealer
+	// Sealer seals the OIDC signing keys under the CTL master key.
+	Sealer port.Sealer
 	// KeyGen draws the OIDC signing key pairs.
 	KeyGen port.SigningKeys
 	// Settings are the run-time settings (key grace).

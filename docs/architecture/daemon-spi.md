@@ -470,7 +470,7 @@ type Backend interface {
 | `adapter/backend/systemd`、`adapter/backend/nohup`、`adapter/backend`（注册表） | `host/systemd`（systemd 后端）、`host/nohup` | 注册表删掉，由 `spi.Set.Backends` 代替 |
 | `adapter/proc` | `host/proc` | 实现 `Processes`、`Ports`；`Ports.Probe` 是新加的 |
 | `adapter/passwd` | `host/passwd` | 实现 `Accounts` |
-| `adapter/systemdcreds` | `host/creds` | 实现 `Creds`，加上 `Open`（原 `port.Unsealer` 合进来） |
+| `adapter/systemdcreds` | `host/creds` | 实现 `Creds` |
 | `adapter/sshd` | `host/sshd` | 实现 `Sshd` |
 | `adapter/caddy` | `host/caddy` | 只留管理接口客户端；`Render` 搬到 CTL 服务 |
 | `adapter/treewatch` + `adapter/treescan` | `host/fswatch` | 合并 |

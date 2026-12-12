@@ -25,6 +25,9 @@ import (
 
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 
+	"crypto/rand"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -67,13 +70,15 @@ const (
 
 // World is one in-process daemon.
 type World struct {
-	T          *testing.T
-	Layout     layout.Layout
-	DB         *sqlite.DB
-	DBPath     string
-	ProcRoot   string // the /proc the nohup backend reads
-	Caddy      *fakecaddy.Admin
-	Creds      *fakes.Creds
+	T        *testing.T
+	Layout   layout.Layout
+	DB       *sqlite.DB
+	DBPath   string
+	ProcRoot string // the /proc the nohup backend reads
+	Caddy    *fakecaddy.Admin
+	Creds    *fakes.Creds
+	// MasterKey is the CTL service's master key (random per world).
+	MasterKey  *masterkey.Key
 	Files      *fakes.Files
 	Accounts   *fakes.Accounts
 	UnitFiles  *fakes.UnitFiles
@@ -253,8 +258,14 @@ func (w *World) start() {
 func (w *World) startCTL() {
 	t := w.T
 	w.CTLDB, w.CTLDBPath = ctlstore.NewPath(t)
+	raw := make([]byte, masterkey.Size)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	w.MasterKey, _ = masterkey.New(raw, ids.Random{Clock: clock.System{}})
+	clear(raw)
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{},
-		Sealer: w.Creds, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
+		Sealer: w.MasterKey, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {

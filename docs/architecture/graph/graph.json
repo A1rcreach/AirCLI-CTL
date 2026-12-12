@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3340
+      "loc": 3382
     },
     {
       "level": 0,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1403
+      "loc": 1428
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7450
+      "loc": 7477
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15568
+      "loc": 15566
     },
     {
       "level": 5,
@@ -620,12 +620,12 @@
       "group": "adapter",
       "module": "adapter/systemdcreds",
       "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
-      "loc": 68,
+      "loc": 57,
       "testLoc": 0,
       "files": [
         {
           "name": "systemdcreds.go",
-          "loc": 68
+          "loc": 57
         }
       ],
       "imports": 2,
@@ -1407,17 +1407,17 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package masterkey is the CTL service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted= in the unit) into $CREDENTIALS_DIRECTORY.",
-      "loc": 86,
-      "testLoc": 61,
+      "doc": "Package masterkey is the CTL service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted=ctl-master:\u003csealed file\u003e in the unit) into $CREDENTIALS_DIRECTORY, a memory file system only the service reads.",
+      "loc": 89,
+      "testLoc": 89,
       "files": [
         {
           "name": "masterkey.go",
-          "loc": 86
+          "loc": 89
         }
       ],
-      "imports": 1,
-      "importedBy": 1,
+      "imports": 2,
+      "importedBy": 2,
       "x": 158.7,
       "y": -9.3,
       "z": 282
@@ -1687,8 +1687,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1365,
-      "testLoc": 907,
+      "loc": 1363,
+      "testLoc": 912,
       "files": [
         {
           "name": "accounts.go",
@@ -1700,7 +1700,7 @@
         },
         {
           "name": "oidc.go",
-          "loc": 562
+          "loc": 560
         }
       ],
       "imports": 8,
@@ -2361,7 +2361,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 682,
+      "loc": 707,
       "testLoc": 0,
       "files": [
         {
@@ -2378,7 +2378,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 155
+          "loc": 148
         },
         {
           "name": "ids.go",
@@ -2413,6 +2413,10 @@
           "loc": 52
         },
         {
+          "name": "sealer.go",
+          "loc": 32
+        },
+        {
           "name": "secret.go",
           "loc": 65
         },
@@ -2430,7 +2434,7 @@
         }
       ],
       "imports": 7,
-      "importedBy": 27,
+      "importedBy": 28,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2924,12 +2928,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 692,
+      "loc": 727,
       "testLoc": 85,
       "files": [
         {
           "name": "fsx.go",
-          "loc": 557
+          "loc": 592
         },
         {
           "name": "sealed.go",
@@ -2940,7 +2944,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 1,
-      "importedBy": 5,
+      "importedBy": 6,
       "x": -23,
       "y": 39.8,
       "z": 270
@@ -3157,7 +3161,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1354,
+      "loc": 1385,
       "testLoc": 0,
       "files": [
         {
@@ -3170,7 +3174,7 @@
         },
         {
           "name": "creds.go",
-          "loc": 60
+          "loc": 52
         },
         {
           "name": "dropped.go",
@@ -3185,6 +3189,10 @@
           "loc": 139
         },
         {
+          "name": "sealer.go",
+          "loc": 39
+        },
+        {
           "name": "signkeys.go",
           "loc": 7
         },
@@ -3197,7 +3205,7 @@
           "loc": 358
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 1,
       "x": -49,
       "y": 84.9,
@@ -3258,15 +3266,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 527,
-      "testLoc": 4258,
+      "loc": 538,
+      "testLoc": 4335,
       "files": [
         {
           "name": "world.go",
-          "loc": 527
+          "loc": 538
         }
       ],
-      "imports": 29,
+      "imports": 30,
       "importedBy": 0,
       "x": -15,
       "y": 26,
@@ -4283,6 +4291,10 @@
       "to": "internal/control/port"
     },
     {
+      "from": "internal/control/adapter/masterkey",
+      "to": "internal/primitive/fsx"
+    },
+    {
       "from": "internal/control/adapter/signkey",
       "to": "internal/control/domain/oidc"
     },
@@ -5088,6 +5100,10 @@
     },
     {
       "from": "internal/testkit/fakes",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/testkit/fakes",
       "to": "internal/domain/account"
     },
     {
@@ -5161,6 +5177,10 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/control/adapter/caddy"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/control/adapter/masterkey"
     },
     {
       "from": "internal/testkit/world",
@@ -5245,9 +5265,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 40102,
-    "testLoc": 13052,
-    "edges": 479,
+    "loc": 40194,
+    "testLoc": 13162,
+    "edges": 482,
     "violations": 0,
     "unassigned": 0
   }

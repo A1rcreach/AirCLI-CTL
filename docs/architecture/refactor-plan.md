@@ -822,6 +822,13 @@ flowchart TD
 - 链路密钥的 30 秒宽限期固定为常量 `keyring.Grace`（`TestLinkGraceFixed30s`），不是设置项。
 - 测试：`TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRotateOneAlgOnly`、`TestGraceHotReload`（app/identity）；`TestRejectAlgMismatchAndNone`（domain：`none`、HS256、缺 `alg`、头里换成另两种算法都拒绝）；`TestGraceDefault600Min60`（domain/setting）；harness `TestI_OIDCEachAlg`（三种算法各签发一次，头里的 `kid` 在 JWKS 中且算法一致，CTL 服务接受令牌）。
 
+### 15.30 主密钥接口（T-42）
+
+- 端口 `control/port.Sealer`：`Seal(Binding, 明文)`、`Open(Binding, 密文)`；`Binding{Table, Row, Purpose}` 按“长度 + 内容”逐段编成 AEAD 附加数据，三段之间不会混淆。OIDC 签名私钥绑定 `(identity_oidc_keys, kid, alg)`；第④步 TOTP 密钥绑定 `(identity_accounts, 账号, totp)`，同一接口、同一把主密钥。
+- 实现 `control/adapter/masterkey`：标准库 AES-256-GCM，随机数来自 `port.IDs`；主密钥由 `fsx.ReadCredential` 从 `$CREDENTIALS_DIRECTORY/ctl-master` 读出（不跟随符号链接、必须恰好 32 字节），缺失或长度不对拒绝启动。
+- 守护进程侧的 `Unseal`（原 `port.Unsealer`）已删除，`Creds` 只剩封存与校验。
+- 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

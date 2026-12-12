@@ -1,7 +1,6 @@
 package port
 
 import (
-	"context"
 	"crypto"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
@@ -146,10 +145,4 @@ type OIDCRepo interface {
 	// PruneOIDC deletes the codes expired at now and the keys whose grace
 	// (graceSeconds after they were retired) is over.
 	PruneOIDC(now, graceSeconds int64) (int64, error)
-}
-
-// Unsealer decrypts a credential the daemon itself must use: only the
-// OIDC signing keys (app/identity), which must sign in memory.
-type Unsealer interface {
-	Unseal(ctx context.Context, ciphertext []byte) ([]byte, error)
 }

@@ -48,13 +48,5 @@ func (c *Creds) Decrypt(ciphertext []byte) []byte {
 	return xor(bytes.TrimPrefix(ciphertext, credHeader))
 }
 
-// Unseal implements port.Unsealer.
-func (c *Creds) Unseal(_ context.Context, ciphertext []byte) ([]byte, error) {
-	if !bytes.HasPrefix(ciphertext, credHeader) {
-		return nil, errors.New("credential does not decrypt")
-	}
-	return c.Decrypt(ciphertext), nil
-}
-
 // KeyMode implements port.Creds.
 func (c *Creds) KeyMode() string { return "host" }

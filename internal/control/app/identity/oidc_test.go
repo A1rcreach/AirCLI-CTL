@@ -29,7 +29,7 @@ func pkce(verifier string) string {
 // access tokens, key rotation and revocation by client or account.
 func TestOIDCProvider(t *testing.T) {
 	m, clk := newModule(t)
-	creds := &fakes.Creds{}
+	creds := &fakes.Sealer{}
 	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, creds
 	ctx := context.Background()
 	root := RootCaller()
@@ -151,7 +151,7 @@ func TestOIDCProvider(t *testing.T) {
 	if err == nil {
 		t.Errorf("token of a deleted client accepted: %+v", s)
 	}
-	if creds.Encrypted != 4 {
-		t.Errorf("sealed %d keys, want 4 (one per algorithm, plus the rotation)", creds.Encrypted)
+	if creds.Sealed != 4 {
+		t.Errorf("sealed %d keys, want 4 (one per algorithm, plus the rotation)", creds.Sealed)
 	}
 }

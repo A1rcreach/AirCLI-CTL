@@ -25,14 +25,6 @@ type OIDC struct {
 	Issuer string
 }
 
-// Sealer seals a signing key's seed with the CTL master key (AES-256-GCM;
-// adapter/masterkey) and unseals it when the key must sign. The seed never reaches the database in the
-// clear.
-type Sealer interface {
-	Encrypt(ctx context.Context, plaintext []byte) ([]byte, error)
-	port.Unsealer
-}
-
 var endpoints = oidc.Endpoints{Authorize: api.OIDCPathAuthorize, Token: api.OIDCPathToken, JWKS: api.OIDCPathJWKS}
 
 // oidcOps is the OIDC provider: discovery and JWKS (public), the
@@ -174,7 +166,7 @@ func (m *Module) newKey(ctx context.Context, alg oidc.Alg) (port.OIDCKey, oidc.K
 		return port.OIDCKey{}, oidc.Key{}, err
 	}
 	defer clear(der)
-	sealed, err := m.Sealer.Encrypt(ctx, der)
+	sealed, err := m.Sealer.Seal(keyBinding(k.ID, alg), der)
 	if err != nil {
 		return port.OIDCKey{}, oidc.Key{}, fmt.Errorf("seal signing key: %w", err)
 	}
@@ -183,6 +175,12 @@ func (m *Module) newKey(ctx context.Context, alg oidc.Alg) (port.OIDCKey, oidc.K
 		return port.OIDCKey{}, oidc.Key{}, err
 	}
 	return port.OIDCKey{ID: k.ID, Alg: string(alg), Sealed: sealed, Public: pub, CreatedAt: m.Env.Now().Unix()}, k, nil
+}
+
+// keyBinding is where a signing key's sealed private key lives: its row
+// of identity_oidc_keys and its algorithm.
+func keyBinding(kid string, alg oidc.Alg) port.Binding {
+	return port.Binding{Table: "identity_oidc_keys", Row: kid, Purpose: string(alg)}
 }
 
 // current returns the current key of alg (zero ID: none yet).
@@ -242,7 +240,7 @@ func (m *Module) signer(ctx context.Context, alg oidc.Alg) (oidc.Key, error) {
 	if k, ok := m.keys[cur.ID]; ok {
 		return k, nil
 	}
-	der, err := m.Sealer.Unseal(ctx, cur.Sealed)
+	der, err := m.Sealer.Open(keyBinding(cur.ID, alg), cur.Sealed)
 	if err != nil {
 		return oidc.Key{}, fmt.Errorf("unseal signing key %s: %w", cur.ID, err)
 	}

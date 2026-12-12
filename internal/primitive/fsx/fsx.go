@@ -555,3 +555,38 @@ func (d *Dir) Lchown(name string, uid, gid int) error {
 	}
 	return nil
 }
+
+// ReadCredential reads a credential systemd placed in dir (the unit's
+// $CREDENTIALS_DIRECTORY): a regular file named name, read without
+// following a symlink, of exactly size bytes. The caller clears the bytes.
+func ReadCredential(dir, name string, size int) ([]byte, error) {
+	d, err := OpenDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	fd, err := unix.Openat(d.FD(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, wrap(d.join(name), err)
+	}
+	f := os.NewFile(uintptr(fd), d.join(name))
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, unsafe(d.join(name), "credential is not a regular file")
+	}
+	buf := make([]byte, size+1)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		clear(buf)
+		return nil, err
+	}
+	if n != size {
+		clear(buf)
+		return nil, fmt.Errorf("credential %s: %d bytes, want %d", name, n, size)
+	}
+	return buf[:size], nil
+}

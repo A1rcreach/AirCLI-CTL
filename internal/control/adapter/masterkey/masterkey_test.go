@@ -2,17 +2,16 @@ package masterkey
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// A record round-trips; another key, a tampered record, a missing or
-// short key all fail.
+// A record round-trips; another key, a tampered record, a missing,
+// short or long key all fail.
 func TestSealAndFailClosed(t *testing.T) {
-	ctx := context.Background()
 	dir := t.TempDir()
 	raw := bytes.Repeat([]byte{7}, Size)
 	if err := os.WriteFile(filepath.Join(dir, Credential), raw, 0o400); err != nil {
@@ -22,20 +21,21 @@ func TestSealAndFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := k.Encrypt(ctx, []byte("seed"))
+	b := port.Binding{Table: "identity_oidc_keys", Row: "k1", Purpose: "EdDSA"}
+	s, err := k.Seal(b, []byte("seed"))
 	if err != nil || bytes.Contains(s, []byte("seed")) {
-		t.Fatalf("sealed %x %v", s, err)
+		t.Fatalf("sealed %v", err)
 	}
-	if p, err := k.Unseal(ctx, s); err != nil || string(p) != "seed" {
-		t.Fatalf("unseal %q %v", p, err)
+	if p, err := k.Open(b, s); err != nil || string(p) != "seed" {
+		t.Fatalf("open %v", err)
 	}
 	s[len(s)-1] ^= 1
-	if _, err := k.Unseal(ctx, s); err == nil {
+	if _, err := k.Open(b, s); err == nil {
 		t.Fatal("tampered record opened")
 	}
 	other, _ := New(bytes.Repeat([]byte{8}, Size), tokens{})
-	s2, _ := k.Encrypt(ctx, []byte("x"))
-	if _, err := other.Unseal(ctx, s2); err == nil {
+	s2, _ := k.Seal(b, []byte("x"))
+	if _, err := other.Open(b, s2); err == nil {
 		t.Fatal("record opened under another key")
 	}
 	if _, err := Load("", tokens{}); err == nil {
@@ -47,15 +47,43 @@ func TestSealAndFailClosed(t *testing.T) {
 	if _, err := New(raw[:16], tokens{}); err == nil {
 		t.Fatal("short key accepted")
 	}
+	long := t.TempDir()
+	if err := os.WriteFile(filepath.Join(long, Credential), append(raw, 1), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(long, tokens{}); err == nil {
+		t.Fatal("long key accepted")
+	}
 }
 
-// tokens is a test token source (a counter: distinct nonces).
+// TestSealedRowBoundToKey: a sealed record opens only at the row it was
+// sealed for: another row, table or purpose (an OIDC key's algorithm, a
+// TOTP secret) refuses it, so copying ciphertext between rows gains
+// nothing.
+func TestSealedRowBoundToKey(t *testing.T) {
+	k, _ := New(bytes.Repeat([]byte{9}, Size), tokens{})
+	b := port.Binding{Table: "identity_oidc_keys", Row: "k1", Purpose: "EdDSA"}
+	s, err := k.Seal(b, []byte("private key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, moved := range []port.Binding{
+		{Table: "identity_oidc_keys", Row: "k2", Purpose: "EdDSA"},
+		{Table: "identity_oidc_keys", Row: "k1", Purpose: "ES256"},
+		{Table: "identity_accounts", Row: "k1", Purpose: "EdDSA"},
+		{Table: "identity_accounts", Row: "alice", Purpose: "totp"},
+		{Table: "identity_oidc_keysk1", Row: "", Purpose: "EdDSA"}, // no ambiguity in the encoding
+	} {
+		if _, err := k.Open(moved, s); err == nil {
+			t.Errorf("record of %+v opened as %+v", b, moved)
+		}
+	}
+	if p, err := k.Open(b, s); err != nil || string(p) != "private key" {
+		t.Fatalf("own row: %v", err)
+	}
+}
+
 type tokens struct{}
 
-var counter int
-
-func (tokens) New() string { return "" }
-func (tokens) Token() string {
-	counter++
-	return fmt.Sprintf("%064x", counter)
-}
+func (tokens) New() string   { return "id" }
+func (tokens) Token() string { return "000102030405060708090a0b0c0d0e0f" }

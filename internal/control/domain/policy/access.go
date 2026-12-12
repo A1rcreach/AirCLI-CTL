@@ -17,19 +17,18 @@ import (
 type Class int
 
 const (
-	PublicRead   Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
-	AdminOnly                     // admin only
-	SelfOrAdmin                   // the resource owner or admin
-	ServiceOp                     // admin, or a role permission on the service(s)
-	InternalOnly                  // the daemon's own loops: never through the CTL service
-	LinkOnly                      // the CTL service's own link requests (plans): never for an account
+	PublicRead  Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
+	AdminOnly                    // admin only
+	SelfOrAdmin                  // the resource owner or admin
+	ServiceOp                    // admin, or a role permission on the service(s)
+	LinkOnly                     // the CTL service's own link requests (plans): never for an account
 )
 
 func (c Class) String() string {
 	if c < PublicRead || c > LinkOnly {
 		return "invalid"
 	}
-	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "internal-only", "link-only"}[c]
+	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}[c]
 }
 
 // ParseClass is the class a name (String) stands for.
@@ -217,9 +216,6 @@ func Explain(r Request, perms []Permission) (Decision, []string) {
 		return deny("default-deny", "unknown operation"), trace
 	}
 	step("class %s", class)
-	if class == InternalOnly {
-		return deny("default-deny", r.Op+" is internal to the daemon"), trace
-	}
 	if class == LinkOnly {
 		return deny("default-deny", r.Op+" is sent by the CTL service itself, never for an account"), trace
 	}

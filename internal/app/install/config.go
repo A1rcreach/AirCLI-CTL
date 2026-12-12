@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -31,9 +30,6 @@ type Config struct {
 	SshUnit    string `json:"ssh_unit"`
 	AptGet     string `json:"apt_get"`
 	Socket     string `json:"socket"`
-	// ReconcileInterval is the period of the reconcile loop in seconds
-	// (0 = 60); unit signals trigger passes in between.
-	ReconcileInterval int `json:"reconcile_interval_seconds,omitempty"`
 	// Log configures the daemon's structured log (JSON on stderr, which
 	// journald stores with the unit's fields).
 	Log LogConfig `json:"log"`
@@ -120,14 +116,6 @@ type LogConfig struct {
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// ReconcileEvery returns the reconcile period.
-func (c Config) ReconcileEvery() time.Duration {
-	if c.ReconcileInterval == 0 {
-		return time.Minute
-	}
-	return time.Duration(c.ReconcileInterval) * time.Second
-}
-
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
 	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
@@ -156,9 +144,6 @@ func (c Config) Validate() error {
 	bad("ops_user", validate.UserName(c.OpsUser, "ops_user"))
 	bad("ops_group", validate.UserName(c.OpsGroup, "ops_group"))
 	bad("ssh_unit", validate.UnitName(c.SshUnit))
-	if c.ReconcileInterval < 0 || c.ReconcileInterval > 86400 {
-		bad("reconcile_interval_seconds", fmt.Errorf("%d is out of range 0..86400", c.ReconcileInterval))
-	}
 	if w := c.Web; w != nil {
 		bad("web.delegate_user", validate.UserName(w.DelegateUser, "web.delegate_user"))
 		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {

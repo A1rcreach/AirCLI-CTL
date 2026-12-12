@@ -1,0 +1,232 @@
+package reconcile
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
+)
+
+// Auto corrections per service are rate limited so a unit that keeps
+// stopping is reported, not restarted forever.
+const (
+	autoWindow = 10 * time.Minute
+	autoBurst  = 3
+	debounce   = 250 * time.Millisecond
+)
+
+// TriggerKinds are the daemon events that ask for a pass: unit state and
+// unit file changes, drift of an owned object, and service record changes.
+var TriggerKinds = []string{"unit.state", "unit.job", "unit.files", "owned.drift",
+	"service.desired", "service.installed", "service.uninstalled", "service.registered", "service.adopted",
+	"service.deleted", "service.started", "service.stopped", "service.restarted"}
+
+// Kinds are the event kinds a pass is triggered by (control/app/feed).
+func (m *Module) Kinds() []string { return TriggerKinds }
+
+// correctOp names an automatic correction in the authorization audit.
+const correctOp = "reconcile.correct"
+
+func (m *Module) triggers() chan struct{} {
+	m.once.Do(func() { m.trigger = make(chan struct{}, 1) })
+	return m.trigger
+}
+
+// Trigger asks for a pass soon; triggers arriving while one is pending
+// are merged. Repeating a trigger changes nothing (a pass announces only
+// a changed drift), so the event handlers calling it are idempotent.
+func (m *Module) Trigger() {
+	select {
+	case m.triggers() <- struct{}{}:
+	default:
+	}
+}
+
+// Run is the convergence loop: a pass at start, after every trigger
+// (debounced) and when the fallback period passes without one, until ctx
+// ends. The period is the setting reconcile.fallback_seconds, read before
+// every wait, so a change is in force from the next wait on.
+func (m *Module) Run(ctx context.Context) {
+	for {
+		m.Pass(ctx)
+		t := time.NewTimer(m.fallback(ctx))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		case <-m.triggers():
+			t.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(debounce):
+			}
+			select {
+			case <-m.triggers():
+			default:
+			}
+		}
+	}
+}
+
+// fallback is the configured period (the default when it cannot be read).
+func (m *Module) fallback(ctx context.Context) time.Duration {
+	def := setting.Of(setting.ReconcileFallback)
+	v := def.Default
+	if m.Settings != nil {
+		got, err := m.Settings.Int(ctx, setting.ReconcileFallback)
+		if err != nil {
+			m.logErr("reconcile fallback setting", "err", err)
+		} else if def.Check(got) == nil {
+			v = got
+		}
+	}
+	return time.Duration(v) * time.Second
+}
+
+// Pass observes every reconciled service once, persists the drift found
+// (reconcile_drift), announces only a changed drift fingerprint
+// (reconcile.drift / reconcile.converged event and notification) and
+// issues the corrections the auto policy permits within the rate budget.
+func (m *Module) Pass(ctx context.Context) {
+	m.pass.Lock()
+	defer m.pass.Unlock()
+	subs, err := m.snapshot(ctx, nil)
+	if err != nil {
+		m.logErr("reconcile pass", "err", err)
+		return
+	}
+	now := m.Env.Now().Unix()
+	var news []change
+	err = m.Store.Write(ctx, func(tx Repo) error {
+		news = nil
+		prev, err := tx.ListDrift()
+		if err != nil {
+			return err
+		}
+		known := map[string]dr.State{}
+		for _, st := range prev {
+			known[st.Service] = st
+		}
+		for _, s := range subs {
+			name := s.rec.Name
+			fp := dr.DriftFingerprint(s.drift)
+			old, seen := known[name]
+			delete(known, name)
+			st := dr.State{Service: name, Fingerprint: fp, Drift: s.drift, Since: old.Since, CheckedAt: now}
+			if !seen || old.Fingerprint != fp {
+				st.Since = now
+				if fp != "" || (seen && old.Fingerprint != "") {
+					news = append(news, change{name: name, drift: s.drift})
+				}
+			}
+			if err := tx.PutDrift(st); err != nil {
+				return err
+			}
+		}
+		for name := range known { // no longer reconciled
+			if err := tx.DeleteDrift(name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		m.logErr("reconcile pass", "err", err)
+		return
+	}
+	for _, c := range news {
+		m.announce(ctx, c)
+	}
+	m.mu.Lock()
+	if m.hist == nil {
+		m.hist, m.suppressed = map[string][]time.Time{}, map[string]bool{}
+	}
+	m.mu.Unlock()
+	for _, s := range subs {
+		acts := actions(s.drift, dr.PermitAuto)
+		if len(acts) == 0 || !m.budget(ctx, s.rec.Name) {
+			continue
+		}
+		s := s
+		err := m.Internal.Internal(ctx, "reconciler", correctOp, "auto policy (service "+s.rec.Name+": "+strings.Join(acts, ",")+")",
+			func(c *module.Call) error { _, err := m.correct(c, "auto policy", fixOf(s, acts)); return err })
+		if err != nil && m.Log != nil {
+			m.Log.Warn("automatic correction", "service", s.rec.Name, "err", err)
+		}
+	}
+}
+
+type change struct {
+	name  string
+	drift []dr.Drift
+}
+
+// announce publishes a drift change as an event and a notification for
+// the admins (drift text never carries secrets: it is built from the
+// contract and machine facts, not from env values).
+func (m *Module) announce(ctx context.Context, c change) {
+	d := dn.Draft{Topic: "reconcile.drift", Subject: c.name, Audience: dn.Audience{Kind: dn.Admins},
+		DedupeKey: "reconcile.drift:" + c.name}
+	if len(c.drift) == 0 {
+		m.publish(ctx, "reconcile.converged", c.name, "")
+		d.Topic, d.Severity, d.Title, d.DedupeKey = "reconcile.converged", dn.Info, c.name+" converged", "reconcile.converged:"+c.name
+	} else {
+		sum := dr.Summary(c.drift)
+		m.publish(ctx, "reconcile.drift", c.name, sum)
+		d.Severity, d.Title, d.Body = severity(c.drift), c.name+" drifted from its desired state", truncate(sum, dn.MaxBody)
+	}
+	if m.Notifier != nil {
+		if err := m.Notifier.Notify(ctx, d, ""); err != nil {
+			m.logErr("reconcile notification", "service", c.name, "err", err)
+		}
+	}
+}
+
+func severity(ds []dr.Drift) dn.Severity {
+	for _, d := range ds {
+		if d.Risk == dr.RiskHigh {
+			return dn.Error
+		}
+	}
+	return dn.Warn
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+// budget rate-limits automatic corrections per service. It is a safety
+// budget, not an authorization: the auto policy decides every correction.
+func (m *Module) budget(ctx context.Context, name string) bool {
+	now := m.Env.Now()
+	m.mu.Lock()
+	var keep []time.Time
+	for _, t := range m.hist[name] {
+		if now.Sub(t) < autoWindow {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= autoBurst {
+		m.hist[name] = keep
+		first := !m.suppressed[name]
+		m.suppressed[name] = true
+		m.mu.Unlock()
+		if first {
+			m.publish(ctx, "reconcile.suppressed", name, "auto corrections paused: limit reached within the window")
+		}
+		return false
+	}
+	m.hist[name] = append(keep, now)
+	m.suppressed[name] = false
+	m.mu.Unlock()
+	return true
+}

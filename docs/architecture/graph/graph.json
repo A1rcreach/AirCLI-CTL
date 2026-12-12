@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2263
+      "loc": 2270
     },
     {
       "level": 1,
@@ -35,7 +35,7 @@
       ],
       "z": 90,
       "packages": 22,
-      "loc": 4415
+      "loc": 4450
     },
     {
       "level": 2,
@@ -46,7 +46,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1206
+      "loc": 1209
     },
     {
       "level": 3,
@@ -58,7 +58,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 7102
+      "loc": 7108
     },
     {
       "level": 4,
@@ -75,7 +75,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 13646
+      "loc": 13510
     },
     {
       "level": 5,
@@ -96,7 +96,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3251
+      "loc": 3281
     },
     {
       "level": 7,
@@ -106,7 +106,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 854
+      "loc": 855
     }
   ],
   "nodes": [
@@ -118,7 +118,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 709,
+      "loc": 710,
       "testLoc": 97,
       "files": [
         {
@@ -135,7 +135,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 98
+          "loc": 99
         },
         {
           "name": "daemon.go",
@@ -519,8 +519,8 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1050,
-      "testLoc": 199,
+      "loc": 998,
+      "testLoc": 163,
       "files": [
         {
           "name": "monitor.go",
@@ -528,13 +528,13 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 911
+          "loc": 859
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 12,
+      "imports": 11,
       "importedBy": 3,
       "x": -126.7,
       "y": -133,
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2033,
+      "loc": 2040,
       "testLoc": 130,
       "files": [
         {
@@ -731,11 +731,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1074
+          "loc": 1072
         },
         {
           "name": "plan.go",
-          "loc": 177
+          "loc": 187
         },
         {
           "name": "plane.go",
@@ -743,7 +743,7 @@
         },
         {
           "name": "settings.go",
-          "loc": 99
+          "loc": 98
         },
         {
           "name": "wire.go",
@@ -800,8 +800,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 99.4,
-      "y": 102.3,
+      "x": 98.9,
+      "y": 101.9,
       "z": 384
     },
     {
@@ -812,18 +812,18 @@
       "group": "app",
       "module": "app/audit",
       "doc": "Package audit records and exposes the tamper-evident audit chain (record, list, verify) and anchors its head in journald so a rewrite of the database is visible.",
-      "loc": 147,
+      "loc": 164,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 147
+          "loc": 164
         }
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 52.6,
-      "y": 132.5,
+      "x": 48.9,
+      "y": 133.3,
       "z": 384
     },
     {
@@ -833,16 +833,16 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 639,
-      "testLoc": 296,
+      "loc": 622,
+      "testLoc": 272,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 446
+          "loc": 432
         },
         {
           "name": "forward.go",
-          "loc": 164
+          "loc": 161
         },
         {
           "name": "peers.go",
@@ -851,8 +851,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 87.9,
-      "y": 226.1,
+      "x": 89.1,
+      "y": 229.3,
       "z": 396
     },
     {
@@ -876,7 +876,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 9,
+      "importedBy": 8,
       "x": 38,
       "y": 0,
       "z": 360
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -2.1,
-      "y": 142.6,
+      "x": -9.5,
+      "y": 141.7,
       "z": 384
     },
     {
@@ -915,12 +915,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 735,
-      "testLoc": 252,
+      "loc": 720,
+      "testLoc": 250,
       "files": [
         {
           "name": "config.go",
-          "loc": 291
+          "loc": 276
         },
         {
           "name": "errors.go",
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -56.5,
-      "y": 130.9,
+      "x": -66.3,
+      "y": 125.6,
       "z": 384
     },
     {
@@ -970,7 +970,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 13,
+      "importedBy": 12,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -983,7 +983,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 319,
+      "loc": 314,
       "testLoc": 22,
       "files": [
         {
@@ -996,7 +996,7 @@
         },
         {
           "name": "op.go",
-          "loc": 104
+          "loc": 99
         },
         {
           "name": "request.go",
@@ -1008,7 +1008,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 18,
+      "importedBy": 17,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1021,16 +1021,16 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies, records deduplicated findings and notifies admins of new ones, and runs post-deploy health checks.",
-      "loc": 703,
+      "loc": 689,
       "testLoc": 0,
       "files": [
         {
           "name": "check.go",
-          "loc": 130
+          "loc": 123
         },
         {
           "name": "module.go",
-          "loc": 180
+          "loc": 173
         },
         {
           "name": "query.go",
@@ -1041,10 +1041,10 @@
           "loc": 321
         }
       ],
-      "imports": 10,
+      "imports": 9,
       "importedBy": 1,
-      "x": -102.3,
-      "y": 99.4,
+      "x": -111.6,
+      "y": 87.7,
       "z": 384
     },
     {
@@ -1065,8 +1065,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -132.5,
-      "y": 52.6,
+      "x": -137.7,
+      "y": 34.7,
       "z": 384
     },
     {
@@ -1087,8 +1087,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -142.6,
-      "y": -2.1,
+      "x": -139.9,
+      "y": -24.3,
       "z": 384
     },
     {
@@ -1099,18 +1099,18 @@
       "group": "app",
       "module": "app/owned",
       "doc": "Package owned keeps the ledger of machine objects the daemon wrote (the owned table): plan.apply commits what it wrote in the operation's own transaction, and a background pass compares each object with the machine and records drift.",
-      "loc": 124,
+      "loc": 128,
       "testLoc": 0,
       "files": [
         {
           "name": "owned.go",
-          "loc": 124
+          "loc": 128
         }
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -130.9,
-      "y": -56.5,
+      "x": -117.9,
+      "y": -79.1,
       "z": 384
     },
     {
@@ -1121,7 +1121,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 332,
+      "loc": 344,
       "testLoc": 0,
       "files": [
         {
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 132
+          "loc": 144
         },
         {
           "name": "units.go",
@@ -1139,50 +1139,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": -99.4,
-      "y": -102.3,
-      "z": 384
-    },
-    {
-      "id": "internal/app/reconcile",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/reconcile",
-      "doc": "Package reconcile is the desired-vs-actual use case: it observes every reconciled service through the ports (the service backends, /proc), compares with the pure domain/reconcile.Diff, offers plans bound to the observed state (reconcile.plan / reconcile.apply), and runs the convergence loop (periodic and signal-triggered) that reports drift and applies the corrections the auto policy permits.",
-      "loc": 1003,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "apply.go",
-          "loc": 246
-        },
-        {
-          "name": "loop.go",
-          "loc": 196
-        },
-        {
-          "name": "module.go",
-          "loc": 136
-        },
-        {
-          "name": "observe.go",
-          "loc": 259
-        },
-        {
-          "name": "plan.go",
-          "loc": 101
-        },
-        {
-          "name": "status.go",
-          "loc": 65
-        }
-      ],
-      "imports": 11,
-      "importedBy": 1,
-      "x": -52.6,
-      "y": -132.5,
+      "x": -75.6,
+      "y": -120.2,
       "z": 384
     },
     {
@@ -1207,8 +1165,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 2.1,
-      "y": -142.6,
+      "x": -20.2,
+      "y": -140.6,
       "z": 384
     },
     {
@@ -1219,7 +1177,7 @@
       "group": "app",
       "module": "app/service",
       "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
-      "loc": 1805,
+      "loc": 1801,
       "testLoc": 62,
       "files": [
         {
@@ -1244,7 +1202,7 @@
         },
         {
           "name": "module.go",
-          "loc": 259
+          "loc": 253
         },
         {
           "name": "origin.go",
@@ -1252,7 +1210,7 @@
         },
         {
           "name": "query.go",
-          "loc": 304
+          "loc": 306
         },
         {
           "name": "spec.go",
@@ -1265,8 +1223,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": 74.5,
-      "y": -130.9,
+      "x": 56.8,
+      "y": -136.6,
       "z": 384
     },
     {
@@ -1287,8 +1245,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 38.5,
-      "y": -130.9,
+      "x": 20.8,
+      "y": -136.6,
       "z": 384
     },
     {
@@ -1309,8 +1267,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 102.3,
-      "y": -99.4,
+      "x": 91,
+      "y": -109,
       "z": 384
     },
     {
@@ -1339,8 +1297,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 132.5,
-      "y": -52.6,
+      "x": 127.5,
+      "y": -62.6,
       "z": 384
     },
     {
@@ -1351,7 +1309,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 319,
+      "loc": 315,
       "testLoc": 0,
       "files": [
         {
@@ -1360,13 +1318,13 @@
         },
         {
           "name": "system.go",
-          "loc": 280
+          "loc": 276
         }
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 142.6,
-      "y": 2.1,
+      "x": 141.9,
+      "y": -5.4,
       "z": 384
     },
     {
@@ -1377,8 +1335,8 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 647,
-      "testLoc": 250,
+      "loc": 610,
+      "testLoc": 244,
       "files": [
         {
           "name": "assemble.go",
@@ -1386,14 +1344,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 95
+          "loc": 73
         },
         {
           "name": "wiring.go",
-          "loc": 426
+          "loc": 411
         }
       ],
-      "imports": 24,
+      "imports": 23,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1433,12 +1391,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2009,
-      "testLoc": 123,
+      "loc": 2008,
+      "testLoc": 122,
       "files": [
         {
           "name": "commands.go",
-          "loc": 719
+          "loc": 718
         },
         {
           "name": "monitor.go",
@@ -1582,7 +1540,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 922,
+      "loc": 980,
       "testLoc": 128,
       "files": [
         {
@@ -1595,17 +1553,17 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 220
+          "loc": 225
         },
         {
           "name": "store.go",
-          "loc": 127
+          "loc": 180
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 3,
       "x": 181.7,
       "y": -52.8,
@@ -1633,8 +1591,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 192.9,
-      "y": 56.5,
+      "x": 197.8,
+      "y": 52.8,
       "z": 384
     },
     {
@@ -1655,8 +1613,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 185.8,
-      "y": 85.3,
+      "x": 191.3,
+      "y": 81.5,
       "z": 384
     },
     {
@@ -1667,12 +1625,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 332,
+      "loc": 357,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 247
+          "loc": 272
         },
         {
           "name": "explain.go",
@@ -1681,8 +1639,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 166.2,
-      "y": 107.5,
+      "x": 173,
+      "y": 104.4,
       "z": 396
     },
     {
@@ -1703,8 +1661,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 138.4,
-      "y": 118,
+      "x": 146.5,
+      "y": 117.2,
       "z": 384
     },
     {
@@ -1715,18 +1673,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a deleted host user unbinds its accounts).",
-      "loc": 251,
+      "loc": 262,
       "testLoc": 30,
       "files": [
         {
           "name": "feed.go",
-          "loc": 251
+          "loc": 262
         }
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 109,
-      "y": 114.5,
+      "x": 117.1,
+      "y": 117.2,
       "z": 384
     },
     {
@@ -1755,8 +1713,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 84.5,
-      "y": 97.6,
+      "x": 90.7,
+      "y": 104.4,
       "z": 384
     },
     {
@@ -1781,8 +1739,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 70.7,
-      "y": 71.3,
+      "x": 72.3,
+      "y": 81.5,
       "z": 384
     },
     {
@@ -1802,9 +1760,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 13,
-      "x": 70.7,
-      "y": 41.7,
+      "importedBy": 14,
+      "x": 65.8,
+      "y": 52.8,
       "z": 360
     },
     {
@@ -1825,8 +1783,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 84.5,
-      "y": 15.4,
+      "x": 72.3,
+      "y": 24.2,
       "z": 384
     },
     {
@@ -1847,8 +1805,54 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 109,
-      "y": -1.5,
+      "x": 90.7,
+      "y": 1.2,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/reconcile",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
+      "loc": 887,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "apply.go",
+          "loc": 137
+        },
+        {
+          "name": "link.go",
+          "loc": 54
+        },
+        {
+          "name": "loop.go",
+          "loc": 232
+        },
+        {
+          "name": "module.go",
+          "loc": 149
+        },
+        {
+          "name": "observe.go",
+          "loc": 167
+        },
+        {
+          "name": "plan.go",
+          "loc": 101
+        },
+        {
+          "name": "status.go",
+          "loc": 47
+        }
+      ],
+      "imports": 8,
+      "importedBy": 1,
+      "x": 117.1,
+      "y": -11.5,
       "z": 384
     },
     {
@@ -1869,8 +1873,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 138.4,
-      "y": -5.1,
+      "x": 146.5,
+      "y": -11.5,
       "z": 384
     },
     {
@@ -1891,8 +1895,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 166.2,
-      "y": 5.5,
+      "x": 173,
+      "y": 1.2,
       "z": 384
     },
     {
@@ -1903,12 +1907,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 229,
+      "loc": 236,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 165
+          "loc": 172
         },
         {
           "name": "view.go",
@@ -1919,10 +1923,10 @@
           "loc": 34
         }
       ],
-      "imports": 14,
+      "imports": 15,
       "importedBy": 2,
-      "x": 185.8,
-      "y": 27.7,
+      "x": 191.3,
+      "y": 24.2,
       "z": 408
     },
     {
@@ -1943,8 +1947,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 150.3,
-      "y": 47.5,
+      "x": 148.7,
+      "y": 45.1,
       "z": 102
     },
     {
@@ -1969,8 +1973,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 136,
-      "y": 77.2,
+      "x": 136.4,
+      "y": 74.8,
       "z": 102
     },
     {
@@ -1990,9 +1994,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 5,
-      "x": 103.8,
-      "y": 84.5,
+      "importedBy": 6,
+      "x": 106.7,
+      "y": 87.1,
       "z": 102
     },
     {
@@ -2017,8 +2021,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 78.1,
-      "y": 64,
+      "x": 77,
+      "y": 74.8,
       "z": 102
     },
     {
@@ -2029,12 +2033,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 326,
-      "testLoc": 77,
+      "loc": 322,
+      "testLoc": 76,
       "files": [
         {
           "name": "access.go",
-          "loc": 300
+          "loc": 296
         },
         {
           "name": "names.go",
@@ -2046,9 +2050,31 @@
         }
       ],
       "imports": 1,
-      "importedBy": 13,
-      "x": 78.1,
-      "y": 31,
+      "importedBy": 14,
+      "x": 64.7,
+      "y": 45.1,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/reconcile",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
+      "loc": 433,
+      "testLoc": 198,
+      "files": [
+        {
+          "name": "reconcile.go",
+          "loc": 433
+        }
+      ],
+      "imports": 0,
+      "importedBy": 3,
+      "x": 77,
+      "y": 15.4,
       "z": 102
     },
     {
@@ -2059,18 +2085,18 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
-      "loc": 64,
+      "loc": 71,
       "testLoc": 34,
       "files": [
         {
           "name": "setting.go",
-          "loc": 64
+          "loc": 71
         }
       ],
       "imports": 1,
-      "importedBy": 2,
-      "x": 103.8,
-      "y": 10.4,
+      "importedBy": 3,
+      "x": 106.7,
+      "y": 3.1,
       "z": 102
     },
     {
@@ -2091,8 +2117,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 136,
-      "y": 17.8,
+      "x": 136.4,
+      "y": 15.4,
       "z": 102
     },
     {
@@ -2103,7 +2129,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 353,
+      "loc": 363,
       "testLoc": 0,
       "files": [
         {
@@ -2132,15 +2158,15 @@
         },
         {
           "name": "port.go",
-          "loc": 81
+          "loc": 91
         },
         {
           "name": "setting.go",
           "loc": 17
         }
       ],
-      "imports": 4,
-      "importedBy": 17,
+      "imports": 5,
+      "importedBy": 18,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2153,7 +2179,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1097,
+      "loc": 1128,
       "testLoc": 413,
       "files": [
         {
@@ -2162,7 +2188,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 223
+          "loc": 254
         },
         {
           "name": "link.go",
@@ -2236,22 +2262,22 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 241,
+      "loc": 234,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 213
+          "loc": 207
         },
         {
           "name": "class.go",
-          "loc": 28
+          "loc": 27
         }
       ],
       "imports": 1,
-      "importedBy": 21,
-      "x": 83.3,
-      "y": 89,
+      "importedBy": 20,
+      "x": 76.6,
+      "y": 87,
       "z": 102
     },
     {
@@ -2272,8 +2298,8 @@
       ],
       "imports": 2,
       "importedBy": 10,
-      "x": 39.9,
-      "y": 115.2,
+      "x": 31.3,
+      "y": 111.6,
       "z": 102
     },
     {
@@ -2294,8 +2320,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -10.5,
-      "y": 121.5,
+      "x": -20.2,
+      "y": 114.1,
       "z": 102
     },
     {
@@ -2316,8 +2342,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -59,
-      "y": 106.7,
+      "x": -67.7,
+      "y": 94,
       "z": 102
     },
     {
@@ -2338,8 +2364,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -97.3,
-      "y": 73.5,
+      "x": -101.8,
+      "y": 55.3,
       "z": 102
     },
     {
@@ -2364,8 +2390,8 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": -118.7,
-      "y": 27.6,
+      "x": -115.7,
+      "y": 5.7,
       "z": 102
     },
     {
@@ -2390,8 +2416,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -119.7,
-      "y": -23.1,
+      "x": -106.7,
+      "y": -45.1,
       "z": 102
     },
     {
@@ -2411,31 +2437,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 5,
-      "x": -100,
-      "y": -69.8,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/reconcile",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/reconcile",
-      "doc": "Package reconcile compares the desired state of a service with what was observed on the system and returns the drift.",
-      "loc": 394,
-      "testLoc": 203,
-      "files": [
-        {
-          "name": "reconcile.go",
-          "loc": 394
-        }
-      ],
-      "imports": 1,
       "importedBy": 4,
-      "x": -62.9,
-      "y": -104.4,
+      "x": -76.6,
+      "y": -87,
       "z": 102
     },
     {
@@ -2456,8 +2460,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -15,
-      "y": -121,
+      "x": -31.3,
+      "y": -111.6,
       "z": 102
     },
     {
@@ -2489,9 +2493,9 @@
         }
       ],
       "imports": 2,
-      "importedBy": 21,
-      "x": 35.5,
-      "y": -116.6,
+      "importedBy": 19,
+      "x": 20.2,
+      "y": -114.1,
       "z": 102
     },
     {
@@ -2512,8 +2516,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 79.9,
-      "y": -92.1,
+      "x": 67.7,
+      "y": -94,
       "z": 102
     },
     {
@@ -2534,8 +2538,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 110.4,
-      "y": -51.7,
+      "x": 101.8,
+      "y": -55.3,
       "z": 102
     },
     {
@@ -2556,8 +2560,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 121.9,
-      "y": -2.3,
+      "x": 115.7,
+      "y": -5.7,
       "z": 102
     },
     {
@@ -2577,7 +2581,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 21,
+      "importedBy": 20,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2634,7 +2638,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 853,
+      "loc": 846,
       "testLoc": 0,
       "files": [
         {
@@ -2691,7 +2695,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 202
+          "loc": 195
         },
         {
           "name": "units.go",
@@ -2702,8 +2706,8 @@
           "loc": 54
         }
       ],
-      "imports": 9,
-      "importedBy": 44,
+      "imports": 8,
+      "importedBy": 43,
       "x": -30,
       "y": 0,
       "z": 180
@@ -3101,7 +3105,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 3071,
+      "testLoc": 3099,
       "files": [
         {
           "name": "world.go",
@@ -3520,10 +3524,6 @@
     },
     {
       "from": "internal/adapter/sqlite",
-      "to": "internal/domain/reconcile"
-    },
-    {
-      "from": "internal/adapter/sqlite",
       "to": "internal/domain/secretref"
     },
     {
@@ -3864,10 +3864,6 @@
     },
     {
       "from": "internal/app/monitor",
-      "to": "internal/domain/reconcile"
-    },
-    {
-      "from": "internal/app/monitor",
       "to": "internal/domain/service"
     },
     {
@@ -3980,50 +3976,6 @@
     },
     {
       "from": "internal/app/plan",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/domain/reconcile"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/reconcile",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/reconcile",
       "to": "internal/port"
     },
     {
@@ -4328,10 +4280,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/app/reconcile"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/app/secret"
     },
     {
@@ -4428,6 +4376,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/reconcile"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/control/port"
     },
     {
@@ -4631,6 +4583,38 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/domain/reconcile"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/app/settings",
       "to": "internal/api"
     },
@@ -4716,6 +4700,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/reconcile"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/settings"
     },
     {
@@ -4761,6 +4749,10 @@
     {
       "from": "internal/control/port",
       "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/reconcile"
     },
     {
       "from": "internal/control/server",
@@ -4847,10 +4839,6 @@
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/domain/reconcile",
-      "to": "internal/domain/service"
-    },
-    {
       "from": "internal/domain/secretref",
       "to": "internal/domain/validate"
     },
@@ -4893,10 +4881,6 @@
     {
       "from": "internal/port",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/reconcile"
     },
     {
       "from": "internal/port",
@@ -5081,9 +5065,9 @@
   ],
   "stats": {
     "packages": 113,
-    "loc": 36342,
-    "testLoc": 9320,
-    "edges": 484,
+    "loc": 36288,
+    "testLoc": 9273,
+    "edges": 479,
     "violations": 0,
     "unassigned": 0
   }

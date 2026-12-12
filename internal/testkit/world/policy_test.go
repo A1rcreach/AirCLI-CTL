@@ -56,19 +56,14 @@ func TestPolicyMatrix(t *testing.T) {
 		{"bob", api.OpServiceStop, "web", api.CodeDenied, "default-deny"},
 		{"bob", api.OpServiceStatus, "web", "", "builtin:public-read"},
 		{"bob", api.OpServiceUnit, "web", api.CodeDenied, "default-deny"},
-		{"bob", api.OpReconcileCorrect, "web", api.CodeDenied, "default-deny"},
-		{"alice", api.OpReconcileCorrect, "web", api.CodeDenied, "default-deny"},
 	}
 	for _, r := range rows {
 		ex := explain(t, w, "alice", r.user, string(r.op), r.name)
 		if ex.Decision.Allow != (r.want == "") || ex.Decision.Rule != r.rule {
 			t.Errorf("%s %s %s: explain %+v", r.user, r.op, r.name, ex.Decision)
 		}
-		if r.op == api.OpServiceStop || r.op == api.OpServiceStatus || r.op == api.OpReconcileCorrect || r.op == api.OpServiceUnit {
+		if r.op == api.OpServiceStop || r.op == api.OpServiceStatus || r.op == api.OpServiceUnit {
 			var p any = api.NameParams{Name: r.name}
-			if r.op == api.OpReconcileCorrect {
-				p = api.ReconcileCorrectParams{Name: r.name, Actions: []string{"start"}}
-			}
 			if err := w.As(r.user, r.op, p, nil); Code(err) != r.want {
 				t.Errorf("%s %s %s: got %v want %q", r.user, r.op, r.name, err, r.want)
 			}

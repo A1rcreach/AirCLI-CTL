@@ -18,7 +18,7 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger", "audit.chain"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan
@@ -46,6 +46,14 @@ type Module struct {
 	Journal   journal.Scope[struct{}]
 	Executors []Executor
 	Owned     Ledger
+	// Audit finds the audit record of the request that ran a plan (a
+	// repeated key reports the first request's exec_seq).
+	Audit PlanAudit
+}
+
+// PlanAudit finds the seq of the audit record of a plan's request.
+type PlanAudit interface {
+	PlanSeq(ctx context.Context, opID string) (int64, error)
 }
 
 func (m *Module) executors() map[api.Intent]Executor {
@@ -104,7 +112,11 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if prior != nil {
-		return Status(*prior), nil
+		st := Status(*prior)
+		if st.ExecSeq, err = m.Audit.PlanSeq(c.Ctx, prior.ID); err != nil {
+			return nil, err
+		}
+		return st, nil
 	}
 	c.OpID = op.ID()
 	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }

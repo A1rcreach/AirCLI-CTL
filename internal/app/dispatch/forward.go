@@ -56,9 +56,6 @@ func (d *Dispatcher) granted(ctx context.Context, s access.Subject, def module.O
 	if !ok || g.Rule == "" {
 		return r, access.Decision{}, api.Errorf(api.CodeInvalid, "acting.grant: want a rule and a scope (full, own or public)")
 	}
-	if def.Class == access.InternalOnly {
-		return r, access.Decision{Allow: false, Rule: "default-deny", Reason: string(def.Op) + " is internal to the daemon"}, nil
-	}
 	if def.Class == access.LinkOnly {
 		return r, access.Decision{Allow: false, Rule: "default-deny", Reason: string(def.Op) + " is sent by the CTL service itself, never for an account"}, nil
 	}

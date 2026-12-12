@@ -28,11 +28,6 @@ CREATE TABLE approvals(
   reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE drift_state(
-  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
-  fingerprint TEXT NOT NULL,
-  drift TEXT NOT NULL,
-  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -235,6 +230,11 @@ CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
+CREATE TABLE reconcile_drift(
+  service TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL,
+  drift TEXT NOT NULL,
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 ```
 <!-- schema:ctl:end -->
 
@@ -243,7 +243,7 @@ CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source
 两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
 - **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求只在这一层。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
-- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`、`internal-auto`）与结果。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.exec.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
+- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`）与结果。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.exec.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
 
 ## 操作日志（journal）状态机
 

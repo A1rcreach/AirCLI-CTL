@@ -44,9 +44,6 @@ const (
 	OpSecretPrune    Op = "secret.prune"
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
-	// OpReconcileCorrect is issued only by the daemon's reconciler (an
-	// internal subject); policy refuses it to every external caller.
-	OpReconcileCorrect Op = "reconcile.correct"
 
 	OpNotifyList    Op = "notify.list"
 	OpNotifyCount   Op = "notify.count"
@@ -195,10 +192,9 @@ var Ops = map[Op]Spec{
 	OpSecretDelete: {New: p[NameParams]()},
 	OpSecretPrune:  {New: p[NameParams]()},
 
-	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
-	OpReconcileApply:   {New: p[ReconcileApplyParams]()},
-	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
-	OpReconcileCorrect: {New: p[ReconcileCorrectParams]()},
+	OpReconcilePlan:   {New: p[ReconcilePlanParams]()},
+	OpReconcileApply:  {New: p[ReconcileApplyParams]()},
+	OpReconcileStatus: {New: p[ReconcilePlanParams]()},
 
 	OpNotifyList:    {New: p[NotifyListParams]()},
 	OpNotifyCount:   {New: p[Empty]()},
@@ -518,13 +514,6 @@ type PolicyRoleParams struct {
 	Note string `json:"note"`
 }
 
-// ReconcileCorrectParams names the service and the auto-permitted actions
-// the reconciler wants to execute.
-type ReconcileCorrectParams struct {
-	Name    string   `json:"name"`
-	Actions []string `json:"actions"`
-}
-
 // ServiceSelector narrows a permission.
 type ServiceSelector struct {
 	Names     []string `json:"names"`
@@ -574,10 +563,8 @@ type HealthResult struct {
 	Operations   int64  `json:"operations"`
 	Failed       int64  `json:"failed"`
 	Unfinished   int64  `json:"unfinished"`
-	Drift        int    `json:"drift"`
 	AuditRecords int64  `json:"audit_records"`
 	AuditChain   string `json:"audit_chain"`
-	Services     int    `json:"services"`
 }
 
 type ServiceInfo struct {
@@ -594,7 +581,6 @@ type ServiceInfo struct {
 	SubState    string        `json:"sub_state,omitempty"`
 	FileState   string        `json:"unit_file_state,omitempty"`
 	NRestarts   uint32        `json:"n_restarts,omitempty"`
-	Drift       []string      `json:"drift,omitempty"` // drifted fields (see reconcile.plan)
 	Desired     *DesiredState `json:"desired,omitempty"`
 	Ports       []int         `json:"ports,omitempty"`
 	DependsOn   []string      `json:"depends_on,omitempty"`
@@ -612,6 +598,19 @@ type ServiceShowResult struct {
 	// from the installed one (re-run install to apply).
 	ArtifactDigest string `json:"artifact_digest,omitempty"`
 	Stale          bool   `json:"stale"`
+	// Expected is what the installed record renders to on this machine,
+	// as the CTL reconciler compares it with state.service.
+	Expected ServiceExpected `json:"expected"`
+}
+
+// ServiceExpected: the digest of the installed artifact (InstalledDigest,
+// "" = not installed), the ExecStart an installed managed or adopted
+// service runs, and its run identity resolved to ids (-1 = missing).
+type ServiceExpected struct {
+	InstalledDigest string   `json:"installed_digest,omitempty"`
+	ExecStart       []string `json:"exec_start,omitempty"`
+	UID             int64    `json:"uid"`
+	GID             int64    `json:"gid"`
 }
 
 // DriftItem is one difference between desired and actual state.
@@ -733,7 +732,6 @@ type ServiceListResult struct {
 
 type StatusResult struct {
 	Services []ServiceInfo `json:"services"`
-	Drift    int           `json:"drift"`
 	Ports    []int         `json:"listening_ports"`
 }
 

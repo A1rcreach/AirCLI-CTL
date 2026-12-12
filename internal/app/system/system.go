@@ -22,7 +22,7 @@ import (
 // table: health reads the other modules' provided queries.
 var Contract = module.Contract{
 	Module:   "system",
-	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "event.log", "notify.notifier"},
+	Requires: []module.Name{"journal.stats", "audit.chain", "event.log", "notify.notifier"},
 	Emits:    []string{"apt", "ctl"},
 }
 
@@ -39,11 +39,7 @@ type PlanLookup interface {
 // AuditChain verifies the audit chain.
 type AuditChain interface {
 	Verify(ctx context.Context) (api.AuditVerifyResult, error)
-}
-
-// DriftCount counts services with drift (and reconciled services).
-type DriftCount interface {
-	DriftCount(ctx context.Context) (drifted, services int, err error)
+	PlanSeq(ctx context.Context, opID string) (int64, error)
 }
 
 // Module is the system use-case module.
@@ -55,7 +51,6 @@ type Module struct {
 	Stats    OpStats
 	Plans    PlanLookup
 	Audit    AuditChain
-	Drift    DriftCount
 	AptGet   string // /usr/bin/apt-get
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
@@ -113,7 +108,11 @@ func (m *Module) planQuery(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error}, nil
+	seq, err := m.Audit.PlanSeq(c.Ctx, op.ID)
+	if err != nil {
+		return nil, err
+	}
+	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error, ExecSeq: seq}, nil
 }
 
 func (m *Module) health(c *module.Call) (any, error) {
@@ -129,9 +128,6 @@ func (m *Module) health(c *module.Call) (any, error) {
 		AuditRecords: chain.Records, AuditChain: "ok"}
 	if !chain.OK {
 		res.AuditChain = fmt.Sprintf("broken at seq %d", chain.BadSeq)
-	}
-	if res.Drift, res.Services, err = m.Drift.DriftCount(c.Ctx); err != nil {
-		return nil, err
 	}
 	return res, nil
 }

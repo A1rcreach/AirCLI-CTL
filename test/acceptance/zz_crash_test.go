@@ -393,8 +393,6 @@ func crashCases(t *testing.T) []crashCase {
 			secretClean()
 			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
 		}, []string{"secret", "delete", "crs"}, nil},
-		// No client can issue reconcile.correct: stopping the unit outside
-		// airctl makes the daemon's reconciler issue it (run is nil).
 		// plan.apply has no CLI command (the CTL service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.
 		{api.OpPlanApply, func(t *testing.T) {
@@ -418,13 +416,6 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("drop-in is the plan's=%v, committed=%v", got == crashDropIn, c)
 			}
 		}},
-		{api.OpReconcileCorrect, func(t *testing.T) {
-			reset("crauto.service")
-			q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
-			q("service", "install", "crauto")
-			q("service", "start", "crauto")
-			q("service", "set-desired", "crauto", "--policy", "auto")
-		}, nil, nil},
 	}
 }
 
@@ -482,14 +473,6 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					if err != nil || !strings.Contains(out, `"ok":true`) {
 						r.Code = 1
 					}
-				} else if c.run == nil {
-					if _, err := units(t).Stop(context.Background(), "crauto.service"); err != nil {
-						t.Fatal(err)
-					}
-					for i := 0; i < 100 && exists(crashFile); i++ {
-						time.Sleep(200 * time.Millisecond)
-					}
-					r.Code = -1 // no client call: the daemon's own loop issued the op
 				} else {
 					r = asIn("adm1", stdin, append(args, "--yes")...)
 				}
@@ -510,8 +493,8 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				if st != "committed" && st != "rolled_back" {
 					t.Fatalf("after recovery the operation is %q", st)
 				}
-				// the restarted loop may legitimately be running a new
-				// correction (recovery rolled the unit back to stopped):
+				// a correction of the CTL reconciler may be running (a
+				// recovered plan can leave a unit off its desired state):
 				// recovery left nothing unfinished once that settles
 				var h api.HealthResult
 				for i := 0; i < 50; i++ {
@@ -658,5 +641,88 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		if strings.Contains(drop, "MaxAuthTries "+c.value) != c.committed {
 			t.Fatalf("%s: drop-in %q, committed=%v", c.point, drop, c.committed)
 		}
+	}
+	// The reconciler's automatic correction: the unit is stopped outside
+	// airctl, the CTL service's pass sends the correction and dies before
+	// or after the plan. Settle closes the request (interrupted, or ok
+	// with the exec_seq of the committed plan); the restarted service's
+	// next pass converges the unit either way.
+	_ = m.ResetFailed(ctx, "crauto.service")
+	q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+	q("service", "install", "crauto")
+	q("service", "start", "crauto")
+	q("service", "set-desired", "crauto", "--policy", "auto")
+	defer func() {
+		_ = as("adm1", "service", "set-desired", "crauto", "--policy", "report", "--yes")
+		q("service", "uninstall", "crauto")
+		q("service", "delete", "crauto")
+		_ = m.ResetFailed(ctx, "crauto.service")
+	}()
+	for _, c := range []struct {
+		point     string
+		committed bool
+	}{{"before", false}, {"after", true}} {
+		before, err := m.Status(ctx, ctlServiceUnit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var head int64
+		for _, d := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1")) {
+			head = d.Seq
+		}
+		if err := os.WriteFile(crashFile, []byte("ctl.plan:"+c.point), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Stop(ctx, "crauto.service"); err != nil {
+			t.Fatal(err)
+		}
+		died := false
+		for i := 0; i < 400 && !died; i++ {
+			st, err := m.Status(ctx, ctlServiceUnit)
+			died = err == nil && (st.ActiveState != "active" || st.MainPID != before.MainPID)
+			if !died {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		_ = os.Remove(crashFile)
+		if !died {
+			t.Fatalf("%s: the CTL service did not reach its crash point", c.point)
+		}
+		ctlUp()
+		var res api.DecisionRecord
+		for i := 0; i < 50 && res.Seq == 0; i++ {
+			recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
+			req := ""
+			for _, d := range recs {
+				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && strings.Contains(d.Reason, "service crauto:") {
+					req = d.RequestID
+					break // the first correction after the round began
+				}
+			}
+			for _, d := range recs {
+				if req != "" && d.RequestID == req && d.Phase == "result" {
+					res = d
+				}
+			}
+			if res.Seq == 0 {
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+		if res.Seq == 0 {
+			t.Fatalf("correction %s: the open request was not settled", c.point)
+		}
+		if c.committed && (res.Outcome != "ok" || res.ExecSeq <= 0) || !c.committed && res.Code != string(api.CodeInterrupted) {
+			t.Fatalf("correction %s: settled as %+v", c.point, res)
+		}
+		for i := 0; i < 100; i++ {
+			if a, _ := unitState(t, "crauto.service"); a == "active" {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if a, _ := unitState(t, "crauto.service"); a != "active" {
+			t.Fatalf("correction %s: crauto.service %s after the restart", c.point, a)
+		}
+		_ = m.ResetFailed(ctx, "crauto.service")
 	}
 }

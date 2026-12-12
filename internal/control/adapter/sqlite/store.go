@@ -3,9 +3,12 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
@@ -124,4 +127,54 @@ func (t *txn) ListAudit(after int64, limit int) ([]audit.Record, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ---- drift ----
+
+func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
+	var st reconcile.State
+	var raw string
+	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt); err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal([]byte(raw), &st.Drift); err != nil {
+		return st, fmt.Errorf("reconcile_drift %s: %w", st.Service, err)
+	}
+	return st, nil
+}
+
+func (t *txn) ListDrift() ([]reconcile.State, error) {
+	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at FROM reconcile_drift ORDER BY service`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []reconcile.State
+	for rows.Next() {
+		st, err := scanDrift(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutDrift(st reconcile.State) error {
+	if st.Drift == nil {
+		st.Drift = []reconcile.Drift{}
+	}
+	b, err := json.Marshal(st.Drift)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`INSERT INTO reconcile_drift(service,fingerprint,drift,since,checked_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(service) DO UPDATE SET fingerprint=excluded.fingerprint, drift=excluded.drift, since=excluded.since, checked_at=excluded.checked_at`,
+		st.Service, st.Fingerprint, string(b), st.Since, st.CheckedAt)
+	return err
+}
+
+func (t *txn) DeleteDrift(svc string) error {
+	_, err := t.exec(`DELETE FROM reconcile_drift WHERE service=?`, svc)
+	return err
 }

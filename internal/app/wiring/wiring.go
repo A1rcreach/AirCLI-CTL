@@ -26,7 +26,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service/approval"
@@ -136,10 +135,6 @@ func Build(d Deps) (*App, error) {
 		{secret.ResolverContract, func(*registry) any {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
 		}},
-		{reconcile.ObserverContract, func(r *registry) any {
-			return &reconcile.Observer{Env: env(reconcile.ObserverContract, r), Backends: d.Backends, Directory: d.Accounts,
-				Procs: d.Procs, Containers: d.Containers}
-		}},
 		{approval.ReaderContract, func(*registry) any {
 			return &approval.Reader{Store: scope(d.Store, func(tx port.Tx) approval.Repo { return tx })}
 		}},
@@ -156,7 +151,6 @@ func Build(d Deps) (*App, error) {
 			return &service.Module{Env: env(service.Contract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) service.Repo { return tx }), Backends: d.Backends, Files: d.Files,
 				Directory: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
-				Drift:     need[service.DriftObserver](r, "reconcile.observer"),
 				Secrets:   need[service.SecretResolver](r, "secret.resolver"),
 				Catalog:   need[*service.Catalog](r, "service.catalog"),
 				Approvals: need[service.Forgetter](r, "approval.forgetter"), Builtins: builtins(d)}
@@ -183,15 +177,10 @@ func Build(d Deps) (*App, error) {
 				Files: d.Files, Units: d.Units, Settings: d.Gateway}
 		}},
 		{sshd.Contract, func(*registry) any { return sshdMachine }},
-		{reconcile.Contract, func(r *registry) any {
-			return &reconcile.Module{Env: env(reconcile.Contract, r), Store: scope(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) reconcile.Repo { return tx }), Backends: d.Backends,
-				Services: need[reconcile.Services](r, "service.catalog"), Observer: need[*reconcile.Observer](r, "reconcile.observer"), Log: d.Log}
-		}},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
-				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
-				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+				Services: need[monitor.Services](r, "service.catalog"),
+				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Catalog: need[observe.Catalog](r, "service.catalog"), Backends: d.Backends, Procs: d.Procs, Containers: d.Containers}
@@ -204,7 +193,7 @@ func Build(d Deps) (*App, error) {
 				Journal: journal.NewScope(j, func(tx port.Tx) port.OwnedRepo { return tx }), Files: d.Files}
 		}},
 		{plan.Contract, func(r *registry) any {
-			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"),
+			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Root: d.Layout.Root, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					sshdMachine}}
@@ -212,7 +201,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), AptGet: d.AptGet, Links: d.Links,
+				AptGet: d.AptGet, Links: d.Links,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}, Settings: d.DaemonSettings}
 		}},
 	}
@@ -244,12 +233,11 @@ func Build(d Deps) (*App, error) {
 		}
 	}
 	svc := built["service"].(*service.Module)
-	rec := built["reconcile"].(*reconcile.Module)
 	sec := built["secret"].(*secret.Module)
 	key := built["sshkey"].(*sshkey.Module)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
-		Watched: svc.WatchedUnits, Reconcile: rec, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Dispatcher: disp, Owned: built["owned"].(*owned.Module),
+		Watched: svc.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
+		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module),
 		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
@@ -337,9 +325,6 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			if (d.Confirm == module.ConfirmUpstream) != (d.Class == access.LinkOnly && d.Effect.Write()) {
 				problems = append(problems, "confirmation tier upstream is for link-only writes, and link-only writes take it: "+string(d.Op))
-			}
-			if (d.Confirm == module.ConfirmInternal) != (d.Class == access.InternalOnly && d.Effect.Write()) {
-				problems = append(problems, "confirmation tier internal is for internal-only writes, and internal-only writes take it: "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

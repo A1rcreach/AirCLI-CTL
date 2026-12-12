@@ -70,10 +70,10 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	if active(t, w, "web.service") != "inactive" {
 		t.Fatal("report policy changed the unit")
 	}
-	var h api.HealthResult
-	w.Must("bob", api.OpSystemHealth, api.Empty{}, &h)
-	if h.Drift != 1 {
-		t.Fatalf("health drift %d", h.Drift)
+	var st api.ReconcileStatusResult // the drift count of the health views
+	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)
+	if st.Drifted != 1 {
+		t.Fatalf("drifted %d", st.Drifted)
 	}
 	if err := desired(t, w, "bob", "web", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
 		t.Fatal(err)
@@ -85,11 +85,13 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	if r := plan(t, w, "bob"); r.Drifted != 0 {
 		t.Fatalf("after auto: %+v", r)
 	}
-	var audit []api.AuditRecord
-	w.Must("alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 50}, &audit)
+	// the CTL service audits the correction as its own action; its result
+	// with the seq of the daemon audit record of its plan.apply
+	var audit []api.DecisionRecord
+	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &audit)
 	found := false
 	for _, a := range audit {
-		if a.Op == "reconcile.correct" && a.Outcome == "ok" && a.OpID != "" && a.User == "internal:reconciler" && a.Rule == "builtin:internal-auto" {
+		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.Via == "internal:reconciler" {
 			found = true
 		}
 	}
@@ -234,7 +236,7 @@ func TestReconcilePorts(t *testing.T) {
 	}
 	var si api.ServiceInfo
 	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "net"}, &si)
-	if strings.Join(si.DependsOn, ",") != "db.service" || len(si.Drift) != 2 {
+	if strings.Join(si.DependsOn, ",") != "db.service" {
 		t.Fatalf("status %+v", si)
 	}
 }
@@ -330,6 +332,7 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 	// deleting the service drops its drift state
 	w.Must("bob", api.OpServiceUninstall, api.NameParams{Name: "web"}, nil)
 	w.Must("bob", api.OpServiceDelete, api.NameParams{Name: "web"}, nil)
+	w.Pass(ctx) // service.deleted triggers it in the service
 	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)
 	if len(st.Services) != 0 {
 		t.Fatalf("drift outlived the service: %+v", st)

@@ -27,7 +27,7 @@ import (
 var Contract = module.Contract{
 	Module:   "service",
 	Owns:     []string{"ServiceRepo"},
-	Requires: []module.Name{"service.catalog", "approval.forgetter", "secret.resolver", "reconcile.observer"},
+	Requires: []module.Name{"service.catalog", "approval.forgetter", "secret.resolver"},
 	Provides: []module.Name{"service.redeliverer"},
 	Emits:    []string{"service"},
 }
@@ -49,11 +49,6 @@ type SecretResolver interface {
 	Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error)
 }
 
-// DriftObserver compares records with the live state (for status/list).
-type DriftObserver interface {
-	DriftFields(ctx context.Context, recs []svc.Record, approvals map[string][]string) (map[string][]string, error)
-}
-
 // Module is the service use-case module.
 type Module struct {
 	Env       module.Env
@@ -65,7 +60,6 @@ type Module struct {
 	Dropped   port.Dropped
 	Ports     port.Ports
 	HostUnits port.UnitObserver
-	Drift     DriftObserver
 	Secrets   SecretResolver
 	Catalog   *Catalog
 	Approvals Forgetter

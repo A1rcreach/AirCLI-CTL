@@ -47,6 +47,8 @@ type Dispatcher struct {
 	Authz  Authorizer
 	Audit  Auditor
 	Daemon Daemon
+	// IDs names the control plane's own actions (Internal).
+	IDs interface{ New() string }
 	// WebReadOnly refuses every write that comes in over the web.
 	WebReadOnly bool
 }
@@ -219,6 +221,29 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, execSeq in
 		return api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")
 	}
 	return nil
+}
+
+// Internal runs one of the control plane's own actions (the reconciler's
+// automatic corrections) with the two audit records of a request: an
+// allowed intent under rule builtin:<who>, then the result with the
+// exec_log seq of the plan it sent. It is no request: the action is
+// decided by its own rules (the auto policy), not by an account's
+// permissions; the audit records say who did it (via internal:<who>).
+func (d *Dispatcher) Internal(ctx context.Context, who, op, reason string, fn func(c *module.Call) error) error {
+	id := d.IDs.New()
+	intent := audit.Record{Phase: audit.Intent, RequestID: id, Via: "internal:" + who, Op: op, Decision: "allow",
+		Rule: "builtin:" + who, Reason: reason}
+	sum := sha256.Sum256([]byte(op + "\n" + reason))
+	intent.Request = hex.EncodeToString(sum[:])
+	if _, err := d.Audit.Append(ctx, intent); err != nil {
+		return api.Errorf(api.CodeInternal, "audit unavailable: %s refused", op)
+	}
+	c := &module.Call{Ctx: ctx, Caller: module.Caller{Via: intent.Via}, RequestID: id}
+	_, err := safe(func(c *module.Call) (any, error) { return nil, fn(c) }, c)
+	if aerr := d.result(ctx, intent, c.ExecSeq, err); aerr != nil && err == nil {
+		err = aerr
+	}
+	return err
 }
 
 // Code is the API code of an error.

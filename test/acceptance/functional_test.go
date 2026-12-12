@@ -88,8 +88,11 @@ func TestF_SVC_8_Contract(t *testing.T) {
 		t.Fatalf("after enable: %s", f)
 	}
 	sh := decode[api.ServiceShowResult](t, ok(t, "bob", "service", "show", "ct"))
-	if sh.Stale || sh.Spec.Desired.Enabled == nil || !*sh.Spec.Desired.Enabled || len(sh.Info.Drift) != 0 {
+	if sh.Stale || sh.Spec.Desired.Enabled == nil || !*sh.Spec.Desired.Enabled {
 		t.Fatalf("show after enable: %+v", sh)
+	}
+	if st := decode[api.ReconcileStatusResult](t, ok(t, "bob", "reconcile", "status", "ct")); st.Drifted != 0 {
+		t.Fatalf("drift after enable: %+v", st)
 	}
 	ok(t, "alice", "service", "stop", "ct", "--yes")
 	ok(t, "alice", "service", "uninstall", "ct", "--yes")
@@ -370,8 +373,7 @@ func TestF_EVT_1_Follow(t *testing.T) {
 
 func TestF_HLT_1_Health(t *testing.T) {
 	h := decode[api.HealthResult](t, ok(t, "bob", "health"))
-	list := decode[api.ServiceListResult](t, ok(t, "bob", "service", "list"))
-	if h.Services != len(list.Services) || h.Unfinished != 0 || h.AuditChain != "ok" {
-		t.Fatalf("%+v vs %d services", h, len(list.Services))
+	if h.Unfinished != 0 || h.AuditChain != "ok" {
+		t.Fatalf("%+v", h)
 	}
 }

@@ -187,7 +187,7 @@ func runDaemon(configPath, listen string) error {
 	if err := a.core.Scheduler.Recover(ctx); err != nil {
 		return err
 	}
-	a.core.Scheduler.Start(ctx, cfg.ReconcileEvery())
+	a.core.Scheduler.Start(ctx)
 	var ln *net.UnixListener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)
@@ -332,7 +332,7 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, keys *linkkey.Ke
 
 // daemonSettings are the daemon's configured settings.
 func daemonSettings(cfg install.Config) api.DaemonSettings {
-	s := api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir, ReconcileIntervalSeconds: cfg.ReconcileInterval}
+	s := api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir}
 	if w := cfg.Web; w != nil {
 		s.CTLUnit, s.CTLUser = w.CTLUnit, w.DelegateUser
 	}

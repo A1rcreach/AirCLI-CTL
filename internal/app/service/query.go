@@ -22,24 +22,11 @@ func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Appr
 	return m.Catalog.All(ctx)
 }
 
-// drift returns the drifted fields per service among recs.
-func (m *Module) drift(ctx context.Context, recs []svc.Record, apps map[string]svc.Approvals) map[string][]string {
-	ks := make(map[string][]string, len(apps))
-	for n, a := range apps {
-		ks[n] = a.Kinds()
-	}
-	d, err := m.Drift.DriftFields(ctx, recs, ks)
-	if err != nil {
-		return map[string][]string{}
-	}
-	return d
-}
-
-// info builds the API view of a record including live state and drift.
-func (m *Module) info(ctx context.Context, r svc.Record, apps svc.Approvals, drift map[string][]string) api.ServiceInfo {
+// info builds the API view of a record including live state.
+func (m *Module) info(ctx context.Context, r svc.Record, apps svc.Approvals) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Backend: string(s.Backend), Unit: s.Unit.Name,
-		Installed: r.Installed, Revision: r.Revision, Privileged: !m.plain(r, apps), Note: r.Note, Drift: drift[s.Name],
+		Installed: r.Installed, Revision: r.Revision, Privileged: !m.plain(r, apps), Note: r.Note,
 		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
 	if r.Origin == svc.OriginRegistered {
 		si.Target = strings.Join(s.Monitor.Paths, ",")
@@ -71,11 +58,10 @@ func (m *Module) list(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	drift := m.drift(c.Ctx, recs, apps)
 	out := api.ServiceListResult{Services: []api.ServiceInfo{}}
 	byUnit := map[string]string{}
 	for _, r := range recs {
-		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name()], drift))
+		out.Services = append(out.Services, m.info(c.Ctx, r, apps[r.Name()]))
 		if r.UnitName() != "" {
 			byUnit[r.UnitName()] = string(r.Origin)
 		}
@@ -103,7 +89,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]svc.Approvals{name: apps})), nil
+	return m.info(c.Ctx, rec, apps), nil
 }
 
 // show returns the contract, its facts and whether the installed artifact
@@ -115,8 +101,8 @@ func (m *Module) show(c *module.Call) (any, error) {
 		return nil, err
 	}
 	f := svc.Classify(rec, apps.Kinds(), m.Env.Ops())
-	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps, m.drift(c.Ctx, []svc.Record{rec}, map[string]svc.Approvals{name: apps})), Spec: SpecToAPI(rec.Spec),
-		Plain: f.Plain, Approvals: f.Approvals}
+	res := api.ServiceShowResult{Info: m.info(c.Ctx, rec, apps), Spec: SpecToAPI(rec.Spec),
+		Plain: f.Plain, Approvals: f.Approvals, Expected: m.expected(rec)}
 	if rec.Origin != svc.OriginRegistered {
 		if b, err := m.backend(rec); err == nil {
 			if art, err := m.render(c.Ctx, b, rec.Spec); err == nil {
@@ -126,6 +112,26 @@ func (m *Module) show(c *module.Call) (any, error) {
 		}
 	}
 	return res, nil
+}
+
+// expected renders what the installed record means on this machine.
+func (m *Module) expected(rec svc.Record) api.ServiceExpected {
+	e := api.ServiceExpected{UID: -1, GID: -1}
+	if rec.Installed {
+		e.InstalledDigest = rec.ArtifactDigest
+		if rec.Origin != svc.OriginRegistered {
+			e.ExecStart = svc.LaunchArgv(m.Env.Layout.Root, m.Env.CredExec, rec.Spec)
+		}
+	}
+	if run := rec.Spec.Run; run.User != "" {
+		if u, err := m.Directory.User(run.User); err == nil {
+			e.UID = int64(u.UID)
+		}
+		if g, err := m.Directory.Group(run.Group); err == nil {
+			e.GID = int64(g.GID)
+		}
+	}
+	return e
 }
 
 // WatchedUnits returns units of services with a unit (for the event watcher).
@@ -149,13 +155,9 @@ func (m *Module) statusAll(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	drift := m.drift(c.Ctx, recs, apps)
 	res := api.StatusResult{Services: []api.ServiceInfo{}, Ports: []int{}}
 	for _, r := range recs {
-		si := m.info(c.Ctx, r, apps[r.Name()], drift)
-		if len(si.Drift) > 0 {
-			res.Drift++
-		}
+		si := m.info(c.Ctx, r, apps[r.Name()])
 		res.Services = append(res.Services, si)
 	}
 	if m.Ports != nil {

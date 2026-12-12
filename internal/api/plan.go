@@ -90,14 +90,24 @@ type PlanQueryParams struct {
 }
 
 // PlanStatus is what became of a plan: the journal operation it started
-// and its state (planned … committed, rolled_back). ExecSeq is the
-// daemon's exec_log record of the plan, 0 while there is none.
+// and its state (planned … committed, rolled_back). ExecSeq is the seq
+// of the daemon's audit record of the plan.apply request that ran it, 0
+// while there is none.
 type PlanStatus struct {
 	Key     string `json:"idempotency_key"`
 	OpID    string `json:"op_id"`
 	State   string `json:"state"`
 	ExecSeq int64  `json:"exec_seq"`
 	Error   string `json:"error,omitempty"`
+}
+
+// WithExecSeq sets the seq of the daemon's audit record of the plan's
+// request, unless the status has one (a repeated key reports the first).
+func (s PlanStatus) WithExecSeq(seq int64) any {
+	if s.ExecSeq == 0 {
+		s.ExecSeq = seq
+	}
+	return s
 }
 
 // ValidKey reports whether k is an idempotency key: 8 to 128 characters

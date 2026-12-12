@@ -14,8 +14,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// R-*: desired vs actual state against real systemd. The daemon runs the
-// reconcile loop every 3 s (harness config) and on D-Bus signals.
+// R-*: desired vs actual state against real systemd. The CTL service
+// reconciles: a pass on every daemon event (unit signals, owned drift,
+// service changes), compared through state.service, corrections sent as
+// plans; the fallback pass (reconcile.fallback_seconds) is not needed here.
 
 // listenHelper is the service body for R-3: `helper accept-listen PORT`.
 func listenHelper(port string) int {
@@ -148,14 +150,29 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 	if !eventSeen(t, "reconcile.corrected", "r1") || !eventSeen(t, "reconcile.drift", "r1") {
 		t.Fatal("no reconcile.drift / reconcile.corrected events for r1")
 	}
+	// the CTL service audits each correction as its own action; the
+	// result names the daemon's audit record of the plan it sent
+	recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
+	mine := map[string]bool{}
+	for _, d := range recs {
+		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.Via == "internal:reconciler" && strings.Contains(d.Reason, "service r1:") {
+			mine[d.RequestID] = true
+		}
+	}
+	plans := map[int64]bool{}
+	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "500")) {
+		if a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" {
+			plans[a.Seq] = true
+		}
+	}
 	n := 0
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "200")) {
-		if a.Op == "reconcile.correct" && strings.Contains(a.Reason, "r1") && a.Outcome == "ok" && a.UID == 0 && a.OpID != "" {
+	for _, d := range recs {
+		if mine[d.RequestID] && d.Phase == "result" && d.Outcome == "ok" && plans[d.ExecSeq] {
 			n++
 		}
 	}
 	if n < 2 {
-		t.Fatalf("audit has %d reconcile.correct records for r1", n)
+		t.Fatalf("authorization audit has %d settled corrections of r1 tied to a plan.apply", n)
 	}
 	// airctl's own stop is intent, not drift.
 	ok(t, "alice", "service", "stop", "r1", "--yes")

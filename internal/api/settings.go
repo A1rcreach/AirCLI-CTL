@@ -66,10 +66,9 @@ type SystemSettingsResult struct {
 
 // DaemonSettings are the daemon's own settings.
 type DaemonSettings struct {
-	Root                     string `json:"root"`
-	Socket                   string `json:"socket"`
-	UnitDir                  string `json:"unit_dir"`
-	ReconcileIntervalSeconds int    `json:"reconcile_interval_seconds"`
+	Root    string `json:"root"`
+	Socket  string `json:"socket"`
+	UnitDir string `json:"unit_dir"`
 	// CTLUnit and CTLUser are the daemon's view of the CTL service
 	// (web.ctl_unit, web.delegate_user; "" without a web section).
 	CTLUnit string `json:"ctl_unit"`

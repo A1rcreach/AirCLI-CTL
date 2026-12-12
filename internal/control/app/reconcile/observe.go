@@ -1,0 +1,167 @@
+package reconcile
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"path"
+	"sort"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// subject is one reconciled service: desired, observed, drift.
+type subject struct {
+	rec    dr.Record
+	target dr.Target
+	drift  []dr.Drift
+	fp     string
+}
+
+// reconciled: installed managed/adopted services and registrations.
+// Prepared records have no runtime state to converge yet.
+func reconciled(r dr.Record) bool { return r.Origin == dr.OriginRegistered || r.Installed }
+
+// snapshot observes the named services (every reconciled one when names
+// is empty) through state.service and computes their drift.
+func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error) {
+	all, err := m.Services.Services(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]dr.Record{}
+	for _, s := range all {
+		byName[s.Record.Name] = s.Record
+	}
+	var sel []dr.Record
+	if len(names) == 0 {
+		for _, s := range all {
+			if reconciled(s.Record) {
+				sel = append(sel, s.Record)
+			}
+		}
+	} else {
+		seen := map[string]bool{}
+		for _, n := range names {
+			if err := policy.ValidServiceName(n); err != nil {
+				return nil, err
+			}
+			r, ok := byName[n]
+			if !ok {
+				return nil, fault.New(fault.NotFound, "service %s is not registered", n)
+			}
+			if !reconciled(r) {
+				return nil, fault.New(fault.Conflict, "service %s is not installed; there is nothing to reconcile", n)
+			}
+			if !seen[n] {
+				seen[n] = true
+				sel = append(sel, r)
+			}
+		}
+	}
+	sort.Slice(sel, func(i, j int) bool { return sel[i].Name < sel[j].Name })
+	if len(sel) == 0 {
+		return nil, nil
+	}
+	want := make([]string, len(sel))
+	for i, r := range sel {
+		want[i] = r.Name
+	}
+	st, err := m.Machine.StateService(ctx, want)
+	if err != nil {
+		return nil, err
+	}
+	obs := map[string]api.ServiceObservation{}
+	for _, o := range st.Services {
+		obs[o.Name] = o
+	}
+	listeners := map[int][]dr.Owner{}
+	for _, l := range st.Listeners {
+		listeners[l.Port] = append(listeners[l.Port], dr.Owner{PID: l.PID, UID: l.UID, Unit: l.Unit})
+	}
+	out := make([]subject, 0, len(sel))
+	for _, r := range sel {
+		t := dr.TargetFrom(r)
+		o := observed(r, t, obs[r.Name])
+		if len(r.Ports) > 0 {
+			o.Listeners = map[int][]dr.Owner{}
+			for _, p := range r.Ports {
+				if ows := listeners[p]; len(ows) > 0 {
+					o.Listeners[p] = ows
+				}
+			}
+		}
+		if len(r.Containers) > 0 {
+			o.Containers = map[string]bool{}
+			for _, c := range r.Containers {
+				o.Containers[c] = st.Containers[c]
+			}
+		}
+		out = append(out, subject{rec: r, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o)})
+	}
+	return out, nil
+}
+
+// observed converts the daemon's machine facts into the domain's.
+// Services without a unit or process to watch have only their monitor
+// scope observed.
+func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
+	var o dr.Observed
+	if r.Unit == "" && !t.Process {
+		return o
+	}
+	o.ActiveState, o.SubState, o.UnitFileState = ob.ActiveState, ob.SubState, ob.UnitFileState
+	o.ExecStart, o.User, o.Group, o.MainPID = ob.ExecStart, ob.User, ob.Group, ob.MainPID
+	if r.Unit != "" {
+		o.LoadState = ob.LoadState
+		if !ob.Present {
+			o.LoadState = "not-found"
+		}
+		o.DropIns = unitDropIns(r.Unit, ob.DropIns)
+		if t.Rendered {
+			if ob.ArtifactDigest != "" {
+				o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
+			} else {
+				o.UnitFile = dr.FileMissing
+			}
+		}
+	}
+	if p := ob.Process; p != nil {
+		o.Process = &dr.Process{PID: p.PID, UID: p.UID, GID: p.GID, Unit: p.Unit}
+	}
+	return o
+}
+
+// unitDropIns keeps drop-ins specific to the unit (<dir>/<unit>.d/*.conf);
+// vendor-wide drop-ins such as service.d/ apply to every unit and are not
+// drift of this one.
+func unitDropIns(unit string, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if path.Base(path.Dir(p)) == unit+".d" {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// digest binds a plan to the fingerprints of its services.
+func digest(subs []subject) string {
+	h := sha256.New()
+	for _, s := range subs {
+		h.Write([]byte(s.rec.Name + "=" + s.fp + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func scope(subs []subject) []string {
+	out := make([]string, len(subs))
+	for i, s := range subs {
+		out[i] = s.rec.Name
+	}
+	return out
+}

@@ -66,12 +66,12 @@ func (e *env) passwd() *cobra.Command {
 
 func (e *env) status() *cobra.Command {
 	var watch bool
-	c := &cobra.Command{Use: "status", Short: "managed services, live state and drift", Args: cobra.NoArgs,
+	c := &cobra.Command{Use: "status", Short: "managed services and live state", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.StatusResult
 			if err := e.call(api.OpSystemStatus, api.Empty{}, &r, func() {
 				e.renderServices(r.Services)
-				fmt.Fprintf(e.out, "drift: %d  listening ports: %v\n", r.Drift, r.Ports)
+				fmt.Fprintf(e.out, "listening ports: %v (drift: airctl reconcile status)\n", r.Ports)
 			}); err != nil || !watch {
 				return err
 			}
@@ -614,7 +614,6 @@ func (e *env) systemCmd() *cobra.Command {
 			return e.call(api.OpSystemSettingsShow, api.Empty{}, &r, func() {
 				d, c := r.Daemon, r.CTL
 				rows := [][]string{{"daemon", "root", d.Root}, {"daemon", "socket", d.Socket}, {"daemon", "unit_dir", d.UnitDir},
-					{"daemon", "reconcile_interval_seconds", fmt.Sprint(d.ReconcileIntervalSeconds)},
 					{"daemon", "ctl_unit", d.CTLUnit}, {"daemon", "ctl_user", d.CTLUser},
 					{"ctl", "configured", fmt.Sprint(c.Configured)}}
 				if c.Configured {

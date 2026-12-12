@@ -43,10 +43,6 @@ func TestP_PolicyGrants(t *testing.T) {
 	if ex := decode[api.PolicyExplainResult](t, ok(t, "bob", "policy", "explain", "service.stop", "pg1")); ex.Decision.Allow {
 		t.Fatalf("bob explain: %+v", ex)
 	}
-	// clients can never issue the reconciler's internal operation
-	if r := raw(t, "root", `{"id":"1","op":"reconcile.correct","params":{"name":"pg1","actions":["start"]}}`); r.OK || r.Error.Code != api.CodeDenied {
-		t.Fatalf("root reconcile.correct: %+v", r)
-	}
 	// revoke takes effect on the next request
 	ok(t, "adm1", "policy", "role", "create", "bobrole", "--yes")
 	ok(t, "adm1", "identity", "account", "set-role", "bob", "bobrole", "--yes")

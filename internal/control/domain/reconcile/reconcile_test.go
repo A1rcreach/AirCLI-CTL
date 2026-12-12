@@ -3,15 +3,13 @@ package reconcile
 import (
 	"strings"
 	"testing"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 )
 
 func target() Target {
-	return Target{Name: "web", Origin: service.OriginManaged, Unit: "web.service", Revision: 3, Rendered: true,
+	return Target{Name: "web", Origin: OriginManaged, Unit: "web.service", Revision: 3, Rendered: true,
 		UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/server/web/run", "--port", "8080"},
 		User: "ops", Group: "ops", UID: 1001, GID: 1001, Plain: true,
-		Desired: service.Desired{State: service.RunRunning, Enabled: service.Bool(true), Policy: service.PolicyReport},
+		Desired: Desired{State: RunRunning, Enabled: Bool(true), Policy: PolicyReport},
 		Ports:   []int{8080}}
 }
 
@@ -40,22 +38,22 @@ func TestDiff(t *testing.T) {
 		{"stopped outside airctl", nil, func(o *Observed) {
 			o.ActiveState, o.SubState, o.Process, o.Listeners = "inactive", "dead", nil, nil
 		}, []want{{"state", ActStart, RiskLow, PermitReport, false}, {"port:8080", ActInvestigate, RiskMedium, PermitReport, false}}},
-		{"stopped, policy auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
+		{"stopped, policy auto", func(t *Target) { t.Desired.Policy = PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process = "inactive", "dead", nil },
 			[]want{{"state", ActStart, RiskLow, PermitAuto, false}}},
 		{"stopped, policy auto, not plain", func(t *Target) {
-			t.Desired.Policy, t.Plain, t.Ports = service.PolicyAuto, false, nil
+			t.Desired.Policy, t.Plain, t.Ports = PolicyAuto, false, nil
 		}, func(o *Observed) { o.ActiveState, o.Process = "inactive", nil },
 			[]want{{"state", ActStart, RiskLow, PermitApply, false}}},
-		{"failed is medium and never auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
+		{"failed is medium and never auto", func(t *Target) { t.Desired.Policy = PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process = "failed", "failed", nil },
 			[]want{{"state", ActStart, RiskMedium, PermitApply, false}}},
 		{"transitional states are not drift", nil, func(o *Observed) { o.ActiveState = "activating" }, nil},
-		{"running but desired stopped", func(t *Target) { t.Desired.State = service.RunStopped; t.Desired.Policy = service.PolicyAuto },
+		{"running but desired stopped", func(t *Target) { t.Desired.State = RunStopped; t.Desired.Policy = PolicyAuto },
 			nil, []want{{"state", ActStop, RiskMedium, PermitApply, false}}},
-		{"disabled outside airctl, auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto }, func(o *Observed) { o.UnitFileState = "disabled" },
+		{"disabled outside airctl, auto", func(t *Target) { t.Desired.Policy = PolicyAuto }, func(o *Observed) { o.UnitFileState = "disabled" },
 			[]want{{"enabled", ActEnable, RiskLow, PermitAuto, false}}},
-		{"enabled but desired disabled", func(t *Target) { t.Desired.Enabled = service.Bool(false); t.Desired.Policy = service.PolicyApply },
+		{"enabled but desired disabled", func(t *Target) { t.Desired.Enabled = Bool(false); t.Desired.Policy = PolicyApply },
 			nil, []want{{"enabled", ActDisable, RiskLow, PermitApply, false}}},
 		{"masked", nil, func(o *Observed) { o.UnitFileState = "masked" }, []want{{"enabled", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"static cannot be enabled", nil, func(o *Observed) { o.UnitFileState = "static" }, []want{{"enabled", ActInvestigate, RiskMedium, PermitReport, false}}},
@@ -63,11 +61,11 @@ func TestDiff(t *testing.T) {
 		{"unit file unreadable", nil, func(o *Observed) { o.UnitFile = FileUnreadable }, []want{{"unit.file", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"unit file modified", nil, func(o *Observed) { o.UnitDigest = "bbbbbbbbbbbbbbbb" }, []want{{"unit.file", ActReinstall, RiskHigh, PermitReport, false}}},
 		{"unit load error", nil, func(o *Observed) { o.LoadState = "bad-setting" }, []want{{"unit.load", ActInvestigate, RiskHigh, PermitReport, false}}},
-		{"drop-in override", nil, func(o *Observed) { o.DropIns = []string{"/etc/systemd/system/web.service.d/x.conf"} },
+		{"drop-in override", nil, func(o *Observed) { o.DropIns = []string{"/etc/systemd/system/web.d/x.conf"} },
 			[]want{{"unit.dropins", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"exec_start changed", nil, func(o *Observed) { o.ExecStart = []string{"/bin/evil"} },
 			[]want{{"exec_start", ActInvestigate, RiskHigh, PermitReport, false}}},
-		{"configured user differs", func(t *Target) { t.Desired.Policy = service.PolicyAuto }, func(o *Observed) { o.User, o.Group = "alice", "alice" },
+		{"configured user differs", func(t *Target) { t.Desired.Policy = PolicyAuto }, func(o *Observed) { o.User, o.Group = "alice", "alice" },
 			[]want{{"run_as.user", ActInvestigate, RiskHigh, PermitReport, false}, {"run_as.group", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"User= unset means root", nil, func(o *Observed) { o.User = "" }, []want{{"run_as.user", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"process runs as another uid", nil, func(o *Observed) { o.Process.UID, o.Process.GID = 0, 0 },
@@ -86,25 +84,25 @@ func TestDiff(t *testing.T) {
 			o.Listeners[8080] = append(o.Listeners[8080], Owner{PID: 1, Unit: "init.scope"})
 		}, nil},
 		{"port not listening", nil, func(o *Observed) { o.Listeners = nil }, []want{{"port:8080", ActInvestigate, RiskMedium, PermitReport, false}}},
-		{"high risk blocks start even under auto", func(t *Target) { t.Desired.Policy = service.PolicyAuto; t.Ports = nil },
+		{"high risk blocks start even under auto", func(t *Target) { t.Desired.Policy = PolicyAuto; t.Ports = nil },
 			func(o *Observed) { o.ActiveState, o.SubState, o.Process, o.User = "inactive", "dead", nil, "root" },
 			[]want{{"run_as.user", ActInvestigate, RiskHigh, PermitReport, false}, {"state", ActStart, RiskLow, PermitReport, true}}},
-		{"high risk does not block stop", func(t *Target) { t.Desired.State = service.RunStopped; t.Desired.Policy = service.PolicyApply },
-			func(o *Observed) { o.DropIns = []string{"/run/systemd/system/web.service.d/y.conf"} },
+		{"high risk does not block stop", func(t *Target) { t.Desired.State = RunStopped; t.Desired.Policy = PolicyApply },
+			func(o *Observed) { o.DropIns = []string{"/run/systemd/system/web.d/y.conf"} },
 			[]want{{"unit.dropins", ActInvestigate, RiskHigh, PermitReport, false}, {"state", ActStop, RiskMedium, PermitApply, false}}},
 		{"registration: unit missing, never changed", func(t *Target) {
-			*t = Target{Name: "ext", Origin: service.OriginRegistered, Unit: "ext.service", UID: -1, GID: -1,
-				Ports: []int{9000}, Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyReport}}
+			*t = Target{Name: "ext", Origin: OriginRegistered, Unit: "ext.service", UID: -1, GID: -1,
+				Ports: []int{9000}, Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{LoadState: "not-found"} },
 			[]want{{"unit", ActInvestigate, RiskHigh, PermitReport, false}, {"port:9000", ActInvestigate, RiskMedium, PermitReport, false}}},
 		{"registration stopped: start is reported only", func(t *Target) {
-			*t = Target{Name: "ext", Origin: service.OriginRegistered, Unit: "ext.service",
-				Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyAuto}}
+			*t = Target{Name: "ext", Origin: OriginRegistered, Unit: "ext.service",
+				Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) { *o = Observed{LoadState: "loaded", ActiveState: "inactive", SubState: "dead"} },
 			[]want{{"state", ActStart, RiskLow, PermitReport, false}}},
 		{"registration without unit: containers and any listener", func(t *Target) {
-			*t = Target{Name: "comp", Origin: service.OriginRegistered, Containers: []string{"b", "a"},
-				Ports: []int{9001}, Desired: service.Desired{Policy: service.PolicyReport}}
+			*t = Target{Name: "comp", Origin: OriginRegistered, Containers: []string{"b", "a"},
+				Ports: []int{9001}, Desired: Desired{Policy: PolicyReport}}
 		}, func(o *Observed) {
 			*o = Observed{Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}, Containers: map[string]bool{"b": true}}
 		}, []want{{"container:a", ActInvestigate, RiskMedium, PermitReport, false}}},
@@ -149,7 +147,7 @@ func TestFingerprint(t *testing.T) {
 		"process uid":  func(_ *Target, o *Observed) { o.Process.UID = 0 },
 		"port owner":   func(_ *Target, o *Observed) { o.Listeners[8080][0].Unit = "x.service" },
 		"revision":     func(t *Target, _ *Observed) { t.Revision++ },
-		"policy":       func(t *Target, _ *Observed) { t.Desired.Policy = service.PolicyApply },
+		"policy":       func(t *Target, _ *Observed) { t.Desired.Policy = PolicyApply },
 	} {
 		tg, ob := target(), observed()
 		mut(&tg, &ob)
@@ -173,23 +171,20 @@ func TestExecutableAndSummary(t *testing.T) {
 }
 
 func TestTargetFrom(t *testing.T) {
-	r := service.Record{Origin: service.OriginManaged, Installed: true, Revision: 4, ArtifactDigest: "d",
-		Spec: service.Spec{Name: "web", Kind: "server", Run: service.RunIdentity{User: "ops", Group: "ops"},
-			Exec:    service.Exec{Argv: []string{"run", "-v"}},
-			Unit:    service.UnitConfig{Name: "web.service"},
-			Monitor: service.MonitorScope{Ports: []int{80}, Containers: []string{"c"}},
-			Desired: service.Desired{State: service.RunRunning, Policy: service.PolicyAuto}}}
-	tg := TargetFrom(r, service.Facts{Plain: true}, Resolved{UID: 7, GID: 8}, "/aircreach", "/usr/local/bin/airctl")
+	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d", Backend: "systemd",
+		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/server/web/run", "-v"},
+		Ports: []int{80}, Containers: []string{"c"}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
+	tg := TargetFrom(r)
 	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
 		tg.Ports[0] != 80 || tg.Containers[0] != "c" || !tg.Plain || tg.Unit != "web.service" {
 		t.Fatalf("%+v", tg)
 	}
-	r.Origin, r.Installed = service.OriginRegistered, false
-	if tg := TargetFrom(r, service.Facts{}, Resolved{UID: 7, GID: 8}, "/aircreach", "/usr/local/bin/airctl"); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
+	r.Origin, r.Installed = OriginRegistered, false
+	if tg := TargetFrom(r); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
 		t.Fatalf("registered: %+v", tg)
 	}
-	r.Spec.Backend, r.Spec.Unit.Name, r.Spec.Run, r.Spec.Monitor = service.BackendNohup, "", service.RunIdentity{}, service.MonitorScope{}
-	tg = TargetFrom(r, service.Facts{}, Resolved{UID: -1, GID: -1}, "/aircreach", "/usr/local/bin/airctl")
+	r.Backend, r.Unit, r.User, r.Group, r.Ports, r.Containers = BackendNohup, "", "", "", nil, nil
+	tg = TargetFrom(r)
 	if !tg.Process || tg.User != "" {
 		t.Fatalf("nohup: %+v", tg)
 	}

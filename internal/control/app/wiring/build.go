@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/settings"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -32,6 +33,8 @@ type Daemon interface {
 	policy.Classes
 	machine.Link
 	sshd.State
+	reconcile.Machine
+	reconcile.Records
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -62,6 +65,7 @@ type App struct {
 	Identity   *identity.Module
 	Notify     *notify.Module
 	Feed       *feed.Reader
+	Reconcile  *reconcile.Module
 	// Audit is the control plane's audit chain.
 	Audit *audit.Log
 	// Planner sends the business operations' plans.
@@ -121,9 +125,12 @@ func Build(d Deps) (*App, error) {
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
-	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
+	disp := &dispatch.Dispatcher{Authz: az, Audit: log, IDs: d.IDs,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog)
+	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
+		Services: reconcile.LinkServices{Daemon: d.Daemon}, Machine: d.Daemon, Planner: planner, Internal: disp,
+		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
+	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec)
 	if err != nil {
 		return nil, err
 	}
@@ -131,9 +138,9 @@ func Build(d Deps) (*App, error) {
 		return nil, err
 	}
 	disp.Ops = ops
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, id, logOr(d.Log)),
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, id, rec, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

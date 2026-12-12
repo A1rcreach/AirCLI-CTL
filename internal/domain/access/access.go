@@ -37,9 +37,6 @@ type Subject struct {
 	// Host is the host account the subject is bound to ("" if none): it
 	// owns host resources (the host user itself, its SSH keys).
 	Host string
-	// Internal names a background loop of the daemon itself ("reconciler",
-	// "monitor"); empty for external requests.
-	Internal string
 	// Delegate is the account that acted for User ("" = direct).
 	Delegate string
 	// Via is the channel the request names ("web"); an annotation only.
@@ -65,9 +62,6 @@ const (
 
 // BuiltinRole reports whether name is a built-in role.
 func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMember }
-
-// Internal returns the subject of a daemon background loop.
-func Internal(name string) Subject { return Subject{User: "internal:" + name, Internal: name} }
 
 // Name is the subject as recorded in audit and journal.
 func (s Subject) Name() string { return s.User }
@@ -127,7 +121,7 @@ const (
 type Decision struct {
 	Allow bool
 	// Rule is the matched rule: "builtin:admin", "builtin:self",
-	// "builtin:public-read", "builtin:internal-auto", "grant:<id>",
+	// "builtin:public-read", "grant:<id>",
 	// "default-deny".
 	Rule   string
 	Reason string

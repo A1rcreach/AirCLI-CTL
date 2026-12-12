@@ -45,14 +45,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	drift, err := m.Drift.Drift(c.Ctx, p.Name)
-	if err != nil {
-		return nil, err
-	}
 	in := dm.CheckInput{Service: p.Name, Ports: rec.Spec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
-	for _, d := range drift {
-		in.Drift = append(in.Drift, d.Field+": "+d.Actual)
-	}
 	unit := rec.UnitName()
 	if unit != "" && m.Units != nil {
 		before, err := m.Units.Status(c.Ctx, unit)

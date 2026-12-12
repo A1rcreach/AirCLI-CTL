@@ -108,6 +108,10 @@ func (m *Module) Scan(ctx context.Context) error {
 }
 
 // Run scans every interval until ctx ends.
+// ScanEvery is the period of the drift scan (the CTL service's fallback
+// reconcile pass runs at the same rhythm by default).
+const ScanEvery = 10 * time.Minute
+
 func (m *Module) Run(ctx context.Context, every time.Duration, log func(error)) {
 	t := time.NewTicker(every)
 	defer t.Stop()

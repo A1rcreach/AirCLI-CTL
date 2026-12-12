@@ -15,7 +15,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
@@ -49,11 +48,6 @@ CREATE TABLE approvals(
   reason TEXT NOT NULL,
   approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE drift_state(
-  service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
-  fingerprint TEXT NOT NULL,
-  drift TEXT NOT NULL,
-  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -460,61 +454,6 @@ func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
 	return out, rows.Err()
 }
 
-// ---- drift ----
-
-func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
-	var st reconcile.State
-	var raw string
-	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt); err != nil {
-		return st, err
-	}
-	if err := json.Unmarshal([]byte(raw), &st.Drift); err != nil {
-		return st, fmt.Errorf("drift_state %s: %w", st.Service, err)
-	}
-	return st, nil
-}
-
-func (t *txn) GetDrift(svc string) (reconcile.State, error) {
-	st, err := scanDrift(t.tx.QueryRow(`SELECT service,fingerprint,drift,since,checked_at FROM drift_state WHERE service=?`, svc))
-	return st, notFound(err)
-}
-
-func (t *txn) ListDrift() ([]reconcile.State, error) {
-	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at FROM drift_state ORDER BY service`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []reconcile.State
-	for rows.Next() {
-		st, err := scanDrift(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) PutDrift(st reconcile.State) error {
-	if st.Drift == nil {
-		st.Drift = []reconcile.Drift{}
-	}
-	b, err := json.Marshal(st.Drift)
-	if err != nil {
-		return err
-	}
-	_, err = t.exec(`INSERT INTO drift_state(service,fingerprint,drift,since,checked_at) VALUES(?,?,?,?,?)
-		ON CONFLICT(service) DO UPDATE SET fingerprint=excluded.fingerprint, drift=excluded.drift, since=excluded.since, checked_at=excluded.checked_at`,
-		st.Service, st.Fingerprint, string(b), st.Since, st.CheckedAt)
-	return err
-}
-
-func (t *txn) DeleteDrift(svc string) error {
-	_, err := t.exec(`DELETE FROM drift_state WHERE service=?`, svc)
-	return err
-}
-
 // ---- groups / users ----
 
 func (t *txn) ListGroups() ([]string, error) {
@@ -742,6 +681,15 @@ func (t *txn) queryAudit(q string, a ...any) ([]audit.Entry, error) {
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func (t *txn) PlanAuditSeq(opID string) (int64, error) {
+	var seq int64
+	err := t.tx.QueryRow(`SELECT seq FROM audit WHERE op='plan.apply' AND op_id=? ORDER BY seq LIMIT 1`, opID).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
 }
 
 func (t *txn) ListAudit(limit int) ([]audit.Entry, error) {

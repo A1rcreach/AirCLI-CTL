@@ -1,23 +1,20 @@
 package reconcile
 
 import (
-	"context"
-	"errors"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // status implements reconcile.status: the drift the last pass persisted,
-// without observing anything (cheap; plan observes afresh).
+// without observing anything (cheap; plan observes afresh). Drifted is
+// the drift count the health views show.
 func (m *Module) status(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
 	want := map[string]bool{}
 	for _, n := range p.Services {
-		if err := validate.ServiceName(n); err != nil {
+		if err := policy.ValidServiceName(n); err != nil {
 			return nil, err
 		}
 		want[n] = true
@@ -47,19 +44,4 @@ func (m *Module) status(c *module.Call) (any, error) {
 		return nil, fault.New(fault.NotFound, "service %s has no drift state (not reconciled yet)", n)
 	}
 	return res, nil
-}
-
-// Drift returns the drift the last pass recorded for name (nil when the
-// service has no drift state yet).
-func (m *Module) Drift(ctx context.Context, name string) ([]dr.Drift, error) {
-	var out []dr.Drift
-	err := m.Store.Read(ctx, func(r Repo) error {
-		st, err := r.GetDrift(name)
-		if errors.Is(err, fault.NotFound) {
-			return nil
-		}
-		out = st.Drift
-		return err
-	})
-	return out, err
 }

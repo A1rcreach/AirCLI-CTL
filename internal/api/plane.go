@@ -6,7 +6,7 @@ import "strings"
 // owns: accounts and sign-in, authorization and its audit, the inbox and the System
 // section. Every other operation is the daemon's; the CTL service
 // forwards it over the link.
-var controlModules = []string{"identity.", "policy.", "audit.authz.", "sshd.", "notify.", "system.settings.", "system.events"}
+var controlModules = []string{"identity.", "policy.", "audit.authz.", "sshd.", "notify.", "system.settings.", "system.events", "reconcile."}
 
 // Control reports whether the control plane owns op.
 func (o Op) Control() bool {

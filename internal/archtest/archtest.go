@@ -40,7 +40,7 @@ var transitional = map[string][]string{}
 
 // backendOnly are the service use cases: they reach runtimes only
 // through port.Backend, never through units or unit files directly.
-var backendOnly = map[string]bool{"internal/app/service": true, "internal/app/reconcile": true}
+var backendOnly = map[string]bool{"internal/app/service": true}
 
 // readOnly packages may not reference ports that change the host.
 // unitPorts are the systemd ports that drive units or their files; a

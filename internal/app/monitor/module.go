@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -34,7 +33,7 @@ var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 
 var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
-	Requires: []module.Name{"service.catalog", "reconcile.drift", "notify.notifier"},
+	Requires: []module.Name{"service.catalog", "notify.notifier"},
 	Emits:    []string{"monitor"},
 }
 
@@ -48,17 +47,11 @@ type Services interface {
 	Resource(ctx context.Context, name string) (access.Resource, error)
 }
 
-// Drift is the drift the last reconcile pass recorded for a service.
-type Drift interface {
-	Drift(ctx context.Context, name string) ([]reconcile.Drift, error)
-}
-
 // Module is the monitor use-case module.
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Services Services
-	Drift    Drift
 	Watcher  port.TreeWatcher
 	Scanner  port.TreeScanner
 	Procs    port.Processes

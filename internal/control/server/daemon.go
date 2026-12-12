@@ -149,6 +149,37 @@ func (d *Daemon) SshdState(_ context.Context) (api.SshdResult, error) {
 	return out, nil
 }
 
+// own calls op as the CTL service itself.
+func (d *Daemon) own(op api.Op, params, out any) error {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, op, params, out); err != nil {
+		return unavailable(err)
+	}
+	return nil
+}
+
+// StateService reads the machine facts of services (state.service).
+func (d *Daemon) StateService(_ context.Context, names []string) (api.StateServiceResult, error) {
+	var out api.StateServiceResult
+	return out, d.own(api.OpStateService, api.StateServiceParams{Names: names}, &out)
+}
+
+// ServiceList and ServiceShow read the service records the daemon still
+// keeps (the reconciler's source until the service module moves).
+func (d *Daemon) ServiceList(_ context.Context) (api.ServiceListResult, error) {
+	var out api.ServiceListResult
+	return out, d.own(api.OpServiceList, api.ServiceListParams{}, &out)
+}
+
+func (d *Daemon) ServiceShow(_ context.Context, name string) (api.ServiceShowResult, error) {
+	var out api.ServiceShowResult
+	return out, d.own(api.OpServiceShow, api.NameParams{Name: name}, &out)
+}
+
 // Settings reads the daemon's part of the System section as the CTL
 // service itself (no acting account).
 func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {

@@ -75,9 +75,16 @@ type Accounts interface {
 	HostUserDeleted(ctx context.Context, name string) error
 }
 
+// Reconciler asks for a reconcile pass (control/app/reconcile); a pass
+// announces only changed drift, so a repeated trigger changes nothing.
+type Reconciler interface {
+	Kinds() []string
+	Trigger()
+}
+
 // Handlers are the control plane's handlers of daemon events.
-func Handlers(n Notifier, a Accounts, log *slog.Logger) []Handler {
-	return []Handler{
+func Handlers(n Notifier, a Accounts, r Reconciler, log *slog.Logger) []Handler {
+	hs := []Handler{
 		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
 			var d dn.Draft
 			if err := json.Unmarshal([]byte(e.Data), &d); err != nil {
@@ -93,6 +100,10 @@ func Handlers(n Notifier, a Accounts, log *slog.Logger) []Handler {
 			return a.HostUserDeleted(ctx, e.Subject)
 		}},
 	}
+	for _, k := range r.Kinds() {
+		hs = append(hs, Handler{Kind: k, Apply: func(context.Context, api.Event, string) error { r.Trigger(); return nil }})
+	}
+	return hs
 }
 
 // Reader is the event reader.

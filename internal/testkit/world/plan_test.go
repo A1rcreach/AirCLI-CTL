@@ -58,6 +58,51 @@ func TestPlanApplyUnitsIdempotent(t *testing.T) {
 	if q.OpID != first.OpID || q.State != "committed" {
 		t.Fatalf("plan.query: %+v", q)
 	}
+	// every answer names the audit record of the request that ran the
+	// plan: the first one, also for the repeat and the query
+	var audit []api.AuditRecord
+	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 50}, &audit)
+	var seq int64
+	for _, a := range audit {
+		if a.Op == "plan.apply" && a.OpID == first.OpID && seq == 0 {
+			seq = a.Seq
+		}
+	}
+	if seq == 0 || first.ExecSeq != seq || again.ExecSeq != seq || q.ExecSeq != seq {
+		t.Fatalf("exec_seq: first %d, again %d, query %d, audit %d", first.ExecSeq, again.ExecSeq, q.ExecSeq, seq)
+	}
+}
+
+// A business operation's authorization result names the daemon's audit
+// record of the plan it sent (sshd.set end to end).
+func TestSshdSetExecSeqTiesAudits(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
+	var recs []api.DecisionRecord
+	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &recs)
+	var execSeq int64
+	req := ""
+	for _, r := range recs {
+		if r.Op == "sshd.set" && r.Phase == "intent" {
+			req = r.RequestID
+		}
+	}
+	for _, r := range recs {
+		if r.RequestID == req && r.Phase == "result" && r.Outcome == "ok" {
+			execSeq = r.ExecSeq
+		}
+	}
+	var audit []api.AuditRecord
+	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 200}, &audit)
+	found := false
+	for _, a := range audit {
+		if a.Seq == execSeq && a.Op == "plan.apply" && a.Outcome == "ok" {
+			found = true
+		}
+	}
+	if execSeq <= 0 || !found {
+		t.Fatalf("authorization result exec_seq %d does not name a plan.apply record", execSeq)
+	}
 }
 
 // A failing step rolls the whole plan back: the earlier steps are undone.

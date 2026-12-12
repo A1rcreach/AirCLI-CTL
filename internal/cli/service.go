@@ -25,9 +25,9 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 		case s.Installed:
 			state = "installed"
 		}
-		rows = append(rows, []string{s.Name, s.Kind, s.Origin, state, s.Unit, live, s.RunAs, strings.Join(s.Drift, ",")})
+		rows = append(rows, []string{s.Name, s.Kind, s.Origin, state, s.Unit, live, s.RunAs})
 	}
-	e.table("NAME\tKIND\tORIGIN\tSTATE\tUNIT\tLIVE\tRUN-AS\tDRIFT", rows)
+	e.table("NAME\tKIND\tORIGIN\tSTATE\tUNIT\tLIVE\tRUN-AS", rows)
 }
 
 func kv(list []string, flag string) (map[string]string, error) {

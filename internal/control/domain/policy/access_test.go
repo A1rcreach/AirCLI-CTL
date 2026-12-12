@@ -7,13 +7,13 @@ var classes = map[string]Class{
 	"user.create": AdminOnly, "identity.whoami": PublicRead,
 	"user.show": PublicRead, "sshkey.add": SelfOrAdmin, "sshkey.list": SelfOrAdmin,
 	"service.stop": ServiceOp, "service.start": ServiceOp, "service.delete": ServiceOp,
-	"reconcile.correct": InternalOnly, "policy.grant": AdminOnly, "identity.passwd": SelfOrAdmin,
+	"plan.apply": LinkOnly, "policy.grant": AdminOnly, "identity.passwd": SelfOrAdmin,
 }
 
 func TestDelegable(t *testing.T) {
 	for op, want := range map[string]bool{
 		"service.stop": true, "service.*": true, "user.create": false, "user.*": false,
-		"reconcile.correct": false, "no.such": false, "*": false, "service.": false,
+		"plan.apply": false, "no.such": false, "*": false, "service.": false,
 	} {
 		if got := Delegable(classes, op); got != want {
 			t.Errorf("Delegable(%q) = %v", op, got)
@@ -21,8 +21,7 @@ func TestDelegable(t *testing.T) {
 	}
 }
 
-// TestEvaluateMatrix is the daemon's former matrix, minus the internal
-// subjects (they stay in the daemon).
+// TestEvaluateMatrix is the daemon's former matrix.
 func TestEvaluateMatrix(t *testing.T) {
 	plain := &Facts{Name: "web", Kind: "server", Plain: true}
 	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Backend: "systemd", Hardening: "strict"}

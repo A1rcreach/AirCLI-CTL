@@ -1,0 +1,137 @@
+package reconcile
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// actions returns the executable actions permitted at level ("apply"
+// accepts apply and auto items, "auto" only auto items), enable/disable
+// before start/stop.
+func actions(ds []dr.Drift, level string) []string {
+	var files, states []string
+	for _, d := range ds {
+		ok := d.Permit == dr.PermitAuto || (level == dr.PermitApply && d.Permit == dr.PermitApply)
+		if !ok || !dr.Executable(d.Action) {
+			continue
+		}
+		if d.Action == dr.ActEnable || d.Action == dr.ActDisable {
+			files = append(files, d.Action)
+		} else {
+			states = append(states, d.Action)
+		}
+	}
+	return append(files, states...)
+}
+
+var intents = map[string]api.Intent{dr.ActStart: api.IntentUnitStart, dr.ActStop: api.IntentUnitStop,
+	dr.ActEnable: api.IntentUnitEnable, dr.ActDisable: api.IntentUnitDisable}
+
+// apply implements reconcile.apply (admin): the plan must still describe
+// the actual state — every service fingerprint is recomputed and compared.
+func (m *Module) apply(c *module.Call) (any, error) {
+	id := c.Params.(*api.ReconcileApplyParams).PlanID
+	if !planIDRe.MatchString(id) {
+		return nil, fault.New(fault.Invalid, "invalid plan id %q", id)
+	}
+	sp, ok := m.take(id)
+	if !ok {
+		return nil, fault.New(fault.NotFound, "plan %s does not exist or expired (plans live %s and not across restarts of the CTL service); run reconcile plan", id, m.ttl())
+	}
+	subs, err := m.snapshot(c.Ctx, sp.scope)
+	if err != nil {
+		return nil, fault.New(fault.Conflict, "plan %s no longer applies: %v", id, err)
+	}
+	if d := digest(subs); d != sp.digest {
+		return nil, fault.New(fault.Conflict, "actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
+	}
+	res := api.ApplyResult{PlanID: id, Applied: []api.Correction{}}
+	var fix []fix
+	reported := 0
+	for _, s := range subs {
+		acts := actions(s.drift, dr.PermitApply)
+		reported += len(s.drift) - len(acts)
+		if len(acts) > 0 {
+			fix = append(fix, fixOf(s, acts))
+		}
+	}
+	if len(fix) > 0 {
+		opID, err := m.correct(c, "apply "+id, fix...)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range fix {
+			res.Applied = append(res.Applied, api.Correction{Service: f.s.rec.Name, OpID: opID, Actions: f.acts})
+		}
+	}
+	res.Message = fmt.Sprintf("%d service(s) corrected; %d item(s) are report-only", len(res.Applied), reported)
+	return res, nil
+}
+
+// fix is the correction of one service.
+type fix struct {
+	s    subject
+	acts []string
+}
+
+func fixOf(s subject, acts []string) fix { return fix{s: s, acts: acts} }
+
+// correct sends the corrections as the request's one plan of unit intents
+// (the daemon runs it whole or rolls it back, under the request's key),
+// then checks the machine converged.
+func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, error) {
+	var steps []api.Step
+	names := make([]string, 0, len(fs))
+	for _, f := range fs {
+		names = append(names, f.s.rec.Name)
+		for _, a := range f.acts {
+			steps = append(steps, api.Step{Intent: intents[a], Target: f.s.rec.Unit})
+		}
+	}
+	subject := "reconcile " + strings.Join(names, ",")
+	st, err := m.Planner.Apply(c, subject, 0, steps...)
+	if err != nil {
+		for _, n := range names {
+			m.publish(c.Ctx, "reconcile.failed", n, err.Error())
+		}
+		return st.OpID, err
+	}
+	now, err := m.Machine.StateService(c.Ctx, names)
+	if err != nil {
+		return st.OpID, fault.New(fault.Unit, "%s: corrected but the result could not be observed: %v", subject, err)
+	}
+	obs := map[string]api.ServiceObservation{}
+	for _, o := range now.Services {
+		obs[o.Name] = o
+	}
+	for _, f := range fs {
+		o := obs[f.s.rec.Name]
+		for _, a := range f.acts {
+			if !verify(o, a) {
+				err := fault.New(fault.Unit, "%s %s did not converge: %s/%s (%s)", a, f.s.rec.Unit, o.ActiveState, o.SubState, o.UnitFileState)
+				m.publish(c.Ctx, "reconcile.failed", f.s.rec.Name, err.Error())
+				return st.OpID, err
+			}
+		}
+		m.publish(c.Ctx, "reconcile.corrected", f.s.rec.Name, strings.Join(f.acts, ",")+" ("+reason+")")
+	}
+	return st.OpID, nil
+}
+
+func verify(o api.ServiceObservation, action string) bool {
+	switch action {
+	case dr.ActStart:
+		return o.ActiveState == "active" || o.ActiveState == "activating"
+	case dr.ActStop:
+		return o.ActiveState == "inactive" || o.ActiveState == "failed"
+	case dr.ActEnable:
+		return o.UnitFileState == "enabled"
+	default:
+		return o.UnitFileState == "disabled"
+	}
+}

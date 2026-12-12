@@ -33,7 +33,6 @@
 | `admin-only` | 主体角色为内置 `admin`（本机 root 固定为 `admin`） |
 | `self-or-admin` | 资源属主（未指定目标时即调用者）或 admin |
 | `service-op` | admin，或调用者所在组有匹配的 group grant（选择器 + op 列表）；数据库首次创建时播种 ops 组对普通服务的 start/stop/restart/backup 与 `monitor.check`（`install.OpsGrant`） |
-| `internal-only` | 只由守护进程自己的后台循环发出（如 `reconcile.correct`） |
 
 写操作分两种：
 
@@ -70,10 +69,6 @@
 | `monitor.scan` | admin-only | 本地写 | `{}` |
 | `plan.apply` | link-only | 写（journal） | `{request_id, idempotency_key, subject, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
-| `reconcile.apply` | service-op | 写（journal） | `{plan_id}` |
-| `reconcile.correct` | internal-only | 写（journal） | `{name, actions}` |
-| `reconcile.plan` | public-read |  | `{services}` |
-| `reconcile.status` | public-read |  | `{services}` |
 | `secret.delete` | admin-only | 写（journal） | `{name}` |
 | `secret.list` | admin-only |  | `{}` |
 | `secret.prune` | admin-only | 写（journal） | `{name}` |
@@ -177,6 +172,9 @@
 | `policy.role.create` | admin-only | 写 | `{name, note}` |
 | `policy.role.delete` | admin-only | 写 | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
+| `reconcile.apply` | service-op | 写 | `{plan_id}` |
+| `reconcile.plan` | public-read |  | `{services}` |
+| `reconcile.status` | public-read |  | `{services}` |
 | `sshd.set` | admin-only | 写 | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |

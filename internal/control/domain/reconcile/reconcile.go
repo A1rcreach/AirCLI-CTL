@@ -1,5 +1,6 @@
-// Package reconcile compares the desired state of a service with what was
-// observed on the system and returns the drift. It is pure: the
+// Package reconcile compares the desired state of a service (the CTL
+// service's records) with what the daemon reports of the machine
+// (state.service, state.owned) and returns the drift. It is pure: the
 // application layer collects Observed through platform adapters, calls
 // Diff, and decides through Permit what a policy lets it do.
 package reconcile
@@ -12,8 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 )
 
 // Actions a drift item suggests. Only start/stop/enable/disable are ever
@@ -41,6 +40,32 @@ const (
 	PermitReport = "report" // only reported
 )
 
+// Origins of a service record.
+const (
+	OriginManaged    = "managed"
+	OriginAdopted    = "adopted"
+	OriginRegistered = "registered"
+)
+
+// Desired run states and policies of a service.
+const (
+	RunRunning   = "running"
+	RunStopped   = "stopped"
+	PolicyReport = "report"
+	PolicyApply  = "apply"
+	PolicyAuto   = "auto"
+)
+
+// Desired is a service's desired runtime state and correction policy.
+type Desired struct {
+	State   string `json:"state"`
+	Enabled *bool  `json:"enabled"`
+	Policy  string `json:"policy"`
+}
+
+// Bool returns a pointer to b (for Desired.Enabled).
+func Bool(b bool) *bool { return &b }
+
 // Executable reports whether airctl may ever run the action.
 func Executable(action string) bool {
 	switch action {
@@ -53,7 +78,7 @@ func Executable(action string) bool {
 // Target is the desired side of one service.
 type Target struct {
 	Name     string
-	Origin   service.Origin
+	Origin   string
 	Unit     string
 	Revision int64
 	// Rendered is true for installed managed/adopted services: airctl
@@ -64,7 +89,7 @@ type Target struct {
 	// Run identity ("" = not checked) and its resolution (-1 = missing).
 	User, Group string
 	UID, GID    int64
-	Desired     service.Desired
+	Desired     Desired
 	Ports       []int // TCP ports the service must listen on (monitor scope)
 	Containers  []string
 	// Plain: plain managed ops service (the only kind auto may correct).
@@ -187,17 +212,17 @@ func Diff(t Target, o Observed) []Drift {
 	if t.Unit != "" && loaded && !transitional(o.ActiveState) {
 		live := o.ActiveState + "/" + o.SubState
 		switch t.Desired.State {
-		case service.RunRunning:
+		case RunRunning:
 			switch o.ActiveState {
 			case "active":
 			case "failed":
-				add("state", service.RunRunning, live, ActStart, RiskMedium)
+				add("state", RunRunning, live, ActStart, RiskMedium)
 			default:
-				add("state", service.RunRunning, live, ActStart, RiskLow)
+				add("state", RunRunning, live, ActStart, RiskLow)
 			}
-		case service.RunStopped:
+		case RunStopped:
 			if o.ActiveState == "active" {
-				add("state", service.RunStopped, live, ActStop, RiskMedium)
+				add("state", RunStopped, live, ActStop, RiskMedium)
 			}
 		}
 	}
@@ -291,16 +316,16 @@ func decide(t Target, ds []Drift) []Drift {
 // Registrations are never changed; auto is limited to plain managed ops
 // services and to low-risk start/enable; everything else needs an admin.
 func Permit(t Target, d Drift) string {
-	if !Executable(d.Action) || d.Blocked != "" || t.Origin == service.OriginRegistered {
+	if !Executable(d.Action) || d.Blocked != "" || t.Origin == OriginRegistered {
 		return PermitReport
 	}
 	switch t.Desired.Policy {
-	case service.PolicyAuto:
-		if t.Plain && t.Origin == service.OriginManaged && d.Risk == RiskLow && (d.Action == ActStart || d.Action == ActEnable) {
+	case PolicyAuto:
+		if t.Plain && t.Origin == OriginManaged && d.Risk == RiskLow && (d.Action == ActStart || d.Action == ActEnable) {
 			return PermitAuto
 		}
 		return PermitApply
-	case service.PolicyApply:
+	case PolicyApply:
 		return PermitApply
 	}
 	return PermitReport
@@ -348,28 +373,42 @@ func Summary(ds []Drift) string {
 	return strings.Join(parts, "; ")
 }
 
-// Resolved are the numeric ids of a run identity (-1 = does not exist).
-type Resolved struct{ UID, GID int64 }
+// Record is what the CTL service knows of one service on the machine: its
+// registration, the expectations its contract renders to (ExecStart, run
+// identity resolved to ids, -1 = missing; the digest of the installed
+// artifact), its desired state and policy, the monitored scope, and
+// whether it is a plain managed ops service (the only kind auto corrects).
+type Record struct {
+	Name, Origin, Backend, Unit string
+	Revision                    int64
+	Installed                   bool
+	InstalledDigest             string
+	ExecStart                   []string
+	User, Group                 string
+	UID, GID                    int64
+	Desired                     Desired
+	Ports                       []int
+	Containers                  []string
+	Plain                       bool
+}
 
-// TargetFrom builds the desired side of a service from its contract,
-// facts and resolved run identity. Installed managed/adopted services are
-// Rendered: their artifact digest, argv and identity are checked. The
-// expected argv is the rendered one (binary resolved against the service
-// directory under root).
-func TargetFrom(r service.Record, f service.Facts, ids Resolved, root, credExec string) Target {
-	s := r.Spec
-	t := Target{Name: s.Name, Origin: r.Origin, Unit: s.Unit.Name, Revision: r.Revision, UnitDigest: r.ArtifactDigest,
-		Desired: s.Desired, Ports: s.Monitor.Ports, Containers: s.Monitor.Containers, UID: -1, GID: -1,
-		Rendered: r.Origin != service.OriginRegistered && r.Installed, Plain: f.Plain}
-	if t.Rendered && len(s.Exec.Argv) > 0 {
-		t.ExecStart = service.LaunchArgv(root, credExec, s)
+// BackendNohup is the bare-process backend (a missing process is drift).
+const BackendNohup = "nohup"
+
+// TargetFrom builds the desired side of a service. Installed managed or
+// adopted services are Rendered: their artifact digest, argv and identity
+// are checked; registrations are checked for the identity they name.
+func TargetFrom(r Record) Target {
+	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest,
+		Desired: r.Desired, Ports: r.Ports, Containers: r.Containers, UID: -1, GID: -1,
+		Rendered: r.Origin != OriginRegistered && r.Installed, Plain: r.Plain}
+	if t.Rendered {
+		t.ExecStart = r.ExecStart
 	}
-	// Rendered services and registrations that name their identity are
-	// checked for it.
-	if s.Run.User != "" && (t.Rendered || r.Origin == service.OriginRegistered) {
-		t.User, t.Group, t.UID, t.GID = s.Run.User, s.Run.Group, ids.UID, ids.GID
+	if r.User != "" && (t.Rendered || r.Origin == OriginRegistered) {
+		t.User, t.Group, t.UID, t.GID = r.User, r.Group, r.UID, r.GID
 	}
-	t.Process = s.Backend == service.BackendNohup
+	t.Process = r.Backend == BackendNohup
 	return t
 }
 

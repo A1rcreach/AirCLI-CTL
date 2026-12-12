@@ -212,7 +212,6 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
 | reconcile.status ★ | PublicRead | | | none |
-| reconcile.correct ★ | InternalOnly | W | | service |
 | monitor.items ★ / monitor.findings ★ | AdminOnly | | | none |
 | monitor.scan ★ | AdminOnly | W（只写 monitor_*） | | none |
 | monitor.check ★ | ServiceOp | | | service |

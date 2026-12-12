@@ -10,9 +10,8 @@ import (
 )
 
 // opNames are the operations without a command of their own name:
-// notify.read_all is "notify read --all"; reconcile.correct is issued only
-// by the daemon's reconciler.
-var opNames = map[api.Op]bool{api.OpNotifyReadAll: true, api.OpReconcileCorrect: true,
+// notify.read_all is "notify read --all".
+var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	// the OIDC protocol endpoints, served over HTTP by the CTL service
 	api.OpIdentityOIDCDiscovery: true, api.OpIdentityOIDCJWKS: true, api.OpIdentityOIDCAuthorize: true, api.OpIdentityOIDCToken: true,
 	// the link protocol: the CTL service sends its plans and asks after them

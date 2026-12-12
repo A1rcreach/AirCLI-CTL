@@ -42,8 +42,6 @@ func TestParseConfigStrict(t *testing.T) {
 		"garbage":       full + `} x`,
 		"missing":       `{"root":"/aircreach"}`,
 		"bad level":     full + `,"log":{"level":"loud"}}`,
-		"bad type":      full + `,"reconcile_interval_seconds":"60"}`,
-		"range":         full + `,"reconcile_interval_seconds":-1}`,
 		"channel":       full + `,"notify_channels":["email"]}`,
 		"relative":      strings.Replace(full, `"/aircreach"`, `"aircreach"`, 1) + `}`,
 	} {

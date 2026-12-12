@@ -114,7 +114,7 @@
 | `airctl sshkey list [USER] [flags]` |  | list keys (live file + airctl state) |
 | `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
 | `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
-| `airctl status [flags]` | --watch | managed services, live state and drift |
+| `airctl status [flags]` | --watch | managed services and live state |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
 | `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin) |
 | `airctl system link status LINK [flags]` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |

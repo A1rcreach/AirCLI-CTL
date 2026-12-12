@@ -6,7 +6,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 )
@@ -70,7 +69,6 @@ type Store interface {
 type Tx interface {
 	ServiceRepo
 	ApprovalRepo
-	DriftRepo
 	MonitorRepo
 	SecretRepo
 	AccountRepo
@@ -100,14 +98,6 @@ type ApprovalRepo interface {
 	GetApproval(svc, kind string) (service.Approval, error)
 	PutApproval(a service.Approval) error
 	DeleteApproval(svc, kind string) error
-}
-
-// DriftRepo keeps the last drift found per service. Owned by app/reconcile.
-type DriftRepo interface {
-	GetDrift(svc string) (reconcile.State, error)
-	ListDrift() ([]reconcile.State, error)
-	PutDrift(s reconcile.State) error
-	DeleteDrift(svc string) error
 }
 
 // StoredItem is a monitor item with its bookkeeping.
@@ -191,6 +181,9 @@ type AuditRepo interface {
 	ListAudit(limit int) ([]audit.Entry, error)
 	AllAudit() ([]audit.Entry, error)
 	AuditHead() (seq int64, hash string, err error)
+	// PlanAuditSeq is the seq of the record that audited the plan.apply
+	// request which ran operation opID (0 when there is none).
+	PlanAuditSeq(opID string) (int64, error)
 }
 
 // EventRepo stores the machine event stream. Owned by app/event.

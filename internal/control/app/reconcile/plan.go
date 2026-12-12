@@ -5,12 +5,12 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	dr "github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 )
 
 // storedPlan is an admin's plan kept in memory until applied or expired.
-// Plans do not survive a daemon restart; apply then asks for a new one.
+// Plans do not survive a restart of the CTL service.
 type storedPlan struct {
 	scope   []string
 	digest  string
@@ -19,7 +19,7 @@ type storedPlan struct {
 
 const maxPlans = 32
 
-var planIDRe = regexp.MustCompile(`^p-[0-9A-Za-z-]{1,64}$`) // "p-" + port.IDs.New()
+var planIDRe = regexp.MustCompile(`p-[0-9A-Za-z-]{1,64}$`)
 
 func (m *Module) ttl() time.Duration {
 	if m.PlanTTL > 0 {
@@ -42,14 +42,14 @@ func driftAPI(ds []dr.Drift) []api.DriftItem {
 // evict an admin's plan from the bounded book).
 func (m *Module) plan(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
-	subs, _, err := m.snapshot(c.Ctx, p.Services)
+	subs, err := m.snapshot(c.Ctx, p.Services)
 	if err != nil {
 		return nil, err
 	}
 	now := m.Env.Now()
 	res := api.PlanResult{Digest: digest(subs), CreatedAt: now.Unix(), Services: []api.ServicePlan{}}
 	for _, s := range subs {
-		sp := api.ServicePlan{Name: s.rec.Name(), Unit: s.rec.UnitName(), Origin: string(s.rec.Origin), Policy: s.target.Desired.Policy, Drift: driftAPI(s.drift)}
+		sp := api.ServicePlan{Name: s.rec.Name, Unit: s.rec.Unit, Origin: s.rec.Origin, Policy: s.target.Desired.Policy, Drift: driftAPI(s.drift)}
 		if len(s.drift) > 0 {
 			res.Drifted++
 		}

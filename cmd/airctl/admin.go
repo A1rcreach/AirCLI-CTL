@@ -104,6 +104,6 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	if err := c.Call(api.OpSystemHealth, struct{}{}, &h); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "health: services=%d drift=%d unfinished=%d audit=%s\n", h.Services, h.Drift, h.Unfinished, h.AuditChain)
+	fmt.Fprintf(out, "health: unfinished=%d audit=%s\n", h.Unfinished, h.AuditChain)
 	return nil
 }

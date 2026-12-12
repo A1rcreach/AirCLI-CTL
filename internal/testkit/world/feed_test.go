@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
@@ -47,6 +49,34 @@ var replayFixtures = map[string]struct {
 			return out
 		},
 	},
+}
+
+// The reconcile triggers only ask for a pass: the snapshot runs a pass and
+// reads the drift kept and the notifications it produced, so a repeated
+// trigger must leave both unchanged.
+func init() {
+	for _, k := range reconcile.TriggerKinds {
+		replayFixtures[k] = struct {
+			publish  func(w *World)
+			snapshot func(t *testing.T, w *World) string
+		}{
+			publish: func(w *World) { w.App.Scheduler.Events.Publish(context.Background(), event.Kind(k), "replay", "") },
+			snapshot: func(t *testing.T, w *World) string {
+				w.Pass(context.Background())
+				var out string
+				_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+					ds, err := tx.ListDrift()
+					for _, d := range ds {
+						out += fmt.Sprintf("%s:%s:%d;", d.Service, d.Fingerprint, d.Since)
+					}
+					return err
+				})
+				var res api.NotifyListResult
+				w.Must("alice", api.OpNotifyList, api.NotifyListParams{}, &res)
+				return out + fmt.Sprint(len(res.Notifications))
+			},
+		}
+	}
 }
 
 // Delivery to handlers is at least once: running a handler again on the

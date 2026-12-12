@@ -421,6 +421,7 @@
 - **接口契约在哪里约定**：
   - CTL 服务 HTTP API（`/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}` 等）；类型与操作表由 `tools/apigen` 生成 `contract.json` / `contract.ts` 和内容指纹，构建时、CTL 服务启动时、页面连接时校验指纹，不一致就拒绝（不设版本号）。
   - 插件：沙箱 iframe（不带 `allow-same-origin`）、每个插件独立 CSP、`postMessage` 桥、清单里的操作白名单，插件清单也带内容指纹，宿主和桥各查一次。
+- **后端改动对网页的影响（随批次记录，由用户转达前端）**：T-06 1b 起，守护进程的 `system.health` 去掉 `drift` 与 `services`；`service.list/status/show` 的 `ServiceInfo` 去掉 `drift`；`system.status` 去掉 `drift`；偏差改由 CTL 的 `reconcile.status`（`drifted` 与每服务漂移）提供，`reconcile.plan/apply` 也由 CTL 处理。`service.show` 新增 `expected`（已安装产物摘要、应运行的 ExecStart、解析后的 uid/gid）。系统设置新增可改项 `reconcile.fallback_seconds`（兜底核对间隔，默认 600，范围 60..86400）；守护进程设置不再有 `reconcile_interval_seconds`。
 - **前端依赖后端的能力**：`policy.explain`（按钮可用状态与拒绝原因）、操作表里的确认档元数据（`none`/`click`/`hold`，随契约导出）、只读模式（`system.status` 与会话信息里带 `read_only`）、卸载勾选项（第 7.1 节）、角色版本与差异预览（第 3.7 节）。这些在后端相应步骤里提供；在提供之前，前端基础层用契约里的类型和假数据开发，互不阻塞。
 
 ---

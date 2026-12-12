@@ -41,7 +41,7 @@ type Resolver interface {
 
 // Recorder appends to the audit chain.
 type Recorder interface {
-	Record(ctx context.Context, e audit.Entry) error
+	Record(ctx context.Context, e audit.Entry) (int64, error)
 }
 
 // Dispatcher is the single path from a request to a handler (decode →
@@ -276,16 +276,6 @@ func redacted(op api.Op, params any) []byte {
 	return b
 }
 
-// Internal runs an operation for an internal subject (the reconciler)
-// through the same path as a client request: policy and audit included.
-func (d *Dispatcher) Internal(ctx context.Context, s access.Subject, op api.Op, params any) (any, error) {
-	if s.Internal == "" {
-		return nil, fmt.Errorf("internal dispatch needs an internal subject")
-	}
-	raw, _ := json.Marshal(map[string]any{"op": op, "params": params})
-	return d.run(d.request(ctx), s, op, params, raw, nil, nil)
-}
-
 // request gives ctx a fresh request id (port.IDs): logs written with ctx,
 // the audit record and the response all carry it.
 func (d *Dispatcher) request(ctx context.Context) context.Context {
@@ -313,25 +303,11 @@ func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.
 
 // Decide is the daemon's only authorization: it knows no accounts (the
 // CTL service decides for them and forwards its grant). Local root and
-// the CTL service's own requests hold everything but the daemon's
-// internal operations; the daemon's loops may only correct plain
-// services.
+// the CTL service's own requests hold every operation.
 func Decide(r access.Request) access.Decision {
 	deny := func(reason string) access.Decision { return access.Decision{Rule: "default-deny", Reason: reason} }
 	if r.Class < access.PublicRead || r.Class > access.LinkOnly {
 		return deny("unknown operation")
-	}
-	if r.Subject.Internal != "" {
-		if r.Class != access.InternalOnly {
-			return deny("internal subjects may only perform internal operations")
-		}
-		if f := r.Resource.Service; f == nil || !f.Plain {
-			return deny("automatic correction requires a plain service")
-		}
-		return access.Decision{Allow: true, Rule: "builtin:internal-auto", Reason: "internal correction of a plain service", Scope: access.ScopeFull}
-	}
-	if r.Class == access.InternalOnly {
-		return deny(r.Op + " is internal to the daemon")
 	}
 	switch r.Subject.User {
 	case access.Root:
@@ -382,9 +358,17 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		d.audit(ctx, s, op, raw, dec, decision, e, call.OpID)
 		return nil, e
 	}
-	d.audit(ctx, s, op, raw, dec, "allow", nil, call.OpID)
+	seq := d.audit(ctx, s, op, raw, dec, "allow", nil, call.OpID)
+	if r, ok := res.(execSeqer); ok && seq > 0 {
+		res = r.WithExecSeq(seq)
+	}
 	return res, nil
 }
+
+// execSeqer is a result that reports the seq of its own audit record
+// (a plan's status: the CTL service records it as the exec_seq of the
+// request that sent the plan).
+type execSeqer interface{ WithExecSeq(seq int64) any }
 
 func (d *Dispatcher) safeCall(op api.Op, h module.Handler, c *module.Call) (res any, err error) {
 	defer d.recovered(c.Ctx, string(op), &err)
@@ -403,7 +387,7 @@ func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
 	*err = fault.New(fault.Internal, "internal error in %s (see the journal log for this request)", op)
 }
 
-func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) {
+func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) int64 {
 	sum := sha256.Sum256(raw)
 	entry := audit.Entry{
 		TS: d.Clock.Now().Unix(), UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
@@ -419,9 +403,11 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 		}
 		entry.Reason = dec.Reason + ": " + msg
 	}
-	if err := d.Audit.Record(context.WithoutCancel(ctx), entry); err != nil {
+	seq, err := d.Audit.Record(context.WithoutCancel(ctx), entry)
+	if err != nil {
 		d.Log.ErrorContext(ctx, "AUDIT WRITE FAILED", "err", err, "op", op, "uid", s.UID)
 	}
+	return seq
 }
 
 // apiCodes maps error kinds to API codes: the one place a fault becomes

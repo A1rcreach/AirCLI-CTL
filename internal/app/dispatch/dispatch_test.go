@@ -28,8 +28,10 @@ const ctlUID = 900
 // store adapts the test store to the narrow views the dispatcher holds.
 type store struct{ s port.Store }
 
-func (s store) Record(ctx context.Context, e audit.Entry) error {
-	return s.s.Write(ctx, func(tx port.Tx) error { _, err := tx.AppendAudit(e); return err })
+func (s store) Record(ctx context.Context, e audit.Entry) (int64, error) {
+	var seq int64
+	err := s.s.Write(ctx, func(tx port.Tx) error { got, err := tx.AppendAudit(e); seq = got.Seq; return err })
+	return seq, err
 }
 
 func setup(t *testing.T, uid uint32) *fixture {
@@ -59,10 +61,6 @@ func setup(t *testing.T, uid uint32) *fixture {
 		api.OpSystemHealth: {Op: api.OpSystemHealth, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
 		api.OpSystemStatus: {Op: api.OpSystemStatus, Class: pub, Effect: r, Handler: func(*module.Call) (any, error) { return nil, nil },
 			Resource: func(context.Context, access.Subject, any) (access.Resource, error) { panic("loader boom") }},
-		api.OpReconcileCorrect: {Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Resource: module.NoResource, Handler: func(*module.Call) (any, error) {
-			f.calls++
-			return nil, nil
-		}},
 	}
 	return f
 }
@@ -141,28 +139,6 @@ func TestStrictDecoding(t *testing.T) {
 	r = f.call(t, s, map[string]any{"v": 1, "id": "4", "op": "identity.whoami", "params": map[string]any{}})
 	if r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
 		t.Fatalf("a protocol version field must be rejected: %+v", r)
-	}
-}
-
-// Internal operations are refused to every client, root included, and
-// run for internal subjects through the same policy and audit path.
-func TestInternalOnly(t *testing.T) {
-	f := setup(t, 0)
-	root := session(t, f, 0)
-	r := f.call(t, root, map[string]any{"id": "1", "op": "reconcile.correct", "params": map[string]any{"name": "x", "actions": []string{"start"}}})
-	if r[0].Error == nil || r[0].Error.Code != api.CodeDenied || f.calls != 0 {
-		t.Fatalf("client reconcile.correct: %+v", r)
-	}
-	// no plain-service facts: even the internal subject is refused
-	_, err := f.d.Internal(context.Background(), access.Internal("reconciler"), api.OpReconcileCorrect, &api.ReconcileCorrectParams{Name: "x"})
-	if api.AsError(err).Code != api.CodeDenied || f.calls != 0 {
-		t.Fatalf("internal without facts: %v", err)
-	}
-	if a := f.lastAudit(t); a.User != "internal:reconciler" || a.Decision != "deny" {
-		t.Fatalf("audit %+v", a)
-	}
-	if _, err := f.d.Internal(context.Background(), access.Subject{UID: 0}, api.OpReconcileCorrect, &api.ReconcileCorrectParams{}); err == nil {
-		t.Fatal("Internal accepted a non-internal subject")
 	}
 }
 

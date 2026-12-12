@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 )
 
 // Clock reads the time.
@@ -37,6 +38,7 @@ type Tx interface {
 	NotificationRepo
 	CursorRepo
 	EventRepo
+	DriftRepo
 }
 
 // CursorRepo keeps how far the CTL service has read a stream of the
@@ -78,4 +80,12 @@ type AuditRepo interface {
 	InsertAudit(r audit.Record) error
 	// ListAudit returns records with seq > after, oldest first, at most limit (0 = all).
 	ListAudit(after int64, limit int) ([]audit.Record, error)
+}
+
+// DriftRepo keeps the drift the last reconcile pass found per service
+// (reconcile_drift). Owned by control/app/reconcile.
+type DriftRepo interface {
+	ListDrift() ([]reconcile.State, error)
+	PutDrift(s reconcile.State) error
+	DeleteDrift(svc string) error
 }

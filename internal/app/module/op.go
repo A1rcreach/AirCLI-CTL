@@ -73,9 +73,6 @@ const (
 	// service on the business operation the request carries out; only
 	// for link-only operations (plan.apply), which no account sends.
 	ConfirmUpstream
-	// ConfirmInternal: no one confirms; the daemon's own loops issue the
-	// operation (internal-only class), never a client.
-	ConfirmInternal
 )
 
 func (c Confirm) String() string {
@@ -88,8 +85,6 @@ func (c Confirm) String() string {
 		return "hold"
 	case ConfirmUpstream:
 		return "upstream"
-	case ConfirmInternal:
-		return "internal"
 	}
 	return "invalid"
 }
@@ -97,7 +92,7 @@ func (c Confirm) String() string {
 // Token is what a delegated request sends as confirm: "<tier>:<op>"
 // ("" for reads).
 func (c Confirm) Token(op api.Op) string {
-	if c == ConfirmNone || c == ConfirmUpstream || c == ConfirmInternal {
+	if c == ConfirmNone || c == ConfirmUpstream {
 		return ""
 	}
 	return c.String() + ":" + string(op)

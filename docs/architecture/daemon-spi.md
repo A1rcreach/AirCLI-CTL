@@ -599,7 +599,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 - **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`file.put`、`cred.seal` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
 - **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodePlan`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
 - **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
-- **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_log` seq；没有这个键返回 `AIR-NOTFOUND`。
+- **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。现在守护进程是执行后写审计，取的就是那条记录；T-12 改成先写后执行后语义不变。没有这个键返回 `AIR-NOTFOUND`。
 - **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
 - **版本号**：`revision` 是 CTL 服务那边对象（服务 spec 等）的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
 - **敏感载荷**：`cred.seal` 的明文只在内存里，`operations` 和 `exec_log` 只记摘要。链路是 unix socket 或双向 TLS；跨网络必须是双向 TLS。
@@ -654,7 +654,16 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 3. **类别表**：CTL 服务每次连上守护进程时发一次 `access.classes`（无参数），守护进程返回全部守护进程操作的类别（`{classes: {op: class}}`），CTL 服务缓存它，用于校验策略授权（`policy.grant` 只接受 ServiceOp 类的守护进程操作）与 `policy explain`。同样只有 CTL 服务链路能调用。
 
-`access.describe` 与 `access.classes` 不进守护进程的操作表（`docs/spec/api.md` 的守护进程操作表也不列），由分派器直接处理。只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。只由 CTL 服务自己或本机 root 发的链路操作（类别 `LinkOnly`，如 `plan.apply`）也不能经转发执行，CTL 服务的授权对任何账号都拒绝它；它的确认档是 `upstream`（确认已在 CTL 服务的业务操作上完成）。确认档在 CTL 服务检查：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。守护进程连不上时 CTL 服务回 `AIR-UNAVAILABLE`（HTTP 503）。
+`access.describe` 与 `access.classes` 不进守护进程的操作表（`docs/spec/api.md` 的守护进程操作表也不列），由分派器直接处理。只由 CTL 服务自己或本机 root 发的链路操作（类别 `LinkOnly`，如 `plan.apply`）也不能经转发执行，CTL 服务的授权对任何账号都拒绝它；它的确认档是 `upstream`（确认已在 CTL 服务的业务操作上完成）。确认档在 CTL 服务检查：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。守护进程连不上时 CTL 服务回 `AIR-UNAVAILABLE`（HTTP 503）。
+
+### 7.5 链路只读 `state.service`：服务的机器事实
+
+`state.service`（类别 `link-only`，只读）按名字（不给则全部已登记的服务）返回守护进程看到的机器事实，供 CTL 服务的 reconcile 比较：
+
+- 每个服务：后端、unit、是否存在、`LoadState/ActiveState/SubState/UnitFileState`、systemd 报告的 ExecStart 与 `User/Group`、主进程及其 uid/gid、unit 的 drop-in 列表、磁盘上 airctl 产物的摘要；读失败的服务带 `error`，不拖垮整次读取；
+- 主机：监听中的 TCP 端口及持有进程，运行中的容器。
+
+它**只返回机器事实**：不带期望运行态、策略、监控意图、批准、spec、修订号、来源等任何业务字段（world 测试 `TestStateServiceNoBusinessFields` 按字段名和 JSON 名检查）。service 模块搬到 CTL 之后它照样成立，不是过渡接口。只登记过的服务可读，未知名字回 `AIR-NOTFOUND`。
 
 ## 8. 会过时的现有段落
 

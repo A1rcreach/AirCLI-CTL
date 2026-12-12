@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -87,39 +86,4 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 	if b := verify(); b != 3 {
 		t.Fatalf("deletion not detected, bad=%d", b)
 	}
-}
-
-func TestDriftStateFollowsService(t *testing.T) {
-	db := open(t)
-	ctx := context.Background()
-	r := service.Record{Origin: service.OriginManaged, Spec: service.Spec{Name: "demo", Kind: "server", Backend: service.BackendSystemd}}
-	st := reconcile.State{Service: "demo", Fingerprint: "f", Drift: []reconcile.Drift{{Field: "state", Expected: "active", Actual: "inactive"}}, Since: 5, CheckedAt: 6}
-	if err := db.Write(ctx, func(tx port.Tx) error {
-		if err := tx.PutService(r, 0); err != nil {
-			return err
-		}
-		if err := tx.PutDrift(st); err != nil {
-			return err
-		}
-		st.CheckedAt = 9
-		return tx.PutDrift(st)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Read(ctx, func(tx port.Tx) error {
-		got, err := tx.GetDrift("demo")
-		if err != nil || got.CheckedAt != 9 || got.Since != 5 || len(got.Drift) != 1 || got.Drift[0].Actual != "inactive" {
-			t.Fatalf("%+v %v", got, err)
-		}
-		return nil
-	})
-	if err := db.Write(ctx, func(tx port.Tx) error { return tx.DeleteService("demo", 1) }); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Read(ctx, func(tx port.Tx) error {
-		if all, _ := tx.ListDrift(); len(all) != 0 {
-			t.Fatalf("drift outlived its service: %+v", all)
-		}
-		return nil
-	})
 }

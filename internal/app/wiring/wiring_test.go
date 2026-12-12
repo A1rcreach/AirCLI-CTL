@@ -37,17 +37,11 @@ func TestTablesSelfCheck(t *testing.T) {
 			"recoverer on a non-journaled op"},
 		{"control plane", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}},
 			"control-plane op defined in the daemon: identity.whoami"},
-		// upstream and internal are bound both ways to their class
+		// upstream is bound both ways to its class
 		{"upstream on an admin write", []module.OpDef{{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream,
 			Resource: module.NoResource, Handler: handler}}, "confirmation tier upstream is for link-only writes"},
 		{"link-only write clicked", []module.OpDef{{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmClick,
 			Resource: module.NoResource, Handler: handler}}, "confirmation tier upstream is for link-only writes"},
-		{"internal on an admin write", []module.OpDef{{Op: api.OpReconcileCorrect, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmInternal,
-			Resource: module.NoResource, Handler: handler}}, "confirmation tier internal is for internal-only writes"},
-		{"internal-only write clicked", []module.OpDef{{Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Confirm: module.ConfirmClick,
-			Resource: module.NoResource, Handler: handler}}, "confirmation tier internal is for internal-only writes"},
-		{"internal on a read", []module.OpDef{{Op: api.OpSystemHealth, Class: access.InternalOnly, Effect: module.Read, Confirm: module.ConfirmInternal,
-			Resource: module.NoResource, Handler: handler}}, "does not fit effect read"},
 		{"unknown", []module.OpDef{{Op: "nope.nope", Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "unknown op: nope.nope"},
 	}
 	for _, c := range bad {

@@ -329,8 +329,8 @@ func (w *World) Sock() string { return w.sock }
 // CTLSock is the CTL service's local socket path.
 func (w *World) CTLSock() string { return w.ctlSock }
 
-// Pass runs one reconcile pass synchronously.
-func (w *World) Pass(ctx context.Context) { w.App.Scheduler.Pass(ctx) }
+// Pass runs one reconcile pass of the CTL service synchronously.
+func (w *World) Pass(ctx context.Context) { w.CTL.Reconcile.Pass(ctx) }
 
 // asUID admits every api.sock connection as the world's current user,
 // standing in for the kernel peer credentials of a real client.

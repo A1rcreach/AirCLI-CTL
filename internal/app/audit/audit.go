@@ -45,11 +45,28 @@ func (m *Module) Ops() []module.OpDef {
 
 // Record appends an entry to the chain (the dispatcher's single audit
 // exit point).
-func (m *Module) Record(ctx context.Context, e audit.Entry) error {
-	return m.Store.Write(ctx, func(r Repo) error {
-		_, err := r.AppendAudit(e)
+// Record appends e and returns its seq.
+func (m *Module) Record(ctx context.Context, e audit.Entry) (int64, error) {
+	var seq int64
+	err := m.Store.Write(ctx, func(r Repo) error {
+		got, err := r.AppendAudit(e)
+		seq = got.Seq
 		return err
 	})
+	return seq, err
+}
+
+// PlanSeq is the seq of the audit record of the plan.apply request that
+// ran operation opID (0 when there is none): the exec_seq the CTL service
+// writes into its authorization audit.
+func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
+	var seq int64
+	err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		seq, err = r.PlanAuditSeq(opID)
+		return err
+	})
+	return seq, err
 }
 
 func toRecord(e audit.Entry) api.AuditRecord {

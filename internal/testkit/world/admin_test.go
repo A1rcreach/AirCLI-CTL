@@ -197,7 +197,7 @@ func TestHealthAndCrashRecovery(t *testing.T) {
 	}
 	var h api.HealthResult
 	w.Must("bob", api.OpSystemHealth, struct{}{}, &h)
-	if h.Services != 1 || h.Unfinished != 0 || h.AuditChain != "ok" {
+	if h.Unfinished != 0 || h.AuditChain != "ok" {
 		t.Fatalf("%+v", h)
 	}
 	rep := w.Restart()

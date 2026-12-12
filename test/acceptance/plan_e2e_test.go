@@ -48,7 +48,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	if err != nil || after.ReloadedUsec <= before.ReloadedUsec || after.MainPID != before.MainPID {
 		t.Fatalf("ssh not reloaded: last reload %d -> %d, pid %d -> %d (%v)", before.ReloadedUsec, after.ReloadedUsec, before.MainPID, after.MainPID, err)
 	}
-	req, okResult := "", false
+	req, okResult, execSeq := "", false, int64(0)
 	recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "200"))
 	for _, r := range recs {
 		if r.Op == "sshd.set" && r.User == "adm1" && r.Phase == "intent" && r.Decision == "allow" {
@@ -57,7 +57,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	}
 	for _, r := range recs {
 		if req != "" && r.RequestID == req && r.Phase == "result" && r.Outcome == "ok" {
-			okResult = true
+			okResult, execSeq = true, r.ExecSeq
 		}
 	}
 	if req == "" || !okResult {
@@ -67,10 +67,14 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "200")) {
 		if a.Seq > head && a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" && a.OpID != "" {
 			applied = true
+			// the two audits are tied: the result's exec_seq is this record
+			if execSeq != a.Seq {
+				t.Fatalf("authorization result exec_seq %d, execution audit seq %d", execSeq, a.Seq)
+			}
 		}
 	}
-	if !applied {
-		t.Fatal("execution audit: no plan.apply from the CTL service's link")
+	if !applied || execSeq <= 0 {
+		t.Fatalf("execution audit: no plan.apply from the CTL service's link (exec_seq %d)", execSeq)
 	}
 	// The daemon's owned ledger holds the fragment with the digest of what
 	// is on disk, committed with the plan.

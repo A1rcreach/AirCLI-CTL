@@ -314,7 +314,7 @@ type Scope string // "full" | "own" | "public"：读类 op 的可见范围，han
 
 type Decision struct {
 	Allow  bool
-	Rule   string // 命中的规则 ID："builtin:admin"、"builtin:self"、"builtin:public-read"、"grant:7"、"builtin:internal-auto"、"default-deny"
+	Rule   string // 命中的规则 ID："builtin:admin"、"builtin:self"、"builtin:public-read"、"grant:7"、"default-deny"
 	Reason string // 人可读原因，进审计、进拒绝错误信息
 	Scope  Scope
 }
@@ -360,7 +360,7 @@ const (
 	AdminOnly                     // 只有 admin
 	SelfOrAdmin                   // 资源 Owner == 主体，或 admin
 	ServiceOp                     // admin；或命中组授权且（selector.PlainOnly ⇒ 资源 Plain）
-	InternalOnly                  // 只允许内部主体（如 reconcile.correct）
+	LinkOnly                      // 只由 CTL 服务自己或本机 root 经链路发出（如 plan.apply）
 )
 
 // NonDelegable ops can never be granted to a group: policy.*, secret.*,
@@ -373,7 +373,7 @@ func New(repo port.PolicyRepo, ops service.Identity) *Policy // 实现 Evaluator
 
 求值顺序（短路，默认拒绝）：
 1. op 不在内置类别表 → `default-deny`（启动自检保证不会发生）。
-2. `Subject.Internal != ""`：只看 `InternalOnly` 与 `builtin:internal-auto`（reconcile 的 auto 档动作，且资源必须 Plain）；其余一律拒绝。
+2. `LinkOnly` → 拒绝（只由 CTL 服务自己或本机 root 经链路发出，从不代账号）。
 3. 是否 admin：主体角色为内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `app/identity` 在解析主体时给出，authz 不看主机账号、用户组或 uid。
 4. 按类别：`PublicRead` → 允许；`SelfOrAdmin` → Owner==User 则 `builtin:self`；`AdminOnly` → 拒绝。
 5. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配组授权；命中 → `grant:<id>`。
@@ -590,81 +590,65 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 
 ---
 
-## 4. reconcile 循环
+## 4. reconcile（CTL 服务）
 
 ### 4.1 职责
 
-比较期望状态（库里的 spec + 已安装产物摘要）与实际状态（后端 Observe + 进程/端口/容器），产出漂移报告；按服务的 `Desired.Policy` 决定每项漂移能否被纠正：`report`（默认，只报告）、`apply`（管理员审阅绑定观测指纹的计划后执行）、`auto`（守护进程自动执行低风险 start/enable，**显式选择**且仅限 Plain 的 managed 服务）。
+reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则在 `internal/control/domain/reconcile`）。它比较期望状态（服务记录：期望运行态、策略、契约渲染出的 ExecStart、运行身份、已安装产物摘要、监控范围）与守护进程报告的机器事实（链路只读 `state.service`：unit 运行态、进程身份、端口、产物摘要），产出漂移；按服务的 `Desired.Policy` 决定每项漂移能否纠正：`report`（默认，只报告）、`apply`（管理员审阅绑定观测指纹的计划后执行）、`auto`（CTL 服务自动执行低风险 start/enable，**显式选择**且仅限 Plain 的 managed 服务）。守护进程不再有 reconcile：它只报告机器事实、执行 plan。
 
-### 4.2 与 reconcile 首版的一致性（直接沿用的部分）
+### 4.2 沿用的规则
 
-- `domain/reconcile.Diff(Target, Observed) []Drift`、`Drift{Field, Expected, Actual, Action, Risk, Permit, Blocked}`；
+- `Diff(Target, Observed) []Drift`、`Drift{Field, Expected, Actual, Action, Risk, Permit, Blocked}`；
 - 动作集合 start/stop/enable/disable 可执行，reinstall/investigate 只提示；
 - 任一高风险漂移阻止 start/enable（"不为说不清来历的 unit 背书"）；
-- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间，只给 admin（现改为"给能 apply 的主体"，由 Scope 决定）；
-- op：`service.set_desired`、`reconcile.plan`、`reconcile.apply`；API 类型 `DriftItem`、`ServicePlan`、`PlanResult`、`ApplyResult`、`Correction`；
-- 触发源：D-Bus `PropertiesChanged`、`JobRemoved`、`UnitFilesChanged`（systemd 适配器已有）；`/proc` 观测进程身份与端口归属（`primitive/procfs`）。
+- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间（15 分钟），只给能 apply 的主体（Scope full），存在 CTL 服务内存里，重启即失效；
+- op：`reconcile.plan`、`reconcile.status`（public-read）、`reconcile.apply`（service-op，确认档 click）。
 
-### 4.3 变化
+### 4.3 数据来源与端口
 
-| 项 | 首版 | 现在 |
+| 端口 | 第一版实现 | 之后 |
 |---|---|---|
-| Target 来源 | 由旧 Record 拼字段 | `reconcile.TargetFrom(rec service.Record, facts service.Facts, ids Resolved)`：Run → User/Group/UID/GID；Unit.Name；ArtifactDigest；Exec.Argv；Monitor.Ports/Containers；Desired |
-| Observed 来源 | systemd 端口 + procfs | `port.Backend.Observe` + `port.Processes` + `port.Containers`；nohup 后端同样适用（只有 report） |
-| "Plain" 判定 | `service.Plain(...)` 在 domain/service/desired.go | `service.Classify(...).Plain`，同一个函数同时喂给 policy 与 reconcile |
-| 自动纠正的授权 | `Permit` 里硬编码 | `Permit` 仍决定"这项漂移按服务策略属于哪档"；**是否允许执行**由 policy 决定：auto 档由内部主体 `reconciler` 调内部 op `reconcile.correct`（`InternalOnly` + `builtin:internal-auto`），apply 由用户调 `reconcile.apply`（`ServiceOp`/admin） |
-| 自动纠正的入口 | `app/reconcile/loop.go` 的 `Pass` → `allowAuto()` 自判后直接 `correct()`，journal 类型记为 `reconcile.apply` | 删除 `allowAuto()`（它是又一处授权判断）；`Pass` 只产出「auto 档候选」，交给 `wiring.Scheduler` 以内部主体调 `reconcile.correct`，journal 类型 = `reconcile.correct` |
-| 漂移持久化 | 事件 | `drift_state` 表（每服务一行：指纹、漂移 JSON、since）；指纹变化才发事件/通知 |
-| Ports | `Desired.Ports` | `Monitor.Ports`（端口属于监控范围） |
+| `Services`：服务记录 → `domain/reconcile.Record` + 策略事实 | `LinkServices`：以 CTL 自身身份经链路调 `service.list`/`service.show`；`service.show` 的 `expected` 给出 `installed_digest`、`exec_start`、解析后的 `uid/gid` | service 子批 2 换成 ctl.db；子批 3 后改用 owned 偏差并删掉摘要比对 |
+| `Machine`：机器事实 | 链路 `state.service`（只返回机器事实，不是过渡接口） | 不变 |
+| `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`unit.enable/disable/start/stop`） | 不变 |
 
-### 4.4 关键接口
+`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份；nohup 后端缺进程即漂移。
 
-```go
-package reconcile // internal/domain/reconcile（沿用，增加构造函数）
+### 4.4 触发与节奏
 
-func TargetFrom(r service.Record, f service.Facts, ids Resolved) Target
-func ObservedFrom(o port.Observation /*在 app 层转换，domain 不 import port*/) Observed
-func Diff(t Target, o Observed) []Drift
-func Permit(t Target, d Drift) string
-func Fingerprint(t Target, o Observed) string
-```
+- **事件触发**：CTL 的事件读取（`control/app/feed`）为 `unit.state`、`unit.job`、`unit.files`、`owned.drift` 与服务记录变化（`service.desired/installed/uninstalled/registered/adopted/deleted/started/stopped/restarted`）注册处理器，只做"请求一次核对"（合并、250ms 去抖）。重复触发不改变任何东西（一次核对只公告变化了的漂移），满足处理器幂等约束，每种都有回放用例。
+- **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
-> 注：domain 不能 import port，`ObservedFrom` 实际放在 `app/reconcile`（L4）里做类型转换；domain 只保留 `Diff/Permit/Fingerprint/TargetFrom`。
+### 4.5 一次核对
 
-```go
-package reconcile // internal/app/reconcile
+1. 列出要核对的服务（已安装的 managed/adopted 与 registered），一次 `state.service` 取机器事实，算漂移；
+2. 同一事务写 ctl.db `reconcile_drift`（每服务一行：指纹、漂移 JSON、since、checked_at），删掉不再核对的服务；
+3. 指纹变化才发 `reconcile.drift / reconcile.converged` 业务事件（source=ctl）和管理员通知（去重键按服务）；
+4. auto 档的动作经频率预算（每服务 10 分钟内 3 次，超出发 `reconcile.suppressed`）后执行。
 
-type Module struct{ /* Deps: ServiceRepo, ApprovalRepo, DriftRepo, Backends (backend.Registry), Processes, Containers, Accounts(只读 uid/gid 解析), Clock, module.Notifier, event.Publisher, journal */ }
+### 4.6 纠正与审计
 
-func (m *Module) Ops() []module.OpDef // service.set_desired / reconcile.plan / reconcile.apply / reconcile.status / reconcile.correct(internal)
+- 一次请求的所有纠正合成**一个 plan**，在请求自己的幂等键（`ctl:<request id>`）下发出，守护进程整组执行或整组回滚；提交后经 `state.service` 复核，未收敛只报 `reconcile.failed`（plan 已提交，不再回滚），收敛则发 `reconcile.corrected`。
+- 自动纠正不是操作，是 CTL 服务自己的动作：`Dispatcher.Internal` 写授权审计的 intent（`via=internal:reconciler`、规则 `builtin:reconciler`、op 名 `reconcile.correct`、理由含服务与动作）与 result（`exec_seq` = 守护进程审计里该 plan.apply 请求那条记录的 seq）。CTL 服务在两条之间停止时，重启后由 Settle 经 `plan.query` 补写（未发出或回滚 → AIR-INTERRUPTED；已提交 → ok 带 exec_seq）。
+- 守护进程侧原来的 `internal-only` 类别、`internal` 确认档、内部主体与 `reconcile.correct` 操作已删除。
 
-// Loop: debounce unit events (2s), periodic full pass (60s), monitor hints.
-func (m *Module) Run(ctx context.Context, correct func(ctx context.Context, service string, actions []string) error)
-```
+### 4.7 健康视图
 
-`Run` 拿到的 `correct` 回调由 `wiring.Scheduler` 提供：它以 `Subject{Internal:"reconciler"}` 走 `Dispatcher.Handle(reconcile.correct)`，于是自动纠正同样经过唯一策略入口、journal 与审计。
+守护进程的 `system.health` 不再带 `drift/services`，`service.list/status/show` 不再带漂移字段，`airctl status` 不再打印漂移数；偏差数由 CTL 的 `reconcile.status`（`drifted`）提供。
 
-### 4.5 数据模型
+### 4.8 依赖规则
 
-- `drift_state(service PK, fingerprint, drift JSON, since, checked_at)`；
-- 计划：守护进程内存（与首版一致），带过期时间（默认 10 分钟），重启即失效（apply 时 `AIR-NOTFOUND: plan expired`）。
+- `control/domain/reconcile` 纯函数，不 import 守护进程任何包；
+- `control/app/reconcile` 只经端口取记录和机器事实、只经 plan 改机器；不改 spec、不重装 unit、不碰 registered 服务；不处理 `depends_on`。
 
-### 4.6 依赖规则
+### 4.9 验收标准
 
-- `domain/reconcile` 只 import `domain/service`。
-- `app/reconcile` 的写动作只有 start/stop/enable/disable，经 `port.Backend`；不改 spec、不重装 unit、不碰 registered 服务。
-- 不处理 `depends_on`（不排序、不级联）。
-
-### 4.7 验收标准
-
-1. 首版 `domain/reconcile` 单测在新输入类型上原样通过（只改构造方式）。
-2. `report` 服务：手动 stop 后 ≤ 5s 出现 `state` 漂移事件与一条通知；守护进程不调用任何 Start。
-3. `auto` + Plain：手动 stop → ≤ 5s 内被自动 start；审计里有一条 `user=internal:reconciler op=reconcile.correct rule=builtin:internal-auto`。`[harness]`
-4. `auto` 但服务有 run_as 批准（非 Plain）：`service.set_desired policy=auto` 被拒（`AIR-INVALID`）；绕过（直接改库）后循环也不执行（policy 拒绝，审计记录 deny）。
-5. airctl 的 drop-in 被外部改动（摘要不符）→ 高风险漂移，start/enable 项 `blocked`；auto 不执行任何动作。
-6. `reconcile.apply` 时观测已变（指纹不符）→ `AIR-CONFLICT`，无副作用。
-7. 漂移不变时重复检查 100 次只产生 1 条通知、1 条事件。
-8. kill -9 在 `reconcile.correct` 每个 journal 状态点 → 重启恢复后服务状态与库一致（崩溃套件）。
+1. `control/domain/reconcile` 单测（Diff 矩阵、指纹、TargetFrom）通过。
+2. `report` 服务：外部 stop 后出现 `state` 漂移、一条事件与一条通知，不纠正；漂移不变时重复核对不再产生事件。
+3. `auto` + Plain：外部 stop/disable → 由事件触发的核对自动 start/enable；授权审计有 `reconcile.correct` 的 intent/result，result 的 exec_seq 指向守护进程审计里的 `plan.apply`。`[harness]`
+4. 非 Plain 或有高风险漂移：auto 不执行（start/enable 项 `blocked`）。
+5. `reconcile.apply` 时观测已变（指纹不符）→ `AIR-CONFLICT`，无副作用。
+6. 自动纠正途中 CTL 服务在 `ctl.plan:before/after` 被 kill → Settle 补写（interrupted / ok 带 exec_seq），重启后的核对使服务收敛（崩溃套件）。
 
 ---
 
@@ -1181,7 +1165,7 @@ type AuditRepo interface {
 3. **崩溃收尾**：意图写了、结果没写（守护进程在 handler 中途死亡）。启动时 `Scheduler.Recover` 在 journal 恢复之后，对每条悬空意图补一条 `result`（`outcome=error`，`reason="daemon stopped before the result was recorded"`，若有 `op_id` 附上 journal 的恢复结论）。
 4. **op 表自检**（`wiring` 的 tables 检查，启动时和单元测试里都跑）：写 op 的 `Module` 非空；写 op 的资源载入器不得是 `NoResource`（系统级的用 `SystemResource`），保证 `object` 永远有值。archtest 规则 `write-resource`（AST）在源码层面再查一遍 `OpDef` 字面量。
 5. **行为测试** `TestWriteOpsAudited`：用 `testkit/world` 逐个跑所有写 op——审计器故意失败时 handler 一次都不能被调用；审计器正常时每个写 op 恰好产生一条意图加一条结果，且 `module`、`object`、`request_id` 非空。
-6. **明确的例外**：不经守护进程的本地用例（`airctl admin install|uninstall|rollback|restore`，root 在本机运行，数据库由守护进程独占）不写审计链，只写 journald（`SYSLOG_IDENTIFIER=airctl-admin`，含操作者 uid、动作、结果）。`restore` 另外在下次启动时补一条审计（§10.5）。后台循环对自己簿记表的写入（monitor 的扫描记录、通知清理、drift_state）不是 op，不审计。
+6. **明确的例外**：不经守护进程的本地用例（`airctl admin install|uninstall|rollback|restore`，root 在本机运行，数据库由守护进程独占）不写审计链，只写 journald（`SYSLOG_IDENTIFIER=airctl-admin`，含操作者 uid、动作、结果）。`restore` 另外在下次启动时补一条审计（§10.5）。后台循环对自己簿记表的写入（monitor 的扫描记录、通知清理）不是 op；CTL 服务 reconcile 的 `reconcile_drift` 同理，不审计。
 
 ### 9.5 Contract、op 与 CLI
 
@@ -1431,10 +1415,10 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 | `airctl_request_duration_seconds` | histogram | `op` | 分派器推送 | 从解码到响应的耗时 |
 | `airctl_services` | gauge | `origin` | `service.catalog` | 已登记服务数 |
 | `airctl_service_up` | gauge | `service` | 目录 + 一次批量 unit 观测 | 1 = 运行中（nohup 后端按进程/端口观测） |
-| `airctl_service_drifted` | gauge | `service` | `reconcile.drift` | 1 = 有未收敛的偏差 |
-| `airctl_reconcile_drifted_services` | gauge | — | `reconcile.drift` | 有偏差的服务数（`system.health` 的 `drift`） |
+| `airctl_service_drifted` | gauge | `service` | CTL `reconcile_drift` | 1 = 有未收敛的偏差 |
+| `airctl_reconcile_drifted_services` | gauge | — | CTL `reconcile_drift` | 有偏差的服务数（CTL `reconcile.status` 的 `drifted`） |
 | `airctl_reconcile_last_pass_timestamp_seconds` | gauge | — | reconcile 状态 | 最近一次 pass 完成时刻 |
-| `airctl_reconcile_corrections_total` | counter | `result` | 经分派器的 `reconcile.correct` 结果 | 自动纠正次数 |
+| `airctl_reconcile_corrections_total` | counter | `result` | CTL 授权审计里 `reconcile.correct` 的 result | 自动纠正次数 |
 | `airctl_monitor_last_scan_duration_seconds` | gauge | `mode`（`full`/`incremental`/`check`） | `monitor.stats`（`monitor_scans` 最新行） | 最近一次扫描耗时 |
 | `airctl_monitor_last_scan_timestamp_seconds` | gauge | `mode` | 同上 | 最近一次扫描完成时刻 |
 | `airctl_monitor_scan_complete` | gauge | — | 同上 | 1 = 最近一次完整扫描没有被截断 |
@@ -1458,7 +1442,7 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 ```go
 var Contract = module.Contract{
 	Module: "metrics",
-	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "service.catalog",
+	Requires: []module.Name{"journal.stats", "audit.chain", "service.catalog",
 		"monitor.stats", "backup.status", "secret.catalog"},
 	Provides: []module.Name{"metrics.meter", "metrics.gatherer"},
 }
@@ -1543,7 +1527,6 @@ airctl metrics [--text]
   "sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": "ssh.service",
   "apt_get": "/usr/bin/apt-get",
   "socket": "/run/airctl/api.sock",
-  "reconcile_interval_seconds": 60,
   "notify_channels": [],
   "log":     {"level": "info"},
   "metrics": {"listen": "127.0.0.1:9877", "cache_seconds": 5, "allow_forwarded": false},
@@ -1702,7 +1685,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 | 路由 | 说明 |
 |---|---|
-| `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `InternalOnly` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
+| `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `LinkOnly` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
 | `POST /api/stream/{op}` | 流式 op（`system.events`、`service.logs`）：`text/event-stream`，每个响应一个 SSE 事件，客户端断开即取消 |
 | `GET /api/session` | 当前身份（`identity.whoami`）、环境、语言、已启用的插件列表 |
 | `GET /api/contract` | 契约指纹与 op 描述（§14.1） |
@@ -1726,7 +1709,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 - **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
-- **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。第三档 `upstream` 表示确认已由上游的 CTL 服务在业务操作上完成，只用于类别为 `link-only`（调用方只能是 CTL 服务自己或本机 root，不接受代账号的转发）的写操作，例如 `plan.apply`；第四档 `internal` 表示没有人确认：操作只由守护进程自己的后台循环发出（类别 `internal-only`，如 `reconcile.correct`）。装配检查强制：写操作必须有确认档；`upstream` 只能且必须配 `link-only` 写操作，`internal` 只能且必须配 `internal-only` 写操作。
+- **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。第三档 `upstream` 表示确认已由上游的 CTL 服务在业务操作上完成，只用于类别为 `link-only`（调用方只能是 CTL 服务自己或本机 root，不接受代账号的转发）的写操作，例如 `plan.apply`。装配检查强制：写操作必须有确认档；`upstream` 只能且必须配 `link-only` 写操作。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。
 - **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
 - **OIDC**：CTL 服务额外提供 `/.well-known/openid-configuration`、`/oidc/jwks`（转发只读操作，按协议原样输出 JSON）、`/oidc/authorize`（302 到控制台同意页 `/console/oidc/authorize`）、`/oidc/token`（表单请求，`client_secret_basic` 或 `client_secret_post`；拒绝时按 RFC 6749 返回 `{"error":"invalid_client|invalid_grant|..."}`）。带 `Authorization: Bearer <访问令牌>` 的 `/api/op/*` 请求以 `via=oidc` 转发，与 cookie 会话走同一个 `Represent`。

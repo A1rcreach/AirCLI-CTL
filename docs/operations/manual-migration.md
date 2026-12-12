@@ -224,14 +224,18 @@ UPDATE notifications SET audience_kind='role', audience='operator' WHERE audienc
 3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account set-role NAME admin`；旧 `ops` 组成员 `airctl identity account set-role NAME operator`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员直接 `airctl identity account create NAME --role operator --host 主机账号`。
 4. `airctl identity account list` 核对；`airctl policy explain --subject NAME OP 资源` 抽查。
 
-### 7.6 OIDC 身份提供方：新增 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`
+### 7.6 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）
 
-已有数据库（root，守护进程停止时）执行：
+已有数据库（root，守护进程停止时）执行。若库里已有这三张表（旧版只支持 EdDSA，密钥行是 Ed25519 种子、没有 `alg` 列），先 `DROP` 再建：旧密钥行的格式与新版不同，不迁移；客户端行丢失后需要用 `airctl identity oidc client create` 重新登记（机密客户端会得到新的密钥），授权码本来就只活 60 秒。已发出的旧令牌随旧密钥一起失效。
 
 ```sql
-CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, sealed BLOB NOT NULL, public BLOB NOT NULL,
-  created_at INTEGER NOT NULL, retire_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, secret_sha256 TEXT NOT NULL DEFAULT '',
+DROP TABLE IF EXISTS identity_oidc_keys;
+DROP TABLE IF EXISTS identity_oidc_clients;
+DROP TABLE IF EXISTS identity_oidc_codes;
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
   redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
@@ -239,7 +243,19 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
   expires_at INTEGER NOT NULL);
 ```
 
-要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启守护进程；第一把签名密钥在首次签发令牌时生成。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端；机密客户端的密钥只显示这一次。
+要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启守护进程；启动时自动为 EdDSA、ES256、RS256 各生成一把签名密钥（经 systemd-creds 加密入库）。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端，可加 `--sign-alg EdDSA|ES256|RS256`（默认 EdDSA）；机密客户端的密钥只显示这一次。`airctl identity oidc key list [--alg A]` 查看密钥，`airctl identity oidc key rotate --alg A` 只轮换一种算法。
+
+旧版 `airctl system settings` 命令改名为 `airctl system settings show`，脚本里的调用要改。
+
+### 7.6.1 运行时设置表 `settings`
+
+新增运行时设置，已有数据库（root，守护进程停止时）执行：
+
+```sql
+CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+```
+
+表是空的就全部用默认值。当前只有 `oidc.key_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set oidc.key_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
 
 ### 7.7 远程 CLI（可选，无 schema 变更）
 

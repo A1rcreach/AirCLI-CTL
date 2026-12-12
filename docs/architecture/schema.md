@@ -159,10 +159,12 @@ CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
                                    -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
-CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, sealed BLOB NOT NULL, public BLOB NOT NULL,
-  created_at INTEGER NOT NULL, retire_at INTEGER NOT NULL DEFAULT 0);
-                                   -- sealed：Ed25519 种子经 systemd-creds 加密；retire_at=0 为当前密钥，其余到点由清扫删除
-CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, secret_sha256 TEXT NOT NULL DEFAULT '',
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+                                   -- sealed：PKCS #8 私钥经 systemd-creds 加密；public：PKIX 公钥
+                                   -- retired_at=0 为该算法的当前密钥；换下后继续验证到 retired_at + oidc.key_grace_seconds（读取时计算，不落库），之后由清扫删除
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
   redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
                                    -- secret_sha256 空 = 公开客户端；account = client credentials 令牌代表的账号
@@ -170,6 +172,9 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
   redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
   expires_at INTEGER NOT NULL);
                                    -- 授权码只存 sha256，兑换即删除；过期由清扫删除
+-- 运行时设置（app/settings）------------------------------------------------
+CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+                                   -- 只存被管理员改过的项；键、默认值与取值范围由 domain/setting 登记，没有行即用默认值
 -- 网关（app/gateway）-------------------------------------------------------
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
                                    -- site：domain/gateway.Site 的 JSON（hosts、cert、routes）；不含任何凭证

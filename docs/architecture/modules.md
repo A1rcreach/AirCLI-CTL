@@ -978,11 +978,11 @@ type Spec struct {
 
 ### 7.2 身份 `internal/app/identity`（L4.2）
 
-- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）与 `OIDCRepo`（表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）与 `domain/oidc`（EdDSA JWT、JWKS、PKCE、重定向 URI 规则、发现文档）；签名密钥经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
+- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）与 `OIDCRepo`（表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）与 `domain/oidc`（EdDSA、ES256、RS256 三种 JWT 与 JWKS、PKCE、重定向 URI 规则、发现文档）；密钥对由 `port.SigningKeys` 生成，私钥统一编成 PKCS #8，经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）、`settings.reader`（读 `oidc.key_grace_seconds`，每次判断都现读）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
 - **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有角色（内置 `admin`/`member` 或 `app/policy` 定义的自定义角色）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
 - **主体解析（各入口换成同一种主体）**：本机连接 uid 0 → `root`（角色 `admin`）；uid 等于 CTL 服务账号 → `ctl-service`（无角色，只能登录、退出和出示令牌）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（验签名、签发者、`aud`、过期、客户端在册），其余是会话令牌。之后全部交给 `app/authz` 一处判断。
-- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete` 与 `identity.oidc.key.list/rotate`（管理员）。清扫同时删除过期授权码与已到退役时间的签名密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
-- 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；轮换后旧密钥签的令牌在退役前仍有效；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete`（`create` 带 `sign_alg`，默认 EdDSA）与 `identity.oidc.key.list/rotate`（管理员；`rotate` 必须指明算法，只轮换该算法）。清扫同时删除过期授权码与宽限期已过的签名密钥，并在启动时补齐三种算法各一把当前密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；每种算法的两个流程（授权码、client credentials）都能签发并验证；JWKS 含三种算法的全部有效公钥且 kty/crv/alg/use/kid 正确；各算法独立轮换，旧密钥在宽限期内可验、过期后不可验；改 `oidc.key_grace_seconds` 立即生效（缩短即失效、延长恢复未删除的）（单元测试 `TestOIDCJWKSAndDiscovery`、`TestOIDCFlowsPerAlgorithm`、`TestOIDCRotationPerAlgorithm`、`TestOIDCKeyGraceFollowsTheSetting`）；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
@@ -1030,7 +1030,8 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
 | `app/sshd` | sshd.show/set | 不变 |
-| `app/system` | system.health、system.events、system.settings、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
+| `app/settings` | system.settings.show、system.settings.set | 运行时设置：键、默认值、取值范围在 `domain/setting` 登记；`show` 列出全部可改项与当前值，`set KEY VALUE` 校验范围、写入并审计，立即生效，不需重启；提供只读部件 `settings.reader`，使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项 |
+| `app/system` | system.health、system.events、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
 | `app/audit` | audit.list/verify/anchor | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
 
@@ -1073,6 +1074,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | `adapter/systemdbus` | `port.Units`（观测、列 unit、临时单元、监视） |
 | `adapter/backend/{systemd,nohup}` | `port.Backend`（nohup 只观测） |
 | `adapter/systemdcreds` | `port.Creds` |
+| `adapter/signkey` | `port.SigningKeys`（Ed25519、ECDSA P-256、RSA 3072 位密钥对） |
 | `adapter/file` | `port.Files` |
 | `adapter/passwd` | `port.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
 | `adapter/privdrop` | `port.Dropped` |
@@ -1738,7 +1740,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **宽限期**：切换后旧版本再有效 30 秒（`keyring.Grace`），期间新连接出示新旧任一版本都放行；30 秒后旧版本失效。准入只在连接建立时做一次，已建立的连接不受轮换影响——零重启、零断连。CTL 服务每次拨号出示自己当前持有的版本。
 - **轮换**：`airctl system link rotate LINK`（op `system.link.rotate`，参数 `link` 为 `ctl` 或 `remote`，仅管理员，按住确认，记日志）在守护进程里生成该链路密钥的下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。两条链路是同一套实现：系统模块按名字持有 `port.LinkKeys`（`ctl` = `web.link.key_file`，root:CTL 服务账号主组、不宽于 0640；`remote` = `remote_cli.key_file`，root:root、不宽于 0600），守护进程用同一个 `openKeys` 打开、同一个 `adapter/linkkey.Keys` 写入，远程 CLI 的准入直接用这个热加载的 ring。轮换不可撤销：日志主题为 `<link>:v<起始版本>`，崩溃恢复时该链路文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status LINK`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。链路未配置时两者都返回 `AIR-UNSUPPORTED`，未知链路名返回参数错误。
 
-**系统分区**：守护进程与 CTL 服务自身的设置归在 system 组：`airctl system settings`（op `system.settings`，仅管理员）按分区列出守护进程（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、CTL 服务（unit、委托账号、会话期、只读开关、链路方式与监听、OIDC issuer）和各已配置链路的密钥版本；不含任何密钥材料。同组还有 `system link status|rotate` 与 `system ctl restart`。设置的来源是守护进程配置（组装层生成后注入系统模块），改设置仍是改配置文件并重启守护进程。
+**系统分区**：守护进程与 CTL 服务自身的设置归在 system 组：`airctl system settings show`（op `system.settings.show`，仅管理员）按分区列出守护进程（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、CTL 服务（unit、委托账号、会话期、只读开关、链路方式与监听、OIDC issuer）和各已配置链路的密钥版本；不含任何密钥材料；同一个结果还列出全部运行时设置（键、当前值、默认值、允许范围）。同组还有 `system link status|rotate` 与 `system ctl restart`。上述守护进程与 CTL 服务的设置来自配置文件（组装层生成后注入），改它们仍是改配置文件并重启守护进程；运行时设置由 `airctl system settings set KEY VALUE`（op `system.settings.set`，仅管理员、网页上按住确认）修改，当前只有 `oidc.key_grace_seconds`（轮换后旧签名密钥的验证宽限期，默认 600 秒，范围 60..86400）。
 **远程 CLI**（另一台机器上的 airctl）：守护进程配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个 TCP 监听，准入与 CTL 服务链路同一个 `daemon.SharedSecretAdmission`（第一帧 `LinkHello`，同一套 `keyring` 文件格式、热加载与宽限期）。差别只有三点：密钥文件属主与属组都是 root、模式不宽于 `0600`（客户端保存一份属于自己、模式 `0600` 的副本）；准入后的连接带 `Peer.Link = remote-cli`，主体解析为 `remote-cli`（不看 uid），与 `ctl-service` 一样只能登录、退出和出示会话令牌；会话有效期取 `remote_cli.session_ttl_seconds`。监听只能是回环地址：链路密钥与登录口令不能明文经过网络，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达；跨网络的加密传输随证书模块的双向 TLS 一起提供。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`）把会话令牌存到 `~/.config/airctl/session`（`0600`，不打印），之后每个请求带令牌、`via=cli-remote`，授权与该账号在本机 CLI 上完全相同；`identity logout` 删除会话与令牌文件。确认档只约束 CTL 服务代网页发出的请求；CLI（本机或远程）在客户端用 [y/N] 确认，`web.read_only` 也只作用于 CTL 服务。轮换远程密钥：`airctl system link rotate remote`（与 CTL 链路同一个 op、同一套实现；守护进程经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。
 
 **重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）。

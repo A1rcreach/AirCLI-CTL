@@ -29,6 +29,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service/approval"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/settings"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -73,6 +74,8 @@ type Deps struct {
 	Creds          port.Creds
 	// Unsealer opens the OIDC signing keys (the same systemd-creds).
 	Unsealer port.Unsealer
+	// SigningKeys draws the OIDC signing key pairs.
+	SigningKeys port.SigningKeys
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
@@ -142,7 +145,8 @@ func Build(d Deps) (*App, error) {
 			return &identity.Module{Env: env(identity.Contract, r), Store: scope(d.Store, func(tx port.Tx) identity.Repo { return tx }),
 				Hosts: d.Accounts, Passwords: d.Passwords, Inbox: need[identity.Inbox](r, "notify.inbox"),
 				Roles: need[identity.Roles](r, "policy.roles"), Delegation: d.Delegation,
-				OIDC: d.OIDC, Sealer: sealer{d.Creds, d.Unsealer}}
+				OIDC: d.OIDC, Sealer: sealer{d.Creds, d.Unsealer}, KeyGen: d.SigningKeys,
+				Settings: need[identity.SettingReader](r, "settings.reader")}
 		}},
 		{notify.Contract, func(r *registry) any {
 			return &notify.Module{Env: env(notify.Contract, r), Store: scope(d.Store, func(tx port.Tx) notify.Repo { return tx }),
@@ -211,10 +215,14 @@ func Build(d Deps) (*App, error) {
 				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
+		{settings.Contract, func(*registry) any {
+			return &settings.Module{Env: env(settings.Contract, nil), Store: scope(d.Store, func(tx port.Tx) settings.Repo { return tx }),
+				Configured: d.SystemSettings, Links: d.Links}
+		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Links: d.Links, Settings: d.SystemSettings,
+				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Links: d.Links,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}}
 		}},
 	}

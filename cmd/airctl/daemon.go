@@ -31,6 +31,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/proc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/signkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshkeygen"
@@ -135,7 +136,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, Unsealer: creds, OIDC: oidcSetting(cfg), CTLUnit: ctlUnit(cfg),
+		Creds: creds, Unsealer: creds, SigningKeys: signkey.Generator{}, OIDC: oidcSetting(cfg), CTLUnit: ctlUnit(cfg),
 		CredExec:  install.BinLink,
 		Channels:  chans,
 		Passwords: argon2id.New(gen), Delegation: dlg, WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,

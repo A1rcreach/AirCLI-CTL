@@ -17,7 +17,8 @@
 | `airctl service builtin list` |  | airctl's own services (CTL service, gateway): unit state and the commands that manage them |
 | `airctl gateway status` |  | the gateway program's unit state and the stored sites count |
 | `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
-| `airctl system settings` |  | the System section: the daemon's and the CTL service's settings and the link key versions (admin) |
+| `airctl system settings show` |  | the System section: the daemon's and the CTL service's settings, the link key versions and the run-time settings with default and allowed range (admin) |
+| `airctl system settings set KEY VALUE` | --yes | change a run-time setting (`oidc.key_grace_seconds`); validated, audited, in force at once without a restart (admin) |
 | `airctl system link status LINK` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |
 | `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it (admin) |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
@@ -59,8 +60,8 @@
 | `airctl policy role create NAME [flags]` | --note, --yes | create a custom role (admin) |
 | `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; its holders become members (admin) |
 | `airctl identity account list|create|delete|disable|enable|set-role|bind|unbind` | --role, --host, --note, --yes | the account store (admin) |
-| `airctl identity oidc client list|create|delete` | --redirect-uri, --account, --public, --note, --yes | OIDC clients (admin; a confidential client's secret is shown once) |
-| `airctl identity oidc key list|rotate` | --yes | OIDC signing keys (admin) |
+| `airctl identity oidc client list|create|delete` | --redirect-uri, --account, --public, --sign-alg, --note, --yes | OIDC clients (admin; a confidential client's secret is shown once; `--sign-alg` is EdDSA (default), ES256 or RS256) |
+| `airctl identity oidc key list|rotate` | --alg, --yes | OIDC signing keys, one current key per algorithm (admin); `rotate` needs `--alg EdDSA|ES256|RS256` and rotates that algorithm only |
 | `airctl policy show [flags]` |  | roles and their permissions (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |

@@ -35,7 +35,7 @@ import (
 var Contract = module.Contract{
 	Module:     "identity",
 	Owns:       []string{"IdentityRepo", "OIDCRepo"},
-	Requires:   []module.Name{"notify.inbox", "policy.roles"},
+	Requires:   []module.Name{"notify.inbox", "policy.roles", "settings.reader"},
 	Provides:   []module.Name{"identity.resolver", "identity.members"},
 	Subscribes: []string{"user", "role"},
 }
@@ -86,9 +86,13 @@ type Module struct {
 	OIDC       OIDC
 	// Sealer seals and unseals the OIDC signing keys.
 	Sealer Sealer
+	// KeyGen draws the OIDC signing key pairs.
+	KeyGen port.SigningKeys
+	// Settings are the run-time settings (key grace, login lockout).
+	Settings SettingReader
 
 	keyMu sync.Mutex
-	keys  map[string]oidc.Key // unsealed current key, memory only
+	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
 }
 
 // viaRe is the channel a delegated request names: "web" or
@@ -257,17 +261,34 @@ func (m *Module) On(ctx context.Context, e event.Event) {
 	})
 }
 
-// Sweep deletes expired sessions and authorization codes and the
-// signing keys past their retirement (scheduler sweep).
+// Sweep (at startup, after recovery) deletes expired sessions and
+// authorization codes and the signing keys whose grace is over, and, when
+// the provider is on, creates the signing key of every algorithm that has
+// none so the JWK set lists all of them from the first request.
 func (m *Module) Sweep(ctx context.Context) error {
 	now := m.Env.Now().Unix()
-	return m.Store.Write(ctx, func(r Repo) error {
+	grace, err := m.keyGrace(ctx)
+	if err != nil {
+		return err
+	}
+	if err := m.Store.Write(ctx, func(r Repo) error {
 		if _, err := r.PruneSessions(now); err != nil {
 			return err
 		}
-		_, err := r.PruneOIDC(now)
+		_, err := r.PruneOIDC(now, grace)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	if m.OIDC.Issuer == "" {
+		return nil
+	}
+	m.keyMu.Lock()
+	defer m.keyMu.Unlock()
+	if err := m.ensureKeys(ctx); err != nil {
+		return fmt.Errorf("oidc signing keys: %w", err)
+	}
+	return nil
 }
 
 // Ops is the module's operation table.

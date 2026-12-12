@@ -5,6 +5,7 @@ package acceptance
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
@@ -44,12 +45,26 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 		t.Fatalf("whoami with the access token: %+v %v", who, err)
 	}
 	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list"))
-	if len(keys) != 1 || !keys[0].Current {
-		t.Fatalf("keys %+v", keys)
+	if len(keys) != 3 {
+		t.Fatalf("keys %+v: want one current key per algorithm", keys)
 	}
-	ok(t, "root", "identity", "oidc", "key", "rotate", "--yes")
+	for _, k := range keys {
+		if !k.Current {
+			t.Fatalf("keys %+v", keys)
+		}
+	}
+	ok(t, "root", "identity", "oidc", "key", "rotate", "--alg", "EdDSA", "--yes")
+	if r := as("root", "identity", "oidc", "key", "rotate", "--yes"); r.Code == 0 {
+		t.Fatal("rotate without --alg was accepted")
+	}
+	deny(t, api.CodeInvalid, "root", "system", "settings", "set", "oidc.key_grace_seconds", "59", "--yes")
+	ok(t, "root", "system", "settings", "set", "oidc.key_grace_seconds", "60", "--yes")
+	if left := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list", "--alg", "EdDSA")); len(left) != 2 || left[0].RetireAt-time.Now().Unix() > 60 {
+		t.Fatalf("EdDSA keys after the grace was set to 60s: %+v", left)
+	}
+	ok(t, "root", "system", "settings", "set", "oidc.key_grace_seconds", "600", "--yes")
 	var set oidc.JWKSet
-	if err := c.Call(api.OpIdentityOIDCJWKS, api.Empty{}, &set); err != nil || len(set.Keys) != 2 {
+	if err := c.Call(api.OpIdentityOIDCJWKS, api.Empty{}, &set); err != nil || len(set.Keys) != 4 {
 		t.Fatalf("jwks after rotate: %d keys %v", len(set.Keys), err)
 	}
 	// a token signed by the new key (unsealed from systemd-creds after

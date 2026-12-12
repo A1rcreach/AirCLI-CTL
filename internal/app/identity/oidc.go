@@ -2,9 +2,7 @@ package identity
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -15,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -78,98 +77,180 @@ func (m *Module) oidcDiscovery(*module.Call) (any, error) {
 	return oidc.Describe(m.OIDC.Issuer, endpoints), nil
 }
 
-// publicKeys returns the verifying keys: the current one and those
-// rotated out but not yet retired.
-func (m *Module) publicKeys(ctx context.Context) (map[string]ed25519.PublicKey, []port.OIDCKey, error) {
+// SettingReader reads a run-time setting (app/settings); every
+// question reads the current value, so a change is in force at once.
+type SettingReader interface {
+	Int(ctx context.Context, key setting.Key) (int64, error)
+}
+
+// keyGrace is how long a rotated-out key keeps verifying, as of now.
+func (m *Module) keyGrace(ctx context.Context) (int64, error) {
+	return m.Settings.Int(ctx, setting.OIDCKeyGrace)
+}
+
+// live reports whether a key verifies at now: the current key of its
+// algorithm always, a rotated-out one while its grace (the current
+// setting, counted from the moment it was rotated out) lasts. Nothing
+// is stored about the end of the grace, so shortening it ends it for
+// keys already rotated out and lengthening it brings back the keys the
+// sweep has not deleted yet.
+func live(k port.OIDCKey, grace, now int64) bool { return k.RetiredAt == 0 || k.RetiredAt+grace > now }
+
+// liveKeys returns the keys that verify now, oldest first.
+func (m *Module) liveKeys(ctx context.Context) ([]port.OIDCKey, error) {
+	grace, err := m.keyGrace(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var ks []port.OIDCKey
 	if err := m.Store.Read(ctx, func(r Repo) error { var err error; ks, err = r.ListOIDCKeys(); return err }); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	now := m.Env.Now().Unix()
-	out := map[string]ed25519.PublicKey{}
-	live := ks[:0]
+	out := ks[:0]
 	for _, k := range ks {
-		if k.RetireAt == 0 || k.RetireAt > now {
-			out[k.ID] = ed25519.PublicKey(k.Public)
-			live = append(live, k)
+		if live(k, grace, now) {
+			out = append(out, k)
 		}
 	}
-	return out, live, nil
+	return out, nil
+}
+
+// publicKeys returns the verifying keys by kid, with the records.
+func (m *Module) publicKeys(ctx context.Context) (map[string]oidc.PublicKey, []port.OIDCKey, error) {
+	ks, err := m.liveKeys(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]oidc.PublicKey{}
+	for _, k := range ks {
+		pub, err := publicOf(k)
+		if err != nil {
+			return nil, nil, fmt.Errorf("signing key %s: %w", k.ID, err)
+		}
+		out[k.ID] = pub
+	}
+	return out, ks, nil
+}
+
+func publicOf(k port.OIDCKey) (oidc.PublicKey, error) {
+	alg, err := oidc.ParseAlg(k.Alg)
+	if err != nil {
+		return oidc.PublicKey{}, err
+	}
+	return oidc.ParsePublic(alg, k.Public)
 }
 
 func (m *Module) oidcJWKS(c *module.Call) (any, error) {
 	if err := m.oidcEnabled(); err != nil {
 		return nil, err
 	}
-	_, ks, err := m.publicKeys(c.Ctx)
+	keys, ks, err := m.publicKeys(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
 	set := oidc.JWKSet{Keys: []oidc.JWK{}}
 	for _, k := range ks {
-		set.Keys = append(set.Keys, oidc.PublicJWK(k.ID, k.Public))
+		set.Keys = append(set.Keys, oidc.PublicJWK(k.ID, keys[k.ID]))
 	}
-	return set, err
+	return set, nil
 }
 
-// newKey draws a seed, seals it and derives the key.
-func (m *Module) newKey(ctx context.Context) (port.OIDCKey, oidc.Key, error) {
-	seed, err := hex.DecodeString(m.Env.IDs.Token())
-	if err != nil || len(seed) < ed25519.SeedSize {
-		return port.OIDCKey{}, oidc.Key{}, fmt.Errorf("token source: want %d random bytes", ed25519.SeedSize)
+// newKey draws a key pair of alg and seals its private half (PKCS #8)
+// with systemd-creds; the plaintext never leaves this function except in
+// the returned Key (memory only).
+func (m *Module) newKey(ctx context.Context, alg oidc.Alg) (port.OIDCKey, oidc.Key, error) {
+	s, err := m.KeyGen.Generate(alg)
+	if err != nil {
+		return port.OIDCKey{}, oidc.Key{}, fmt.Errorf("generate %s signing key: %w", alg, err)
 	}
-	seed = seed[:ed25519.SeedSize]
-	defer clear(seed)
-	k, err := oidc.NewKey(m.Env.IDs.New(), seed)
+	k, err := oidc.NewKey(m.Env.IDs.New(), alg, s)
 	if err != nil {
 		return port.OIDCKey{}, oidc.Key{}, err
 	}
-	sealed, err := m.Sealer.Encrypt(ctx, seed)
+	der, err := k.Marshal()
+	if err != nil {
+		return port.OIDCKey{}, oidc.Key{}, err
+	}
+	defer clear(der)
+	sealed, err := m.Sealer.Encrypt(ctx, der)
 	if err != nil {
 		return port.OIDCKey{}, oidc.Key{}, fmt.Errorf("seal signing key: %w", err)
 	}
-	return port.OIDCKey{ID: k.ID, Sealed: sealed, Public: k.Public(), CreatedAt: m.Env.Now().Unix()}, k, nil
+	pub, err := k.Public().Marshal()
+	if err != nil {
+		return port.OIDCKey{}, oidc.Key{}, err
+	}
+	return port.OIDCKey{ID: k.ID, Alg: string(alg), Sealed: sealed, Public: pub, CreatedAt: m.Env.Now().Unix()}, k, nil
 }
 
-// signer returns the current signing key, creating the first one on
-// first use. Unsealed keys stay in memory only.
-func (m *Module) signer(ctx context.Context) (oidc.Key, error) {
-	m.keyMu.Lock()
-	defer m.keyMu.Unlock()
-	var cur port.OIDCKey
-	err := m.Store.Read(ctx, func(r Repo) error {
-		ks, err := r.ListOIDCKeys()
-		for _, k := range ks {
-			if k.RetireAt == 0 {
-				cur = k
-			}
+// current returns the current key of alg (zero ID: none yet).
+func current(ks []port.OIDCKey, alg oidc.Alg) port.OIDCKey {
+	for _, k := range ks {
+		if k.Alg == string(alg) && k.RetiredAt == 0 {
+			return k
 		}
-		return err
-	})
-	if err != nil {
-		return oidc.Key{}, err
 	}
-	if cur.ID == "" {
-		rec, k, err := m.newKey(ctx)
+	return port.OIDCKey{}
+}
+
+// ensureKeys creates the current key of every algorithm that has none
+// (the JWK set lists all three from the start). m.keyMu is held.
+func (m *Module) ensureKeys(ctx context.Context) error {
+	var ks []port.OIDCKey
+	if err := m.Store.Read(ctx, func(r Repo) error { var err error; ks, err = r.ListOIDCKeys(); return err }); err != nil {
+		return err
+	}
+	for _, alg := range oidc.Algs {
+		if current(ks, alg).ID != "" {
+			continue
+		}
+		rec, k, err := m.newKey(ctx, alg)
 		if err != nil {
-			return oidc.Key{}, err
+			return err
 		}
 		if err := m.Store.Write(ctx, func(r Repo) error { return r.PutOIDCKey(rec) }); err != nil {
-			return oidc.Key{}, err
+			return err
 		}
-		m.keys = map[string]oidc.Key{k.ID: k}
-		return k, nil
+		m.remember(k)
 	}
+	return nil
+}
+
+// remember keeps an unsealed key in memory. m.keyMu is held.
+func (m *Module) remember(k oidc.Key) {
+	if m.keys == nil {
+		m.keys = map[string]oidc.Key{}
+	}
+	m.keys[k.ID] = k
+}
+
+// signer returns the current signing key of alg (creating the keys that
+// are missing). Unsealed keys stay in memory only.
+func (m *Module) signer(ctx context.Context, alg oidc.Alg) (oidc.Key, error) {
+	m.keyMu.Lock()
+	defer m.keyMu.Unlock()
+	if err := m.ensureKeys(ctx); err != nil {
+		return oidc.Key{}, err
+	}
+	var ks []port.OIDCKey
+	if err := m.Store.Read(ctx, func(r Repo) error { var err error; ks, err = r.ListOIDCKeys(); return err }); err != nil {
+		return oidc.Key{}, err
+	}
+	cur := current(ks, alg)
 	if k, ok := m.keys[cur.ID]; ok {
 		return k, nil
 	}
-	seed, err := m.Sealer.Unseal(ctx, cur.Sealed)
+	der, err := m.Sealer.Unseal(ctx, cur.Sealed)
 	if err != nil {
 		return oidc.Key{}, fmt.Errorf("unseal signing key %s: %w", cur.ID, err)
 	}
-	defer clear(seed)
-	k, err := oidc.NewKey(cur.ID, seed)
+	defer clear(der)
+	k, err := oidc.ParseKey(cur.ID, alg, der)
 	if err != nil {
 		return oidc.Key{}, err
 	}
-	m.keys = map[string]oidc.Key{k.ID: k}
+	m.remember(k)
 	return k, nil
 }
 
@@ -276,15 +357,25 @@ func (m *Module) oidcToken(c *module.Call) (any, error) {
 		return nil, oidcError("invalid_grant")
 	}
 	claims.Role = a.Role
-	k, err := m.signer(c.Ctx)
+	alg, err := oidc.ParseAlg(cl.SignAlg)
+	if err != nil {
+		return nil, fmt.Errorf("client %s: %w", cl.ID, err)
+	}
+	k, err := m.signer(c.Ctx, alg)
 	if err != nil {
 		return nil, err
 	}
-	res := api.OIDCTokenResult{AccessToken: oidc.Sign(k, claims), TokenType: "Bearer", ExpiresIn: int64(oidc.AccessTTL.Seconds()), Scope: claims.Scope}
+	access, err := oidc.Sign(k, claims)
+	if err != nil {
+		return nil, err
+	}
+	res := api.OIDCTokenResult{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(oidc.AccessTTL.Seconds()), Scope: claims.Scope}
 	if p.GrantType == oidc.GrantCode && slices.Contains(strings.Fields(claims.Scope), "openid") {
 		id := claims
 		id.Audience, id.Nonce, id.Scope, id.ClientID = cl.ID, nonce, "", ""
-		res.IDToken = oidc.Sign(k, id)
+		if res.IDToken, err = oidc.Sign(k, id); err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }
@@ -316,7 +407,7 @@ func (m *Module) oidcClientList(c *module.Call) (any, error) {
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		cs, err := r.ListOIDCClients()
 		for _, cl := range cs {
-			out = append(out, api.OIDCClientInfo{ID: cl.ID, Public: cl.SecretSHA256 == "", RedirectURIs: cl.RedirectURIs,
+			out = append(out, api.OIDCClientInfo{ID: cl.ID, SignAlg: cl.SignAlg, Public: cl.SecretSHA256 == "", RedirectURIs: cl.RedirectURIs,
 				Account: cl.Account, Note: cl.Note, CreatedBy: cl.CreatedBy, CreatedAt: cl.CreatedAt})
 		}
 		return err
@@ -337,6 +428,13 @@ func (m *Module) oidcClientCreate(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Invalid, "%v", err)
 		}
 	}
+	alg := oidc.DefaultAlg
+	if p.SignAlg != "" {
+		var err error
+		if alg, err = oidc.ParseAlg(p.SignAlg); err != nil {
+			return nil, fault.New(fault.Invalid, "%v", err)
+		}
+	}
 	switch {
 	case p.Public && p.Account != "":
 		return nil, fault.New(fault.Invalid, "a public client cannot use client_credentials (no account)")
@@ -350,7 +448,7 @@ func (m *Module) oidcClientCreate(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Invalid, "account %s does not exist or is disabled", p.Account)
 		}
 	}
-	cl := port.OIDCClient{ID: p.ID, RedirectURIs: p.RedirectURIs, Account: p.Account, Note: p.Note, CreatedBy: c.Subject.User, CreatedAt: m.Env.Now().Unix()}
+	cl := port.OIDCClient{ID: p.ID, SignAlg: string(alg), RedirectURIs: p.RedirectURIs, Account: p.Account, Note: p.Note, CreatedBy: c.Subject.User, CreatedAt: m.Env.Now().Unix()}
 	var secret string
 	if !p.Public {
 		secret = m.Env.IDs.Token()
@@ -373,45 +471,93 @@ func (m *Module) oidcClientDelete(c *module.Call) (any, error) {
 	return api.OpResult{Message: "oidc client " + p.Name + " deleted; its tokens are refused from now on"}, nil
 }
 
-func (m *Module) oidcKeyList(c *module.Call) (any, error) {
-	out := []api.OIDCKeyInfo{}
-	_, ks, err := m.publicKeys(c.Ctx)
-	for _, k := range ks {
-		out = append(out, api.OIDCKeyInfo{ID: k.ID, Current: k.RetireAt == 0, CreatedAt: k.CreatedAt, RetireAt: k.RetireAt})
+// algOf reads an optional (all=true: "" allowed) algorithm parameter.
+func algOf(s string, all bool) (oidc.Alg, error) {
+	if s == "" && all {
+		return "", nil
 	}
-	return out, err
+	a, err := oidc.ParseAlg(s)
+	if err != nil {
+		return "", fault.New(fault.Invalid, "%v", err)
+	}
+	return a, nil
 }
 
-// oidcKeyRotate makes a fresh key current; the previous one keeps
-// verifying for oidc.RetireAfter and is then deleted by the sweep.
+func (m *Module) oidcKeyList(c *module.Call) (any, error) {
+	p := c.Params.(*api.OIDCKeyListParams)
+	alg, err := algOf(p.Alg, true)
+	if err != nil {
+		return nil, err
+	}
+	grace, err := m.keyGrace(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	ks, err := m.liveKeys(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.OIDCKeyInfo{}
+	for _, a := range oidc.Algs {
+		for _, k := range ks {
+			if k.Alg != string(a) || (alg != "" && a != alg) {
+				continue
+			}
+			info := api.OIDCKeyInfo{ID: k.ID, Alg: k.Alg, Current: k.RetiredAt == 0, CreatedAt: k.CreatedAt}
+			if k.RetiredAt != 0 {
+				info.RetireAt = k.RetiredAt + grace
+			}
+			out = append(out, info)
+		}
+	}
+	return out, nil
+}
+
+// oidcKeyRotate makes a fresh key of one algorithm current; the previous
+// key of that algorithm keeps verifying for the grace period (the keys of
+// the other algorithms are untouched). Rotated-out keys whose grace is
+// over are deleted with it.
 func (m *Module) oidcKeyRotate(c *module.Call) (any, error) {
 	if err := m.oidcEnabled(); err != nil {
 		return nil, err
 	}
-	m.keyMu.Lock()
-	defer m.keyMu.Unlock()
-	rec, k, err := m.newKey(c.Ctx)
+	p := c.Params.(*api.OIDCKeyRotateParams)
+	alg, err := algOf(p.Alg, false)
 	if err != nil {
 		return nil, err
 	}
-	retire := m.Env.Now().Add(oidc.RetireAfter).Unix()
+	grace, err := m.keyGrace(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	m.keyMu.Lock()
+	defer m.keyMu.Unlock()
+	rec, k, err := m.newKey(c.Ctx, alg)
+	if err != nil {
+		return nil, err
+	}
+	now := m.Env.Now().Unix()
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		ks, err := r.ListOIDCKeys()
 		if err != nil {
 			return err
 		}
 		for _, old := range ks {
-			if old.RetireAt == 0 {
-				old.RetireAt = retire
+			if old.Alg == string(alg) && old.RetiredAt == 0 {
+				old.RetiredAt = now
 				if err := r.PutOIDCKey(old); err != nil {
 					return err
 				}
 			}
 		}
-		return r.PutOIDCKey(rec)
+		if err := r.PutOIDCKey(rec); err != nil {
+			return err
+		}
+		_, err = r.PruneOIDC(now, grace)
+		return err
 	}); err != nil {
 		return nil, err
 	}
-	m.keys = map[string]oidc.Key{k.ID: k}
-	return api.OIDCKeyInfo{ID: rec.ID, Current: true, CreatedAt: rec.CreatedAt}, nil
+	m.remember(k)
+	return api.OIDCKeyInfo{ID: rec.ID, Alg: rec.Alg, Current: true, CreatedAt: rec.CreatedAt}, nil
 }

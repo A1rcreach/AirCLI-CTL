@@ -1,0 +1,64 @@
+// Package setting is the registry of settings an administrator can change
+// at run time (airctl system settings set): each has a key, a default and
+// a range. Everything else the daemon is configured with lives in
+// /etc/airctl/config.json and needs a restart. Pure: no I/O.
+package setting
+
+import "github.com/A1rcreach/AirCLI-CTL/internal/fault"
+
+// Key names a setting.
+type Key string
+
+// The settings.
+const (
+	// OIDCKeyGrace is how long a rotated-out OIDC signing key keeps
+	// verifying the tokens it signed (and stays in the JWK set).
+	OIDCKeyGrace Key = "oidc.key_grace_seconds"
+)
+
+// Def is one setting: its default and the range a value must be in.
+type Def struct {
+	Key     Key
+	Default int64
+	Min     int64
+	Max     int64
+	Note    string
+}
+
+// defs lists the settings in display order. Ranges: a grace shorter than
+// a minute would cut off tokens still in flight, one longer than a day
+// keeps retired keys exposed for no use (access tokens live 5 minutes).
+var defs = []Def{
+	{OIDCKeyGrace, 600, 60, 86400, "seconds a rotated-out OIDC signing key keeps verifying its tokens"},
+}
+
+// All returns every setting.
+func All() []Def { return append([]Def(nil), defs...) }
+
+// Lookup finds a setting by key.
+func Lookup(key string) (Def, bool) {
+	for _, d := range defs {
+		if string(d.Key) == key {
+			return d, true
+		}
+	}
+	return Def{}, false
+}
+
+// Of returns the definition of a key the code itself names (panics on a
+// key that is not in the registry: a programming error).
+func Of(k Key) Def {
+	d, ok := Lookup(string(k))
+	if !ok {
+		panic("setting: unknown key " + string(k))
+	}
+	return d
+}
+
+// Check validates a value against the setting's range.
+func (d Def) Check(v int64) error {
+	if v < d.Min || v > d.Max {
+		return fault.New(fault.Invalid, "%s: %d is out of range %d..%d", d.Key, v, d.Min, d.Max)
+	}
+	return nil
+}

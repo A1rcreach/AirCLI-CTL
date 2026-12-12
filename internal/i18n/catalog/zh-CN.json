@@ -159,8 +159,8 @@
  "cli.cmd.airctl.identity.oidc.client.create": "登记 OIDC 客户端（管理员；机密客户端的密钥只显示一次）",
  "cli.cmd.airctl.identity.oidc.client.delete": "删除 OIDC 客户端，其令牌立即失效（管理员）",
  "cli.cmd.airctl.identity.oidc.key": "OIDC 签名密钥（管理员）",
- "cli.cmd.airctl.identity.oidc.key.list": "列出签名密钥（管理员）",
- "cli.cmd.airctl.identity.oidc.key.rotate": "启用新签名密钥；旧密钥在其令牌过期前继续用于验证（管理员）",
+ "cli.cmd.airctl.identity.oidc.key.list": "列出当前还能验证的签名密钥（管理员）",
+ "cli.cmd.airctl.identity.oidc.key.rotate": "为某一种算法启用新签名密钥；旧密钥在宽限期内继续用于验证（管理员）",
  "cli.cmd.airctl.identity.login": "在远程守护进程（--remote）上登录账号并保存会话令牌",
  "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌",
  "cli.cmd.airctl.system.ctl": "CTL 服务",
@@ -169,5 +169,7 @@
  "cli.cmd.airctl.gateway.restart": "重启网关程序：先返回回执，随后重启（管理员）",
  "cli.cmd.airctl.service.builtin.list": "airctl 自带的服务（CTL 服务、网关）及管理它们的命令",
  "cli.cmd.airctl.service.builtin": "airctl 自带的服务",
- "cli.cmd.airctl.system.settings": "守护进程与 CTL 服务的设置及链路密钥版本（管理员）"
+ "cli.cmd.airctl.system.settings": "系统分区的设置",
+ "cli.cmd.airctl.system.settings.show": "守护进程与 CTL 服务的设置、链路密钥版本和可修改的设置（管理员）",
+ "cli.cmd.airctl.system.settings.set": "修改一项运行时设置，立即生效（管理员）"
 }

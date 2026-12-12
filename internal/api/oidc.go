@@ -19,8 +19,9 @@ const (
 	OpIdentityOIDCClientCreate Op = "identity.oidc.client.create"
 	OpIdentityOIDCClientDelete Op = "identity.oidc.client.delete"
 	OpIdentityOIDCKeyList      Op = "identity.oidc.key.list"
-	// OpIdentityOIDCKeyRotate makes a new signing key current; the old one
-	// keeps verifying until the tokens it signed have expired.
+	// OpIdentityOIDCKeyRotate makes a new signing key of one algorithm
+	// current; the old one keeps verifying for the grace period
+	// (oidc.key_grace_seconds).
 	OpIdentityOIDCKeyRotate Op = "identity.oidc.key.rotate"
 )
 
@@ -80,8 +81,11 @@ type OIDCTokenResult struct {
 // secret and may only use the authorization code flow; a confidential
 // client gets a secret (shown once). Account is the account a
 // client_credentials token acts as ("" = that grant is refused).
+// SignAlg is the algorithm the client's tokens are signed with (EdDSA,
+// ES256 or RS256; "" = EdDSA).
 type OIDCClientCreateParams struct {
 	ID           string   `json:"id"`
+	SignAlg      string   `json:"sign_alg,omitempty"`
 	RedirectURIs []string `json:"redirect_uris,omitempty"`
 	Account      string   `json:"account,omitempty"`
 	Public       bool     `json:"public,omitempty"`
@@ -98,6 +102,7 @@ type OIDCClientCreated struct {
 // OIDCClientInfo is a client as listed (never its secret).
 type OIDCClientInfo struct {
 	ID           string   `json:"id"`
+	SignAlg      string   `json:"sign_alg"`
 	Public       bool     `json:"public"`
 	RedirectURIs []string `json:"redirect_uris,omitempty"`
 	Account      string   `json:"account,omitempty"`
@@ -106,9 +111,24 @@ type OIDCClientInfo struct {
 	CreatedAt    int64    `json:"created_at"`
 }
 
+// OIDCKeyListParams lists the signing keys, of one algorithm or ("" ) of
+// all.
+type OIDCKeyListParams struct {
+	Alg string `json:"alg,omitempty"`
+}
+
+// OIDCKeyRotateParams names the algorithm whose current key is rotated;
+// the other algorithms' keys are not touched.
+type OIDCKeyRotateParams struct {
+	Alg string `json:"alg"`
+}
+
 // OIDCKeyInfo is a signing key as listed (never its private half).
+// RetireAt is when a rotated-out key stops verifying: the time it was
+// rotated out plus the current oidc.key_grace_seconds.
 type OIDCKeyInfo struct {
 	ID        string `json:"id"`
+	Alg       string `json:"alg"`
 	Current   bool   `json:"current"`
 	CreatedAt int64  `json:"created_at"`
 	RetireAt  int64  `json:"retire_at,omitempty"`

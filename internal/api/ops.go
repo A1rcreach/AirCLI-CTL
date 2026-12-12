@@ -137,8 +137,8 @@ var Ops = map[Op]Spec{
 	OpIdentityOIDCClientList:   {New: p[Empty]()},
 	OpIdentityOIDCClientCreate: {New: p[OIDCClientCreateParams]()},
 	OpIdentityOIDCClientDelete: {New: p[NameParams]()},
-	OpIdentityOIDCKeyList:      {New: p[Empty]()},
-	OpIdentityOIDCKeyRotate:    {New: p[Empty]()},
+	OpIdentityOIDCKeyList:      {New: p[OIDCKeyListParams]()},
+	OpIdentityOIDCKeyRotate:    {New: p[OIDCKeyRotateParams]()},
 	OpSystemHealth:             {New: p[Empty]()},
 	OpSystemStatus:             {New: p[Empty]()},
 	OpSystemEvents:             {New: p[EventsParams](), Stream: true},
@@ -225,10 +225,11 @@ var Ops = map[Op]Spec{
 	OpGatewayStatus:     {New: p[Empty]()},
 	OpGatewayRestart:    {New: p[Empty]()},
 
-	OpSystemLinkStatus: {New: p[LinkParams]()},
-	OpSystemCTLRestart: {New: p[Empty]()},
-	OpSystemLinkRotate: {New: p[LinkParams]()},
-	OpSystemSettings:   {New: p[Empty]()},
+	OpSystemLinkStatus:   {New: p[LinkParams]()},
+	OpSystemCTLRestart:   {New: p[Empty]()},
+	OpSystemLinkRotate:   {New: p[LinkParams]()},
+	OpSystemSettingsShow: {New: p[Empty]()},
+	OpSystemSettingsSet:  {New: p[SettingSetParams]()},
 
 	OpAptInstall: {New: p[AptInstallParams]()},
 

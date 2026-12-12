@@ -1,6 +1,11 @@
 package port
 
-import "context"
+import (
+	"context"
+	"crypto"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
+)
 
 // Session is a delegation session: the sha256 of its token, the user it
 // is bound to and its expiry. The token itself is never stored.
@@ -62,22 +67,35 @@ type Passwords interface {
 	Verify(hash, password string) bool
 }
 
-// OIDCKey is a signing key of the OIDC provider: its private seed sealed
-// with systemd-creds (never stored in the clear), its public key, and
-// when it stops verifying (0 = current key).
+// OIDCKey is a signing key of the OIDC provider: its algorithm, its
+// private key (PKCS #8) sealed with systemd-creds (never stored in the
+// clear), its public key (PKIX), and when it stopped being the current
+// key of its algorithm (0 = it is current). How long it keeps verifying
+// after that is the oidc.key_grace_seconds setting at the time of the
+// question, not a stored date.
 type OIDCKey struct {
 	ID        string
+	Alg       string
 	Sealed    []byte
 	Public    []byte
 	CreatedAt int64
-	RetireAt  int64
+	RetiredAt int64
+}
+
+// SigningKeys draws new key pairs for the OIDC provider (implemented by
+// adapter/signkey over the standard library's secure random source).
+type SigningKeys interface {
+	// Generate returns a new key pair for alg (RS256 with oidc.RSABits).
+	Generate(alg oidc.Alg) (crypto.Signer, error)
 }
 
 // OIDCClient is a registered relying party: the sha256 of its secret
-// ("" = public client), its redirect URIs and the account its
-// client_credentials tokens act as ("" = none).
+// ("" = public client), its redirect URIs, the account its
+// client_credentials tokens act as ("" = none) and the algorithm its
+// tokens are signed with.
 type OIDCClient struct {
 	ID           string
+	SignAlg      string
 	SecretSHA256 string
 	RedirectURIs []string
 	Account      string
@@ -114,8 +132,9 @@ type OIDCRepo interface {
 	// TakeOIDCCode returns and deletes a code (ErrNotFound if none): a
 	// code is redeemed at most once.
 	TakeOIDCCode(codeSHA256 string) (OIDCCode, error)
-	// PruneOIDC deletes the codes expired and the keys retired at now.
-	PruneOIDC(now int64) (int64, error)
+	// PruneOIDC deletes the codes expired at now and the keys whose grace
+	// (graceSeconds after they were retired) is over.
+	PruneOIDC(now, graceSeconds int64) (int64, error)
 }
 
 // Unsealer decrypts a credential the daemon itself must use: only the

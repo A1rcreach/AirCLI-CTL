@@ -601,10 +601,10 @@ func (e *env) systemCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpSystemLinkRotate, api.LinkParams{Link: a[0]}, fmt.Sprintf("rotate the %s link key?", a[0]))
 		}})
-	settings := &cobra.Command{Use: "settings", Short: "the daemon's and the CTL service's settings and the link key versions (admin)", Args: cobra.NoArgs,
+	settingsShow := &cobra.Command{Use: "show", Short: "the daemon's and the CTL service's settings, the link key versions and the settings you can change (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.SystemSettingsResult
-			return e.call(api.OpSystemSettings, api.Empty{}, &r, func() {
+			return e.call(api.OpSystemSettingsShow, api.Empty{}, &r, func() {
 				d, c := r.Daemon, r.CTL
 				rows := [][]string{{"daemon", "root", d.Root}, {"daemon", "socket", d.Socket}, {"daemon", "unit_dir", d.UnitDir},
 					{"daemon", "reconcile_interval_seconds", fmt.Sprint(d.ReconcileIntervalSeconds)},
@@ -618,9 +618,20 @@ func (e *env) systemCmd() *cobra.Command {
 				for _, l := range r.Links {
 					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("current %d, previous %d", l.Current, l.Previous)})
 				}
+				for _, s := range r.Editable {
+					rows = append(rows, []string{"setting", s.Key, fmt.Sprintf("%d (default %d, allowed %d..%d)", s.Current, s.Default, s.Min, s.Max)})
+				}
 				e.table("SECTION\tSETTING\tVALUE", rows)
 			})
 		}}
+	settingsSet := e.yesFlag(&cobra.Command{Use: "set KEY VALUE", Short: "change a run-time setting; it is in force at once (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			v, err := strconv.ParseInt(a[1], 10, 64)
+			if err != nil {
+				return usagef("VALUE must be a whole number")
+			}
+			return e.write(api.OpSystemSettingsSet, api.SettingSetParams{Key: a[0], Value: v}, fmt.Sprintf("set %s to %d?", a[0], v))
+		}})
 	ctlRestart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the CTL service: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := e.confirm("restart the CTL service?"); err != nil {
@@ -629,7 +640,8 @@ func (e *env) systemCmd() *cobra.Command {
 			var r api.RestartReceipt
 			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
-	return group("system", "the System section: settings, link keys, CTL service", settings,
+	return group("system", "the System section: settings, link keys, CTL service",
+		group("settings", "the System section's settings", settingsShow, settingsSet),
 		group("link", "the TCP links' keys (ctl, remote)", status, rotate), group("ctl", "the CTL service", ctlRestart))
 }
 

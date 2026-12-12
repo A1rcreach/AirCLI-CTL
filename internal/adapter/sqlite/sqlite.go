@@ -42,14 +42,16 @@ CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
-CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, sealed BLOB NOT NULL, public BLOB NOT NULL,
-  created_at INTEGER NOT NULL, retire_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, secret_sha256 TEXT NOT NULL DEFAULT '',
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
   redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
   redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
   expires_at INTEGER NOT NULL);
+CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -1069,7 +1071,7 @@ func (t *txn) PruneSessions(now int64) (int64, error) {
 // ---- identity: OIDC provider ----
 
 func (t *txn) ListOIDCKeys() ([]port.OIDCKey, error) {
-	rows, err := t.tx.Query(`SELECT id,sealed,public,created_at,retire_at FROM identity_oidc_keys ORDER BY created_at`)
+	rows, err := t.tx.Query(`SELECT id,alg,sealed,public,created_at,retired_at FROM identity_oidc_keys ORDER BY created_at,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1077,7 +1079,7 @@ func (t *txn) ListOIDCKeys() ([]port.OIDCKey, error) {
 	var out []port.OIDCKey
 	for rows.Next() {
 		var k port.OIDCKey
-		if err := rows.Scan(&k.ID, &k.Sealed, &k.Public, &k.CreatedAt, &k.RetireAt); err != nil {
+		if err := rows.Scan(&k.ID, &k.Alg, &k.Sealed, &k.Public, &k.CreatedAt, &k.RetiredAt); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -1086,18 +1088,18 @@ func (t *txn) ListOIDCKeys() ([]port.OIDCKey, error) {
 }
 
 func (t *txn) PutOIDCKey(k port.OIDCKey) error {
-	_, err := t.exec(`INSERT INTO identity_oidc_keys(id,sealed,public,created_at,retire_at) VALUES(?,?,?,?,?)
-  ON CONFLICT(id) DO UPDATE SET retire_at=excluded.retire_at`,
-		k.ID, k.Sealed, k.Public, k.CreatedAt, k.RetireAt)
+	_, err := t.exec(`INSERT INTO identity_oidc_keys(id,alg,sealed,public,created_at,retired_at) VALUES(?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET retired_at=excluded.retired_at`,
+		k.ID, k.Alg, k.Sealed, k.Public, k.CreatedAt, k.RetiredAt)
 	return err
 }
 
-const oidcClientCols = `id,secret_sha256,redirect_uris,account,note,created_by,created_at`
+const oidcClientCols = `id,sign_alg,secret_sha256,redirect_uris,account,note,created_by,created_at`
 
 func scanOIDCClient(sc interface{ Scan(...any) error }) (port.OIDCClient, error) {
 	var c port.OIDCClient
 	var uris string
-	if err := sc.Scan(&c.ID, &c.SecretSHA256, &uris, &c.Account, &c.Note, &c.CreatedBy, &c.CreatedAt); err != nil {
+	if err := sc.Scan(&c.ID, &c.SignAlg, &c.SecretSHA256, &uris, &c.Account, &c.Note, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return c, err
 	}
 	return c, json.Unmarshal([]byte(uris), &c.RedirectURIs)
@@ -1136,8 +1138,8 @@ func (t *txn) AddOIDCClient(c port.OIDCClient) error {
 	if c.RedirectURIs == nil {
 		uris = []byte("[]")
 	}
-	if _, err := t.exec(`INSERT INTO identity_oidc_clients(`+oidcClientCols+`) VALUES(?,?,?,?,?,?,?)`,
-		c.ID, c.SecretSHA256, string(uris), c.Account, c.Note, c.CreatedBy, c.CreatedAt); err != nil {
+	if _, err := t.exec(`INSERT INTO identity_oidc_clients(`+oidcClientCols+`) VALUES(?,?,?,?,?,?,?,?)`,
+		c.ID, c.SignAlg, c.SecretSHA256, string(uris), c.Account, c.Note, c.CreatedBy, c.CreatedAt); err != nil {
 		return fmt.Errorf("%w: oidc client %s exists", fault.Conflict, c.ID)
 	}
 	return nil
@@ -1175,12 +1177,12 @@ func (t *txn) TakeOIDCCode(codeSHA256 string) (port.OIDCCode, error) {
 	return c, err
 }
 
-func (t *txn) PruneOIDC(now int64) (int64, error) {
+func (t *txn) PruneOIDC(now, graceSeconds int64) (int64, error) {
 	a, err := t.exec(`DELETE FROM identity_oidc_codes WHERE expires_at<=?`, now)
 	if err != nil {
 		return 0, err
 	}
-	b, err := t.exec(`DELETE FROM identity_oidc_keys WHERE retire_at>0 AND retire_at<=?`, now)
+	b, err := t.exec(`DELETE FROM identity_oidc_keys WHERE retired_at>0 AND retired_at+?<=?`, graceSeconds, now)
 	return a + b, err
 }
 
@@ -1235,5 +1237,31 @@ func (t *txn) DeleteSite(name string) error {
 	if err == nil && n == 0 {
 		return fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
 	}
+	return err
+}
+
+// ---- settings ----
+
+func (t *txn) ListSettings() ([]port.Setting, error) {
+	rows, err := t.tx.Query(`SELECT key,value,updated_by,updated_at FROM settings ORDER BY key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.Setting
+	for rows.Next() {
+		var s port.Setting
+		if err := rows.Scan(&s.Key, &s.Value, &s.UpdatedBy, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutSetting(s port.Setting) error {
+	_, err := t.exec(`INSERT INTO settings(key,value,updated_by,updated_at) VALUES(?,?,?,?)
+  ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+		s.Key, s.Value, s.UpdatedBy, s.UpdatedAt)
 	return err
 }

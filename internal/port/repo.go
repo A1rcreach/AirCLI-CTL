@@ -79,6 +79,7 @@ type Tx interface {
 	IdentityRepo
 	OIDCRepo
 	GatewayRepo
+	SettingRepo
 	OpRepo
 	AuditRepo
 	EventRepo

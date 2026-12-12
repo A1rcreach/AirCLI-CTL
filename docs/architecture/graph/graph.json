@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3057
+      "loc": 3065
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1736
+      "loc": 1785
     },
     {
       "level": 1,
@@ -32,8 +32,8 @@
         "L1 领域底座"
       ],
       "z": 90,
-      "packages": 16,
-      "loc": 3384
+      "packages": 17,
+      "loc": 3627
     },
     {
       "level": 2,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 1027
+      "loc": 1064
     },
     {
       "level": 3,
@@ -53,8 +53,8 @@
         "L3b 适配器"
       ],
       "z": 270,
-      "packages": 34,
-      "loc": 6556
+      "packages": 35,
+      "loc": 6621
     },
     {
       "level": 4,
@@ -67,8 +67,8 @@
         "L4.4 装配"
       ],
       "z": 360,
-      "packages": 21,
-      "loc": 11287
+      "packages": 22,
+      "loc": 11559
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2823
+      "loc": 2843
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 822
+      "loc": 823
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 677,
+      "loc": 678,
       "testLoc": 18,
       "files": [
         {
@@ -127,7 +127,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 415
+          "loc": 416
         },
         {
           "name": "local.go",
@@ -145,7 +145,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 45,
+      "imports": 46,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -194,8 +194,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 161.5,
-      "y": 68.3,
+      "x": 168.3,
+      "y": 71.2,
       "z": 282
     },
     {
@@ -216,8 +216,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 159.1,
-      "y": 109.4,
+      "x": 166.1,
+      "y": 112.3,
       "z": 282
     },
     {
@@ -238,8 +238,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 126.1,
-      "y": 128.4,
+      "x": 133.1,
+      "y": 131.3,
       "z": 282
     },
     {
@@ -260,8 +260,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 126.1,
-      "y": 90.3,
+      "x": 133.1,
+      "y": 93.2,
       "z": 282
     },
     {
@@ -282,8 +282,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 102.5,
-      "y": 142.3,
+      "x": 110.2,
+      "y": 145.8,
       "z": 282
     },
     {
@@ -304,8 +304,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 60.3,
-      "y": 164.7,
+      "x": 68.7,
+      "y": 169.3,
       "z": 282
     },
     {
@@ -326,8 +326,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 13.7,
-      "y": 174.9,
+      "x": 22.5,
+      "y": 181.3,
       "z": 282
     },
     {
@@ -348,8 +348,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -34,
-      "y": 172.1,
+      "x": -25.2,
+      "y": 181,
       "z": 282
     },
     {
@@ -370,8 +370,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -79.2,
-      "y": 156.5,
+      "x": -71.2,
+      "y": 168.3,
       "z": 282
     },
     {
@@ -392,8 +392,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -118.5,
-      "y": 129.3,
+      "x": -112.3,
+      "y": 144.1,
       "z": 282
     },
     {
@@ -414,8 +414,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -149,
-      "y": 92.6,
+      "x": -145.8,
+      "y": 110.2,
       "z": 282
     },
     {
@@ -436,8 +436,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -168.4,
-      "y": 49,
+      "x": -169.3,
+      "y": 68.7,
       "z": 282
     },
     {
@@ -458,8 +458,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -175.4,
-      "y": 1.7,
+      "x": -181.3,
+      "y": 22.5,
       "z": 282
     },
     {
@@ -480,8 +480,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -169.3,
-      "y": -45.7,
+      "x": -181,
+      "y": -25.2,
       "z": 282
     },
     {
@@ -502,8 +502,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -150.7,
-      "y": -89.7,
+      "x": -168.3,
+      "y": -71.2,
       "z": 282
     },
     {
@@ -524,8 +524,30 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -121,
-      "y": -127,
+      "x": -144.1,
+      "y": -112.3,
+      "z": 282
+    },
+    {
+      "id": "internal/adapter/signkey",
+      "layer": "L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "adapter",
+      "module": "adapter/signkey",
+      "doc": "Package signkey implements port.SigningKeys with the standard library's key generators.",
+      "loc": 37,
+      "testLoc": 27,
+      "files": [
+        {
+          "name": "signkey.go",
+          "loc": 37
+        }
+      ],
+      "imports": 2,
+      "importedBy": 3,
+      "x": -110.2,
+      "y": -145.8,
       "z": 282
     },
     {
@@ -546,8 +568,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -82.2,
-      "y": -154.9,
+      "x": -68.7,
+      "y": -169.3,
       "z": 282
     },
     {
@@ -558,7 +580,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1567,
+      "loc": 1595,
       "testLoc": 228,
       "files": [
         {
@@ -571,7 +593,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 1239
+          "loc": 1267
         }
       ],
       "external": [
@@ -579,8 +601,8 @@
       ],
       "imports": 13,
       "importedBy": 3,
-      "x": -37.4,
-      "y": -171.4,
+      "x": -22.5,
+      "y": -181.3,
       "z": 282
     },
     {
@@ -601,8 +623,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 10.3,
-      "y": -175.1,
+      "x": 25.2,
+      "y": -181,
       "z": 282
     },
     {
@@ -623,8 +645,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 57.1,
-      "y": -165.8,
+      "x": 71.2,
+      "y": -168.3,
       "z": 282
     },
     {
@@ -645,8 +667,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 99.7,
-      "y": -144.3,
+      "x": 112.3,
+      "y": -144.1,
       "z": 282
     },
     {
@@ -667,8 +689,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 135,
-      "y": -112,
+      "x": 145.8,
+      "y": -110.2,
       "z": 282
     },
     {
@@ -689,8 +711,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 160.2,
-      "y": -71.4,
+      "x": 169.3,
+      "y": -68.7,
       "z": 282
     },
     {
@@ -711,8 +733,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 173.5,
-      "y": -25.6,
+      "x": 181.3,
+      "y": -22.5,
       "z": 282
     },
     {
@@ -733,8 +755,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 174,
-      "y": 22.2,
+      "x": 181,
+      "y": 25.2,
       "z": 282
     },
     {
@@ -745,7 +767,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1520,
+      "loc": 1569,
       "testLoc": 86,
       "files": [
         {
@@ -766,15 +788,15 @@
         },
         {
           "name": "oidc.go",
-          "loc": 115
+          "loc": 135
         },
         {
           "name": "ops.go",
-          "loc": 930
+          "loc": 931
         },
         {
           "name": "settings.go",
-          "loc": 56
+          "loc": 84
         },
         {
           "name": "wire.go",
@@ -782,7 +804,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 24,
+      "importedBy": 25,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -853,8 +875,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 41.8,
-      "y": 125.2,
+      "x": 45.5,
+      "y": 123.9,
       "z": 384
     },
     {
@@ -956,8 +978,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -16.7,
-      "y": 130.9,
+      "x": -8.8,
+      "y": 131.7,
       "z": 384
     },
     {
@@ -968,8 +990,8 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1084,
-      "testLoc": 495,
+      "loc": 1251,
+      "testLoc": 853,
       "files": [
         {
           "name": "accounts.go",
@@ -977,17 +999,17 @@
         },
         {
           "name": "identity.go",
-          "loc": 492
+          "loc": 513
         },
         {
           "name": "oidc.go",
-          "loc": 417
+          "loc": 563
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 3,
-      "x": -71.9,
-      "y": 110.7,
+      "x": -61.6,
+      "y": 116.7,
       "z": 384
     },
     {
@@ -1020,8 +1042,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": -112.8,
-      "y": 68.6,
+      "x": -103.8,
+      "y": 81.6,
       "z": 384
     },
     {
@@ -1091,7 +1113,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 17,
+      "importedBy": 18,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1126,8 +1148,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -131.4,
-      "y": 12.9,
+      "x": -128,
+      "y": 32.3,
       "z": 384
     },
     {
@@ -1148,8 +1170,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -123.9,
-      "y": -45.4,
+      "x": -130.1,
+      "y": -22.6,
       "z": 384
     },
     {
@@ -1170,8 +1192,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -92,
-      "y": -94.7,
+      "x": -109.6,
+      "y": -73.5,
       "z": 384
     },
     {
@@ -1212,8 +1234,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -41.8,
-      "y": -125.2,
+      "x": -70.3,
+      "y": -111.7,
       "z": 384
     },
     {
@@ -1238,8 +1260,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 16.7,
-      "y": -130.9,
+      "x": -18.7,
+      "y": -130.7,
       "z": 384
     },
     {
@@ -1296,8 +1318,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 89.9,
-      "y": -110.7,
+      "x": 54,
+      "y": -127,
       "z": 384
     },
     {
@@ -1318,8 +1340,30 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 53.9,
-      "y": -110.7,
+      "x": 18,
+      "y": -127,
+      "z": 384
+    },
+    {
+      "id": "internal/app/settings",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/settings",
+      "doc": "Package settings is the System section: it shows the daemon's and the CTL service's configured settings with the link key versions, and owns the settings an administrator can change at run time (domain/setting).",
+      "loc": 120,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "settings.go",
+          "loc": 120
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": 84.6,
+      "y": -101.4,
       "z": 384
     },
     {
@@ -1340,8 +1384,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 112.8,
-      "y": -68.6,
+      "x": 118.5,
+      "y": -58.2,
       "z": 384
     },
     {
@@ -1370,8 +1414,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 131.4,
-      "y": -12.9,
+      "x": 131.9,
+      "y": -5,
       "z": 384
     },
     {
@@ -1382,7 +1426,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 365,
+      "loc": 342,
       "testLoc": 0,
       "files": [
         {
@@ -1394,18 +1438,14 @@
           "loc": 62
         },
         {
-          "name": "settings.go",
-          "loc": 20
-        },
-        {
           "name": "system.go",
-          "loc": 244
+          "loc": 241
         }
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 123.9,
-      "y": 45.4,
+      "x": 122.5,
+      "y": 49.1,
       "z": 384
     },
     {
@@ -1416,7 +1456,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 623,
+      "loc": 631,
       "testLoc": 229,
       "files": [
         {
@@ -1429,10 +1469,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 404
+          "loc": 412
         }
       ],
-      "imports": 24,
+      "imports": 25,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1472,12 +1512,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1935,
+      "loc": 1955,
       "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 669
+          "loc": 681
         },
         {
           "name": "monitor.go",
@@ -1489,7 +1529,7 @@
         },
         {
           "name": "oidc.go",
-          "loc": 83
+          "loc": 91
         },
         {
           "name": "reconcile.go",
@@ -1614,9 +1654,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 23,
-      "x": 101.1,
-      "y": 42.8,
+      "importedBy": 24,
+      "x": 107.9,
+      "y": 45.6,
       "z": 102
     },
     {
@@ -1637,8 +1677,8 @@
       ],
       "imports": 2,
       "importedBy": 9,
-      "x": 75,
-      "y": 80.2,
+      "x": 82.2,
+      "y": 83.4,
       "z": 102
     },
     {
@@ -1659,8 +1699,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 35.9,
-      "y": 103.8,
+      "x": 44,
+      "y": 108.5,
       "z": 102
     },
     {
@@ -1681,8 +1721,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -9.4,
-      "y": 109.4,
+      "x": -0.9,
+      "y": 117.1,
       "z": 102
     },
     {
@@ -1703,8 +1743,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -53.1,
-      "y": 96.1,
+      "x": -45.6,
+      "y": 107.9,
       "z": 102
     },
     {
@@ -1725,8 +1765,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -87.6,
-      "y": 66.2,
+      "x": -83.4,
+      "y": 82.2,
       "z": 102
     },
     {
@@ -1751,8 +1791,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -107,
-      "y": 24.9,
+      "x": -108.5,
+      "y": 44,
       "z": 102
     },
     {
@@ -1773,8 +1813,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -107.8,
-      "y": -20.8,
+      "x": -117.1,
+      "y": -0.9,
       "z": 102
     },
     {
@@ -1784,19 +1824,23 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/oidc",
-      "doc": "Package oidc is the pure part of the OpenID Connect provider: EdDSA (Ed25519, RFC 8037) signed JWTs, the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 210,
-      "testLoc": 64,
+      "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
+      "loc": 389,
+      "testLoc": 227,
       "files": [
         {
+          "name": "keys.go",
+          "loc": 261
+        },
+        {
           "name": "oidc.go",
-          "loc": 210
+          "loc": 128
         }
       ],
       "imports": 0,
-      "importedBy": 2,
-      "x": -90,
-      "y": -62.9,
+      "importedBy": 4,
+      "x": -107.9,
+      "y": -45.6,
       "z": 102
     },
     {
@@ -1817,8 +1861,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -56.7,
-      "y": -94.1,
+      "x": -82.2,
+      "y": -83.4,
       "z": 102
     },
     {
@@ -1839,8 +1883,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -13.5,
-      "y": -109,
+      "x": -44,
+      "y": -108.5,
       "z": 102
     },
     {
@@ -1873,8 +1917,30 @@
       ],
       "imports": 2,
       "importedBy": 21,
-      "x": 32,
-      "y": -105.1,
+      "x": 0.9,
+      "y": -117.1,
+      "z": 102
+    },
+    {
+      "id": "internal/domain/setting",
+      "layer": "L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "domain",
+      "module": "domain/setting",
+      "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
+      "loc": 64,
+      "testLoc": 34,
+      "files": [
+        {
+          "name": "setting.go",
+          "loc": 64
+        }
+      ],
+      "imports": 1,
+      "importedBy": 2,
+      "x": 45.6,
+      "y": -107.9,
       "z": 102
     },
     {
@@ -1895,8 +1961,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 71.9,
-      "y": -83,
+      "x": 83.4,
+      "y": -82.2,
       "z": 102
     },
     {
@@ -1917,8 +1983,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 99.5,
-      "y": -46.6,
+      "x": 108.5,
+      "y": -44,
       "z": 102
     },
     {
@@ -1939,8 +2005,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 109.8,
-      "y": -2.1,
+      "x": 117.1,
+      "y": 0.9,
       "z": 102
     },
     {
@@ -1982,7 +2048,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 33,
+      "importedBy": 35,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2017,7 +2083,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 1027,
+      "loc": 1064,
       "testLoc": 0,
       "files": [
         {
@@ -2058,7 +2124,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 125
+          "loc": 144
         },
         {
           "name": "ids.go",
@@ -2078,7 +2144,11 @@
         },
         {
           "name": "repo.go",
-          "loc": 228
+          "loc": 229
+        },
+        {
+          "name": "setting.go",
+          "loc": 17
         },
         {
           "name": "units.go",
@@ -2089,8 +2159,8 @@
           "loc": 54
         }
       ],
-      "imports": 10,
-      "importedBy": 46,
+      "imports": 11,
+      "importedBy": 48,
       "x": 0,
       "y": 0,
       "z": 180
@@ -2342,7 +2412,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1336,
+      "loc": 1343,
       "testLoc": 0,
       "files": [
         {
@@ -2370,6 +2440,10 @@
           "loc": 129
         },
         {
+          "name": "signkeys.go",
+          "loc": 7
+        },
+        {
           "name": "tree.go",
           "loc": 175
         },
@@ -2378,7 +2452,7 @@
           "loc": 358
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 2,
       "x": -20.7,
       "y": 80.5,
@@ -2439,15 +2513,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 323,
-      "testLoc": 2048,
+      "loc": 324,
+      "testLoc": 2146,
       "files": [
         {
           "name": "world.go",
-          "loc": 323
+          "loc": 324
         }
       ],
-      "imports": 22,
+      "imports": 23,
       "importedBy": 0,
       "x": -20.7,
       "y": 23.4,
@@ -2570,6 +2644,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/adapter/proc"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/adapter/signkey"
     },
     {
       "from": "cmd/airctl",
@@ -2850,6 +2928,14 @@
     {
       "from": "internal/adapter/proc",
       "to": "internal/primitive/procfs"
+    },
+    {
+      "from": "internal/adapter/signkey",
+      "to": "internal/domain/oidc"
+    },
+    {
+      "from": "internal/adapter/signkey",
+      "to": "internal/port"
     },
     {
       "from": "internal/adapter/snapshot",
@@ -3170,6 +3256,10 @@
     {
       "from": "internal/app/identity",
       "to": "internal/domain/oidc"
+    },
+    {
+      "from": "internal/app/identity",
+      "to": "internal/domain/setting"
     },
     {
       "from": "internal/app/identity",
@@ -3520,6 +3610,30 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/settings",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/settings",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/settings",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/settings",
+      "to": "internal/domain/setting"
+    },
+    {
+      "from": "internal/app/settings",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/settings",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/sshd",
       "to": "internal/api"
     },
@@ -3693,6 +3807,10 @@
     },
     {
       "from": "internal/app/wiring",
+      "to": "internal/app/settings"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/app/sshd"
     },
     {
@@ -3816,6 +3934,10 @@
       "to": "internal/domain/validate"
     },
     {
+      "from": "internal/domain/setting",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/domain/sshd",
       "to": "internal/domain/validate"
     },
@@ -3857,6 +3979,10 @@
     },
     {
       "from": "internal/port",
+      "to": "internal/domain/oidc"
+    },
+    {
+      "from": "internal/port",
       "to": "internal/domain/reconcile"
     },
     {
@@ -3882,6 +4008,10 @@
     {
       "from": "internal/primitive/keyring",
       "to": "internal/primitive/inotify"
+    },
+    {
+      "from": "internal/testkit/fakes",
+      "to": "internal/adapter/signkey"
     },
     {
       "from": "internal/testkit/fakes",
@@ -3942,6 +4072,10 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/adapter/ids"
+    },
+    {
+      "from": "internal/testkit/world",
+      "to": "internal/adapter/signkey"
     },
     {
       "from": "internal/testkit/world",
@@ -4025,10 +4159,10 @@
     }
   ],
   "stats": {
-    "packages": 89,
-    "loc": 31030,
-    "testLoc": 7097,
-    "edges": 380,
+    "packages": 92,
+    "loc": 31725,
+    "testLoc": 7777,
+    "edges": 395,
     "violations": 0,
     "unassigned": 0
   }

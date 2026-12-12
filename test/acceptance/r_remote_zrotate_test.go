@@ -44,8 +44,8 @@ func TestR_RemoteLinkRotate(t *testing.T) {
 	}
 	ok(t, "root", remote("identity", "logout")...)
 
-	deny(t, api.CodeDenied, "bob", "system", "settings")
-	s := decode[api.SystemSettingsResult](t, ok(t, "adm1", "system", "settings"))
+	deny(t, api.CodeDenied, "bob", "system", "settings", "show")
+	s := decode[api.SystemSettingsResult](t, ok(t, "adm1", "system", "settings", "show"))
 	if s.Daemon.RemoteCLIListen != remoteAddr || !s.CTL.Configured || s.CTL.Unit != ctlUnit || len(s.Links) != 2 ||
 		s.Links[0].Link != api.LinkCTL || s.Links[1].Link != api.LinkRemote || s.Links[1].Current != from+1 {
 		t.Fatalf("system settings %+v", s)

@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	acct "github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
@@ -55,6 +56,23 @@ func (roles) RoleExists(_ context.Context, n string) error {
 	return fault.New(fault.NotFound, "no role %s", n)
 }
 
+// testSettings are run-time settings a test changes directly.
+type testSettings struct{ v map[setting.Key]int64 }
+
+func (s *testSettings) Int(_ context.Context, k setting.Key) (int64, error) {
+	if v, ok := s.v[k]; ok {
+		return v, nil
+	}
+	return setting.Of(k).Default, nil
+}
+
+func (s *testSettings) set(k setting.Key, v int64) {
+	if s.v == nil {
+		s.v = map[setting.Key]int64{}
+	}
+	s.v[k] = v
+}
+
 var admin = access.Grant{Decision: access.Decision{Allow: true, Scope: access.ScopeFull}}
 
 // newModule has accounts alice (admin, host alice uid 1000), bob (member,
@@ -67,7 +85,8 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 	}}
 	clk := &fakes.Clock{}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{teststore.New(t)}, Hosts: dir, Passwords: plain{},
-		Roles: roles{}, Delegation: Delegation{UID: 900, User: "airctl-ctl", TTL: time.Hour}}
+		Roles: roles{}, Delegation: Delegation{UID: 900, User: "airctl-ctl", TTL: time.Hour},
+		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}}
 	ctx := context.Background()
 	root := rootSubject(access.Peer{})
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Role: "admin", Host: "alice"}, {Name: "bob", Role: "member", Host: "bob"}, {Name: "carol", Role: "operator"}} {

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/signkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
@@ -176,7 +177,7 @@ func (w *World) start() {
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, Unsealer: w.Creds, OIDC: identity.OIDC{Issuer: OIDCIssuer}, CTLUnit: CTLUnit, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, Unsealer: w.Creds, SigningKeys: signkey.Generator{}, OIDC: identity.OIDC{Issuer: OIDCIssuer}, CTLUnit: CTLUnit, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
 		Delegation:     w.Opts.Delegation,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
 		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}, Unit: GatewayUnit},

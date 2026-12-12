@@ -55,8 +55,6 @@ type Module struct {
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
 	Links map[string]port.LinkKeys
-	// Settings is the System section's configured part.
-	Settings api.SystemSettingsResult
 	// CTL is the CTL service's unit.
 	CTL CTLService
 }
@@ -68,7 +66,6 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
-		{Op: api.OpSystemSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.settings},
 		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
 		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {

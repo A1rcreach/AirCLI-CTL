@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 )
@@ -107,21 +109,21 @@ func TestOIDCProvider(t *testing.T) {
 	}
 	// rotation: the old key verifies until it retires, then the sweep
 	// removes it
-	if _, err := m.oidcKeyRotate(call(ctx, root, &api.Empty{})); err != nil {
+	if _, err := m.oidcKeyRotate(call(ctx, root, &api.OIDCKeyRotateParams{Alg: "EdDSA"})); err != nil {
 		t.Fatal(err)
 	}
-	keys, _ := m.oidcKeyList(call(ctx, root, &api.Empty{}))
+	keys, _ := m.oidcKeyList(call(ctx, root, &api.OIDCKeyListParams{Alg: "EdDSA"}))
 	if ks := keys.([]api.OIDCKeyInfo); len(ks) != 2 || ks[0].Current || !ks[1].Current {
 		t.Fatalf("keys after rotate %+v", ks)
 	}
 	if _, err := m.Represent(ctx, ctl, cct, "oidc"); err != nil {
 		t.Fatalf("token of the rotated-out key: %v", err)
 	}
-	clk.Advance(oidc.RetireAfter)
+	clk.Advance(time.Duration(setting.Of(setting.OIDCKeyGrace).Default) * time.Second)
 	if err := m.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	keys, _ = m.oidcKeyList(call(ctx, root, &api.Empty{}))
+	keys, _ = m.oidcKeyList(call(ctx, root, &api.OIDCKeyListParams{Alg: "EdDSA"}))
 	if ks := keys.([]api.OIDCKeyInfo); len(ks) != 1 {
 		t.Fatalf("keys after sweep %+v", ks)
 	}
@@ -146,7 +148,7 @@ func TestOIDCProvider(t *testing.T) {
 	if err == nil {
 		t.Errorf("token of a deleted client accepted: %+v", s)
 	}
-	if creds.Encrypted != 2 {
-		t.Errorf("sealed %d keys, want 2", creds.Encrypted)
+	if creds.Encrypted != 4 {
+		t.Errorf("sealed %d keys, want 4 (one per algorithm, plus the rotation)", creds.Encrypted)
 	}
 }

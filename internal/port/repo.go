@@ -3,7 +3,6 @@ package port
 import (
 	"context"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
@@ -69,7 +68,6 @@ type Tx interface {
 	RegistryRepo
 	MonitorRepo
 	SecretRepo
-	AccountRepo
 	SSHKeyRepo
 	GatewayRepo
 	OpRepo
@@ -117,19 +115,6 @@ type MonitorRepo interface {
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)
-}
-
-// AccountRepo stores managed users and groups. Owned by app/account.
-type AccountRepo interface {
-	ListGroups() ([]string, error)
-	HasGroup(name string) (bool, error)
-	AddGroup(name string, ts int64) error
-	RemoveGroup(name string) error
-
-	ListUsers() ([]account.Record, error)
-	GetUser(name string) (account.Record, error)
-	PutUser(r account.Record) error
-	DeleteUser(name string) error
 }
 
 // SSHKeyRepo stores managed SSH keys. Owned by app/sshkey.

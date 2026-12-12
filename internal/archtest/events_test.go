@@ -171,6 +171,15 @@ func published(t *testing.T, root, dir string, consts map[string]string) (map[st
 								kind(e)
 							}
 						}
+						// a pending change carries the event it publishes
+						// once committed in its Event field
+						for _, e := range cl.Elts {
+							if kv, ok := e.(*ast.KeyValueExpr); ok {
+								if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Event" {
+									kind(kv.Value)
+								}
+							}
+						}
 					}
 					c, ok := x.(*ast.CallExpr)
 					if !ok || len(c.Args) < 2 {
@@ -224,7 +233,7 @@ func TestReconcileTriggersArePublished(t *testing.T) {
 			t.Errorf("checker missed the daemon's published kind %q", k)
 		}
 	}
-	for _, k := range []string{"service.enable", "service.sandbox_revoked", "service.created"} {
+	for _, k := range []string{"service.enable", "service.sandbox_revoked", "service.created", "user.deleted"} {
 		if !ctl[k] {
 			t.Errorf("checker missed the CTL service's published kind %q", k)
 		}

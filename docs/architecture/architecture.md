@@ -162,7 +162,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 
 要点：
 - reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
-- account 不再写 SSH 密钥表：删除用户后发出 `user.deleted`，sshkey 订阅并删除密钥；sshkey 的启动清扫兜住恢复期间提交的删除。
+- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；sshkey 不再订阅 `user.deleted`，已删除用户的密钥记录由 sshkey 启动清扫删除（密钥迁入 CTL 后随用户删除同事务处理）。
 - service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
 
 ### 2.5 一个请求的完整路径
@@ -199,7 +199,7 @@ daemon.handleConn
 | `app/monitor` | `monitor.*` | monitor_items、monitor_findings、monitor_scans |
 | `app/secret` | `secret.*` | secrets、secret_versions、secret_bindings |
 | `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
-| `app/account` | `user.*`、`group.*` | users、groups |
+| `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
 | `app/sshkey` | `sshkey.*` | sshkeys |
 | `app/sshd` | `sshd.*` | — |
 | `app/system` | `system.health`、`system.events`、`system.link.*`、`system.ctl.restart`、`apt.install` | — |
@@ -326,7 +326,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 通知 | `domain/notify`、`app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
 | 访问策略（自定义角色 + 角色权限） | `app/policy` | `policy.Module`、`port.PolicyRepo`、`access.Role`、`access.Permission` | `policy.*` | `airctl policy` | — |
 | 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
-| 主机账号（用户 + 组） | `domain/account`、`app/account` | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
+| 主机账号（用户 + 组） | `domain/account`、`control/app/account`（CTL）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
 | SSH 密钥 | `domain/sshkey`、`app/sshkey` | `sshkey.Key`、`port.SSHKeyRepo`、`api.SSHKeyInfo`、`access.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `port.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
 | 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
@@ -565,7 +565,7 @@ graph LR
    - **OIDC 身份提供方**（`domain/oidc` 纯逻辑 + `app/identity` 用例，CTL 服务只翻译 HTTP）：配置 `web.oidc_issuer`（https，可选，空即关闭）后，CTL 服务在签发者 URL 下提供 `/.well-known/openid-configuration`、`/oidc/jwks`、`/oidc/authorize`、`/oidc/token`。只支持授权码 + PKCE（S256，必须）与 client credentials 两种授权；同时支持三种签名算法：EdDSA（Ed25519）、ES256（ECDSA P-256）、RS256（RSA 3072 位，下限 2048）；每个客户端登记时选定一种（`--sign-alg`，默认 EdDSA），签发用该算法的当前密钥；`/oidc/jwks` 列出三种算法全部仍有效的公钥，发现文档的 `id_token_signing_alg_values_supported` 为这三种。授权端点把浏览器交给控制台同意页（`/console/oidc/authorize`），已登录账号确认后调 `identity.oidc.authorize` 取得授权码（只存 sha256，60 秒、一次性，绑定客户端、重定向 URI 与 PKCE 挑战）；令牌端点只接受 CTL 服务连接调用 `identity.oidc.token`。访问令牌 5 分钟、`aud=airctl`，`sub` 是账号名；外部服务把它放在 `Authorization: Bearer` 里调 CTL 服务的 `/api/op/*`，守护进程的 `Represent` 验签名、签发者、过期、账号启用、客户端仍在册后换成该账号主体，授权与 CLI 完全相同。客户端由管理员登记（`identity oidc client create`）：公开客户端无密钥、只能走授权码；机密客户端的密钥只显示一次、库里只存 sha256；client credentials 令牌代表登记时指定的账号。三种算法的密钥对由 `port.SigningKeys`（适配器 `adapter/signkey`）生成，统一编成 PKCS #8，经 systemd-creds 加密（`port.Creds` 封、`port.Unsealer` 拆，与 secret 模块同一个 `adapter/systemdcreds`）后入库，库里没有明文，明文只在守护进程内存；每种算法各有一把当前密钥，守护进程启动时补齐三把；`identity oidc key rotate --alg A` 只轮换算法 A 的密钥，旧密钥继续出现在 JWKS 并用于验证，宽限期默认 10 分钟（两倍令牌寿命）、由运行时设置 `oidc.key_grace_seconds` 决定（下限 60 秒，上限 86400 秒，三种算法共用，改后立即生效）。宽限期不存成到期时间，而是读取时用「换下时刻 + 当前设置值」判断：缩短后已超期的旧密钥立即失效，延长后尚未被清扫删除的旧密钥恢复有效，已删除的不再回来；清扫在启动和每次轮换时按当时的设置值删除超期的密钥。删除客户端、停用或删除账号后其令牌立即失效。
    - **登录限速与锁定**：同一账号连续失败 5 次（`domain/identity.MaxFailures`）锁定 15 分钟（`LockFor`），锁定期间口令正确也拒绝，并告知锁到何时；登录成功清零计数；管理员用 `identity passwd` 重设口令会同时解除锁定。
 2. **会话令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定账号名与过期时间（`web.session_ttl_seconds`，300～604800）。任何启用且设了口令的账号都可以登录；`root` 不是账号，不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
-3. **会话吊销**：`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号所有会话，改口令同样；主机账号被删除时（事件 `user.deleted`）只解除绑定。过期会话由调度器定时清扫。
+3. **会话吊销**：`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号所有会话，改口令同样；主机账号被删除时（CTL 账号模块提交删除时调用）只解除绑定。过期会话由调度器定时清扫。
 4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `server.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
    - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate ctl` 原子写入下一版本（远程 CLI 的密钥用同一实现：`airctl system link rotate remote`），旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。

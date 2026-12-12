@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
@@ -149,12 +148,6 @@ func Build(d Deps) (*App, error) {
 				Journal: journal.NewScope(j, func(tx port.Tx) sshkey.Repo { return tx }), Directory: d.Accounts, Dropped: d.Dropped,
 				Files: d.Files, KeyGen: d.KeyGen}
 		}},
-		{account.Contract, func(r *registry) any {
-			return &account.Module{Env: env(account.Contract, r), Store: scope(d.Store, func(tx port.Tx) account.Repo { return tx }),
-				Journal:   journal.NewScope(j, func(tx port.Tx) account.Repo { return tx }),
-				Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts,
-				Keys: need[account.Keys](r, "sshkey.describer")}
-		}},
 		{gateway.Contract, func(r *registry) any {
 			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
@@ -182,6 +175,7 @@ func Build(d Deps) (*App, error) {
 		{plan.Contract, func(r *registry) any {
 			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock},

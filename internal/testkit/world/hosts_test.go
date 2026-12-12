@@ -1,0 +1,72 @@
+package world
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+func hostStep(intent api.Intent, target string, payload any) api.Step {
+	s := api.Step{Intent: intent, Target: target}
+	if payload != nil {
+		s.Payload, _ = json.Marshal(payload)
+	}
+	return s
+}
+
+// The host.* floor refuses whatever the CTL service sends: reserved
+// accounts, privileged groups other than sudo, the ops identity, unknown
+// kinds, a login shell for a service account, and an irreversible step
+// sharing its plan.
+func TestHostPlanFloor(t *testing.T) {
+	w := New(t)
+	for i, steps := range [][]api.Step{
+		{hostStep(api.IntentHostUserEnsure, "root", api.HostUser{Kind: "human"})},
+		{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "admin"})},
+		{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "system", Shell: "/bin/bash"})},
+		{hostStep(api.IntentHostUserRemove, "ops", nil)},
+		{hostStep(api.IntentHostGroupEnsure, "docker", nil)},
+		{hostStep(api.IntentHostGroupMember, "docker", api.HostMember{User: "alice", Present: true})},
+		{hostStep(api.IntentHostSudoersPut, "root", api.HostSudoers{Present: true})},
+		{hostStep(api.IntentHostGroupEnsure, "crew", nil), hostStep(api.IntentHostGroupRemove, "crew", nil)},
+	} {
+		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:host-floor", steps...), nil)); got != api.CodeUnsafe {
+			t.Errorf("case %d: %s, want %s", i, got, api.CodeUnsafe)
+		}
+	}
+}
+
+// Sudo goes only to login users: a service account is refused when the
+// step runs, and the whole plan rolls back.
+func TestHostSudoOnlyForLoginUsers(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "svc1", Kind: "system"}, nil)
+	p := unitPlan("ctl:host-sudo1", hostStep(api.IntentHostSudoersPut, "svc1", api.HostSudoers{Present: true}),
+		hostStep(api.IntentHostGroupMember, "sudo", api.HostMember{User: "svc1", Present: true}))
+	if err := w.Daemon(api.OpPlanApply, p, nil); err == nil {
+		t.Fatal("sudo for a service account was applied")
+	}
+	if err := w.As("alice", api.OpUserSudoGrant, api.NameParams{Name: "svc1"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("CTL granted sudo to a service account: %v", err)
+	}
+}
+
+// Deleting a user commits the record deletion only with the plan, and
+// unbinds the sign-in accounts bound to it.
+func TestUserDeleteThroughPlan(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	var u api.UserInfo
+	w.Must("alice", api.OpUserShow, api.NameParams{Name: "carol"}, &u)
+	if !u.Managed || u.Kind != "human" {
+		t.Fatalf("created %+v", u)
+	}
+	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
+	if err := w.As("alice", api.OpUserShow, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("deleted user still shown: %v", err)
+	}
+	if err := w.As("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("second delete: %v", err)
+	}
+}

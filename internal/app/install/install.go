@@ -217,7 +217,7 @@ func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
 		if err := in.Users.CreateUser(ctx, in.Config.OpsUser); err != nil {
 			return account.Group{}, fmt.Errorf("create ops user: %w", err)
 		}
-		if err := in.Users.SetShell(ctx, in.Config.OpsUser, account.NoLoginShell); err != nil {
+		if err := in.Users.SetShell(ctx, in.Config.OpsUser, validate.NoLoginShell); err != nil {
 			return account.Group{}, err
 		}
 		in.say("created user %s", in.Config.OpsUser)

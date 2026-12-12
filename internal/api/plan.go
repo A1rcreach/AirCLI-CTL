@@ -39,13 +39,20 @@ const (
 	IntentUnitRestart      Intent = "unit.restart"
 	IntentUnitEnable       Intent = "unit.enable"
 	IntentUnitDisable      Intent = "unit.disable"
+	IntentHostUserEnsure   Intent = "host.user.ensure"
+	IntentHostUserRemove   Intent = "host.user.remove"
+	IntentHostGroupEnsure  Intent = "host.group.ensure"
+	IntentHostGroupRemove  Intent = "host.group.remove"
+	IntentHostGroupMember  Intent = "host.group.member"
+	IntentHostSudoersPut   Intent = "host.sudoers.put"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentSshdFragment}
+	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
+	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSshdFragment}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -228,4 +235,26 @@ type ServiceBackup struct {
 // service rendered.
 type SshdFragment struct {
 	Content string `json:"content"`
+}
+
+// HostUser is the payload of host.user.ensure (target: the user): a user
+// that does not exist is created as Kind (validate.KindHuman, KindBot or
+// KindSystem); then its login shell is set to Shell when given.
+type HostUser struct {
+	Kind  string `json:"kind"`
+	Shell string `json:"shell,omitempty"`
+}
+
+// HostMember is the payload of host.group.member (target: the group):
+// User is made a member (Present) or not.
+type HostMember struct {
+	User    string `json:"user"`
+	Present bool   `json:"present"`
+}
+
+// HostSudoers is the payload of host.sudoers.put (target: the user): the
+// user's sudoers drop-in is written (Present; its one line is fixed by
+// the daemon) or removed.
+type HostSudoers struct {
+	Present bool `json:"present"`
 }

@@ -1,44 +1,10 @@
-// Package account holds pure rules about Linux accounts and groups.
+// Package account holds the resolved Linux accounts and groups and the
+// run-as rule (the naming rules are in internal/validate).
 package account
 
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
-)
-
-// Kinds of airctl-created users.
-const (
-	KindHuman = "human"
-	KindBot   = "bot"
-	// KindSystem is a service account: system uid, own primary group,
-	// no login shell, no home; it never logs in and never gets sudo.
-	KindSystem = "system"
-)
-
-// BotsGroup is the group every bot user joins.
-const BotsGroup = "bots"
-
-// PrivilegedGroups are root-equivalent (or near) groups: nobody is ever
-// added to them through airctl, and no service may run with them.
-var PrivilegedGroups = map[string]bool{
-	"root": true, "sudo": true, "admin": true, "wheel": true, "adm": true,
-	"docker": true, "lxd": true, "disk": true, "shadow": true, "kmem": true,
-	"tty": true, "systemd-journal": true, "libvirt": true, "kvm": true,
-	"sys": true, "staff": true, "src": true, "input": true, "video": true,
-}
-
-// ReservedUsers can never be the run-as identity of an exception service
-// and can never be created/deleted through airctl.
-var ReservedUsers = map[string]bool{
-	"root": true, "ubuntu": true, "opc": true, "daemon": true, "bin": true,
-	"sys": true, "sync": true, "nobody": true, "messagebus": true,
-	"systemd-network": true, "systemd-resolve": true, "sshd": true,
-}
-
-// LoginShell and NoLoginShell are the shells airctl sets.
-const (
-	LoginShell   = "/bin/bash"
-	NoLoginShell = "/usr/sbin/nologin"
 )
 
 // User is a resolved account.
@@ -55,13 +21,6 @@ type Group struct {
 	Name    string
 	GID     uint32
 	Members []string
-}
-
-// Record is airctl's own knowledge of a user it created.
-type Record struct {
-	Name      string
-	Kind      string
-	CreatedAt int64
 }
 
 // IsDisabled reports whether the shell denies login.
@@ -90,10 +49,10 @@ func CheckRunAs(dir Directory, user, group string) error {
 	if err := validate.UserName(group, "group"); err != nil {
 		return err
 	}
-	if ReservedUsers[user] {
+	if validate.ReservedUsers[user] {
 		return fault.New(fault.Unsafe, "user %s is reserved and cannot be a run-as identity", user)
 	}
-	if PrivilegedGroups[group] {
+	if validate.PrivilegedGroups[group] {
 		return fault.New(fault.Unsafe, "group %s is privileged", group)
 	}
 	u, err := dir.User(user)
@@ -115,7 +74,7 @@ func CheckRunAs(dir Directory, user, group string) error {
 		return err
 	}
 	for _, gn := range groups {
-		if PrivilegedGroups[gn] {
+		if validate.PrivilegedGroups[gn] {
 			return fault.New(fault.Unsafe, "user %s is a member of privileged group %s", user, gn)
 		}
 	}

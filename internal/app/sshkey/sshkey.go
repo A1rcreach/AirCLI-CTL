@@ -26,14 +26,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Contract declares the module to the composition root. It reacts to
-// user.deleted by forgetting the user's key records.
+// Contract declares the module to the composition root. Host users are
+// managed by the CTL service; the key records of a deleted user are
+// dropped by the startup sweep (forgetDeleted) until keys move to the
+// CTL service too.
 var Contract = module.Contract{
-	Module:     "sshkey",
-	Owns:       []string{"SSHKeyRepo"},
-	Provides:   []module.Name{"sshkey.describer"},
-	Emits:      []string{"sshkey"},
-	Subscribes: []string{"user"},
+	Module: "sshkey",
+	Owns:   []string{"SSHKeyRepo"},
+	Emits:  []string{"sshkey"},
 }
 
 // Repo is what the module persists: key records.
@@ -79,6 +79,7 @@ func (m *Module) Ops() []module.OpDef {
 	self, admin, j := access.SelfOrAdmin, access.AdminOnly, module.Journaled
 	return []module.OpDef{
 		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpStateSSHKeys, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
 		{Op: api.OpSSHKeyAdd, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.add},
 		{Op: api.OpSSHKeyDisable, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
 		{Op: api.OpSSHKeyEnable, Class: self, Effect: j, Confirm: module.ConfirmClick, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
@@ -93,20 +94,12 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-// On forgets the key records of a deleted user (user.deleted).
-func (m *Module) On(ctx context.Context, e event.Event) {
-	if e.Kind != "user.deleted" {
-		return
-	}
-	_ = m.Store.Write(ctx, func(r Repo) error { return r.DeleteKeys(e.Subject) })
-}
-
 // target resolves a user whose keys airctl may manage.
 func (m *Module) target(name string) (acct.User, error) {
 	if err := validate.UserName(name, "user"); err != nil {
 		return acct.User{}, err
 	}
-	if acct.ReservedUsers[name] {
+	if validate.ReservedUsers[name] {
 		return acct.User{}, fault.New(fault.Denied, "keys of %s are not managed by airctl", name)
 	}
 	u, err := m.Directory.User(name)
@@ -190,6 +183,17 @@ func (m *Module) list(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return m.Describe(c.Ctx, u)
+}
+
+// state answers state.sshkeys: the keys user.show reports (the CTL
+// service's link only).
+func (m *Module) state(c *module.Call) (any, error) {
+	u, err := m.target(c.Params.(*api.UserParams).User)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := m.Describe(c.Ctx, u)
+	return api.StateSSHKeysResult{Keys: keys}, err
 }
 
 // edit applies mutate to the live file as one journaled operation.

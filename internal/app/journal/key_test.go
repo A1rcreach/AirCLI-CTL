@@ -21,7 +21,7 @@ func TestIdempotencyKey(t *testing.T) {
 		t.Fatalf("first begin: %v %v %v", op, prior, err)
 	}
 	checked := false
-	again, prior, err := s.BeginKeyed(ctx, key, "a", "web", 0, nil, func(port.AccountRepo) error { checked = true; return nil })
+	again, prior, err := s.BeginKeyed(ctx, key, "a", "web", 0, nil, func(port.OpRepo) error { checked = true; return nil })
 	if err != nil || again != nil || prior == nil || prior.ID != op.ID() || prior.State != Planned {
 		t.Fatalf("second begin: %v %+v %v", again, prior, err)
 	}
@@ -31,7 +31,7 @@ func TestIdempotencyKey(t *testing.T) {
 	if err := op.Applied(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Commit(ctx, op, func(port.AccountRepo) error { return nil }); err != nil {
+	if err := s.Commit(ctx, op, func(port.OpRepo) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := j.ByKey(ctx, key)

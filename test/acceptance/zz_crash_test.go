@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,24 @@ var crashFrames = map[string]crashFrame{
 		b, _ := json.Marshal(api.ServiceBackup{Archive: crashArchive})
 		return rawPlan(state, "crbk", api.Step{Intent: api.IntentServiceBackup, Target: "crbk", Payload: b})
 	}},
+	"user-ensure": {api.IntentHostUserEnsure, func(state string) string {
+		return rawPlan(state, crh, hostStep(api.IntentHostUserEnsure, crh, api.HostUser{Kind: "human"}))
+	}},
+	"user-remove": {api.IntentHostUserRemove, func(state string) string {
+		return rawPlan(state, crh, hostStep(api.IntentHostUserRemove, crh, nil))
+	}},
+	"group-ensure": {api.IntentHostGroupEnsure, func(state string) string {
+		return rawPlan(state, crhg, hostStep(api.IntentHostGroupEnsure, crhg, nil))
+	}},
+	"group-remove": {api.IntentHostGroupRemove, func(state string) string {
+		return rawPlan(state, crhg, hostStep(api.IntentHostGroupRemove, crhg, nil))
+	}},
+	"member": {api.IntentHostGroupMember, func(state string) string {
+		return rawPlan(state, crhg, hostStep(api.IntentHostGroupMember, crhg, api.HostMember{User: crh, Present: true}))
+	}},
+	"sudoers": {api.IntentHostSudoersPut, func(state string) string {
+		return rawPlan(state, crh, hostStep(api.IntentHostSudoersPut, crh, api.HostSudoers{Present: true}))
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -101,6 +120,50 @@ var crashFrames = map[string]crashFrame{
 		b, _ := json.Marshal(api.SshdFragment{Content: strings.Join(keep, "\n") + "\n"})
 		return rawPlan(state, "sshd", api.Step{Intent: api.IntentSshdFragment, Target: "10-airctl.conf", Payload: b})
 	}},
+}
+
+// crh and crhg are the host user and group the host.* frames change
+// directly in the daemon (no CTL record); crhSudoers is crh's drop-in.
+const (
+	crh        = "crh"
+	crhg       = "crhg"
+	crhSudoers = "/etc/sudoers.d/airctl-crh"
+)
+
+func hostStep(intent api.Intent, target string, payload any) api.Step {
+	s := api.Step{Intent: intent, Target: target}
+	if payload != nil {
+		s.Payload, _ = json.Marshal(payload)
+	}
+	return s
+}
+
+// hostSetup puts crh and crhg in a known state through setup plans.
+func hostSetup(t *testing.T, user, group bool) {
+	t.Helper()
+	if userExists(crh) != user {
+		if user {
+			rawOK(t, rawPlan("setup", crh, hostStep(api.IntentHostUserEnsure, crh, api.HostUser{Kind: "human"})))
+		} else {
+			rawOK(t, rawPlan("setup", crh, hostStep(api.IntentHostSudoersPut, crh, api.HostSudoers{Present: false})))
+			rawOK(t, rawPlan("setup", crh, hostStep(api.IntentHostUserRemove, crh, nil)))
+		}
+	}
+	if groupExists(crhg) != group {
+		if group {
+			rawOK(t, rawPlan("setup", crhg, hostStep(api.IntentHostGroupEnsure, crhg, nil)))
+		} else {
+			rawOK(t, rawPlan("setup", crhg, hostStep(api.IntentHostGroupRemove, crhg, nil)))
+		}
+	}
+}
+
+func groupExists(g string) bool { _, err := sh("getent", "group", g); return err == nil }
+
+func memberOf(g, u string) bool {
+	out, _ := sh("getent", "group", g)
+	parts := strings.Split(strings.TrimSpace(out), ":")
+	return len(parts) == 4 && slices.Contains(strings.Split(parts[3], ","), u)
 }
 
 const (
@@ -225,67 +288,10 @@ func crashCases(t *testing.T) []crashCase {
 		q("secret", "delete", "crs")
 	}
 	keysBase := func() { user(); q("sshkey", "add", "cru", "--key", keyB, "--name", "b") }
-	shell := func() string { return strings.TrimSpace(must("getent", "passwd", "cru")) }
-	sudoFile := "/etc/sudoers.d/airctl-cru"
 	return []crashCase{
 		// service.* runs in the CTL service: its writes reach the daemon as
 		// plan.apply (the %raw cases below) and the CTL side is crashed at
 		// ctl.plan:* (TestCR_CTLSettlesInterrupted, TestCR_CTLFinishesPendingAtCommit).
-		{api.OpUserCreate, func(t *testing.T) { q("user", "delete", "cru") }, []string{"user", "create", "cru"},
-			func(t *testing.T, c bool) {
-				if userExists("cru") != c {
-					t.Errorf("user exists=%v, committed=%v", !c, c)
-				}
-			}},
-		{api.OpUserDelete, func(t *testing.T) { user() }, []string{"user", "delete", "cru"},
-			func(t *testing.T, c bool) {
-				if userExists("cru") == c {
-					t.Errorf("user exists=%v, committed=%v", userExists("cru"), c)
-				}
-			}},
-		{api.OpUserDisable, func(t *testing.T) { user(); q("user", "enable", "cru") }, []string{"user", "disable", "cru"},
-			func(t *testing.T, c bool) {
-				if strings.HasSuffix(shell(), "nologin") != c {
-					t.Errorf("shell %s, committed=%v", shell(), c)
-				}
-			}},
-		{api.OpUserEnable, func(t *testing.T) { user(); q("user", "disable", "cru") }, []string{"user", "enable", "cru"},
-			func(t *testing.T, c bool) {
-				if strings.HasSuffix(shell(), "/bin/bash") != c {
-					t.Errorf("shell %s, committed=%v", shell(), c)
-				}
-			}},
-		{api.OpUserSudoGrant, func(t *testing.T) { user(); q("user", "sudo", "revoke", "cru") }, []string{"user", "sudo", "grant", "cru"},
-			func(t *testing.T, c bool) {
-				inSudo := strings.Contains(must("id", "-nG", "cru"), "sudo")
-				if exists(sudoFile) != c || inSudo != c {
-					t.Errorf("drop-in=%v sudo=%v, committed=%v", exists(sudoFile), inSudo, c)
-				}
-				must("visudo", "-cq")
-			}},
-		{api.OpUserSudoRevoke, func(t *testing.T) { user(); q("user", "sudo", "grant", "cru") }, []string{"user", "sudo", "revoke", "cru"},
-			func(t *testing.T, c bool) {
-				if exists(sudoFile) == c {
-					t.Errorf("drop-in=%v, committed=%v", exists(sudoFile), c)
-				}
-				must("visudo", "-cq")
-			}},
-		{api.OpGroupCreate, func(t *testing.T) { q("group", "delete", "crg") }, []string{"group", "create", "crg"},
-			func(t *testing.T, c bool) {
-				if _, err := sh("getent", "group", "crg"); (err == nil) != c {
-					t.Errorf("group exists=%v, committed=%v", err == nil, c)
-				}
-			}},
-		{api.OpGroupDelete, func(t *testing.T) { q("group", "create", "crg") }, []string{"group", "delete", "crg"}, nil},
-		{api.OpGroupAddMember, func(t *testing.T) { user(); q("group", "create", "crg"); q("group", "remove-member", "crg", "cru") },
-			[]string{"group", "add-member", "crg", "cru"},
-			func(t *testing.T, c bool) {
-				if strings.Contains(must("getent", "group", "crg"), "cru") != c {
-					t.Errorf("membership != committed(%v)", c)
-				}
-			}},
-		{api.OpGroupRemoveMember, func(t *testing.T) { user(); q("group", "create", "crg"); q("group", "add-member", "crg", "cru") },
-			[]string{"group", "remove-member", "crg", "cru"}, nil},
 		{api.OpSSHKeyAdd, func(t *testing.T) {
 			keysBase()
 			if fp := fpOf(t, "cru", "a@x"); fp != "" {
@@ -466,6 +472,45 @@ func crashCases(t *testing.T) []crashCase {
 			if a := root + "/backups/crbk/" + crashArchive; exists(a) != c {
 				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
 			}
+		}},
+		// host.*: the CTL service's account plans; removals cannot be undone,
+		// so a crash after one ran commits it (recovery checks the account).
+		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, false, false) }, []string{"%raw", "user-ensure"}, func(t *testing.T, c bool) {
+			if userExists(crh) != c {
+				t.Errorf("crh exists=%v, committed=%v", !c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, true, false) }, []string{"%raw", "user-remove"}, func(t *testing.T, c bool) {
+			if userExists(crh) == c {
+				t.Errorf("crh exists=%v, committed=%v", c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, false, false) }, []string{"%raw", "group-ensure"}, func(t *testing.T, c bool) {
+			if groupExists(crhg) != c {
+				t.Errorf("crhg exists=%v, committed=%v", !c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, false, true) }, []string{"%raw", "group-remove"}, func(t *testing.T, c bool) {
+			if groupExists(crhg) == c {
+				t.Errorf("crhg exists=%v, committed=%v", c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			hostSetup(t, true, true)
+			rawOK(t, rawPlan("setup", crhg, hostStep(api.IntentHostGroupMember, crhg, api.HostMember{User: crh, Present: false})))
+		}, []string{"%raw", "member"}, func(t *testing.T, c bool) {
+			if memberOf(crhg, crh) != c {
+				t.Errorf("crh in crhg=%v, committed=%v", !c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			hostSetup(t, true, false)
+			rawOK(t, rawPlan("setup", crh, hostStep(api.IntentHostSudoersPut, crh, api.HostSudoers{Present: false})))
+		}, []string{"%raw", "sudoers"}, func(t *testing.T, c bool) {
+			if exists(crhSudoers) != c {
+				t.Errorf("sudoers drop-in present=%v, committed=%v", !c, c)
+			}
+			must("visudo", "-cq")
 		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {
 			cur, _ := os.ReadFile(sshdDropIn)

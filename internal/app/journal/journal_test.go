@@ -15,7 +15,7 @@ type noFiles struct{ port.Files }
 
 func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 
-func setup(t *testing.T) (*Journal, Scope[port.AccountRepo], *recEffects, port.Store) {
+func setup(t *testing.T) (*Journal, Scope[port.OpRepo], *recEffects, port.Store) {
 	db := teststore.New(t)
 	fx := &recEffects{}
 	j := New(db, noFiles{}, "/x", &fakes.Clock{}, &fakes.IDs{})
@@ -23,9 +23,11 @@ func setup(t *testing.T) (*Journal, Scope[port.AccountRepo], *recEffects, port.S
 		Compensate(j, k, func(_ context.Context, p string) error { fx.steps = append(fx.steps, k+":"+p); return nil })
 	}
 	j.Recoverer("a", Recoverer{})
-	s := NewScope(j, func(tx port.Tx) port.AccountRepo { return tx })
+	s := NewScope(j, func(tx port.Tx) port.OpRepo { return tx })
 	j.Recoverer("b", Recoverer{Verify: func(context.Context, port.Operation) (bool, Change, error) {
-		return true, s.Change(func(r port.AccountRepo) error { return r.AddGroup("committed-by-recovery", 1) }), nil
+		return true, s.Change(func(r port.OpRepo) error {
+			return r.InsertOp(port.Operation{ID: "committed-by-recovery", Type: "marker", State: Committed, Plan: "{}", Undo: "[]"})
+		}), nil
 	}})
 	return j, s, fx, db
 }
@@ -69,7 +71,8 @@ func TestRecoverRollsBackOrCommits(t *testing.T) {
 		t.Fatalf("undo %+v", fx.steps)
 	}
 	db.Read(ctx, func(tx port.Tx) error {
-		ok, _ := tx.HasGroup("committed-by-recovery")
+		_, gerr := tx.GetOp("committed-by-recovery")
+		ok := gerr == nil
 		left, _ := tx.UnfinishedOps()
 		if !ok || len(left) != 0 {
 			t.Errorf("commit fn not applied or ops left: %v %d", ok, len(left))

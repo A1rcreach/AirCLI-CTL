@@ -102,9 +102,8 @@ func isNotExist(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fault.NotFound)
 }
 
-// forgetDeleted drops the key records of users that no longer exist. The
-// user.deleted event does this as it happens; a user deletion committed
-// by crash recovery publishes no event, so the startup sweep catches up.
+// forgetDeleted drops the key records of users that no longer exist (host
+// users are deleted by the CTL service's plans).
 func (m *Module) forgetDeleted(ctx context.Context) error {
 	return m.Store.Write(ctx, func(r Repo) error {
 		recs, err := r.ListKeys("")

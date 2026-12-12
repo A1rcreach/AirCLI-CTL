@@ -4,7 +4,8 @@
 // process's identity, drop-ins and the artifact digest — plus the host's
 // listening sockets and running containers), state.units (any unit by
 // name: built-in services, a unit name before a create), state.logs (a
-// unit's journal, redacted) and state.host (the machine layout). Machine
+// unit's journal, redacted), state.host (the machine layout) and
+// state.accounts (passwd and group). Machine
 // facts only, never a business expectation: the CTL service compares them
 // with its own records.
 package observe
@@ -18,7 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -46,7 +46,7 @@ type Module struct {
 	Units      port.UnitObserver
 	Procs      port.Processes
 	Containers port.Containers
-	Directory  account.Directory
+	Directory  port.Directory
 	Host       Host
 }
 
@@ -57,6 +57,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
 		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
+		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
 	}
 }
 
@@ -219,4 +220,29 @@ func (m *Module) host(*module.Call) (any, error) {
 		}
 	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, Units: units}, nil
+}
+
+func (m *Module) accounts(*module.Call) (any, error) {
+	us, err := m.Directory.Users()
+	if err != nil {
+		return nil, err
+	}
+	gs, err := m.Directory.Groups()
+	if err != nil {
+		return nil, err
+	}
+	res := api.StateAccountsResult{Users: make([]api.HostUserFact, 0, len(us)), Groups: make([]api.HostGroupFact, 0, len(gs))}
+	for _, u := range us {
+		res.Users = append(res.Users, api.HostUserFact{Name: u.Name, UID: u.UID, GID: u.GID, Home: u.Home, Shell: u.Shell})
+	}
+	for _, g := range gs {
+		members := g.Members
+		if members == nil {
+			members = []string{}
+		}
+		res.Groups = append(res.Groups, api.HostGroupFact{Name: g.Name, GID: g.GID, Members: members})
+	}
+	sort.Slice(res.Users, func(i, j int) bool { return res.Users[i].Name < res.Users[j].Name })
+	sort.Slice(res.Groups, func(i, j int) bool { return res.Groups[i].Name < res.Groups[j].Name })
+	return res, nil
 }

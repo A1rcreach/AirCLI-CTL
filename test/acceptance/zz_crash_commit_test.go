@@ -222,6 +222,7 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 		}
 		for i, point := range []string{"before", "after", "commit"} {
 			t.Run(point, func(t *testing.T) {
+				_ = m.ResetFailed(ctx, unit) // each re-delivery restarts the unit: stay under StartLimitBurst
 				head := auditHead(t)
 				was := fileDigest(file)
 				pid, _ := m.Status(ctx, ctlServiceUnit)
@@ -257,6 +258,55 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 				a, _ := unitState(t, unit)
 				t.Fatalf("not re-delivered: stale=%v record %q file %q (was %q) unit %s", sh.Stale, sh.Expected.InstalledDigest, fileDigest(file), was, a)
 			})
+		}
+	})
+}
+
+// Host accounts are business records in the CTL service and machine
+// state in the daemon: user.create (a bot: up to three steps) and
+// user.delete (an irreversible step) are interrupted at ctl.plan:before,
+// after and commit; the request settles, and the record and the passwd
+// entry agree with the outcome.
+func TestCR_CTLAccountCrash(t *testing.T) {
+	const name = "crctl"
+	managed := func(t *testing.T) bool {
+		r := as("adm1", "user", "show", name)
+		return r.Code == 0 && decode[api.UserInfo](t, r).Managed
+	}
+	withCrashCTL(t, func() {
+		defer q("user", "delete", name)
+		for _, c := range []struct {
+			op    api.Op
+			setup []string
+			run   []string
+			there bool // the user exists when the change committed
+		}{
+			{api.OpUserCreate, []string{"user", "delete", name}, []string{"user", "create", name, "--kind", "bot"}, true},
+			{api.OpUserDelete, []string{"user", "create", name}, []string{"user", "delete", name}, false},
+		} {
+			for _, point := range []string{"before", "after", "commit"} {
+				t.Run(string(c.op)+"/"+point, func(t *testing.T) {
+					committed := point != "before"
+					q(c.setup...)
+					head := auditHead(t)
+					if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					r := as("adm1", append(c.run, "--yes")...)
+					_ = os.Remove(crashFile)
+					if r.Code == 0 {
+						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+					}
+					ctlRestart(t)
+					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+						return d.Op == string(c.op) && d.User == "adm1"
+					}), committed)
+					want := c.there == committed
+					if userExists(name) != want || managed(t) != want {
+						t.Fatalf("passwd entry=%v record=%v, want %v", userExists(name), managed(t), want)
+					}
+				})
+			}
 		}
 	})
 }

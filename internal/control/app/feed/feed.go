@@ -29,8 +29,7 @@ const Stream = "daemon.events"
 
 // Event kinds the reader acts on; every other event is only copied.
 const (
-	KindDraft       = "notify.draft"
-	KindUserDeleted = "user.deleted"
+	KindDraft = "notify.draft"
 )
 
 // batch is how many events one pass reads at most.
@@ -70,11 +69,6 @@ type Notifier interface {
 	Notify(ctx context.Context, d dn.Draft, eventKey string) error
 }
 
-// Accounts unbinds the accounts of a deleted host user (control/app/identity).
-type Accounts interface {
-	HostUserDeleted(ctx context.Context, name string) error
-}
-
 // Reconciler asks for a reconcile pass (control/app/reconcile); a pass
 // announces only changed drift, so a repeated trigger changes nothing.
 type Reconciler interface {
@@ -91,7 +85,7 @@ type Credentials interface {
 }
 
 // Handlers are the control plane's handlers of daemon events.
-func Handlers(n Notifier, a Accounts, r Reconciler, cr Credentials, log *slog.Logger) []Handler {
+func Handlers(n Notifier, r Reconciler, cr Credentials, log *slog.Logger) []Handler {
 	hs := []Handler{
 		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
 			var d dn.Draft
@@ -101,11 +95,6 @@ func Handlers(n Notifier, a Accounts, r Reconciler, cr Credentials, log *slog.Lo
 				return nil
 			}
 			return n.Notify(ctx, d, key)
-		}},
-		// unbinding touches only accounts still bound to the user: a
-		// repeat finds none
-		{Kind: KindUserDeleted, Apply: func(ctx context.Context, e api.Event, _ string) error {
-			return a.HostUserDeleted(ctx, e.Subject)
 		}},
 		{Kind: api.EventSecretRotated, Apply: func(ctx context.Context, e api.Event, _ string) error {
 			return cr.Redeliver(ctx, e.Subject)

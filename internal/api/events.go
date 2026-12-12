@@ -41,4 +41,17 @@ const (
 	EventServiceRunAsRevoked    = "service.run_as_revoked"
 	EventServiceSandboxApproved = "service.sandbox_approved"
 	EventServiceSandboxRevoked  = "service.sandbox_revoked"
+
+	// host user and group changes (the CTL service's control/app/account,
+	// after the change committed)
+	EventUserCreated       = "user.created"
+	EventUserDeleted       = "user.deleted"
+	EventUserDisable       = "user.disable"
+	EventUserEnable        = "user.enable"
+	EventUserSudoGranted   = "user.sudo_granted"
+	EventUserSudoRevoked   = "user.sudo_revoked"
+	EventGroupCreated      = "group.created"
+	EventGroupDeleted      = "group.deleted"
+	EventGroupAddMember    = "group.add_member"
+	EventGroupRemoveMember = "group.remove_member"
 )

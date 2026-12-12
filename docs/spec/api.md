@@ -58,11 +58,6 @@
 | `gateway.site.list` | public-read |  | `{}` |
 | `gateway.site.set` | admin-only | 写（journal） | `{site}` |
 | `gateway.status` | public-read |  | `{}` |
-| `group.add_member` | admin-only | 写（journal） | `{group, user}` |
-| `group.create` | admin-only | 写（journal） | `{name}` |
-| `group.delete` | admin-only | 写（journal） | `{name}` |
-| `group.list` | public-read |  | `{}` |
-| `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
@@ -83,26 +78,20 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `state.accounts` | link-only |  | `{}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{unit, lines}` |
 | `state.owned` | link-only |  | `{}` |
 | `state.secrets` | link-only |  | `{names}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
+| `state.sshkeys` | link-only |  | `{user}` |
 | `state.units` | link-only |  | `{units, all}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
 | `system.health` | public-read |  | `{}` |
 | `system.link.rotate` | admin-only | 写（journal） | `{link}` |
 | `system.link.status` | admin-only |  | `{link}` |
-| `user.create` | admin-only | 写（journal） | `{name, kind}` |
-| `user.delete` | admin-only | 写（journal） | `{name}` |
-| `user.disable` | admin-only | 写（journal） | `{name}` |
-| `user.enable` | admin-only | 写（journal） | `{name}` |
-| `user.list` | public-read |  | `{kind, group}` |
-| `user.show` | public-read |  | `{name}` |
-| `user.sudo.grant` | admin-only | 写（journal） | `{name}` |
-| `user.sudo.revoke` | admin-only | 写（journal） | `{name}` |
 <!-- ops:end -->
 
 另有两个守护进程内部操作只对 CTL 服务链路开放、不进上表：`access.describe`（返回某个守护进程操作的类别与资源，供 CTL 授权）、`access.classes`（列出全部守护进程操作的类别，供 CTL 校验策略授权）。
@@ -116,6 +105,11 @@
 |---|---|---|---|
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
+| `group.add_member` | admin-only | 写 | `{group, user}` |
+| `group.create` | admin-only | 写 | `{name}` |
+| `group.delete` | admin-only | 写 | `{name}` |
+| `group.list` | public-read |  | `{}` |
+| `group.remove_member` | admin-only | 写 | `{group, user}` |
 | `identity.account.bind` | admin-only | 写 | `{name, host}` |
 | `identity.account.create` | admin-only | 写 | `{name, role, host, note}` |
 | `identity.account.delete` | admin-only | 写 | `{name}` |
@@ -184,6 +178,14 @@
 | `system.settings.set` | admin-only | 写 | `{key, value}` |
 | `system.settings.show` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |
+| `user.create` | admin-only | 写 | `{name, kind}` |
+| `user.delete` | admin-only | 写 | `{name}` |
+| `user.disable` | admin-only | 写 | `{name}` |
+| `user.enable` | admin-only | 写 | `{name}` |
+| `user.list` | public-read |  | `{kind, group}` |
+| `user.show` | public-read |  | `{name}` |
+| `user.sudo.grant` | admin-only | 写 | `{name}` |
+| `user.sudo.revoke` | admin-only | 写 | `{name}` |
 <!-- ctl-ops:end -->
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。

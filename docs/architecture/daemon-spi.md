@@ -621,7 +621,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程和 CTL 服务自己的 unit；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
 | `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
 | `cred.seal`（计划中：generate 随 T-42，inline 随 T-82/secret 批次） | 加密一段明文（守护进程生成或 CTL 内联），写成按布局推出路径的凭据密文文件，只记密文摘要 |
-| `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put`（计划中） | 主机用户、组和 sudoers |
+| `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由守护进程按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
 | `ssh.segment.put`（计划中） | 替换某个用户 authorized_keys 里 AirCreach 的标记段 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
 | `proxy.apply`（计划中） | 写代理配置、校验、加载，失败就回滚 |

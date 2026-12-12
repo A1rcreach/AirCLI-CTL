@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -48,8 +47,6 @@ CREATE TABLE secret_bindings(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   credential TEXT NOT NULL,
   PRIMARY KEY(secret, service, credential));
-CREATE TABLE groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
-CREATE TABLE users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
@@ -311,74 +308,6 @@ func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
 		out = append(out, b)
 	}
 	return out, rows.Err()
-}
-
-// ---- groups / users ----
-
-func (t *txn) ListGroups() ([]string, error) {
-	rows, err := t.tx.Query(`SELECT name FROM groups ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) HasGroup(name string) (bool, error) {
-	var n int
-	err := t.tx.QueryRow(`SELECT count(*) FROM groups WHERE name=?`, name).Scan(&n)
-	return n == 1, err
-}
-
-func (t *txn) AddGroup(name string, ts int64) error {
-	_, err := t.exec(`INSERT INTO groups(name,created_at) VALUES(?,?) ON CONFLICT(name) DO NOTHING`, name, ts)
-	return err
-}
-
-func (t *txn) RemoveGroup(name string) error {
-	_, err := t.exec(`DELETE FROM groups WHERE name=?`, name)
-	return err
-}
-
-func (t *txn) ListUsers() ([]account.Record, error) {
-	rows, err := t.tx.Query(`SELECT name,kind,created_at FROM users ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []account.Record
-	for rows.Next() {
-		var r account.Record
-		if err := rows.Scan(&r.Name, &r.Kind, &r.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) GetUser(name string) (account.Record, error) {
-	var r account.Record
-	err := t.tx.QueryRow(`SELECT name,kind,created_at FROM users WHERE name=?`, name).Scan(&r.Name, &r.Kind, &r.CreatedAt)
-	return r, notFound(err)
-}
-
-func (t *txn) PutUser(r account.Record) error {
-	_, err := t.exec(`INSERT INTO users(name,kind,created_at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET kind=excluded.kind`, r.Name, r.Kind, r.CreatedAt)
-	return err
-}
-
-func (t *txn) DeleteUser(name string) error {
-	_, err := t.exec(`DELETE FROM users WHERE name=?`, name)
-	return err
 }
 
 // ---- keys ----

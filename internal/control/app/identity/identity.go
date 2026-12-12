@@ -197,8 +197,8 @@ func (m *Module) session(ctx context.Context, token string) (port.Account, error
 	return m.usable(ctx, sess.User)
 }
 
-// HostUserDeleted unbinds the accounts bound to a host user the daemon
-// deleted (its user.deleted event).
+// HostUserDeleted unbinds the accounts bound to a deleted host user
+// (control/app/account, when it commits the deletion; idempotent).
 func (m *Module) HostUserDeleted(ctx context.Context, name string) error {
 	return m.Store.Write(ctx, func(r Repo) error {
 		as, err := r.ListAccounts()

@@ -187,7 +187,7 @@ func (s *System) CreateUser(ctx context.Context, name string) error {
 	if err := validate.UserName(name, "user"); err != nil {
 		return err
 	}
-	if err := run(ctx, "/usr/sbin/useradd", "-m", "-s", account.LoginShell, "--comment", "airctl managed user", "--", name); err != nil {
+	if err := run(ctx, "/usr/sbin/useradd", "-m", "-s", validate.LoginShell, "--comment", "airctl managed user", "--", name); err != nil {
 		return err
 	}
 	return run(ctx, "/usr/bin/passwd", "-l", name)
@@ -199,7 +199,7 @@ func (s *System) CreateSystemUser(ctx context.Context, name string) error {
 		return err
 	}
 	if err := run(ctx, "/usr/sbin/useradd", "--system", "--user-group", "--no-create-home", "--home-dir", SystemHome,
-		"-s", account.NoLoginShell, "--comment", "airctl service account", "--", name); err != nil {
+		"-s", validate.NoLoginShell, "--comment", "airctl service account", "--", name); err != nil {
 		return err
 	}
 	return run(ctx, "/usr/bin/passwd", "-l", name)

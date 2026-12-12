@@ -667,7 +667,16 @@ flowchart TD
   - inline 结果不明（链路断开、CTL 服务在发出 plan 后重启）：不重发；CTL 服务用 `plan.query` 查键，未提交或查不到就把业务请求结算为 `interrupted`，由调用方重试；CTL 服务内存里不保留明文（请求结束即丢弃）。
   - 链路要求：本机 unix socket + peercred（`ctl-link`）；跨网络只在双向 TLS 下接受 inline，否则以 `AIR-UNSAFE` 拒绝带 inline 明文的 plan。
   - 测试：明文扫描测试——在 planned/prepared/applied 各崩溃点跑一次 inline 封存，扫描 `airctl.db`、`ctl.db`、journal、日志与审计，找不到明文字节；generate 来源同样扫描主密钥明文。
-  - 归属：generate → `T-42`；inline → `T-82` 与 secret 批次中先到的使用方。
+  - 归属：generate → `T-42`；inline → `T-82` 与 secret 批次中先到的使用方。### 15.13 account 批次：主机账号迁入 CTL <a id="t-account"></a>
+
+- 业务数据：ctl.db `host_users`、`host_groups`（airctl 建的用户及种类、建的组）；守护进程 `users`、`groups` 表、`app/account`、`port.AccountRepo` 删除。
+- CTL `control/app/account`：user.*、group.* 的写操作各渲染成一个 host.* plan，经 pending 变更在 plan 提交后写记录、发事件（Settle 同路径）；机器事实来自新链路只读 `state.accounts`（passwd、group）。
+- 守护进程 `app/plan` 新增 Hosts 执行器（六个 host.* 意图），底线在 `domain/machine/host.go`；删除用户和删除组不可撤销，plan 模块新增 `Finality`：这类步骤独占一个 plan，崩溃恢复时账号已不在就前滚提交，否则回滚。
+- 名字规则（保留用户、特权组、shell、bots/sudo 组、用户种类）移到 L0 `internal/validate`，两面共用一份。
+- 事件：`user.*`、`group.*` 改用 api 常量，由 CTL 发；身份模块解绑主机账号改为在 user.delete 的 Finisher 里调用（幂等，先解绑后删记录，崩溃后 Settle 重做），删掉 feed 里的 `user.deleted` 处理器。archtest 的“事件都有发布方”检查认 pending 变更的 Event 字段。
+- sshkey：删除对 user 的进程内订阅；已删除用户的密钥记录由启动清扫删除。过渡：重启前同名重建的用户会看到旧记录，sshkey 批次密钥迁入 CTL 后由 user.delete 同事务删除，窗口消失。
+- 过渡链路只读 `state.sshkeys`（user.show 的密钥），sshkey 批次删除。
+- 崩溃覆盖：守护进程崩溃表六个 host.* 意图各 planned/prepared/applied（直接对守护进程用户 crh、组 crhg）；原 user.*/group.* 用例移除（已不是守护进程操作）；CTL 侧 `TestCR_CTLAccountCrash`（user.create bot 多步、user.delete 不可逆）ctl.plan before/after/commit。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

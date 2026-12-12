@@ -13,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Accounts is an in-memory passwd/group.
@@ -128,7 +129,7 @@ func (a *Accounts) AddUser(name string, groups ...string) account.User {
 	a.mu.Lock()
 	uid := a.nextUID
 	a.nextUID++
-	u := account.User{Name: name, UID: uid, GID: uid, Home: "/home/" + name, Shell: account.LoginShell}
+	u := account.User{Name: name, UID: uid, GID: uid, Home: "/home/" + name, Shell: validate.LoginShell}
 	a.Users_[name] = u
 	a.Groups_[name] = &account.Group{Name: name, GID: uid}
 	a.mu.Unlock()
@@ -155,7 +156,7 @@ func (a *Accounts) CreateSystemUser(ctx context.Context, name string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uid := uint32(900 + len(a.Users_))
-	a.Users_[name] = account.User{Name: name, UID: uid, GID: uid, Home: "/nonexistent", Shell: account.NoLoginShell}
+	a.Users_[name] = account.User{Name: name, UID: uid, GID: uid, Home: "/nonexistent", Shell: validate.NoLoginShell}
 	a.Groups_[name] = &account.Group{Name: name, GID: uid}
 	return nil
 }

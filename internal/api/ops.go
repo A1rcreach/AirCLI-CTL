@@ -104,6 +104,12 @@ const (
 	// the managed root, the ops identity and the credential launcher
 	// (link-only).
 	OpStateHost Op = "state.host"
+	// OpStateAccounts reads the host's users and groups (passwd and group;
+	// link-only): the CTL service checks and lists accounts from it.
+	OpStateAccounts Op = "state.accounts"
+	// OpStateSSHKeys reads a user's keys for user.show (link-only; goes
+	// when key management moves to the CTL service).
+	OpStateSSHKeys Op = "state.sshkeys"
 	// OpEventsFetch reads the daemon's outbox after the CTL service's
 	// cursor, waiting up to wait_ms for a first event (link-only).
 	OpEventsFetch Op = "events.fetch"
@@ -244,17 +250,19 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
 	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
-	OpSshdShow:     {New: p[Empty]()},
-	OpSshdSet:      {New: p[SshdSetParams]()},
-	OpStateSshd:    {New: p[Empty]()},
-	OpStateOwned:   {New: p[Empty]()},
-	OpStateService: {New: p[StateServiceParams]()},
-	OpStateUnits:   {New: p[StateUnitsParams]()},
-	OpStateSecrets: {New: p[StateSecretsParams]()},
-	OpStateLogs:    {New: p[StateLogsParams]()},
-	OpStateHost:    {New: p[Empty]()},
-	OpEventsFetch:  {New: p[EventsFetchParams]()},
-	OpEventsAck:    {New: p[EventsAckParams]()},
+	OpSshdShow:      {New: p[Empty]()},
+	OpSshdSet:       {New: p[SshdSetParams]()},
+	OpStateSshd:     {New: p[Empty]()},
+	OpStateOwned:    {New: p[Empty]()},
+	OpStateService:  {New: p[StateServiceParams]()},
+	OpStateUnits:    {New: p[StateUnitsParams]()},
+	OpStateSecrets:  {New: p[StateSecretsParams]()},
+	OpStateLogs:     {New: p[StateLogsParams]()},
+	OpStateHost:     {New: p[Empty]()},
+	OpStateAccounts: {New: p[Empty]()},
+	OpStateSSHKeys:  {New: p[UserParams]()},
+	OpEventsFetch:   {New: p[EventsFetchParams]()},
+	OpEventsAck:     {New: p[EventsAckParams]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
@@ -1159,4 +1167,32 @@ type NotifyCountResult struct {
 // NotifyMarkResult is how many read marks changed.
 type NotifyMarkResult struct {
 	Changed int64 `json:"changed"`
+}
+
+// StateAccountsResult is the reply to state.accounts: every local user
+// and group, sorted by name.
+type StateAccountsResult struct {
+	Users  []HostUserFact  `json:"users"`
+	Groups []HostGroupFact `json:"groups"`
+}
+
+// HostUserFact is one passwd entry.
+type HostUserFact struct {
+	Name  string `json:"name"`
+	UID   uint32 `json:"uid"`
+	GID   uint32 `json:"gid"`
+	Home  string `json:"home"`
+	Shell string `json:"shell"`
+}
+
+// HostGroupFact is one group entry.
+type HostGroupFact struct {
+	Name    string   `json:"name"`
+	GID     uint32   `json:"gid"`
+	Members []string `json:"members"`
+}
+
+// StateSSHKeysResult is the reply to state.sshkeys.
+type StateSSHKeysResult struct {
+	Keys []SSHKeyInfo `json:"keys"`
 }

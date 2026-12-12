@@ -1,0 +1,220 @@
+// Package account is the CTL service's host account module: login users
+// (human and bot), service accounts, sudo grants and airctl-owned groups.
+// What airctl created is business data in ctl.db (host_users,
+// host_groups); every change to the machine is one plan of host.* intents
+// sent to the daemon, and the record follows only after the plan
+// committed (pending change, control/app/machine). Machine facts (passwd,
+// group) come from the daemon (state.accounts).
+package account
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
+
+// Kind is the kind of the module's pending changes.
+const Kind = "account"
+
+// Repo is what the module persists: the users and groups airctl created,
+// and the pending changes it finishes.
+type Repo interface {
+	port.HostAccountRepo
+	port.PendingRepo
+}
+
+// Machine reads what the daemon reports.
+type Machine interface {
+	Accounts(ctx context.Context) (api.StateAccountsResult, error)
+	SSHKeys(ctx context.Context, user string) ([]api.SSHKeyInfo, error)
+	Host(ctx context.Context) (api.StateHostResult, error)
+}
+
+// Plans sends a request's plan (control/app/machine.Planner).
+type Plans interface {
+	Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+}
+
+// Events publishes business events after a change committed.
+type Events interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Unbinder unbinds the sign-in accounts bound to a deleted host user
+// (control/app/identity).
+type Unbinder interface {
+	HostUserDeleted(ctx context.Context, name string) error
+}
+
+// Module is the account module of the control plane.
+type Module struct {
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Planner Plans
+	Machine Machine
+	Events  Events
+	Unbind  Unbinder
+}
+
+// Name is the module name.
+func (m *Module) Name() string { return "account" }
+
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	admin, pub := policy.AdminOnly, policy.PublicRead
+	r, w := module.Read, module.Write
+	click, hold := module.ConfirmClick, module.ConfirmHold
+	return []module.OpDef{
+		{Op: api.OpUserCreate, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userCreate},
+		{Op: api.OpUserDelete, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.userDelete},
+		{Op: api.OpUserDisable, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userShell(api.OpUserDisable)},
+		{Op: api.OpUserEnable, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userShell(api.OpUserEnable)},
+		{Op: api.OpUserList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.userList},
+		{Op: api.OpUserShow, Class: pub, Effect: r, Resource: userResource, Handler: m.userShow},
+		{Op: api.OpUserSudoGrant, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.grantSudo},
+		{Op: api.OpUserSudoRevoke, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.revokeSudo},
+		{Op: api.OpGroupCreate, Class: admin, Effect: w, Confirm: click, Resource: groupResource, Handler: m.groupCreate},
+		{Op: api.OpGroupDelete, Class: admin, Effect: w, Confirm: hold, Resource: groupResource, Handler: m.groupDelete},
+		{Op: api.OpGroupAddMember, Class: admin, Effect: w, Confirm: click, Resource: groupResource, Handler: m.member(api.OpGroupAddMember)},
+		{Op: api.OpGroupRemoveMember, Class: admin, Effect: w, Confirm: hold, Resource: groupResource, Handler: m.member(api.OpGroupRemoveMember)},
+		{Op: api.OpGroupList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.groupList},
+	}
+}
+
+func userResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	var name string
+	switch p := params.(type) {
+	case *api.NameParams:
+		name = p.Name
+	case *api.UserCreateParams:
+		name = p.Name
+	}
+	return policy.Resource{Kind: policy.User, Name: name, HostOwner: name}, nil
+}
+
+func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	var name string
+	switch p := params.(type) {
+	case *api.NameParams:
+		name = p.Name
+	case *api.GroupMemberParams:
+		name = p.Group
+	}
+	return policy.Resource{Kind: policy.Group, Name: name}, nil
+}
+
+// facts are the host's users and groups as the daemon reports them.
+type facts struct {
+	users  map[string]api.HostUserFact
+	groups map[string]api.HostGroupFact
+	all    api.StateAccountsResult
+}
+
+func (m *Module) facts(ctx context.Context) (facts, error) {
+	res, err := m.Machine.Accounts(ctx)
+	if err != nil {
+		return facts{}, err
+	}
+	f := facts{users: map[string]api.HostUserFact{}, groups: map[string]api.HostGroupFact{}, all: res}
+	for _, u := range res.Users {
+		f.users[u.Name] = u
+	}
+	for _, g := range res.Groups {
+		f.groups[g.Name] = g
+	}
+	return f, nil
+}
+
+// groupsOf lists the groups of a user: its primary group and the groups
+// it is a member of, sorted.
+func (f facts) groupsOf(name string) []string {
+	u, ok := f.users[name]
+	out := []string{}
+	for _, g := range f.all.Groups {
+		if ok && g.GID == u.GID || slices.Contains(g.Members, name) {
+			out = append(out, g.Name)
+		}
+	}
+	return out
+}
+
+func (f facts) isMember(group, user string) bool {
+	g, ok := f.groups[group]
+	return ok && slices.Contains(g.Members, user)
+}
+
+func disabled(shell string) bool {
+	switch shell {
+	case "/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false":
+		return true
+	}
+	return false
+}
+
+// managedUser returns the live account of a user airctl created.
+func (m *Module) managedUser(c *module.Call, f facts, name string) (api.HostUserFact, port.HostAccount, error) {
+	if err := validate.UserName(name, "user"); err != nil {
+		return api.HostUserFact{}, port.HostAccount{}, err
+	}
+	h, err := m.Machine.Host(c.Ctx)
+	if err != nil {
+		return api.HostUserFact{}, port.HostAccount{}, err
+	}
+	if validate.ReservedUsers[name] || name == h.OpsUser {
+		return api.HostUserFact{}, port.HostAccount{}, fault.New(fault.Denied, "user %s is reserved", name)
+	}
+	if name == c.Caller.Host {
+		return api.HostUserFact{}, port.HostAccount{}, fault.New(fault.Conflict, "refusing to change your own account")
+	}
+	var rec port.HostAccount
+	err = m.Store.Read(c.Ctx, func(tx Repo) error { var err error; rec, err = tx.GetHostAccount(name); return err })
+	if errors.Is(err, fault.NotFound) {
+		return api.HostUserFact{}, rec, fault.New(fault.Denied, "user %s is not managed by airctl", name)
+	}
+	if err != nil {
+		return api.HostUserFact{}, rec, err
+	}
+	u, ok := f.users[name]
+	if !ok {
+		return u, rec, fault.New(fault.NotFound, "user %s does not exist", name)
+	}
+	if u.UID < 1000 && rec.Kind != validate.KindSystem {
+		return u, rec, fault.New(fault.Denied, "user %s is a system account", name)
+	}
+	return u, rec, nil
+}
+
+// loginManaged is managedUser for login-only operations (shell, sudo):
+// service accounts never log in.
+func (m *Module) loginManaged(c *module.Call, f facts, name string) (api.HostUserFact, port.HostAccount, error) {
+	u, rec, err := m.managedUser(c, f, name)
+	if err == nil && rec.Kind == validate.KindSystem {
+		return u, rec, fault.New(fault.Invalid, "user %s is a service account; it never logs in or gets sudo", name)
+	}
+	return u, rec, err
+}
+
+// managedGroup refuses a group airctl did not create.
+func (m *Module) managedGroup(ctx context.Context, name string) error {
+	if err := validate.UserName(name, "group"); err != nil {
+		return err
+	}
+	if validate.PrivilegedGroups[name] {
+		return fault.New(fault.Unsafe, "group %s is privileged and never managed through airctl", name)
+	}
+	var ok bool
+	if err := m.Store.Read(ctx, func(tx Repo) error { var err error; ok, err = tx.HasHostGroup(name); return err }); err != nil {
+		return err
+	}
+	if !ok {
+		return fault.New(fault.Denied, "group %s was not created by airctl", name)
+	}
+	return nil
+}

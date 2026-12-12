@@ -7,6 +7,7 @@ package plan
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -40,6 +41,15 @@ type Executor interface {
 	// removed; they are committed with the operation.
 	Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error)
 	RegisterCompensators(j *journal.Journal)
+}
+
+// Finality is implemented by an Executor with irreversible intents (a
+// deleted account cannot be brought back). A plan holds an irreversible
+// step alone; at recovery Done tells whether it already took effect, and
+// then the plan commits instead of rolling back.
+type Finality interface {
+	Irreversible(i api.Intent) bool
+	Done(ctx context.Context, s api.Step) (bool, error)
 }
 
 // Module is the plan executor.
@@ -85,14 +95,21 @@ func (m *Module) RegisterCompensators(j *journal.Journal) {
 	}
 }
 
-// Ops is the module's operation table. A crashed plan rolls back whole:
-// its recoverer has no Verify, so recovery replays the undo steps. Only
+// irreversible returns the executor's finality when s cannot be undone.
+func irreversible(e Executor, s api.Step) (Finality, bool) {
+	f, ok := e.(Finality)
+	return f, ok && f.Irreversible(s.Intent)
+}
+
+// Ops is the module's operation table. A crashed plan rolls back whole
+// (recovery replays the undo steps), unless it is an irreversible step
+// that already took effect: then it commits. Only
 // local root and the CTL service itself send plans (link-only); the
 // confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.apply,
-			Recover: journal.Recoverer{}},
+			Recover: journal.Recoverer{Verify: m.verify}},
 	}
 }
 
@@ -114,6 +131,9 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		}
 		if err := e.Check(s); err != nil {
 			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
+		}
+		if _, ok := irreversible(e, s); ok && len(p.Steps) != 1 {
+			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
 	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p, nil)
@@ -150,4 +170,23 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		m.Env.Events.Publish(c.Ctx, api.EventPlanApply, p.Subject, p.Key)
 	}
 	return Status(op.Record()), nil
+}
+
+// verify commits a crashed plan whose one irreversible step already took
+// effect; every other plan rolls back.
+func (m *Module) verify(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
+	var p api.Plan
+	if err := json.Unmarshal([]byte(op.Plan), &p); err != nil || len(p.Steps) != 1 {
+		return false, journal.Change{}, nil
+	}
+	e, ok := m.executors()[p.Steps[0].Intent]
+	if !ok {
+		return false, journal.Change{}, nil
+	}
+	f, ok := irreversible(e, p.Steps[0])
+	if !ok {
+		return false, journal.Change{}, nil
+	}
+	done, err := f.Done(ctx, p.Steps[0])
+	return done, journal.Change{}, err
 }

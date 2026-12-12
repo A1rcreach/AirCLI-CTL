@@ -575,7 +575,8 @@ sequenceDiagram
 - CTL 服务在发出 plan 之后、提交自己的数据之前停止：它的审计里留着只有 intent 的记录。重启后它对每条这样的记录用幂等键调 `plan.query`：已提交就补提交业务数据并写 result；已回滚或从未到达守护进程（`AIR-NOTFOUND`）就写失败的 result，业务数据不动。
   - 补提交靠 ctl.db 的 `plan_pending`：同时改业务数据的请求，先把要提交的业务变更（按模块自己的编码）写成一行 pending（键是请求 ID），再发 plan（`machine.Planner.Change`）；plan 提交后，模块的 Finisher 在一个事务里提交业务变更并删掉这一行；plan 回滚就删掉这一行；链路出错、不知道 plan 是否执行时保留，交给重启后的 Settle。
   - Settle 对每个悬空请求：plan 已提交且有 pending，调该模块的 Finisher 补提交，审计 result 为 ok 并带 `exec_seq`；已回滚或没到达，删掉 pending，result 为 `AIR-INTERRUPTED`。补提交幂等：Finisher 在同一事务里删 pending，result 写过的请求不再处理，Settle 执行多少次结果都一样（`TestSettlePendingIdempotent`）。
-  - 崩溃点 `ctl.plan:commit` 落在 plan 已提交、业务数据未写之间，harness 用它验证重启后业务数据被补写、审计 result 为 ok。
+  - CTL 的崩溃点有三个：`ctl.plan:before`（pending 已写、plan 未发）、`ctl.plan:after`（plan 已提交、Finisher 未调）、`ctl.plan:commit`（plan 已提交、业务数据未写）。harness 对 `sshd.set`、`reconcile.apply`、`reconcile.correct`、`service.set_desired`、`service.install`（多步 plan）和密钥轮换重投递（CTL 内部请求 `service.redeliver`）验证：重启后 before 为 `AIR-INTERRUPTED`、业务数据和机器都没变；after/commit 为 ok 带 `exec_seq`、业务数据被补写一次、机器状态与之一致（`TestCR_CTLSettlesInterrupted`、`TestCR_CTLFinishesPendingAtCommit`、`TestCR_CTLInstallCrash`、`TestCR_CTLRedeliverCrash`）。
+- 守护进程的崩溃覆盖按意图：plan 执行器登记的每种意图在 `TestCR_CrashRecoveryEveryWriteOp` 里都有 planned/prepared/applied 三阶段用例，完整性检查读 `wiring.App.Intents`，缺一种即失败；`unit.start`/`unit.restart` 之后 unit 没在运行时整组回滚（含之前写的 drop-in）由 `TestCR_PlanStartCheckRollsBack` 覆盖。
 
 ---
 
@@ -612,9 +613,10 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 | 意图 | 作用 |
 |---|---|
-| `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务（后端、unit 或进程文件、收编或自管） |
-| `unit.dropin.apply`、`unit.dropin.remove` | 写或删 drop-in（需要时写底座 unit），daemon-reload，之后按 `then` 启动、重启或什么都不做 |
-| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 启停只对 `services` 里登记过的 unit 和内置服务有效 |
+| `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、后端、unit、运行身份、程序、监控范围、凭据引用、子目录）；登记时补建缺失的目录，已有目录不改 |
+| `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
+| `unit.dropin.apply`、`unit.dropin.remove` | 写或删 drop-in（需要时写或删底座 unit），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载 |
+| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程和 CTL 服务自己的 unit；start/restart 之后 unit 没在运行则整组回滚 |
 | `file.put`、`file.remove` | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
 | `cred.seal` | 加密一段明文，写成某个服务的凭据密文文件 |
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers |

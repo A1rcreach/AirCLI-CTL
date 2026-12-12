@@ -642,6 +642,17 @@ flowchart TD
 
 ---
 
+### 15.11 服务模块迁入 CTL（服务子批次 2+3） <a id="t-service"></a>
+
+- `state.secrets`（守护进程 link-only 读，返回密钥当前版本的加密文件路径，供 CTL 渲染 drop-in）是过渡接口：密钥模块迁到 CTL 时删除，在 secret 批次里删掉。
+- 业务事件订阅：reconcile 不由服务模块直接调用，而是在装配层订阅 CTL 合并事件流里的 `service.*` 业务事件（见 modules.md §4.4）。
+- 不安全契约：create/update/adopt 与 install 时拒绝（`fault.Unsafe`）；list/show 不因某条记录不合规而整体失败。`service.unsafe_contract` 事件已删除。
+- 密钥轮换后的重投递由 CTL 事件驱动；与轮换非原子，窗口内由 reconcile 的 `unit.render` 漂移发现。
+- 守护进程 drop-in 执行器的底线：unit 必须属于已登记服务且 drop-in 的运行身份与登记一致；例外（非 ops 身份或放宽加固）要求程序链封存、服务目录 root 所有且组/其他不可写；写入前按片段 verify，daemon-reload 后检查 unit 已加载；expect 摘要不符即冲突。重新登记不改动已存在目录的属主和权限。
+- 网页侧：服务操作的分类（可授予角色的操作）由 CTL 操作表提供，与守护进程上报的分类合并。
+- 崩溃覆盖：守护进程崩溃表对 plan.apply 的每种机器意图（plan 执行器登记的全部意图）各有一个 planned/prepared/applied 用例，完整性检查按意图做（缺一种即失败）；start/restart 之后 unit 未运行时整组回滚另有用例（`TestCR_PlanStartCheckRollsBack`）。CTL 侧对 service.install（多步 plan）和密钥轮换重投递各有 ctl.plan:before/after/commit 用例，检查业务数据、审计 result、unit 状态三者一致。
+
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid
@@ -735,13 +746,3 @@ graph LR
 | 第 9 章设计模式、第 10 章零侵入 | 使用点落在 `T-06`、`T-07`、`T-60`、`T-63`、`T-91` 等任务的范围里 | 已写入 |
 | 第 13 章不保留向后兼容 | 每个任务的“删除”列；`T-92` 文档改写；自审第一轮 | 已写入 |
 | D-15 前端基础层先行、独立仓库并行 | `P-1.1`～`P-1.5`；后端支持 `T-27`、`T-28`、`T-70`、`T-72` | 已写入 |
-
-### 15.x 服务子批次 2+3 落地补记
-
-- `state.secrets`（守护进程 link-only 读，返回密钥当前版本的加密文件路径，供 CTL 渲染 drop-in）是过渡接口：密钥模块迁到 CTL 时删除，在 secret 批次里删掉。
-- 业务事件订阅：reconcile 不由服务模块直接调用，而是在装配层订阅 CTL 合并事件流里的 `service.*` 业务事件（见 modules.md §4.4）。
-- 不安全契约：create/update/adopt 与 install 时拒绝（`fault.Unsafe`）；list/show 不因某条记录不合规而整体失败。`service.unsafe_contract` 事件已删除。
-- 密钥轮换后的重投递由 CTL 事件驱动；与轮换非原子，窗口内由 reconcile 的 `unit.render` 漂移发现。
-- 守护进程 drop-in 执行器的底线：unit 必须属于已登记服务且 drop-in 的运行身份与登记一致；例外（非 ops 身份或放宽加固）要求程序链封存、服务目录 root 所有且组/其他不可写；写入前按片段 verify，daemon-reload 后检查 unit 已加载；expect 摘要不符即冲突。重新登记不改动已存在目录的属主和权限。
-- 网页侧：服务操作的分类（可授予角色的操作）由 CTL 操作表提供，与守护进程上报的分类合并。
-

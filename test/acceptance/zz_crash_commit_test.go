@@ -5,6 +5,7 @@ package acceptance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,4 +70,193 @@ func TestCR_CTLFinishesPendingAtCommit(t *testing.T) {
 	if after.Spec.Desired.Policy != "apply" || after.Info.Revision != before.Info.Revision+1 {
 		t.Fatalf("pending change not finished once: before rev %d, after %+v", before.Info.Revision, after.Info)
 	}
+}
+
+// ctlRestart restarts the CTL service (whatever binary is installed) and
+// waits until it answers.
+func ctlRestart(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	m := units(t)
+	_ = m.ResetFailed(ctx, ctlServiceUnit)
+	if _, err := m.Restart(ctx, ctlServiceUnit); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ {
+		if as("adm1", "identity", "whoami").Code == 0 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatal("the CTL service did not come back")
+}
+
+// withCrashCTL runs the crashtest build as the CTL service during fn.
+func withCrashCTL(t *testing.T, fn func()) {
+	t.Helper()
+	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
+	ctlRestart(t)
+	defer func() {
+		must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
+		ctlRestart(t)
+	}()
+	fn()
+}
+
+func auditHead(t *testing.T) int64 {
+	var head int64
+	for _, d := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1")) {
+		head = d.Seq
+	}
+	return head
+}
+
+// settledResult is the audit result of the first request after head whose
+// intent matches.
+func settledResult(t *testing.T, head int64, match func(api.DecisionRecord) bool) api.DecisionRecord {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
+		req := ""
+		for _, d := range recs {
+			if d.Seq > head && d.Phase == "intent" && match(d) && req == "" {
+				req = d.RequestID
+			}
+		}
+		for _, d := range recs {
+			if req != "" && d.RequestID == req && d.Phase == "result" {
+				return d
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatal("the request was not settled")
+	return api.DecisionRecord{}
+}
+
+func checkSettled(t *testing.T, res api.DecisionRecord, committed bool) {
+	t.Helper()
+	if committed && (res.Outcome != "ok" || res.ExecSeq <= 0) || !committed && res.Code != string(api.CodeInterrupted) {
+		t.Fatalf("settled as %+v, committed=%v", res, committed)
+	}
+}
+
+func showService(t *testing.T, name string) api.ServiceShowResult {
+	t.Helper()
+	return decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", name))
+}
+
+// service.install is one plan of several steps (register, drop-in,
+// enable, start). The CTL service dies before the plan, after it, or at
+// commit (plan committed, record not yet written): after the restart the
+// record, the audit result and the unit agree — not installed, interrupted,
+// no drop-in and not running; or installed, ok with exec_seq, the drop-in
+// the record names and running.
+func TestCR_CTLInstallCrash(t *testing.T) {
+	ctx := context.Background()
+	m := units(t)
+	const unit, file = "crinst.service", "/etc/systemd/system/crinst.service.d/50-airctl.conf"
+	withCrashCTL(t, func() {
+		defer func() {
+			q("service", "uninstall", "crinst")
+			q("service", "delete", "crinst")
+			_ = m.ResetFailed(ctx, unit)
+		}()
+		for _, point := range []string{"before", "after", "commit"} {
+			t.Run(point, func(t *testing.T) {
+				committed := point != "before"
+				q("service", "uninstall", "crinst")
+				q("service", "delete", "crinst")
+				_ = m.ResetFailed(ctx, unit)
+				q("service", "create", "crinst", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+				head := auditHead(t)
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				r := as("adm1", "service", "install", "crinst", "--yes")
+				_ = os.Remove(crashFile)
+				if r.Code == 0 {
+					t.Fatalf("install succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+				}
+				ctlRestart(t)
+				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+					return d.Op == string(api.OpServiceInstall) && d.User == "adm1"
+				}), committed)
+				sh := showService(t, "crinst")
+				a, _ := unitState(t, unit)
+				if committed {
+					if !sh.Info.Installed || sh.Expected.InstalledDigest == "" || sh.Expected.InstalledDigest != fileDigest(file) || a != "active" {
+						t.Fatalf("installed=%v digest %q file %q unit %s", sh.Info.Installed, sh.Expected.InstalledDigest, fileDigest(file), a)
+					}
+				} else if sh.Info.Installed || exists(file) || a == "active" {
+					t.Fatalf("installed=%v drop-in=%v unit %s after an interrupted install", sh.Info.Installed, exists(file), a)
+				}
+			})
+		}
+	})
+}
+
+// A secret rotation is re-delivered by the CTL service (one plan per bound
+// service, run as its own audited request). The CTL service dies before,
+// after or at commit of that plan: the request is settled (interrupted, or
+// ok with exec_seq), and once the re-delivery ran again where it had not
+// committed, the record, the drop-in on disk and the running unit all
+// carry the current secret version.
+func TestCR_CTLRedeliverCrash(t *testing.T) {
+	ctx := context.Background()
+	m := units(t)
+	const unit, file = "crrot.service", "/etc/systemd/system/crrot.service.d/50-airctl.conf"
+	withCrashCTL(t, func() {
+		_ = asIn("adm1", "rot-1", "secret", "set", "crrot", "--from-stdin", "--yes")
+		q("service", "create", "crrot", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
+			"--credential", "tok=secret://crrot,deliver=file")
+		q("service", "install", "crrot")
+		defer func() {
+			q("service", "uninstall", "crrot")
+			q("service", "delete", "crrot")
+			q("secret", "delete", "crrot")
+			_ = m.ResetFailed(ctx, unit)
+		}()
+		if sh := showService(t, "crrot"); !sh.Info.Installed {
+			t.Fatalf("crrot not installed: %+v", sh.Info)
+		}
+		for i, point := range []string{"before", "after", "commit"} {
+			t.Run(point, func(t *testing.T) {
+				head := auditHead(t)
+				was := fileDigest(file)
+				pid, _ := m.Status(ctx, ctlServiceUnit)
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				_ = asIn("adm1", fmt.Sprintf("rot-%d", i+2), "secret", "rotate", "crrot", "--from-stdin", "--yes")
+				died := false
+				for j := 0; j < 400 && !died; j++ {
+					st, err := m.Status(ctx, ctlServiceUnit)
+					died = err == nil && (st.ActiveState != "active" || st.MainPID != pid.MainPID)
+					if !died {
+						time.Sleep(50 * time.Millisecond)
+					}
+				}
+				_ = os.Remove(crashFile)
+				if !died {
+					t.Fatalf("the CTL service did not reach ctl.plan:%s", point)
+				}
+				ctlRestart(t)
+				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+					return d.Op == "service.redeliver"
+				}), point != "before")
+				var sh api.ServiceShowResult
+				for j := 0; j < 100; j++ {
+					sh = showService(t, "crrot")
+					a, _ := unitState(t, unit)
+					if !sh.Stale && sh.Expected.InstalledDigest == fileDigest(file) && a == "active" && fileDigest(file) != was {
+						return
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+				a, _ := unitState(t, unit)
+				t.Fatalf("not re-delivered: stale=%v record %q file %q (was %q) unit %s", sh.Stale, sh.Expected.InstalledDigest, fileDigest(file), was, a)
+			})
+		}
+	})
 }

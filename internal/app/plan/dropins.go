@@ -39,7 +39,10 @@ type DropIns struct {
 	Protected []string
 }
 
-const undoDaemonReload = "plan.unit.daemon-reload"
+const (
+	undoDaemonReload = "plan.unit.daemon-reload"
+	undoDropInDir    = "plan.unit.dropin-dir"
+)
 
 func (d *DropIns) Intents() []api.Intent {
 	return []api.Intent{api.IntentUnitDropinApply, api.IntentUnitDropinRemove}
@@ -128,7 +131,9 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	if err != nil {
 		return nil, err
 	}
-	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreBase); err != nil {
+	// replayed in reverse: the <unit>.d directory first (a removal takes
+	// it away once empty), then the files, then the reload
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreBase, journal.NewStep(undoDropInDir, path.Dir(file))); err != nil {
 		return nil, err
 	}
 	if s.Intent == api.IntentUnitDropinRemove {
@@ -233,4 +238,5 @@ func serviceOf(unit string) string { return strings.TrimSuffix(unit, ".service")
 
 func (d *DropIns) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoDaemonReload, func(ctx context.Context, _ string) error { return d.Units.DaemonReload(ctx) })
+	journal.Compensate(j, undoDropInDir, func(_ context.Context, dir string) error { return d.Files.EnsureDir(dir, 0o755, 0, 0) })
 }

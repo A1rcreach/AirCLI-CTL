@@ -97,6 +97,9 @@ type App struct {
 	Dispatcher *dispatch.Dispatcher
 	Scheduler  *Scheduler
 	Journal    *journal.Journal
+	// Intents are the machine intents plan.apply executes (every one has
+	// a crash case in the acceptance suite).
+	Intents []api.Intent
 }
 
 // Build assembles the application from the module contracts (see
@@ -225,7 +228,7 @@ func Build(d Deps) (*App, error) {
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
 		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module),
 		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep}}
-	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
+	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 
 // nothing is the view of a module that owns no table.

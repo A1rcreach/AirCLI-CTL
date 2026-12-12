@@ -7,6 +7,8 @@ package plan
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -67,6 +69,13 @@ func (m *Module) executors() map[api.Intent]Executor {
 		}
 	}
 	return by
+}
+
+// Intents are the machine intents plan.apply executes, sorted.
+func (m *Module) Intents() []api.Intent {
+	out := slices.Collect(maps.Keys(m.executors()))
+	slices.Sort(out)
+	return out
 }
 
 // RegisterCompensators registers every machine module's undo kinds.

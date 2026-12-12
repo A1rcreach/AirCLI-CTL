@@ -49,16 +49,108 @@ func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 // operations no CLI command issues (plan.apply), by the name a case gives
 // after "%raw"; each gets the crash state so every run carries its own
 // idempotency key.
-var crashFrames = map[string]func(state string) string{
-	"units": func(state string) string {
+// crashFrame is a plan.apply request root sends to api.sock and the
+// machine intent it covers.
+type crashFrame struct {
+	intent api.Intent
+	build  func(state string) string
+}
+
+var crashFrames = map[string]crashFrame{
+	"units": {api.IntentUnitStart, func(state string) string {
 		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitStart, Target: "crplan.service"})
-	},
-	"dropin": func(state string) string {
+	}},
+	"stop": {api.IntentUnitStop, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitStop, Target: "crplan.service"})
+	}},
+	"restart": {api.IntentUnitRestart, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitRestart, Target: "crplan.service"})
+	}},
+	"enable": {api.IntentUnitEnable, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitEnable, Target: "crplan.service"})
+	}},
+	"disable": {api.IntentUnitDisable, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitDisable, Target: "crplan.service"})
+	}},
+	"dropin": {api.IntentUnitDropinApply, func(state string) string {
 		b, _ := json.Marshal(api.UnitDropin{Content: crashDropIn})
-		cur, _ := os.ReadFile("/etc/systemd/system/crdrop.service.d/50-airctl.conf")
-		sum := sha256.Sum256(cur)
-		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinApply, Target: "crdrop.service", Payload: b, Expect: hex.EncodeToString(sum[:])})
-	},
+		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinApply, Target: "crdrop.service", Payload: b, Expect: fileDigest(crdropFile)})
+	}},
+	"dropin-remove": {api.IntentUnitDropinRemove, func(state string) string {
+		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinRemove, Target: "crdrop.service", Expect: fileDigest(crdropFile)})
+	}},
+	"register": {api.IntentServiceRegister, func(state string) string { return rawPlan(state, "crreg", crregStep()) }},
+	"forget": {api.IntentServiceForget, func(state string) string {
+		return rawPlan(state, "crreg", api.Step{Intent: api.IntentServiceForget, Target: "crreg"})
+	}},
+	"backup": {api.IntentServiceBackup, func(state string) string {
+		crashArchive = fmt.Sprintf("crash-%s-%d.tar.gz", state, time.Now().UnixNano())
+		b, _ := json.Marshal(api.ServiceBackup{Archive: crashArchive})
+		return rawPlan(state, "crbk", api.Step{Intent: api.IntentServiceBackup, Target: "crbk", Payload: b})
+	}},
+	"sshd": {api.IntentSshdFragment, func(state string) string {
+		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
+		var keep []string
+		cur, _ := os.ReadFile(sshdDropIn)
+		for _, l := range strings.Split(string(cur), "\n") {
+			if l != "" && !strings.HasPrefix(l, "MaxAuthTries ") {
+				keep = append(keep, l)
+			}
+		}
+		keep = append(keep, "MaxAuthTries "+crashMaxAuth)
+		b, _ := json.Marshal(api.SshdFragment{Content: strings.Join(keep, "\n") + "\n"})
+		return rawPlan(state, "sshd", api.Step{Intent: api.IntentSshdFragment, Target: "10-airctl.conf", Payload: b})
+	}},
+}
+
+const (
+	crdropFile = "/etc/systemd/system/crdrop.service.d/50-airctl.conf"
+	sshdDropIn = "/etc/ssh/sshd_config.d/10-airctl.conf"
+)
+
+// crashArchive and crashMaxAuth are what the last backup and sshd frames
+// asked for; restartPID is crplan's main process before a restart case.
+var (
+	crashArchive string
+	crashMaxAuth string
+	restartPID   uint32
+)
+
+// crregStep registers crreg, a registration-only service (no unit, no
+// directory) that exists only in the daemon's registry.
+func crregStep() api.Step {
+	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered", Backend: "systemd",
+		Monitor:     api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
+		Credentials: []api.CredentialUse{}, Dirs: []string{}})
+	return api.Step{Intent: api.IntentServiceRegister, Target: "crreg", Payload: b}
+}
+
+// fileDigest is the sha256 of a file ("" = none), the expect of a drop-in step.
+func fileDigest(p string) string {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// rawOK sends a plan without a crash point (a case's setup).
+func rawOK(t *testing.T, frame string) {
+	t.Helper()
+	out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame, helper)
+	if err != nil || !strings.Contains(out, `"ok":true`) {
+		t.Fatalf("setup plan: %v %s", err, out)
+	}
+}
+
+// registered reports whether the daemon's registry has name.
+func registered(t *testing.T, name string) bool {
+	var n int
+	if err := db(t).QueryRow("SELECT count(*) FROM services WHERE name=?", name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
 }
 
 func rawPlan(state, subject string, steps ...api.Step) string {
@@ -70,7 +162,7 @@ func rawPlan(state, subject string, steps ...api.Step) string {
 
 // crashDropIn is a drop-in within the daemon's floor (the registered ops
 // identity of crdrop), marked so the check can tell it from the one
-// service install wrote; the plan expects the drop-in install wrote.
+// service install wrote; the plan expects the drop-in there.
 const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGroup=ops\nSupplementaryGroups=\n" +
 	"ExecStart=\nExecStart=\"/usr/bin/sleep\" \"infinity\"\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\n" +
 	"PrivateTmp=yes\nPrivateDevices=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n" +
@@ -114,6 +206,18 @@ func lastOpState(t *testing.T, op api.Op) string {
 
 func crashCases(t *testing.T) []crashCase {
 	reset := func(u string) { _ = units(t).ResetFailed(context.Background(), u) } // repeated restarts hit StartLimitBurst
+	// crplan: installed and running; crdrop: installed with airctl's drop-in
+	crplanUp := func() {
+		reset("crplan.service")
+		q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		q("service", "install", "crplan")
+		q("service", "start", "crplan")
+	}
+	crdropUp := func() {
+		reset("crdrop.service")
+		q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		q("service", "install", "crdrop")
+	}
 	user := func() { q("user", "create", "cru") }
 	secretClean := func() {
 		q("service", "uninstall", "crsvc")
@@ -293,25 +397,80 @@ func crashCases(t *testing.T) []crashCase {
 		}, []string{"secret", "delete", "crs"}, nil},
 		// plan.apply has no CLI command (the CTL service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.
-		{api.OpPlanApply, func(t *testing.T) {
-			reset("crplan.service")
-			q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
-			q("service", "install", "crplan")
-			q("service", "stop", "crplan")
-		}, []string{"%raw", "units"}, func(t *testing.T, c bool) {
-			if a, _ := unitState(t, "crplan.service"); (a == "active") != c {
-				t.Errorf("crplan.service %s, committed=%v", a, c)
-			}
-		}},
+		// One case per machine intent (the completeness check below).
+		{api.OpPlanApply, func(t *testing.T) { crplanUp(); q("service", "stop", "crplan") }, []string{"%raw", "units"},
+			func(t *testing.T, c bool) {
+				if a, _ := unitState(t, "crplan.service"); (a == "active") != c {
+					t.Errorf("crplan.service %s, committed=%v", a, c)
+				}
+			}},
+		{api.OpPlanApply, func(t *testing.T) { crplanUp() }, []string{"%raw", "stop"},
+			func(t *testing.T, c bool) {
+				if a, _ := unitState(t, "crplan.service"); (a == "active") == c {
+					t.Errorf("crplan.service %s, committed=%v", a, c)
+				}
+			}},
+		{api.OpPlanApply, func(t *testing.T) { crplanUp(); restartPID = mainPID(t, "crplan.service") }, []string{"%raw", "restart"},
+			func(t *testing.T, c bool) {
+				// a restart has no undo: rolled back after it ran (applied),
+				// the unit keeps its new process
+				if a, _ := unitState(t, "crplan.service"); a != "active" || c && mainPID(t, "crplan.service") == restartPID {
+					t.Errorf("crplan.service %s, pid %d → %d, committed=%v", a, restartPID, mainPID(t, "crplan.service"), c)
+				}
+			}},
+		{api.OpPlanApply, func(t *testing.T) { crplanUp(); q("service", "disable", "crplan") }, []string{"%raw", "enable"},
+			func(t *testing.T, c bool) {
+				if _, f := unitState(t, "crplan.service"); (f == "enabled") != c {
+					t.Errorf("crplan.service %s, committed=%v", f, c)
+				}
+			}},
+		{api.OpPlanApply, func(t *testing.T) { crplanUp(); q("service", "enable", "crplan") }, []string{"%raw", "disable"},
+			func(t *testing.T, c bool) {
+				if _, f := unitState(t, "crplan.service"); (f == "enabled") == c {
+					t.Errorf("crplan.service %s, committed=%v", f, c)
+				}
+			}},
 		// unit.dropin.apply: a crashed plan leaves install's drop-in.
-		{api.OpPlanApply, func(t *testing.T) {
-			reset("crdrop.service")
-			q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
-			q("service", "install", "crdrop")
-		}, []string{"%raw", "dropin"}, func(t *testing.T, c bool) {
-			got := readFile(t, "/etc/systemd/system/crdrop.service.d/50-airctl.conf")
+		{api.OpPlanApply, func(t *testing.T) { crdropUp() }, []string{"%raw", "dropin"}, func(t *testing.T, c bool) {
+			got := readFile(t, crdropFile)
 			if (got == crashDropIn) != c {
 				t.Errorf("drop-in is the plan's=%v, committed=%v", got == crashDropIn, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { crdropUp() }, []string{"%raw", "dropin-remove"}, func(t *testing.T, c bool) {
+			if exists(crdropFile) == c {
+				t.Errorf("drop-in present=%v, committed=%v", exists(crdropFile), c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			if registered(t, "crreg") {
+				rawOK(t, crashFrames["forget"].build("setup"))
+			}
+		}, []string{"%raw", "register"}, func(t *testing.T, c bool) {
+			if registered(t, "crreg") != c {
+				t.Errorf("crreg registered=%v, committed=%v", !c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			if !registered(t, "crreg") {
+				rawOK(t, crashFrames["register"].build("setup"))
+			}
+		}, []string{"%raw", "forget"}, func(t *testing.T, c bool) {
+			if registered(t, "crreg") == c {
+				t.Errorf("crreg registered=%v, committed=%v", c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			q("service", "create", "crbk", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		}, []string{"%raw", "backup"}, func(t *testing.T, c bool) {
+			if a := root + "/backups/crbk/" + crashArchive; exists(a) != c {
+				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
+			}
+		}},
+		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {
+			cur, _ := os.ReadFile(sshdDropIn)
+			if strings.Contains(string(cur), "MaxAuthTries "+crashMaxAuth+"\n") != c {
+				t.Errorf("sshd drop-in %q, committed=%v", cur, c)
 			}
 		}},
 	}
@@ -333,8 +492,12 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	waitDaemon(t)
 	seen := map[api.Op]bool{}
 	hit := 0
+	covered := map[api.Intent]bool{}
 	for i, c := range crashCases(t) {
 		seen[c.op] = true
+		if len(c.run) == 2 && c.run[0] == "%raw" {
+			covered[crashFrames[c.run[1]].intent] = true
+		}
 		for _, state := range []string{"planned", "prepared", "applied"} {
 			name := fmt.Sprintf("%s/%s", c.op, state)
 			t.Run(name, func(t *testing.T) {
@@ -363,7 +526,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				}
 				var r result
 				if len(c.run) == 2 && c.run[0] == "%raw" {
-					frame := crashFrames[c.run[1]]
+					frame := crashFrames[c.run[1]].build
 					out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame(state), helper)
 					r.Out = out
 					if err != nil || !strings.Contains(out, `"ok":true`) {
@@ -416,6 +579,11 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	for op, def := range app.Ops {
 		if def.Effect == module.Journaled && !seen[op] {
 			t.Errorf("write operation %s has no crash case", op)
+		}
+	}
+	for _, i := range app.Intents {
+		if !covered[i] {
+			t.Errorf("plan intent %s has no crash case", i)
 		}
 	}
 	t.Logf("%d crash points exercised", hit)
@@ -684,4 +852,12 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		}
 		_ = m.ResetFailed(ctx, "crauto.service")
 	}
+}
+
+func mainPID(t *testing.T, unit string) uint32 {
+	st, err := units(t).Status(context.Background(), unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.MainPID
 }

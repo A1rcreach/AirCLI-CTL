@@ -76,7 +76,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 13836
+      "loc": 13854
     },
     {
       "level": 5,
@@ -1130,16 +1130,16 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 788,
+      "loc": 803,
       "testLoc": 0,
       "files": [
         {
           "name": "dropins.go",
-          "loc": 236
+          "loc": 242
         },
         {
           "name": "plan.go",
-          "loc": 144
+          "loc": 153
         },
         {
           "name": "services.go",
@@ -1290,7 +1290,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 584,
+      "loc": 587,
       "testLoc": 244,
       "files": [
         {
@@ -1303,7 +1303,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 384
+          "loc": 387
         }
       ],
       "imports": 22,
@@ -5058,7 +5058,7 @@
   ],
   "stats": {
     "packages": 113,
-    "loc": 36875,
+    "loc": 36893,
     "testLoc": 10089,
     "edges": 471,
     "violations": 0,

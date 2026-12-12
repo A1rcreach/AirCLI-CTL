@@ -160,5 +160,7 @@
  "cli.cmd.airctl.identity.oidc.client.delete": "delete an OIDC client; its tokens are refused at once (admin)",
  "cli.cmd.airctl.identity.oidc.key": "OIDC signing keys (admin)",
  "cli.cmd.airctl.identity.oidc.key.list": "list the signing keys (admin)",
- "cli.cmd.airctl.identity.oidc.key.rotate": "make a new signing key current; the old one verifies until its tokens expire (admin)"
+ "cli.cmd.airctl.identity.oidc.key.rotate": "make a new signing key current; the old one verifies until its tokens expire (admin)",
+ "cli.cmd.airctl.identity.login": "sign an account in on a remote daemon (--remote) and keep its session token",
+ "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token"
 }

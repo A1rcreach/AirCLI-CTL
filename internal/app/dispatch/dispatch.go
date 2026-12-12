@@ -218,7 +218,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		}
 		raw = redacted(req.Op, r.Redacted())
 	}
-	if subj.Delegate != "" && d.WebReadOnly && def.Effect.Write() {
+	if subj.Delegate == access.CTLService && d.WebReadOnly && def.Effect.Write() {
 		e := api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
 		d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "web read-only"}, "deny", e, "")
 		return send(api.Response{Error: e})
@@ -253,13 +253,13 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	return send(api.Response{OK: true, Result: b}) && alive
 }
 
-// confirmed enforces the confirmation tier of an operation on delegated
-// (web) requests: confirm must be "<tier>:<op>" for the op's tier
-// (click for ordinary writes, hold for high-risk ones). Direct
-// connections confirm on the client ([y/N]).
+// confirmed enforces the confirmation tier of an operation on requests
+// the CTL service presents for the web: confirm must be "<tier>:<op>"
+// for the op's tier (click for ordinary writes, hold for high-risk ones).
+// The CLI, local or remote, confirms on the client ([y/N]).
 func confirmed(def module.OpDef, s access.Subject, req api.Request) *api.Error {
 	want := def.Confirm.Token(req.Op)
-	if s.Delegate == "" || req.Confirm == want {
+	if s.Delegate != access.CTLService || req.Confirm == want {
 		return nil
 	}
 	return api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)

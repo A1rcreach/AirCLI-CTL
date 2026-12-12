@@ -16,6 +16,10 @@ type Peer struct {
 	UID uint32
 	GID uint32
 	PID int32
+	// Link is the admission that vouched for a TCP connection ("" for a
+	// unix connection, whose kernel uid is the identity; RemoteCLI for
+	// the remote CLI listener).
+	Link string
 }
 
 // Subject is the caller of one request: an account of the own account
@@ -46,6 +50,9 @@ type Subject struct {
 const (
 	Root       = "root"
 	CTLService = "ctl-service"
+	// RemoteCLI is a connection admitted by the remote CLI listener's
+	// link key: it may only sign in, sign out and present session tokens.
+	RemoteCLI = "remote-cli"
 )
 
 // Built-in roles: RoleAdmin may do everything; RoleMember holds no

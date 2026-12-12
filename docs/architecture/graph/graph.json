@@ -33,7 +33,7 @@
       ],
       "z": 90,
       "packages": 16,
-      "loc": 3377
+      "loc": 3384
     },
     {
       "level": 2,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10979
+      "loc": 11020
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2607
+      "loc": 2765
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 735
+      "loc": 780
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 590,
+      "loc": 635,
       "testLoc": 18,
       "files": [
         {
@@ -127,7 +127,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 328
+          "loc": 373
         },
         {
           "name": "local.go",
@@ -956,8 +956,8 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1067,
-      "testLoc": 446,
+      "loc": 1084,
+      "testLoc": 495,
       "files": [
         {
           "name": "accounts.go",
@@ -965,7 +965,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 475
+          "loc": 492
         },
         {
           "name": "oidc.go",
@@ -986,12 +986,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 707,
+      "loc": 731,
       "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 296
+          "loc": 320
         },
         {
           "name": "errors.go",
@@ -1444,8 +1444,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1719,
-      "testLoc": 121,
+      "loc": 1877,
+      "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
@@ -1468,8 +1468,12 @@
           "loc": 96
         },
         {
+          "name": "remote.go",
+          "loc": 154
+        },
+        {
           "name": "root.go",
-          "loc": 226
+          "loc": 230
         },
         {
           "name": "secret.go",
@@ -1484,7 +1488,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 1,
       "x": 35,
       "y": 14.8,
@@ -1499,7 +1503,7 @@
       "module": "ctlservice",
       "doc": "Package ctlservice is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
       "loc": 539,
-      "testLoc": 293,
+      "testLoc": 294,
       "files": [
         {
           "name": "config.go",
@@ -1569,12 +1573,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 233,
+      "loc": 240,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 206
+          "loc": 213
         },
         {
           "name": "class.go",
@@ -2206,7 +2210,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 4,
+      "importedBy": 5,
       "x": -43.2,
       "y": -15.7,
       "z": 270
@@ -3700,6 +3704,10 @@
       "to": "internal/i18n"
     },
     {
+      "from": "internal/cli",
+      "to": "internal/primitive/keyring"
+    },
+    {
       "from": "internal/ctlservice",
       "to": "internal/api"
     },
@@ -3990,9 +3998,9 @@
   ],
   "stats": {
     "packages": 89,
-    "loc": 30290,
-    "testLoc": 6916,
-    "edges": 379,
+    "loc": 30541,
+    "testLoc": 6964,
+    "edges": 380,
     "violations": 0,
     "unassigned": 0
   }

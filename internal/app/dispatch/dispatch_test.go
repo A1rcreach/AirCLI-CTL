@@ -44,7 +44,7 @@ type resolver struct{}
 func (resolver) Resolve(_ context.Context, p access.Peer) (access.Subject, error) {
 	user := "tester"
 	if p.UID == delegateUID {
-		user = "airctl-web"
+		user = "ctl-service"
 	}
 	s := access.Subject{UID: p.UID, PID: p.PID, User: user, Role: access.RoleMember}
 	if p.UID == 0 {
@@ -55,7 +55,7 @@ func (resolver) Resolve(_ context.Context, p access.Peer) (access.Subject, error
 
 const delegateUID = 900
 
-func (resolver) IsDelegate(s access.Subject) bool { return s.User == "airctl-web" }
+func (resolver) IsDelegate(s access.Subject) bool { return s.User == "ctl-service" }
 
 func (r resolver) Represent(_ context.Context, d access.Subject, as, via string) (access.Subject, error) {
 	if !r.IsDelegate(d) {

@@ -29,7 +29,7 @@ func TestDelegatedRequestResolvedPerRequest(t *testing.T) {
 		if !r[0].OK || json.Unmarshal(r[0].Result, &who) != nil || who.User != as {
 			t.Fatalf("as %s: %+v", as, r[0])
 		}
-		if e := f.lastAudit(t); e.User != as || e.Delegate != "airctl-web" || e.Via != "web" {
+		if e := f.lastAudit(t); e.User != as || e.Delegate != "ctl-service" || e.Via != "web" {
 			t.Fatalf("audit %+v", e)
 		}
 	}

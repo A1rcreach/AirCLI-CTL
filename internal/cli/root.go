@@ -23,6 +23,7 @@ const ExitUnavailable = 6
 
 type env struct {
 	socket string
+	remote remote
 	json   bool
 	yes    bool
 	out    io.Writer
@@ -96,9 +97,12 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.SetOut(out)
 	root.PersistentFlags().StringVar(&e.socket, "socket", apiclient.DefaultSocket, "daemon socket")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
+	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote daemon's CLI listener host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
+	root.PersistentFlags().StringVar(&e.remote.keyFile, "link-key", os.Getenv("AIRCTL_LINK_KEY"), "link key file admitting --remote connections (default AIRCTL_LINK_KEY; yours, mode 0600)")
+	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
-		group("identity", "accounts and who is asking", e.whoami(), e.passwd(), e.totpCmd(), e.accountCmd(), e.oidcCmd()), e.status(), e.health(), e.events(),
+		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.accountCmd(), e.oidcCmd()), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.systemCmd(),
 		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(),
 	)
@@ -140,13 +144,13 @@ func usagef(format string, a ...any) error { return &usageError{fmt.Sprintf(form
 
 // call sends one request and renders the result with render (or JSON).
 func (e *env) call(op api.Op, params any, out any, render func()) error {
-	c, err := apiclient.Dial(e.socket)
+	c, env, err := e.connect(true)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
 	var raw json.RawMessage
-	if err := c.Call(op, params, &raw); err != nil {
+	if err := c.CallAs(env, op, params, &raw); err != nil {
 		return err
 	}
 	if out != nil {

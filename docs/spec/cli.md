@@ -10,10 +10,12 @@
 
 ## 命令树
 
-下表由 `airctl … --help` 生成（只列叶子命令与其选项）。
+下表由 `airctl … --help` 生成（只列叶子命令与其选项）。全局选项 `--remote HOST:PORT`、`--link-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`、`~/.config/airctl/session`）让命令发往远程守护进程的 `remote_cli` 监听，并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 `api.sock`。
 
 | 命令 | 选项 | 说明 |
 |---|---|---|
+| `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote daemon (--remote) and keep its session token |
+| `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
 | `airctl admin install [flags]` |  | install or upgrade to this binary |
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |

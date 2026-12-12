@@ -52,9 +52,24 @@ type Config struct {
 	// Web enables the web console: the CTL service may present delegation
 	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
+	// RemoteCLI is the listener remote airctl instances connect to
+	// (absent: none).
+	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
 	// Gateway configures the gateway module's runtime (absent: sites can
 	// be stored but gateway.apply is unsupported).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
+}
+
+// RemoteCLIConfig is the remote CLI section: a loopback TCP listener
+// (remote hosts reach it through an SSH tunnel; the link key and the
+// password must not cross a network in the clear), the link key file
+// that admits a connection (root:root, at most 0600; the remote user
+// keeps a copy of their own, mode 0600) and the session lifetime of an
+// account signed in with "identity login --remote".
+type RemoteCLIConfig struct {
+	Listen     string `json:"listen"`
+	KeyFile    string `json:"key_file"`
+	SessionTTL int    `json:"session_ttl_seconds"`
 }
 
 // GatewayConfig is the gateway section. Caddy is built in: AdminSocket
@@ -197,6 +212,15 @@ func (c Config) Validate() error {
 			}
 		default:
 			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))
+		}
+	}
+	if r := c.RemoteCLI; r != nil {
+		if ap, err := netip.ParseAddrPort(r.Listen); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
+			bad("remote_cli.listen", fmt.Errorf("want a loopback address:port (reach it through an SSH tunnel)"))
+		}
+		bad("remote_cli.key_file", validate.AbsPath(r.KeyFile))
+		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
+			bad("remote_cli.session_ttl_seconds", fmt.Errorf("%d is out of range 300..604800", r.SessionTTL))
 		}
 	}
 	if g := c.Gateway; g != nil {

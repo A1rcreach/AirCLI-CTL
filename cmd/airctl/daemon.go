@@ -211,6 +211,9 @@ func runDaemon(configPath, listen string) error {
 	if err := serveLink(ctx, a, cfg, a.link, a.peer, log); err != nil {
 		return err
 	}
+	if err := serveRemote(ctx, a, cfg, log); err != nil {
+		return err
+	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
 	_ = daemon.Notify("STOPPING=1")
 	return err
@@ -246,9 +249,6 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 	return out, nil
 }
 
-// delegation is the identity module's delegation setting from the web
-// section (zero: delegation off): the CTL service's host account and the
-// session lifetime.
 // oidcSetting is the OIDC provider setting of the web section.
 func oidcSetting(cfg install.Config) identity.OIDC {
 	if cfg.Web == nil {
@@ -257,16 +257,61 @@ func oidcSetting(cfg install.Config) identity.OIDC {
 	return identity.OIDC{Issuer: cfg.Web.OIDCIssuer}
 }
 
+// delegation is the identity module's delegation setting from the web
+// section (zero: delegation off): the CTL service's host account and the
+// session lifetime, and the remote CLI session lifetime.
 func delegation(cfg install.Config) (identity.Delegation, error) {
+	var d identity.Delegation
+	if cfg.RemoteCLI != nil {
+		d.RemoteTTL = time.Duration(cfg.RemoteCLI.SessionTTL) * time.Second
+	}
 	if cfg.Web == nil {
-		return identity.Delegation{}, nil
+		return d, nil
 	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
-		return identity.Delegation{}, fmt.Errorf("web.delegate_user: %w", err)
+		return d, fmt.Errorf("web.delegate_user: %w", err)
 	}
-	return identity.Delegation{UID: u.UID, User: u.Name, TTL: time.Duration(cfg.Web.SessionTTL) * time.Second}, nil
+	d.UID, d.User, d.TTL = u.UID, u.Name, time.Duration(cfg.Web.SessionTTL)*time.Second
+	return d, nil
 }
+
+// serveRemote serves the remote CLI listener: loopback only (remote
+// hosts reach it through an SSH tunnel), every connection admitted by
+// the hot-reloaded remote link key (root:root, at most 0600) and
+// resolved as access.RemoteCLI, which may only sign accounts in and
+// present their session tokens.
+func serveRemote(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+	if cfg.RemoteCLI == nil {
+		return nil
+	}
+	ring, err := keyring.Open(cfg.RemoteCLI.KeyFile, keyring.Policy{UID: 0, GID: 0, Mode: 0o600}, clock.System{}.Now)
+	if err != nil {
+		return fmt.Errorf("remote_cli.key_file: %w", err)
+	}
+	if err := ring.Watch(ctx, func(err error) {
+		if err != nil {
+			log.Error("remote link key reload refused", "err", err)
+		}
+	}); err != nil {
+		return err
+	}
+	tl, err := net.Listen("tcp", cfg.RemoteCLI.Listen)
+	if err != nil {
+		return err
+	}
+	adm := daemon.SharedSecretAdmission{Keys: ring, Peer: access.Peer{UID: remoteUID, Link: access.RemoteCLI}, Clock: clock.System{}}
+	go func() {
+		if err := a.server.Serve(ctx, tl, adm); err != nil {
+			log.Error("remote cli listener", "err", err)
+		}
+	}()
+	return nil
+}
+
+// remoteUID stands for remote CLI connections in the audit and the
+// per-uid connection limit (no host account has it).
+const remoteUID = 1<<32 - 2
 
 // linkKeys opens the link key when the web section chooses the TCP link:
 // owned by root, group of the CTL service account, mode 0640 at most;

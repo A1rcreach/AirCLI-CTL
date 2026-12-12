@@ -65,6 +65,8 @@ type Delegation struct {
 	UID  uint32
 	User string
 	TTL  time.Duration
+	// RemoteTTL is a remote CLI session's lifetime (0: no remote CLI).
+	RemoteTTL time.Duration
 }
 
 // Enabled reports whether a delegate account is configured.
@@ -106,6 +108,12 @@ func subjectOf(a port.Account) access.Subject {
 // connection, or the enabled account bound to the uid. Any other uid is
 // refused.
 func (m *Module) Resolve(ctx context.Context, p access.Peer) (access.Subject, error) {
+	if p.Link == access.RemoteCLI {
+		return access.Subject{UID: p.UID, PID: p.PID, User: access.RemoteCLI}, nil
+	}
+	if p.Link != "" {
+		return access.Subject{UID: p.UID, PID: p.PID}, fault.New(fault.Denied, "unknown link %q", p.Link)
+	}
 	if p.UID == 0 {
 		return rootSubject(p), nil
 	}
@@ -156,9 +164,14 @@ func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
 	return out, err
 }
 
-// IsDelegate reports whether a connection's subject is the CTL service's own.
+// IsDelegate reports whether a connection's subject may sign accounts in
+// and present their tokens: the CTL service's own connection or one the
+// remote CLI listener admitted.
 func (m *Module) IsDelegate(s access.Subject) bool {
-	return m.Delegation.Enabled() && s.Internal == "" && s.Delegate == "" && s.User == access.CTLService
+	if s.Internal != "" || s.Delegate != "" {
+		return false
+	}
+	return (s.User == access.CTLService && m.Delegation.Enabled()) || (s.User == access.RemoteCLI && m.Delegation.RemoteTTL > 0)
 }
 
 // usable loads an account that may act through a session: it exists and
@@ -327,7 +340,11 @@ func (m *Module) login(c *module.Call) (any, error) {
 	}
 	a.Failures, a.LockedUntil, a.TOTPLastStep = 0, 0, step
 	token := m.Env.IDs.Token()
-	s := port.Session{TokenSHA256: tokenHash(token), User: p.User, CreatedAt: now.Unix(), ExpiresAt: now.Unix() + int64(m.Delegation.TTL/time.Second)}
+	ttl := m.Delegation.TTL
+	if c.Subject.User == access.RemoteCLI {
+		ttl = m.Delegation.RemoteTTL
+	}
+	s := port.Session{TokenSHA256: tokenHash(token), User: p.User, CreatedAt: now.Unix(), ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if err := r.PutAccount(a); err != nil {
 			return err

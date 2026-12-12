@@ -240,3 +240,8 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 ```
 
 要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启守护进程；第一把签名密钥在首次签发令牌时生成。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端；机密客户端的密钥只显示这一次。
+
+### 7.7 远程 CLI（可选，无 schema 变更）
+
+要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:root`，`chmod 600`），在 `/etc/airctl/config.json` 加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启守护进程。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
+

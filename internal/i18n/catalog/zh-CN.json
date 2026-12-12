@@ -160,5 +160,7 @@
  "cli.cmd.airctl.identity.oidc.client.delete": "删除 OIDC 客户端，其令牌立即失效（管理员）",
  "cli.cmd.airctl.identity.oidc.key": "OIDC 签名密钥（管理员）",
  "cli.cmd.airctl.identity.oidc.key.list": "列出签名密钥（管理员）",
- "cli.cmd.airctl.identity.oidc.key.rotate": "启用新签名密钥；旧密钥在其令牌过期前继续用于验证（管理员）"
+ "cli.cmd.airctl.identity.oidc.key.rotate": "启用新签名密钥；旧密钥在其令牌过期前继续用于验证（管理员）",
+ "cli.cmd.airctl.identity.login": "在远程守护进程（--remote）上登录账号并保存会话令牌",
+ "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌"
 }

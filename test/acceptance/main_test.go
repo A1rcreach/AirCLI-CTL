@@ -92,6 +92,8 @@ func setup() {
 		"gateway":                    map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "console_socket": gwConsole},
 		"web": map[string]any{"delegate_user": linkUser, "session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
 			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
+	cfg["remote_cli"] = map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}
+	writeRemoteKey()
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o644); err != nil {
 		panic(err)

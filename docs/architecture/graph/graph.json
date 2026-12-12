@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2207
+      "loc": 2263
     },
     {
       "level": 1,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 33,
-      "loc": 13531
+      "packages": 34,
+      "loc": 13646
     },
     {
       "level": 5,
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1977,
+      "loc": 2033,
       "testLoc": 130,
       "files": [
         {
@@ -731,7 +731,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1018
+          "loc": 1074
         },
         {
           "name": "plan.go",
@@ -751,7 +751,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 36,
+      "importedBy": 37,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -800,8 +800,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 96.1,
-      "y": 99,
+      "x": 99.4,
+      "y": 102.3,
       "z": 384
     },
     {
@@ -822,8 +822,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 47.6,
-      "y": 129.5,
+      "x": 52.6,
+      "y": 132.5,
       "z": 384
     },
     {
@@ -851,8 +851,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 86.2,
-      "y": 221.8,
+      "x": 87.9,
+      "y": 226.1,
       "z": 396
     },
     {
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -9.2,
-      "y": 137.7,
+      "x": -2.1,
+      "y": 142.6,
       "z": 384
     },
     {
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -64.4,
-      "y": 122,
+      "x": -56.5,
+      "y": 130.9,
       "z": 384
     },
     {
@@ -1008,7 +1008,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 17,
+      "importedBy": 18,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1043,8 +1043,30 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -108.5,
-      "y": 85.3,
+      "x": -102.3,
+      "y": 99.4,
+      "z": 384
+    },
+    {
+      "id": "internal/app/observe",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/observe",
+      "doc": "Package observe answers state.service: what the machine reports for the services the daemon has put on it (installed or registered) — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers.",
+      "loc": 111,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "observe.go",
+          "loc": 111
+        }
+      ],
+      "imports": 7,
+      "importedBy": 1,
+      "x": -132.5,
+      "y": 52.6,
       "z": 384
     },
     {
@@ -1065,8 +1087,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -133.8,
-      "y": 33.8,
+      "x": -142.6,
+      "y": -2.1,
       "z": 384
     },
     {
@@ -1087,8 +1109,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -136,
-      "y": -23.6,
+      "x": -130.9,
+      "y": -56.5,
       "z": 384
     },
     {
@@ -1117,8 +1139,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": -114.6,
-      "y": -76.8,
+      "x": -99.4,
+      "y": -102.3,
       "z": 384
     },
     {
@@ -1159,8 +1181,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -73.5,
-      "y": -116.8,
+      "x": -52.6,
+      "y": -132.5,
       "z": 384
     },
     {
@@ -1185,8 +1207,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -19.6,
-      "y": -136.6,
+      "x": 2.1,
+      "y": -142.6,
       "z": 384
     },
     {
@@ -1243,8 +1265,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": 55.7,
-      "y": -132.8,
+      "x": 74.5,
+      "y": -130.9,
       "z": 384
     },
     {
@@ -1265,8 +1287,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 19.7,
-      "y": -132.8,
+      "x": 38.5,
+      "y": -130.9,
       "z": 384
     },
     {
@@ -1287,8 +1309,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 88.4,
-      "y": -106,
+      "x": 102.3,
+      "y": -99.4,
       "z": 384
     },
     {
@@ -1317,8 +1339,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 123.9,
-      "y": -60.8,
+      "x": 132.5,
+      "y": -52.6,
       "z": 384
     },
     {
@@ -1343,8 +1365,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 137.9,
-      "y": -5.2,
+      "x": 142.6,
+      "y": 2.1,
       "z": 384
     },
     {
@@ -1355,7 +1377,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 643,
+      "loc": 647,
       "testLoc": 250,
       "files": [
         {
@@ -1368,10 +1390,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 422
+          "loc": 426
         }
       ],
-      "imports": 23,
+      "imports": 24,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1611,8 +1633,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 190.1,
-      "y": 51.3,
+      "x": 192.9,
+      "y": 56.5,
       "z": 384
     },
     {
@@ -1633,8 +1655,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 183,
-      "y": 80.1,
+      "x": 185.8,
+      "y": 85.3,
       "z": 384
     },
     {
@@ -1659,8 +1681,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 163.3,
-      "y": 102.4,
+      "x": 166.2,
+      "y": 107.5,
       "z": 396
     },
     {
@@ -1681,8 +1703,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 135.6,
-      "y": 112.9,
+      "x": 138.4,
+      "y": 118,
       "z": 384
     },
     {
@@ -1703,8 +1725,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 106.1,
-      "y": 109.3,
+      "x": 109,
+      "y": 114.5,
       "z": 384
     },
     {
@@ -1733,8 +1755,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 81.7,
-      "y": 92.4,
+      "x": 84.5,
+      "y": 97.6,
       "z": 384
     },
     {
@@ -1759,8 +1781,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 67.9,
-      "y": 66.2,
+      "x": 70.7,
+      "y": 71.3,
       "z": 384
     },
     {
@@ -1781,8 +1803,8 @@
       ],
       "imports": 3,
       "importedBy": 13,
-      "x": 67.9,
-      "y": 36.5,
+      "x": 70.7,
+      "y": 41.7,
       "z": 360
     },
     {
@@ -1803,8 +1825,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 81.7,
-      "y": 10.2,
+      "x": 84.5,
+      "y": 15.4,
       "z": 384
     },
     {
@@ -1825,8 +1847,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 106.1,
-      "y": -6.6,
+      "x": 109,
+      "y": -1.5,
       "z": 384
     },
     {
@@ -1847,8 +1869,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 135.6,
-      "y": -10.2,
+      "x": 138.4,
+      "y": -5.1,
       "z": 384
     },
     {
@@ -1869,8 +1891,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 163.3,
-      "y": 0.3,
+      "x": 166.2,
+      "y": 5.5,
       "z": 384
     },
     {
@@ -1899,8 +1921,8 @@
       ],
       "imports": 14,
       "importedBy": 2,
-      "x": 183,
-      "y": 22.5,
+      "x": 185.8,
+      "y": 27.7,
       "z": 408
     },
     {
@@ -2227,7 +2249,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 83.3,
       "y": 89,
       "z": 102
@@ -2467,7 +2489,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 35.5,
       "y": -116.6,
       "z": 102
@@ -2555,7 +2577,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2577,7 +2599,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 44,
+      "importedBy": 45,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2681,7 +2703,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 43,
+      "importedBy": 44,
       "x": -30,
       "y": 0,
       "z": 180
@@ -3079,7 +3101,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2993,
+      "testLoc": 3071,
       "files": [
         {
           "name": "world.go",
@@ -3861,6 +3883,34 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/observe",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/domain/service"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/outbox",
       "to": "internal/api"
     },
@@ -4259,6 +4309,10 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/monitor"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/observe"
     },
     {
       "from": "internal/app/wiring",
@@ -5026,10 +5080,10 @@
     }
   ],
   "stats": {
-    "packages": 112,
-    "loc": 36171,
-    "testLoc": 9242,
-    "edges": 476,
+    "packages": 113,
+    "loc": 36342,
+    "testLoc": 9320,
+    "edges": 484,
     "violations": 0,
     "unassigned": 0
   }

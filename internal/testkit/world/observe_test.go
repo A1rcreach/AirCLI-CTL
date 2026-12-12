@@ -1,0 +1,78 @@
+package world
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+func observeService(t *testing.T, w *World, names ...string) (api.StateServiceResult, error) {
+	t.Helper()
+	var res api.StateServiceResult
+	err := w.Daemon(api.OpStateService, api.StateServiceParams{Names: names}, &res)
+	return res, err
+}
+
+// state.service reports what the machine says about the services on it:
+// the unit's state follows a stop done behind airctl's back, and a
+// prepared (not installed) service has nothing on the machine.
+func TestStateServiceMachineFacts(t *testing.T) {
+	w := New(t)
+	w.Grant("bob", "service.*")
+	installed(t, w, "web")
+	res, err := observeService(t, w, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Services) != 1 || res.Services[0].Unit != "web.service" || res.Services[0].ActiveState != "active" || !res.Services[0].Present {
+		t.Fatalf("installed web: %+v", res.Services)
+	}
+	_, _ = w.Units.Stop(context.Background(), "web.service")
+	res, _ = observeService(t, w, "web")
+	if res.Services[0].ActiveState != "inactive" {
+		t.Fatalf("after a stop: %+v", res.Services[0])
+	}
+	if err := create(w, "bob", "prep", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := observeService(t, w, "prep"); Code(err) != api.CodeNotFound {
+		t.Fatalf("prepared service observed: %v", err)
+	}
+	all, _ := observeService(t, w)
+	for _, s := range all.Services {
+		if s.Name == "prep" {
+			t.Fatal("prepared service in the full observation")
+		}
+	}
+}
+
+// The answer carries machine facts only: no desired state, policy or
+// monitored scope may creep into it (it outlives the service records'
+// move to the CTL service).
+func TestStateServiceNoBusinessFields(t *testing.T) {
+	var names []string
+	for _, v := range []any{api.StateServiceResult{}, api.ServiceObservation{}, api.ProcessFact{}, api.ListenerFact{}} {
+		rt := reflect.TypeOf(v)
+		for i := 0; i < rt.NumField(); i++ {
+			names = append(names, strings.ToLower(rt.Field(i).Name+" "+rt.Field(i).Tag.Get("json")))
+		}
+	}
+	for _, n := range names {
+		for _, word := range []string{"desired", "policy", "monitor", "approval", "spec", "expect", "revision", "origin", "plain"} {
+			if strings.Contains(n, word) {
+				t.Errorf("state.service field %q carries %q", n, word)
+			}
+		}
+	}
+}
+
+// state.service is link-only.
+func TestStateServiceLinkOnly(t *testing.T) {
+	w := New(t)
+	if Code(w.As("alice", api.OpStateService, api.StateServiceParams{}, nil)) != api.CodeDenied {
+		t.Fatal("an administrator read state.service through the CTL service")
+	}
+}

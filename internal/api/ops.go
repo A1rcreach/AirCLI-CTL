@@ -90,6 +90,10 @@ const (
 	// OpStateOwned reads the daemon's owned ledger and its drift for the
 	// CTL service (link-only).
 	OpStateOwned Op = "state.owned"
+	// OpStateService reads what the machine reports for the services on
+	// it, with the host's listeners and containers (link-only; machine
+	// facts only, no desired state).
+	OpStateService Op = "state.service"
 	// OpEventsFetch reads the daemon's outbox after the CTL service's
 	// cursor, waiting up to wait_ms for a first event (link-only).
 	OpEventsFetch Op = "events.fetch"
@@ -231,12 +235,13 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
 	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
-	OpSshdShow:    {New: p[Empty]()},
-	OpSshdSet:     {New: p[SshdSetParams]()},
-	OpStateSshd:   {New: p[Empty]()},
-	OpStateOwned:  {New: p[Empty]()},
-	OpEventsFetch: {New: p[EventsFetchParams]()},
-	OpEventsAck:   {New: p[EventsAckParams]()},
+	OpSshdShow:     {New: p[Empty]()},
+	OpSshdSet:      {New: p[SshdSetParams]()},
+	OpStateSshd:    {New: p[Empty]()},
+	OpStateOwned:   {New: p[Empty]()},
+	OpStateService: {New: p[StateServiceParams]()},
+	OpEventsFetch:  {New: p[EventsFetchParams]()},
+	OpEventsAck:    {New: p[EventsAckParams]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
@@ -791,6 +796,57 @@ type SSHKeyGenerateResult struct {
 	Fingerprint string `json:"fingerprint"`
 	PublicKey   string `json:"public_key"`
 	PrivatePath string `json:"private_key_path"`
+}
+
+// StateServiceParams: the services to observe (none = every service on
+// the machine).
+type StateServiceParams struct {
+	Names []string `json:"names,omitempty"`
+}
+
+// StateServiceResult is what the machine reports: per service, and the
+// host's listening sockets and running containers. Machine facts only.
+type StateServiceResult struct {
+	Services   []ServiceObservation `json:"services"`
+	Listeners  []ListenerFact       `json:"listeners"`
+	Containers map[string]bool      `json:"containers"`
+}
+
+// ServiceObservation: the unit's state, its configured identity and
+// ExecStart (as systemd reports them), the main process and its identity,
+// the unit's drop-ins and the digest of airctl's artifact on disk.
+type ServiceObservation struct {
+	Name           string       `json:"name"`
+	Backend        string       `json:"backend"`
+	Unit           string       `json:"unit,omitempty"`
+	Present        bool         `json:"present"`
+	LoadState      string       `json:"load_state,omitempty"`
+	ActiveState    string       `json:"active_state,omitempty"`
+	SubState       string       `json:"sub_state,omitempty"`
+	UnitFileState  string       `json:"unit_file_state,omitempty"`
+	ArtifactDigest string       `json:"artifact_digest,omitempty"`
+	DropIns        []string     `json:"drop_ins,omitempty"`
+	ExecStart      []string     `json:"exec_start,omitempty"`
+	User           string       `json:"user,omitempty"`
+	Group          string       `json:"group,omitempty"`
+	MainPID        uint32       `json:"main_pid,omitempty"`
+	Process        *ProcessFact `json:"process,omitempty"`
+	Error          string       `json:"error,omitempty"`
+}
+
+type ProcessFact struct {
+	PID  uint32 `json:"pid"`
+	UID  uint32 `json:"uid"`
+	GID  uint32 `json:"gid"`
+	Unit string `json:"unit,omitempty"`
+}
+
+// ListenerFact is a listening TCP socket and the process holding it.
+type ListenerFact struct {
+	Port int    `json:"port"`
+	PID  uint32 `json:"pid,omitempty"`
+	UID  uint32 `json:"uid"`
+	Unit string `json:"unit,omitempty"`
 }
 
 // OwnedResult is the daemon's owned ledger: every machine object it

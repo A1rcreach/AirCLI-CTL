@@ -791,6 +791,12 @@ flowchart TD
 - 会话与 OIDC 令牌：会话行只有令牌摘要、账号名和时间；每个请求按账号名重新判断。
 - 测试：`TestAuthzRevisionBumpsSameTx`、`TestSessionsHoldNoPermissions`（ctl.db）；`TestEvaluateSingleSnapshot`（authz：一个读事务，解析时的角色不算）；`TestAuthzRevisionMovesWithEveryAuthzChange`、`TestRevokedStreamDisconnects`、`TestSessionHoldsNoPermissions`（world）。没有新的写路径（版本号随已有写事务提交），所以没有新的崩溃点。
 
+### 15.26 类别约束与精确选择器（T-29） <a id="class-constraints"></a>
+
+- 角色规则只能写公开读和服务操作（`policy.CheckRules` 写死，`AIR-INVALID`）：admin-only、self-or-admin、link-only、entry、self 一律不行，按名字、按通配符、带不带选择器都一样；`user` 也受同一检查。即使库里存着一条写了这些 op 的版本（绕过检查写入），`Evaluate` 先按类别判断，照样不放行。
+- 选择器按整串精确匹配服务名和 kind：没有前缀、大小写折叠或模式；名字和 kind 里出现 `*?[]` 或空串，写规则时就 `AIR-INVALID`。
+- 测试：`TestAdminOnlyNeverInNonAdminRole`、`TestInternalNeverInAnyRole`（archtest，遍历守护进程与 CTL 的整张操作表，并用伪造版本验证求值）；`TestSelectorExactMatch`（domain）。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

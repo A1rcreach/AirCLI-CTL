@@ -163,3 +163,24 @@ func TestEvaluateNoRole(t *testing.T) {
 		}
 	}
 }
+
+// TestSelectorExactMatch: a selector matches service names and kinds as
+// whole strings (no prefix, no case folding, no patterns); a pattern in a
+// rule is refused when the rule is written.
+func TestSelectorExactMatch(t *testing.T) {
+	sel := ServiceSelector{Names: []string{"web"}, Kinds: []string{"plain"}}
+	for _, f := range []Facts{{Name: "web2", Kind: "plain"}, {Name: "we", Kind: "plain"}, {Name: "Web", Kind: "plain"}, {Name: "web", Kind: "plainer"}, {Name: "web", Kind: "Plain"}} {
+		if ok, _ := sel.Selects(f); ok {
+			t.Errorf("selector %+v selected %+v", sel, f)
+		}
+	}
+	if ok, why := sel.Selects(Facts{Name: "web", Kind: "plain"}); !ok {
+		t.Errorf("exact facts not selected: %s", why)
+	}
+	classes := map[string]Class{"service.restart": ServiceOp}
+	for _, s := range []ServiceSelector{{Names: []string{"web*"}}, {Names: []string{"w?b"}}, {Names: []string{"[w]eb"}}, {Kinds: []string{"*"}}, {Names: []string{""}}} {
+		if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: s}}); err == nil || !strings.Contains(err.Error(), "exactly") {
+			t.Errorf("selector %+v accepted: %v", s, err)
+		}
+	}
+}

@@ -74,3 +74,78 @@ func TestUserFactoryIsThePublicReads(t *testing.T) {
 		t.Fatalf("factory template of user %+v, public reads %v", f, reads)
 	}
 }
+
+// opsOf is the operations of a class, sorted.
+func opsOf(classes map[string]policy.Class, want ...policy.Class) []string {
+	var out []string
+	for op, c := range classes {
+		if slices.Contains(want, c) {
+			out = append(out, op)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// wildcards are the wildcards a stored rule could carry that match op
+// ("a.*" and "a.b.*" for "a.b.c").
+func wildcards(op string) []string {
+	var out []string
+	for i := range op {
+		if op[i] == '.' {
+			out = append(out, op[:i]+".*")
+		}
+	}
+	return out
+}
+
+// TestAdminOnlyNeverInNonAdminRole: no admin-only (or self-or-admin)
+// operation can be put into a role, by name or wildcard, with or without
+// a selector; and even a stored version that names one (written past the
+// check) never grants it: the class decides first.
+func TestAdminOnlyNeverInNonAdminRole(t *testing.T) {
+	classes := opClasses(t)
+	ops := opsOf(classes, policy.AdminOnly, policy.SelfOrAdmin)
+	if len(ops) == 0 {
+		t.Fatal("no admin-only operation in the table")
+	}
+	for _, op := range ops {
+		neverGranted(t, classes, op)
+	}
+}
+
+// TestInternalNeverInAnyRole: the control plane's internal operations
+// (link-only: sent by the CTL service itself) are part of no role, user
+// included, and a forged version naming one grants nothing.
+func TestInternalNeverInAnyRole(t *testing.T) {
+	classes := opClasses(t)
+	ops := opsOf(classes, policy.LinkOnly)
+	if len(ops) == 0 {
+		t.Fatal("no link-only operation in the table")
+	}
+	for _, op := range ops {
+		neverGranted(t, classes, op)
+		for _, r := range policy.UserFactory() {
+			if r.CoversOp(op) {
+				t.Errorf("the user factory covers %s", op)
+			}
+		}
+	}
+}
+
+func neverGranted(t *testing.T, classes map[string]policy.Class, op string) {
+	t.Helper()
+	sel := policy.ServiceSelector{Names: []string{"web"}}
+	for _, r := range []policy.Rule{{Ops: []string{op}}, {Ops: []string{op}, Selector: sel}} {
+		if err := policy.CheckRules(classes, []policy.Rule{r}); err == nil {
+			t.Errorf("%s (class %s) can be part of a role: %+v", op, classes[op], r)
+		}
+	}
+	forged := []policy.Rule{{Ops: append([]string{op}, wildcards(op)...)}}
+	vs := []policy.Version{{Role: "forged", Version: 1, Rules: forged}}
+	res := policy.Resource{Kind: policy.Service, Name: "web", Service: &policy.Facts{Name: "web", Kind: "plain", Plain: true}}
+	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Class: classes[op], Resource: res}, vs)
+	if d.Allow {
+		t.Errorf("a stored rule granted %s (class %s): %+v", op, classes[op], d)
+	}
+}

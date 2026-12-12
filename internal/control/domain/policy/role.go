@@ -133,8 +133,11 @@ const (
 // public read or a service operation; a wildcard selects service
 // operations only (public reads are listed by name) and must select one;
 // a selector narrows service operations only, so a rule that carries one
-// names no public read. Self operations act on the calling account and
-// are never part of a role.
+// names no public read; a selector matches service names and kinds
+// exactly, so it holds no pattern. Self operations act on the calling
+// account and are never part of a role; admin-only, link-only and entry
+// operations never are either (whatever a stored rule says, Evaluate
+// decides them by class first).
 func CheckRules(classes map[string]Class, rules []Rule) error {
 	if len(rules) > MaxRules {
 		return fmt.Errorf("at most %d rules", MaxRules)
@@ -146,6 +149,11 @@ func CheckRules(classes map[string]Class, rules []Rule) error {
 		for _, op := range r.Ops {
 			if err := checkOp(classes, op, !r.Selector.Empty()); err != nil {
 				return fmt.Errorf("rule %d: %w", i+1, err)
+			}
+		}
+		for _, n := range append(slices.Clone(r.Selector.Names), r.Selector.Kinds...) {
+			if n == "" || strings.ContainsAny(n, "*?[]") {
+				return fmt.Errorf("rule %d: selector entry %q: a selector matches names and kinds exactly (no patterns, no empty entries)", i+1, n)
 			}
 		}
 	}

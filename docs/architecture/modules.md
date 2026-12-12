@@ -305,7 +305,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - `policy_roles(name, builtin, note, current_version, created_by, created_at)`：建库时插入内置行 `admin`（`current_version` 为 NULL，没有版本）与 `user`（`current_version=1`）；CHECK 约束保证只有 `admin` 没有生效版本。
 - `policy_role_versions(role, version, rules, digest, source, factory_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `policy_roles`（自定义角色删除时级联）；`source` ∈ factory/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`factory_digest` 记下写入时 user 出厂模板的摘要（自定义角色为空）。
 - `policy_assignments(account, role)`：主键 `(account, role)`，账号删除时级联，`role` 外键到 `policy_roles`（还有人持有的角色删不掉）。
-- 规则 `{ops, selector}`：op 只能是 public-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、SelfOrAdmin、LinkOnly 一律 `AIR-INVALID`。
+- 规则 `{ops, selector}`：op 只能是 public-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、SelfOrAdmin、LinkOnly 一律 `AIR-INVALID`，库里伪造的这类规则也不生效（求值先看类别）。选择器按整串精确匹配名字和 kind，不接受模式字符和空串。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`user` 的出厂模板 `policy.UserFactory` 是全部公开读的显式列表（archtest `TestUserFactoryIsThePublicReads` 保证与操作表一致，`TestFactoryTemplateDigestStable` 钉住摘要），可以 edit、reset（把出厂模板发布为新版本）、rollback。不预置任何自定义角色。
 - 出厂默认变化（T-23）：建库时 `meta.factory_digest.user` 记下模板摘要；CTL 启动时 `policy.Module.CheckFactory` 发现摘要不同 → 给管理员发一条去重通知（键 `policy.factory.user:<摘要>`，列出 reset 会增加和去掉的 op），再记下新摘要；从不改变 user 的生效版本（`TestFactoryChangeNotifiesOnly`）。
 - 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、分配增减、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。

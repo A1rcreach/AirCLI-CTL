@@ -144,3 +144,5 @@ func dial(t *testing.T, path string, r api.Request) api.Response {
 	}
 	return out
 }
+
+func (allowUID) Revision(context.Context) (int64, error) { return 0, nil }

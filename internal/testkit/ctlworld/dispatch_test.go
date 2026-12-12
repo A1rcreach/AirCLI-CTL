@@ -36,6 +36,8 @@ func (allowAdmin) Authorize(_ context.Context, c module.Caller, _ api.Op, _ poli
 	return policy.Decision{Rule: "default-deny", Reason: "no role grants it"}, nil
 }
 
+func (allowAdmin) Revision(context.Context) (int64, error) { return 0, nil }
+
 // run dispatches one request and returns its (last) response.
 func run(d *dispatch.Dispatcher, ctx context.Context, c module.Caller, id string, r api.Request) api.Response {
 	var last api.Response

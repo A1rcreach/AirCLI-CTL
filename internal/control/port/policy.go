@@ -29,4 +29,10 @@ type PolicyRepo interface {
 	// one.
 	FactoryNoted() (string, error)
 	NoteFactory(digest string) error
+	// AuthzRevision is the authorization revision: it only grows, and
+	// ctl.db triggers bump it in the transaction of every change to what
+	// an account may do (a role created or deleted, a version published,
+	// a role assigned or taken away, an account disabled, enabled,
+	// deleted, bound or unbound).
+	AuthzRevision() (int64, error)
 }

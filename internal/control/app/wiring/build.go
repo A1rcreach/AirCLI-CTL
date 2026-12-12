@@ -153,7 +153,7 @@ func Build(d Deps) (*App, error) {
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	pol.Notifier = note
-	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx })}
+	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}

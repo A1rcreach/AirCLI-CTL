@@ -44,6 +44,10 @@ type Response struct {
 	// RequestID is the daemon's id of the request: the same id is in the
 	// journal log and the audit record (airctl prints it on errors).
 	RequestID string `json:"request_id,omitempty"`
+	// AuthzRevision is the control plane's authorization revision the
+	// request was decided on; a write answers with one no older than its
+	// own change (0 from the daemon itself and on errors).
+	AuthzRevision int64 `json:"authz_revision,omitempty"`
 }
 
 // Code is a stable machine-readable error code.

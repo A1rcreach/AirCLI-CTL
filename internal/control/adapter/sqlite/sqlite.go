@@ -62,6 +62,22 @@ CREATE TABLE policy_assignments(
   role TEXT NOT NULL REFERENCES policy_roles(name),
   PRIMARY KEY(account, role));
 CREATE INDEX policy_assignments_role ON policy_assignments(role);
+INSERT INTO meta(key,value) VALUES('authz_revision','0');
+CREATE TRIGGER authz_role_created AFTER INSERT ON policy_roles
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_role_deleted AFTER DELETE ON policy_roles
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_version_published AFTER INSERT ON policy_role_versions
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_assigned AFTER INSERT ON policy_assignments
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_unassigned AFTER DELETE ON policy_assignments
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
+  WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,

@@ -1,21 +1,33 @@
 // Package authz is the control plane's authorizer (L4.1): it evaluates
 // the policy (control/domain/policy) against the versions in effect of
 // the roles the caller holds (their union). Every account request is
-// decided here, once.
+// decided here, once, on one snapshot of ctl.db.
 package authz
 
 import (
 	"context"
+	"errors"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// Policy is the authorizer over the policy repository.
+// Repo is what a decision reads: the authorization revision, the
+// account and its roles, and the roles' versions in effect.
+type Repo interface {
+	AuthzRevision() (int64, error)
+	Account(user string) (port.Account, error)
+	RolesOf(user string) ([]string, error)
+	Current(roles []string) ([]policy.Version, error)
+}
+
+// Policy is the authorizer over ctl.db.
 type Policy struct {
-	Store port.UnitOfWork[port.PolicyRepo]
+	Store port.UnitOfWork[Repo]
 }
 
 // Authorize decides one request.
@@ -24,21 +36,59 @@ func (p *Policy) Authorize(ctx context.Context, c module.Caller, op api.Op, clas
 	return d, err
 }
 
-// Explain decides one request and returns the rule trace. The versions
-// in effect of the caller's roles are read in one transaction, only when
-// the class is decided by role rules.
+// Revision is the current authorization revision.
+func (p *Policy) Revision(ctx context.Context) (int64, error) {
+	var n int64
+	err := p.Store.Read(ctx, func(r Repo) (err error) { n, err = r.AuthzRevision(); return })
+	return n, err
+}
+
+// Explain decides one request and returns the rule trace. Everything the
+// decision depends on is read in one read transaction: the revision, the
+// account and its roles as stored (the caller was resolved in an earlier
+// transaction; root, which is no stored account, keeps its built-in
+// admin role) and the versions in effect of those roles.
 func (p *Policy) Explain(ctx context.Context, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string, error) {
 	s := c.Subject()
+	var rev int64
 	var versions []policy.Version
-	if class.Delegable() && !s.Admin() && len(s.Roles) > 0 {
-		if err := p.Store.Read(ctx, func(r port.PolicyRepo) error {
-			var err error
-			versions, err = r.Current(s.Roles)
+	err := p.Store.Read(ctx, func(r Repo) error {
+		var err error
+		if rev, err = r.AuthzRevision(); err != nil {
 			return err
-		}); err != nil {
-			return policy.Decision{Rule: "default-deny", Reason: "role versions unreadable"}, []string{"role versions unreadable: " + err.Error()}, nil
 		}
+		if s.User != "" && s.User != did.Root {
+			a, err := r.Account(s.User)
+			switch {
+			case errors.Is(err, fault.NotFound):
+				return errGone
+			case err != nil:
+				return err
+			case a.Disabled:
+				return errDisabled
+			}
+			if s.Roles, err = r.RolesOf(s.User); err != nil {
+				return err
+			}
+		}
+		if class.Delegable() && !s.Admin() && len(s.Roles) > 0 {
+			versions, err = r.Current(s.Roles)
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, errDisabled), errors.Is(err, errGone):
+		why := "account " + s.User + " " + err.Error()
+		return policy.Decision{Rule: "default-deny", Reason: why, Revision: rev}, []string{why}, nil
+	case err != nil:
+		return policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable"}, []string{"authorization data unreadable: " + err.Error()}, nil
 	}
 	d, trace := policy.Evaluate(policy.Request{Subject: s, Op: string(op), Class: class, Resource: res}, versions)
+	d.Revision = rev
 	return d, trace, nil
 }
+
+var (
+	errDisabled = errors.New("is disabled")
+	errGone     = errors.New("no longer exists")
+)

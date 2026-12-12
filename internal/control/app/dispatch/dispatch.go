@@ -30,6 +30,8 @@ type Auditor interface {
 // on a resource (control/app/authz).
 type Authorizer interface {
 	Authorize(ctx context.Context, caller module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, error)
+	// Revision is the current authorization revision.
+	Revision(ctx context.Context) (int64, error)
 }
 
 // Daemon is the link to the daemon for the operations the control plane
@@ -161,7 +163,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 				fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
 				return
 			}
-			d.run(ctx, caller, requestID, req, def, local, params, grant, intent, send)
+			d.run(ctx, caller, requestID, req, def, local, class, params, grant, intent, send)
 			return
 		}
 	}
@@ -175,19 +177,43 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 }
 
 func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
-	params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	class policy.Class, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	rev := grant.Decision.Revision
+	// still re-decides a stream before each message once the
+	// authorization revision moved past the one it was allowed on: a
+	// stream whose caller lost the permission ends with AIR-DENIED.
+	still := func() error {
+		n, err := d.Authz.Revision(ctx)
+		if err != nil || n == rev {
+			return err
+		}
+		dec, err := d.Authz.Authorize(ctx, caller, req.Op, class, grant.Resource)
+		if err != nil {
+			return err
+		}
+		if !dec.Allow {
+			return api.Errorf(api.CodeDenied, "%s: the permission was withdrawn: %s", req.Op, dec.Reason)
+		}
+		rev = dec.Revision
+		return nil
+	}
 	if !local {
+		var revoked error
 		last, err := d.Daemon.Forward(ctx, caller, grant.Decision, grant.Resource.Revision, req, func(r api.Response) bool {
 			r.ID, r.RequestID = req.ID, requestID
-			if !r.OK || r.More {
-				if r.OK {
-					return send(r)
-				}
+			if !r.OK || !r.More {
 				return true
 			}
-			return true
+			if revoked = still(); revoked != nil {
+				return false
+			}
+			r.AuthzRevision = rev
+			return send(r)
 		})
-		if err == nil && last.Error != nil {
+		switch {
+		case revoked != nil:
+			err = revoked
+		case err == nil && last.Error != nil:
 			err = last.Error
 		}
 		if aerr := d.result(ctx, intent, 0, err); aerr != nil && err == nil {
@@ -197,16 +223,19 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 			return
 		}
-		last.ID, last.RequestID = req.ID, requestID
+		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, rev
 		send(last)
 		return
 	}
 	emit := func(res any) error {
+		if err := still(); err != nil {
+			return err
+		}
 		r := reply(req.ID, requestID, res)
 		if r.Error != nil {
 			return r.Error
 		}
-		r.More = true
+		r.More, r.AuthzRevision = true, rev
 		if !send(r) {
 			return errors.New("client gone")
 		}
@@ -221,7 +250,16 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 		return
 	}
-	send(reply(req.ID, requestID, res))
+	last := reply(req.ID, requestID, res)
+	last.AuthzRevision = rev
+	// a write answers with a revision no older than its own change: the
+	// next decision the caller sees is made on it or a newer one
+	if def.Effect == module.Write {
+		if n, err := d.Authz.Revision(ctx); err == nil {
+			last.AuthzRevision = n
+		}
+	}
+	send(last)
 }
 
 func safe(h module.Handler, c *module.Call) (res any, err error) {

@@ -132,6 +132,9 @@ type Decision struct {
 	Rule   string
 	Reason string
 	Scope  Scope
+	// Revision is the authorization revision the decision was made on
+	// (set by the authorizer from the snapshot it evaluated).
+	Revision int64
 }
 
 // ServiceSelector selects the services a rule covers.

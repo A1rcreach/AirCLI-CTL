@@ -20,6 +20,8 @@
 // 流式（system.events follow=true）：多条 ok 响应带 "more":true，最后一条 "more":false
 ```
 
+- CTL 服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和守护进程自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
+
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
 - 请求没有协议版本字段；客户端与守护进程是同一个二进制的两端（`/usr/local/bin/airctl`）。
 

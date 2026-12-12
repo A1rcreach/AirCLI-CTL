@@ -1,0 +1,60 @@
+package sqlite
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+)
+
+// TestAuthzRevisionBumpsSameTx: the revision moves in the transaction of
+// the change (visible to it at once, committed with it) and a change that
+// rolls back takes its bump with it.
+func TestAuthzRevisionBumpsSameTx(t *testing.T) {
+	s := fresh(t)
+	ctx := context.Background()
+	read := func() int64 {
+		t.Helper()
+		var n int64
+		if err := s.Read(ctx, func(tx port.Tx) (err error) { n, err = tx.AuthzRevision(); return }); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	start := read()
+	v := policy.Version{Role: policy.RoleUser, Version: 2, Digest: policy.Digest(nil), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 2}
+	errAbort := errors.New("abort")
+	err := s.Write(ctx, func(tx port.Tx) error {
+		if err := tx.AddVersion(v); err != nil {
+			return err
+		}
+		if n, err := tx.AuthzRevision(); err != nil || n <= start {
+			t.Errorf("inside the transaction: %d %v (start %d)", n, err, start)
+		}
+		return errAbort
+	})
+	if !errors.Is(err, errAbort) || read() != start {
+		t.Fatalf("a rolled-back change moved the revision: %v %d", err, read())
+	}
+	if err := s.Write(ctx, func(tx port.Tx) error { return tx.AddVersion(v) }); err != nil {
+		t.Fatal(err)
+	}
+	if read() <= start {
+		t.Fatal("a committed change did not move the revision")
+	}
+}
+
+// TestSessionsHoldNoPermissions: a session row names its account and
+// nothing it may do.
+func TestSessionsHoldNoPermissions(t *testing.T) {
+	i := strings.Index(schema, "CREATE TABLE identity_sessions(")
+	ddl := schema[i : i+strings.Index(schema[i:], ");")]
+	for _, col := range []string{"role", "perm", "scope", "class"} {
+		if strings.Contains(ddl, col) {
+			t.Fatalf("identity_sessions holds %s: %s", col, ddl)
+		}
+	}
+}

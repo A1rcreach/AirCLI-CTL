@@ -447,6 +447,12 @@ func (t *txn) Versions(role string) ([]policy.Version, error) {
 	return t.versions(`WHERE role=? ORDER BY version`, role)
 }
 
+func (t *txn) AuthzRevision() (int64, error) {
+	var n int64
+	err := t.tx.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key='authz_revision'`).Scan(&n)
+	return n, err
+}
+
 // factoryKey is the meta key of the noted user factory digest.
 const factoryKey = "factory_digest.user"
 

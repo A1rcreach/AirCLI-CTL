@@ -284,7 +284,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 3. `Entry` → `builtin:entry`，Scope=public：入口在认出账号之前的表单（`identity.login`、`identity.logout`、`identity.oidc.discovery`/`jwks`/`token`），匿名也可以。
 4. 没有登录的账号（主体账号名为空）→ 拒绝。
 5. `Self` → `builtin:self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.oidc.authorize`、`notify.list`/`count`、`policy.explain`），任何已登录账号都可以，永远不能写进角色规则（`CheckRules` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
-6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `control/app/identity` 在解析主体时给出，求值器不看主机账号、用户组或 uid。
+6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色是授权器在判断的读事务里从 ctl.db 读出的（见 2.4），求值器不看主机账号、用户组或 uid。
 7. `SelfOrAdmin`：Owner==User（或绑定的主机账号）→ `builtin:self`；否则拒绝。
 8. 主体没有任何角色 → `no-role` 拒绝。
 9. `PublicRead`：某个所持角色的生效版本里有一条规则**按名字**列出该 op → 允许，规则写 `role:<名字>`<版本>`，Scope 按资源取 own/public；否则拒绝。通配符从不覆盖公开读。
@@ -295,6 +295,8 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 ### 2.4 调用位置与"只一次"的保证
 
 - 唯一调用：`control/app/dispatch` 的授权步骤（授权 → 审计 intent → 处理 → 审计 result，见总纲 §2.5）。
+- 一个快照：`control/app/authz` 在一个读事务里读 `meta.authz_revision`、账号行（不存在或停用 → 拒绝）、账号的角色与这些角色的生效版本，结论带上该版本号（`Decision.Revision`）。会话和 OIDC 令牌只认账号名。
+- 长连接：分发器在每条流式消息前比较当前 `authz_revision`，变了就重新判断，不再允许则以 `AIR-DENIED` 结束流。
 - 守护进程的处理函数签名 `func(c *module.Call) (any, error)`，`module.Call.Grant` 是 CTL 授权结论的证明；模块看不到角色，无从"再判一次"。需要按角色裁剪输出的读 op 只看 `c.Grant.Decision.Scope`。
 - TOCTOU：账号请求先用 `access.describe` 取事实（含修订号），带 `acting.grant.revision` 转发；写 handler 在 `journal.Begin` 的检查函数里比较 `Grant.Resource.Revision` 与当前修订号，不等 → `AIR-CONFLICT`（不重新授权，客户端重试会重新走一次授权）。
 - 每个 op 的资源载入器在 `module.OpDef.Resource` 注册。
@@ -306,6 +308,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - 规则 `{ops, selector}`：op 只能是 public-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、SelfOrAdmin、LinkOnly 一律 `AIR-INVALID`。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`user` 的出厂模板 `policy.UserFactory` 是全部公开读的显式列表（archtest `TestUserFactoryIsThePublicReads` 保证与操作表一致，`TestFactoryTemplateDigestStable` 钉住摘要），可以 edit、reset（把出厂模板发布为新版本）、rollback。不预置任何自定义角色。
 - 出厂默认变化（T-23）：建库时 `meta.factory_digest.user` 记下模板摘要；CTL 启动时 `policy.Module.CheckFactory` 发现摘要不同 → 给管理员发一条去重通知（键 `policy.factory.user:<摘要>`，列出 reset 会增加和去掉的 op），再记下新摘要；从不改变 user 的生效版本（`TestFactoryChangeNotifiesOnly`）。
+- 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、分配增减、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
 - 写操作（一个请求一个 ctl.db 事务）：`create` = 角色行 + 第 1 版（source=edit）；`edit NAME --expect-version N --rules` 整版替换；`reset user --expect-version N`；`rollback NAME --to M --expect-version N` 追加 source=rollback 的新版本（内容复制第 M 版，历史不改写）；生效版本不是 N → `AIR-CONFLICT`，什么都不写。`delete` 只删没人持有的自定义角色（`AIR-CONFLICT`）。每个写在事务内与提交后各有崩溃点 `ctl.policy:before-commit` / `ctl.policy:after`。
 
 ### 2.6 依赖规则

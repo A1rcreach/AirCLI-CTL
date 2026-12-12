@@ -160,9 +160,9 @@
 **机制。** 写入关系（ACL 变更）时，Zanzibar 返回一个 zookie，里面编码了这次写入的全局时间戳。客户端把 zookie 和受保护的内容存在一起；之后检查权限时带上它，Zanzibar 保证用**不旧于该时间戳**的数据判断，否则等待或拒绝。这样既能用缓存和副本提速，又不会因为数据太旧而误放行。
 
 **airctl 怎么借鉴。**
-- CTL 服务库的 `meta` 里有一个 `authz_revision`（64 位整数，只增不减）。下列变更在**同一个事务里**把它加一：角色版本的发布（修改、重置、回滚）、角色的创建和删除、角色分配的增减、账号停用或删除、账号与主机账号的绑定和解绑。
-- 每次授权判断都在一个读事务里读出当前 `authz_revision`，用同一个快照里的角色、版本和分配求值。
-- 写操作的回复里带上判断时的 `authz_revision`；变更授权数据的操作回复里带上变更后的新值。
+- CTL 服务库的 `meta` 里有一个 `authz_revision`（64 位整数，只增不减）。ctl.db 的触发器在变更所在的**同一个事务里**把它加一：角色的创建和删除、角色版本的发布（创建、修改、重置、回滚）、角色分配的增减、账号停用、启用或删除、账号与主机账号的绑定和解绑。写在触发器里，任何写路径都不会漏；一次请求改了几行就加几，只保证单调。
+- 每次授权判断都在一个读事务里读出当前 `authz_revision`、账号行（不存在或已停用直接拒绝）、账号的角色和这些角色的生效版本，用同一个快照求值。解析调用方时给出的角色不参与判断（解析在更早的事务里）；root 不是库里的账号，固定持有 `admin`。
+- 每个成功回复的信封带 `authz_revision`：读和流用判断时的值；写操作用处理完成后重新读出的值，因此不旧于它自己的变更（变更授权数据的操作拿到的就是变更后的新值）。
 - 审计每条记录带 `authz_revision` 和命中的角色版本（`user@7` 这种写法），事后能复现“当时按哪一版权限放行或拒绝”。
 
 **单机单库 SQLite 下哪些天然满足、哪些要显式做。**
@@ -747,7 +747,7 @@ flowchart TD
 - 求值：`policy.Subject.Roles`；任一角色是 `admin` 即全权；ServiceOp 匹配所有角色权限的并集。还有人持有的自定义角色不能删除（`AIR-CONFLICT`），原来"删除角色时持有者改回 member"的逻辑删掉。
 - 新类别：`Entry`（入口在认出账号之前的表单，匿名可做：login、logout、OIDC discovery/jwks/token）与 `Self`（只作用于调用者自己，任何已登录账号可做：whoami、TOTP begin/confirm、OIDC authorize、notify list/count、policy explain）。`PublicRead` 改为"持有任一角色"；没有角色的账号只剩 `Self` 和本人资源上的 `SelfOrAdmin`，其余以 `no-role` 拒绝。`Self` 永远不能放进角色：`policy.CheckDelegable` 拒绝（`AIR-INVALID`），archtest `TestSelfOpsNeverInRoles` 对整张控制面操作表检查。
 - 单一入口：`policy.Explain` 并入 `policy.Evaluate`（返回决定与逐步记录），archtest `policy-entry` 重新有意义：只有 `control/app/authz` 调用它。
-- 测试：`TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf`、`TestSelfOpNeverPermitted`（world）、`TestEvaluateRoleUnion`、`TestEvaluateNoRole`、`TestCheckDelegable`（领域）、`TestFreshDBHasNoCustomRoles`、`TestAssignments`（ctl.db）。崩溃：`TestCR_CTLAssignmentCrash` 在 `ctl.assignment:before-commit` / `after` 杀掉 CTL 服务，重启后请求被结算、分配要么不变要么已变。本地写在提交后崩溃也结算为 `AIR-INTERRUPTED`（结算只问守护进程的计划），这一点留给 T-26/T-28 的审计字段一起处理。
+- 测试：`TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf`、`TestSelfOpNeverPermitted`（world）、`TestEvaluateRoleUnion`、`TestEvaluateNoRole`、`TestCheckDelegable`（领域）、`TestFreshDBHasNoCustomRoles`、`TestAssignments`（ctl.db）。崩溃：`TestCR_CTLAssignmentCrash` 在 `ctl.assignment:before-commit` / `after` 杀掉 CTL 服务，重启后请求被结算、分配要么不变要么已变。本地写在提交后崩溃的结算见 15.22。
 
 ### 15.21 T-25：admin 锁死、member 改名 user <a id="t-25"></a>
 
@@ -781,6 +781,15 @@ flowchart TD
 - CTL 服务启动时（账号清扫之后、开始服务之前）`policy.Module.CheckFactory` 比较 `policy.UserFactory` 的摘要与记下的摘要：相同什么都不做；不同则给管理员发一条通知（主题 `policy.factory`，事件键与去重键都是 `policy.factory.user:<新摘要>`，正文列出重置到新模板会增加和去掉的 op、当前生效版本号和 `reset --expect-version` 命令），再记下新摘要。user 的生效版本从不自动改变，采纳新模板是管理员的 `policy role reset`。
 - 先存通知后记摘要：两步之间崩溃，下次启动会再检查一次，事件键保证通知只有一条。两步都不在请求里，不受"一个请求一个写事务"约束。
 - 测试：`TestFactoryChangeNotifiesOnly`（world：模板未变不提示；模拟升级后只通知管理员一次、重复检查不重复、user 仍是管理员编辑的版本；记下后再次启动无新通知）。
+
+### 15.25 授权版本号（T-26） <a id="authz-revision"></a>
+
+- 存储：建库时 `meta` 写入 `authz_revision=0`；七个触发器（`policy_roles` 插入与删除、`policy_role_versions` 插入、`policy_assignments` 插入与删除、`identity_accounts` 的 `disabled` 或 `host_user` 变化、账号删除）在同一事务里加一。失败登录计数等其他账号字段的更新不动它。
+- 判断：`authz.Policy` 的仓库视图是 `authz.Repo`（`AuthzRevision`、`Account`、`RolesOf`、`Current`），一次判断只开一个读事务；`policy.Decision.Revision` 记下所用的版本号。账号在快照里不存在或已停用 → `default-deny`。
+- 回复：`api.Response.authz_revision`（见 api.md）。
+- 长连接：分发器在每条流式消息（本地 `system.events` 跟随与转发给守护进程的流）发出前读当前版本号，和上次放行时的不同就用同一资源重新判断；不再允许 → 流以 `AIR-DENIED` 结束（"the permission was withdrawn"），审计 result 记为该错误。空闲的事件流每 30 秒发一次心跳，撤销最迟在下一条消息或心跳时生效。
+- 会话与 OIDC 令牌：会话行只有令牌摘要、账号名和时间；每个请求按账号名重新判断。
+- 测试：`TestAuthzRevisionBumpsSameTx`、`TestSessionsHoldNoPermissions`（ctl.db）；`TestEvaluateSingleSnapshot`（authz：一个读事务，解析时的角色不算）；`TestAuthzRevisionMovesWithEveryAuthzChange`、`TestRevokedStreamDisconnects`、`TestSessionHoldsNoPermissions`（world）。没有新的写路径（版本号随已有写事务提交），所以没有新的崩溃点。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

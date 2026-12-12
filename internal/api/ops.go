@@ -93,6 +93,9 @@ const (
 	// OpEventsFetch reads the daemon's outbox after the CTL service's
 	// cursor, waiting up to wait_ms for a first event (link-only).
 	OpEventsFetch Op = "events.fetch"
+	// OpEventsAck tells the daemon the CTL service saved the events
+	// through a sequence; the daemon drops them (link-only).
+	OpEventsAck Op = "events.ack"
 
 	OpAptInstall Op = "apt.install"
 
@@ -233,6 +236,7 @@ var Ops = map[Op]Spec{
 	OpStateSshd:   {New: p[Empty]()},
 	OpStateOwned:  {New: p[Empty]()},
 	OpEventsFetch: {New: p[EventsFetchParams]()},
+	OpEventsAck:   {New: p[EventsAckParams]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
@@ -286,6 +290,11 @@ type EventsFetchParams struct {
 	Since  int64 `json:"since"`
 	Limit  int   `json:"limit"`
 	WaitMs int   `json:"wait_ms"`
+}
+
+// EventsAckParams: the events through Through are saved by the CTL service.
+type EventsAckParams struct {
+	Through int64 `json:"through"`
 }
 
 type EventsParams struct {

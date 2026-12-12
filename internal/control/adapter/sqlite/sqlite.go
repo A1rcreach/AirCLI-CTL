@@ -118,6 +118,8 @@ CREATE TABLE notifications(
   created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
 CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_events(event_key TEXT PRIMARY KEY,
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE);
 CREATE TABLE notification_reads(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   user TEXT NOT NULL,
@@ -144,7 +146,7 @@ CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "policy_roles", "policy_permissions", "services", "approvals",
 	"secrets", "secret_versions", "secret_bindings", "host_users", "host_groups", "sshkeys", "gateway_sites",
-	"monitor_findings", "notifications", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream"}
+	"monitor_findings", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream"}
 
 // DB is the CTL service's database.
 type DB struct{ db *sql.DB }

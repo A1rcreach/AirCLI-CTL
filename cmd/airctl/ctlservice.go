@@ -64,7 +64,7 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			go ctl.SettleOpen(ctx, head, 2*time.Second)
-			go ctl.Feed.Run(ctx, time.Second)
+			go ctl.Feed.Run(ctx)
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {
 				return err

@@ -96,7 +96,7 @@ CREATE INDEX audit_request ON audit(request_id);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
-CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 <!-- schema:daemon:end -->
@@ -212,6 +212,8 @@ CREATE TABLE notifications(
   created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
 CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
+CREATE TABLE notification_events(event_key TEXT PRIMARY KEY,
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE);
 CREATE TABLE notification_reads(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   user TEXT NOT NULL,

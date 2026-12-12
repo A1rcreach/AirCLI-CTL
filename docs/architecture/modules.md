@@ -1062,6 +1062,15 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`），网关归网关模块（`gateway.status`、`gateway.restart`）。两者的先回执后重启共用 `app/module` 的 `SelfRestart`，不各写一份。
 - 验收：world 与真机 harness（Caddy 管理接口由 testkit/fakecaddy 扮演）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
+### 7.9 事件读取与合并事件流（CTL `control/app/feed`、`control/app/events`）
+
+- 守护进程的 `events` 表是发件箱（`app/outbox`）：`events.fetch` 按 CTL 的游标长轮询取件，`events.ack` 确认后守护进程删掉已确认的事件；序号 AUTOINCREMENT，删除后不复用。
+- CTL 的读取器（`feed`）先执行处理器，再在同一事务里把事件复制进 `event_stream` 并前移 `event_cursor`，最后 ack。复制恰好一次，**处理器至少一次**。
+- **契约：处理器必须幂等。** 注册形式是 `feed.Handler{Kind, Apply(ctx, e, key)}`，`key` 为 `daemon.events:<seq>`。处理器要么用 key 跳过已做过的（通知草稿：`notification_events` 每个 key 只记一次，重复不累计、不重投），要么效果本身可重复（解绑已删用户：重复时找不到仍绑定的账号）。无法处理的事件记日志后跳过，不无限重试。
+- 约束：世界测试 `TestFeedHandlersIdempotent` 遍历读取器注册的每个 kind，必须有重放夹具（发事件、快照、对同一事件再跑一次处理器、快照不变）；新增处理器没有夹具测试就失败。
+- 守护进程不可用时按指数退避重试（1 秒起、翻倍、上限 30 秒，成功即复位）；日志在连续第 1、2、4、8… 次失败时记，恢复时记一条。
+- CTL 业务事件（如 `sshd.set`）在业务操作提交后追加进 `event_stream`（`source=ctl`）；`system.events` 与 `airctl events --follow` 读合并流。
+
 ## 8. L3 适配器清单（现状，实现哪个端口）
 
 | 包 | 实现 / 角色 |

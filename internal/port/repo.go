@@ -197,4 +197,6 @@ type AuditRepo interface {
 type EventRepo interface {
 	AppendEvent(e Event) (Event, error)
 	ListEvents(since int64, limit int) ([]Event, error)
+	// PruneEvents drops the events through seq (acked by the CTL service).
+	PruneEvents(through int64) error
 }

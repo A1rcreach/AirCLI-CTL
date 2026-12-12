@@ -179,6 +179,19 @@ func (d *Daemon) Events(_ context.Context, since int64, limit int, wait time.Dur
 	return out, nil
 }
 
+// Ack tells the daemon the events through seq are saved (events.ack).
+func (d *Daemon) Ack(_ context.Context, through int64) error {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpEventsAck, api.EventsAckParams{Through: through}, nil); err != nil {
+		return unavailable(err)
+	}
+	return nil
+}
+
 // Classes lists the policy class of every daemon operation, asked as the
 // CTL service itself once and kept (the table is fixed per daemon build;
 // a failed ask is retried next time).

@@ -130,6 +130,11 @@ func (b *Bus) Since(ctx context.Context, seq int64, limit int) ([]port.Event, er
 	return es, err
 }
 
+// Prune drops the recorded events through seq.
+func (b *Bus) Prune(ctx context.Context, through int64) error {
+	return b.repo.Write(ctx, func(r port.EventRepo) error { return r.PruneEvents(through) })
+}
+
 // For returns a publisher that may publish only events of the given
 // sources (a module's Contract.Emits). Publishing another source is a
 // wiring bug and panics: the contract is the module's declaration of

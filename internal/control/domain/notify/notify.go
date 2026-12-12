@@ -59,6 +59,9 @@ type Notification struct {
 	Count     int
 	CreatedAt int64
 	LastAt    int64
+	// EventKey is the daemon event the notification came from (stored in
+	// notification_events: once per key); "" for the CTL service's own.
+	EventKey string
 }
 
 // Validate checks a draft before it is stored.

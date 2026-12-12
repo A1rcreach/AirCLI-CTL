@@ -71,25 +71,29 @@ func (m *Module) log() *slog.Logger {
 
 // Notify stores a draft and delivers new notifications to the channels.
 // It never fails the producer: problems are logged and recorded as events.
-func (m *Module) Notify(ctx context.Context, d dn.Draft) {
+// Notify stores a draft; with an event key it is stored once per key (a
+// repeated event changes nothing and delivers nothing). A draft that fails
+// validation is logged and dropped; a store failure is returned so the
+// caller can retry.
+func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error {
 	if err := d.Validate(); err != nil {
 		m.log().Error("notification refused", "topic", d.Topic, "err", err)
-		return
+		return nil
 	}
 	now := m.Env.Now().Unix()
 	var n dn.Notification
 	var fresh bool
 	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
 		var err error
-		n, fresh, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now})
+		n, fresh, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now, EventKey: eventKey})
 		return err
 	})
 	if err != nil {
 		m.log().Error("notification not stored", "topic", d.Topic, "err", err)
-		return
+		return err
 	}
 	if !fresh || len(m.Channels) == 0 {
-		return
+		return nil
 	}
 	to := m.recipients(ctx, d.Audience)
 	for _, ch := range m.Channels {
@@ -102,6 +106,7 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft) {
 			return tx.RecordDelivery(n.ID, ch.ID(), state, msg, now)
 		})
 	}
+	return nil
 }
 
 // recipients expands an audience to users.

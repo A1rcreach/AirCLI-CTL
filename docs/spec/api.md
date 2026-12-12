@@ -51,6 +51,7 @@
 | `audit.exec.anchor` | admin-only |  | `{}` |
 | `audit.exec.list` | admin-only |  | `{limit}` |
 | `audit.exec.verify` | admin-only |  | `{}` |
+| `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
 | `gateway.apply` | admin-only | 写（journal） | `{}` |
 | `gateway.restart` | admin-only | 写（journal） | `{}` |

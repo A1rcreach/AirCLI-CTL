@@ -1,0 +1,110 @@
+package world
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+)
+
+// replayFixtures publish a daemon event of one kind and snapshot the state
+// its handler changes. Every kind the reader registers a handler for must
+// have one: a new handler comes with its replay check.
+var replayFixtures = map[string]struct {
+	publish  func(w *World)
+	snapshot func(t *testing.T, w *World) string
+}{
+	"notify.draft": {
+		publish: func(w *World) {
+			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warn", "title": "replayed draft",
+				"audience": map[string]string{"kind": "admins"}, "dedupe_key": "replay:1"})
+			w.App.Scheduler.Events.Publish(context.Background(), "notify.draft", "replay", string(d))
+		},
+		snapshot: func(t *testing.T, w *World) string {
+			var res api.NotifyListResult
+			w.Must("alice", api.OpNotifyList, api.NotifyListParams{}, &res)
+			b, _ := json.Marshal(res)
+			return string(b)
+		},
+	},
+	"user.deleted": {
+		publish: func(w *World) {
+			w.App.Scheduler.Events.Publish(context.Background(), "user.deleted", "bob", "")
+		},
+		snapshot: func(t *testing.T, w *World) string {
+			var out string
+			_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+				as, err := tx.ListAccounts()
+				for _, a := range as {
+					out += fmt.Sprintf("%s:%s:%d:%d;", a.User, a.HostUser, a.HostUID, a.UpdatedAt)
+				}
+				return err
+			})
+			return out
+		},
+	},
+}
+
+// Delivery to handlers is at least once: running a handler again on the
+// same event (a crash between acting and saving) must change nothing.
+func TestFeedHandlersIdempotent(t *testing.T) {
+	w := New(t)
+	for _, kind := range w.CTL.Feed.Kinds() {
+		f, ok := replayFixtures[kind]
+		if !ok {
+			t.Errorf("handler of %s has no replay fixture", kind)
+			continue
+		}
+		f.publish(w)
+		w.Sync()
+		var ev api.Event
+		_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+			es, err := tx.ListEvents(0, 100000)
+			for _, e := range es {
+				if e.Source == "daemon" && e.Kind == kind {
+					ev = api.Event{Seq: e.SourceSeq, TS: e.TS, Kind: e.Kind, Subject: e.Subject, Data: e.Data}
+				}
+			}
+			return err
+		})
+		if ev.Seq == 0 {
+			t.Fatalf("%s: event not copied", kind)
+		}
+		before := f.snapshot(t, w)
+		if err := w.CTL.Feed.Handle(context.Background(), ev); err != nil {
+			t.Fatalf("%s: replay: %v", kind, err)
+		}
+		if after := f.snapshot(t, w); after != before {
+			t.Errorf("%s: replay changed state\nbefore %s\nafter  %s", kind, before, after)
+		}
+	}
+}
+
+// The daemon drops the events the CTL service saved (events.ack).
+func TestOutboxAckPrunes(t *testing.T) {
+	w := New(t)
+	w.App.Scheduler.Daemon.Publish(context.Background(), "daemon.test", "ack", "")
+	w.Sync()
+	var left []api.Event
+	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{}, &left); err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("the daemon kept %d saved events", len(left))
+	}
+	// sequences are never reused after a prune (AUTOINCREMENT): a reused
+	// sequence would sit at or below the CTL service's cursor and be lost
+	var cur int64
+	_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) (err error) { cur, err = tx.Cursor(feed.Stream); return })
+	w.App.Scheduler.Daemon.Publish(context.Background(), "daemon.test", "ack", "again")
+	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{Since: cur}, &left); err != nil || len(left) != 1 || left[0].Seq <= cur {
+		t.Fatalf("event after a prune: %+v (cursor %d, %v)", left, cur, err)
+	}
+	if Code(w.As("alice", api.OpEventsAck, api.EventsAckParams{Through: 1 << 40}, nil)) != api.CodeDenied {
+		t.Fatal("an administrator acked the daemon's outbox through the CTL service")
+	}
+}

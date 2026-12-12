@@ -117,7 +117,7 @@ CREATE INDEX audit_request ON audit(request_id);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
-CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
 // DB is the SQLite store.
@@ -902,5 +902,10 @@ func (t *txn) SetOwnedDrift(path string, d machine.Drift, since int64) error {
 	if err == nil && n == 0 {
 		return fmt.Errorf("owned %s: %w", path, fault.NotFound)
 	}
+	return err
+}
+
+func (t *txn) PruneEvents(through int64) error {
+	_, err := t.exec(`DELETE FROM events WHERE seq<=?`, through)
 	return err
 }

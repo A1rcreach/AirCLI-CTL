@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2198
+      "loc": 2207
     },
     {
       "level": 1,
@@ -35,7 +35,7 @@
       ],
       "z": 90,
       "packages": 22,
-      "loc": 4412
+      "loc": 4415
     },
     {
       "level": 2,
@@ -46,7 +46,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1204
+      "loc": 1206
     },
     {
       "level": 3,
@@ -58,7 +58,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 7075
+      "loc": 7102
     },
     {
       "level": 4,
@@ -75,7 +75,7 @@
       ],
       "z": 360,
       "packages": 33,
-      "loc": 13415
+      "loc": 13531
     },
     {
       "level": 5,
@@ -96,7 +96,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3238
+      "loc": 3251
     },
     {
       "level": 7,
@@ -519,7 +519,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1045,
+      "loc": 1050,
       "testLoc": 199,
       "files": [
         {
@@ -528,7 +528,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 906
+          "loc": 911
         }
       ],
       "external": [
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1968,
+      "loc": 1977,
       "testLoc": 130,
       "files": [
         {
@@ -731,7 +731,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1009
+          "loc": 1018
         },
         {
           "name": "plan.go",
@@ -863,12 +863,12 @@
       "group": "app",
       "module": "app/event",
       "doc": "Package event is the machine event stream: a typed publish/subscribe bus (observer pattern) that persists every event and wakes followers.",
-      "loc": 211,
+      "loc": 216,
       "testLoc": 46,
       "files": [
         {
           "name": "bus.go",
-          "loc": 151
+          "loc": 156
         },
         {
           "name": "units.go",
@@ -1054,13 +1054,13 @@
       "sub": 2,
       "group": "app",
       "module": "app/outbox",
-      "doc": "Package outbox hands the daemon's recorded events (the events table) to the CTL service: events.fetch reads after the CTL service's cursor, waiting up to a bound for the next event when there is none yet.",
-      "loc": 68,
+      "doc": "Package outbox hands the daemon's recorded events (the events table) to the CTL service: events.fetch reads after the CTL service's cursor, waiting up to a bound for the next event when there is none yet, and events.ack drops what the CTL service saved.",
+      "loc": 78,
       "testLoc": 0,
       "files": [
         {
           "name": "outbox.go",
-          "loc": 68
+          "loc": 78
         }
       ],
       "imports": 4,
@@ -1560,7 +1560,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 900,
+      "loc": 922,
       "testLoc": 128,
       "files": [
         {
@@ -1569,11 +1569,11 @@
         },
         {
           "name": "notify.go",
-          "loc": 189
+          "loc": 209
         },
         {
           "name": "sqlite.go",
-          "loc": 218
+          "loc": 220
         },
         {
           "name": "store.go",
@@ -1692,13 +1692,13 @@
       "sub": 2,
       "group": "control",
       "module": "control/app",
-      "doc": "Package feed reads the daemon's event log into the control plane: a notification draft becomes an inbox notification, a deleted host user unbinds its accounts.",
-      "loc": 162,
-      "testLoc": 0,
+      "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a deleted host user unbinds its accounts).",
+      "loc": 251,
+      "testLoc": 30,
       "files": [
         {
           "name": "feed.go",
-          "loc": 162
+          "loc": 251
         }
       ],
       "imports": 3,
@@ -1793,12 +1793,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 239,
+      "loc": 244,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 239
+          "loc": 244
         }
       ],
       "imports": 6,
@@ -1881,12 +1881,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 222,
+      "loc": 229,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 158
+          "loc": 165
         },
         {
           "name": "view.go",
@@ -1959,12 +1959,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 93,
+      "loc": 96,
       "testLoc": 0,
       "files": [
         {
           "name": "notify.go",
-          "loc": 93
+          "loc": 96
         }
       ],
       "imports": 1,
@@ -2131,7 +2131,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1084,
+      "loc": 1097,
       "testLoc": 413,
       "files": [
         {
@@ -2140,7 +2140,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 210
+          "loc": 223
         },
         {
           "name": "link.go",
@@ -2612,7 +2612,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 851,
+      "loc": 853,
       "testLoc": 0,
       "files": [
         {
@@ -2669,7 +2669,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 200
+          "loc": 202
         },
         {
           "name": "units.go",
@@ -3079,7 +3079,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2883,
+      "testLoc": 2993,
       "files": [
         {
           "name": "world.go",
@@ -5027,8 +5027,8 @@
   ],
   "stats": {
     "packages": 112,
-    "loc": 36001,
-    "testLoc": 9102,
+    "loc": 36171,
+    "testLoc": 9242,
     "edges": 476,
     "violations": 0,
     "unassigned": 0

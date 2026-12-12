@@ -1,6 +1,7 @@
 // Package outbox hands the daemon's recorded events (the events table) to
 // the CTL service: events.fetch reads after the CTL service's cursor,
-// waiting up to a bound for the next event when there is none yet. The
+// waiting up to a bound for the next event when there is none yet, and
+// events.ack drops what the CTL service saved. The
 // cursor lives in ctl.db (T-07); the daemon keeps no reader state.
 package outbox
 
@@ -20,6 +21,7 @@ var Contract = module.Contract{Module: "outbox", Requires: []module.Name{"event.
 type Log interface {
 	Since(ctx context.Context, seq int64, limit int) ([]port.Event, error)
 	Changed() <-chan struct{}
+	Prune(ctx context.Context, through int64) error
 }
 
 // MaxWait bounds how long one fetch waits for a first event.
@@ -32,6 +34,7 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpEventsFetch, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.fetch},
+		{Op: api.OpEventsAck, Class: access.LinkOnly, Effect: module.Local, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ack},
 	}
 }
 
@@ -65,4 +68,11 @@ func toAPI(es []port.Event) []api.Event {
 		out = append(out, api.Event{Seq: e.Seq, TS: e.TS, Kind: e.Kind, Subject: e.Subject, Data: e.Data})
 	}
 	return out
+}
+
+// ack drops the events the CTL service saved: the daemon keeps only what
+// the CTL service has not read yet.
+func (m *Module) ack(c *module.Call) (any, error) {
+	p := c.Params.(*api.EventsAckParams)
+	return struct{}{}, m.Log.Prune(c.Ctx, p.Through)
 }

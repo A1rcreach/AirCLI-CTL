@@ -131,7 +131,7 @@ func Build(d Deps) (*App, error) {
 		return nil, err
 	}
 	disp.Ops = ops
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Notify: note, Accounts: id,
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, id, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
 }
@@ -155,4 +155,11 @@ func complete(ops map[api.Op]module.OpDef) error {
 		return fmt.Errorf("control-plane operation table: %s", strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+func logOr(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return slog.Default()
+	}
+	return l
 }

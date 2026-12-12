@@ -160,7 +160,7 @@ CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at
 2. 收紧并就位：`chown root:<CTL 服务账号主组> /etc/airctl/.link.key.tmp && chmod 0640 /etc/airctl/.link.key.tmp && mv /etc/airctl/.link.key.tmp /etc/airctl/link.key`
 3. 两份配置里把 `secret_file` 改成 `"key_file":"/etc/airctl/link.key"`，若曾经用 systemd 凭据交付旧密钥则删掉那条交付，重启守护进程与 CTL 服务各一次。之后的轮换用 `airctl system link rotate ctl`，不再需要重启。
 
-网关：Caddy 内置，由网关模块经它的管理接口直接加载配置。Caddy 的启动配置里把 admin 端点放在 unix socket 上（`admin unix//run/caddy/admin.sock`），守护进程配置加 `gateway` 段（`admin_socket`、`config`，`console_socket` 与 `console_addr` 二选一），`config` 所在目录必须属于网关账户，Caddy 以该文件启动。然后用 `airctl gateway site set` 登记站点、`airctl gateway apply` 生效。原先手写的站点配置按站点逐个登记后删除，不保留并行的手写文件。
+网关：Caddy 内置，CTL 服务的网关模块渲染站点，守护进程经 Caddy 管理接口校验并加载配置（`proxy.apply`）。Caddy 的启动配置里把 admin 端点放在 unix socket 上（`admin unix//run/caddy/admin.sock`），守护进程配置加 `gateway` 段（`admin_socket`、`config`、`unit`；控制台路由的上游由 CTL 服务按自己的 `listen` 配置渲染），`config` 所在目录必须属于网关账户，Caddy 以该文件启动。然后用 `airctl gateway site set` 登记站点、`airctl gateway apply` 生效。原先手写的站点配置按站点逐个登记后删除，不保留并行的手写文件。
 
 ### 7.3 表 `ssh_keys` 改名 `sshkeys`
 

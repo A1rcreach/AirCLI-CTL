@@ -358,7 +358,7 @@ func (e *env) gatewayCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.GatewayStatusResult
 			return e.call(api.OpGatewayStatus, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s  %s/%s (%s)  pid %d  restarts %d  sites %d\n", r.Unit, r.ActiveState, r.SubState, r.LoadState, r.MainPID, r.NRestarts, r.Sites)
+				fmt.Fprintf(e.out, "%s  %s/%s (%s)  pid %d  sites %d\n", r.Unit, r.ActiveState, r.SubState, r.LoadState, r.MainPID, r.Sites)
 			})
 		}}
 	restart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the gateway program: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
@@ -366,7 +366,7 @@ func (e *env) gatewayCmd() *cobra.Command {
 			if err := e.confirm("restart the gateway? Every site, the console included, drops its connections."); err != nil {
 				return err
 			}
-			var r api.RestartReceipt
+			var r api.OpResult
 			return e.call(api.OpGatewayRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status, restart)

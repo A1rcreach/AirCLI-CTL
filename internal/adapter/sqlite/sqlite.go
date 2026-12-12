@@ -6,13 +6,11 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -25,7 +23,6 @@ import (
 // migration: a database from another build is rebuilt by hand at deploy
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 ` + registryDDL + `
 CREATE TABLE monitor_items(
   path TEXT PRIMARY KEY,
@@ -341,60 +338,6 @@ func (t *txn) ListEvents(since int64, limit int) ([]port.Event, error) {
 // Exec runs raw SQL; only for tests that simulate tampering.
 func (s *DB) Exec(q string, a ...any) error {
 	_, err := s.db.Exec(q, a...)
-	return err
-}
-
-// ---- gateway ----
-
-func (t *txn) ListSites() ([]gateway.Site, error) {
-	rows, err := t.tx.Query(`SELECT site FROM gateway_sites ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []gateway.Site
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var s gateway.Site
-		if err := json.Unmarshal([]byte(raw), &s); err != nil {
-			return nil, fmt.Errorf("gateway site: %w", err)
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) GetSite(name string) (gateway.Site, error) {
-	var raw string
-	err := t.tx.QueryRow(`SELECT site FROM gateway_sites WHERE name=?`, name).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return gateway.Site{}, fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
-	}
-	if err != nil {
-		return gateway.Site{}, err
-	}
-	var s gateway.Site
-	return s, json.Unmarshal([]byte(raw), &s)
-}
-
-func (t *txn) PutSite(s gateway.Site, at int64) error {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	_, err = t.exec(`INSERT INTO gateway_sites(name,site,updated_at) VALUES(?,?,?)
-		ON CONFLICT(name) DO UPDATE SET site=excluded.site, updated_at=excluded.updated_at`, s.Name, string(b), at)
-	return err
-}
-
-func (t *txn) DeleteSite(name string) error {
-	n, err := t.exec(`DELETE FROM gateway_sites WHERE name=?`, name)
-	if err == nil && n == 0 {
-		return fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
-	}
 	return err
 }
 

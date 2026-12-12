@@ -26,7 +26,6 @@ type GatewayStatusResult struct {
 	ActiveState string `json:"active_state"`
 	SubState    string `json:"sub_state"`
 	MainPID     uint32 `json:"main_pid"`
-	NRestarts   uint32 `json:"n_restarts"`
 	Sites       int    `json:"sites"`
 }
 

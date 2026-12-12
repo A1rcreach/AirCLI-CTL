@@ -67,6 +67,7 @@
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
 | CR-KEYGEN | `ssh.keys.generate` 在 planned/prepared/applied 各点 `kill -9`：提交则私钥、公钥文件都在且公钥已加进 authorized_keys，回滚则这对文件不在（撤销先登记再生成，没有孤儿；崩溃表的 keys-generate 帧） |
 | CR-SECRET | `secret.version.seal`、`secret.version.remove` 在 planned/prepared/applied 各点 `kill -9`：seal 提交则版本文件在、回滚则不在，每个点扫描 airctl.db、ctl.db、journald 都找不到明文（seal 的 value 在持久化前去掉）；remove 提交则文件不在、回滚则从 journal 备份写回（崩溃表 secret-seal、secret-remove 帧）。CTL 侧 `TestCR_CTLSecretCrash`：secret.set、secret.rotate 在 ctl.plan before/after/commit 崩溃，请求被结算，记录的版本与文件一致 |
+| CR-GATEWAY | `proxy.apply` 在 planned/prepared/applied 各点 `kill -9`（崩溃表 proxy 帧）：提交则配置文件含该站点且就是 Caddy 当前加载的配置，回滚则旧文件（原本不存在）被恢复。CTL 侧 `TestCR_CTLGatewayCrash`：gateway.apply 在 ctl.plan before/after 崩溃，请求被结算，安装的配置与结算结果一致 |
 
 ## 服务契约、密钥材料、监控、通知（P3–P7）
 

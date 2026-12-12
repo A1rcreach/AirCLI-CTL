@@ -124,6 +124,11 @@ var crashFrames = map[string]crashFrame{
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
 		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
 	}},
+	"proxy": {api.IntentProxyApply, func(state string) string {
+		crashProxyHost = "crproxy-" + state + ".example.org"
+		b, _ := json.Marshal(api.ProxyApply{Content: "\n" + crashProxyHost + " {\n\treverse_proxy 127.0.0.1:3000\n}\n"})
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b})
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -214,6 +219,9 @@ const (
 	crdropFile = "/etc/systemd/system/crdrop.service.d/50-airctl.conf"
 	sshdDropIn = "/etc/ssh/sshd_config.d/10-airctl.conf"
 )
+
+// crashProxyHost is the site the last proxy frame installed.
+var crashProxyHost string
 
 // crashArchive and crashMaxAuth are what the last backup and sshd frames
 // asked for; restartPID is crplan's main process before a restart case.
@@ -348,27 +356,6 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
-		{api.OpGatewaySiteSet, func(t *testing.T) { q("gateway", "site", "delete", "crgs") },
-			[]string{"gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=127.0.0.1:3000"},
-			func(t *testing.T, c bool) {
-				l := decode[api.GatewaySiteListResult](t, ok(t, "adm1", "gateway", "site", "list"))
-				if (len(l.Sites) == 1) != c {
-					t.Errorf("sites %+v, committed=%v", l.Sites, c)
-				}
-			}},
-		{api.OpGatewaySiteDelete, func(t *testing.T) {
-			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=127.0.0.1:3000")
-		}, []string{"gateway", "site", "delete", "crgs"}, nil},
-		{api.OpGatewayApply, func(t *testing.T) {
-			gwCaddy.SetFail(false)
-			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=console")
-			_ = os.Remove(gwConfig)
-		}, []string{"gateway", "apply"},
-			func(t *testing.T, c bool) {
-				if exists(gwConfig) != c {
-					t.Errorf("configuration present=%v, committed=%v", !c, c)
-				}
-			}},
 		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom, _ = keyring.Peek(linkKey) }, []string{"system", "link", "rotate", "ctl"},
 			func(t *testing.T, c bool) {
 				if v, _ := keyring.Peek(linkKey); (v > linkFrom) != c {
@@ -378,7 +365,6 @@ func crashCases(t *testing.T) []crashCase {
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
-		{api.OpGatewayRestart, nil, []string{"gateway", "restart"}, nil},
 		// policy.* are the CTL service's (ctl.db transactions, no daemon journal)
 		// plan.apply has no CLI command (the CTL service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.
@@ -537,6 +523,15 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("version file present=%v, committed=%v", c, c)
 			}
 		}},
+		// proxy.apply: a rolled-back plan leaves no configuration (the file
+		// was absent before); a committed one is the file Caddy runs
+		{api.OpPlanApply, func(t *testing.T) { gwCaddy.SetFail(false); _ = os.Remove(gwConfig) }, []string{"%raw", "proxy"},
+			func(t *testing.T, c bool) {
+				cur, _ := os.ReadFile(gwConfig)
+				if strings.Contains(string(cur), crashProxyHost) != c || (c && gwCaddy.Current() != string(cur)) {
+					t.Errorf("gateway configuration %q (caddy %q), committed=%v", cur, gwCaddy.Current(), c)
+				}
+			}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {
 			cur, _ := os.ReadFile(sshdDropIn)
 			if strings.Contains(string(cur), "MaxAuthTries "+crashMaxAuth+"\n") != c {

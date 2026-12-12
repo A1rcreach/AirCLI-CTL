@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
+
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
@@ -39,12 +41,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
-	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
@@ -212,7 +213,7 @@ func (w *World) start() {
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: "airctl.service", CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
-		Gateway:        gateway.Settings{Console: dgateway.Console{Socket: ConsoleSocket}, Unit: GatewayUnit},
+		GatewayUnit:    GatewayUnit,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +253,7 @@ func (w *World) startCTL() {
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{},
 		Sealer: w.Creds, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
-		OIDCIssuer: OIDCIssuer, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
 		t.Fatal(err)
 	}

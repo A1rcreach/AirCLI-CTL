@@ -9,7 +9,6 @@
 <!-- schema:daemon:begin -->
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,

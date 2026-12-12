@@ -390,9 +390,12 @@ internal/
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
   app/{backup,metrics,plugin}/          L4.2：备份模块、指标模块、插件注册模块
-  domain/{gateway,cert}/                L1：网关路由/上游/站点模型、证书元数据（§15）
-  app/{gateway,cert,identity}/          L4.2：网关模块、证书模块、身份解析（从 app/policy 拆出，§15）
-  adapter/caddy/                        L3b：网关模块的 Caddy 适配器（§15）
+  domain/cert/                          L1：证书元数据（§15）
+  app/{cert,identity}/                  L4.2：证书模块、身份解析（从 app/policy 拆出，§15）
+  adapter/caddy/                        L3b：proxy.apply 的 Caddy 适配器（固定 admin 头、/adapt、/load）
+  control/domain/gateway/               网关路由/上游/站点模型（CTL，refactor-plan 15.16）
+  control/app/gateway/                  CTL 网关模块：gateway_sites、渲染、proxy.apply / unit.restart 计划
+  control/adapter/caddy/                CTL 网关模块的站点块渲染（不含 admin、凭据）
   adapter/argon2id/                     L3b：口令哈希（§15）
   webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物
   control/server/                         L6：CTL 服务（网页控制台的 HTTP 服务进程）

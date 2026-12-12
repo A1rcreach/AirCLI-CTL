@@ -625,7 +625,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由守护进程按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
 | `ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup` | 用户的 SSH 密钥，以该用户身份读写 authorized_keys，旧内容存备份作撤销。apply 载荷 {add（公钥行）, enable, disable, remove（指纹）}，expect 是读到的 authorized_keys 摘要（空文件为空串），不一致即冲突；改后的有效密钥集合必须恰好等于声明的增删（C5）。generate 载荷 {file, comment}：守护进程生成密钥对，私钥留在 root 的 `state/generated-keys/<user>/<file>`（不经链路传私钥），公钥加进 authorized_keys；撤销删掉这对文件并还原 authorized_keys。cleanup 删掉该用户生成的私钥目录，不可撤销（独占一个 plan，崩溃恢复时目录已不在就前滚）。底线：合法用户名、非保留用户；执行时再核对 uid≠0、uid≥1000 或运维用户、家目录为绝对路径；generate 的 comment 必须是 `<target>@airctl-<name>`。链路只读 `state.authkeys`{user} 返回摘要、条目（指纹、类型、注释、是否停用）与已生成密钥的公钥 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
-| `proxy.apply`（计划中） | 写代理配置、校验、加载，失败就回滚 |
+| `proxy.apply` | 网关（Caddy）配置。target 固定为 `gateway`，不带 expect；载荷 {content}，只含 CTL 渲染的站点块（≤1 MiB）。底线：出现全局块（以 `{` 开头的行）或 `admin` 指令即拒绝；文件路径来自守护进程配置 `gateway.config`，不接受任意路径；守护进程在站点块前加固定的 `admin unix/<admin_socket>` 头（`Runtime.Compose`），先经 Caddy 管理接口 `/adapt` 校验，再备份旧文件、登记撤销、安装（0640，属主随网关目录）、`/load`。撤销把旧文件写回并重新加载（旧文件不存在则删除新文件、不加载）；安装的文件登记为 owned `proxy-config`（内容摘要）。Caddy 只是适配器，不持有任何凭据 |
 | `state.*`（只读） | unit 状态、进程、端口、passwd、group、owned 列表与偏差、`fs_items` |
 | `events.fetch`、`events.ack` | 取发件箱，确认游标 |
 | `link.*` | 链路密钥轮换、链路证书签发与吊销（只有 `local-root` 能签发 CTL 服务自己的证书） |

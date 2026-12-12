@@ -1,0 +1,39 @@
+package caddy
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+)
+
+func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
+	cfg := gateway.Config{Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"}, Sites: []gateway.Site{{
+		Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl",
+		Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}, {Path: "/grafana", Upstream: "127.0.0.1:3000"}},
+	}}}
+	out, err := Renderer{}.Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\nctl.example.org {\n" +
+		"\ttls {$CREDENTIALS_DIRECTORY}/cert-ctl.crt {$CREDENTIALS_DIRECTORY}/cert-ctl.key\n" +
+		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
+		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n"
+	if string(out) != want {
+		t.Fatalf("render:\n%s\nwant:\n%s", out, want)
+	}
+	for _, s := range []string{"forward_auth", "header_up", "tls_client_auth", "admin"} {
+		if strings.Contains(string(out), s) {
+			t.Errorf("gateway config carries %s", s)
+		}
+	}
+	cfg.Console = gateway.Console{}
+	if _, err := (Renderer{}).Render(cfg); err == nil {
+		t.Error("console route without the CTL service accepted")
+	}
+	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
+	if _, err := (Renderer{}).Render(cfg); err == nil {
+		t.Error("non-loopback CTL service address accepted")
+	}
+}

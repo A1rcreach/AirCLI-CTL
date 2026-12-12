@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3280
+      "loc": 3281
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3143
+      "loc": 3158
     },
     {
       "level": 1,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1267
+      "loc": 1278
     },
     {
       "level": 3,
@@ -59,8 +59,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 37,
-      "loc": 7126
+      "packages": 38,
+      "loc": 7161
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 14656
+      "loc": 14702
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 855
+      "loc": 866
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 710,
+      "loc": 721,
       "testLoc": 97,
       "files": [
         {
@@ -129,7 +129,7 @@
         },
         {
           "name": "control.go",
-          "loc": 111
+          "loc": 124
         },
         {
           "name": "credexec.go",
@@ -141,7 +141,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 340
+          "loc": 338
         },
         {
           "name": "local.go",
@@ -201,8 +201,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 191.2,
-      "y": 71.5,
+      "x": 192.3,
+      "y": 72,
       "z": 282
     },
     {
@@ -223,8 +223,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 158.2,
-      "y": 90.6,
+      "x": 159.3,
+      "y": 91.1,
       "z": 282
     },
     {
@@ -245,8 +245,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 158.2,
-      "y": 52.5,
+      "x": 159.3,
+      "y": 53,
       "z": 282
     },
     {
@@ -256,19 +256,19 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/caddy",
-      "doc": "Package caddy is the gateway module's adapter for Caddy: it implements port.GatewayRuntime by translating the gateway model into a Caddyfile and driving Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
-      "loc": 142,
-      "testLoc": 91,
+      "doc": "Package caddy is the daemon's adapter for Caddy: it implements port.GatewayRuntime for the proxy.apply executor — it puts the fixed management endpoint in front of the site blocks the CTL service rendered and drives Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
+      "loc": 108,
+      "testLoc": 66,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 142
+          "loc": 108
         }
       ],
-      "imports": 3,
+      "imports": 2,
       "importedBy": 2,
-      "x": 143.6,
-      "y": 114.5,
+      "x": 144.6,
+      "y": 115.3,
       "z": 282
     },
     {
@@ -289,8 +289,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 107.4,
-      "y": 149,
+      "x": 108.1,
+      "y": 150,
       "z": 282
     },
     {
@@ -311,8 +311,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 63.2,
-      "y": 172.5,
+      "x": 63.6,
+      "y": 173.6,
       "z": 282
     },
     {
@@ -333,8 +333,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 14.3,
-      "y": 183.1,
+      "x": 14.4,
+      "y": 184.4,
       "z": 282
     },
     {
@@ -355,8 +355,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -35.6,
-      "y": 180.2,
+      "x": -35.9,
+      "y": 181.4,
       "z": 282
     },
     {
@@ -377,8 +377,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -82.9,
-      "y": 163.9,
+      "x": -83.5,
+      "y": 165,
       "z": 282
     },
     {
@@ -399,8 +399,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -124,
-      "y": 135.4,
+      "x": -124.9,
+      "y": 136.4,
       "z": 282
     },
     {
@@ -421,8 +421,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -156,
-      "y": 97,
+      "x": -157.1,
+      "y": 97.6,
       "z": 282
     },
     {
@@ -443,8 +443,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -176.4,
-      "y": 51.3,
+      "x": -177.6,
+      "y": 51.6,
       "z": 282
     },
     {
@@ -465,7 +465,7 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -183.7,
+      "x": -184.9,
       "y": 1.8,
       "z": 282
     },
@@ -487,8 +487,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -177.3,
-      "y": -47.8,
+      "x": -178.6,
+      "y": -48.2,
       "z": 282
     },
     {
@@ -509,8 +509,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -157.9,
-      "y": -93.9,
+      "x": -158.9,
+      "y": -94.5,
       "z": 282
     },
     {
@@ -521,7 +521,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 696,
+      "loc": 639,
       "testLoc": 161,
       "files": [
         {
@@ -534,16 +534,16 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 465
+          "loc": 408
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 7,
+      "imports": 6,
       "importedBy": 3,
-      "x": -126.7,
-      "y": -133,
+      "x": -127.5,
+      "y": -133.9,
       "z": 282
     },
     {
@@ -564,8 +564,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -86.1,
-      "y": -162.2,
+      "x": -86.7,
+      "y": -163.4,
       "z": 282
     },
     {
@@ -586,8 +586,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -39.1,
-      "y": -179.4,
+      "x": -39.4,
+      "y": -180.7,
       "z": 282
     },
     {
@@ -608,8 +608,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 10.7,
-      "y": -183.4,
+      "x": 10.8,
+      "y": -184.6,
       "z": 282
     },
     {
@@ -630,8 +630,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 59.8,
-      "y": -173.7,
+      "x": 60.2,
+      "y": -174.9,
       "z": 282
     },
     {
@@ -652,8 +652,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 104.4,
-      "y": -151.1,
+      "x": 105.2,
+      "y": -152.1,
       "z": 282
     },
     {
@@ -674,8 +674,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 141.3,
-      "y": -117.3,
+      "x": 142.3,
+      "y": -118.1,
       "z": 282
     },
     {
@@ -696,8 +696,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": 167.7,
-      "y": -74.8,
+      "x": 168.9,
+      "y": -75.3,
       "z": 282
     },
     {
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2374,
+      "loc": 2389,
       "testLoc": 135,
       "files": [
         {
@@ -717,7 +717,7 @@
         },
         {
           "name": "events.go",
-          "loc": 71
+          "loc": 76
         },
         {
           "name": "forward.go",
@@ -725,7 +725,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 57
+          "loc": 56
         },
         {
           "name": "identity.go",
@@ -745,7 +745,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 331
+          "loc": 342
         },
         {
           "name": "plane.go",
@@ -806,8 +806,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 110.1,
-      "y": 113.3,
+      "x": 112.9,
+      "y": 116.2,
       "z": 384
     },
     {
@@ -835,8 +835,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 100.7,
-      "y": 259.1,
+      "x": 103.6,
+      "y": 266.6,
       "z": 396
     },
     {
@@ -860,36 +860,10 @@
         }
       ],
       "imports": 1,
-      "importedBy": 3,
+      "importedBy": 2,
       "x": 38,
       "y": 0,
       "z": 360
-    },
-    {
-      "id": "internal/app/gateway",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/gateway",
-      "doc": "Package gateway is the gateway module's use cases: it stores the sites (host names, routes, upstreams), renders them through the gateway runtime (adapter/caddy is the one implementation), installs the configuration as a journal operation and loads it into the running gateway through the runtime's management interface (no restart).",
-      "loc": 283,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "gateway.go",
-          "loc": 223
-        },
-        {
-          "name": "unit.go",
-          "loc": 60
-        }
-      ],
-      "imports": 8,
-      "importedBy": 3,
-      "x": 38.7,
-      "y": 153.2,
-      "z": 384
     },
     {
       "id": "internal/app/install",
@@ -899,12 +873,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 720,
-      "testLoc": 250,
+      "loc": 709,
+      "testLoc": 248,
       "files": [
         {
           "name": "config.go",
-          "loc": 276
+          "loc": 265
         },
         {
           "name": "errors.go",
@@ -921,8 +895,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -43.1,
-      "y": 152,
+      "x": 32.1,
+      "y": 158.8,
       "z": 384
     },
     {
@@ -954,7 +928,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 7,
+      "importedBy": 6,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -992,7 +966,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 13,
+      "importedBy": 12,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1027,8 +1001,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -113.3,
-      "y": 110.1,
+      "x": -58.8,
+      "y": 150.9,
       "z": 384
     },
     {
@@ -1053,8 +1027,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -153.2,
-      "y": 38.7,
+      "x": -131.1,
+      "y": 95.2,
       "z": 384
     },
     {
@@ -1075,8 +1049,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -152,
-      "y": -43.1,
+      "x": -161.7,
+      "y": 9.2,
       "z": 384
     },
     {
@@ -1097,8 +1071,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -110.1,
-      "y": -113.3,
+      "x": -141,
+      "y": -79.7,
       "z": 384
     },
     {
@@ -1109,7 +1083,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 1671,
+      "loc": 1780,
       "testLoc": 0,
       "files": [
         {
@@ -1129,6 +1103,10 @@
           "loc": 192
         },
         {
+          "name": "proxy.go",
+          "loc": 109
+        },
+        {
           "name": "secrets.go",
           "loc": 246
         },
@@ -1143,8 +1121,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -38.7,
-      "y": -153.2,
+      "x": -75.6,
+      "y": -143.3,
       "z": 384
     },
     {
@@ -1165,8 +1143,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 43.1,
-      "y": -152,
+      "x": 13.9,
+      "y": -161.4,
       "z": 384
     },
     {
@@ -1187,8 +1165,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 113.3,
-      "y": -110.1,
+      "x": 99,
+      "y": -128.3,
       "z": 384
     },
     {
@@ -1213,8 +1191,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 153.2,
-      "y": -38.7,
+      "x": 152.6,
+      "y": -54.4,
       "z": 384
     },
     {
@@ -1225,7 +1203,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 558,
+      "loc": 553,
       "testLoc": 258,
       "files": [
         {
@@ -1238,10 +1216,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 366
+          "loc": 361
         }
       ],
-      "imports": 19,
+      "imports": 18,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1374,8 +1352,30 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 207.7,
-      "y": -26.8,
+      "x": 213,
+      "y": -27,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/caddy",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package caddy renders the gateway model into Caddyfile site blocks for the CTL service's gateway module (port.GatewayRenderer).",
+      "loc": 60,
+      "testLoc": 39,
+      "files": [
+        {
+          "name": "caddy.go",
+          "loc": 60
+        }
+      ],
+      "imports": 2,
+      "importedBy": 2,
+      "x": 192.2,
+      "y": 1.6,
       "z": 282
     },
     {
@@ -1396,8 +1396,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 182.2,
-      "y": 23.2,
+      "x": 183.5,
+      "y": 23.4,
       "z": 282
     },
     {
@@ -1418,8 +1418,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 181.7,
-      "y": -0.8,
+      "x": 158.7,
+      "y": -9.3,
       "z": 282
     },
     {
@@ -1440,8 +1440,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 155.7,
-      "y": -26.8,
+      "x": 158.7,
+      "y": -44.6,
       "z": 282
     },
     {
@@ -1452,12 +1452,16 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1440,
+      "loc": 1506,
       "testLoc": 128,
       "files": [
         {
           "name": "account.go",
           "loc": 78
+        },
+        {
+          "name": "gateway.go",
+          "loc": 66
         },
         {
           "name": "identity.go",
@@ -1491,10 +1495,10 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 3,
-      "x": 181.7,
-      "y": -52.8,
+      "x": 192.2,
+      "y": -55.5,
       "z": 282
     },
     {
@@ -1527,8 +1531,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 234,
-      "y": 43.1,
+      "x": 243.8,
+      "y": 36.7,
       "z": 384
     },
     {
@@ -1553,8 +1557,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 229.1,
-      "y": 71.2,
+      "x": 239.1,
+      "y": 64.7,
       "z": 384
     },
     {
@@ -1575,8 +1579,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 214.8,
-      "y": 95.8,
+      "x": 225.6,
+      "y": 89.6,
       "z": 384
     },
     {
@@ -1601,8 +1605,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 193,
-      "y": 114.1,
+      "x": 204.8,
+      "y": 108.7,
       "z": 396
     },
     {
@@ -1623,8 +1627,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 166.2,
-      "y": 123.9,
+      "x": 178.9,
+      "y": 120.1,
       "z": 384
     },
     {
@@ -1645,8 +1649,30 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 137.8,
-      "y": 123.9,
+      "x": 150.7,
+      "y": 122.4,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/gateway",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db, renders them with the console route (port.GatewayRenderer; Caddy is the one adapter) and sends the result to the daemon as a plan (proxy.apply), which validates, installs and loads it or rolls the previous configuration back.",
+      "loc": 226,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "gateway.go",
+          "loc": 226
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": 123.2,
+      "y": 115.5,
       "z": 384
     },
     {
@@ -1675,8 +1701,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 111,
-      "y": 114.1,
+      "x": 99.5,
+      "y": 100,
       "z": 384
     },
     {
@@ -1701,8 +1727,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 89.2,
-      "y": 95.8,
+      "x": 82.1,
+      "y": 77.7,
       "z": 384
     },
     {
@@ -1722,9 +1748,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 18,
-      "x": 74.9,
-      "y": 71.2,
+      "importedBy": 19,
+      "x": 73,
+      "y": 50.9,
       "z": 360
     },
     {
@@ -1745,8 +1771,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 70,
-      "y": 43.1,
+      "x": 73,
+      "y": 22.6,
       "z": 384
     },
     {
@@ -1767,8 +1793,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 74.9,
-      "y": 15.1,
+      "x": 82.1,
+      "y": -4.2,
       "z": 384
     },
     {
@@ -1813,8 +1839,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 89.2,
-      "y": -9.6,
+      "x": 99.5,
+      "y": -26.5,
       "z": 384
     },
     {
@@ -1843,8 +1869,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 111,
-      "y": -27.9,
+      "x": 123.2,
+      "y": -42,
       "z": 384
     },
     {
@@ -1889,8 +1915,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 137.8,
-      "y": -37.6,
+      "x": 150.7,
+      "y": -49,
       "z": 384
     },
     {
@@ -1911,8 +1937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 166.2,
-      "y": -37.6,
+      "x": 178.9,
+      "y": -46.6,
       "z": 384
     },
     {
@@ -1933,8 +1959,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 193,
-      "y": -27.9,
+      "x": 204.8,
+      "y": -35.3,
       "z": 384
     },
     {
@@ -1963,8 +1989,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 214.8,
-      "y": -9.6,
+      "x": 225.6,
+      "y": -16.1,
       "z": 384
     },
     {
@@ -1975,12 +2001,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 294,
+      "loc": 304,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 199
+          "loc": 209
         },
         {
           "name": "classes.go",
@@ -1995,10 +2021,10 @@
           "loc": 34
         }
       ],
-      "imports": 20,
+      "imports": 22,
       "importedBy": 2,
-      "x": 229.1,
-      "y": 15.1,
+      "x": 239.1,
+      "y": 8.8,
       "z": 408
     },
     {
@@ -2019,8 +2045,30 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 137.3,
-      "y": 35.2,
+      "x": 139.1,
+      "y": 34.3,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/gateway",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the CTL service.",
+      "loc": 173,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "gateway.go",
+          "loc": 173
+        }
+      ],
+      "imports": 1,
+      "importedBy": 7,
+      "x": 131.3,
+      "y": 63.3,
       "z": 102
     },
     {
@@ -2045,8 +2093,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 128.7,
-      "y": 64.4,
+      "x": 110.1,
+      "y": 84.5,
       "z": 102
     },
     {
@@ -2067,8 +2115,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": 105.7,
-      "y": 84.3,
+      "x": 81.1,
+      "y": 92.3,
       "z": 102
     },
     {
@@ -2093,8 +2141,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 75.6,
-      "y": 88.7,
+      "x": 52.1,
+      "y": 84.5,
       "z": 102
     },
     {
@@ -2118,9 +2166,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 20,
-      "x": 47.9,
-      "y": 76,
+      "importedBy": 21,
+      "x": 30.8,
+      "y": 63.3,
       "z": 102
     },
     {
@@ -2141,8 +2189,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 31.5,
-      "y": 50.4,
+      "x": 23.1,
+      "y": 34.3,
       "z": 102
     },
     {
@@ -2163,8 +2211,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 31.5,
-      "y": 20,
+      "x": 30.8,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -2197,8 +2245,8 @@
       ],
       "imports": 3,
       "importedBy": 5,
-      "x": 47.9,
-      "y": -5.6,
+      "x": 52.1,
+      "y": -16,
       "z": 102
     },
     {
@@ -2219,8 +2267,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 75.6,
-      "y": -18.2,
+      "x": 81.1,
+      "y": -23.7,
       "z": 102
     },
     {
@@ -2241,8 +2289,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 105.7,
-      "y": -13.9,
+      "x": 110.1,
+      "y": -16,
       "z": 102
     },
     {
@@ -2267,8 +2315,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 128.7,
-      "y": 6,
+      "x": 131.3,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -2279,12 +2327,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 532,
+      "loc": 556,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
           "loc": 26
+        },
+        {
+          "name": "gateway.go",
+          "loc": 23
         },
         {
           "name": "hosts.go",
@@ -2316,7 +2368,7 @@
         },
         {
           "name": "port.go",
-          "loc": 96
+          "loc": 97
         },
         {
           "name": "secret.go",
@@ -2335,8 +2387,8 @@
           "loc": 35
         }
       ],
-      "imports": 6,
-      "importedBy": 23,
+      "imports": 7,
+      "importedBy": 25,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2445,9 +2497,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 16,
-      "x": 46.7,
-      "y": 77.4,
+      "importedBy": 15,
+      "x": 40.1,
+      "y": 78.4,
       "z": 102
     },
     {
@@ -2468,8 +2520,8 @@
       ],
       "imports": 2,
       "importedBy": 7,
-      "x": -7.8,
-      "y": 90.1,
+      "x": -19.7,
+      "y": 85.8,
       "z": 102
     },
     {
@@ -2490,30 +2542,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -59.2,
-      "y": 68.3,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/gateway",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/gateway",
-      "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the CTL service.",
-      "loc": 173,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "gateway.go",
-          "loc": 173
-        }
-      ],
-      "imports": 1,
-      "importedBy": 6,
-      "x": -88.1,
-      "y": 20.5,
+      "x": -70.2,
+      "y": 53.1,
       "z": 102
     },
     {
@@ -2534,8 +2564,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": -83.3,
-      "y": -35.2,
+      "x": -87.9,
+      "y": -4.5,
       "z": 102
     },
     {
@@ -2568,8 +2598,8 @@
       ],
       "imports": 3,
       "importedBy": 14,
-      "x": -46.7,
-      "y": -77.4,
+      "x": -64.4,
+      "y": -59.9,
       "z": 102
     },
     {
@@ -2594,8 +2624,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": 7.8,
-      "y": -90.1,
+      "x": -10.8,
+      "y": -87.3,
       "z": 102
     },
     {
@@ -2616,8 +2646,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 59.2,
-      "y": -68.3,
+      "x": 47.8,
+      "y": -73.9,
       "z": 102
     },
     {
@@ -2638,8 +2668,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 88.1,
-      "y": -20.5,
+      "x": 84.1,
+      "y": -25.8,
       "z": 102
     },
     {
@@ -2694,7 +2724,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 735,
+      "loc": 722,
       "testLoc": 0,
       "files": [
         {
@@ -2723,7 +2753,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 37
+          "loc": 25
         },
         {
           "name": "host.go",
@@ -2755,7 +2785,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 146
+          "loc": 145
         },
         {
           "name": "units.go",
@@ -2766,8 +2796,8 @@
           "loc": 54
         }
       ],
-      "imports": 5,
-      "importedBy": 39,
+      "imports": 4,
+      "importedBy": 38,
       "x": -30,
       "y": 0,
       "z": 180
@@ -3186,12 +3216,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 476,
-      "testLoc": 3448,
+      "loc": 477,
+      "testLoc": 3474,
       "files": [
         {
           "name": "world.go",
-          "loc": 476
+          "loc": 477
         }
       ],
       "imports": 29,
@@ -3360,10 +3390,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/app/gateway"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/app/install"
     },
     {
@@ -3385,6 +3411,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/adapter/argon2id"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/caddy"
     },
     {
       "from": "cmd/airctl",
@@ -3412,6 +3442,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/domain/service"
     },
     {
@@ -3429,10 +3463,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/domain/access"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/domain/gateway"
     },
     {
       "from": "cmd/airctl",
@@ -3489,10 +3519,6 @@
     {
       "from": "internal/adapter/backend/systemd",
       "to": "internal/port"
-    },
-    {
-      "from": "internal/adapter/caddy",
-      "to": "internal/domain/gateway"
     },
     {
       "from": "internal/adapter/caddy",
@@ -3601,10 +3627,6 @@
     {
       "from": "internal/adapter/sqlite",
       "to": "internal/domain/audit"
-    },
-    {
-      "from": "internal/adapter/sqlite",
-      "to": "internal/domain/gateway"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -3780,38 +3802,6 @@
     },
     {
       "from": "internal/app/event",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/domain/gateway"
-    },
-    {
-      "from": "internal/app/gateway",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/gateway",
       "to": "internal/port"
     },
     {
@@ -4144,10 +4134,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/app/gateway"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/app/journal"
     },
     {
@@ -4227,6 +4213,14 @@
       "to": "internal/control/port"
     },
     {
+      "from": "internal/control/adapter/caddy",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/adapter/caddy",
+      "to": "internal/control/port"
+    },
+    {
       "from": "internal/control/adapter/channel/email",
       "to": "internal/control/domain/notify"
     },
@@ -4253,6 +4247,10 @@
     {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/gateway"
     },
     {
       "from": "internal/control/adapter/sqlite",
@@ -4393,6 +4391,30 @@
     {
       "from": "internal/control/app/feed",
       "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/fault"
     },
     {
       "from": "internal/control/app/identity",
@@ -4712,6 +4734,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/gateway"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/identity"
     },
     {
@@ -4756,11 +4782,19 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/domain/gateway",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/domain/identity",
@@ -4805,6 +4839,10 @@
     {
       "from": "internal/control/port",
       "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/gateway"
     },
     {
       "from": "internal/control/port",
@@ -4891,10 +4929,6 @@
       "to": "internal/validate"
     },
     {
-      "from": "internal/domain/gateway",
-      "to": "internal/validate"
-    },
-    {
       "from": "internal/domain/machine",
       "to": "internal/domain/account"
     },
@@ -4925,10 +4959,6 @@
     {
       "from": "internal/port",
       "to": "internal/domain/audit"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/gateway"
     },
     {
       "from": "internal/port",
@@ -5032,11 +5062,11 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/gateway"
+      "to": "internal/app/wiring"
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/app/wiring"
+      "to": "internal/control/adapter/caddy"
     },
     {
       "from": "internal/testkit/world",
@@ -5060,6 +5090,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/control/port"
     },
     {
@@ -5077,10 +5111,6 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/testkit/world",
-      "to": "internal/domain/gateway"
     },
     {
       "from": "internal/testkit/world",
@@ -5120,9 +5150,9 @@
     }
   ],
   "stats": {
-    "packages": 114,
-    "loc": 38056,
-    "testLoc": 10940,
+    "packages": 115,
+    "loc": 38175,
+    "testLoc": 10978,
     "edges": 466,
     "violations": 0,
     "unassigned": 0

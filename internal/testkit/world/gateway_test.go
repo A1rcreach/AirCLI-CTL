@@ -1,10 +1,13 @@
 package world
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 func site(name string, hosts []string, routes ...api.GatewayRoute) api.GatewaySiteSetParams {
@@ -67,5 +70,35 @@ func TestGatewayApply(t *testing.T) {
 	after, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
 	if string(after) != string(conf) || w.Caddy.Current() != string(conf) {
 		t.Fatalf("configuration not restored:\n%s", after)
+	}
+}
+
+// The daemon's floor for proxy.apply: the fixed target only, site blocks
+// only (no global options, no admin endpoint); the installed file is an
+// owned proxy-config recorded with its digest.
+func TestProxyApplyFloor(t *testing.T) {
+	w := New(t)
+	step := func(target, content string) api.Step {
+		b, _ := json.Marshal(api.ProxyApply{Content: content})
+		return api.Step{Intent: api.IntentProxyApply, Target: target, Payload: b}
+	}
+	for i, s := range []api.Step{
+		step("/etc/passwd", "\nx.example.org {\n}\n"),
+		step("gateway", "{\n\tadmin localhost:2019\n}\n"),
+		step("gateway", "\nx.example.org {\n\tadmin off\n}\n"),
+	} {
+		key := fmt.Sprintf("ctl:proxy-floor-%d", i)
+		if err := w.Daemon(api.OpPlanApply, api.Plan{RequestID: "req-" + key, Key: key, Subject: "gateway", Steps: []api.Step{s}}, nil); err == nil {
+			t.Fatalf("step %d accepted", i)
+		}
+	}
+	if _, _, err := w.Files.ReadFile(GatewayConfig, 1<<20); err == nil {
+		t.Fatal("a refused step installed a configuration")
+	}
+	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
+	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
+	conf, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
+	if it, ok := ownedOf(t, w, GatewayConfig); !ok || it.Kind != string(machine.KindProxyConfig) || it.Digest != machine.Digest(conf) {
+		t.Fatalf("owned %+v %v", it, ok)
 	}
 }

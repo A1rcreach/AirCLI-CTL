@@ -44,6 +44,7 @@ type Tx interface {
 	HostAccountRepo
 	SSHKeyRepo
 	SecretRepo
+	GatewayRepo
 }
 
 // CursorRepo keeps how far the CTL service has read a stream of the

@@ -37,14 +37,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	gatewayapp "github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
@@ -145,7 +143,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	}
 	if g := cfg.Gateway; g != nil {
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
-		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}, Unit: g.Unit}
+		deps.GatewayUnit = g.Unit
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

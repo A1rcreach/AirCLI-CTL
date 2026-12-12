@@ -68,4 +68,9 @@ const (
 	EventSecretRotated = "secret.rotated"
 	EventSecretDeleted = "secret.deleted"
 	EventSecretPruned  = "secret.pruned"
+	// gateway module (control/app/gateway)
+	EventGatewaySiteSet    = "gateway.site.set"
+	EventGatewaySiteDelete = "gateway.site.delete"
+	EventGatewayApplied    = "gateway.applied"
+	EventGatewayRestarted  = "gateway.restarted"
 )

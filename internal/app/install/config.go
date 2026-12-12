@@ -57,15 +57,14 @@ type RemoteCLIConfig struct {
 // GatewayConfig is the gateway section. Caddy is built in: AdminSocket
 // is its admin API (the rendered configuration keeps it there); Config is
 // the Caddyfile Caddy starts from (its directory must belong to the
-// gateway account); the console route reaches the CTL service at exactly
-// one of ConsoleSocket or ConsoleAddr.
+// gateway account). Where the console route reaches the CTL service is
+// the CTL service's own configuration (its listener).
 type GatewayConfig struct {
 	AdminSocket string `json:"admin_socket"`
 	Config      string `json:"config"`
-	// Unit is the gateway program's systemd unit (gateway status/restart).
-	Unit          string `json:"unit"`
-	ConsoleSocket string `json:"console_socket,omitempty"`
-	ConsoleAddr   string `json:"console_addr,omitempty"`
+	// Unit is the gateway program's systemd unit (state.host reports it to
+	// the CTL service, which restarts it with unit.restart).
+	Unit string `json:"unit"`
 }
 
 // WebConfig is the web section: the CTL service's account, the session
@@ -182,16 +181,6 @@ func (c Config) Validate() error {
 		bad("gateway.admin_socket", validate.AbsPath(g.AdminSocket))
 		bad("gateway.config", validate.AbsPath(g.Config))
 		bad("gateway.unit", validate.UnitName(g.Unit))
-		switch {
-		case (g.ConsoleSocket == "") == (g.ConsoleAddr == ""):
-			bad("gateway", fmt.Errorf("set exactly one of console_socket and console_addr"))
-		case g.ConsoleSocket != "":
-			bad("gateway.console_socket", validate.AbsPath(g.ConsoleSocket))
-		default:
-			if ap, err := netip.ParseAddrPort(g.ConsoleAddr); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
-				bad("gateway.console_addr", fmt.Errorf("want a loopback address:port"))
-			}
-		}
 	}
 	if _, ok := LogLevels[c.Log.Level]; !ok {
 		bad("log.level", fmt.Errorf("%q: want debug, info, warn or error", c.Log.Level))

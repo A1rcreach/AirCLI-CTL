@@ -86,17 +86,15 @@ func TestGatewaySection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","gateway":`
-	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","unit":"caddy.service","console_socket":"/run/airctl-ctl/http.sock"}`
+	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","unit":"caddy.service"}`
 	if _, err := ParseConfig([]byte(full + ok + "}")); err != nil {
 		t.Fatalf("valid gateway section refused: %v", err)
 	}
 	for name, g := range map[string]string{
-		"both console targets": strings.Replace(ok, "}", `,"console_addr":"127.0.0.1:8099"}`, 1),
-		"no console target":    strings.Replace(ok, `,"console_socket":"/run/airctl-ctl/http.sock"`, "", 1),
-		"public console addr":  strings.Replace(ok, `"console_socket":"/run/airctl-ctl/http.sock"`, `"console_addr":"0.0.0.0:8099"`, 1),
-		"relative admin":       strings.Replace(ok, "/run/caddy/admin.sock", "admin.sock", 1),
-		"no admin socket":      strings.Replace(ok, `"admin_socket":"/run/caddy/admin.sock",`, "", 1),
-		"unknown field":        strings.Replace(ok, "{", `{"caddy":"/usr/bin/caddy",`, 1),
+		"console socket (the CTL service's)": strings.Replace(ok, "}", `,"console_socket":"/run/airctl-ctl/http.sock"}`, 1),
+		"relative admin":                     strings.Replace(ok, "/run/caddy/admin.sock", "admin.sock", 1),
+		"no admin socket":                    strings.Replace(ok, `"admin_socket":"/run/caddy/admin.sock",`, "", 1),
+		"unknown field":                      strings.Replace(ok, "{", `{"caddy":"/usr/bin/caddy",`, 1),
 	} {
 		if _, err := ParseConfig([]byte(full + g + "}")); err == nil {
 			t.Errorf("%s: accepted", name)

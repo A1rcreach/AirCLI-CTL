@@ -12,15 +12,18 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
+// The gateway of the acceptance config (the daemon's: admin socket, file,
+// unit). The CTL service renders the sites; its console route reaches the
+// CTL service's own HTTP listener (ctlHTTPAddr).
+//
 // The gateway of the acceptance config: Caddy's admin API is fakecaddy on
 // a unix socket (no Caddy in the harness); the daemon drives it exactly as
 // it would drive Caddy (POST /adapt, POST /load).
 const (
-	gwUser    = "caddyacc"
-	gwDir     = "/etc/caddy-acc"
-	gwConfig  = gwDir + "/airctl.caddyfile"
-	gwAdmin   = "/run/caddy-acc/admin.sock"
-	gwConsole = "/run/airctl-ctl/http.sock"
+	gwUser   = "caddyacc"
+	gwDir    = "/etc/caddy-acc"
+	gwConfig = gwDir + "/airctl.caddyfile"
+	gwAdmin  = "/run/caddy-acc/admin.sock"
 )
 
 var gwCaddy *fakecaddy.Admin
@@ -40,7 +43,7 @@ func TestG_GatewayApplyLoadsThroughCaddyAdmin(t *testing.T) {
 	ok(t, "adm1", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "apply", "--yes")
 	conf := readFile(t, gwConfig)
-	if !strings.Contains(conf, "admin unix/"+gwAdmin) || !strings.Contains(conf, "reverse_proxy unix/"+gwConsole) {
+	if !strings.Contains(conf, "admin unix/"+gwAdmin) || !strings.Contains(conf, "reverse_proxy "+ctlHTTPAddr) {
 		t.Fatalf("installed configuration:\n%s", conf)
 	}
 	if gwCaddy.Current() != conf {

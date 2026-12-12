@@ -51,6 +51,7 @@ const (
 	IntentSecretSeal       Intent = "secret.version.seal"
 	IntentSecretRemove     Intent = "secret.version.remove"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
+	IntentProxyApply       Intent = "proxy.apply"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -58,7 +59,7 @@ const (
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
-	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentSshdFragment}
+	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentSshdFragment, IntentProxyApply}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -263,6 +264,16 @@ type ServiceBackup struct {
 // SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
 // service rendered.
 type SshdFragment struct {
+	Content string `json:"content"`
+}
+
+// ProxyMaxContent bounds the site blocks of a proxy.apply step.
+const ProxyMaxContent = 1 << 20
+
+// ProxyApply is the payload of proxy.apply: the gateway configuration's
+// site blocks as the CTL service rendered them (the daemon adds the
+// management endpoint).
+type ProxyApply struct {
 	Content string `json:"content"`
 }
 

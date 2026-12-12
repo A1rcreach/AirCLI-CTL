@@ -17,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
@@ -80,11 +79,11 @@ type Deps struct {
 	CTLUnit string
 	// DaemonUnit is the daemon's own unit; plans may not touch it.
 	DaemonUnit string
-	// GatewayRuntime is the gateway program's executor (nil: the gateway
-	// is not configured and gateway.apply is unsupported); Gateway names
-	// the CTL service's address.
+	// GatewayRuntime is the gateway program as the proxy.apply executor
+	// drives it (nil: the gateway is not configured and proxy.apply is
+	// refused); GatewayUnit is its systemd unit (state.host reports it).
 	GatewayRuntime port.GatewayRuntime
-	Gateway        gateway.Settings
+	GatewayUnit    string
 }
 
 // App is the composed application.
@@ -134,11 +133,6 @@ func Build(d Deps) (*App, error) {
 		{svcregistry.Contract, func(*registry) any {
 			return &svcregistry.Registry{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx })}
 		}},
-		{gateway.Contract, func(r *registry) any {
-			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
-				Files: d.Files, Units: d.Units, Settings: d.Gateway}
-		}},
 		{sshd.Contract, func(*registry) any { return sshdMachine }},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
@@ -149,7 +143,7 @@ func Build(d Deps) (*App, error) {
 			return &observe.Module{Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": d.Gateway.Unit}}}
+					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": d.GatewayUnit}}}
 		}},
 		{outbox.Contract, func(r *registry) any {
 			return &outbox.Module{Log: need[outbox.Log](r, "event.log")}
@@ -167,6 +161,7 @@ func Build(d Deps) (*App, error) {
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock},
+					&plan.Proxy{Runtime: d.GatewayRuntime, Files: d.Files},
 					sshdMachine}}
 		}},
 		{system.Contract, func(r *registry) any {

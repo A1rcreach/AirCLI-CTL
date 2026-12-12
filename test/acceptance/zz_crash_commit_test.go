@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -440,6 +441,41 @@ func TestCR_CTLSecretCrash(t *testing.T) {
 					}
 				})
 			}
+		}
+	})
+}
+
+// gateway.apply runs in the CTL service: it renders the sites and dies
+// before or after the proxy.apply plan. The request is settled and the
+// installed configuration agrees with it.
+func TestCR_CTLGatewayCrash(t *testing.T) {
+	withCrashCTL(t, func() {
+		defer q("gateway", "site", "delete", "crctlg")
+		for _, point := range []string{"before", "after"} {
+			t.Run("gateway.apply/"+point, func(t *testing.T) {
+				committed := point == "after"
+				gwCaddy.SetFail(false)
+				_ = os.Remove(gwConfig)
+				host := "crctlg-" + point + ".example.org"
+				q("gateway", "site", "set", "crctlg", "--host", host, "--route", "/=console")
+				head := auditHead(t)
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				r := as("adm1", "gateway", "apply", "--yes")
+				_ = os.Remove(crashFile)
+				if r.Code == 0 {
+					t.Fatalf("gateway.apply succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+				}
+				ctlRestart(t)
+				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+					return d.Op == string(api.OpGatewayApply) && d.User == "adm1"
+				}), committed)
+				cur, _ := os.ReadFile(gwConfig)
+				if strings.Contains(string(cur), host) != committed || (committed && gwCaddy.Current() != string(cur)) {
+					t.Fatalf("configuration %q, committed=%v", cur, committed)
+				}
+			})
 		}
 	})
 }

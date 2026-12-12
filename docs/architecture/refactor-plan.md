@@ -704,6 +704,15 @@ flowchart TD
 - world `forward_test` 改用 `apt.install`（仍留在守护进程、需要转发授权）。
 - 崩溃点可按变更类别限定（`ctl.plan:before:service`，只在 crashtest 构建里）：rotate 自己的 seal plan 现在先经过 ctl.plan，`TestCR_CTLRedeliverCrash` 只让重投递（service 类别）的 plan 崩溃。重投递的 plan 之前崩溃时，重启后的 Settle 从待重投递记录续上，`TestCR_CTLRedeliverCrash` 断言崩溃后自动投递当前版本。生成密钥的文件名改为 `<名字前 32 字节>-<UTC 秒>-<8 位随机十六进制>`，同一秒生成两次不再冲突（`TestGenerateTwiceInOneSecond`），崩溃测试不再等待。
 
+### 15.16 gateway 批次：网关业务迁入 CTL <a id="t-gateway"></a>
+
+- 业务数据：ctl.db `gateway_sites`，由 CTL `control/app/gateway` 读写；纯模型 `domain/gateway` 移到 `control/domain/gateway`。守护进程 `app/gateway`、`port.GatewayRepo`、`gateway_sites` 表与 `gateway.*` 操作全部删除（`gateway.` 归入控制面模块前缀）。
+- 渲染在 CTL：`control/adapter/caddy` 的 `Renderer` 只渲染站点块（普通反向代理，不含 admin、全局块和任何凭据），由组装处注入（`Deps.Renderer`）。控制台路由的上游来自 CTL 自己的监听配置（`listen`：unix → socket，tcp → 地址），作为渲染输入；守护进程配置 `gateway` 段去掉 `console_socket` / `console_addr`，只剩 `admin_socket`、`config`、`unit`。
+- `gateway.apply`：渲染 → `Planner.Apply` 发一个 `proxy.apply` 步骤（daemon-spi 7.2）。安全底线在守护进程 `plan.Proxy` 执行器：target 固定、路径来自自己的配置、拒绝全局块与 admin 指令、大小上限、固定 admin 头（`caddy.Runtime.Compose`）、先 `/adapt` 校验再替换、撤销恢复旧文件并重新加载、owned `proxy-config` 摘要。测试：`TestProxyApplyFloor`、`TestComposeFixesTheAdminEndpoint`、`TestRenderIsPlainProxyWithoutCredentials`。
+- `gateway.restart`：CTL 发 `unit.restart` 计划（已有 `plan.Units` 执行器，D-Bus，无撤销），unit 名来自 `state.host` 的 `Units["gateway"]`；回复 `OpResult`，unit 已以新进程运行后才回复。“先回执后重启”只留给 CTL 服务重启自己（`system.ctl.restart`）；`gateway.restart_failed` 通知随之删除，失败直接作为请求错误（`AIR-UNIT`）返回。`gateway.status` 去掉重启次数，unit 状态经 `state.units` 读取。
+- 崩溃覆盖：守护进程崩溃表新增 `proxy` 帧（原始 proxy.apply 计划）planned/prepared/applied；原 gateway.site.set、gateway.site.delete、gateway.apply、gateway.restart 四个守护进程用例删除。CTL 侧 `TestCR_CTLGatewayCrash`：gateway.apply 在 ctl.plan before/after 崩溃，请求被结算，安装的配置与结算结果一致（gateway.apply 没有 pending 变更，没有 commit 点）。
+- 跳过 6 → 1：gateway.site.set、gateway.site.delete 的 prepared/applied 四个跳过消失——它们是只改库的守护进程操作，没有 prepared/applied 点，现在是 CTL 操作；gateway.restart/applied 消失——守护进程操作删除，重启改用已有 unit.restart（崩溃表 restart 帧已覆盖三个阶段）。剩下的是 system.ctl.restart/applied（先回执后重启，没有 applied 步骤）。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

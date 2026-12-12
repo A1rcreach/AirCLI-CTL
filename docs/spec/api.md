@@ -52,12 +52,6 @@
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
-| `gateway.apply` | admin-only | 写（journal） | `{}` |
-| `gateway.restart` | admin-only | 写（journal） | `{}` |
-| `gateway.site.delete` | admin-only | 写（journal） | `{name}` |
-| `gateway.site.list` | public-read |  | `{}` |
-| `gateway.site.set` | admin-only | 写（journal） | `{site}` |
-| `gateway.status` | public-read |  | `{}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
@@ -90,6 +84,12 @@
 |---|---|---|---|
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
+| `gateway.apply` | admin-only | 写 | `{}` |
+| `gateway.restart` | admin-only | 写 | `{}` |
+| `gateway.site.delete` | admin-only | 写 | `{name}` |
+| `gateway.site.list` | public-read |  | `{}` |
+| `gateway.site.set` | admin-only | 写 | `{site}` |
+| `gateway.status` | public-read |  | `{}` |
 | `group.add_member` | admin-only | 写 | `{group, user}` |
 | `group.create` | admin-only | 写 | `{name}` |
 | `group.delete` | admin-only | 写 | `{name}` |

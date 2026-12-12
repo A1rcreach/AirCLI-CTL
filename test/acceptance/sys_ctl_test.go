@@ -74,7 +74,8 @@ func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
 
 // SYS-BUILTIN: the built-in overview lists the CTL service and the
 // gateway with their managing commands; gateway status shows the real
-// unit and gateway restart restarts it after the receipt.
+// unit and gateway restart restarts it through a unit.restart plan,
+// answering once the unit runs with a new main process.
 func TestSYS_BuiltinServices(t *testing.T) {
 	units, before := placeholder(t, gwUnit)
 	l := decode[api.BuiltinListResult](t, ok(t, "bob", "service", "builtin", "list"))
@@ -86,5 +87,10 @@ func TestSYS_BuiltinServices(t *testing.T) {
 		t.Fatalf("gateway status %+v", st)
 	}
 	deny(t, api.CodeDenied, "bob", "gateway", "restart", "--yes")
-	restartedAfterReceipt(t, units, gwUnit, before, ok(t, "root", "gateway", "restart", "--yes"))
+	if r := decode[api.OpResult](t, ok(t, "root", "gateway", "restart", "--yes")); r.OpID == "" {
+		t.Fatalf("restart %+v", r)
+	}
+	if st, err := units.Status(context.Background(), gwUnit); err != nil || st.ActiveState != "active" || st.MainPID == 0 || st.MainPID == before {
+		t.Fatalf("%s after restart: %+v %v (main pid before %d)", gwUnit, st, err, before)
+	}
 }

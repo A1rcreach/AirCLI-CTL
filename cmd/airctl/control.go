@@ -7,6 +7,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
+
+	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 
@@ -49,7 +53,7 @@ func assembleControl(cfg ctlserver.Config, db *ctlsqlite.DB, link ctlserver.Link
 	webTTL, remoteTTL := cfg.SessionTTLs()
 	return ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: argon2id.New(gen), Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: &ctlserver.Daemon{Link: link}, Channels: chans, Log: log,
-		ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 }
@@ -108,4 +112,13 @@ func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, 
 		}
 	}()
 	return nil
+}
+
+// console is where the gateway's console route reaches this service: its
+// own HTTP listener.
+func console(l ctlserver.ListenConfig) dgw.Console {
+	if l.Mode == ctlserver.ModeTCP {
+		return dgw.Console{Addr: l.Addr}
+	}
+	return dgw.Console{Socket: l.Path}
 }

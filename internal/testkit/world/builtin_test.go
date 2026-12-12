@@ -30,24 +30,17 @@ func TestBuiltinServices(t *testing.T) {
 	if st.Unit != GatewayUnit || st.Sites != 0 {
 		t.Fatalf("gateway status %+v", st)
 	}
-	var r api.RestartReceipt
+	// a restart is a plan (unit.restart), answered once the unit runs again
+	var r api.OpResult
 	if err := w.As("bob", api.OpGatewayRestart, api.Empty{}, &r); err == nil {
 		t.Fatal("a member restarted the gateway")
 	}
 	w.Must("alice", api.OpGatewayRestart, api.Empty{}, &r)
-	if r.OpID == "" || r.Unit != GatewayUnit {
-		t.Fatalf("receipt %+v", r)
+	if r.OpID == "" || !slices.Contains(w.Units.CallLog(), "restart "+GatewayUnit) {
+		t.Fatalf("restart %+v calls %v", r, w.Units.CallLog())
 	}
-	waitFor(t, "the gateway restart", func() bool { return slices.Contains(w.Units.CallLog(), "restart "+GatewayUnit) })
-
 	w.Units.FailOn[GatewayUnit] = true
-	w.Must("alice", api.OpGatewayRestart, api.Empty{}, &r)
-	waitFor(t, "the failure notification", func() bool {
-		for _, n := range list(t, w, "alice") {
-			if n.Topic == "gateway.restart_failed" {
-				return true
-			}
-		}
-		return false
-	})
+	if err := w.As("alice", api.OpGatewayRestart, api.Empty{}, nil); Code(err) != api.CodeUnit {
+		t.Fatalf("restart of a failing gateway: %v", err)
+	}
 }

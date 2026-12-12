@@ -1022,20 +1022,20 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ---
 
-### 7.8 网关 `internal/app/gateway`（L4.2）
+### 7.8 网关 `internal/control/app/gateway`（CTL 服务，15.16 后）
 
-- 契约：拥有 `GatewayRepo`（表 `gateway_sites`）；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`、`gateway.restarted`、`gateway.restart_failed`）；依赖 `notify.notifier`（重启失败通知管理员）。
-- 模型：`domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务的 unix socket 或回环地址）。模型和生成的配置都不含任何凭证。
-- 执行：`port.GatewayRuntime`（渲染、校验、加载、配置路径、安装），唯一实现是 Caddy 适配器 `adapter/caddy`：校验与加载走 Caddy 管理接口（unix socket 上的 `POST /adapt`、`POST /load`，`Content-Type: text/caddyfile`），不执行 caddy 程序；安装只写入网关账户拥有的目录（0640，属主随目录）。
-- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）。`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）。站点的增删改只改库；`apply` 才让它们生效：渲染 → `/adapt` 校验 → 入日志并备份 → 安装 → `/load`。加载失败时恢复旧文件并把旧配置加载回去；崩溃按日志恢复旧文件。
-- 网关程序：`gateway.status` 经 D-Bus 读 `gateway.unit` 的状态（加载/活动/子状态、主进程、重启次数）和已登记站点数；`gateway.restart` 重启这个 unit，与 CTL 服务重启同一套先回执后重启（`module.SelfRestart`，见下文“重启 CTL 服务（先回执后重启）”）：控制台路由经过网关，先重启网页请求就收不到回复。应用配置从不需要重启（`apply` 原地加载），重启只用于网关卡住或程序升级之后。
-- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`unit`、`console_socket` | `console_addr`）；没有该段时站点仍可登记，`apply`、`status`、`restart` 返回 `AIR-UNSUPPORTED`。
+- 契约：拥有 ctl.db 表 `gateway_sites`（`control/port.GatewayRepo`）；渲染端口 `control/port.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`、`gateway.restarted`）。
+- 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务自己的监听：unix socket 或回环地址，来自 CTL 配置 `listen`）。模型和渲染结果都不含任何凭证，也没有 admin 或全局块。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）。站点增删改只改 ctl.db；`apply` 渲染全部站点并发一个 `proxy.apply` 计划。
+- 机器侧（守护进程）：`app/plan.Proxy` 执行 `proxy.apply`（底线见 daemon-spi 7.2），经 `port.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`），实现是 `adapter/caddy.Runtime`，不执行 caddy 程序。
+- 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 发 `unit.restart` 计划（D-Bus，无撤销），unit 以新进程运行后回复 `OpResult`。应用配置从不需要重启。
+- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`unit`）；没有该段时站点仍可登记，`apply` 被守护进程以 `AIR-UNSUPPORTED` 拒绝，`status`、`restart` 返回 `AIR-UNSUPPORTED`。
 
 ### 7.8.1 内置服务管理（两层）
 
 airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理：
 - 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，PublicRead）把它们并排列出（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单由组装层按配置生成（`web.ctl_unit` → `ctl`，`gateway.unit` → `gateway`），作为 `service.Builtin` 注入。
-- 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`），网关归网关模块（`gateway.status`、`gateway.restart`）。两者的先回执后重启共用 `app/module` 的 `SelfRestart`，不各写一份。
+- 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.status`、`gateway.restart`，后者是 `unit.restart` 计划）。
 - 验收：world 与真机 harness（Caddy 管理接口由 testkit/fakecaddy 扮演）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
 ### 7.9 事件读取与合并事件流（CTL `control/app/feed`、`control/app/events`）
@@ -1069,7 +1069,8 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | `adapter/journald` | `port.Anchor`（审计链头写入 journald） |
 | `adapter/sshd`、`adapter/sshkeygen`、`adapter/dpkg`、`adapter/unitfile` | `port.Sshd`、`port.KeyGen`、`port.Packages`、`port.UnitFiles` |
 | `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
-| `adapter/caddy` | `port.GatewayRuntime`（网关模块的 Caddy 适配器） |
+| `adapter/caddy` | `port.GatewayRuntime`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
+| `control/adapter/caddy` | `control/port.GatewayRenderer`（CTL 网关模块的站点块渲染） |
 | `adapter/argon2id` | `port.Passwords`（网页口令哈希） |
 | `adapter/channel/email` | `port.NotifyChannel`（未实现的空壳） |
 

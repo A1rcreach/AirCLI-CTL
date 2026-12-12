@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
+	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
@@ -41,6 +44,7 @@ type Daemon interface {
 	service.Machine
 	account.Machine
 	sshkey.Machine
+	gateway.Machine
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -63,6 +67,11 @@ type Deps struct {
 	// CTL is the CTL service's configured part of the System section;
 	// its ReadOnly refuses every write over the web.
 	CTL api.CTLSettings
+	// Console is where the gateway's console route reaches the CTL
+	// service (its own HTTP listener).
+	Console dgw.Console
+	// Renderer renders the gateway sites (control/adapter/caddy).
+	Renderer port.GatewayRenderer
 }
 
 // App is the assembled control plane.
@@ -154,7 +163,8 @@ func Build(d Deps) (*App, error) {
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Internal: disp,
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
-	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec)
+	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
+		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console})
 	if err != nil {
 		return nil, err
 	}

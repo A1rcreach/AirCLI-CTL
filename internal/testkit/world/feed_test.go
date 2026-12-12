@@ -38,6 +38,31 @@ var replayFixtures = map[string]struct {
 			return out
 		},
 	},
+	// a replayed scan report writes the same findings (same scan time) and
+	// notifies nothing again (keyed by the event and the finding)
+	"fs.scanned": {
+		publish: func(w *World) {
+			_ = w.Files.WriteFile(Root+"/replay-stray.txt", []byte("x"), 0o644, 0, 0)
+			var r api.MonitorScanInfo
+			_ = w.As("alice", api.OpMonitorScan, api.Empty{}, &r)
+		},
+		snapshot: func(t *testing.T, w *World) string {
+			var out string
+			_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+				fs, err := tx.ListFindings(false)
+				for _, f := range fs {
+					out += fmt.Sprintf("%s:%d:%d:%d;", f.Key, f.FirstSeen, f.LastSeen, f.ResolvedAt)
+				}
+				ns, err2 := tx.ListNotifications(port.NotifyReader{User: "alice", Admin: true}, port.NotifyFilter{Limit: 200})
+				out += fmt.Sprintf("notifications=%d", len(ns))
+				if err == nil {
+					err = err2
+				}
+				return err
+			})
+			return out
+		},
+	},
 	"notify.draft": {
 		publish: func(w *World) {
 			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warn", "title": "replayed draft",

@@ -81,7 +81,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	users, _ := w.Accounts.Users()
 
 	r := scan(t, w)
-	if !r.Complete || r.New == 0 {
+	if !r.Complete || r.Findings == 0 {
 		t.Fatalf("scan %+v", r)
 	}
 	it := items(t, w)
@@ -103,9 +103,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 		t.Fatalf("unregistered findings: %+v", fs)
 	}
 	for i := 0; i < 9; i++ {
-		if r := scan(t, w); r.New != 0 {
-			t.Fatalf("scan %d reported %d new findings", i+2, r.New)
-		}
+		scan(t, w)
 	}
 	if n := countEvents(t, w, "monitor.finding", Root+"/server/b"); n != 1 {
 		t.Fatalf("finding announced %d times over 10 scans", n)

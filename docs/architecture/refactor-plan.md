@@ -713,6 +713,16 @@ flowchart TD
 - 崩溃覆盖：守护进程崩溃表新增 `proxy` 帧（原始 proxy.apply 计划）planned/prepared/applied；原 gateway.site.set、gateway.site.delete、gateway.apply、gateway.restart 四个守护进程用例删除。CTL 侧 `TestCR_CTLGatewayCrash`：gateway.apply 在 ctl.plan before/after 崩溃，请求被结算，安装的配置与结算结果一致（gateway.apply 没有 pending 变更，没有 commit 点）。
 - 跳过 6 → 1：gateway.site.set、gateway.site.delete 的 prepared/applied 四个跳过消失——它们是只改库的守护进程操作，没有 prepared/applied 点，现在是 CTL 操作；gateway.restart/applied 消失——守护进程操作删除，重启改用已有 unit.restart（崩溃表 restart 帧已覆盖三个阶段）。剩下的是 system.ctl.restart/applied（先回执后重启，没有 applied 步骤）。
 
+### 15.17 T-03 余下：守护进程 8 张表 <a id="t-03-rest"></a>
+
+- 守护进程表现为 `meta`、`services`、`fs_items`、`fs_scans`、`operations`、`audit`、`owned`、`events`，共 8 张（`TestDaemonSchemaTables`）。`audit` 改为 `exec_log` 并改成失败即拒绝随 T-12 做：那是同一张表的语义变化，单独改名只会留下一个名不副实的中间态。
+- `monitor_items` / `monitor_scans` 改名 `fs_items` / `fs_scans`。
+- `monitor_findings` 上移到 ctl.db，由新的 `control/app/monitor` 持有；守护进程的 `PutFinding`、`ResolveFindings`、`ListFindings`、`port.StoredFinding`、`monitor.findings` 操作删除。
+- 交接方式：守护进程每次扫描后发发件箱事件 `fs.scanned`（全部去重后的 finding + `resolve_before`），CTL 的 feed 处理器写库、解决、通知。选事件而不是新的链路读操作：feed 已有游标、至少一次投递和重放检查（`TestFeedHandlersIdempotent` 加了 fs.scanned 夹具），扫描顺序就是事件顺序，不需要新的轮询或新的状态接口。没有新意图：扫描只写守护进程自己的表，不改机器。
+- 新 finding 的通知先于写库，按“事件键 + finding 键”去重；写库用扫描自己的时间。所以任一点崩溃后重放都恰好一条通知、同样的记录。`monitor.scan` 的结果去掉 `new`（守护进程已不知道哪些是新的）；`monitor.finding` 事件改由 CTL 发。
+- 崩溃覆盖：CTL 侧 `TestCR_CTLMonitorCrash`（ctl.monitor before/after）。CTL 崩溃点抽到 `control/app/module.Crashpoint`，plan 与 monitor 共用。
+- 仍留在守护进程、随后续任务处理：条目的业务归类（`category`、`service` 列）依赖守护进程 `services` 里的监控范围，随 services 瘦身一起搬到 CTL。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

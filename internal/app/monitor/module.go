@@ -1,7 +1,8 @@
 // Package monitor is the read-only watch over the managed root: it lists
 // what lives there (registered vs unregistered), discovers external path
-// dependencies, records deduplicated findings and notifies admins of new
-// ones, and runs post-deploy health checks. It reports only: none of its
+// dependencies and reports each scan's findings to the control plane
+// (event fs.scanned; control/app/monitor keeps them), and runs post-deploy
+// health checks. It reports only: none of its
 // ports can change the host (archtest forbids Backend, Files, Accounts).
 package monitor
 
@@ -34,10 +35,10 @@ var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
 	Requires: []module.Name{"service.registry", "notify.notifier"},
-	Emits:    []string{"monitor"},
+	Emits:    []string{"fs"},
 }
 
-// Repo is what the module persists: items, findings and scans.
+// Repo is what the module persists: items and scans.
 type Repo = port.MonitorRepo
 
 // Services is what the monitor reads of the service registrations.
@@ -80,7 +81,6 @@ func (m *Module) Ops() []module.OpDef {
 	admin, none := access.AdminOnly, module.NoResource
 	return []module.OpDef{
 		{Op: api.OpMonitorItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
-		{Op: api.OpMonitorFindings, Class: admin, Effect: module.Read, Resource: none, Handler: m.findings},
 		{Op: api.OpMonitorScan, Class: admin, Effect: module.Local, Confirm: module.ConfirmClick, Resource: none, Handler: m.scanOp},
 		{Op: api.OpMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
 	}

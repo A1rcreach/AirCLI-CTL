@@ -78,13 +78,6 @@ type StoredItem struct {
 	FirstSeen, LastSeen, GoneAt int64
 }
 
-// StoredFinding is a monitor finding with its bookkeeping.
-type StoredFinding struct {
-	ID int64
-	monitor.Finding
-	FirstSeen, LastSeen, ResolvedAt int64
-}
-
 // MonitorScan is one scan's record.
 type MonitorScan struct {
 	ID                  int64
@@ -95,19 +88,13 @@ type MonitorScan struct {
 	Error               string
 }
 
-// MonitorRepo keeps what the monitor saw. Owned by app/monitor.
+// MonitorRepo keeps what the monitor saw of the machine: items and scans
+// (the findings are the control plane's). Owned by app/monitor.
 type MonitorRepo interface {
 	// PutItems upserts the items seen at now; when full, items not seen
 	// get gone_at=now.
 	PutItems(items []monitor.Item, now int64, full bool) error
 	ListItems(includeGone bool) ([]StoredItem, error)
-	// PutFinding upserts an open finding by key; fresh reports whether a
-	// new open finding was created (first sighting or recurrence).
-	PutFinding(f monitor.Finding, now int64) (fresh bool, err error)
-	// ResolveFindings resolves open findings last seen before cutoff,
-	// optionally limited to kinds (nil = all).
-	ResolveFindings(cutoff, now int64, kinds []monitor.FindingKind) (int, error)
-	ListFindings(openOnly bool) ([]StoredFinding, error)
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)

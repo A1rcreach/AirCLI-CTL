@@ -82,7 +82,7 @@ func (e *env) monitorCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorScanInfo
 			return e.call(api.OpMonitorScan, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "scan complete=%v entries=%d findings=%d new=%d\n", r.Complete, r.Entries, r.Findings, r.New)
+				fmt.Fprintf(e.out, "scan complete=%v entries=%d findings=%d\n", r.Complete, r.Entries, r.Findings)
 			})
 		}}
 	check := &cobra.Command{Use: "check NAME", Short: "post-deploy health check (exit 0 pass, 1 warn, 2 fail)", Args: cobra.ExactArgs(1),

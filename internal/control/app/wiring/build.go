@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -163,8 +164,9 @@ func Build(d Deps) (*App, error) {
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Internal: disp,
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
+	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
-		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console})
+		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +177,7 @@ func Build(d Deps) (*App, error) {
 	cls.ops = ops
 	disp.Services = svcs
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, logOr(d.Log)),
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
 }

@@ -557,8 +557,8 @@ package monitor // internal/app/monitor
 
 type Module struct{ /* Deps: TreeWatcher, TreeScanner, Processes, ContainerMounts, Units, ServiceRepo, MonitorRepo, Clock, module.Notifier */ }
 
-func (m *Module) Ops() []module.OpDef     // monitor.items / monitor.findings / monitor.scan / monitor.check
-func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量扫描；定时全量扫描；新 finding → 通知
+func (m *Module) Ops() []module.OpDef     // monitor.items / monitor.scan / monitor.check（monitor.findings 在 CTL）
+func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量扫描；定时全量扫描；每次扫描发 fs.scanned 报告
 ```
 
 未登记的判定来源（全部只读）：
@@ -569,11 +569,13 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 
 ### 3.5 数据模型
 
-`monitor_items`、`monitor_findings`、`monitor_scans`（见 schema）。finding 用去重键 upsert：同键持续存在只更新 `last_seen`；连续两次全量扫描都不再出现则写 `resolved_at`。新 finding（首次出现或 resolved 后复现）→ 通知（topic `monitor.<kind>`，受众 admins）。
+守护进程（airctl.db）：`fs_items`、`fs_scans`（机器事实：条目与扫描记录）。每次扫描完成后，守护进程把这次扫描去重后的全部 finding 作为发件箱事件 `fs.scanned`（`api.FsScanned`：mode、complete、started_at、resolve_before、findings）发给 CTL；完整的全量扫描带 `resolve_before` = 上一次完整全量扫描的开始时间。报告因崩溃丢失时由下一次扫描补上（finding 是快照）。
+
+CTL（ctl.db，15.17 后）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `fs.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发 CTL 事件 `monitor.finding`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在 CTL。
 
 ### 3.6 依赖规则
 
-- `app/monitor` 只读：它依赖的端口没有任何写方法（`TreeScanner`、`Processes` 只读；仓库只写 `monitor_*` 表）。archtest：`app/monitor` 不得引用 `port.Backend`、`port.Files`、`port.Accounts`。
+- `app/monitor` 只读：它依赖的端口没有任何写方法（`TreeScanner`、`Processes` 只读；仓库只写 `fs_items`、`fs_scans`）。archtest：`app/monitor` 不得引用 `port.Backend`、`port.Files`、`port.Accounts`。
 - 扫描永不跟随符号链接，不跨挂载点，不读文件内容（只 stat/readlink）。
 - `/aircreach/.system/state` 只列为 `system`，不进入（避免触碰数据库与 `.cred`）。
 
@@ -1412,11 +1414,11 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 | `airctl_reconcile_drifted_services` | gauge | — | CTL `reconcile_drift` | 有偏差的服务数（CTL `reconcile.status` 的 `drifted`） |
 | `airctl_reconcile_last_pass_timestamp_seconds` | gauge | — | reconcile 状态 | 最近一次 pass 完成时刻 |
 | `airctl_reconcile_corrections_total` | counter | `result` | CTL 授权审计里 `reconcile.correct` 的 result | 自动纠正次数 |
-| `airctl_monitor_last_scan_duration_seconds` | gauge | `mode`（`full`/`incremental`/`check`） | `monitor.stats`（`monitor_scans` 最新行） | 最近一次扫描耗时 |
+| `airctl_monitor_last_scan_duration_seconds` | gauge | `mode`（`full`/`incremental`/`check`） | `monitor.stats`（`fs_scans` 最新行） | 最近一次扫描耗时 |
 | `airctl_monitor_last_scan_timestamp_seconds` | gauge | `mode` | 同上 | 最近一次扫描完成时刻 |
 | `airctl_monitor_scan_complete` | gauge | — | 同上 | 1 = 最近一次完整扫描没有被截断 |
-| `airctl_monitor_scans_total` | counter | `mode`、`result`（`ok`/`error`） | `monitor_scans` 计数 | 扫描次数 |
-| `airctl_monitor_open_findings` | gauge | `severity` | `monitor_findings` | 未解决的发现数 |
+| `airctl_fs_scans_total` | counter | `mode`、`result`（`ok`/`error`） | `fs_scans` 计数 | 扫描次数 |
+| `airctl_monitor_open_findings` | gauge | `severity` | ctl.db `monitor_findings`（CTL） | 未解决的发现数 |
 | `airctl_secrets` | gauge | — | `secret.catalog` | 密钥数量（只有数量，没有名字） |
 | `airctl_secret_versions` | gauge | `state` | 同上 | 各状态的版本数 |
 | `airctl_journal_pending_operations` | gauge | — | `journal.stats` | 未完成的 journal 操作数（`Unfinished`） |

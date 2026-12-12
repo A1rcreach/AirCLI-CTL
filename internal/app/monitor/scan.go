@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -244,27 +245,24 @@ func scanRow(i api.MonitorScanInfo) port.MonitorScan {
 		Entries: i.Entries, Findings: i.Findings, Error: i.Error}
 }
 
-// persist records items, findings and the scan in one write, resolves
-// what two complete full scans no longer saw, then notifies admins of
-// fresh warnings.
+// persist records the items and the scan in one write, then reports the
+// scan's findings to the control plane (event fs.scanned), which keeps
+// them, resolves what two complete full scans no longer saw and notifies
+// admins of fresh warnings. A report lost to a crash is repeated by the
+// next scan: findings are a snapshot.
 func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []dm.Item, fs []dm.Finding) (api.MonitorScanInfo, error) {
 	fs = dm.Dedupe(fs)
 	info.Findings = len(fs)
-	var fresh []dm.Finding
+	report := api.FsScanned{Mode: info.Mode, Complete: info.Complete, StartedAt: info.StartedAt, Findings: make([]api.FsFinding, 0, len(fs))}
+	for _, f := range fs {
+		report.Findings = append(report.Findings, api.FsFinding{Key: f.Key, Kind: string(f.Kind), Subject: f.Subject, Detail: f.Detail,
+			Severity: f.Severity, Declared: f.Declared})
+	}
 	err := m.Store.Write(ctx, func(tx Repo) error {
-		fresh = fresh[:0]
 		if err := tx.PutItems(items, info.StartedAt, true); err != nil {
 			return err
 		}
-		for _, f := range fs {
-			isNew, err := tx.PutFinding(f, info.StartedAt)
-			if err != nil {
-				return err
-			}
-			if isNew {
-				fresh = append(fresh, f)
-			}
-		}
+		report.ResolveBefore = 0
 		if info.Mode == ModeFull && info.Complete {
 			prev, err := tx.LastScans(ModeFull, 5)
 			if err != nil {
@@ -272,14 +270,11 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 			}
 			for _, p := range prev {
 				if p.Complete && p.Error == "" {
-					if _, err := tx.ResolveFindings(p.StartedAt, info.StartedAt, nil); err != nil {
-						return err
-					}
+					report.ResolveBefore = p.StartedAt
 					break
 				}
 			}
 		}
-		info.New = len(fresh)
 		info.FinishedAt = m.stamp()
 		_, err := tx.AddScan(scanRow(info))
 		return err
@@ -287,15 +282,11 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	if err != nil {
 		return info, err
 	}
-	for _, f := range fresh {
-		if f.Severity != dm.SevWarn {
-			continue
-		}
-		m.Env.Notify(ctx, notify.Draft{Topic: "monitor." + string(f.Kind), Severity: notify.Warn, Subject: f.Subject,
-			Title: clip(fmt.Sprintf("%s: %s", f.Kind, f.Subject), notify.MaxTitle), Body: clip(f.Detail, notify.MaxBody),
-			Audience: notify.Audience{Kind: notify.Admins}, DedupeKey: "monitor:" + f.Key})
-		m.Env.Events.Publish(ctx, "monitor.finding", f.Subject, string(f.Kind))
+	b, err := json.Marshal(report)
+	if err != nil {
+		return info, err
 	}
+	m.Env.Events.Publish(ctx, api.EventFsScanned, m.Env.Layout.Root, string(b))
 	if info.Mode == ModeFull && !info.Complete {
 		m.Env.Notify(ctx, notify.Draft{Topic: "monitor.incomplete", Severity: notify.Warn, Subject: m.Env.Layout.Root,
 			Title: "monitor scan stopped at a limit", Body: fmt.Sprintf("%d entries seen; some of the tree was not scanned", info.Entries),
@@ -309,11 +300,4 @@ func (m *Module) overflow(ctx context.Context) {
 	m.Env.Notify(ctx, notify.Draft{Topic: "monitor.overflow", Severity: notify.Warn, Subject: m.Env.Layout.Root,
 		Title: "monitor lost file events; rescanning", Audience: notify.Audience{Kind: notify.Admins}, DedupeKey: "monitor.overflow"})
 	m.full(ctx)
-}
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

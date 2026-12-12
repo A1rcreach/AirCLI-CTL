@@ -194,7 +194,8 @@ daemon.handleConn
 | `app/service` | `service.*`（除审批）、`system.status` | services |
 | `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
 | `app/reconcile` | `reconcile.*` | drift_state |
-| `app/monitor` | `monitor.*` | monitor_items、monitor_findings、monitor_scans |
+| `app/monitor` | `monitor.items`、`monitor.scan`、`monitor.check` | fs_items、fs_scans（扫描报告经 `fs.scanned` 交给 CTL） |
+| `control/app/monitor`（CTL） | `monitor.findings` | ctl.db monitor_findings |
 | `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
 | `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（CTL） | `sshkey.*` | ctl.db sshkeys |

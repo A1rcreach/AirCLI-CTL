@@ -1,7 +1,8 @@
 // Package feed reads the daemon's outbox into the control plane: every
 // event is copied into the merged stream (event_stream), and the events a
 // handler is registered for are acted on (a notification draft becomes an
-// inbox notification, a deleted host user unbinds its accounts). How far it
+// inbox notification, a scan report becomes monitor findings, a deleted
+// host user unbinds its accounts). How far it
 // has read is kept in ctl.db (event_cursor); events it has saved are acked
 // to the daemon (events.ack), which then drops them.
 //
@@ -30,6 +31,7 @@ const Stream = "daemon.events"
 // Event kinds the reader acts on; every other event is only copied.
 const (
 	KindDraft = "notify.draft"
+	KindScan  = api.EventFsScanned
 )
 
 // batch is how many events one pass reads at most.
@@ -76,8 +78,13 @@ type Reconciler interface {
 	Trigger()
 }
 
+// Scans records the daemon's scan reports (control/app/monitor).
+type Scans interface {
+	Ingest(ctx context.Context, e api.Event, key string) error
+}
+
 // Handlers are the control plane's handlers of daemon events.
-func Handlers(n Notifier, r Reconciler, log *slog.Logger) []Handler {
+func Handlers(n Notifier, r Reconciler, s Scans, log *slog.Logger) []Handler {
 	hs := []Handler{
 		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
 			var d dn.Draft
@@ -88,6 +95,7 @@ func Handlers(n Notifier, r Reconciler, log *slog.Logger) []Handler {
 			}
 			return n.Notify(ctx, d, key)
 		}},
+		{Kind: KindScan, Apply: s.Ingest},
 	}
 	for _, k := range r.Kinds() {
 		hs = append(hs, Handler{Kind: k, Apply: func(context.Context, api.Event, string) error { r.Trigger(); return nil }})

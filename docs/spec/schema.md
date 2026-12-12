@@ -22,7 +22,7 @@ CREATE TABLE services(
   monitor TEXT NOT NULL,
   dirs TEXT NOT NULL,
   updated_at INTEGER NOT NULL);
-CREATE TABLE monitor_items(
+CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
@@ -30,16 +30,7 @@ CREATE TABLE monitor_items(
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   gone_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE monitor_findings(
-  id INTEGER PRIMARY KEY,
-  key TEXT NOT NULL,
-  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
-  declared INTEGER NOT NULL DEFAULT 0,
-  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
-  resolved_at INTEGER NOT NULL DEFAULT 0);
-CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-CREATE TABLE monitor_scans(
+CREATE TABLE fs_scans(
   id INTEGER PRIMARY KEY,
   mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
   started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
@@ -239,9 +230,9 @@ planned ──▶ prepared ──▶ applied ──▶ committed
 
 ## 监控与通知表
 
-- `monitor_items`（airctl.db）：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
-- `monitor_findings`（airctl.db）：去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；连续两次完整扫描都不再出现才标记 resolved。
-- `monitor_scans`（airctl.db）：每次扫描（full/incremental）的开始、结束、是否完整、条目数。
+- `fs_items`（airctl.db）：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
+- `fs_scans`（airctl.db）：每次扫描（full/incremental）的开始、结束、是否完整、条目数、finding 数。
+- `monitor_findings`（ctl.db）：由 CTL 按守护进程的 `fs.scanned` 报告写入；去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；时间取扫描的开始时间；连续两次完整扫描都不再出现才标记 resolved。
 - `notifications`（ctl.db）：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 `admins`、`user`（账号）或 `role`（角色）。守护进程只发 `notify.draft` 事件，由 CTL 读取后写入。
 - `notification_reads`（ctl.db）：按读者记已读。
 - `notification_deliveries`（ctl.db）：每个外发通道的投递结果。

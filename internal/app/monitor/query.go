@@ -54,19 +54,5 @@ func scanInfo(s port.MonitorScan) api.MonitorScanInfo {
 		Entries: s.Entries, Findings: s.Findings, Error: s.Error}
 }
 
-func (m *Module) findings(c *module.Call) (any, error) {
-	p := c.Params.(*api.MonitorFindingsParams)
-	res := api.MonitorFindingsResult{Findings: []api.MonitorFinding{}}
-	err := m.Store.Read(c.Ctx, func(tx Repo) error {
-		fs, err := tx.ListFindings(p.Open)
-		for _, f := range fs {
-			res.Findings = append(res.Findings, api.MonitorFinding{ID: f.ID, Kind: string(f.Kind), Subject: f.Subject, Detail: f.Detail,
-				Severity: f.Severity, Declared: f.Declared, FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, ResolvedAt: f.ResolvedAt})
-		}
-		return err
-	})
-	return res, err
-}
-
 // scanOp runs a full scan now (monitor.scan).
 func (m *Module) scanOp(c *module.Call) (any, error) { return m.Full(c.Ctx) }

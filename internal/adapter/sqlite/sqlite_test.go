@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
@@ -83,5 +84,33 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 	db.Exec(`DELETE FROM audit WHERE seq=2`)
 	if b := verify(); b != 3 {
 		t.Fatalf("deletion not detected, bad=%d", b)
+	}
+}
+
+// The daemon keeps exactly its machine-side tables (refactor-plan 2.1);
+// the business tables are the CTL service's (ctl.db). audit becomes
+// exec_log with T-12.
+func TestDaemonSchemaTables(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "airctl.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, n)
+	}
+	want := "audit,events,fs_items,fs_scans,meta,operations,owned,services"
+	if g := strings.Join(got, ","); g != want {
+		t.Fatalf("daemon tables %s, want %s", g, want)
 	}
 }

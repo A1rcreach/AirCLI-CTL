@@ -77,7 +77,7 @@ CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NO
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 
 -- 监控 ------------------------------------------------------------------
-CREATE TABLE monitor_items(
+CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
@@ -85,16 +85,8 @@ CREATE TABLE monitor_items(
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   gone_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE monitor_findings(
-  id INTEGER PRIMARY KEY,
-  key TEXT NOT NULL,                 -- 去重键
-  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
-  declared INTEGER NOT NULL DEFAULT 0,
-  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
-  resolved_at INTEGER NOT NULL DEFAULT 0);
-CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-CREATE TABLE monitor_scans(
+-- monitor_findings 在 ctl.db（control/app/monitor，refactor-plan 15.17）
+CREATE TABLE fs_scans(
   id INTEGER PRIMARY KEY,
   mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
   started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,

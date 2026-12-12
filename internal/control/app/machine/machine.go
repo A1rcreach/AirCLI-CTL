@@ -175,3 +175,9 @@ func settlePending(ctx context.Context, pend Pendings, fin map[string]module.Fin
 	}
 	return f.Finish(ctx, requestID, p.Data)
 }
+
+// crashpoint is the plan's crash-test hook: "ctl.plan:<point>", optionally
+// limited to the plans of one change kind ("ctl.plan:before:service").
+func crashpoint(point, kind string) {
+	module.Crashpoint("ctl.plan:"+point, "ctl.plan:"+point+":"+kind)
+}

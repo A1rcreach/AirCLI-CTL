@@ -53,7 +53,6 @@
 | `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
-| `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
 | `plan.apply` | link-only | 写（journal） 敏感 | `{request_id, idempotency_key, subject, revision, steps}` |
@@ -119,6 +118,7 @@
 | `identity.totp.confirm` | public-read | 写 敏感 | `{code}` |
 | `identity.totp.disable` | self-or-admin | 写 敏感 | `{user, code}` |
 | `identity.whoami` | public-read |  | `{}` |
+| `monitor.findings` | admin-only |  | `{open}` |
 | `notify.count` | public-read |  | `{}` |
 | `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
 | `notify.read` | self-or-admin | 写 | `{ids}` |

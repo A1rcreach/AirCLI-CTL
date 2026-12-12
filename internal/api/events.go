@@ -68,6 +68,10 @@ const (
 	EventSecretRotated = "secret.rotated"
 	EventSecretDeleted = "secret.deleted"
 	EventSecretPruned  = "secret.pruned"
+	// the daemon's scan report (app/monitor), read by control/app/monitor
+	EventFsScanned = "fs.scanned"
+	// a new warning finding (control/app/monitor)
+	EventMonitorFinding = "monitor.finding"
 	// gateway module (control/app/gateway)
 	EventGatewaySiteSet    = "gateway.site.set"
 	EventGatewaySiteDelete = "gateway.site.delete"

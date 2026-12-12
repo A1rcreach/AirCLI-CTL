@@ -479,3 +479,55 @@ func TestCR_CTLGatewayCrash(t *testing.T) {
 		}
 	})
 }
+
+// The CTL service dies while it records a scan report (the feed handler of
+// fs.scanned): after notifying (ctl.monitor:before) or after writing the
+// findings (ctl.monitor:after), before the event is saved. Restarted, it
+// reads the report again: the finding is recorded and the admins are
+// notified exactly once.
+func TestCR_CTLMonitorCrash(t *testing.T) {
+	withCrashCTL(t, func() {
+		for _, point := range []string{"before", "after"} {
+			t.Run("fs.scanned/"+point, func(t *testing.T) {
+				stray := root + "/crctlm-" + point + ".txt"
+				if err := os.WriteFile(stray, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Remove(stray) })
+				ctx := context.Background()
+				before, err := units(t).Status(ctx, ctlServiceUnit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(crashFile, []byte("ctl.monitor:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				_ = as("adm1", "monitor", "scan", "--yes")
+				died := false
+				for i := 0; i < 100 && !died; i++ {
+					st, _ := units(t).Status(ctx, ctlServiceUnit)
+					died = st.MainPID != before.MainPID
+					time.Sleep(100 * time.Millisecond)
+				}
+				_ = os.Remove(crashFile)
+				if !died {
+					t.Fatalf("the CTL service did not reach ctl.monitor:%s", point)
+				}
+				ctlRestart(t)
+				waitFor(t, "the finding of "+stray, func() bool { return hasFinding(t, "unregistered", stray) })
+				n := 0
+				for _, x := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", "monitor.unregistered")).Notifications {
+					if x.Subject == stray {
+						n++
+						if x.Count != 1 {
+							t.Fatalf("notification %+v counted %d times", x, x.Count)
+						}
+					}
+				}
+				if n != 1 {
+					t.Fatalf("%d notifications for %s", n, stray)
+				}
+			})
+		}
+	})
+}

@@ -1067,7 +1067,6 @@ type MonitorScanInfo struct {
 	Complete   bool   `json:"complete"`
 	Entries    int    `json:"entries"`
 	Findings   int    `json:"findings"`
-	New        int    `json:"new"`
 	Error      string `json:"error,omitempty"`
 }
 
@@ -1203,4 +1202,27 @@ type AuthKeyEntry struct {
 type GeneratedKey struct {
 	Path      string `json:"path"`
 	PublicKey string `json:"public_key"`
+}
+
+// FsScanned is the daemon's report of one completed scan (event
+// fs.scanned): every finding it saw, deduplicated by key. ResolveBefore is
+// set by a complete full scan: findings last seen before it (the previous
+// complete full scan) are no longer there. The control plane keeps the
+// findings (control/app/monitor).
+type FsScanned struct {
+	Mode          string      `json:"mode"`
+	Complete      bool        `json:"complete"`
+	StartedAt     int64       `json:"started_at"`
+	ResolveBefore int64       `json:"resolve_before,omitempty"`
+	Findings      []FsFinding `json:"findings"`
+}
+
+// FsFinding is one finding of a scan report.
+type FsFinding struct {
+	Key      string `json:"key"`
+	Kind     string `json:"kind"`
+	Subject  string `json:"subject"`
+	Detail   string `json:"detail"`
+	Severity string `json:"severity"`
+	Declared bool   `json:"declared,omitempty"`
 }

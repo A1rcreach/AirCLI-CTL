@@ -55,14 +55,11 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	if !hasItem(it.Registered, root+"/server/m1") || !hasItem(it.System, root+"/.system") {
 		t.Fatalf("columns: %+v", it)
 	}
-	fs := decode[api.MonitorFindingsResult](t, ok(t, "adm1", "monitor", "findings", "--open"))
-	found := false
-	for _, f := range fs.Findings {
-		found = found || (f.Kind == "symlink_escape" && f.Subject == link)
-	}
-	if !found {
-		t.Fatalf("no symlink_escape for %s: %+v", link, fs)
-	}
+	// the findings are the CTL service's: it reads the scan report from
+	// the daemon's outbox
+	waitFor(t, "symlink_escape for "+link, func() bool {
+		return hasFinding(t, "symlink_escape", link)
+	})
 	deny(t, api.CodeDenied, "bob", "monitor", "items")
 
 	// health check: pass when running and listening (exit 0), fail when
@@ -82,4 +79,13 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	if r.Code != 2 || !strings.Contains(r.Out, `"fail"`) {
 		t.Fatalf("stopped service: %s", r)
 	}
+}
+
+func hasFinding(t *testing.T, kind, subject string) bool {
+	for _, f := range decode[api.MonitorFindingsResult](t, ok(t, "adm1", "monitor", "findings", "--open")).Findings {
+		if f.Kind == kind && f.Subject == subject {
+			return true
+		}
+	}
+	return false
 }

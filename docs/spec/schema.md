@@ -42,9 +42,6 @@ CREATE TABLE secret_bindings(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   credential TEXT NOT NULL,
   PRIMARY KEY(secret, service, credential));
-CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
-  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE monitor_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',

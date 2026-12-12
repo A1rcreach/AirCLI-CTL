@@ -272,8 +272,9 @@ func (d *Daemon) Accounts(_ context.Context) (api.StateAccountsResult, error) {
 	return out, d.own(api.OpStateAccounts, api.Empty{}, &out)
 }
 
-// SSHKeys reads a user's keys (state.sshkeys).
-func (d *Daemon) SSHKeys(_ context.Context, user string) ([]api.SSHKeyInfo, error) {
-	var out api.StateSSHKeysResult
-	return out.Keys, d.own(api.OpStateSSHKeys, api.UserParams{User: user}, &out)
+// AuthKeys reads a user's authorized_keys and generated key pairs
+// (state.authkeys).
+func (d *Daemon) AuthKeys(_ context.Context, user string) (api.StateAuthKeysResult, error) {
+	var out api.StateAuthKeysResult
+	return out, d.own(api.OpStateAuthKeys, api.UserParams{User: user}, &out)
 }

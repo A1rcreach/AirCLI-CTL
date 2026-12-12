@@ -6,27 +6,79 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// A key pair generated before its operation was journaled (a crash in
-// between) is removed at startup; a recorded pair stays.
-func TestGeneratedKeyOrphansSweptAtStartup(t *testing.T) {
+// The ssh.keys.* floor refuses reserved users, a malformed key or
+// fingerprint, a generated key commented for another user, and a cleanup
+// with a payload.
+func TestKeysPlanFloor(t *testing.T) {
 	w := New(t)
-	var res api.SSHKeyGenerateResult
-	w.Must("alice", api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: "bob", Name: "kept"}, &res)
-	dir := "/aircreach/.system/state/generated-keys/bob/"
-	orphan := dir + "lost-20260101T000000"
-	_ = w.Files.WriteFile(orphan, []byte("PRIVATE"), 0o600, 0, 0)
-	_ = w.Files.WriteFile(orphan+".pub", []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNQ9fm0VAV1aGQ8nqd6KZkTwXxXQJ3NP4M5nIr4E8pz lost\n"), 0o644, 0, 0)
-	_ = w.Files.WriteFile(dir+"half.pub", []byte("x"), 0o644, 0, 0)
-	w.Restart()
-	for _, p := range []string{orphan, orphan + ".pub", dir + "half.pub"} {
-		if w.Files.M[p] != nil {
-			t.Fatalf("%s not swept", p)
+	for i, s := range []api.Step{
+		hostStep(api.IntentSSHKeysApply, "root", api.SSHKeysDelta{Add: []string{keyA}}),
+		hostStep(api.IntentSSHKeysApply, "bob", api.SSHKeysDelta{Add: []string{"ssh-ed25519 AAAA x"}}),
+		hostStep(api.IntentSSHKeysApply, "bob", api.SSHKeysDelta{Remove: []string{"MD5:xx"}}),
+		hostStep(api.IntentSSHKeysGenerate, "bob", api.SSHKeysGenerate{File: "k-1", Comment: "alice@airctl-k"}),
+		hostStep(api.IntentSSHKeysGenerate, "bob", api.SSHKeysGenerate{File: "../k", Comment: "bob@airctl-k"}),
+		hostStep(api.IntentSSHKeysCleanup, "bob", api.SSHKeysDelta{}),
+	} {
+		if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:keys-floor", s), nil); err == nil {
+			t.Errorf("case %d applied", i)
 		}
 	}
-	if w.Files.M[res.PrivatePath] == nil || w.Files.M[res.PrivatePath+".pub"] == nil {
-		t.Fatal("recorded pair swept")
+}
+
+// A key change applies only to the authorized_keys the CTL service read:
+// a stale digest is a conflict and nothing changes.
+func TestKeysApplyChecksDigest(t *testing.T) {
+	w := New(t)
+	s := hostStep(api.IntentSSHKeysApply, "bob", api.SSHKeysDelta{Add: []string{keyA}})
+	s.Expect = "0000"
+	if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:keys-stale", s), nil)); got != api.CodeConflict {
+		t.Fatalf("stale digest: %s", got)
 	}
-	if n := countEvents(t, w, "sshkey.orphan_removed", "bob"); n != 3 {
-		t.Fatalf("orphan events %d", n)
+	var keys []api.SSHKeyInfo
+	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	if len(keys) != 0 {
+		t.Fatalf("keys %+v", keys)
+	}
+}
+
+// generate goes through one plan: the private half stays in root's
+// directory, the public half is authorized and recorded; cleanup deletes
+// the private halves and keeps the records.
+func TestKeyGenerateAndCleanup(t *testing.T) {
+	w := New(t)
+	var res api.SSHKeyGenerateResult
+	w.Must("alice", api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: "bob", Name: "deploy"}, &res)
+	if res.Fingerprint == "" || res.PrivatePath == "" || w.Files.M[res.PrivatePath] == nil {
+		t.Fatalf("generated %+v", res)
+	}
+	var keys []api.SSHKeyInfo
+	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	if len(keys) != 1 || keys[0].Fingerprint != res.Fingerprint || !keys[0].Managed || keys[0].Name != "deploy" || !keys[0].Live {
+		t.Fatalf("keys %+v", keys)
+	}
+	w.Must("alice", api.OpSSHKeyCleanup, api.UserParams{User: "bob"}, nil)
+	if w.Files.M[res.PrivatePath] != nil {
+		t.Fatal("private key kept")
+	}
+	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	if len(keys) != 1 || !keys[0].Managed {
+		t.Fatalf("after cleanup %+v", keys)
+	}
+}
+
+// Deleting a user deletes its key records with its account record: a new
+// user of the same name inherits none.
+func TestUserDeleteDropsKeys(t *testing.T) {
+	w := New(t)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "carol", PublicKey: keyA, Name: "laptop"}, nil)
+	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	var keys []api.SSHKeyInfo
+	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "carol"}, &keys)
+	for _, k := range keys {
+		if k.Managed {
+			t.Fatalf("record survived the user: %+v", keys)
+		}
 	}
 }

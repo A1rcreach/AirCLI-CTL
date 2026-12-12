@@ -310,3 +310,70 @@ func TestCR_CTLAccountCrash(t *testing.T) {
 		}
 	})
 }
+
+// TestCR_CTLKeyCrash: the CTL service dies around sshkey.add and
+// sshkey.generate at each ctl.plan point; after it restarts the key is in
+// authorized_keys and recorded exactly when the plan committed.
+func TestCR_CTLKeyCrash(t *testing.T) {
+	const name = "crctlk"
+	keys := func(t *testing.T) []api.SSHKeyInfo {
+		return decode[[]api.SSHKeyInfo](t, ok(t, "adm1", "sshkey", "list", name))
+	}
+	managed := func(t *testing.T, label string) int {
+		n := 0
+		for _, k := range keys(t) {
+			if k.Managed && k.Name == label && k.Status == "active" && k.Live {
+				n++
+			}
+		}
+		return n
+	}
+	withCrashCTL(t, func() {
+		q("user", "create", name)
+		defer q("user", "delete", name)
+		q("sshkey", "add", name, "--key", keyB, "--name", "b")
+		for _, c := range []struct {
+			op    api.Op
+			label string
+			setup func(t *testing.T)
+			run   []string
+		}{
+			{api.OpSSHKeyAdd, "a", func(t *testing.T) {
+				if fp := fpOf(t, name, "a@x"); fp != "" {
+					q("sshkey", "revoke", name, fp)
+				}
+			}, []string{"sshkey", "add", name, "--key", keyA, "--name", "a"}},
+			{api.OpSSHKeyGenerate, "g", nil, []string{"sshkey", "generate", name, "--name", "g"}},
+		} {
+			for _, point := range []string{"before", "after", "commit"} {
+				t.Run(string(c.op)+"/"+point, func(t *testing.T) {
+					committed := point != "before"
+					if c.setup != nil {
+						c.setup(t)
+					}
+					before := managed(t, c.label)
+					head := auditHead(t)
+					if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					r := as("adm1", append(c.run, "--yes")...)
+					_ = os.Remove(crashFile)
+					if r.Code == 0 {
+						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+					}
+					ctlRestart(t)
+					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+						return d.Op == string(c.op) && d.User == "adm1"
+					}), committed)
+					want := before
+					if committed {
+						want++
+					}
+					if got := managed(t, c.label); got != want {
+						t.Fatalf("active recorded keys %q: %d, want %d (%+v)", c.label, got, want, keys(t))
+					}
+				})
+			}
+		}
+	})
+}

@@ -1,0 +1,248 @@
+// Package sshkey is the CTL service's SSH key module: the keys of login
+// users. Which keys were added through airctl (name, status) is business
+// data in ctl.db (sshkeys); authorized_keys itself is machine state the
+// daemon reads (state.authkeys) and changes (ssh.keys.* intents) with the
+// user's identity. Every change is one plan; its record follows only after
+// the plan committed (pending change, control/app/machine). External keys
+// (no record) are read-only, and the last active key is never disabled or
+// revoked.
+package sshkey
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
+
+// Kind is the kind of the module's pending changes.
+const Kind = "sshkey"
+
+// Repo is what the module persists: key records and the pending changes
+// it finishes.
+type Repo interface {
+	port.SSHKeyRepo
+	port.PendingRepo
+}
+
+// Machine reads what the daemon reports.
+type Machine interface {
+	Accounts(ctx context.Context) (api.StateAccountsResult, error)
+	AuthKeys(ctx context.Context, user string) (api.StateAuthKeysResult, error)
+	Host(ctx context.Context) (api.StateHostResult, error)
+}
+
+// Plans sends a request's plan (control/app/machine.Planner).
+type Plans interface {
+	Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+}
+
+// Events publishes business events after a change committed.
+type Events interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Module is the key module of the control plane.
+type Module struct {
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Planner Plans
+	Machine Machine
+	Events  Events
+}
+
+// Name is the module name.
+func (m *Module) Name() string { return "sshkey" }
+
+// Ops is the module's operation table. Key operations are about the keys
+// of one user: the resource owner is that user (the caller's host user
+// when the request names nobody).
+func (m *Module) Ops() []module.OpDef {
+	self, admin, w := policy.SelfOrAdmin, policy.AdminOnly, module.Write
+	click, hold := module.ConfirmClick, module.ConfirmHold
+	return []module.OpDef{
+		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpSSHKeyAdd, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Class: self, Effect: w, Confirm: hold, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: w, Confirm: click, Resource: owner, Handler: m.generate},
+		{Op: api.OpSSHKeyCleanup, Class: admin, Effect: w, Confirm: click, Resource: owner, Handler: m.cleanup},
+	}
+}
+
+func owner(_ context.Context, caller module.Caller, params any) (policy.Resource, error) {
+	var name string
+	switch p := params.(type) {
+	case *api.SSHKeyListParams:
+		name = p.User
+	case *api.SSHKeyAddParams:
+		name = p.User
+	case *api.SSHKeyRefParams:
+		name = p.User
+	case *api.SSHKeyRotateParams:
+		name = p.User
+	case *api.SSHKeyGenerateParams:
+		name = p.User
+	case *api.UserParams:
+		name = p.User
+	}
+	if name == "" {
+		name = caller.Host
+	}
+	return policy.Resource{Kind: policy.SSHKey, Name: name, HostOwner: name}, nil
+}
+
+// target checks that airctl manages the keys of a user: a login user
+// (uid ≥ 1000, or the ops user) with an absolute home.
+func (m *Module) target(ctx context.Context, name string) error {
+	if err := validate.UserName(name, "user"); err != nil {
+		return err
+	}
+	if validate.ReservedUsers[name] {
+		return fault.New(fault.Denied, "keys of %s are not managed by airctl", name)
+	}
+	acc, err := m.Machine.Accounts(ctx)
+	if err != nil {
+		return err
+	}
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range acc.Users {
+		if u.Name != name {
+			continue
+		}
+		if u.UID == 0 || (u.UID < 1000 && name != h.OpsUser) {
+			return fault.New(fault.Denied, "keys of system account %s are not managed by airctl", name)
+		}
+		if !strings.HasPrefix(u.Home, "/") {
+			return fault.New(fault.Unsafe, "user %s has no absolute home directory", name)
+		}
+		return nil
+	}
+	return fault.New(fault.NotFound, "user %s does not exist", name)
+}
+
+// live is a user's authorized_keys as the daemon read it.
+type live struct {
+	api.StateAuthKeysResult
+}
+
+func (l live) has(fp string) bool {
+	for _, e := range l.Entries {
+		if e.Fingerprint == fp {
+			return true
+		}
+	}
+	return false
+}
+
+func (l live) active() []string {
+	var out []string
+	for _, e := range l.Entries {
+		if !e.Disabled {
+			out = append(out, e.Fingerprint)
+		}
+	}
+	return out
+}
+
+func (l live) isActive(fp string) bool {
+	for _, e := range l.Entries {
+		if e.Fingerprint == fp && !e.Disabled {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Module) live(ctx context.Context, user string) (live, error) {
+	res, err := m.Machine.AuthKeys(ctx, user)
+	return live{res}, err
+}
+
+func (m *Module) records(ctx context.Context, user string) (map[string]port.SSHKey, error) {
+	out := map[string]port.SSHKey{}
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		ks, err := tx.ListKeys(user)
+		for _, k := range ks {
+			out[k.Fingerprint] = k
+		}
+		return err
+	})
+	return out, err
+}
+
+// Describe lists a user's keys: the authorized_keys entries joined with
+// airctl's records (control/app/account's user.show uses it too).
+func (m *Module) Describe(ctx context.Context, user string) ([]api.SSHKeyInfo, error) {
+	l, err := m.live(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := m.records(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.SSHKeyInfo{}
+	seen := map[string]bool{}
+	for _, e := range l.Entries {
+		seen[e.Fingerprint] = true
+		ki := api.SSHKeyInfo{Fingerprint: e.Fingerprint, Type: e.Type, Comment: e.Comment, Live: !e.Disabled, Status: "external"}
+		if r, ok := recs[e.Fingerprint]; ok {
+			ki.Name, ki.Status, ki.Managed = r.Name, r.Status, true
+		} else if e.Disabled {
+			ki.Status = port.KeyDisabled
+		}
+		out = append(out, ki)
+	}
+	var gone []api.SSHKeyInfo
+	for fp, r := range recs {
+		if !seen[fp] {
+			k, _ := authkeys.Parse(r.PublicKey)
+			gone = append(gone, api.SSHKeyInfo{Fingerprint: fp, Type: k.Type, Comment: k.Comment, Name: r.Name, Status: r.Status, Managed: true})
+		}
+	}
+	sort.Slice(gone, func(i, j int) bool { return gone[i].Fingerprint < gone[j].Fingerprint })
+	out = append(out, gone...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Live && !out[j].Live })
+	return out, nil
+}
+
+func (m *Module) list(c *module.Call) (any, error) {
+	name := c.Params.(*api.SSHKeyListParams).User
+	if name == "" {
+		name = c.Caller.Host
+	}
+	if name == "" {
+		return nil, fault.New(fault.Invalid, "%s is bound to no host account: name the user", c.Caller.User)
+	}
+	if err := m.target(c.Ctx, name); err != nil {
+		return nil, err
+	}
+	return m.Describe(c.Ctx, name)
+}
+
+// managedKey is the record of a key added through airctl.
+func (m *Module) managedKey(ctx context.Context, user, fp string) (port.SSHKey, error) {
+	if err := validate.Fingerprint(fp); err != nil {
+		return port.SSHKey{}, err
+	}
+	var k port.SSHKey
+	err := m.Store.Read(ctx, func(tx Repo) error { var err error; k, err = tx.GetKey(user, fp); return err })
+	if errors.Is(err, fault.NotFound) {
+		return k, fault.New(fault.Denied, "key %s of %s was not added through airctl (external keys are read-only)", fp, user)
+	}
+	return k, err
+}

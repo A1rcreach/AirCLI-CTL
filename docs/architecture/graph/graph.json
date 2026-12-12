@@ -10,12 +10,13 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3271
+      "loc": 3272
     },
     {
       "level": 0,
       "label": "L0 契约 api",
       "names": [
+        "L0 公钥与 authorized_keys 语法",
         "L0 契约",
         "L0 消息目录",
         "L0 秘密引用语法",
@@ -24,8 +25,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 6,
-      "loc": 2769
+      "packages": 7,
+      "loc": 3103
     },
     {
       "level": 1,
@@ -35,8 +36,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 20,
-      "loc": 4358
+      "packages": 19,
+      "loc": 4063
     },
     {
       "level": 2,
@@ -47,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1224
+      "loc": 1249
     },
     {
       "level": 3,
@@ -59,7 +60,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 7106
+      "loc": 7101
     },
     {
       "level": 4,
@@ -76,7 +77,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 14180
+      "loc": 14438
     },
     {
       "level": 5,
@@ -97,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3306
+      "loc": 3307
     },
     {
       "level": 7,
@@ -520,7 +521,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 921,
+      "loc": 863,
       "testLoc": 173,
       "files": [
         {
@@ -533,13 +534,13 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 647
+          "loc": 589
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 8,
+      "imports": 7,
       "importedBy": 3,
       "x": -126.7,
       "y": -133,
@@ -707,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2281,
+      "loc": 2334,
       "testLoc": 130,
       "files": [
         {
@@ -716,7 +717,7 @@
         },
         {
           "name": "events.go",
-          "loc": 57
+          "loc": 66
         },
         {
           "name": "forward.go",
@@ -740,11 +741,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1198
+          "loc": 1216
         },
         {
           "name": "plan.go",
-          "loc": 260
+          "loc": 286
         },
         {
           "name": "plane.go",
@@ -805,8 +806,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 104.5,
-      "y": 107.6,
+      "x": 107.3,
+      "y": 110.5,
       "z": 384
     },
     {
@@ -834,8 +835,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 94.9,
-      "y": 244.2,
+      "x": 97.8,
+      "y": 251.7,
       "z": 396
     },
     {
@@ -859,7 +860,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 5,
+      "importedBy": 4,
       "x": 38,
       "y": 0,
       "z": 360
@@ -886,8 +887,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 47.5,
-      "y": 142.3,
+      "x": 43.7,
+      "y": 147.7,
       "z": 384
     },
     {
@@ -920,8 +921,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -19,
-      "y": 148.8,
+      "x": -30,
+      "y": 151.1,
       "z": 384
     },
     {
@@ -953,7 +954,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 9,
+      "importedBy": 8,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -991,7 +992,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 15,
+      "importedBy": 14,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1026,8 +1027,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -81.7,
-      "y": 125.8,
+      "x": -96.7,
+      "y": 119.8,
       "z": 384
     },
     {
@@ -1038,18 +1039,22 @@
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what the machine reports for the registered services — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers), state.units (any unit by name: built-in services, a unit name before a create), state.logs (a unit's journal, redacted), state.host (the machine layout) and state.accounts (passwd and group).",
-      "loc": 248,
+      "loc": 311,
       "testLoc": 0,
       "files": [
         {
+          "name": "keys.go",
+          "loc": 58
+        },
+        {
           "name": "observe.go",
-          "loc": 248
+          "loc": 253
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
-      "x": -128.2,
-      "y": 77.9,
+      "x": -141.3,
+      "y": 61.1,
       "z": 384
     },
     {
@@ -1070,8 +1075,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -149.3,
-      "y": 14.6,
+      "x": -153.6,
+      "y": -11.5,
       "z": 384
     },
     {
@@ -1092,8 +1097,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -140.8,
-      "y": -51.6,
+      "x": -130.6,
+      "y": -81.6,
       "z": 384
     },
     {
@@ -1104,7 +1109,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 1187,
+      "loc": 1428,
       "testLoc": 0,
       "files": [
         {
@@ -1114,6 +1119,10 @@
         {
           "name": "hosts.go",
           "loc": 345
+        },
+        {
+          "name": "keys.go",
+          "loc": 241
         },
         {
           "name": "plan.go",
@@ -1128,10 +1137,10 @@
           "loc": 110
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 1,
-      "x": -104.5,
-      "y": -107.6,
+      "x": -77.7,
+      "y": -132.9,
       "z": 384
     },
     {
@@ -1152,8 +1161,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -47.5,
-      "y": -142.3,
+      "x": -7.1,
+      "y": -153.8,
       "z": 384
     },
     {
@@ -1178,8 +1187,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 19,
-      "y": -148.8,
+      "x": 65.2,
+      "y": -139.5,
       "z": 384
     },
     {
@@ -1200,38 +1209,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 81.7,
-      "y": -125.8,
-      "z": 384
-    },
-    {
-      "id": "internal/app/sshkey",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/sshkey",
-      "doc": "Package sshkey implements SSH key management.",
-      "loc": 631,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "sshkey.go",
-          "loc": 469
-        },
-        {
-          "name": "sweep.go",
-          "loc": 126
-        },
-        {
-          "name": "undo.go",
-          "loc": 36
-        }
-      ],
-      "imports": 11,
-      "importedBy": 1,
-      "x": 128.2,
-      "y": -77.9,
+      "x": 122.6,
+      "y": -93.2,
       "z": 384
     },
     {
@@ -1256,8 +1235,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 149.3,
-      "y": -14.6,
+      "x": 151.9,
+      "y": -25.5,
       "z": 384
     },
     {
@@ -1268,7 +1247,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 581,
+      "loc": 575,
       "testLoc": 258,
       "files": [
         {
@@ -1281,10 +1260,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 381
+          "loc": 375
         }
       ],
-      "imports": 21,
+      "imports": 20,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1298,7 +1277,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 482,
+      "loc": 483,
       "testLoc": 393,
       "files": [
         {
@@ -1307,7 +1286,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 119
+          "loc": 120
         }
       ],
       "imports": 0,
@@ -1315,6 +1294,28 @@
       "x": 64,
       "y": 0,
       "z": -90
+    },
+    {
+      "id": "internal/authkeys",
+      "layer": "L0 公钥与 authorized_keys 语法",
+      "level": 0,
+      "sub": 6,
+      "group": "authkeys",
+      "module": "authkeys",
+      "doc": "Package authkeys is the syntax of OpenSSH public keys and authorized_keys content, shared by the CTL service (validating keys) and the daemon (editing the file).",
+      "loc": 281,
+      "testLoc": 65,
+      "files": [
+        {
+          "name": "authkeys.go",
+          "loc": 281
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 0,
+      "y": 0,
+      "z": 72
     },
     {
       "id": "internal/cli",
@@ -1473,7 +1474,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1195,
+      "loc": 1248,
       "testLoc": 128,
       "files": [
         {
@@ -1497,6 +1498,10 @@
           "loc": 226
         },
         {
+          "name": "sshkey.go",
+          "loc": 53
+        },
+        {
           "name": "store.go",
           "loc": 200
         }
@@ -1518,16 +1523,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package account is the CTL service's host account module: login users (human and bot), service accounts, sudo grants and airctl-owned groups.",
-      "loc": 697,
-      "testLoc": 235,
+      "loc": 708,
+      "testLoc": 236,
       "files": [
         {
           "name": "change.go",
-          "loc": 96
+          "loc": 100
         },
         {
           "name": "module.go",
-          "loc": 220
+          "loc": 227
         },
         {
           "name": "query.go",
@@ -1540,8 +1545,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 214.8,
-      "y": 51.6,
+      "x": 224.3,
+      "y": 48,
       "z": 384
     },
     {
@@ -1566,8 +1571,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 209.2,
-      "y": 79.9,
+      "x": 219.1,
+      "y": 76.1,
       "z": 384
     },
     {
@@ -1588,8 +1593,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 193.2,
-      "y": 103.9,
+      "x": 204,
+      "y": 100.5,
       "z": 384
     },
     {
@@ -1614,8 +1619,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 169.2,
-      "y": 120,
+      "x": 181.1,
+      "y": 117.8,
       "z": 396
     },
     {
@@ -1636,7 +1641,7 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 140.8,
+      "x": 153.5,
       "y": 125.6,
       "z": 384
     },
@@ -1658,8 +1663,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 112.5,
-      "y": 120,
+      "x": 125,
+      "y": 123,
       "z": 384
     },
     {
@@ -1688,8 +1693,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 88.5,
-      "y": 103.9,
+      "x": 99.3,
+      "y": 110.2,
       "z": 384
     },
     {
@@ -1714,8 +1719,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 72.5,
-      "y": 79.9,
+      "x": 80,
+      "y": 89,
       "z": 384
     },
     {
@@ -1735,9 +1740,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 16,
-      "x": 66.8,
-      "y": 51.6,
+      "importedBy": 17,
+      "x": 69.7,
+      "y": 62.3,
       "z": 360
     },
     {
@@ -1758,8 +1763,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 72.5,
-      "y": 23.3,
+      "x": 69.7,
+      "y": 33.6,
       "z": 384
     },
     {
@@ -1780,8 +1785,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 88.5,
-      "y": -0.7,
+      "x": 80,
+      "y": 6.9,
       "z": 384
     },
     {
@@ -1826,8 +1831,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 112.5,
-      "y": -16.8,
+      "x": 99.3,
+      "y": -14.3,
       "z": 384
     },
     {
@@ -1872,8 +1877,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 140.8,
-      "y": -22.4,
+      "x": 125,
+      "y": -27.1,
       "z": 384
     },
     {
@@ -1894,8 +1899,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 169.2,
-      "y": -16.8,
+      "x": 153.5,
+      "y": -29.7,
       "z": 384
     },
     {
@@ -1916,8 +1921,38 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 193.2,
-      "y": -0.7,
+      "x": 181.1,
+      "y": -21.9,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/sshkey",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package sshkey is the CTL service's SSH key module: the keys of login users.",
+      "loc": 577,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "change.go",
+          "loc": 124
+        },
+        {
+          "name": "module.go",
+          "loc": 248
+        },
+        {
+          "name": "write.go",
+          "loc": 205
+        }
+      ],
+      "imports": 7,
+      "importedBy": 1,
+      "x": 204,
+      "y": -4.6,
       "z": 384
     },
     {
@@ -1928,12 +1963,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 277,
+      "loc": 280,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 182
+          "loc": 185
         },
         {
           "name": "classes.go",
@@ -1948,10 +1983,10 @@
           "loc": 34
         }
       ],
-      "imports": 18,
+      "imports": 19,
       "importedBy": 2,
-      "x": 209.2,
-      "y": 23.3,
+      "x": 219.1,
+      "y": 19.8,
       "z": 408
     },
     {
@@ -1972,8 +2007,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 138.8,
-      "y": 37.6,
+      "x": 132.1,
+      "y": 34.7,
       "z": 102
     },
     {
@@ -1998,8 +2033,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 129.3,
-      "y": 66.9,
+      "x": 122.5,
+      "y": 64.1,
       "z": 102
     },
     {
@@ -2020,8 +2055,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": 104.3,
-      "y": 85.1,
+      "x": 97.5,
+      "y": 82.3,
       "z": 102
     },
     {
@@ -2046,8 +2081,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 73.4,
-      "y": 85.1,
+      "x": 66.6,
+      "y": 82.3,
       "z": 102
     },
     {
@@ -2071,9 +2106,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 18,
-      "x": 48.4,
-      "y": 66.9,
+      "importedBy": 19,
+      "x": 41.6,
+      "y": 64.1,
       "z": 102
     },
     {
@@ -2094,8 +2129,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 38.8,
-      "y": 37.6,
+      "x": 32.1,
+      "y": 34.7,
       "z": 102
     },
     {
@@ -2128,8 +2163,8 @@
       ],
       "imports": 3,
       "importedBy": 5,
-      "x": 48.4,
-      "y": 8.2,
+      "x": 41.6,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -2150,8 +2185,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 73.4,
-      "y": -10,
+      "x": 66.6,
+      "y": -12.8,
       "z": 102
     },
     {
@@ -2172,8 +2207,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 104.3,
-      "y": -10,
+      "x": 97.5,
+      "y": -12.8,
       "z": 102
     },
     {
@@ -2198,8 +2233,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 129.3,
-      "y": 8.2,
+      "x": 122.5,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -2210,7 +2245,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 430,
+      "loc": 466,
       "testLoc": 0,
       "files": [
         {
@@ -2247,7 +2282,7 @@
         },
         {
           "name": "port.go",
-          "loc": 94
+          "loc": 95
         },
         {
           "name": "service.go",
@@ -2256,10 +2291,14 @@
         {
           "name": "setting.go",
           "loc": 17
+        },
+        {
+          "name": "sshkey.go",
+          "loc": 35
         }
       ],
       "imports": 6,
-      "importedBy": 21,
+      "importedBy": 22,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2272,7 +2311,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1153,
+      "loc": 1154,
       "testLoc": 413,
       "files": [
         {
@@ -2281,7 +2320,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 279
+          "loc": 280
         },
         {
           "name": "link.go",
@@ -2368,9 +2407,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 18,
-      "x": 54.4,
-      "y": 79.6,
+      "importedBy": 17,
+      "x": 46,
+      "y": 76.3,
       "z": 102
     },
     {
@@ -2390,9 +2429,9 @@
         }
       ],
       "imports": 2,
-      "importedBy": 8,
-      "x": 2.7,
-      "y": 96.4,
+      "importedBy": 7,
+      "x": -7.6,
+      "y": 88.8,
       "z": 102
     },
     {
@@ -2413,8 +2452,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -49.8,
-      "y": 82.6,
+      "x": -58.4,
+      "y": 67.3,
       "z": 102
     },
     {
@@ -2435,8 +2474,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -86.6,
-      "y": 42.5,
+      "x": -86.8,
+      "y": 20.2,
       "z": 102
     },
     {
@@ -2456,9 +2495,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 9,
-      "x": -95.8,
-      "y": -11,
+      "importedBy": 8,
+      "x": -82.1,
+      "y": -34.7,
       "z": 102
     },
     {
@@ -2491,8 +2530,8 @@
       ],
       "imports": 3,
       "importedBy": 14,
-      "x": -74.7,
-      "y": -61.1,
+      "x": -46,
+      "y": -76.3,
       "z": 102
     },
     {
@@ -2517,8 +2556,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -29.8,
-      "y": -91.7,
+      "x": 7.6,
+      "y": -88.8,
       "z": 102
     },
     {
@@ -2539,8 +2578,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 24.5,
-      "y": -93.3,
+      "x": 58.4,
+      "y": -67.3,
       "z": 102
     },
     {
@@ -2561,30 +2600,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 71.1,
-      "y": -65.2,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/sshkey",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/sshkey",
-      "doc": "Package sshkey parses OpenSSH public keys and edits authorized_keys content.",
-      "loc": 295,
-      "testLoc": 65,
-      "files": [
-        {
-          "name": "sshkey.go",
-          "loc": 295
-        }
-      ],
-      "imports": 1,
-      "importedBy": 3,
-      "x": 95,
-      "y": -16.4,
+      "x": 86.8,
+      "y": -20.2,
       "z": 102
     },
     {
@@ -2639,7 +2656,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 794,
+      "loc": 783,
       "testLoc": 0,
       "files": [
         {
@@ -2700,7 +2717,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 158
+          "loc": 147
         },
         {
           "name": "units.go",
@@ -2711,8 +2728,8 @@
           "loc": 54
         }
       ],
-      "imports": 6,
-      "importedBy": 41,
+      "imports": 5,
+      "importedBy": 40,
       "x": -30,
       "y": 0,
       "z": 180
@@ -2974,8 +2991,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 0,
-      "y": 0,
+      "x": -94.9,
+      "y": 207.3,
       "z": 60
     },
     {
@@ -3132,7 +3149,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 3251,
+      "testLoc": 3219,
       "files": [
         {
           "name": "world.go",
@@ -3561,10 +3578,6 @@
     },
     {
       "from": "internal/adapter/sqlite",
-      "to": "internal/domain/sshkey"
-    },
-    {
-      "from": "internal/adapter/sqlite",
       "to": "internal/fault"
     },
     {
@@ -3873,6 +3886,10 @@
     },
     {
       "from": "internal/app/observe",
+      "to": "internal/authkeys"
+    },
+    {
+      "from": "internal/app/observe",
       "to": "internal/domain/access"
     },
     {
@@ -3946,6 +3963,10 @@
     {
       "from": "internal/app/plan",
       "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/authkeys"
     },
     {
       "from": "internal/app/plan",
@@ -4076,50 +4097,6 @@
       "to": "internal/port"
     },
     {
-      "from": "internal/app/sshkey",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/domain/layout"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/domain/sshkey"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/sshkey",
-      "to": "internal/validate"
-    },
-    {
       "from": "internal/app/system",
       "to": "internal/api"
     },
@@ -4213,10 +4190,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/app/sshkey"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/app/system"
     },
     {
@@ -4234,6 +4207,10 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/authkeys",
+      "to": "internal/validate"
     },
     {
       "from": "internal/cli",
@@ -4648,6 +4625,34 @@
       "to": "internal/control/domain/sshd"
     },
     {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/authkeys"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/validate"
+    },
+    {
       "from": "internal/control/app/wiring",
       "to": "internal/api"
     },
@@ -4710,6 +4715,10 @@
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/app/sshd"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/app/sshkey"
     },
     {
       "from": "internal/control/app/wiring",
@@ -4868,10 +4877,6 @@
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/domain/sshkey",
-      "to": "internal/validate"
-    },
-    {
       "from": "internal/port",
       "to": "internal/domain/account"
     },
@@ -4890,10 +4895,6 @@
     {
       "from": "internal/port",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/sshkey"
     },
     {
       "from": "internal/primitive/execx",
@@ -5078,9 +5079,9 @@
   ],
   "stats": {
     "packages": 113,
-    "loc": 37407,
-    "testLoc": 10421,
-    "edges": 469,
+    "loc": 37726,
+    "testLoc": 10390,
+    "edges": 465,
     "violations": 0,
     "unassigned": 0
   }

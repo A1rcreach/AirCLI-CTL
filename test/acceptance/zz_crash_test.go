@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
@@ -30,8 +31,6 @@ import (
 //   - live state agrees with the outcome (per-case check).
 
 const crashFile = "/run/airctl-crashpoint"
-
-const keyC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x"
 
 type crashCase struct {
 	op    api.Op
@@ -107,6 +106,16 @@ var crashFrames = map[string]crashFrame{
 	"sudoers": {api.IntentHostSudoersPut, func(state string) string {
 		return rawPlan(state, crh, hostStep(api.IntentHostSudoersPut, crh, api.HostSudoers{Present: true}))
 	}},
+	"keys-apply": {api.IntentSSHKeysApply, func(state string) string {
+		return rawPlan(state, crh, keysStep(api.IntentSSHKeysApply, api.SSHKeysDelta{Add: []string{keyA}}))
+	}},
+	"keys-generate": {api.IntentSSHKeysGenerate, func(state string) string {
+		crashKeyFile = fmt.Sprintf("crg-%s-%d", state, time.Now().UnixNano())
+		return rawPlan(state, crh, keysStep(api.IntentSSHKeysGenerate, api.SSHKeysGenerate{File: crashKeyFile, Comment: crh + "@airctl-crg"}))
+	}},
+	"keys-cleanup": {api.IntentSSHKeysCleanup, func(state string) string {
+		return rawPlan(state, crh, hostStep(api.IntentSSHKeysCleanup, crh, nil))
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -156,6 +165,33 @@ func hostSetup(t *testing.T, user, group bool) {
 			rawOK(t, rawPlan("setup", crhg, hostStep(api.IntentHostGroupRemove, crhg, nil)))
 		}
 	}
+}
+
+// crhKeys is crh's authorized_keys; crhGenerated its generated keys.
+const (
+	crhKeys      = "/home/crh/.ssh/authorized_keys"
+	crhGenerated = root + "/.system/state/generated-keys/crh"
+)
+
+// crashKeyFile is the key pair the last generate frame asked for.
+var crashKeyFile string
+
+// keysStep is an ssh.keys.* step for crh expecting its authorized_keys as
+// it is now.
+func keysStep(intent api.Intent, payload any) api.Step {
+	s := hostStep(intent, crh, payload)
+	if b, _ := os.ReadFile(crhKeys); len(b) > 0 {
+		s.Expect = fileDigest(crhKeys)
+	}
+	return s
+}
+
+// crhHasKey reports whether crh's authorized_keys has the key of a public
+// key line (its base64 blob).
+func crhHasKey(line string) bool {
+	f := strings.Fields(line)
+	b, _ := os.ReadFile(crhKeys)
+	return len(f) > 1 && strings.Contains(string(b), f[1])
 }
 
 func groupExists(g string) bool { _, err := sh("getent", "group", g); return err == nil }
@@ -281,58 +317,15 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crdrop")
 	}
-	user := func() { q("user", "create", "cru") }
 	secretClean := func() {
 		q("service", "uninstall", "crsvc")
 		q("service", "delete", "crsvc")
 		q("secret", "delete", "crs")
 	}
-	keysBase := func() { user(); q("sshkey", "add", "cru", "--key", keyB, "--name", "b") }
 	return []crashCase{
 		// service.* runs in the CTL service: its writes reach the daemon as
 		// plan.apply (the %raw cases below) and the CTL side is crashed at
 		// ctl.plan:* (TestCR_CTLSettlesInterrupted, TestCR_CTLFinishesPendingAtCommit).
-		{api.OpSSHKeyAdd, func(t *testing.T) {
-			keysBase()
-			if fp := fpOf(t, "cru", "a@x"); fp != "" {
-				q("sshkey", "revoke", "cru", fp)
-			}
-		}, []string{"sshkey", "add", "cru", "--key", keyA, "--name", "a"},
-			func(t *testing.T, c bool) {
-				ak := readFile(t, "/home/cru/.ssh/authorized_keys")
-				if strings.Contains(ak, "AAAAIOMqq") != c || !strings.Contains(ak, "AAAAIEzQ3") {
-					t.Errorf("authorized_keys (committed=%v):\n%s", c, ak)
-				}
-			}},
-		{api.OpSSHKeyDisable, func(t *testing.T) {
-			keysBase()
-			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
-			q("sshkey", "enable", "cru", fpOf(t, "cru", "a@x"))
-		},
-			[]string{"sshkey", "disable", "cru", "@a@x"}, nil},
-		{api.OpSSHKeyEnable, func(t *testing.T) {
-			keysBase()
-			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
-			q("sshkey", "disable", "cru", fpOf(t, "cru", "a@x"))
-		},
-			[]string{"sshkey", "enable", "cru", "@a@x"}, nil},
-		{api.OpSSHKeyRevoke, func(t *testing.T) { keysBase(); q("sshkey", "add", "cru", "--key", keyA, "--name", "a") },
-			[]string{"sshkey", "revoke", "cru", "@a@x"}, nil},
-		{api.OpSSHKeyRotate, func(t *testing.T) {
-			keysBase()
-			if fp := fpOf(t, "cru", "c@x"); fp != "" {
-				q("sshkey", "revoke", "cru", fp)
-			}
-			q("sshkey", "add", "cru", "--key", keyA, "--name", "a")
-		}, []string{"sshkey", "rotate", "cru", "--old", "@a@x", "--key", keyC}, nil},
-		{api.OpSSHKeyGenerate, func(t *testing.T) { user() }, []string{"sshkey", "generate", "cru", "--name", "g"}, nil},
-		{api.OpSSHKeyCleanup, func(t *testing.T) { user(); q("sshkey", "generate", "cru", "--name", "g") }, []string{"sshkey", "cleanup", "cru"},
-			func(t *testing.T, c bool) {
-				left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/*")
-				if c && len(left) != 0 {
-					t.Errorf("committed cleanup left %v", left)
-				}
-			}},
 		// sshd set goes CTL service → plan.apply (sshd.fragment.apply)
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
@@ -512,6 +505,34 @@ func crashCases(t *testing.T) []crashCase {
 			}
 			must("visudo", "-cq")
 		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			hostSetup(t, true, false)
+			if crhHasKey(keyA) {
+				k, _ := authkeys.ParseSingle(keyA)
+				rawOK(t, rawPlan("setup", crh, keysStep(api.IntentSSHKeysApply, api.SSHKeysDelta{Remove: []string{k.Fingerprint}})))
+			}
+		}, []string{"%raw", "keys-apply"}, func(t *testing.T, c bool) {
+			if crhHasKey(keyA) != c {
+				t.Errorf("key in authorized_keys=%v, committed=%v", !c, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, true, false) }, []string{"%raw", "keys-generate"}, func(t *testing.T, c bool) {
+			priv := crhGenerated + "/" + crashKeyFile
+			pub, _ := os.ReadFile(priv + ".pub")
+			if exists(priv) != c || exists(priv+".pub") != c || (c && !crhHasKey(string(pub))) {
+				t.Errorf("generated pair present=%v, committed=%v", exists(priv), c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			hostSetup(t, true, false)
+			if !exists(crhGenerated) {
+				rawOK(t, rawPlan("setup", crh, keysStep(api.IntentSSHKeysGenerate, api.SSHKeysGenerate{File: fmt.Sprintf("crc-%d", time.Now().UnixNano()), Comment: crh + "@airctl-crc"})))
+			}
+		}, []string{"%raw", "keys-cleanup"}, func(t *testing.T, c bool) {
+			if exists(crhGenerated) == c {
+				t.Errorf("generated keys present=%v, committed=%v", c, c)
+			}
+		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {
 			cur, _ := os.ReadFile(sshdDropIn)
 			if strings.Contains(string(cur), "MaxAuthTries "+crashMaxAuth+"\n") != c {
@@ -561,8 +582,6 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 						a = lastGrant(t, "crg")
 					case a == "%n":
 						a = fmt.Sprint(3 + i%5 + len(state))
-					case strings.HasPrefix(a, "@"):
-						a = fpOf(t, "cru", a[1:])
 					}
 					args = append(args, a)
 				}
@@ -632,49 +651,6 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 		}
 	}
 	t.Logf("%d crash points exercised", hit)
-}
-
-// A crash after a key pair is generated but before its operation is
-// journaled leaves an orphan pair; the startup sweep removes it and
-// nothing references it.
-func TestCR_KeygenOrphan(t *testing.T) {
-	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
-	waitDaemon(t)
-	q("user", "create", "cru")
-	q("sshkey", "cleanup", "cru")
-	before := lastOpCount(t, api.OpSSHKeyGenerate)
-	if err := os.WriteFile(crashFile, []byte(string(api.OpSSHKeyGenerate)+":staged"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r := asIn("adm1", "", "sshkey", "generate", "cru", "--name", "orph", "--yes")
-	crashed := !exists(crashFile)
-	_ = os.Remove(crashFile)
-	if !crashed || r.Code == 0 {
-		t.Fatalf("daemon did not crash at sshkey.generate:staged: %s", r)
-	}
-	waitDaemon(t)
-	left, _ := filepath.Glob(root + "/.system/state/generated-keys/cru/orph-*")
-	if len(left) != 0 {
-		t.Fatalf("orphan key files survived restart: %v", left)
-	}
-	if n := lastOpCount(t, api.OpSSHKeyGenerate); n != before {
-		t.Fatalf("an operation was journaled (%d -> %d)", before, n)
-	}
-	if out := ok(t, "adm1", "sshkey", "list", "cru"); strings.Contains(out.Out, "orph") {
-		t.Fatalf("orphan key listed: %s", out)
-	}
-	var n int
-	if err := db(t).QueryRow(`SELECT count(*) FROM events WHERE kind='sshkey.orphan_removed' AND subject='cru'`).Scan(&n); err != nil || n < 2 {
-		t.Fatalf("orphan events %d %v", n, err)
-	}
-}
-
-func lastOpCount(t *testing.T, op api.Op) int {
-	var n int
-	if err := db(t).QueryRow(`SELECT count(*) FROM operations WHERE type=?`, string(op)).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // TestCR_CTLSettlesInterrupted: the CTL service dies between its audit

@@ -57,6 +57,7 @@ func (r *repo) ListHostGroups() ([]string, error) {
 	}
 	return out, nil
 }
+func (r *repo) DeleteKeys(n string) error           { r.log.add("delete keys %s", n); return nil }
 func (r *repo) HasHostGroup(n string) (bool, error) { return r.groups[n], nil }
 func (r *repo) AddHostGroup(n string, _ int64) error {
 	r.groups[n] = true
@@ -128,7 +129,6 @@ func (u unbind) HostUserDeleted(_ context.Context, n string) error {
 type machine struct{ res api.StateAccountsResult }
 
 func (m *machine) Accounts(context.Context) (api.StateAccountsResult, error) { return m.res, nil }
-func (m *machine) SSHKeys(context.Context, string) ([]api.SSHKeyInfo, error) { return nil, nil }
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{OpsUser: "ops", OpsGroup: "ops"}, nil
 }
@@ -190,7 +190,8 @@ func TestRolledBackWritesNothing(t *testing.T) {
 }
 
 // Deleting a user is one irreversible step; the sign-in bindings are
-// dropped before the record, then the event follows.
+// dropped before the record; its key records go in the same transaction,
+// then the event follows.
 func TestDeleteUnbindsThenForgets(t *testing.T) {
 	m, log, pl, ma, st := setup(t)
 	st.users["carol"] = port.HostAccount{Name: "carol", Kind: "human"}
@@ -201,7 +202,7 @@ func TestDeleteUnbindsThenForgets(t *testing.T) {
 	if got := pl.last(); got != "host.user.remove carol" {
 		t.Fatalf("plan %s", got)
 	}
-	want := []string{"pending", "committed", "unbind carol", "delete carol", "unpending", "event user.deleted carol"}
+	want := []string{"pending", "committed", "unbind carol", "delete carol", "delete keys carol", "unpending", "event user.deleted carol"}
 	if !slices.Equal(*log, want) {
 		t.Fatalf("order %v, want %v", *log, want)
 	}

@@ -28,7 +28,6 @@ import (
 	svcregistry "github.com/A1rcreach/AirCLI-CTL/internal/app/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -143,11 +142,6 @@ func Build(d Deps) (*App, error) {
 			return &secret.Module{Env: env(secret.Contract, r), Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) secret.Repo { return tx }), Creds: d.Creds, Files: d.Files}
 		}},
-		{sshkey.Contract, func(r *registry) any {
-			return &sshkey.Module{Env: env(sshkey.Contract, r), Store: scope(d.Store, func(tx port.Tx) sshkey.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) sshkey.Repo { return tx }), Directory: d.Accounts, Dropped: d.Dropped,
-				Files: d.Files, KeyGen: d.KeyGen}
-		}},
 		{gateway.Contract, func(r *registry) any {
 			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
@@ -161,9 +155,9 @@ func Build(d Deps) (*App, error) {
 		}},
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
-				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts,
+				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": d.Gateway.Unit}}}
+					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": d.Gateway.Unit}}}
 		}},
 		{outbox.Contract, func(r *registry) any {
 			return &outbox.Module{Log: need[outbox.Log](r, "event.log")}
@@ -175,6 +169,7 @@ func Build(d Deps) (*App, error) {
 		{plan.Contract, func(r *registry) any {
 			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
@@ -217,11 +212,10 @@ func Build(d Deps) (*App, error) {
 	}
 	reg := built["registry"].(*svcregistry.Registry)
 	sec := built["secret"].(*secret.Module)
-	key := built["sshkey"].(*sshkey.Module)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
 		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module),
-		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep}}
+		Sweeps: []func(context.Context) error{sec.Sweep}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 

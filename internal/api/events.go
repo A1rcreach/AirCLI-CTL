@@ -54,4 +54,13 @@ const (
 	EventGroupDeleted      = "group.deleted"
 	EventGroupAddMember    = "group.add_member"
 	EventGroupRemoveMember = "group.remove_member"
+
+	// SSH key changes (the CTL service's control/app/sshkey, after the
+	// change committed)
+	EventSSHKeyAdd      = "sshkey.add"
+	EventSSHKeyDisable  = "sshkey.disable"
+	EventSSHKeyEnable   = "sshkey.enable"
+	EventSSHKeyRevoke   = "sshkey.revoke"
+	EventSSHKeyRotate   = "sshkey.rotate"
+	EventSSHKeyGenerate = "sshkey.generate"
 )

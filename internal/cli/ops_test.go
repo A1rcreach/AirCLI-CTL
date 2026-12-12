@@ -15,7 +15,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	// the OIDC protocol endpoints, served over HTTP by the CTL service
 	api.OpIdentityOIDCDiscovery: true, api.OpIdentityOIDCJWKS: true, api.OpIdentityOIDCAuthorize: true, api.OpIdentityOIDCToken: true,
 	// the link protocol: the CTL service sends its plans and asks after them
-	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateHost: true, api.OpStateSecrets: true, api.OpStateAccounts: true, api.OpStateSSHKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpAccessDescribe: true,
+	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateHost: true, api.OpStateSecrets: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpAccessDescribe: true,
 	// the CTL service asks these over the link (no user command)
 	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true}
 

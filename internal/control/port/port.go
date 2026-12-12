@@ -42,6 +42,7 @@ type Tx interface {
 	ServiceRepo
 	PendingRepo
 	HostAccountRepo
+	SSHKeyRepo
 }
 
 // CursorRepo keeps how far the CTL service has read a stream of the

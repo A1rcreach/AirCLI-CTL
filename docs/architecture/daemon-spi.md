@@ -481,7 +481,7 @@ type Backend interface {
 | `adapter/sqlite` | 不变，只剩 8 张表 | 其余 20 张表的代码删掉 |
 | `adapter/snapshot` | 不变 | 只给 `admin install/rollback` 这种本地用例用，不经分派 |
 | `adapter/argon2id`、`adapter/channel/email` | 删除，搬到 CTL 服务 | 口令哈希和通知外发是业务 |
-| `adapter/sshkeygen` | 删除 | 生成和解析 SSH 公钥搬到 CTL 服务（Go 自带 ssh 库就能做，不用外部程序） |
+| `adapter/sshkeygen` | 保留（`ssh.keys.generate` 执行器用） | 公钥解析与 authorized_keys 语法在 L0 `internal/authkeys`，两面共用；密钥对仍由守护进程生成，私钥不出 root 目录（若在 CTL 生成就得经链路内联传私钥，见 refactor-plan 15.14） |
 | `adapter/linkkey` | `app/linkca` 旁的 `host/linkfiles` | 链路密钥文件和链路证书文件的写入与热加载 |
 | `port`（全部端口） | `spi`（机器原语）+ `port`（只剩 8 张表的仓库、`Store`、`Clock`、`IDs`） | `port.Creds`、`port.Files`、`port.Units` 等移进 `spi` |
 | `app/identity`、`app/policy`、`app/authz`、`app/notify`、`app/audit`、`app/secret`、`app/service/approval`、`app/gateway`、`app/monitor`、`app/account`、`app/sshkey` | 删除，业务部分搬到 CTL 服务 | 守护进程这边只留机器意图处理器（`1` 的表） |
@@ -489,7 +489,7 @@ type Backend interface {
 | `app/reconcile` | `app/owned` | 只比较 owned 的期望摘要和机器上的实际内容，标偏差、按意图恢复；“该不该纠正”由 CTL 服务决定 |
 | `app/event` | `app/outbox` | 改成写 `events` 的发件箱，带 CTL 取件游标 |
 | `domain/access` | 缩成 `domain/machine` 里的 `Caller`（`ctl-link` 或 `local-root`） | 角色、类别、授权规则搬到 CTL 服务 |
-| `domain/{account, identity, oidc, notify, secretref, sshkey, service, gateway, monitor, audit}` | 搬到 CTL 服务 | `domain/unit` 的渲染一起搬走，守护进程只留 drop-in 白名单检查 |
+| `domain/{account, identity, oidc, notify, secretref, service, gateway, monitor, audit}`（`domain/sshkey` 已拆：语法到 L0 `internal/authkeys`，记录到 `control/port.SSHKey`） | 搬到 CTL 服务 | `domain/unit` 的渲染一起搬走，守护进程只留 drop-in 白名单检查 |
 | `internal/webui`（`airctl ui`） | 删除 | 网页由 CTL 服务提供 |
 
 ---
@@ -622,7 +622,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
 | `cred.seal`（计划中：generate 随 T-42，inline 随 T-82/secret 批次） | 加密一段明文（守护进程生成或 CTL 内联），写成按布局推出路径的凭据密文文件，只记密文摘要 |
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由守护进程按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
-| `ssh.segment.put`（计划中） | 替换某个用户 authorized_keys 里 AirCreach 的标记段 |
+| `ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup` | 用户的 SSH 密钥，以该用户身份读写 authorized_keys，旧内容存备份作撤销。apply 载荷 {add（公钥行）, enable, disable, remove（指纹）}，expect 是读到的 authorized_keys 摘要（空文件为空串），不一致即冲突；改后的有效密钥集合必须恰好等于声明的增删（C5）。generate 载荷 {file, comment}：守护进程生成密钥对，私钥留在 root 的 `state/generated-keys/<user>/<file>`（不经链路传私钥），公钥加进 authorized_keys；撤销删掉这对文件并还原 authorized_keys。cleanup 删掉该用户生成的私钥目录，不可撤销（独占一个 plan，崩溃恢复时目录已不在就前滚）。底线：合法用户名、非保留用户；执行时再核对 uid≠0、uid≥1000 或运维用户、家目录为绝对路径；generate 的 comment 必须是 `<target>@airctl-<name>`。链路只读 `state.authkeys`{user} 返回摘要、条目（指纹、类型、注释、是否停用）与已生成密钥的公钥 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
 | `proxy.apply`（计划中） | 写代理配置、校验、加载，失败就回滚 |
 | `state.*`（只读） | unit 状态、进程、端口、passwd、group、owned 列表与偏差、`fs_items` |

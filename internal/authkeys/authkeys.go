@@ -1,6 +1,7 @@
-// Package sshkey parses OpenSSH public keys and edits authorized_keys
-// content. Pure: callers do all file I/O.
-package sshkey
+// Package authkeys is the syntax of OpenSSH public keys and authorized_keys
+// content, shared by the CTL service (validating keys) and the daemon
+// (editing the file). Pure: callers do all file I/O.
+package authkeys
 
 import (
 	"crypto/sha256"
@@ -12,19 +13,6 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
-)
-
-// Key statuses in airctl's records.
-const (
-	StatusActive   = "active"
-	StatusDisabled = "disabled"
-	StatusRevoked  = "revoked"
-)
-
-// AddedBy values.
-const (
-	AddedByAirctl   = "airctl"
-	AddedByImported = "imported"
 )
 
 // DisabledPrefix marks a key line airctl disabled (kept for re-enable).
@@ -43,18 +31,6 @@ type Key struct {
 	Blob        string // base64
 	Comment     string
 	Fingerprint string
-}
-
-// Record is airctl's stored knowledge of a key.
-type Record struct {
-	User        string
-	Fingerprint string
-	Name        string
-	PublicKey   string
-	Status      string
-	AddedBy     string
-	CreatedAt   int64
-	UpdatedAt   int64
 }
 
 // Line renders the key as an authorized_keys line.
@@ -292,4 +268,14 @@ func CheckDelta(before, after *File, add, remove []string) error {
 		}
 	}
 	return nil
+}
+
+// Digest identifies authorized_keys content for an expect check: the
+// sha256 of the content, "" when it is empty.
+func Digest(content string) string {
+	if content == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("%x", sum)
 }

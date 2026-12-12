@@ -24,16 +24,17 @@ import (
 const Kind = "account"
 
 // Repo is what the module persists: the users and groups airctl created,
-// and the pending changes it finishes.
+// and the pending changes it finishes; a deleted user's key records go in
+// the same transaction as its account record.
 type Repo interface {
 	port.HostAccountRepo
 	port.PendingRepo
+	DeleteKeys(user string) error
 }
 
 // Machine reads what the daemon reports.
 type Machine interface {
 	Accounts(ctx context.Context) (api.StateAccountsResult, error)
-	SSHKeys(ctx context.Context, user string) ([]api.SSHKeyInfo, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
 }
 
@@ -45,6 +46,11 @@ type Plans interface {
 // Events publishes business events after a change committed.
 type Events interface {
 	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Keys describes a user's SSH keys (control/app/sshkey).
+type Keys interface {
+	Describe(ctx context.Context, user string) ([]api.SSHKeyInfo, error)
 }
 
 // Unbinder unbinds the sign-in accounts bound to a deleted host user
@@ -61,6 +67,7 @@ type Module struct {
 	Machine Machine
 	Events  Events
 	Unbind  Unbinder
+	Keys    Keys
 }
 
 // Name is the module name.

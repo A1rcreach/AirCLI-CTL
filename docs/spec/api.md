@@ -70,22 +70,14 @@
 | `secret.rotate` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
 | `secret.set` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
-| `sshkey.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
-| `sshkey.cleanup` | admin-only | 写（journal） | `{user}` |
-| `sshkey.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.enable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.generate` | admin-only | 写（journal） | `{user, name}` |
-| `sshkey.list` | self-or-admin |  | `{user}` |
-| `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
-| `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
 | `state.accounts` | link-only |  | `{}` |
+| `state.authkeys` | link-only |  | `{user}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{unit, lines}` |
 | `state.owned` | link-only |  | `{}` |
 | `state.secrets` | link-only |  | `{names}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
-| `state.sshkeys` | link-only |  | `{user}` |
 | `state.units` | link-only |  | `{units, all}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
@@ -174,6 +166,14 @@
 | `service.update` | service-op | 写 | `{spec, revision}` |
 | `sshd.set` | admin-only | 写 | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
+| `sshkey.add` | self-or-admin | 写 | `{user, public_key, name}` |
+| `sshkey.cleanup` | admin-only | 写 | `{user}` |
+| `sshkey.disable` | self-or-admin | 写 | `{user, fingerprint}` |
+| `sshkey.enable` | self-or-admin | 写 | `{user, fingerprint}` |
+| `sshkey.generate` | admin-only | 写 | `{user, name}` |
+| `sshkey.list` | self-or-admin |  | `{user}` |
+| `sshkey.revoke` | self-or-admin | 写 | `{user, fingerprint}` |
+| `sshkey.rotate` | self-or-admin | 写 | `{user, old_fingerprint, public_key}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.settings.set` | admin-only | 写 | `{key, value}` |
 | `system.settings.show` | admin-only |  | `{}` |

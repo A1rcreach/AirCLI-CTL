@@ -40,7 +40,7 @@ root（机器侧请求）── airctl ─────────────�
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：policy.resolver 解析主体 → OpDef.Resource 载入资源 → authz.Evaluate（一次）→ 处理函数 → 审计出口
-                 L4 用例：service · service/approval · reconcile · monitor · secret · notify · policy · account · sshkey · sshd · system · audit
+                 L4 用例：service · service/approval · reconcile · monitor · secret · notify · policy · sshd · system · audit · plan（host.*、ssh.keys.* 执行器）
                  L3b 适配器：sqlite · systemdbus · backend/{systemd,nohup} · systemdcreds · file · passwd · proc · treewatch · treescan · privdrop · docker · journald …
 ```
 
@@ -62,8 +62,8 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类 | `internal/api`、`internal/fault` | 无（只标准库） |
-| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref` | `fault`（secretref 另可 `validate`） |
-| **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{layout, access, service, unit, reconcile, monitor, notify, account, sshkey, sshd, audit}` | `domain`、`fault` |
+| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 只可 `validate`） |
+| **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{layout, access, service, unit, reconcile, monitor, notify, account, sshd, audit}` | `domain`、`fault` |
 | **L2** | 端口 | 只有接口和数据类型 | `internal/port` | `domain`、`fault` |
 | **L3a** | 原语 | 对内核/总线的最薄封装 | `internal/primitive/{fsx, execx, dbusx, procfs, inotify, dirwalk}` | `fault` |
 | **L3b** | 适配器 | 实现端口，按所封装的技术命名 | `internal/adapter/*` | `port`、`domain`、`primitive`、`fault` |
@@ -98,7 +98,7 @@ root（机器侧请求）── airctl ─────────────�
 | L4.0 底座 | `app/journal` | 操作状态机（迁移表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、fault |
 | L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
 | L4.1 授权 | `app/authz` | 唯一授权求值器：按 `access.Class` 的内置规则 + 组授权 | domain、port、fault |
-| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, secret, notify, account, sshkey, sshd, system, audit, install}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
+| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, secret, notify, sshd, system, audit, install, plan, observe}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
 | L4.3 分派 | `app/dispatch` | 解码 → 载入资源 → 授权一次 → 处理 → 审计；`policy.explain` | api、domain、port、fault、app/module、app/authz |
 | L4.4 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、清扫、后台循环、reconcile 纠正经分派发出） | api、domain、port、fault、app/* |
 
@@ -153,8 +153,6 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 | approval | ApprovalRepo | service.catalog、approval.reader | approval.forgetter | service |
 | service | ServiceRepo、OriginalRepo | service.catalog、approval.forgetter、secret.resolver、reconcile.observer | service.redeliverer | service |
 | secret | SecretRepo | service.redeliverer、notify.notifier | — | secret |
-| sshkey | SSHKeyRepo | — | sshkey.describer | sshkey / user |
-| account | AccountRepo | sshkey.describer | — | user、group |
 | sshd | — | — | — | sshd |
 | reconcile | DriftRepo | service.catalog、reconcile.observer、notify.notifier | reconcile.drift | reconcile / unit、service、user、group、secret |
 | monitor | MonitorRepo | service.catalog、reconcile.drift、notify.notifier | — | monitor |
@@ -162,7 +160,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 
 要点：
 - reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
-- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；sshkey 不再订阅 `user.deleted`，已删除用户的密钥记录由 sshkey 启动清扫删除（密钥迁入 CTL 后随用户删除同事务处理）。
+- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
 - service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
 
 ### 2.5 一个请求的完整路径
@@ -200,7 +198,7 @@ daemon.handleConn
 | `app/secret` | `secret.*` | secrets、secret_versions、secret_bindings |
 | `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
 | `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
-| `app/sshkey` | `sshkey.*` | sshkeys |
+| `control/app/sshkey`（CTL） | `sshkey.*` | ctl.db sshkeys |
 | `app/sshd` | `sshd.*` | — |
 | `app/system` | `system.health`、`system.events`、`system.link.*`、`system.ctl.restart`、`apt.install` | — |
 | `app/audit` | `audit.*` | audit |
@@ -293,7 +291,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 风险 | 说明 | 缓解 / 下一步 |
 |---|---|---|
 | **服务器 systemd 255 未实测** | 本机 harness 是 systemd 257；只对照过 255 的 D-Bus 接口清单。新依赖：`LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 属性 | S7 前只读预检：`systemd --version`、`busctl introspect`、`systemd-creds has-tpm2`、`systemd-creds encrypt` 一个测试值再 `decrypt`；把 255 的结果写进 `docs/spec/systemd-dbus.md` |
-| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件** | 旧的 `sshkey generate` 先生成后登记 | 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
+| **生成密钥时、写 journal 之前崩溃会留下孤儿密钥文件**（SSH 密钥已解决：生成在 `ssh.keys.generate` 步骤里，撤销先登记；`.cred` 待 cred.seal） | 旧的 `sshkey generate` 先生成后登记 | 规定：任何生成型产物（SSH 私钥、`.cred` 文件）只能写进 `state/staging/<op_id>/`，且该目录只在 `journal.Begin` 之后创建；启动恢复时清扫不属于任何未完成操作的 staging 目录。**在崩溃套件覆盖"Begin 前/后"两个点之前，此风险仍算开放** |
 | komari-agent token 经命令行参数传入 | 若 komari-agent 只支持 `-t <token>` 参数，`__credexec` 注入后 token 仍出现在 `/proc/<pid>/cmdline` | 部署前确认 komari-agent 是否支持环境变量/文件读取 token；不支持则在 `/proc` 以 `hidepid=invisible` 挂载并记录为已知限制 |
 | 主机密钥加密的保护范围 | `--with-key=host`（服务器多半无 TPM2）防的是数据库/备份/磁盘副本泄露，防不了已拿到 root 的人 | 文档明确写出；有 TPM2 时用 `--with-key=host+tpm2` |
 | inotify watch 数量 | 只监视浅层（深度 ≤ 2），数量与服务个数同级 | 超过上限时降级为仅定时全量扫描并发一条通知 |
@@ -327,7 +325,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 访问策略（自定义角色 + 角色权限） | `app/policy` | `policy.Module`、`port.PolicyRepo`、`access.Role`、`access.Permission` | `policy.*` | `airctl policy` | — |
 | 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
 | 主机账号（用户 + 组） | `domain/account`、`control/app/account`（CTL）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
-| SSH 密钥 | `domain/sshkey`、`app/sshkey` | `sshkey.Key`、`port.SSHKeyRepo`、`api.SSHKeyInfo`、`access.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
+| SSH 密钥 | `internal/authkeys`、`control/app/sshkey`（CTL）、`app/plan` ssh.keys.* 执行器 | `authkeys.Key`、`control/port.SSHKeyRepo`、`api.SSHKeyInfo`、`policy.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `port.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
 | 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
 | 授权审计（CTL） | `control/domain/audit`、`control/app/audit` | `audit.Record`、`port.AuditRepo`（控制面） | `audit.authz.*` | `airctl audit authz` | — |
@@ -361,8 +359,9 @@ internal/
   fault/                    L0 错误种类
   validate/                 L0 两面共用的输入规则（名称、路径、文本）
   secretref/                L0 两面共用的 secret:// 引用语法
+  authkeys/                 L0 两面共用的公钥与 authorized_keys 语法
   domain/                   L1 纯领域
-    access/ account/ audit/ layout/ monitor/ notify/ reconcile/ service/ sshd/ sshkey/ unit/
+    access/ account/ audit/ layout/ monitor/ notify/ reconcile/ service/ sshd/ unit/
   port/                     L2 端口（按消费方拆分）
   primitive/                L3a 原语
     dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/ retry/
@@ -373,7 +372,7 @@ internal/
     module/ journal/ event/ L4.0 底座
     authz/                  L4.1 授权
     policy/ service/ service/approval/ reconcile/ monitor/ secret/ notify/
-    account/ sshkey/ sshd/ system/ audit/ install/     L4.2 用例模块
+    sshd/ system/ audit/ install/ plan/ observe/     L4.2 用例模块
     dispatch/               L4.3 分派
     wiring/                 L4.4 装配 + Scheduler
   daemon/                   L5

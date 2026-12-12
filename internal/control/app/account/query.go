@@ -98,7 +98,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 	}
 	ui := info(f, u, recs)
 	if loginUser(u, h.OpsUser) && c.Grant.Decision.Scope != policy.ScopePublic {
-		if ks, err := m.Machine.SSHKeys(c.Ctx, name); err == nil {
+		if ks, err := m.Keys.Describe(c.Ctx, name); err == nil {
 			ui.Keys = ks
 		}
 	}

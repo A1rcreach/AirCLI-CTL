@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
@@ -47,9 +46,6 @@ CREATE TABLE secret_bindings(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   credential TEXT NOT NULL,
   PRIMARY KEY(secret, service, credential));
-CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
-  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE monitor_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
@@ -308,60 +304,6 @@ func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
 		out = append(out, b)
 	}
 	return out, rows.Err()
-}
-
-// ---- keys ----
-
-const keyCols = `user,fingerprint,name,public_key,status,added_by,created_at,updated_at`
-
-func scanKey(sc interface{ Scan(...any) error }) (sshkey.Record, error) {
-	var r sshkey.Record
-	err := sc.Scan(&r.User, &r.Fingerprint, &r.Name, &r.PublicKey, &r.Status, &r.AddedBy, &r.CreatedAt, &r.UpdatedAt)
-	return r, notFound(err)
-}
-
-func (t *txn) ListKeys(user string) ([]sshkey.Record, error) {
-	q := `SELECT ` + keyCols + ` FROM sshkeys`
-	args := []any{}
-	if user != "" {
-		q += ` WHERE user=?`
-		args = append(args, user)
-	}
-	rows, err := t.tx.Query(q+` ORDER BY user, created_at, fingerprint`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []sshkey.Record
-	for rows.Next() {
-		r, err := scanKey(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) GetKey(user, fp string) (sshkey.Record, error) {
-	return scanKey(t.tx.QueryRow(`SELECT `+keyCols+` FROM sshkeys WHERE user=? AND fingerprint=?`, user, fp))
-}
-
-func (t *txn) PutKey(r sshkey.Record) error {
-	_, err := t.exec(`INSERT INTO sshkeys(`+keyCols+`) VALUES(?,?,?,?,?,?,?,?)
-ON CONFLICT(user,fingerprint) DO UPDATE SET name=excluded.name,public_key=excluded.public_key,status=excluded.status,added_by=excluded.added_by,updated_at=excluded.updated_at`,
-		r.User, r.Fingerprint, r.Name, r.PublicKey, r.Status, r.AddedBy, r.CreatedAt, r.UpdatedAt)
-	return err
-}
-
-func (t *txn) DeleteKey(user, fp string) error {
-	_, err := t.exec(`DELETE FROM sshkeys WHERE user=? AND fingerprint=?`, user, fp)
-	return err
-}
-
-func (t *txn) DeleteKeys(user string) error {
-	_, err := t.exec(`DELETE FROM sshkeys WHERE user=?`, user)
-	return err
 }
 
 // ---- operations ----

@@ -107,9 +107,9 @@ const (
 	// OpStateAccounts reads the host's users and groups (passwd and group;
 	// link-only): the CTL service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
-	// OpStateSSHKeys reads a user's keys for user.show (link-only; goes
-	// when key management moves to the CTL service).
-	OpStateSSHKeys Op = "state.sshkeys"
+	// OpStateAuthKeys reads a user's authorized_keys entries and the key
+	// pairs generated for the user (link-only).
+	OpStateAuthKeys Op = "state.authkeys"
 	// OpEventsFetch reads the daemon's outbox after the CTL service's
 	// cursor, waiting up to wait_ms for a first event (link-only).
 	OpEventsFetch Op = "events.fetch"
@@ -260,7 +260,7 @@ var Ops = map[Op]Spec{
 	OpStateLogs:     {New: p[StateLogsParams]()},
 	OpStateHost:     {New: p[Empty]()},
 	OpStateAccounts: {New: p[Empty]()},
-	OpStateSSHKeys:  {New: p[UserParams]()},
+	OpStateAuthKeys: {New: p[UserParams]()},
 	OpEventsFetch:   {New: p[EventsFetchParams]()},
 	OpEventsAck:     {New: p[EventsAckParams]()},
 
@@ -1192,7 +1192,25 @@ type HostGroupFact struct {
 	Members []string `json:"members"`
 }
 
-// StateSSHKeysResult is the reply to state.sshkeys.
-type StateSSHKeysResult struct {
-	Keys []SSHKeyInfo `json:"keys"`
+// StateAuthKeysResult is the reply to state.authkeys: the digest of the
+// user's authorized_keys ("" when empty), its key entries in file order,
+// and the key pairs generated for the user (their public halves).
+type StateAuthKeysResult struct {
+	Digest    string         `json:"digest"`
+	Entries   []AuthKeyEntry `json:"entries"`
+	Generated []GeneratedKey `json:"generated"`
+}
+
+// AuthKeyEntry is one key line of authorized_keys.
+type AuthKeyEntry struct {
+	Fingerprint string `json:"fingerprint"`
+	Type        string `json:"type"`
+	Comment     string `json:"comment"`
+	Disabled    bool   `json:"disabled"`
+}
+
+// GeneratedKey is a key pair the daemon generated for a user.
+type GeneratedKey struct {
+	Path      string `json:"path"`
+	PublicKey string `json:"public_key"`
 }

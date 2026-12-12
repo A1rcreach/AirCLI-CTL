@@ -5,7 +5,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 )
 
 // Operation is one journal entry.
@@ -68,7 +67,6 @@ type Tx interface {
 	RegistryRepo
 	MonitorRepo
 	SecretRepo
-	SSHKeyRepo
 	GatewayRepo
 	OpRepo
 	AuditRepo
@@ -115,15 +113,6 @@ type MonitorRepo interface {
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)
-}
-
-// SSHKeyRepo stores managed SSH keys. Owned by app/sshkey.
-type SSHKeyRepo interface {
-	ListKeys(user string) ([]sshkey.Record, error)
-	GetKey(user, fp string) (sshkey.Record, error)
-	PutKey(r sshkey.Record) error
-	DeleteKey(user, fp string) error
-	DeleteKeys(user string) error
 }
 
 // OpRepo stores journal operations. Owned by app/journal.

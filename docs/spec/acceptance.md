@@ -65,7 +65,7 @@
 | ID | 场景 |
 |---|---|
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
-| CR-KEYGEN | `sshkey generate` 在生成密钥对之后、写 journal 之前（`sshkey.generate:staged` 崩溃点）`kill -9`：重启后启动清扫删掉这对孤儿文件（`key.orphan_removed` 事件），没有对应的操作记录，`sshkey list` 里没有它（`TestCR_KeygenOrphan`） |
+| CR-KEYGEN | `ssh.keys.generate` 在 planned/prepared/applied 各点 `kill -9`：提交则私钥、公钥文件都在且公钥已加进 authorized_keys，回滚则这对文件不在（撤销先登记再生成，没有孤儿；崩溃表的 keys-generate 帧） |
 
 ## 服务契约、密钥材料、监控、通知（P3–P7）
 

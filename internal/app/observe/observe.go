@@ -36,6 +36,8 @@ type Registry interface {
 // Host is the machine layout state.host reports.
 type Host struct {
 	Root, OpsUser, OpsGroup, CredExec, Backups string
+	// Keys is the directory of generated key pairs (one subdirectory per user).
+	Keys string
 	// Units are the units of airctl's own services by name.
 	Units map[string]string
 }
@@ -47,6 +49,8 @@ type Module struct {
 	Procs      port.Processes
 	Containers port.Containers
 	Directory  port.Directory
+	Dropped    port.Dropped
+	Files      port.Files
 	Host       Host
 }
 
@@ -58,6 +62,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
+		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
 	}
 }
 

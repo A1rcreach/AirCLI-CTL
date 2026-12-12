@@ -45,6 +45,9 @@ const (
 	IntentHostGroupRemove  Intent = "host.group.remove"
 	IntentHostGroupMember  Intent = "host.group.member"
 	IntentHostSudoersPut   Intent = "host.sudoers.put"
+	IntentSSHKeysApply     Intent = "ssh.keys.apply"
+	IntentSSHKeysGenerate  Intent = "ssh.keys.generate"
+	IntentSSHKeysCleanup   Intent = "ssh.keys.cleanup"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
 )
 
@@ -52,7 +55,8 @@ const (
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
-	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSshdFragment}
+	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
+	IntentSSHKeysCleanup, IntentSshdFragment}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -257,4 +261,26 @@ type HostMember struct {
 // the daemon) or removed.
 type HostSudoers struct {
 	Present bool `json:"present"`
+}
+
+// SSHKeysDelta is the payload of ssh.keys.apply (target: the user; expect:
+// the digest of the user's authorized_keys as read, "" when empty): Add
+// appends public key lines, Enable and Disable flip airctl-disabled
+// entries, Remove drops entries (by fingerprint). The active keys after
+// the step differ from before by exactly these keys.
+type SSHKeysDelta struct {
+	Add     []string `json:"add"`
+	Enable  []string `json:"enable"`
+	Disable []string `json:"disable"`
+	Remove  []string `json:"remove"`
+}
+
+// SSHKeysGenerate is the payload of ssh.keys.generate (target: the user;
+// expect as for ssh.keys.apply): the daemon generates a key pair whose
+// private half stays in its generated-keys directory (in the
+// user's subdirectory, named File), and
+// adds the public half (with Comment) to the user's authorized_keys.
+type SSHKeysGenerate struct {
+	File    string `json:"file"`
+	Comment string `json:"comment"`
 }

@@ -27,7 +27,8 @@ type change struct {
 // the pending record in the same transaction (control/app/machine). A
 // deleted user's sign-in bindings are dropped first (idempotent, so a
 // Finish repeated after a crash does it again harmlessly). A change
-// already finished is not applied again.
+// already finished is not applied again. A deleted user's key records
+// are deleted with its account record.
 func (m *Module) Finish(ctx context.Context, requestID string, data []byte) error {
 	var ch change
 	if err := json.Unmarshal(data, &ch); err != nil {
@@ -57,6 +58,9 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 		}
 		if ch.Delete != "" {
 			if err := tx.DeleteHostAccount(ch.Delete); err != nil {
+				return err
+			}
+			if err := tx.DeleteKeys(ch.Delete); err != nil {
 				return err
 			}
 		}

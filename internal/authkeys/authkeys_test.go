@@ -1,4 +1,4 @@
-package sshkey
+package authkeys
 
 import "testing"
 

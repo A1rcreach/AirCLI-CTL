@@ -52,7 +52,7 @@ func setup(t *testing.T, uid uint32) *fixture {
 			}
 			return []api.Event{}, nil
 		}},
-		api.OpAuditVerify: {Op: api.OpAuditVerify, Class: access.AdminOnly, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
+		api.OpAuditExecVerify: {Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
 			return nil, nil
 		}},
@@ -106,7 +106,7 @@ func TestBuiltinCallers(t *testing.T) {
 	}
 	for uid, rule := range map[uint32]string{0: "builtin:local-root", ctlUID: "builtin:ctl-link"} {
 		s := session(t, f, uid)
-		if r := f.call(t, s, map[string]any{"id": "1", "op": "audit.verify", "params": map[string]any{}}); !r[0].OK {
+		if r := f.call(t, s, map[string]any{"id": "1", "op": "audit.exec.verify", "params": map[string]any{}}); !r[0].OK {
 			t.Fatalf("uid %d: %+v", uid, r)
 		}
 		if a := f.lastAudit(t); a.Rule != rule || a.Decision != "allow" {
@@ -114,7 +114,7 @@ func TestBuiltinCallers(t *testing.T) {
 		}
 	}
 	// a session token is not a daemon credential
-	if r := f.call(t, session(t, f, ctlUID), map[string]any{"id": "2", "op": "audit.verify", "params": map[string]any{}, "token": "t"}); r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
+	if r := f.call(t, session(t, f, ctlUID), map[string]any{"id": "2", "op": "audit.exec.verify", "params": map[string]any{}, "token": "t"}); r[0].Error == nil || r[0].Error.Code != api.CodeInvalid {
 		t.Fatalf("token: %+v", r)
 	}
 }

@@ -19,9 +19,11 @@
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
-| `airctl audit anchor [flags]` |  | write the chain head to journald now (admin) |
-| `airctl audit list [flags]` | --limit | recent audit records (admin) |
-| `airctl audit verify [flags]` |  | verify the audit hash chain (admin) |
+| `airctl audit authz list [flags]` | --limit | recent records of the authorization audit (admin) |
+| `airctl audit authz verify [flags]` |  | verify the authorization audit hash chain (admin) |
+| `airctl audit exec anchor [flags]` |  | write the chain head to journald now (admin) |
+| `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
+| `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |
 | `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
 | `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
@@ -143,8 +145,8 @@
 | `ssh add/verify/disable/enable/revoke/list` | `sshkey …`（verify 并入 `sshkey list` 的 live 对照） |
 | `ssh config` | `sshd show/set` |
 | `audit`（未登记 unit 检查） | `monitor items/findings` 与 `status`（漂移） |
-| `audit-log`、`events`、`alerts` | `audit list/verify`、`events`、`notify …` |
-| `broker whoami/audit-verify` | `identity whoami`、`audit verify` |
+| `audit-log`、`events`、`alerts` | `audit exec list/verify`、`events`、`notify …` |
+| `broker whoami/audit-verify` | `identity whoami`、`audit exec verify` |
 | `add` | `service create` |
 | `service set-run-as`、`set-no-new-privileges` | `service run-as …`、`service sandbox …` |
 | `init`、`uninstall` | `admin install`、`admin uninstall` |

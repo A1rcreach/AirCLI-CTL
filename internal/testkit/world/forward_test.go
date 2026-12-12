@@ -53,7 +53,7 @@ func TestForwardedGrant(t *testing.T) {
 	}
 	// the audit record names the account and the CTL service's rule
 	var list []api.AuditRecord
-	w.Must("root", api.OpAuditList, api.AuditListParams{Limit: 5}, &list)
+	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 5}, &list)
 	found := false
 	for _, e := range list {
 		if e.Op == string(api.OpServiceDelete) && e.User == "alice" && strings.HasPrefix(e.Rule, "ctl:") && e.Outcome == "ok" {

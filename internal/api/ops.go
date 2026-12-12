@@ -88,9 +88,14 @@ const (
 
 	OpAptInstall Op = "apt.install"
 
-	OpAuditList   Op = "audit.list"
-	OpAuditVerify Op = "audit.verify"
-	OpAuditAnchor Op = "audit.anchor"
+	// audit.exec.* is the daemon's execution audit: what the daemon ran.
+	OpAuditExecList   Op = "audit.exec.list"
+	OpAuditExecVerify Op = "audit.exec.verify"
+	OpAuditExecAnchor Op = "audit.exec.anchor"
+	// audit.authz.* is the authorization audit: the CTL service's chain of
+	// decisions (intent) and their results.
+	OpAuditAuthzList   Op = "audit.authz.list"
+	OpAuditAuthzVerify Op = "audit.authz.verify"
 
 	OpPolicyShow       Op = "policy.show"
 	OpPolicyRoleCreate Op = "policy.role.create"
@@ -237,9 +242,9 @@ var Ops = map[Op]Spec{
 	OpAccessDescribe: {New: p[DescribeParams]()},
 	OpAccessClasses:  {New: p[Empty]()},
 
-	OpAuditList:   {New: p[AuditListParams]()},
-	OpAuditVerify: {New: p[Empty]()},
-	OpAuditAnchor: {New: p[Empty]()},
+	OpAuditExecList:   {New: p[AuditExecListParams]()},
+	OpAuditExecVerify: {New: p[Empty]()},
+	OpAuditExecAnchor: {New: p[Empty]()},
 
 	OpPolicyShow:       {New: p[Empty]()},
 	OpPolicyRoleCreate: {New: p[PolicyRoleParams]()},
@@ -247,6 +252,8 @@ var Ops = map[Op]Spec{
 	OpPolicyGrant:      {New: p[PolicyGrantParams]()},
 	OpPolicyRevoke:     {New: p[PolicyRevokeParams]()},
 	OpPolicyExplain:    {New: p[PolicyExplainParams]()},
+	OpAuditAuthzList:   {New: p[AuditAuthzListParams]()},
+	OpAuditAuthzVerify: {New: p[Empty]()},
 }
 
 // ---- params ----
@@ -439,7 +446,35 @@ type AptInstallParams struct {
 	Package string `json:"package"`
 }
 
-type AuditListParams struct {
+// AuditAuthzListParams asks for the newest authorization audit records.
+type AuditAuthzListParams struct {
+	Limit int `json:"limit"`
+}
+
+// DecisionRecord is one record of the authorization audit: an intent
+// (who asked for what on which channel, the decision and its rule) or
+// the result that follows it (outcome, code and, for a change the
+// daemon executed through plan.apply, the seq of its exec_log entry).
+type DecisionRecord struct {
+	Seq       int64  `json:"seq"`
+	TS        int64  `json:"ts"`
+	Phase     string `json:"phase"`
+	RequestID string `json:"request_id"`
+	User      string `json:"user"`
+	Via       string `json:"via"`
+	Op        string `json:"op"`
+	Request   string `json:"request_sha256"`
+	Decision  string `json:"decision"`
+	Rule      string `json:"rule"`
+	Reason    string `json:"reason"`
+	Outcome   string `json:"outcome"`
+	Code      string `json:"code"`
+	ExecSeq   int64  `json:"exec_seq"`
+	PrevHash  string `json:"prev_hash"`
+	Hash      string `json:"hash"`
+}
+
+type AuditExecListParams struct {
 	Limit int `json:"limit"`
 }
 

@@ -149,7 +149,7 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 		t.Fatal("no reconcile.drift / reconcile.corrected events for r1")
 	}
 	n := 0
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "list", "-n", "200")) {
+	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "200")) {
 		if a.Op == "reconcile.correct" && strings.Contains(a.Reason, "r1") && a.Outcome == "ok" && a.UID == 0 && a.OpID != "" {
 			n++
 		}

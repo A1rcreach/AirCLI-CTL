@@ -4,7 +4,6 @@ package acceptance
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,27 +79,14 @@ func ctlOp(t *testing.T, op api.Op, token string, out any) error {
 	return json.Unmarshal(env.Result, out)
 }
 
-// ctlAuditHas reports whether the CTL service's audit chain (the
-// authorization layer, in ctl.db) holds a record of op with decision
-// whose rule and reason contain the given text.
+// ctlAuditHas reports whether the authorization audit (the CTL
+// service's chain, read with audit authz list) holds a record of op
+// with decision whose rule and reason contain the given text.
 func ctlAuditHas(t *testing.T, user, op, decision, rule, reason string) bool {
 	t.Helper()
-	d, err := sql.Open("sqlite", "file:"+ctlDB+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	rows, err := d.Query(`SELECT user, rule, reason FROM audit WHERE op=? AND decision=?`, op, decision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var u, ru, re string
-		if err := rows.Scan(&u, &ru, &re); err != nil {
-			t.Fatal(err)
-		}
-		if (user == "" || u == user) && strings.Contains(ru, rule) && strings.Contains(re, reason) {
+	for _, r := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000")) {
+		if r.Op == op && r.Decision == decision && (user == "" || r.User == user) &&
+			strings.Contains(r.Rule, rule) && strings.Contains(r.Reason, reason) {
 			return true
 		}
 	}

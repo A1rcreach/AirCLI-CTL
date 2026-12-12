@@ -73,7 +73,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	}
 	must(filepath.Join(binDir, "airctl"), "admin", "install")
 	ok(t, "alice", "health")
-	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "verify"))
+	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "exec", "verify"))
 	if !v.OK {
 		t.Fatalf("%+v", v)
 	}

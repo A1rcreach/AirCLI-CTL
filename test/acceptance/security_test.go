@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,7 +287,7 @@ func TestSEC_D3_NoSudoersRules(t *testing.T) {
 }
 
 func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
-	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "verify"))
+	v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "exec", "verify"))
 	if !v.OK {
 		t.Fatalf("chain broken before tamper: %+v", v)
 	}
@@ -298,14 +299,61 @@ func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
 	if _, err := d.Exec(`UPDATE audit SET user='mallory' WHERE seq=3`); err != nil {
 		t.Fatal(err)
 	}
-	r := as("adm1", "audit", "verify")
+	r := as("adm1", "audit", "exec", "verify")
 	_, _ = d.Exec(`UPDATE audit SET user=? WHERE seq=3`, orig)
 	if !strings.Contains(r.Out+r.Err, `"bad_seq": 3`) && !strings.Contains(r.Out+r.Err, `"bad_seq":3`) {
 		t.Fatalf("tamper not located: %s", r)
 	}
-	ok(t, "adm1", "audit", "anchor")
+	ok(t, "adm1", "audit", "exec", "anchor")
 	if out := must("journalctl", "MESSAGE_ID=airctl-audit-anchor", "-o", "cat", "--no-pager"); !strings.Contains(out, "airctl audit head") {
 		t.Fatalf("no anchor in journal: %q", out)
+	}
+}
+
+// SEC-AUD (authorization layer): the CTL service's decision chain (an
+// intent and a result per request; a denial only here) is queried and
+// verified through audit authz; tampering with ctl.db is located.
+func TestSEC_AUD_AuthorizationChain(t *testing.T) {
+	ok(t, "alice", "service", "list")
+	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
+	var intent, result, denied bool
+	for _, r := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "200")) {
+		switch {
+		case r.Op == "service.list" && r.User == "alice" && r.Phase == "intent" && r.Decision == "allow":
+			intent = true
+		case r.Op == "service.list" && r.User == "alice" && r.Phase == "result" && r.Outcome == "ok":
+			result = true
+		case r.Op == "user.sudo.grant" && r.User == "alice" && r.Decision == "deny":
+			denied = true
+		}
+	}
+	if !intent || !result || !denied {
+		t.Fatalf("authorization audit: intent %v result %v denial %v", intent, result, denied)
+	}
+	deny(t, api.CodeDenied, "bob", "audit", "authz", "list")
+	if v := decode[api.AuditVerifyResult](t, ok(t, "adm1", "audit", "authz", "verify")); !v.OK {
+		t.Fatalf("authorization chain broken before tamper: %+v", v)
+	}
+	// Simulated attack: an intruder with write access to ctl.db rewrites a
+	// record behind the CTL service's back (and the test restores it after).
+	// This is the only direct ctl.db access; every query above goes through
+	// audit authz.
+	d, err := sql.Open("sqlite", "file:"+ctlDB+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var orig string
+	if err := d.QueryRow(`SELECT user FROM audit WHERE seq=2`).Scan(&orig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE audit SET user='mallory' WHERE seq=2`); err != nil {
+		t.Fatal(err)
+	}
+	r := as("adm1", "audit", "authz", "verify")
+	_, _ = d.Exec(`UPDATE audit SET user=? WHERE seq=2`, orig)
+	if !strings.Contains(r.Out+r.Err, `"bad_seq": 2`) && !strings.Contains(r.Out+r.Err, `"bad_seq":2`) {
+		t.Fatalf("tamper not located: %s", r)
 	}
 }
 

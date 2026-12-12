@@ -380,12 +380,19 @@ func (e *env) aptCmd() *cobra.Command {
 	return group("apt", "packages", install)
 }
 
+// auditCmd reads both audit layers: authz is the CTL service's
+// authorization chain, exec the daemon's execution chain.
 func (e *env) auditCmd() *cobra.Command {
+	return group("audit", "the two audit layers: authorization (authz) and execution (exec)", e.auditAuthzCmd(), e.auditExecCmd())
+}
+
+// auditExecCmd reads the daemon's execution audit.
+func (e *env) auditExecCmd() *cobra.Command {
 	var limit int
-	list := &cobra.Command{Use: "list", Short: "recent audit records (admin)", Args: cobra.NoArgs,
+	list := &cobra.Command{Use: "list", Short: "recent records of the daemon's execution audit (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var rs []api.AuditRecord
-			return e.call(api.OpAuditList, api.AuditListParams{Limit: limit}, &rs, func() {
+			return e.call(api.OpAuditExecList, api.AuditExecListParams{Limit: limit}, &rs, func() {
 				var rows [][]string
 				for _, r := range rs {
 					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.User, r.Op, r.Decision, r.Outcome, r.Code})
@@ -394,10 +401,10 @@ func (e *env) auditCmd() *cobra.Command {
 			})
 		}}
 	list.Flags().IntVarP(&limit, "limit", "n", 50, "records")
-	verify := &cobra.Command{Use: "verify", Short: "verify the audit hash chain (admin)", Args: cobra.NoArgs,
+	verify := &cobra.Command{Use: "verify", Short: "verify the daemon's execution audit hash chain (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AuditVerifyResult
-			err := e.call(api.OpAuditVerify, api.Empty{}, &r, func() {
+			err := e.call(api.OpAuditExecVerify, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "%s (records %d, head %s)\n", r.Message, r.Records, r.Head)
 			})
 			if err == nil && !r.OK && !e.json {
@@ -408,9 +415,9 @@ func (e *env) auditCmd() *cobra.Command {
 	anchor := &cobra.Command{Use: "anchor", Short: "write the chain head to journald now (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.OpResult
-			return e.call(api.OpAuditAnchor, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+			return e.call(api.OpAuditExecAnchor, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message) })
 		}}
-	return group("audit", "audit chain", list, verify, anchor)
+	return group("exec", "the daemon's execution audit", list, verify, anchor)
 }
 
 func (e *env) policyCmd() *cobra.Command {
@@ -678,4 +685,35 @@ func (e *env) totpCmd() *cobra.Command {
 		}}
 	disable.Flags().StringVar(&code, "code", "", "a current code (required for your own account unless you are an administrator)")
 	return group("totp", "TOTP second factor of accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
+}
+
+// auditAuthzCmd reads the authorization audit: every decision of the CTL
+// service (intent) and its result.
+func (e *env) auditAuthzCmd() *cobra.Command {
+	var limit int
+	list := &cobra.Command{Use: "list", Short: "recent records of the authorization audit (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var rs []api.DecisionRecord
+			return e.call(api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: limit}, &rs, func() {
+				var rows [][]string
+				for _, r := range rs {
+					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Phase, r.User, r.Via, r.Op,
+						r.Decision, r.Rule, r.Outcome, r.Code, strconv.FormatInt(r.ExecSeq, 10)})
+				}
+				e.table("SEQ\tTIME\tPHASE\tUSER\tVIA\tOP\tDECISION\tRULE\tOUTCOME\tCODE\tEXEC", rows)
+			})
+		}}
+	list.Flags().IntVarP(&limit, "limit", "n", 50, "records")
+	verify := &cobra.Command{Use: "verify", Short: "verify the authorization audit hash chain (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.AuditVerifyResult
+			err := e.call(api.OpAuditAuthzVerify, api.Empty{}, &r, func() {
+				fmt.Fprintf(e.out, "%s (records %d, head %s)\n", r.Message, r.Records, r.Head)
+			})
+			if err == nil && !r.OK && !e.json {
+				return fmt.Errorf("authorization audit chain broken at seq %d", r.BadSeq)
+			}
+			return err
+		}}
+	return group("authz", "the authorization audit: the CTL service's decisions", list, verify)
 }

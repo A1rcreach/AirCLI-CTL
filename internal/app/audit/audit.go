@@ -37,9 +37,9 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
 	return []module.OpDef{
-		{Op: api.OpAuditList, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpAuditVerify, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
-		{Op: api.OpAuditAnchor, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.anchor},
+		{Op: api.OpAuditExecList, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
+		{Op: api.OpAuditExecAnchor, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.anchor},
 	}
 }
 
@@ -59,7 +59,7 @@ func toRecord(e audit.Entry) api.AuditRecord {
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	p := c.Params.(*api.AuditListParams)
+	p := c.Params.(*api.AuditExecListParams)
 	limit := p.Limit
 	if limit <= 0 || limit > 10000 {
 		limit = 100

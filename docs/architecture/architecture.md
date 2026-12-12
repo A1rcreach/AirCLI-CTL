@@ -48,7 +48,7 @@ root（机器侧请求）── airctl ─────────────�
 - 身份只来自 SO_PEERCRED；请求严格解码，未知字段 = `AIR-INVALID`，未知 op 拒绝。
 - SQLite `/aircreach/.system/state/airctl.db`（root 0600，目录 0700，WAL）。
 - 入 journal 的写操作：`Begin(planned)` → 每个副作用前先持久化撤销步骤 → 执行 → 核对 live → `Commit`（状态与审计同一事务）；启动时恢复未完成操作。kill -9 崩溃套件对每个入 journal 的 op × 每个状态点跑一遍（op 清单取自 op 表的 `Effect`）。
-- 审计：每个请求（含拒绝）一条，hash 链，链头定期写 journald；只存请求的 sha256（敏感 op 先脱敏）。
+- 审计分两层，各是一条 hash 链，只存请求的 sha256（敏感 op 先脱敏）：CTL 授权审计（`ctl.db`，每个请求先记意图、后记结果，拒绝只在这一层，`airctl audit authz`）；守护进程执行审计（`airctl.db`，守护进程实际执行的操作，链头定期写 journald，`airctl audit exec`）。
 - 需要以用户身份触碰的文件走 `__privdrop` 子进程（setuid 到目标用户，拒绝 uid/gid 0，openat2 `RESOLVE_NO_SYMLINKS`）。
 
 ---
@@ -328,7 +328,8 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 主机账号（用户 + 组） | `domain/account`、`app/account` | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
 | SSH 密钥 | `domain/sshkey`、`app/sshkey` | `sshkey.Key`、`port.SSHKeyRepo`、`api.SSHKeyInfo`、`access.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `port.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
-| 审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.*` | `airctl audit` | — |
+| 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
+| 授权审计（CTL） | `control/domain/audit`、`control/app/audit` | `audit.Record`、`port.AuditRepo`（控制面） | `audit.authz.*` | `airctl audit authz` | — |
 | 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status/health/events/whoami`、`airctl apt` | `apt` |
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
 | 备份（控制面：数据库 + 加密凭据，规划） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
@@ -411,7 +412,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.2 `app/audit`；L4.3 `app/dispatch` | `port.Clock`、`port.IDs`、`port.Anchor` | `audit.show`；`audit.list` 增加过滤 | 表 `audit` 增列与索引 |
+| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.2 `app/audit`；L4.3 `app/dispatch` | `port.Clock`、`port.IDs`、`port.Anchor` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
 | 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.2 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`port.Creds`、`port.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
 | 可观测性 | L1 `domain/metric`；L4.2 `app/metrics`；L4.3 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `port.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |

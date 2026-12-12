@@ -86,7 +86,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 		t.Fatalf("after auto: %+v", r)
 	}
 	var audit []api.AuditRecord
-	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 50}, &audit)
+	w.Must("alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 50}, &audit)
 	found := false
 	for _, a := range audit {
 		if a.Op == "reconcile.correct" && a.Outcome == "ok" && a.OpID != "" && a.User == "internal:reconciler" && a.Rule == "builtin:internal-auto" {

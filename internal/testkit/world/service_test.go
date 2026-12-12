@@ -93,7 +93,7 @@ func TestServiceLifecycle(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 	var v api.AuditVerifyResult
-	w.Must("alice", api.OpAuditVerify, struct{}{}, &v)
+	w.Must("alice", api.OpAuditExecVerify, struct{}{}, &v)
 	if !v.OK || v.Records < 8 {
 		t.Fatalf("%+v", v)
 	}

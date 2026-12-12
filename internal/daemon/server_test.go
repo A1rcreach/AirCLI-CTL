@@ -53,7 +53,7 @@ func whoami(id string) api.Request {
 func lastAudit(t *testing.T, w *world.World) api.AuditRecord {
 	t.Helper()
 	var recs []api.AuditRecord
-	w.Must("root", api.OpAuditList, api.AuditListParams{Limit: 1}, &recs)
+	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 1}, &recs)
 	if len(recs) == 0 {
 		t.Fatal("no audit")
 	}
@@ -70,7 +70,7 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 	// the daemon audited the request as the CTL service, with the
 	// kernel's uid and pid of this process
 	var recs []api.AuditRecord
-	if err := w.Daemon(api.OpAuditList, api.AuditListParams{Limit: 20}, &recs); err != nil {
+	if err := w.Daemon(api.OpAuditExecList, api.AuditExecListParams{Limit: 20}, &recs); err != nil {
 		t.Fatal(err)
 	}
 	found := false

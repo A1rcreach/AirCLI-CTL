@@ -974,7 +974,7 @@ type Spec struct {
 ```
 
 - 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
-- 规划中的变化：`audit.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）、`Request` 增加可选的 `as`、`via`（§13.7）。
+- 规划中的变化：`audit.exec.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）、`Request` 增加可选的 `as`、`via`（§13.7）。
 
 ### 7.2 身份 `internal/app/identity`（L4.2）
 
@@ -1032,7 +1032,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/sshd` | sshd.show/set | 不变 |
 | `app/settings` | system.settings.show、system.settings.set | 运行时设置：键、默认值、取值范围在 `domain/setting` 登记；`show` 列出全部可改项与当前值，`set KEY VALUE` 校验范围、写入并审计，立即生效，不需重启；提供只读部件 `settings.reader`，使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项 |
 | `app/system` | system.health、system.events、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
-| `app/audit` | audit.list/verify/anchor | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
+| `app/audit` | audit.exec.list/verify/anchor（授权审计 `audit.authz.*` 在 CTL 的 `control/app/audit`） | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
 
 验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
@@ -1100,8 +1100,9 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 
 ### 9.1 职责与现状
 
-现状（代码）：
-- `app/audit` 已存在，Contract 为 `Owns: AuditRepo`、`Provides: audit.recorder, audit.chain`；op 是 `audit.list`/`verify`/`anchor`（都是 `AdminOnly` 读）。
+现状（代码）：审计分两层，都在 `airctl audit` 命令组下，按层分子组，语义对称（`list [-n]` 取最新 N 条、按 seq 从旧到新；`verify` 从头重算哈希链）：
+- **授权审计**（CTL 服务，`ctl.db` 表 `audit`）：`internal/control/app/dispatch` 对每个请求先记 `phase=intent`（记不下即拒绝），处理后记 `phase=result`；被拒绝的请求只在这一层。查询模块 `internal/control/app/audit`（op `audit.authz.list`、`audit.authz.verify`，控制面操作，`AdminOnly` 读），CLI `airctl audit authz list|verify`。
+- **执行审计**（守护进程，`airctl.db` 表 `audit`）：`app/audit`，Contract 为 `Owns: AuditRepo`、`Provides: audit.recorder, audit.chain`；op 是 `audit.exec.list`/`verify`/`anchor`（都是 `AdminOnly` 读，经 CTL 转发），CLI `airctl audit exec list|verify|anchor`。以下 9.1–9.4 的缺口与目标说的是这一层。
 - 表 `audit` 已存在，是哈希链（`prev_hash`、`hash`），链头每小时写进 journald。
 - `dispatch.Dispatcher` 是唯一审计出口：每个请求（含拒绝与畸形请求）一条；记录请求体的 sha256，敏感 op 先脱敏。
 - 缺口：
@@ -1120,7 +1121,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | L3b | `adapter/sqlite` | `audit` 表与索引、`QueryAudit` |
 | L4.2 | `app/audit` | 模块：实现 `port.Auditor`（写链、悬空意图收尾）、`audit.*` op、链头锚定 |
 | L4.3 | `app/dispatch` | 唯一调用 `port.Auditor` 的地方；写 op 的意图/结果流程 |
-| L6 | `cli` | `airctl audit …` |
+| L6 | `cli` | `airctl audit exec …`（授权审计是 `airctl audit authz …`） |
 
 ```go
 // port/audit.go（L2）：分派器的审计出口。除 app/dispatch 外没有人调用（archtest 规则 audit-entry）。
@@ -1185,15 +1186,15 @@ var Contract = module.Contract{
 
 | op | 类别 | 效果 | 资源 | 说明 |
 |---|---|---|---|---|
-| `audit.list` | AdminOnly | Read | system | 参数扩展：`from`、`to`（Unix 秒，含/不含）、`module`、`op`、`object`（`kind:name` 或 `name`）、`actor`、`result`（`ok`/`error`/`denied`/`invalid`）、`request_id`、`before_seq`、`limit`（≤1000，默认 100）；按 `seq` 倒序 |
-| `audit.show` | AdminOnly | Read | system | 新增：一条记录，若是意图或结果则附上配对的另一条 |
-| `audit.verify`、`audit.anchor` | AdminOnly | Read | system | 不变 |
+| `audit.exec.list` | AdminOnly | Read | system | 参数扩展：`from`、`to`（Unix 秒，含/不含）、`module`、`op`、`object`（`kind:name` 或 `name`）、`actor`、`result`（`ok`/`error`/`denied`/`invalid`）、`request_id`、`before_seq`、`limit`（≤1000，默认 100）；按 `seq` 倒序 |
+| `audit.exec.show` | AdminOnly | Read | system | 新增：一条记录，若是意图或结果则附上配对的另一条 |
+| `audit.exec.verify`、`audit.exec.anchor` | AdminOnly | Read | system | 不变 |
 
 ```
-airctl audit list [--since 2h|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
+airctl audit exec list [--since 2h|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
                   [--actor U] [--result ok|error|denied|invalid] [--request-id ID] [--before SEQ] [--limit N]
-airctl audit show SEQ
-airctl audit verify | anchor
+airctl audit exec show SEQ
+airctl audit exec verify | anchor
 ```
 
 表格输出的列：`seq 时间 actor module op object result request_id`；`--json` 原样输出。`--since 2h` 这类相对时间由 CLI 换算成 `from`，守护进程只认 Unix 秒。
@@ -1236,7 +1237,7 @@ CREATE INDEX audit_ref ON audit(ref_seq) WHERE ref_seq != 0;
 - 验收：
   1. `TestWriteOpsAudited`（见 §9.4-5）。
   2. 审计库不可写时：写 op 返回 `AIR-INTERNAL` 且 handler 未执行；读 op 成功、指标计数加一。
-  3. 在 handler 中途杀进程再启动：悬空意图被补上一条 `error` 结果；`audit verify` 仍通过。
+  3. 在 handler 中途杀进程再启动：悬空意图被补上一条 `error` 结果；`audit exec verify` 仍通过。
   4. 过滤查询：按时间区间、模块、对象、操作者、请求 ID 各一条用例，结果与分别手算一致；`limit` 与 `before_seq` 翻页不重不漏。
   5. archtest 规则 `audit-entry`、`write-resource` 各有正反例（`archtest/testdata`）。
 
@@ -1911,7 +1912,7 @@ CREATE TABLE plugins(
 
 关于"不中断"，说清楚边界：
 - **监听 socket 不断**（systemd 持有），升级窗口内的新连接排队等待，窗口通常是几秒（取决于恢复与清扫耗时）；`Backlog` 提高到 256，CLI 与 CTL 服务对连接失败重试 3 次（读操作）。
-- **在途的连接会被断开**：已发出但未完成的写请求，客户端收到的是连接断开，不是结果。CLI 对写操作**不自动重试**，提示"用 `airctl audit list --request-id` 或 journal 查看是否已完成"。这正是审计"先意图后结果"（§9.4）能帮上的地方。
+- **在途的连接会被断开**：已发出但未完成的写请求，客户端收到的是连接断开，不是结果。CLI 对写操作**不自动重试**，提示"用 `airctl audit exec list --request-id` 或 journal 查看是否已完成"。这正是审计"先意图后结果"（§9.4）能帮上的地方。
 - 这是**重启式升级**，不是进程内热补丁：不做 fd 传递、不让新旧进程并存。理由：socket 激活已经解决了"监听不断"，再做并存要让两个进程同时写同一个 SQLite，风险大于收益。
 
 systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutStopSec=30`；`WatchdogSec=30s` 已由基础框架任务启用（守护进程按 `WATCHDOG_USEC` 的一半发送 `WATCHDOG=1`）。

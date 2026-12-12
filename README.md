@@ -32,7 +32,7 @@ airctl status
 airctl sshkey add "$USER" --key-file ~/.ssh/id_ed25519.pub --yes
 airctl monitor check web            # 0 通过、1 警告、2 失败
 airctl notify list --unread
-sudo airctl audit verify
+sudo airctl audit exec verify
 ```
 
 ## 开发与测试

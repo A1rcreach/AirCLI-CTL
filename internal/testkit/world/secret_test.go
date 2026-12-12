@@ -126,7 +126,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	resp = append(resp, call(t, w, "alice", api.OpSecretList, api.Empty{}),
 		call(t, w, "alice", api.OpServiceShow, api.NameParams{Name: "agent"}),
 		call(t, w, "alice", api.OpServiceUnit, api.NameParams{Name: "agent"}),
-		call(t, w, "alice", api.OpAuditList, api.AuditListParams{Limit: 1000}),
+		call(t, w, "alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 1000}),
 		call(t, w, "alice", api.OpSystemEvents, api.EventsParams{Limit: 1000}))
 	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "agent"}, nil)
@@ -154,7 +154,7 @@ func TestSecretAuditHashExcludesTheValue(t *testing.T) {
 		w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "x"}, nil)
 	}
 	var recs []api.AuditRecord
-	w.Must("alice", api.OpAuditList, api.AuditListParams{Limit: 100}, &recs)
+	w.Must("alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 100}, &recs)
 	var sums []string
 	for _, r := range recs {
 		if r.Op == string(api.OpSecretSet) {

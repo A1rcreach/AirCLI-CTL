@@ -75,7 +75,7 @@ func Build(d Deps) (*App, error) {
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup})
+	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log})
 	if err != nil {
 		return nil, err
 	}

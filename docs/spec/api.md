@@ -48,9 +48,9 @@
 | op | 类别 | 效果 | params |
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
-| `audit.anchor` | admin-only |  | `{}` |
-| `audit.list` | admin-only |  | `{limit}` |
-| `audit.verify` | admin-only |  | `{}` |
+| `audit.exec.anchor` | admin-only |  | `{}` |
+| `audit.exec.list` | admin-only |  | `{limit}` |
+| `audit.exec.verify` | admin-only |  | `{}` |
 | `gateway.apply` | admin-only | 写（journal） | `{}` |
 | `gateway.restart` | admin-only | 写（journal） | `{}` |
 | `gateway.site.delete` | admin-only | 写（journal） | `{name}` |
@@ -137,6 +137,8 @@
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
+| `audit.authz.list` | admin-only |  | `{limit}` |
+| `audit.authz.verify` | admin-only |  | `{}` |
 | `identity.account.bind` | admin-only | 写 | `{name, host}` |
 | `identity.account.create` | admin-only | 写 | `{name, role, host, note}` |
 | `identity.account.delete` | admin-only | 写 | `{name}` |

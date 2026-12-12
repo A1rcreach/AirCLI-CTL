@@ -234,8 +234,8 @@ CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated
 
 两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
-- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；转发到守护进程的操作带守护进程审计的 `exec_seq`）。被拒绝的请求只在这一层。
-- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`、`internal-auto`）与结果。`audit.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
+- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求只在这一层。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
+- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`、`internal-auto`）与结果。用 `airctl audit exec list|verify|anchor`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.exec.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
 
 ## 操作日志（journal）状态机
 

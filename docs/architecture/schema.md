@@ -227,7 +227,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | sshkey.generate / sshkey.cleanup | AdminOnly | W | | user |
 | sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
-| audit.list / verify / anchor | AdminOnly | | | system |
+| audit.exec.list / verify / anchor | AdminOnly | | | system |
 | policy.show / role.create / role.delete ★ | AdminOnly（不可下放） | W | | system |
 | identity.account.list / create / delete / disable / enable / set_role / bind / unbind | AdminOnly（Local；delete、disable、set_role、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
@@ -286,8 +286,8 @@ airctl user create NAME --kind human|bot|system
 
 | op | 类别 | W | 资源 | 说明 |
 |---|---|---|---|---|
-| `audit.list` | AdminOnly | | system | 参数增加 `from`、`to`、`module`、`op`、`object`、`actor`、`result`、`request_id`、`before_seq`、`limit` |
-| `audit.show` ★ | AdminOnly | | system | 一条记录及配对的意图/结果 |
+| `audit.exec.list` | AdminOnly | | system | 参数增加 `from`、`to`、`module`、`op`、`object`、`actor`、`result`、`request_id`、`before_seq`、`limit` |
+| `audit.exec.show` ★ | AdminOnly | | system | 一条记录及配对的意图/结果 |
 | `backup.create` ★ | AdminOnly | 本地写 | system | 立即备份 |
 | `backup.list` ★ | AdminOnly | | system | |
 | `backup.show` ★、`backup.verify` ★ | AdminOnly | | backup | |
@@ -300,9 +300,9 @@ airctl user create NAME --kind human|bot|system
 ### 4.6 新增的 CLI
 
 ```
-airctl audit list [--since D|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
+airctl audit exec list [--since D|RFC3339] [--until RFC3339] [--module M] [--op OP] [--object NAME|KIND:NAME]
                   [--actor U] [--result ok|error|denied|invalid] [--request-id ID] [--before SEQ] [--limit N]
-airctl audit show SEQ
+airctl audit exec show SEQ
 airctl backup create [--note TEXT] | list | show ID | verify ID | prune [--dry-run]
 airctl metrics [--text]
 airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--start] [--stop]

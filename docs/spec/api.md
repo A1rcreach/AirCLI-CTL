@@ -25,7 +25,7 @@
 
 ## 授权
 
-唯一的授权入口是 `app/dispatch.Dispatcher`：每个 op 在所属模块的 op 表里恰好声明一条类别（`access.Class`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、类别与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
+账号请求的授权只在 CTL 服务（`control/app/authz`，由 `control/app/dispatch` 调用一次）；守护进程的 `app/dispatch.Decide` 只认本机 root 与 CTL 链路（账号请求用 CTL 带来的 `acting.grant`）。每个 op 在所属模块的 op 表里恰好声明一条类别（`access.Class`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、类别与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
 
 | 类别 | 判定 |
 |---|---|

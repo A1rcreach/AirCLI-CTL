@@ -81,8 +81,8 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 旧版的告警（`alerts`、`airctl.audit_gap` 规则）不迁移。新版的收件箱就是表 `notifications`：监控发现（warn 及以上）、通道投递失败、启动时的 journal 恢复结果都会通知管理员。
 
 1. 管理员 `airctl notify list --unread`、`airctl notify read --all`；`airctl identity whoami` 显示未读数。
-2. 浏览器查看：在服务器上 `airctl ui`（只监听 127.0.0.1，打印一次性登录链接），本机经 `ssh -L <端口>:127.0.0.1:<端口>` 转发后打开链接。
-3. 外发通道在 `/etc/airctl/config.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了守护进程会拒绝启动），保持为空。
+2. 浏览器查看：经 CTL 服务的网页控制台（域名与网关见网关一节）；`airctl ui` 已删除。
+3. 外发通道在 CTL 服务配置 `/etc/airctl/ctl-service.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了 CTL 服务会拒绝启动），保持为空。
 
 ## 4. 没有命令的登记动作（直接写库）
 

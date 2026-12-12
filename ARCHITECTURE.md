@@ -5,12 +5,12 @@
 ## 进程与信任边界
 
 ```
-任何本地用户 ── airctl（客户端，无特权）          airctl ui（调用者身份，127.0.0.1，一次性令牌）
-                    │ unix socket /run/airctl/api.sock（0666），SO_PEERCRED → uid/gid/pid
+任何本地用户 ── airctl（客户端，无特权）── /run/airctl-ctl/ctl.sock（0666）── CTL 服务（账号、授权、业务数据 ctl.db）
+                    │ ctl-link（CTL 服务账号）；root 的机器侧请求直连 /run/airctl/api.sock（0660），SO_PEERCRED → uid/gid/pid
                     ▼
             airctld（root，systemd socket 激活，常驻，Type=notify）
               ├─ daemon：帧协议、严格解码、身份解析、审计出口
-              ├─ app/dispatch：Dispatcher（唯一的授权入口与审计出口）
+              ├─ app/dispatch：Dispatcher（守护进程的 Decide 与 exec_log 审计出口；账号授权在 CTL 服务的 control/app/authz）
               ├─ app/wiring：按模块契约装配、op 表自检、Scheduler（恢复、清扫、后台循环）
               ├─ app/<模块>：用例；入 journal 的写操作经 planned→prepared→applied→committed/rolled_back
               ├─ port：接口与数据类型（应用层拥有）
@@ -35,12 +35,11 @@
 | L3a 原语 | `internal/primitive/*`（dbusx、dirwalk、execx、fsx、inotify、procfs） | fault；x/sys/unix 只能在这里（及 daemon 的 peercred、cli 的终端回显） |
 | L3b 适配器 | `internal/adapter/*`（backend/{systemd,nohup}、channel/email、docker、dpkg、file、journald、passwd、privdrop、proc、snapshot、sqlite、sshd、sshkeygen、systemdbus、systemdcreds、treescan、treewatch、unitfile） | port、domain、primitive、fault；兄弟适配器互不引用 |
 | L4.0 底座 | `internal/app/{module, journal, event}` | 见层表 |
-| L4.1 授权 | `internal/app/authz` | domain、port、fault |
-| L4.2 用例模块 | `internal/app/{policy, service, service/approval, reconcile, monitor, secret, notify, account, sshkey, sshd, system, audit, install}` | api、domain、port、fault、module、journal、event；模块互不 import，只经 Contract 声明的接口协作 |
-| L4.3 分派 | `internal/app/dispatch` | api、domain、port、fault、module、authz |
-| L4.4 装配 | `internal/app/wiring` | api、domain、port、fault、app/* |
+| L4.1 用例模块 | `internal/app/{audit, install, monitor, observe, outbox, owned, plan, registry, sshd, system}`（机器侧） | api、domain、port、fault、module、journal、event；模块互不 import，只经 Contract 声明的接口协作 |
+| L4.2 分派 | `internal/app/dispatch` | api、domain、port、fault、module |
+| L4.3 装配 | `internal/app/wiring` | api、domain、port、fault、app/* |
 | L5 入口 | `internal/daemon` | api、app/dispatch、app/wiring |
-| L6 客户端 | `internal/apiclient`、`internal/cli`、`internal/webui` | api（cli/webui 另可 apiclient） |
+| L6 客户端 | `internal/apiclient`、`internal/cli` | api（cli 另可 apiclient） |
 | 组合根 | `cmd/airctl`（含 `__credexec` 入口 `cmd/airctl/credexec`） | 全部 |
 | 测试与工具 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/archgraph` | testkit/test 全部；tools 只 archtest；生产代码不得 import 它们 |
 
@@ -49,7 +48,7 @@
 ## 一个请求的路径
 
 1. `daemon` 读帧，按 `api.Ops` 严格解码 params，取 SO_PEERCRED。
-2. `dispatch.Dispatcher`：主体（`policy.resolver`）→ 模块的资源载入器 → `authz.Evaluate` 一次（类别来自 op 表，含 group grant 与资源属主）→ 入 journal 的 op 串行 → 模块 handler → 审计（脱敏后的请求摘要、决定、结果；`fault` 种类映射为 `AIR-*`）。
+2. `dispatch.Dispatcher`：认调用方（本机 root 或 CTL 链路）→ 模块的资源载入器 → `Decide` 一次（账号请求用 CTL 带来的 `acting.grant`）→ exec_log 意图 → 入 journal 的 op 串行 → 模块 handler → exec_log 结果（脱敏后的请求摘要、决定、结果；`fault` 种类映射为 `AIR-*`）。账号与授权在 CTL 服务（`internal/control/app/{identity, authz, dispatch}`，ctl.db），授权审计是它自己的一条链。
 3. 写 handler 用 `journal.Begin` 记录意图与撤销步骤，副作用完成并核对 live 后与库内对象同事务提交。
 4. 启动时 `Scheduler.Recover` 把非终态操作交给该 op 在 op 表里声明的恢复器（没有声明的回滚；只有入 journal 的 op 能声明恢复器，启动时校验）；随后运行清扫（孤儿凭据文件、孤儿生成密钥、库内明文秘密检查），再启动后台循环（reconcile、monitor、notify、审计锚定）。恢复结果发一条 `journal.recovered` 通知给管理员。
 
@@ -62,7 +61,7 @@
 | reconcile | 期望 vs 实际（`domain/reconcile.Diff`），计划 / 单次应用 / auto 策略下的修正 |
 | secret | 加密凭据（systemd-creds），交付给服务（`LoadCredentialEncrypted` 或 `airctl __credexec` 启动器），轮换、清理、孤儿清扫 |
 | account / sshkey / sshd | 用户与组（human/bot/system）、SSH 密钥生命周期（生成的密钥对孤儿在启动时清扫）、sshd drop-in |
-| policy / audit | whoami、管理组/用户、group grant（授权求值在 `app/authz`）；哈希链审计与 journald 锚定 |
+| policy / audit | 账号、角色与授权求值在 CTL 服务（`control/app/{identity, policy, authz}`）；两层哈希链审计（CTL 授权审计、守护进程 exec_log），exec_log 逐条同步到 journald |
 | monitor | 根目录清单（inotify 浅监听 + 每 10 分钟完整扫描）、发现（符号链接逃逸、全局可写、未登记、外部依赖、陌生监听者）、`monitor check` 健康判定（pass/warn/fail） |
 | notify | 收件箱（按用户/组/管理员受众，去重计数，按读者已读）、外发通道（配置 `notify_channels`；email 尚未实现，配置了会拒绝启动） |
 | system | apt 安装（临时单元）、健康计数 |

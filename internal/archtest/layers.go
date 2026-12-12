@@ -53,14 +53,13 @@ var Layers = []Layer{
 	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L4 application. L4.0 is the base every module stands on; modules see
-	// neither authz, dispatch, wiring nor each other.
+	// neither dispatch, wiring nor each other.
 	{"internal/app/module", 4, 0, "L4.0 底座", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/event", "internal/app/journal"}},
 	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
 	{"internal/app/event", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
-	{"internal/app/authz", 4, 1, "L4.1 授权", []string{"internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
-	{"internal/app", 4, 2, "L4.2 用例模块", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/app/module", "internal/app/journal", "internal/app/event"}},
-	{"internal/app/dispatch", 4, 3, "L4.3 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module", "internal/app/authz"}},
-	{"internal/app/wiring", 4, 4, "L4.4 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
+	{"internal/app", 4, 1, "L4.1 用例模块", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/app/module", "internal/app/journal", "internal/app/event"}},
+	{"internal/app/dispatch", 4, 2, "L4.2 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module"}},
+	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
 	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
@@ -74,9 +73,9 @@ var Layers = []Layer{
 	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
-	{"internal/control/app", 4, 2, "控制面 L4 用例", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
-	{"internal/control/app/dispatch", 4, 3, "控制面 L4.3 分派", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
-	{"internal/control/app/wiring", 4, 4, "控制面 L4.4 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app"}},
+	{"internal/control/app", 4, 1, "控制面 L4.1 用例", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
+	{"internal/control/app/dispatch", 4, 2, "控制面 L4.2 分派", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
+	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app"}},
 	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L6 clients

@@ -19,9 +19,9 @@
 flowchart TD
     CTL["CTL 服务<br/>（授权、业务数据、渲染）"] -->|链路：unix socket / TCP + 链路密钥 / 双向 TLS| ADM
     ROOT["本机 root<br/>airctl admin …（应急）"] -->|api.sock，SO_PEERCRED uid 0| ADM
-    ADM["L5 链路准入<br/>daemon.Admission"] --> DSP["L4.3 分派<br/>解码 · 机器安全底线 · 幂等键"]
+    ADM["L5 链路准入<br/>daemon.Admission"] --> DSP["L4.2 分派<br/>解码 · 机器安全底线 · 幂等键"]
     DSP --> EL["exec_log<br/>先写后执行，哈希链；写不进就拒绝"]
-    EL --> OP["L4.2 意图处理 + 协调<br/>operations（撤销步骤、崩溃恢复）<br/>owned（期望摘要、渲染内容、偏差）<br/>events（发件箱）"]
+    EL --> OP["L4.1 意图处理 + 协调<br/>operations（撤销步骤、崩溃恢复）<br/>owned（期望摘要、渲染内容、偏差）<br/>events（发件箱）"]
     OP --> SPI["L2 SPI 接口<br/>internal/spi"]
     SPI --> HOST["L3b 默认实现 host/*<br/>（或测试替身 testkit/hostfake）"]
     HOST --> PRIM["L3a 原语<br/>execx · fsx · dbusx · inotify · procfs …"]
@@ -37,9 +37,9 @@ flowchart TD
 | L3a | `internal/primitive/*` | 内核和总线的最薄封装（不变） | `fault` |
 | L3b | `internal/host/*` | SPI 的默认实现 | `spi`、`primitive/*`、`fault` |
 | L3b | `internal/adapter/sqlite` | 8 张表 | `port`、`domain/machine`、`fault` |
-| L4.2 | `internal/app/*` | 意图处理器和协调：`app/execlog`、`app/oplog`（原 journal）、`app/owned`、`app/outbox`、`app/fswatch`、`app/linkca`，以及按意图分的处理器（`app/unit`、`app/file`、`app/hostuser`、`app/cred`、`app/proxy`、`app/sshd`、`app/process`） | `api`、`domain/machine`、`port`、`spi`、`fault` |
-| L4.3 | `internal/app/dispatch` | 解码 → 底线检查 → exec_log 意图 → 处理器 → exec_log 结果 | 同上 + `app/execlog` |
-| L4.4 | `internal/app/wiring` | 组装、启动恢复、后台循环 | `app/*` |
+| L4.1 | `internal/app/*` | 意图处理器和协调：`app/execlog`、`app/oplog`（原 journal）、`app/owned`、`app/outbox`、`app/fswatch`、`app/linkca`，以及按意图分的处理器（`app/unit`、`app/file`、`app/hostuser`、`app/cred`、`app/proxy`、`app/sshd`、`app/process`） | `api`、`domain/machine`、`port`、`spi`、`fault` |
+| L4.2 | `internal/app/dispatch` | 解码 → 底线检查 → exec_log 意图 → 处理器 → exec_log 结果 | 同上 + `app/execlog` |
+| L4.3 | `internal/app/wiring` | 组装、启动恢复、后台循环 | `app/*` |
 | L5 | `internal/daemon` | 监听、链路准入、帧 | `api`、`app/dispatch`、`app/wiring`、准入用到的原语 |
 | — | `cmd/airctl` | 组合根：选定每个 SPI 槽位的实现 | 全部 |
 

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3293
+      "loc": 3292
     },
     {
       "level": 0,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4094
+      "loc": 4095
     },
     {
       "level": 2,
@@ -67,17 +67,17 @@
       "label": "L4 应用 app",
       "names": [
         "L4.0 底座",
-        "L4.2 用例模块",
-        "L4.3 分派",
-        "L4.4 装配",
-        "控制面 L4 用例",
+        "L4.1 用例模块",
+        "L4.2 分派",
+        "L4.3 装配",
         "控制面 L4.0 底座",
-        "控制面 L4.3 分派",
-        "控制面 L4.4 装配"
+        "控制面 L4.1 用例",
+        "控制面 L4.2 分派",
+        "控制面 L4.3 装配"
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15018
+      "loc": 15017
     },
     {
       "level": 5,
@@ -790,9 +790,9 @@
     },
     {
       "id": "internal/app/audit",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/audit",
       "doc": "Package audit keeps the daemon's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
@@ -806,23 +806,23 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 115.7,
-      "y": 119.1,
-      "z": 384
+      "x": 152.9,
+      "y": 64.6,
+      "z": 372
     },
     {
       "id": "internal/app/dispatch",
-      "layer": "L4.3 分派",
+      "layer": "L4.2 分派",
       "level": 4,
-      "sub": 3,
+      "sub": 2,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 643,
+      "loc": 642,
       "testLoc": 322,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 470
+          "loc": 469
         },
         {
           "name": "forward.go",
@@ -835,9 +835,9 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 106.5,
-      "y": 274,
-      "z": 396
+      "x": 204.8,
+      "y": 210.9,
+      "z": 384
     },
     {
       "id": "internal/app/event",
@@ -867,9 +867,9 @@
     },
     {
       "id": "internal/app/install",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
@@ -895,9 +895,9 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 32.9,
-      "y": 162.7,
-      "z": 384
+      "x": 93.7,
+      "y": 137,
+      "z": 372
     },
     {
       "id": "internal/app/journal",
@@ -973,9 +973,9 @@
     },
     {
       "id": "internal/app/monitor",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies and reports each scan's findings to the control plane (event fs.scanned; control/app/monitor keeps them), and runs post-deploy health checks.",
@@ -1001,15 +1001,15 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -60.3,
-      "y": 154.7,
-      "z": 384
+      "x": 4.7,
+      "y": 165.9,
+      "z": 372
     },
     {
       "id": "internal/app/observe",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what the machine reports for the registered services — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers), state.units (any unit by name: built-in services, a unit name before a create), state.logs (a unit's journal, redacted), state.host (the machine layout) and state.accounts (passwd and group).",
@@ -1027,15 +1027,15 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -134.3,
-      "y": 97.5,
-      "z": 384
+      "x": -85.7,
+      "y": 142.1,
+      "z": 372
     },
     {
       "id": "internal/app/outbox",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/outbox",
       "doc": "Package outbox hands the daemon's recorded events (the events table) to the CTL service: events.fetch reads after the CTL service's cursor, waiting up to a bound for the next event when there is none yet, and events.ack drops what the CTL service saved.",
@@ -1049,15 +1049,15 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -165.7,
-      "y": 9.4,
-      "z": 384
+      "x": -149,
+      "y": 73.2,
+      "z": 372
     },
     {
       "id": "internal/app/owned",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/owned",
       "doc": "Package owned keeps the ledger of machine objects the daemon wrote (the owned table): plan.apply commits what it wrote in the operation's own transaction, and a background pass compares each object with the machine and records drift.",
@@ -1071,15 +1071,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -144.5,
-      "y": -81.7,
-      "z": 384
+      "x": -164.9,
+      "y": -18.9,
+      "z": 372
     },
     {
       "id": "internal/app/plan",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
@@ -1121,15 +1121,15 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -77.4,
-      "y": -146.8,
-      "z": 384
+      "x": -128.5,
+      "y": -105.1,
+      "z": 372
     },
     {
       "id": "internal/app/registry",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/registry",
       "doc": "Package registry is the read side of the daemon's service registrations (written by the service.register / service.forget plan steps, app/plan): the monitor, the observer and the unit watcher read the machine facts of services from it.",
@@ -1143,15 +1143,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 14.3,
-      "y": -165.4,
-      "z": 384
+      "x": -51.3,
+      "y": -157.9,
+      "z": 372
     },
     {
       "id": "internal/app/sshd",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/sshd",
       "doc": "Package sshd is the daemon's sshd machine module: the link-only read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the CTL service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
@@ -1165,15 +1165,15 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 101.4,
-      "y": -131.4,
-      "z": 384
+      "x": 42.2,
+      "y": -160.5,
+      "z": 372
     },
     {
       "id": "internal/app/system",
-      "layer": "L4.2 用例模块",
+      "layer": "L4.1 用例模块",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
@@ -1191,18 +1191,18 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 156.4,
-      "y": -55.7,
-      "z": 384
+      "x": 122.3,
+      "y": -112.2,
+      "z": 372
     },
     {
       "id": "internal/app/wiring",
-      "layer": "L4.4 装配",
+      "layer": "L4.3 装配",
       "level": 4,
-      "sub": 4,
+      "sub": 3,
       "group": "app",
       "module": "app/wiring",
-      "doc": "Package wiring is the composition root (L4.4).",
+      "doc": "Package wiring is the composition root (L4.3).",
       "loc": 567,
       "testLoc": 258,
       "files": [
@@ -1223,7 +1223,7 @@
       "importedBy": 2,
       "x": 0,
       "y": 0,
-      "z": 408
+      "z": 396
     },
     {
       "id": "internal/archtest",
@@ -1233,8 +1233,8 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 483,
-      "testLoc": 393,
+      "loc": 482,
+      "testLoc": 392,
       "files": [
         {
           "name": "archtest.go",
@@ -1242,7 +1242,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 120
+          "loc": 119
         }
       ],
       "imports": 0,
@@ -1507,9 +1507,9 @@
     },
     {
       "id": "internal/control/app/account",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package account is the CTL service's host account module: login users (human and bot), service accounts, sudo grants and airctl-owned groups.",
@@ -1535,15 +1535,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 251.7,
-      "y": 37.7,
-      "z": 384
+      "x": 253.6,
+      "y": -28.3,
+      "z": 372
     },
     {
       "id": "internal/control/app/audit",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package audit writes and reads the CTL service's audit chain.",
@@ -1561,15 +1561,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 247.3,
-      "y": 65.5,
-      "z": 384
+      "x": 249.2,
+      "y": -0.5,
+      "z": 372
     },
     {
       "id": "internal/control/app/authz",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the permissions of the custom roles.",
@@ -1583,15 +1583,15 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 234.5,
-      "y": 90.6,
-      "z": 384
+      "x": 236.4,
+      "y": 24.6,
+      "z": 372
     },
     {
       "id": "internal/control/app/dispatch",
-      "layer": "控制面 L4.3 分派",
+      "layer": "控制面 L4.2 分派",
       "level": 4,
-      "sub": 3,
+      "sub": 2,
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
@@ -1609,15 +1609,15 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 214.6,
-      "y": 110.5,
-      "z": 396
+      "x": 216.5,
+      "y": 44.5,
+      "z": 384
     },
     {
       "id": "internal/control/app/events",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package events is the CTL service's merged event stream (the event_stream table of ctl.db): the daemon's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the CTL service's own modules publish after a change committed (source \"ctl\").",
@@ -1631,15 +1631,15 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 189.5,
-      "y": 123.2,
-      "z": 384
+      "x": 191.4,
+      "y": 57.3,
+      "z": 372
     },
     {
       "id": "internal/control/app/feed",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
@@ -1653,15 +1653,15 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 161.7,
-      "y": 127.7,
-      "z": 384
+      "x": 163.6,
+      "y": 61.7,
+      "z": 372
     },
     {
       "id": "internal/control/app/gateway",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db, renders them with the console route (port.GatewayRenderer; Caddy is the one adapter) and sends the result to the daemon as a plan (proxy.apply), which validates, installs and loads it or rolls the previous configuration back.",
@@ -1675,15 +1675,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 133.9,
-      "y": 123.2,
-      "z": 384
+      "x": 135.8,
+      "y": 57.3,
+      "z": 372
     },
     {
       "id": "internal/control/app/identity",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
@@ -1705,15 +1705,15 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 108.8,
-      "y": 110.5,
-      "z": 384
+      "x": 110.7,
+      "y": 44.5,
+      "z": 372
     },
     {
       "id": "internal/control/app/machine",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
@@ -1727,9 +1727,9 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 88.9,
-      "y": 90.6,
-      "z": 384
+      "x": 90.8,
+      "y": 24.6,
+      "z": 372
     },
     {
       "id": "internal/control/app/module",
@@ -1753,15 +1753,15 @@
       ],
       "imports": 3,
       "importedBy": 20,
-      "x": 76.1,
-      "y": 65.5,
+      "x": 78,
+      "y": -0.5,
       "z": 360
     },
     {
       "id": "internal/control/app/monitor",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package monitor is the control plane's side of the root watch: it keeps the findings of the daemon's scans.",
@@ -1775,15 +1775,15 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 71.7,
-      "y": 37.7,
-      "z": 384
+      "x": 73.6,
+      "y": -28.3,
+      "z": 372
     },
     {
       "id": "internal/control/app/notify",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
@@ -1797,15 +1797,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 76.1,
-      "y": 9.8,
-      "z": 384
+      "x": 78,
+      "y": -56.1,
+      "z": 372
     },
     {
       "id": "internal/control/app/policy",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
@@ -1819,15 +1819,15 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 88.9,
-      "y": -15.3,
-      "z": 384
+      "x": 90.8,
+      "y": -81.2,
+      "z": 372
     },
     {
       "id": "internal/control/app/reconcile",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
@@ -1865,15 +1865,15 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 108.8,
-      "y": -35.2,
-      "z": 384
+      "x": 110.7,
+      "y": -101.1,
+      "z": 372
     },
     {
       "id": "internal/control/app/secret",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package secret is the CTL service's secret module.",
@@ -1895,15 +1895,15 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 133.9,
-      "y": -47.9,
-      "z": 384
+      "x": 135.8,
+      "y": -113.9,
+      "z": 372
     },
     {
       "id": "internal/control/app/service",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
@@ -1941,15 +1941,15 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 161.7,
-      "y": -52.3,
-      "z": 384
+      "x": 163.6,
+      "y": -118.3,
+      "z": 372
     },
     {
       "id": "internal/control/app/settings",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package settings is the System section: it shows the daemon's and the CTL service's configured settings with the link key versions, and owns the settings an administrator can change at run time (domain/setting).",
@@ -1963,15 +1963,15 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 189.5,
-      "y": -47.9,
-      "z": 384
+      "x": 191.4,
+      "y": -113.9,
+      "z": 372
     },
     {
       "id": "internal/control/app/sshd",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package sshd is the CTL service's sshd module: it validates a setting, renders airctl's drop-in and sends it to the daemon as a plan (sshd.fragment.apply); the daemon checks it against its safety floor, runs sshd -t and reloads ssh, or rolls the drop-in back.",
@@ -1985,15 +1985,15 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 214.6,
-      "y": -35.2,
-      "z": 384
+      "x": 216.5,
+      "y": -101.1,
+      "z": 372
     },
     {
       "id": "internal/control/app/sshkey",
-      "layer": "控制面 L4 用例",
+      "layer": "控制面 L4.1 用例",
       "level": 4,
-      "sub": 2,
+      "sub": 1,
       "group": "control",
       "module": "control/app",
       "doc": "Package sshkey is the CTL service's SSH key module: the keys of login users.",
@@ -2015,15 +2015,15 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 234.5,
-      "y": -15.3,
-      "z": 384
+      "x": 236.4,
+      "y": -81.2,
+      "z": 372
     },
     {
       "id": "internal/control/app/wiring",
-      "layer": "控制面 L4.4 装配",
+      "layer": "控制面 L4.3 装配",
       "level": 4,
-      "sub": 4,
+      "sub": 3,
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
@@ -2049,9 +2049,9 @@
       ],
       "imports": 23,
       "importedBy": 2,
-      "x": 247.3,
-      "y": 9.8,
-      "z": 408
+      "x": 249.2,
+      "y": -56.1,
+      "z": 396
     },
     {
       "id": "internal/control/domain/audit",
@@ -2514,12 +2514,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 156,
+      "loc": 157,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 129
+          "loc": 130
         },
         {
           "name": "class.go",
@@ -3247,7 +3247,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 479,
-      "testLoc": 3650,
+      "testLoc": 3651,
       "files": [
         {
           "name": "world.go",
@@ -5213,7 +5213,7 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38646,
+    "loc": 38645,
     "testLoc": 11435,
     "edges": 474,
     "violations": 0,

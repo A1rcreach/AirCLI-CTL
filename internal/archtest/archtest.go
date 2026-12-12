@@ -70,10 +70,10 @@ var clockReads = map[string]bool{"Now": true, "Since": true, "Until": true}
 // pureForbidden are standard packages L1/L2 may not import.
 var pureForbidden = map[string]bool{"os": true, "os/exec": true, "net": true, "syscall": true, "database/sql": true}
 
-// useCase reports whether pkg is an L4.2 use-case module.
+// useCase reports whether pkg is an L4.1 use-case module.
 func useCase(pkg string) bool {
 	l, ok := LayerOf(pkg)
-	return ok && l.Level == 4 && l.Sub == 2
+	return ok && l.Level == 4 && l.Sub == 1
 }
 
 func isPure(pkg string) bool {
@@ -285,8 +285,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/app/dispatch" && !isTest {
-				add("policy-entry", "only app/dispatch may call Evaluate (single policy entry)")
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
+				add("policy-entry", "only control/app/authz may call Evaluate (single policy entry)")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

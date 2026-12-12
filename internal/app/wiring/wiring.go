@@ -1,4 +1,4 @@
-// Package wiring is the composition root (L4.4). It is the only app package
+// Package wiring is the composition root (L4.3). It is the only app package
 // that knows every module: it builds them, joins them through small
 // function values, hands the operation table to the Dispatcher
 // (app/dispatch) and owns the Scheduler of background loops.

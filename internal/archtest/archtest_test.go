@@ -103,8 +103,8 @@ func TestLayerTable(t *testing.T) {
 	for pkg, want := range map[string]string{
 		"internal/api": "L0 契约", "internal/validate": "L0 输入规则", "internal/secretref": "L0 秘密引用语法", "internal/domain/account": "L1 领域",
 		"internal/primitive/fsx": "L3a 原语", "internal/fault": "L0 错误种类", "internal/adapter/backend/nohup": "L3b 适配器",
-		"internal/app/service": "L4.2 用例模块", "internal/app/dispatch": "L4.3 分派", "internal/app/wiring": "L4.4 装配", "cmd/airctl": "组合根",
-		"tools/archgraph": "测试与工具", "internal/control/app/identity": "控制面 L4 用例", "internal/control/adapter/sqlite": "控制面 L3b 适配器",
+		"internal/app/service": "L4.1 用例模块", "internal/app/dispatch": "L4.2 分派", "internal/app/wiring": "L4.3 装配", "cmd/airctl": "组合根",
+		"tools/archgraph": "测试与工具", "internal/control/app/identity": "控制面 L4.1 用例", "internal/control/adapter/sqlite": "控制面 L3b 适配器",
 	} {
 		if l, ok := LayerOf(pkg); !ok || l.Name != want {
 			t.Errorf("LayerOf(%s) = %q, %v; want %q", pkg, l.Name, ok, want)

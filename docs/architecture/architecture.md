@@ -17,11 +17,11 @@
 
 ## 0. 一页结论
 
-1. **分层严格向下**：L0 契约（`api`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、授权、用例模块、分派、装配）→ L5 守护进程入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
+1. **分层严格向下**：L0 契约（`api`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、用例模块、分派、装配）→ L5 守护进程入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
 2. **依赖倒置**：L4 在 L2 声明需要什么，L3 实现；L4 不能 import L3。端口按消费方拆分（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`，`UnitControl`/`UnitObserver`/`TransientRunner`），组合根才持有完整的 `port.Accounts`、`port.Units`。
 3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（策略类别、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
 4. **作用域化的工作单元**：模块只拿到 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` 是它自己拥有的仓库；看不到 `port.Tx` 和 `port.Store`（archtest 规则 `unit-of-work`）。跨模块的原子提交用 `journal.Change`（命令对象）：例如删除服务时一并删除审批、轮换 secret 时一并重新交付服务。
-5. **一个授权入口**：每个请求在 `app/dispatch.Dispatcher` 里只求值一次 `authz.Evaluate`；op 的策略类别来自 op 表（`access.Class`），模块不能 import `app/authz`。
+5. **账号授权只在 CTL 服务，守护进程只有 `Decide`**：CTL 服务的 `control/app/dispatch` 对每个账号请求经 `control/app/authz` 授权一次（类别来自 op 表，`policy.Class`）；守护进程不认账号，`app/dispatch.Decide` 只接受两种调用方：本机 root（`local-root`）和经链路认证的 CTL 服务（`ctl-link`），后者转发账号请求时带 CTL 的授权结论 `acting.grant`。模块拿到的 `module.Call.Grant` 只是这个结论的证明，自己不判断角色。
 6. **journal 是通用的**：操作状态机 + 显式迁移表；撤销步骤是不透明的 `Step{Kind, Payload}`，由各模块注册补偿器；journal 不 import 任何领域包。"需要入 journal ⇔ 有恢复器"由类型保证（`Effect == Journaled` 才允许 `Recover`）。
 7. **事件总线独立**：`app/event` 是带类型的观察者总线；每个模块拿到的发布器只能发自己声明的来源（越界即 panic），订阅按 `Contract.Subscribes` 接到模块的 `On`。
 8. **错误种类与错误码分离**：适配器和模块只返回 `fault` 种类，`AIR-*` 码只在 `api` 里定义、只在分派处映射（archtest 规则 `error-code`）。
@@ -39,8 +39,8 @@ root（机器侧请求）── airctl ─────────────�
                                                          ▼
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
-                 L4 app/dispatch：policy.resolver 解析主体 → OpDef.Resource 载入资源 → authz.Evaluate（一次）→ 处理函数 → 审计出口
-                 L4 用例：service · service/approval · reconcile · monitor · notify · policy · sshd · system · audit · plan（host.*、ssh.keys.*、secret.version.* 执行器）
+                 L4 app/dispatch：Resolver 认调用方（local-root / ctl-link）→ OpDef.Resource 载入资源 → Decide（root 与链路全权；账号请求用 CTL 的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
+                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、proxy、sshd）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
                  L3b 适配器：sqlite · systemdbus · backend/{systemd,nohup} · systemdcreds · file · passwd · proc · treewatch · treescan · privdrop · docker · journald …
 ```
 
@@ -83,25 +83,27 @@ root（机器侧请求）── airctl ─────────────�
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
 | 控制面 L3b 适配器 | `internal/control/adapter/*` | `control/port`、`control/domain`、`primitive`、`fault` |
 | 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
-| 控制面 L4 用例 | `internal/control/app/*`（现有 `audit`） | 上一行 + `control/app/module` |
-| 控制面 L4.3 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4 用例 |
-| 控制面 L4.4 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4 用例 + `control/app/*` |
+| 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`events`、`feed`、`gateway`、`identity`、`machine`、`monitor`、`notify`、`policy`、`reconcile`、`secret`、`service`、`settings`、`sshd`、`sshkey`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
+| 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4.1 用例 |
+| 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4.1 用例 + `control/app/*` |
 | 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
 
 两面之间只共享 `internal/api`（链路契约）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。
 
 ### 2.2 L4 内部子层
 
+守护进程（`internal/app/*`，数据面）：
+
 | 子层 | 包 | 职责 | 可 import |
 |---|---|---|---|
 | L4.0 底座 | `app/module` | `Call`、`Handler`、`ResourceLoader`、`OpDef`、`Effect`、`Contract`、`Env`、`Notifier` | api、domain、port、fault、app/event、app/journal |
 | L4.0 底座 | `app/journal` | 操作状态机（迁移表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、fault |
 | L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
-| L4.1 授权 | `app/authz` | 唯一授权求值器：按 `access.Class` 的内置规则 + 组授权 | domain、port、fault |
-| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, notify, sshd, system, audit, install, plan, observe}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
-| L4.3 分派 | `app/dispatch` | 解码 → 载入资源 → 授权一次 → 处理 → 审计；`policy.explain` | api、domain、port、fault、app/module、app/authz |
-| L4.4 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、清扫、后台循环、reconcile 纠正经分派发出） | api、domain、port、fault、app/* |
+| L4.1 用例模块 | `app/{audit, install, monitor, observe, outbox, owned, plan, registry, sshd, system}` | 机器侧模块：一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派）；`plan` 执行 `plan.apply`，`owned` 是 owned 台账，`outbox` 是发件箱，`registry` 是注册表，`audit` 是 exec_log | api、domain、port、fault、app/module、app/journal、app/event |
+| L4.2 分派 | `app/dispatch` | 解码 → 载入资源 → `Decide` → exec_log 意图 → 处理 → exec_log 结果；账号请求的授权结论来自 CTL（`acting.grant`） | api、domain、port、fault、app/module |
+| L4.3 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、补结算、exec_log 同步、后台循环） | api、domain、port、fault、app/* |
 
+守护进程里没有授权求值器，也不解析账号：`Decide` 只认 root 和 CTL 链路。控制面（`internal/control/app/*`）按同样的子层组织（见 2.1a）：`control/app/authz` 在 L4.1，`control/app/dispatch` 是 L4.2，`control/app/wiring` 是 L4.3。
 ### 2.3 层表与 archtest 规则
 
 层表唯一来源 `internal/archtest/layers.go`（最长前缀匹配），`archtest` 与 `tools/archgraph` 都只读它。
@@ -112,10 +114,10 @@ root（机器侧请求）── airctl ─────────────�
 | `exec` | `os/exec` 只在 `primitive/execx`、testkit、`test/`、`tools/` |
 | `thirdparty` | godbus 只在 `primitive/dbusx`，modernc 只在 `adapter/sqlite`，x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd；`api` 只用标准库 |
 | `pure` | L1/L2 不 import os/net/syscall/sql/第三方，不调用 `time.Now` |
-| `unit-of-work` | L4.2 模块不得引用 `port.Tx`、`port.Store` |
+| `unit-of-work` | L4.1 模块不得引用 `port.Tx`、`port.Store` |
 | `backend` | `app/service`、`app/reconcile` 只经 `port.Backend` 驱动服务，不得使用 `UnitControl`/`TransientRunner`/`UnitFiles`/`Units`（可用 `UnitObserver` 观察） |
 | `read-only` | `app/monitor` 不得引用任何会改变主机的端口 |
-| `policy-entry` | 只有 `app/dispatch`（和 `app/authz` 自身）可调用 `Evaluate` |
+| `policy-entry` | 只有 `control/app/authz` 可调用 `Evaluate`（账号请求的授权求值只在 CTL 服务） |
 | `error-code` | `AIR-*` 字面量只在 `internal/api` |
 | `systemctl` / `shell` | 禁止 `systemctl` 字符串、`sh -c`/`bash -c`、shell + `-c` 的 argv |
 | `secret-literal` | `secret://` 只在 `internal/secretref` |
@@ -136,73 +138,72 @@ wiring.checkContracts：仓库只有一个拥有者；订阅的来源必须有�
 wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover 只在 Journaled
 ```
 
-当前的依赖图（读侧单独成 part，以此打破环；CQRS）：
+守护进程当前的依赖图（读侧单独成 part，以此打破环；CQRS）：
 
 | part | 拥有 | 依赖 | 提供 | 发出 / 订阅 |
 |---|---|---|---|---|
 | journal（根） | OpRepo | — | journal.stats | — |
 | event（根） | EventRepo | — | event.log | — |
-| audit | AuditRepo | — | audit.recorder、audit.chain | — |
-| notify.inbox（读） | — | — | notify.inbox | — |
-| policy | PolicyRepo | notify.inbox | policy.resolver、policy.admins | — |
-| notify | NotificationRepo | policy.admins | notify.notifier | notify |
-| secret.resolver（读） | — | — | secret.resolver | — |
-| reconcile.observer（读） | — | — | reconcile.observer | — |
-| approval.reader（读） | — | — | approval.reader | — |
-| service.catalog（读） | — | approval.reader | service.catalog | — |
-| approval | ApprovalRepo | service.catalog、approval.reader | approval.forgetter | service |
-| service | ServiceRepo、OriginalRepo | service.catalog、approval.forgetter、secret.resolver、reconcile.observer | service.redeliverer | service |
-| secret | SecretRepo | service.redeliverer、notify.notifier | — | secret |
+| notify（根） | — | — | notify.notifier（把通知草稿作为 `notify.draft` 事件交给 CTL） | notify |
+| audit | AuditRepo（exec_log） | — | audit.recorder、audit.chain | — |
+| registry | — | — | service.registry | — |
 | sshd | — | — | — | sshd |
-| reconcile | DriftRepo | service.catalog、reconcile.observer、notify.notifier | reconcile.drift | reconcile / unit、service、user、group、secret |
-| monitor | MonitorRepo | service.catalog、reconcile.drift、notify.notifier | — | monitor |
-| system | — | journal.stats、audit.chain、reconcile.drift、event.log | — | apt |
+| monitor | MonitorRepo | service.registry、notify.notifier | — | monitor |
+| observe | — | service.registry | — | — |
+| outbox | — | event.log | — | — |
+| owned | OwnedRepo | — | owned.ledger | owned |
+| plan | — | owned.ledger、audit.chain | — | plan |
+| system | — | journal.stats、audit.chain、event.log、notify.notifier | — | — |
 
 要点：
-- reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
-- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。secret 的业务数据也在 CTL 服务（`control/app/secret`，ctl.db secrets、secret_versions、secret_bindings），守护进程只执行 secret.version.seal/remove 意图，路径由两边按 secretref 版本路径规则推出；prune 按绑定记录的已投递版本判断，守护进程拒绝删除被 drop-in 引用的文件；rotate 在同一事务里写待重投递记录，启动和 Settle 时补发；带明文的 plan 只走 unix 链路（TCP 链路 AIR-UNSAFE）。
-- service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
-
+- 守护进程的模块都是机器侧的：执行 `plan.apply` 的各个机器意图、记 owned 台账、发件箱、exec_log、机器事实的观察与扫描。业务数据与业务规则（账号、角色与授权、身份与 OIDC、SSH 密钥、服务契约与审批、secret、gateway、reconcile、通知、设置）在 CTL 服务的 `control/app/*`，经链路意图下发，用控制面自己的装配（`control/app/wiring`，按模块收窄事务 `View`）。
+- reconcile 在 CTL 服务（`control/app/reconcile`）：它比较期望与 `state.*` 返回的机器事实，纠正经 `plan.apply` 下发，守护进程的 `owned` 只比较自己台账里的期望摘要与机器上的实际内容。
+- 主机账号和 SSH 密钥的记录在 ctl.db（`control/app/account`、`control/app/sshkey`），守护进程只执行 host.*、ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
+- Scheduler 在守护进程只做恢复、补结算、exec_log 同步、unit 信号转发、owned 扫描与 monitor 扫描。
 ### 2.5 一个请求的完整路径
 
-```
-daemon.handleConn
-  └─ peer := SO_PEERCRED
-  └─ frame → api.DecodeStrict → op 在 api.Ops 白名单？
-  └─ dispatch.Dispatcher.Handle
-        1. params := api.Ops[op].New(); DecodeStrict(raw, params)
-        2. subject := Resolver.Resolve(peer)                    // policy.resolver
-        3. def := ops[op]                                       // 模块声明的 OpDef
-        4. res := def.Resource(ctx, subject, params)            // 模块自己的读侧
-        5. d := authz.Evaluate(Request{subject, op, def.Class, def.Effect.Write(), res})   ← 唯一求值点
-        6. !d.Allow → 审计拒绝 → AIR-DENIED
-        7. Journaled 的 op 串行执行；def.Handler(&module.Call{Grant{d, res}, …})
-              └─ module.Stale(Grant, revision) 与 journal.Begin 的检查做 revision CAS
-        8. 审计（allow|error，fault 种类 → AIR-* 码）            // 唯一审计出口
-```
+账号请求（CTL 服务授权，守护进程执行）：
 
+```
+airctl ─ ctl.sock ─ control/app/dispatch.Handle
+  1. params := api.Ops[op].New(); DecodeStrict
+  2. caller := identity.ResolveUID / Represent(token)       // 账号与角色，只在 ctl.db
+  3. def := ops[op]; res := def.Resource(...)                // 控制面模块自己的读侧；守护进程的事实经 access.describe 取
+  4. d := authz.Authorize(caller, op, def.Class, res)        ← 唯一授权点（control/app/authz）
+  5. 审计 intent（写不进即拒绝，读也一样）；!d.Allow → 审计 result 并回 AIR-DENIED
+  6. handler：业务写入 ctl.db；涉及机器的部分组成 plan，经 plan.apply 链路意图（带 acting.grant）下发
+  7. 审计 result
+        │ ctl-link（链路认证，SO_PEERCRED 是 CTL 服务账号）
+        ▼
+app/dispatch.Handle（守护进程）
+  1. DecodeStrict；Resolver 认调用方：local-root 或 ctl-link
+  2. def.Resource(...) 载入资源（账号请求：用 grant.revision）
+  3. Decide：root、CTL 链路全权；账号请求用 acting.grant（只检查 scope 与规则名）
+  4. exec_log 意图（写不进即拒绝）→ Journaled 的 op 串行执行 handler（journal.Begin 比较 revision，不等 → AIR-CONFLICT）→ exec_log 结果
+```
 ---
 
 ## 3. 模块总览
 
 | 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
-| `app/policy` | `policy.*`（除 explain） | policy_roles、policy_permissions |
-| `app/identity` | `identity.*` | identity_accounts、identity_sessions、identity_oidc_keys、identity_oidc_clients、identity_oidc_codes |
-| `app/settings` | `system.settings.show`、`system.settings.set` | settings |
-| `app/dispatch` | `policy.explain` | — |
-| `app/service` | `service.*`（除审批）、`system.status` | services |
-| `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
-| `app/reconcile` | `reconcile.*` | drift_state |
+| `control/app/policy`（CTL） | `policy.*`（除 explain） | ctl.db policy_roles、policy_permissions |
+| `control/app/identity`（CTL） | `identity.*` | ctl.db identity_accounts、identity_sessions、identity_oidc_keys、identity_oidc_clients、identity_oidc_codes |
+| `control/app/settings`（CTL） | `system.settings.show`、`system.settings.set` | ctl.db settings |
+| `control/app/dispatch`（CTL） | `policy.explain` | — |
+| `control/app/service`（CTL） | `service.*`（除审批）、`system.status` | ctl.db services（守护进程 `app/registry` 持有机器侧注册表） |
+| `control/app/service` 的审批（CTL） | `service.run_as.*`、`service.sandbox.*` | ctl.db approvals |
+| `control/app/reconcile`（CTL） | `reconcile.*` | ctl.db reconcile_drift |
 | `app/monitor` | `monitor.items`、`monitor.scan`、`monitor.check` | fs_items、fs_scans（扫描报告经 `fs.scanned` 交给 CTL） |
 | `control/app/monitor`（CTL） | `monitor.findings` | ctl.db monitor_findings |
-| `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
+| `control/app/notify`（CTL） | `notify.*` | ctl.db notifications、notification_reads、notification_deliveries |
 | `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（CTL） | `sshkey.*` | ctl.db sshkeys |
 | `control/app/secret`（CTL） | `secret.*` | ctl.db secrets、secret_versions、secret_bindings |
-| `app/sshd` | `sshd.*` | — |
+| `control/app/sshd`（CTL） | `sshd.*`（守护进程 `app/sshd` 只执行 sshd 片段） | — |
 | `app/system` | `system.health`、`system.events`、`system.link.*`、`system.ctl.restart`、`apt.install` | — |
-| `app/audit` | `audit.*` | audit |
+| `app/audit` | `audit.exec.*` | exec_log |
+| `control/app/audit`（CTL） | `audit.authz.*` | ctl.db audit |
 | `app/backup`（规划） | `backup.*` | —（备份文件登记在目录里） |
 | `app/metrics`（规划） | `metrics.*` | — |
 | `app/plugin`（规划） | `plugin.*` | plugins |
@@ -319,12 +320,12 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 |---|---|---|---|---|---|
 | 服务（契约 + 记录） | `domain/service`、`app/service` | `service.Spec`、`service.Record`、`service.Catalog` | `service.*` | `airctl service` | `service` |
 | 例外审批 | `app/service/approval` | `service.Approval`、`service.Approvals`、`approval.Module` | `service.run_as.*`、`service.sandbox.*` | `airctl service run-as/sandbox` | `service` |
-| 漂移 / 纠正 | `domain/reconcile`、`app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
+| 漂移 / 纠正 | `domain/reconcile`、`control/app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
 | 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
-| 秘密 | `internal/secretref`、`app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
-| 通知 | `domain/notify`、`app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
-| 访问策略（自定义角色 + 角色权限） | `app/policy` | `policy.Module`、`port.PolicyRepo`、`access.Role`、`access.Permission` | `policy.*` | `airctl policy` | — |
-| 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
+| 秘密 | `internal/secretref`、`control/app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
+| 通知 | `domain/notify`、`control/app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
+| 访问策略（自定义角色 + 角色权限） | `control/app/policy` | `policy.Module`、`control/port.PolicyRepo`、`policy.Permission` | `policy.*` | `airctl policy` | — |
+| 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.Class`、`authz.Policy` | `policy.explain` | `airctl policy explain` | — |
 | 主机账号（用户 + 组） | `domain/account`、`control/app/account`（CTL）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`port.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
 | SSH 密钥 | `internal/authkeys`、`control/app/sshkey`（CTL）、`app/plan` ssh.keys.* 执行器 | `authkeys.Key`、`control/port.SSHKeyRepo`、`api.SSHKeyInfo`、`policy.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `port.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
@@ -369,13 +370,12 @@ internal/
   adapter/                  L3b 适配器（按技术命名）
     backend/{systemd,nohup}/ channel/email/ clock/ docker/ ids/ dpkg/ file/ journald/ passwd/ privdrop/ proc/
     snapshot/ sqlite/ sshd/ sshkeygen/ systemdbus/ systemdcreds/ treescan/ treewatch/ unitfile/
-  app/
-    module/ journal/ event/ L4.0 底座
-    authz/                  L4.1 授权
-    policy/ service/ service/approval/ reconcile/ monitor/ secret/ notify/
-    sshd/ system/ audit/ install/ plan/ observe/     L4.2 用例模块
-    dispatch/               L4.3 分派
-    wiring/                 L4.4 装配 + Scheduler
+  app/                      L4 守护进程应用（机器侧）
+    module/ journal/ event/                                         L4.0 底座
+    audit/ install/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/     L4.1 用例模块
+    dispatch/               L4.2 分派（Decide）
+    wiring/                 L4.3 装配 + Scheduler
+  control/                  控制面（CTL 服务）：domain/ port/ adapter/ app/{module, authz, dispatch, wiring, account, audit, events, feed, gateway, identity, machine, monitor, notify, policy, reconcile, secret, service, settings, sshd, sshkey} server/；与上面的数据面互不 import
   daemon/                   L5
   apiclient/ cli/ webui/    L6
   archtest/ testkit/        测试支撑
@@ -390,9 +390,9 @@ internal/
   domain/{backup,metric,config}/        L1：备份元数据与保留策略、指标模型与文本编码、配置与环境规则
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
-  app/{backup,metrics,plugin}/          L4.2：备份模块、指标模块、插件注册模块
+  app/{backup,metrics,plugin}/          L4.1：备份模块、指标模块、插件注册模块
   domain/cert/                          L1：证书元数据（§15）
-  app/{cert,identity}/                  L4.2：证书模块、身份解析（从 app/policy 拆出，§15）
+  app/{cert,identity}/                  L4.1：证书模块、身份解析（从 app/policy 拆出，§15）
   adapter/caddy/                        L3b：proxy.apply 的 Caddy 适配器（固定 admin 头、/adapt、/load）
   control/domain/gateway/               网关路由/上游/站点模型（CTL，refactor-plan 15.16）
   control/app/gateway/                  CTL 网关模块：gateway_sites、渲染、proxy.apply / unit.restart 计划
@@ -418,9 +418,9 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.2 `app/audit`；L4.3 `app/dispatch` | `port.Clock`、`port.IDs`、`port.ExecSink` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
-| 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.2 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`port.Creds`、`port.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
-| 可观测性 | L1 `domain/metric`；L4.2 `app/metrics`；L4.3 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
+| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.1 `app/audit`；L4.2 `app/dispatch` | `port.Clock`、`port.IDs`、`port.ExecSink` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
+| 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`port.Creds`、`port.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
+| 可观测性 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `port.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
 
 ### 12.2 新增的基础端口与提供
@@ -433,7 +433,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 | `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete`；本地实现，sftp 是槽位 |
 | `port.Environ` | L2 | 读环境变量 |
 | `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
-| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.2 提供 | 只读查询，供备份与指标使用 |
+| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供备份与指标使用 |
 
 ### 12.3 几个贯穿的决定
 
@@ -461,7 +461,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ### 13.1 位置
 
-网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 保留本地通知页；`airctl ui`（本地模式）保留。
+网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op；账号与授权在 CTL 服务内完成，转发给守护进程时带 `acting.grant`；它从不碰守护进程的数据库。`airctl ui` 与 `internal/webui` 已在 T-10 删除，通知页并入网页控制台。
 
 ```
 浏览器 SPA ──HTTP──▶ control/server ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
@@ -470,7 +470,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 项 | 内容 |
 |---|---|
-| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
+| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.1 `app/plugin` |
 | 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
 | 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（保留，暂无 op）、`auth` |
 | 新 op | `plugin.install/remove/enable/disable/list/show` |
@@ -483,7 +483,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 - **视觉**：全部视觉属性是 CSS 变量，主题只换变量值；令牌三层（原始值 → 语义 → 组件）；内置 `dark`（默认）、`light`、`glass`；`prefers-reduced-motion` 生效；自研组件库 `@aircreach/ui` 独立成包。
 - **布局**：视口固定的应用外壳，组件外框固定、内部分区各自滚动，不做整页瀑布滚动（合适的地方）。
-- **认证**：本地模式沿用一次性 token；网关模式挂 Caddy `forward_auth`，只在"回环/unix socket + 网关证明头 + 能映射到本机账号"同时满足时信任 `Remote-User`。身份经**委托连接**（`Request.as`，只有配置里的 `delegate_user` 可用）到达守护进程，授权仍按用户本人求值。**这扩展了"身份只来自 SO_PEERCRED"，需要用户确认**（`modules.md` §13.7）。
+- **认证**：网关模式挂 Caddy `forward_auth`，只在"回环/unix socket + 网关证明头 + 能映射到账号"同时满足时信任 `Remote-User`。身份由 CTL 服务自己解析（账号与会话在 ctl.db），授权在 CTL 服务内按用户本人求值，转发给守护进程时带 `acting.grant`（daemon-spi 7.4）；守护进程只认 root 与 CTL 链路，不认委托连接。
 - **插件**：不带 `allow-same-origin` 的沙箱 iframe、每个插件路径独立 CSP、`postMessage` 桥、清单里的 op 白名单；宿主与桥各查一次白名单，以当前用户的权限执行，写操作审计带插件 id；安装与启用只能由管理员在本机命令行做。
 - **性能**：路由级代码分割、虚拟列表、骨架屏、图片懒加载；首屏 JS ≤ 120 KiB（gzip）等预算由构建脚本检查。
 - **国际化**：与 CLI、通知共用同一个消息目录（Go 侧嵌入文件），前端运行时从桥取，不留副本。
@@ -492,7 +492,6 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ### 13.3 对既有设计的影响（实现时一并改）
 
 - `internal/archtest/layers.go`：`internal/webui` 行的允许列表加入 `internal/webui`（子包互引）。
-- `app/dispatch`：接受委托连接的 `as`，授权与审计带 `Delegate`、`via`；`access.Subject` 增加 `Delegate`、`Via`。
 - 配置：`web` 段与 `dev.web_assets_dir`（`modules.md` §12 的 `Config` 增加）。
 
 ---
@@ -504,7 +503,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 | 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 现在做什么 | 预留到正式发布后 |
 |---|---|---|---|---|---|
 | 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；`control/server` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
-| 升级通道（§15） | L4.2 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`port.Files`、`port.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
+| 升级通道（§15） | L4.1 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`port.Files`、`port.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
 | 多机预留（§16） | L1 `domain/config`（`host` 段、主机覆盖）；L2 `port.Peers`（只有接口） | `port.Files`、`port.Environ` | 无；`meta.host`；审计表将来增 `host` 列 | 设计主机 × 环境配置分层与 `host.id` 绑定 | `Peers` 适配器、请求信封的 `host`、CLI `--host`；认证走 SSH 转发 socket + 委托用户 |
 | 文档站（§17） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 | — |
 
@@ -563,7 +562,7 @@ graph LR
 **拍板结果（本项按此实现）**：
 
 1. **自建认证，独立账号库**：账号与主机账号、用户组、uid 规则无关，存在身份模块自己的 `identity_accounts`。每个账号有一个角色、可选绑定一个主机账号、可停用。密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`）。账号由管理员建：`airctl identity account create NAME --role ROLE [--host 主机账号]`；设密码：`airctl identity passwd [ACCOUNT]`（本人或管理员；至少 12 个字符；设完后该账号所有会话立即失效）。不依赖任何外部认证程序。
-   - **角色与唯一授权入口**：内置角色 `admin`（一切）与 `member`（公开读与本人资源）；自定义角色及其权限（op 列表 + 服务选择器，只能是 ServiceOp 类）由 `app/policy` 管（`policy role create/delete`、`policy grant/revoke`，表 `policy_roles`、`policy_permissions`，在 CTL 服务的 ctl.db；不预置任何自定义角色）。五个操作类别不变，原来的"管理员名单 + 组授权"整体换成"角色"：AdminOnly 要 `admin` 角色，ServiceOp 按主体角色的权限匹配，SelfOrAdmin 的"本人"是账号本身或它绑定的主机账号（主机用户、SSH 密钥）。判断只在守护进程分派层调用的 `app/authz` 里做一次（只有守护进程打开数据库）；各入口先换成同一种账号主体：本机 CLI 按内核 uid 找绑定的账号（root 固定 `admin`，未绑定的 uid 一律拒绝），网页、OIDC、远程 CLI 带令牌由守护进程验令牌（远程 CLI 经守护进程的回环 TCP 监听 `remote_cli` 接入，用独立的链路密钥准入后以 `identity login` 换会话令牌，远程机器经 SSH 隧道到达）；CTL 服务只把 HTTP 请求翻译成操作，不做授权判断。
+   - **角色与唯一授权入口**：内置角色 `admin`（一切）与 `member`（公开读与本人资源）；自定义角色及其权限（op 列表 + 服务选择器，只能是 ServiceOp 类）由 `control/app/policy` 管（`policy role create/delete`、`policy grant/revoke`，表 `policy_roles`、`policy_permissions`，在 CTL 服务的 ctl.db；不预置任何自定义角色）。五个操作类别不变，原来的"管理员名单 + 组授权"整体换成"角色"：AdminOnly 要 `admin` 角色，ServiceOp 按主体角色的权限匹配，SelfOrAdmin 的"本人"是账号本身或它绑定的主机账号（主机用户、SSH 密钥）。判断只在 CTL 服务的 `control/app/authz` 里做一次（账号库与策略都在 ctl.db，守护进程不打开）；各入口先换成同一种账号主体：本机 CLI 经 `ctl.sock` 按对端内核 uid 找绑定的账号（root 固定 `admin`，未绑定的 uid 一律拒绝），网页、OIDC、远程 CLI 带令牌由 CTL 服务验令牌（远程 CLI 经 CTL 服务的回环 TCP 监听 `remote_cli` 接入，用独立的链路密钥准入后以 `identity login` 换会话令牌，远程机器经 SSH 隧道到达）；守护进程只认 root 与 CTL 链路，账号请求带 CTL 的授权结论。
    - **第二因素（TOTP，RFC 6238）**：默认关闭，用户自助绑定与解除。`airctl identity totp begin` 生成 160 位密钥（`port.IDs` 随机源），作为"待绑定"存入账号并只显示这一次（base32 与 `otpauth://` URI）；`identity totp confirm CODE` 用这把新密钥校验通过一个验证码后才生效，生效前登录不受影响。参数：HMAC-SHA1、30 秒步长、6 位、前后各容忍 1 步；每个验证码只能用一次（记录最后一次接受的步数）。登录时口令和验证码一起校验，失败的回答不区分是哪一项错。解除：本人须给出当前验证码（`identity totp disable --code`），管理员可直接解除任何人的（设备丢失）。**密钥保护**：只存在守护进程独占的数据库里（库文件 root 0600、所在目录 0700），不出现在审计、日志、journal 计划里（参数标记为敏感、审计前脱敏）；没有另行加密——能读这个库的只有 root，而 root 本来就能改库。
    - **OIDC 身份提供方**（`domain/oidc` 纯逻辑 + `app/identity` 用例，CTL 服务只翻译 HTTP）：配置 `web.oidc_issuer`（https，可选，空即关闭）后，CTL 服务在签发者 URL 下提供 `/.well-known/openid-configuration`、`/oidc/jwks`、`/oidc/authorize`、`/oidc/token`。只支持授权码 + PKCE（S256，必须）与 client credentials 两种授权；同时支持三种签名算法：EdDSA（Ed25519）、ES256（ECDSA P-256）、RS256（RSA 3072 位，下限 2048）；每个客户端登记时选定一种（`--sign-alg`，默认 EdDSA），签发用该算法的当前密钥；`/oidc/jwks` 列出三种算法全部仍有效的公钥，发现文档的 `id_token_signing_alg_values_supported` 为这三种。授权端点把浏览器交给控制台同意页（`/console/oidc/authorize`），已登录账号确认后调 `identity.oidc.authorize` 取得授权码（只存 sha256，60 秒、一次性，绑定客户端、重定向 URI 与 PKCE 挑战）；令牌端点只接受 CTL 服务连接调用 `identity.oidc.token`。访问令牌 5 分钟、`aud=airctl`，`sub` 是账号名；外部服务把它放在 `Authorization: Bearer` 里调 CTL 服务的 `/api/op/*`，守护进程的 `Represent` 验签名、签发者、过期、账号启用、客户端仍在册后换成该账号主体，授权与 CLI 完全相同。客户端由管理员登记（`identity oidc client create`）：公开客户端无密钥、只能走授权码；机密客户端的密钥只显示一次、库里只存 sha256；client credentials 令牌代表登记时指定的账号。三种算法的密钥对由 `port.SigningKeys`（适配器 `adapter/signkey`）生成，统一编成 PKCS #8，经 systemd-creds 加密（`port.Creds` 封、`port.Unsealer` 拆，与 secret 模块同一个 `adapter/systemdcreds`）后入库，库里没有明文，明文只在守护进程内存；每种算法各有一把当前密钥，守护进程启动时补齐三把；`identity oidc key rotate --alg A` 只轮换算法 A 的密钥，旧密钥继续出现在 JWKS 并用于验证，宽限期默认 10 分钟（两倍令牌寿命）、由运行时设置 `oidc.key_grace_seconds` 决定（下限 60 秒，上限 86400 秒，三种算法共用，改后立即生效）。宽限期不存成到期时间，而是读取时用「换下时刻 + 当前设置值」判断：缩短后已超期的旧密钥立即失效，延长后尚未被清扫删除的旧密钥恢复有效，已删除的不再回来；清扫在启动和每次轮换时按当时的设置值删除超期的密钥。删除客户端、停用或删除账号后其令牌立即失效。
    - **登录限速与锁定**：同一账号连续失败 5 次（`domain/identity.MaxFailures`）锁定 15 分钟（`LockFor`），锁定期间口令正确也拒绝，并告知锁到何时；登录成功清零计数；管理员用 `identity passwd` 重设口令会同时解除锁定。
@@ -580,7 +579,7 @@ graph LR
 
 **已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`port.GatewayRuntime` 与 Caddy 适配器。
 
-**网关用例模块 `app/gateway`**（L4.2，拥有 `GatewayRepo` / 表 `gateway_sites`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。Caddy 内置：apply 渲染全部站点 → 经 Caddy 管理接口（unix socket 上的 admin 端点）`POST /adapt` 校验 → 入日志并备份旧配置 → 写入网关账户拥有的目录（Caddy 启动时读的文件）→ `POST /load` 热加载，不重启；加载失败或崩溃时恢复旧文件，并把旧配置重新加载回 Caddy。渲染出的配置固定 `admin unix/<admin_socket>`，加载后管理端点不会移位。不执行 caddy 程序，也不经 systemd。
+**网关用例模块 `app/gateway`**（L4.1，拥有 `GatewayRepo` / 表 `gateway_sites`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。Caddy 内置：apply 渲染全部站点 → 经 Caddy 管理接口（unix socket 上的 admin 端点）`POST /adapt` 校验 → 入日志并备份旧配置 → 写入网关账户拥有的目录（Caddy 启动时读的文件）→ `POST /load` 热加载，不重启；加载失败或崩溃时恢复旧文件，并把旧配置重新加载回 Caddy。渲染出的配置固定 `admin unix/<admin_socket>`，加载后管理端点不会移位。不执行 caddy 程序，也不经 systemd。
 
 **验收标准**：
 
@@ -597,7 +596,7 @@ graph LR
 
 **预计产出**：
 
-- 新增 `domain/cert`（证书元数据：名字、域名、签发者、有效期、指纹；校验）与 `app/cert`（L4.2，拥有 `CertRepo`，提供 `cert.catalog`）。
+- 新增 `domain/cert`（证书元数据：名字、域名、签发者、有效期、指纹；校验）与 `app/cert`（L4.1，拥有 `CertRepo`，提供 `cert.catalog`）。
 - 私钥只以 `secret://` 引用存在，交付给 Caddy 用 `LoadCredentialEncrypted`；数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时由 `adapter/caddy` 引用凭据路径。
 - 到期提醒复用 monitor 的定时扫描和 notify 的收件箱，不另建调度。
 - 证书来源两种都支持：ACME 自动签发与手工导入证书和私钥。op：`cert.import/list/show/delete` 与 ACME 站点登记；CLI `airctl cert …`。

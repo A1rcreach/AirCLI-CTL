@@ -1029,7 +1029,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/service` | service.builtin.list、service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
-| `app/sshd` | sshd.show/set | 不变 |
+| `app/sshd`（守护进程，机器模块） | state.sshd（link-only 读）、意图 sshd.fragment.apply | 安全底线：只认 `10-airctl.conf`，内容每行都是允许项且值合规（`domain/sshd.CheckDropIn`）；写入前备份，`sshd -t` 失败或崩溃即还原；sshd.show/set 在 CTL 服务的 `control/app/sshd`：校验（`control/domain/sshd.Normalize`）、渲染（`Render`），经 plan.apply 下发 |
 | `app/settings` | system.settings.show、system.settings.set | 运行时设置：键、默认值、取值范围在 `domain/setting` 登记；`show` 列出全部可改项与当前值，`set KEY VALUE` 校验范围、写入并审计，立即生效，不需重启；提供只读部件 `settings.reader`，使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项 |
 | `app/system` | system.health、system.events、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
 | `app/audit` | audit.exec.list/verify/anchor（授权审计 `audit.authz.*` 在 CTL 的 `control/app/audit`） | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
@@ -1717,7 +1717,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 - **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
-- **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。第三档 `upstream` 表示确认已由上游的 CTL 服务在业务操作上完成，只用于类别为 `link-only`（调用方只能是 CTL 服务自己或本机 root，不接受代账号的转发）的写操作，例如 `plan.apply`；装配检查强制：写操作必须有确认档，`upstream` 只能且必须配 `link-only` 写操作。
+- **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。第三档 `upstream` 表示确认已由上游的 CTL 服务在业务操作上完成，只用于类别为 `link-only`（调用方只能是 CTL 服务自己或本机 root，不接受代账号的转发）的写操作，例如 `plan.apply`；第四档 `internal` 表示没有人确认：操作只由守护进程自己的后台循环发出（类别 `internal-only`，如 `reconcile.correct`）。装配检查强制：写操作必须有确认档；`upstream` 只能且必须配 `link-only` 写操作，`internal` 只能且必须配 `internal-only` 写操作。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。
 - **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
 - **OIDC**：CTL 服务额外提供 `/.well-known/openid-configuration`、`/oidc/jwks`（转发只读操作，按协议原样输出 JSON）、`/oidc/authorize`（302 到控制台同意页 `/console/oidc/authorize`）、`/oidc/token`（表单请求，`client_secret_basic` 或 `client_secret_post`；拒绝时按 RFC 6749 返回 `{"error":"invalid_client|invalid_grant|..."}`）。带 `Authorization: Bearer <访问令牌>` 的 `/api/op/*` 请求以 `via=oidc` 转发，与 cookie 会话走同一个 `Represent`。

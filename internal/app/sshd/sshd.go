@@ -1,8 +1,16 @@
-// Package sshd manages allow-listed sshd settings through airctl's drop-in.
+// Package sshd is the daemon's sshd machine module: the link-only read
+// state.sshd (what airctl's drop-in holds and what sshd runs with) and
+// the intent sshd.fragment.apply, which installs a drop-in the CTL
+// service rendered after checking it against the safety floor, runs
+// sshd -t and reloads ssh; a failure or a crash restores the old drop-in.
 package sshd
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -15,25 +23,21 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "sshd", Emits: []string{"sshd"}}
+var Contract = module.Contract{Module: "sshd"}
 
-// Module is the sshd use-case module.
+// Module is the sshd machine module.
 type Module struct {
-	Env     module.Env
-	Journal journal.Scope[struct{}]
-	Sshd    port.Sshd
-	Files   port.Files
-	Units   port.UnitControl
+	Sshd  port.Sshd
+	Files port.Files
+	Units port.UnitControl
 	// Unit is the ssh service reloaded after a change ("ssh.service").
 	Unit string
 }
 
-// Ops is the module's operation table. A crashed change rolls back to
-// the saved drop-in.
+// Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSshdShow, Class: access.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpStateSshd, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
 	}
 }
 
@@ -48,7 +52,7 @@ func (m *Module) managed() (map[string]string, error) {
 	return dsshd.ParseDropIn(string(b)), nil
 }
 
-func (m *Module) show(c *module.Call) (any, error) {
+func (m *Module) state(c *module.Call) (any, error) {
 	managed, err := m.managed()
 	if err != nil {
 		return nil, err
@@ -69,53 +73,63 @@ func (m *Module) show(c *module.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) set(c *module.Call) (any, error) {
-	p := c.Params.(*api.SshdSetParams)
-	k, v, err := dsshd.Normalize(p.Key, p.Value)
-	if err != nil {
-		return nil, err
+// Intents names the intent the module performs.
+func (m *Module) Intents() []api.Intent { return []api.Intent{api.IntentSshdFragment} }
+
+func fragment(s api.Step) (api.SshdFragment, error) {
+	var f api.SshdFragment
+	d := json.NewDecoder(bytes.NewReader(s.Payload))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&f); err != nil {
+		return f, fmt.Errorf("payload: %w", err)
 	}
-	settings, err := m.managed()
-	if err != nil {
-		return nil, err
+	return f, nil
+}
+
+// Check is the safety floor: the only target is airctl's drop-in, and its
+// content passes dsshd.CheckDropIn (expected digests come with owned).
+func (m *Module) Check(s api.Step) error {
+	if s.Target != dsshd.DropInName {
+		return fmt.Errorf("the only sshd fragment is %s", dsshd.DropInName)
 	}
-	settings[k] = v
-	content := []byte(dsshd.Render(settings))
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSshdSet), dsshd.Allowed[k].Name, c.Subject.UID, p, nil)
-	if err != nil {
-		return nil, err
+	if s.Expect != "" {
+		return fmt.Errorf("expected digests are not checked yet")
 	}
-	c.OpID = op.ID()
-	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	f, err := fragment(s)
+	if err != nil {
+		return err
+	}
+	return dsshd.CheckDropIn(f.Content)
+}
+
+// Run backs the drop-in up (the undo), writes the new one, runs sshd -t
+// and reloads ssh when it is running.
+func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) error {
+	f, err := fragment(s)
+	if err != nil {
+		return err
+	}
 	restore, err := op.BackupFile(m.Sshd.DropInPath())
 	if err != nil {
-		return fail(err)
+		return err
 	}
-	if err := op.Undo(c.Ctx, restore); err != nil {
-		return fail(err)
+	if err := op.Undo(ctx, restore); err != nil {
+		return err
 	}
-	if err := op.Prepared(c.Ctx); err != nil {
-		return fail(err)
+	if err := m.Files.WriteFile(m.Sshd.DropInPath(), []byte(f.Content), 0o644, 0, 0); err != nil {
+		return err
 	}
-	if err := m.Files.WriteFile(m.Sshd.DropInPath(), content, 0o644, 0, 0); err != nil {
-		return fail(err)
+	if err := m.Sshd.Test(ctx); err != nil {
+		return fault.New(fault.Invalid, "%v (drop-in restored)", err)
 	}
-	if err := m.Sshd.Test(c.Ctx); err != nil {
-		return fail(fault.New(fault.Invalid, "%v (drop-in restored)", err))
-	}
-	if st, err := m.Units.Status(c.Ctx, m.Unit); err == nil && st.ActiveState == "active" {
-		if _, err := m.Units.ReloadOrRestart(c.Ctx, m.Unit); err != nil {
-			return fail(err)
+	if st, err := m.Units.Status(ctx, m.Unit); err == nil && st.ActiveState == "active" {
+		if _, err := m.Units.ReloadOrRestart(ctx, m.Unit); err != nil {
+			return err
 		}
 	}
-	if err := op.Applied(c.Ctx); err != nil {
-		return fail(err)
-	}
-	if err := op.Commit(c.Ctx); err != nil {
-		return fail(err)
-	}
-	if m.Env.Events != nil {
-		m.Env.Events.Publish(c.Ctx, "sshd.set", dsshd.Allowed[k].Name, v)
-	}
-	return api.OpResult{OpID: op.ID(), Message: dsshd.Allowed[k].Name + " " + v + " (sshd -t passed)"}, nil
+	return nil
 }
+
+// RegisterCompensators: the drop-in's undo is the journal's own file
+// restore.
+func (m *Module) RegisterCompensators(*journal.Journal) {}

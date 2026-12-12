@@ -550,7 +550,7 @@ flowchart TD
 | `T-10` 删除 `airctl ui` | D-1 | `internal/webui`、`internal/cli/commands.go` 中 `ui` 命令 | 整个包与命令 | `rg -n 'webui' internal cmd` 为空 |
 | `T-11` 配置拆分 | D-1 | `internal/app/install/config.go`（守护进程 `/etc/airctl/config.json` 只留机器侧字段）、`internal/ctlservice/config.go` → `internal/control/server/config.go`（`/etc/airctl/ctl-service.json` 收入 `web.*`、`remote_cli`、OIDC） | 守护进程配置里的 `web` 业务字段、`notify_channels` | `TestParseConfigStrict`、`TestConfigValidate` 按新字段改写；旧字段出现即报未知字段 |
 | `T-12` 守护进程 `exec_log` 失败即拒绝 | D-14 | `internal/app/dispatch/dispatch.go`、`app/execlog`、`internal/adapter/journald` → 锚 `exec_log` | `dispatch.Recorder` 与“AUDIT WRITE FAILED 只记日志”的分支 | 新增 `TestExecLogFailureRefusesAll`（写和 `state.*` 读都不执行处理器）；悬空意图启动补结果的测试 |
-| `T-13` CTL 审计失败即拒绝 | D-14 | `internal/control/app/audit`、控制面分派 | — | 新增 `TestCTLAuditFailureRefuses`；每个写操作恰好一条意图 + 一条结果（`TestWriteOpsAudited` 迁到控制面） |
+| `T-13` CTL 审计失败即拒绝 | D-14 | `internal/control/app/audit`、控制面分派 | — | 新增 `TestCTLAuditFailureRefuses`；补写悬空意图（`machine.Settle`）不再扫整条审计链：审计仓库加"只取没有结果的意图"的专门查询（按 `request_id`、`phase` 建索引）；每个写操作恰好一条意图 + 一条结果（`TestWriteOpsAudited` 迁到控制面） |
 
 ### 15.2 授权模块重写（排期 ②）
 

@@ -5,7 +5,7 @@
 ## 传输
 
 - 守护进程：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<CTL 服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由 `airctl.socket` 激活，`airctl.service` 常驻（`Accept=no`，`Type=notify`）。只有 root（机器侧请求）与 CTL 服务能连，其他用户得到 EACCES。
-- CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`notify.`/`system.settings.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
+- CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`audit.authz.`/`notify.`/`system.settings.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
 - 远程 CLI 入口在 CTL 服务（`remote_cli` 段：回环监听、链路密钥 `root:<CTL 组> 0640`、会话有效期）。
 - 身份：守护进程对每条连接取 `SO_PEERCRED`（uid、gid、pid），再经账户端口推导用户名与组。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
@@ -102,8 +102,6 @@
 | `service.uninstall` | service-op | 写（journal） | `{name}` |
 | `service.unit` | admin-only |  | `{name}` |
 | `service.update` | service-op | 写（journal） | `{spec, revision}` |
-| `sshd.set` | admin-only | 写（journal） | `{key, value}` |
-| `sshd.show` | public-read |  | `{}` |
 | `sshkey.add` | self-or-admin | 写（journal） | `{user, public_key, name}` |
 | `sshkey.cleanup` | admin-only | 写（journal） | `{user}` |
 | `sshkey.disable` | self-or-admin | 写（journal） | `{user, fingerprint}` |
@@ -112,6 +110,7 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `state.sshd` | link-only |  | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
@@ -175,6 +174,8 @@
 | `policy.role.create` | admin-only | 写 | `{name, note}` |
 | `policy.role.delete` | admin-only | 写 | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
+| `sshd.set` | admin-only | 写 | `{key, value}` |
+| `sshd.show` | public-read |  | `{}` |
 | `system.settings.set` | admin-only | 写 | `{key, value}` |
 | `system.settings.show` | admin-only |  | `{}` |
 <!-- ctl-ops:end -->
@@ -194,6 +195,7 @@
 | `AIR-EXEC` | 外部命令失败 | 1 |
 | `AIR-UNSUPPORTED` | 后端不支持该动作（如 nohup 后端只观测） | 1 |
 | `AIR-UNAVAILABLE` | CTL 服务连不上守护进程（Web 返回 503） | 6 |
+| `AIR-INTERRUPTED` | 请求执行中 CTL 服务停止；重启后补写的审计结果用它（plan 已回滚或没送到守护进程），客户端不会收到（Web 若收到按 500） | 1 |
 | `AIR-INTERNAL` | 其他 | 1 |
 
 守护进程不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。

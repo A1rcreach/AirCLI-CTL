@@ -134,6 +134,20 @@ func (d *Daemon) self(op api.Op, params any) (api.PlanStatus, error) {
 	return out, nil
 }
 
+// SshdState reads the machine's sshd state as the CTL service itself.
+func (d *Daemon) SshdState(_ context.Context) (api.SshdResult, error) {
+	var out api.SshdResult
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return out, unavailable(err)
+	}
+	defer cl.Close()
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpStateSshd, api.Empty{}, &out); err != nil {
+		return out, unavailable(err)
+	}
+	return out, nil
+}
+
 // Settings reads the daemon's part of the System section as the CTL
 // service itself (no acting account).
 func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {

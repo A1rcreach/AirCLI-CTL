@@ -124,6 +124,7 @@
  "err.denied": "permission denied",
  "err.exec": "command failed",
  "err.internal": "internal error",
+ "err.interrupted": "interrupted: the CTL service stopped while the request ran",
  "err.invalid": "invalid request",
  "err.notfound": "not found",
  "err.unit": "systemd unit failed",

@@ -85,6 +85,8 @@ const (
 
 	OpSshdShow Op = "sshd.show"
 	OpSshdSet  Op = "sshd.set"
+	// OpStateSshd reads the machine's sshd state for the CTL service (link-only).
+	OpStateSshd Op = "state.sshd"
 
 	OpAptInstall Op = "apt.install"
 
@@ -220,8 +222,9 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
 	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
-	OpSshdShow: {New: p[Empty]()},
-	OpSshdSet:  {New: p[SshdSetParams]()},
+	OpSshdShow:  {New: p[Empty]()},
+	OpSshdSet:   {New: p[SshdSetParams]()},
+	OpStateSshd: {New: p[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},

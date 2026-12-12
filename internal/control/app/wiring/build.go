@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/settings"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
@@ -29,6 +30,7 @@ type Daemon interface {
 	feed.Source
 	policy.Classes
 	machine.Link
+	sshd.State
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -119,7 +121,7 @@ func Build(d Deps) (*App, error) {
 	planner := &machine.Planner{Link: d.Daemon}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log})
+	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner})
 	if err != nil {
 		return nil, err
 	}

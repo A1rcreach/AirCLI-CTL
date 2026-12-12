@@ -306,7 +306,8 @@ func crashCases(t *testing.T) []crashCase {
 					t.Errorf("committed cleanup left %v", left)
 				}
 			}},
-		{api.OpSshdSet, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
+		// sshd set goes CTL service → plan.apply (sshd.fragment.apply)
+		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
 		{api.OpGatewaySiteSet, func(t *testing.T) { q("gateway", "site", "delete", "crgs") },
@@ -382,7 +383,7 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 			q("service", "install", "crplan")
 			q("service", "stop", "crplan")
-		}, nil, func(t *testing.T, c bool) {
+		}, []string{"%raw"}, func(t *testing.T, c bool) {
 			if a, _ := unitState(t, "crplan.service"); (a == "active") != c {
 				t.Errorf("crplan.service %s, committed=%v", a, c)
 			}
@@ -444,7 +445,8 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					t.Fatal(err)
 				}
 				var r result
-				if frame, ok := crashFrames[c.op]; ok {
+				if len(c.run) == 1 && c.run[0] == "%raw" {
+					frame := crashFrames[c.op]
 					out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame(state), helper)
 					r.Out = out
 					if err != nil || !strings.Contains(out, `"ok":true`) {
@@ -551,4 +553,80 @@ func lastOpCount(t *testing.T, op api.Op) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// TestCR_CTLSettlesInterrupted: the CTL service dies between its audit
+// intent and result, once before it sends the plan and once after the
+// daemon committed it. After a restart the open request is settled
+// through plan.query: AIR-INTERRUPTED with no change, or ok (exec_seq
+// present) with the change in place.
+func TestCR_CTLSettlesInterrupted(t *testing.T) {
+	ctx := context.Background()
+	m := units(t)
+	ctlUp := func() {
+		_ = m.ResetFailed(ctx, ctlServiceUnit)
+		if _, err := m.Restart(ctx, ctlServiceUnit); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 100; i++ {
+			if as("adm1", "identity", "whoami").Code == 0 {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatal("the CTL service did not come back")
+	}
+	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
+	ctlUp()
+	defer func() {
+		must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
+		ctlUp()
+	}()
+	for _, c := range []struct {
+		point, value string
+		committed    bool
+	}{{"before", "7", false}, {"after", "8", true}} {
+		if err := os.WriteFile(crashFile, []byte("ctl.plan:"+c.point), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := as("adm1", "sshd", "set", "MaxAuthTries", c.value, "--yes")
+		_ = os.Remove(crashFile)
+		if r.Code == 0 {
+			t.Fatalf("%s: the request succeeded although the CTL service died: %s", c.point, r)
+		}
+		ctlUp()
+		var res api.DecisionRecord
+		var raw string
+		for i := 0; i < 50 && res.Seq == 0; i++ {
+			out := ok(t, "adm1", "audit", "authz", "list", "-n", "500")
+			recs := decode[[]api.DecisionRecord](t, out)
+			req := ""
+			for _, d := range recs {
+				if d.Op == "sshd.set" && d.User == "adm1" && d.Phase == "intent" {
+					req = d.RequestID
+				}
+			}
+			for _, d := range recs {
+				if req != "" && d.RequestID == req && d.Phase == "result" {
+					res, raw = d, out.Out
+				}
+			}
+			if res.Seq == 0 {
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+		if res.Seq == 0 {
+			t.Fatalf("%s: the open request was not settled", c.point)
+		}
+		if c.committed && res.Outcome != "ok" || !c.committed && res.Code != string(api.CodeInterrupted) {
+			t.Fatalf("%s: settled as %+v", c.point, res)
+		}
+		if !strings.Contains(raw, `"exec_seq"`) {
+			t.Fatalf("%s: no exec_seq field in the audit record", c.point)
+		}
+		drop := readFile(t, "/etc/ssh/sshd_config.d/10-airctl.conf")
+		if strings.Contains(drop, "MaxAuthTries "+c.value) != c.committed {
+			t.Fatalf("%s: drop-in %q, committed=%v", c.point, drop, c.committed)
+		}
+	}
 }

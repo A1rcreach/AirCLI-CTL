@@ -93,7 +93,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpReconcilePlan, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
 		{Op: api.OpReconcileStatus, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
 		{Op: api.OpReconcileApply, Class: access.ServiceOp, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: one, Handler: m.correctOp},
+		{Op: api.OpReconcileCorrect, Class: access.InternalOnly, Effect: module.Journaled, Confirm: module.ConfirmInternal, Resource: one, Handler: m.correctOp},
 	}
 }
 

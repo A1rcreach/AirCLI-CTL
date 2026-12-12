@@ -115,6 +115,7 @@ func Build(d Deps) (*App, error) {
 		}
 		return e
 	}
+	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
 		// notify hands the modules' notification drafts to the CTL service
 		// as "notify.draft" events (the inbox lives in ctl.db).
@@ -177,10 +178,7 @@ func Build(d Deps) (*App, error) {
 				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
 				Files: d.Files, Units: d.Units, Settings: d.Gateway}
 		}},
-		{sshd.Contract, func(r *registry) any {
-			return &sshd.Module{Env: env(sshd.Contract, r), Journal: journal.NewScope(j, nothing), Sshd: d.Sshd, Files: d.Files,
-				Units: d.Units, Unit: d.SshUnit}
-		}},
+		{sshd.Contract, func(*registry) any { return sshdMachine }},
 		{reconcile.Contract, func(r *registry) any {
 			return &reconcile.Module{Env: env(reconcile.Contract, r), Store: scope(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 				Journal: journal.NewScope(j, func(tx port.Tx) reconcile.Repo { return tx }), Backends: d.Backends,
@@ -193,7 +191,7 @@ func Build(d Deps) (*App, error) {
 		}},
 		{plan.Contract, func(r *registry) any {
 			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing),
-				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)}}}
+				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)}, sshdMachine}}
 		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
@@ -323,6 +321,9 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			if (d.Confirm == module.ConfirmUpstream) != (d.Class == access.LinkOnly && d.Effect.Write()) {
 				problems = append(problems, "confirmation tier upstream is for link-only writes, and link-only writes take it: "+string(d.Op))
+			}
+			if (d.Confirm == module.ConfirmInternal) != (d.Class == access.InternalOnly && d.Effect.Write()) {
+				problems = append(problems, "confirmation tier internal is for internal-only writes, and internal-only writes take it: "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

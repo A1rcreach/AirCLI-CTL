@@ -163,3 +163,9 @@ func (p Plan) Check() error {
 	}
 	return nil
 }
+
+// SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
+// service rendered.
+type SshdFragment struct {
+	Content string `json:"content"`
+}

@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2144
+      "loc": 2157
     },
     {
       "level": 1,
@@ -34,8 +34,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 20,
-      "loc": 4126
+      "packages": 21,
+      "loc": 4196
     },
     {
       "level": 2,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 29,
-      "loc": 12856
+      "packages": 30,
+      "loc": 12950
     },
     {
       "level": 5,
@@ -96,7 +96,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3223
+      "loc": 3237
     },
     {
       "level": 7,
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1914,
+      "loc": 1927,
       "testLoc": 130,
       "files": [
         {
@@ -731,11 +731,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 971
+          "loc": 974
         },
         {
           "name": "plan.go",
-          "loc": 165
+          "loc": 171
         },
         {
           "name": "plane.go",
@@ -747,11 +747,11 @@
         },
         {
           "name": "wire.go",
-          "loc": 179
+          "loc": 183
         }
       ],
       "imports": 0,
-      "importedBy": 32,
+      "importedBy": 33,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -800,8 +800,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 90.6,
-      "y": 93.3,
+      "x": 93.4,
+      "y": 96.1,
       "z": 384
     },
     {
@@ -822,8 +822,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 36.9,
-      "y": 124.7,
+      "x": 38,
+      "y": 128.5,
       "z": 384
     },
     {
@@ -851,8 +851,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 80.4,
-      "y": 206.9,
+      "x": 83.3,
+      "y": 214.4,
       "z": 396
     },
     {
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -25.3,
-      "y": 127.5,
+      "x": -26.1,
+      "y": 131.4,
       "z": 384
     },
     {
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -81.7,
-      "y": 101.2,
+      "x": -84.2,
+      "y": 104.3,
       "z": 384
     },
     {
@@ -983,7 +983,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 314,
+      "loc": 319,
       "testLoc": 22,
       "files": [
         {
@@ -996,7 +996,7 @@
         },
         {
           "name": "op.go",
-          "loc": 99
+          "loc": 104
         },
         {
           "name": "request.go",
@@ -1043,8 +1043,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -119.3,
-      "y": 51.6,
+      "x": -123,
+      "y": 53.2,
       "z": 384
     },
     {
@@ -1069,8 +1069,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -129.6,
-      "y": -9.7,
+      "x": -133.6,
+      "y": -10,
       "z": 384
     },
     {
@@ -1111,8 +1111,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -110.3,
-      "y": -68.9,
+      "x": -113.7,
+      "y": -71,
       "z": 384
     },
     {
@@ -1137,8 +1137,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -65.6,
-      "y": -112.2,
+      "x": -67.6,
+      "y": -115.7,
       "z": 384
     },
     {
@@ -1195,8 +1195,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": 12,
-      "y": -129.9,
+      "x": 11.9,
+      "y": -133.9,
       "z": 384
     },
     {
@@ -1217,8 +1217,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -24,
-      "y": -129.9,
+      "x": -24.1,
+      "y": -133.9,
       "z": 384
     },
     {
@@ -1228,19 +1228,19 @@
       "sub": 2,
       "group": "app",
       "module": "app/sshd",
-      "doc": "Package sshd manages allow-listed sshd settings through airctl's drop-in.",
-      "loc": 121,
+      "doc": "Package sshd is the daemon's sshd machine module: the link-only read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the CTL service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
+      "loc": 135,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 121
+          "loc": 135
         }
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 55.1,
-      "y": -117.8,
+      "x": 56.8,
+      "y": -121.4,
       "z": 384
     },
     {
@@ -1269,8 +1269,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 103.5,
-      "y": -78.7,
+      "x": 106.7,
+      "y": -81.1,
       "z": 384
     },
     {
@@ -1299,8 +1299,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 128.2,
-      "y": -21.6,
+      "x": 132.1,
+      "y": -22.2,
       "z": 384
     },
     {
@@ -1311,8 +1311,8 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 627,
-      "testLoc": 239,
+      "loc": 628,
+      "testLoc": 250,
       "files": [
         {
           "name": "assemble.go",
@@ -1324,7 +1324,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 409
+          "loc": 410
         }
       ],
       "imports": 21,
@@ -1567,8 +1567,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 177.5,
-      "y": 40.5,
+      "x": 185.3,
+      "y": 41.7,
       "z": 384
     },
     {
@@ -1589,8 +1589,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 169,
-      "y": 69.7,
+      "x": 177.6,
+      "y": 70.7,
       "z": 384
     },
     {
@@ -1615,8 +1615,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 146,
-      "y": 89.6,
+      "x": 156.3,
+      "y": 92,
       "z": 396
     },
     {
@@ -1637,8 +1637,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 115.9,
-      "y": 93.9,
+      "x": 127.3,
+      "y": 99.7,
       "z": 384
     },
     {
@@ -1667,8 +1667,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 88.2,
-      "y": 81.3,
+      "x": 98.3,
+      "y": 92,
       "z": 384
     },
     {
@@ -1689,8 +1689,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 71.7,
-      "y": 55.7,
+      "x": 77.1,
+      "y": 70.7,
       "z": 384
     },
     {
@@ -1710,9 +1710,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 11,
-      "x": 71.7,
-      "y": 25.3,
+      "importedBy": 12,
+      "x": 69.3,
+      "y": 41.7,
       "z": 360
     },
     {
@@ -1733,8 +1733,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 88.2,
-      "y": -0.3,
+      "x": 77.1,
+      "y": 12.7,
       "z": 384
     },
     {
@@ -1755,8 +1755,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 115.9,
-      "y": -13,
+      "x": 98.3,
+      "y": -8.5,
       "z": 384
     },
     {
@@ -1777,8 +1777,30 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 146,
-      "y": -8.6,
+      "x": 127.3,
+      "y": -16.3,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/sshd",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package sshd is the CTL service's sshd module: it validates a setting, renders airctl's drop-in and sends it to the daemon as a plan (sshd.fragment.apply); the daemon checks it against its safety floor, runs sshd -t and reloads ssh, or rolls the drop-in back.",
+      "loc": 72,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "sshd.go",
+          "loc": 72
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": 156.3,
+      "y": -8.5,
       "z": 384
     },
     {
@@ -1789,12 +1811,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 218,
+      "loc": 220,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 154
+          "loc": 156
         },
         {
           "name": "view.go",
@@ -1805,10 +1827,10 @@
           "loc": 34
         }
       ],
-      "imports": 12,
+      "imports": 13,
       "importedBy": 2,
-      "x": 169,
-      "y": 11.3,
+      "x": 177.6,
+      "y": 12.7,
       "z": 408
     },
     {
@@ -1829,8 +1851,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 138.4,
-      "y": 44.1,
+      "x": 143.5,
+      "y": 44.6,
       "z": 102
     },
     {
@@ -1855,8 +1877,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 121.4,
-      "y": 73.6,
+      "x": 129.2,
+      "y": 74.3,
       "z": 102
     },
     {
@@ -1877,8 +1899,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": 87.4,
-      "y": 73.6,
+      "x": 97.1,
+      "y": 81.7,
       "z": 102
     },
     {
@@ -1903,8 +1925,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 70.4,
-      "y": 44.1,
+      "x": 71.3,
+      "y": 61.1,
       "z": 102
     },
     {
@@ -1932,9 +1954,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 11,
-      "x": 87.4,
-      "y": 14.7,
+      "importedBy": 12,
+      "x": 71.3,
+      "y": 28.1,
       "z": 102
     },
     {
@@ -1955,8 +1977,30 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 121.4,
-      "y": 14.7,
+      "x": 97.1,
+      "y": 7.6,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/sshd",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package sshd holds the CTL service's side of the allow-listed sshd settings: validating a requested setting and rendering airctl's drop-in.",
+      "loc": 73,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "sshd.go",
+          "loc": 73
+        }
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 129.2,
+      "y": 14.9,
       "z": 102
     },
     {
@@ -2017,7 +2061,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1069,
+      "loc": 1083,
       "testLoc": 413,
       "files": [
         {
@@ -2026,7 +2070,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 195
+          "loc": 209
         },
         {
           "name": "link.go",
@@ -2114,8 +2158,8 @@
       ],
       "imports": 1,
       "importedBy": 18,
-      "x": 74.9,
-      "y": 85,
+      "x": 75.7,
+      "y": 86,
       "z": 102
     },
     {
@@ -2136,8 +2180,8 @@
       ],
       "imports": 2,
       "importedBy": 10,
-      "x": 30.6,
-      "y": 109.1,
+      "x": 30.9,
+      "y": 110.3,
       "z": 102
     },
     {
@@ -2158,8 +2202,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -19.8,
-      "y": 111.6,
+      "x": -20,
+      "y": 112.8,
       "z": 102
     },
     {
@@ -2180,8 +2224,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -66.2,
-      "y": 91.9,
+      "x": -67,
+      "y": 93,
       "z": 102
     },
     {
@@ -2202,8 +2246,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -99.6,
-      "y": 54.1,
+      "x": -100.7,
+      "y": 54.7,
       "z": 102
     },
     {
@@ -2228,8 +2272,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -113.2,
-      "y": 5.5,
+      "x": -114.5,
+      "y": 5.6,
       "z": 102
     },
     {
@@ -2250,8 +2294,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": -104.4,
-      "y": -44.1,
+      "x": -105.5,
+      "y": -44.6,
       "z": 102
     },
     {
@@ -2272,8 +2316,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -74.9,
-      "y": -85,
+      "x": -75.7,
+      "y": -86,
       "z": 102
     },
     {
@@ -2294,8 +2338,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -30.6,
-      "y": -109.1,
+      "x": -30.9,
+      "y": -110.3,
       "z": 102
     },
     {
@@ -2328,8 +2372,8 @@
       ],
       "imports": 2,
       "importedBy": 20,
-      "x": 19.8,
-      "y": -111.6,
+      "x": 20,
+      "y": -112.8,
       "z": 102
     },
     {
@@ -2339,19 +2383,19 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/sshd",
-      "doc": "Package sshd holds the allow-listed sshd settings airctl manages.",
-      "loc": 90,
+      "doc": "Package sshd holds the daemon's side of the allow-listed sshd settings: the safety floor a rendered drop-in must pass and the parsers of what the machine has.",
+      "loc": 87,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 90
+          "loc": 87
         }
       ],
-      "imports": 1,
+      "imports": 0,
       "importedBy": 2,
-      "x": 66.2,
-      "y": -91.9,
+      "x": 67,
+      "y": -93,
       "z": 102
     },
     {
@@ -2372,8 +2416,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 99.6,
-      "y": -54.1,
+      "x": 100.7,
+      "y": -54.7,
       "z": 102
     },
     {
@@ -2394,8 +2438,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 113.2,
-      "y": -5.5,
+      "x": 114.5,
+      "y": -5.6,
       "z": 102
     },
     {
@@ -2415,7 +2459,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 21,
+      "importedBy": 20,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2437,7 +2481,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 43,
+      "importedBy": 44,
       "x": 38,
       "y": 0,
       "z": 0
@@ -4381,6 +4425,22 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/app/sshd",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/sshd",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/sshd",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/sshd",
+      "to": "internal/control/domain/sshd"
+    },
+    {
       "from": "internal/control/app/wiring",
       "to": "internal/api"
     },
@@ -4426,6 +4486,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/sshd"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/port"
     },
     {
@@ -4442,6 +4506,10 @@
     },
     {
       "from": "internal/control/domain/setting",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/sshd",
       "to": "internal/fault"
     },
     {
@@ -4558,10 +4626,6 @@
     },
     {
       "from": "internal/domain/service",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/domain/sshd",
       "to": "internal/domain/validate"
     },
     {
@@ -4778,10 +4842,10 @@
     }
   ],
   "stats": {
-    "packages": 106,
-    "loc": 34927,
-    "testLoc": 8583,
-    "edges": 450,
+    "packages": 108,
+    "loc": 35118,
+    "testLoc": 8594,
+    "edges": 455,
     "violations": 0,
     "unassigned": 0
   }

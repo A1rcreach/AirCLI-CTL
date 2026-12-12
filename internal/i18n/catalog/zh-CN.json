@@ -124,6 +124,7 @@
  "err.denied": "没有权限",
  "err.exec": "命令执行失败",
  "err.internal": "内部错误",
+ "err.interrupted": "已中断：请求执行中 CTL 服务停止",
  "err.invalid": "请求无效",
  "err.notfound": "未找到",
  "err.unit": "systemd 单元执行失败",

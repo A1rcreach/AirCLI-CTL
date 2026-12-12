@@ -1,14 +1,13 @@
-// Package sshd holds the allow-listed sshd settings airctl manages.
+// Package sshd holds the daemon's side of the allow-listed sshd settings:
+// the safety floor a rendered drop-in must pass and the parsers of what
+// the machine has. Validating a request and rendering the drop-in are the
+// CTL service's (control/domain/sshd).
 package sshd
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 )
 
 // DropInName is the airctl-owned drop-in under /etc/ssh/sshd_config.d.
@@ -32,31 +31,29 @@ var Allowed = map[string]struct {
 	"x11forwarding":                {"X11Forwarding", yesNo},
 }
 
-// Normalize validates a key/value and returns (lowercase key, value).
-// PubkeyAuthentication is deliberately not settable (lockout guard), and
-// PermitRootLogin=yes is not allowed.
-func Normalize(key, value string) (string, string, error) {
-	k := strings.ToLower(key)
-	a, ok := Allowed[k]
-	if !ok {
-		return "", "", &validate.Error{Msg: fmt.Sprintf("sshd key %q is not managed by airctl", key)}
+// CheckDropIn is the machine safety floor of a rendered drop-in: every
+// line is blank, a comment, or "Name value" with an allow-listed key and
+// a value its rule accepts. PubkeyAuthentication is never allow-listed
+// (lockout guard), nor PermitRootLogin yes.
+func CheckDropIn(content string) error {
+	for i, l := range strings.Split(content, "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		f := strings.Fields(t)
+		if len(f) != 2 {
+			return fmt.Errorf("line %d: want a name and a value", i+1)
+		}
+		a, ok := Allowed[strings.ToLower(f[0])]
+		if !ok {
+			return fmt.Errorf("line %d: %s is not allow-listed", i+1, f[0])
+		}
+		if !a.Re.MatchString(strings.ToLower(f[1])) {
+			return fmt.Errorf("line %d: invalid value %q for %s", i+1, f[1], a.Name)
+		}
 	}
-	v := strings.ToLower(strings.TrimSpace(value))
-	if !a.Re.MatchString(v) {
-		return "", "", &validate.Error{Msg: fmt.Sprintf("invalid value %q for %s", value, a.Name)}
-	}
-	return k, v, nil
-}
-
-// Render produces drop-in content from managed settings.
-func Render(settings map[string]string) string {
-	keys := slices.Sorted(maps.Keys(settings))
-	var b strings.Builder
-	b.WriteString("# Managed by airctl (sshd set). Do not edit.\n")
-	for _, k := range keys {
-		fmt.Fprintf(&b, "%s %s\n", Allowed[k].Name, settings[k])
-	}
-	return b.String()
+	return nil
 }
 
 // ParseDropIn reads managed settings back from drop-in content.

@@ -63,7 +63,7 @@ func TestSettleOpenRequests(t *testing.T) {
 	if r := results["20261212T0641-sent"]; r.Outcome != "ok" {
 		t.Errorf("committed plan: %+v", r)
 	}
-	if r := results["20261212T0642-lost"]; r.Outcome != "error" || r.Code != string(api.CodeInternal) {
+	if r := results["20261212T0642-lost"]; r.Outcome != "error" || r.Code != string(api.CodeInterrupted) {
 		t.Errorf("lost request: %+v", r)
 	}
 	if _, ok := results["20261212T0643-running"]; ok {

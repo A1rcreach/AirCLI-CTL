@@ -35,10 +35,12 @@ type Planner struct {
 // the daemon's exec_log seq on c for the audit result. A plan the daemon
 // did not commit is an error.
 func (p *Planner) Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	crashpoint("before")
 	st, err := p.Link.Apply(c.Ctx, api.Plan{RequestID: c.RequestID, Key: Key(c.RequestID), Subject: subject, Revision: revision, Steps: steps})
 	if err != nil {
 		return st, err
 	}
+	crashpoint("after")
 	c.ExecSeq = st.ExecSeq
 	if st.State != "committed" {
 		return st, fault.New(fault.Conflict, "plan %s for %s: %s %s", st.Key, subject, st.State, st.Error)
@@ -58,7 +60,7 @@ type Ledger interface {
 // tells what became of it. A committed plan is an ok result with its
 // exec_log seq; a rolled-back plan, or none at all (the service stopped
 // before sending one, or the request sent no plan), an error result
-// AIR-INTERNAL "interrupted". A plan the daemon has not finished
+// AIR-INTERRUPTED. A plan the daemon has not finished
 // recovering is left for the next pass. It returns how many requests
 // are still open.
 func Settle(ctx context.Context, l Ledger, link Link, upTo int64) (open int, err error) {
@@ -82,13 +84,13 @@ func Settle(ctx context.Context, l Ledger, link Link, upTo int64) (open int, err
 		case qerr == nil && st.State == "committed":
 			res.Outcome, res.ExecSeq = "ok", st.ExecSeq
 		case qerr == nil && st.State == "rolled_back":
-			res.Outcome, res.Code = "error", string(api.CodeInternal)
+			res.Outcome, res.Code = "error", string(api.CodeInterrupted)
 			res.Reason = fmt.Sprintf("interrupted: plan rolled back (%s)", st.Error)
 		case qerr == nil:
 			open++ // the daemon is still recovering the plan
 			continue
 		case api.AsError(qerr).Code == api.CodeNotFound:
-			res.Outcome, res.Code, res.Reason = "error", string(api.CodeInternal), "interrupted: no plan reached the daemon"
+			res.Outcome, res.Code, res.Reason = "error", string(api.CodeInterrupted), "interrupted: no plan reached the daemon"
 		default:
 			return open + 1, qerr
 		}

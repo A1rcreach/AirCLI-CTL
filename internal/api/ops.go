@@ -239,6 +239,7 @@ var Ops = map[Op]Spec{
 
 	OpAptInstall:     {New: p[AptInstallParams]()},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},
+	OpPlanApply:      {New: p[Plan]()},
 	OpAccessDescribe: {New: p[DescribeParams]()},
 	OpAccessClasses:  {New: p[Empty]()},
 

@@ -636,7 +636,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-90` 修改 daemon-spi.md | D-8 | 第 5 章列出的 6 处 | 与本计划冲突的句子 | 文档评审；archtest 版本标记规则通过 |
-| `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例 |
+| `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；评估把控制面操作的归属从 `api.Op.Control()` 的名字前缀认领（`identity.`、`policy.`、`audit.authz.`、`notify.`、`system.settings.`）改成由模块登记归属，结论写进本任务；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例 |
 | `T-92` 文档改写 | 全部 | `architecture.md`、`modules.md`、`schema.md`、`graph/`（`go run ./tools/archgraph`）、`docs/spec/{api,cli,schema,systemd-dbus}.md`、`manual-migration.md`（仅参考说明：两个新库直接新建；守护进程 unit 改名的手工步骤；`caddy.service` 停用；TOTP 重新绑定；角色与分配手工重建） | 文档里的旧说法（不留两种说法） | graph 一致性测试通过；`rg -n 'airctl\.socket|set-role|operator'` 在 `docs/architecture` 与 `docs/spec` 为空 |
 
 ---

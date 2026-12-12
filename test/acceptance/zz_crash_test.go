@@ -42,6 +42,16 @@ var linkFrom int
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
+// crashFrames are the raw requests root sends to api.sock for link
+// operations no CLI command issues (plan.apply); each gets the crash
+// state so every run carries its own idempotency key.
+var crashFrames = map[api.Op]func(state string) string{
+	api.OpPlanApply: func(state string) string {
+		return fmt.Sprintf(`{"id":"1","op":"plan.apply","params":{"request_id":"crash-%s","idempotency_key":"ctl:crash-plan-%s-%d","subject":"crplan","steps":[{"intent":"unit.start","target":"crplan.service"}]}}`,
+			state, state, time.Now().UnixNano())
+	},
+}
+
 const crashSpec = "/tmp/airctl-crash-spec.json"
 
 const crsDir = root + "/.system/state/secrets/crs"
@@ -365,6 +375,18 @@ func crashCases(t *testing.T) []crashCase {
 		}, []string{"secret", "delete", "crs"}, nil},
 		// No client can issue reconcile.correct: stopping the unit outside
 		// airctl makes the daemon's reconciler issue it (run is nil).
+		// plan.apply has no CLI command (the CTL service's link sends it);
+		// root sends the plan to api.sock. A crashed plan rolls back whole.
+		{api.OpPlanApply, func(t *testing.T) {
+			reset("crplan.service")
+			q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+			q("service", "install", "crplan")
+			q("service", "stop", "crplan")
+		}, nil, func(t *testing.T, c bool) {
+			if a, _ := unitState(t, "crplan.service"); (a == "active") != c {
+				t.Errorf("crplan.service %s, committed=%v", a, c)
+			}
+		}},
 		{api.OpReconcileCorrect, func(t *testing.T) {
 			reset("crauto.service")
 			q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
@@ -422,7 +444,13 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					t.Fatal(err)
 				}
 				var r result
-				if c.run == nil {
+				if frame, ok := crashFrames[c.op]; ok {
+					out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame(state), helper)
+					r.Out = out
+					if err != nil || !strings.Contains(out, `"ok":true`) {
+						r.Code = 1
+					}
+				} else if c.run == nil {
 					if _, err := units(t).Stop(context.Background(), "crauto.service"); err != nil {
 						t.Fatal(err)
 					}

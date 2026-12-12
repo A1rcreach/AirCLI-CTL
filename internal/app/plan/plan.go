@@ -1,0 +1,119 @@
+// Package plan runs the CTL service's plans: an ordered list of machine
+// intents under an idempotency key, executed as one journaled operation
+// — every step or none. Each intent family is a machine module (an
+// Executor); the plan module only orders them, keys them and rolls them
+// back together (docs/architecture/daemon-spi.md §7).
+package plan
+
+import (
+	"context"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+// Contract declares the module to the composition root.
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}}
+
+// Executor is a machine module: it performs the intents it names inside
+// a plan's operation. Check validates a step before anything of the plan
+// runs (the machine safety floor); Run records the undo of each side
+// effect on op before making it, so a failed or crashed plan rolls back
+// whole.
+type Executor interface {
+	Intents() []api.Intent
+	Check(s api.Step) error
+	Run(ctx context.Context, op *journal.Op, s api.Step) error
+	RegisterCompensators(j *journal.Journal)
+}
+
+// Module is the plan executor.
+type Module struct {
+	Env       module.Env
+	Journal   journal.Scope[struct{}]
+	Executors []Executor
+}
+
+func (m *Module) executors() map[api.Intent]Executor {
+	by := map[api.Intent]Executor{}
+	for _, e := range m.Executors {
+		for _, i := range e.Intents() {
+			if _, dup := by[i]; dup {
+				panic("plan: intent with two executors: " + string(i))
+			}
+			by[i] = e
+		}
+	}
+	return by
+}
+
+// RegisterCompensators registers every machine module's undo kinds.
+func (m *Module) RegisterCompensators(j *journal.Journal) {
+	for _, e := range m.Executors {
+		e.RegisterCompensators(j)
+	}
+}
+
+// Ops is the module's operation table. A crashed plan rolls back whole:
+// its recoverer has no Verify, so recovery replays the undo steps. The
+// confirmation belongs to the business operation and is asked by the CTL
+// service before it renders the plan; the link only sees the plan.
+func (m *Module) Ops() []module.OpDef {
+	return []module.OpDef{
+		{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apply,
+			Recover: journal.Recoverer{}},
+	}
+}
+
+// Status is the reply to a plan (and plan.query's answer) for op.
+func Status(op port.Operation) api.PlanStatus {
+	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error}
+}
+
+func (m *Module) apply(c *module.Call) (any, error) {
+	p := c.Params.(*api.Plan)
+	if err := p.Check(); err != nil {
+		return nil, fault.New(fault.Invalid, "%v", err)
+	}
+	by := m.executors()
+	for i, s := range p.Steps {
+		e, ok := by[s.Intent]
+		if !ok {
+			return nil, fault.New(fault.Unsupported, "plan: step %d: intent %s has no machine module yet", i, s.Intent)
+		}
+		if err := e.Check(s); err != nil {
+			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
+		}
+	}
+	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p, nil)
+	if err != nil {
+		return nil, err
+	}
+	if prior != nil {
+		return Status(*prior), nil
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	for _, s := range p.Steps {
+		if err := by[s.Intent].Run(c.Ctx, op, s); err != nil {
+			return fail(err)
+		}
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if m.Env.Events != nil {
+		m.Env.Events.Publish(c.Ctx, "plan.apply", p.Subject, p.Key)
+	}
+	return Status(op.Record()), nil
+}

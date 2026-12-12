@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2134
+      "loc": 2144
     },
     {
       "level": 1,
@@ -74,8 +74,8 @@
         "控制面 L4.4 装配"
       ],
       "z": 360,
-      "packages": 27,
-      "loc": 12473
+      "packages": 28,
+      "loc": 12698
     },
     {
       "level": 5,
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1904,
+      "loc": 1914,
       "testLoc": 130,
       "files": [
         {
@@ -731,11 +731,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 970
+          "loc": 971
         },
         {
           "name": "plan.go",
-          "loc": 156
+          "loc": 165
         },
         {
           "name": "plane.go",
@@ -751,7 +751,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 30,
+      "importedBy": 31,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -822,8 +822,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 30.8,
-      "y": 122.2,
+      "x": 35.7,
+      "y": 120.8,
       "z": 384
     },
     {
@@ -903,8 +903,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -34.4,
-      "y": 121.2,
+      "x": -24.5,
+      "y": 123.6,
       "z": 384
     },
     {
@@ -937,8 +937,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -90.4,
-      "y": 87.8,
+      "x": -79.1,
+      "y": 98,
       "z": 384
     },
     {
@@ -970,7 +970,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 11,
+      "importedBy": 12,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -1008,7 +1008,7 @@
         }
       ],
       "imports": 9,
-      "importedBy": 14,
+      "importedBy": 15,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1043,8 +1043,34 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -122.2,
-      "y": 30.8,
+      "x": -115.6,
+      "y": 50,
+      "z": 384
+    },
+    {
+      "id": "internal/app/plan",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/plan",
+      "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
+      "loc": 207,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "plan.go",
+          "loc": 119
+        },
+        {
+          "name": "units.go",
+          "loc": 88
+        }
+      ],
+      "imports": 7,
+      "importedBy": 1,
+      "x": -125.6,
+      "y": -9.4,
       "z": 384
     },
     {
@@ -1085,8 +1111,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -121.2,
-      "y": -34.4,
+      "x": -106.9,
+      "y": -66.8,
       "z": 384
     },
     {
@@ -1111,8 +1137,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -87.8,
-      "y": -90.4,
+      "x": -63.6,
+      "y": -108.8,
       "z": 384
     },
     {
@@ -1169,8 +1195,8 @@
       ],
       "imports": 13,
       "importedBy": 1,
-      "x": -12.8,
-      "y": -122.2,
+      "x": 12.2,
+      "y": -125.9,
       "z": 384
     },
     {
@@ -1191,8 +1217,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -48.8,
-      "y": -122.2,
+      "x": -23.8,
+      "y": -125.9,
       "z": 384
     },
     {
@@ -1213,8 +1239,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 34.4,
-      "y": -121.2,
+      "x": 53.4,
+      "y": -114.1,
       "z": 384
     },
     {
@@ -1243,8 +1269,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 90.4,
-      "y": -87.8,
+      "x": 100.3,
+      "y": -76.3,
       "z": 384
     },
     {
@@ -1273,8 +1299,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 122.2,
-      "y": -30.8,
+      "x": 124.3,
+      "y": -20.9,
       "z": 384
     },
     {
@@ -1285,7 +1311,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 605,
+      "loc": 623,
       "testLoc": 239,
       "files": [
         {
@@ -1298,10 +1324,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 387
+          "loc": 405
         }
       ],
-      "imports": 20,
+      "imports": 21,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1541,8 +1567,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 171.2,
-      "y": 34.4,
+      "x": 169.7,
+      "y": 39.2,
       "z": 384
     },
     {
@@ -1563,8 +1589,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 161.7,
-      "y": 63.8,
+      "x": 160.2,
+      "y": 68.6,
       "z": 384
     },
     {
@@ -1589,8 +1615,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 136.7,
-      "y": 81.9,
+      "x": 135.2,
+      "y": 86.8,
       "z": 396
     },
     {
@@ -1611,8 +1637,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 105.8,
-      "y": 81.9,
+      "x": 104.3,
+      "y": 86.8,
       "z": 384
     },
     {
@@ -1641,8 +1667,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 80.8,
-      "y": 63.8,
+      "x": 79.3,
+      "y": 68.6,
       "z": 384
     },
     {
@@ -1663,8 +1689,8 @@
       ],
       "imports": 3,
       "importedBy": 10,
-      "x": 71.2,
-      "y": 34.4,
+      "x": 69.7,
+      "y": 39.2,
       "z": 360
     },
     {
@@ -1685,8 +1711,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 80.8,
-      "y": 5,
+      "x": 79.3,
+      "y": 9.8,
       "z": 384
     },
     {
@@ -1707,8 +1733,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 105.8,
-      "y": -13.2,
+      "x": 104.3,
+      "y": -8.3,
       "z": 384
     },
     {
@@ -1729,8 +1755,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 136.7,
-      "y": -13.2,
+      "x": 135.2,
+      "y": -8.3,
       "z": 384
     },
     {
@@ -1759,8 +1785,8 @@
       ],
       "imports": 11,
       "importedBy": 2,
-      "x": 161.7,
-      "y": 5,
+      "x": 160.2,
+      "y": 9.8,
       "z": 408
     },
     {
@@ -2065,7 +2091,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 17,
+      "importedBy": 18,
       "x": 74.9,
       "y": 85,
       "z": 102
@@ -2367,7 +2393,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 20,
+      "importedBy": 21,
       "x": 0,
       "y": 0,
       "z": 90
@@ -2389,7 +2415,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 41,
+      "importedBy": 42,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2489,7 +2515,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 40,
+      "importedBy": 41,
       "x": -30,
       "y": 0,
       "z": 180
@@ -2887,7 +2913,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2334,
+      "testLoc": 2415,
       "files": [
         {
           "name": "world.go",
@@ -3665,6 +3691,34 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/app/plan",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/app/journal"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/domain/validate"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/port"
+    },
+    {
       "from": "internal/app/reconcile",
       "to": "internal/api"
     },
@@ -3987,6 +4041,10 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/monitor"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/plan"
     },
     {
       "from": "internal/app/wiring",
@@ -4678,10 +4736,10 @@
     }
   ],
   "stats": {
-    "packages": 104,
-    "loc": 34497,
-    "testLoc": 8395,
-    "edges": 437,
+    "packages": 105,
+    "loc": 34732,
+    "testLoc": 8476,
+    "edges": 445,
     "violations": 0,
     "unassigned": 0
   }

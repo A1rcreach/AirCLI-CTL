@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
@@ -77,6 +78,8 @@ type Deps struct {
 	DaemonSettings api.DaemonSettings
 	// CTLUnit is the CTL service's unit ("" = no CTL service).
 	CTLUnit string
+	// DaemonUnit is the daemon's own unit; plans may not touch it.
+	DaemonUnit string
 	// GatewayRuntime is the gateway program's executor (nil: the gateway
 	// is not configured and gateway.apply is unsupported); Gateway names
 	// the CTL service's address.
@@ -186,6 +189,10 @@ func Build(d Deps) (*App, error) {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
 				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+		}},
+		{plan.Contract, func(r *registry) any {
+			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing),
+				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)}}}
 		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
@@ -384,4 +391,15 @@ func (n notices) Notify(ctx context.Context, d dn.Draft) {
 		return
 	}
 	n.pub.Publish(ctx, "notify.draft", d.Topic, string(b))
+}
+
+// protected lists the units no plan may touch (empty names dropped).
+func protected(units ...string) []string {
+	var out []string
+	for _, u := range units {
+		if u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
 }

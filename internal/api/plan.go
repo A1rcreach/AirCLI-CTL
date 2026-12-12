@@ -135,22 +135,31 @@ func DecodePlan(raw []byte) (Plan, error) {
 	if d.More() {
 		return Plan{}, fmt.Errorf("plan: trailing data")
 	}
+	if err := p.Check(); err != nil {
+		return Plan{}, err
+	}
+	return p, nil
+}
+
+// Check validates a decoded plan: a good key, a request and a subject,
+// 1..MaxPlanSteps steps, each a known intent with a target.
+func (p Plan) Check() error {
 	if !ValidKey(p.Key) {
-		return Plan{}, fmt.Errorf("plan: bad idempotency key")
+		return fmt.Errorf("plan: bad idempotency key")
 	}
 	if p.RequestID == "" || p.Subject == "" {
-		return Plan{}, fmt.Errorf("plan: request_id and subject are required")
+		return fmt.Errorf("plan: request_id and subject are required")
 	}
 	if len(p.Steps) == 0 || len(p.Steps) > MaxPlanSteps {
-		return Plan{}, fmt.Errorf("plan: %d steps (1..%d)", len(p.Steps), MaxPlanSteps)
+		return fmt.Errorf("plan: %d steps (1..%d)", len(p.Steps), MaxPlanSteps)
 	}
 	for i, s := range p.Steps {
 		if !knownIntent(s.Intent) {
-			return Plan{}, fmt.Errorf("plan: step %d: unknown intent %q", i, s.Intent)
+			return fmt.Errorf("plan: step %d: unknown intent %q", i, s.Intent)
 		}
 		if s.Target == "" {
-			return Plan{}, fmt.Errorf("plan: step %d: no target", i)
+			return fmt.Errorf("plan: step %d: no target", i)
 		}
 	}
-	return p, nil
+	return nil
 }

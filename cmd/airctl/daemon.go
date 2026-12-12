@@ -122,7 +122,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, CTLUnit: ctlUnit(cfg),
+		Creds: creds, CTLUnit: ctlUnit(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
 	}

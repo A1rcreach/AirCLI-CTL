@@ -6,6 +6,105 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
+func addUnit(t *testing.T, w *World, unit string) {
+	t.Helper()
+	if err := w.UnitFiles.Write(unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n"), true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unitActive(w *World, unit string) string {
+	if s, ok := w.Units.State[unit]; ok {
+		return s.ActiveState
+	}
+	return "inactive"
+}
+
+func unitPlan(key string, steps ...api.Step) api.Plan {
+	return api.Plan{RequestID: "req-" + key, Key: key, Subject: "planweb", Steps: steps}
+}
+
+// A plan runs whole under its idempotency key: sent again it is not run
+// again, and plan.query reports the same operation.
+func TestPlanApplyUnitsIdempotent(t *testing.T) {
+	w := New(t)
+	addUnit(t, w, "planweb.service")
+	p := unitPlan("ctl:plan-0001", api.Step{Intent: api.IntentUnitEnable, Target: "planweb.service"},
+		api.Step{Intent: api.IntentUnitStart, Target: "planweb.service"})
+	var first, again api.PlanStatus
+	if err := w.Daemon(api.OpPlanApply, p, &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.State != "committed" || first.OpID == "" {
+		t.Fatalf("first: %+v", first)
+	}
+	if st := unitActive(w, "planweb.service"); st != "active" {
+		t.Fatalf("unit %s after the plan", st)
+	}
+	if w.Units.State["planweb.service"].UnitFileState != "enabled" {
+		t.Fatal("unit not enabled")
+	}
+	w.Units.State["planweb.service"].ActiveState = "inactive"
+	if err := w.Daemon(api.OpPlanApply, p, &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.OpID != first.OpID || unitActive(w, "planweb.service") != "inactive" {
+		t.Fatalf("the plan ran twice: %+v (unit %s)", again, unitActive(w, "planweb.service"))
+	}
+	var q api.PlanStatus
+	if err := w.Daemon(api.OpPlanQuery, api.PlanQueryParams{Key: p.Key}, &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.OpID != first.OpID || q.State != "committed" {
+		t.Fatalf("plan.query: %+v", q)
+	}
+}
+
+// A failing step rolls the whole plan back: the earlier steps are undone.
+func TestPlanApplyRollsBackWhole(t *testing.T) {
+	w := New(t)
+	addUnit(t, w, "planweb.service")
+	p := unitPlan("ctl:plan-0002", api.Step{Intent: api.IntentUnitStart, Target: "planweb.service"},
+		api.Step{Intent: api.IntentUnitStart, Target: "missing.service"})
+	err := w.Daemon(api.OpPlanApply, p, nil)
+	if err == nil {
+		t.Fatal("a plan with a failing step succeeded")
+	}
+	if st := unitActive(w, "planweb.service"); st == "active" {
+		t.Fatalf("first step not rolled back: unit %s", st)
+	}
+	var q api.PlanStatus
+	if err := w.Daemon(api.OpPlanQuery, api.PlanQueryParams{Key: p.Key}, &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.State != "rolled_back" {
+		t.Fatalf("plan.query: %+v", q)
+	}
+}
+
+// The safety floor refuses before anything runs: protected units, an
+// intent without a machine module yet, a unit step with a payload.
+func TestPlanApplySafetyFloor(t *testing.T) {
+	w := New(t)
+	for _, c := range []struct {
+		step api.Step
+		code api.Code
+	}{
+		{api.Step{Intent: api.IntentUnitStop, Target: "airctl.service"}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentUnitStop, Target: CTLUnit}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentUnitStart, Target: "x.service", Expect: "abc"}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentFilePut, Target: "/etc/x"}, api.CodeUnsupported},
+	} {
+		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:plan-floor", c.step), nil)); got != c.code {
+			t.Errorf("%+v: %s, want %s", c.step, got, c.code)
+		}
+	}
+	var q api.PlanStatus
+	if err := w.Daemon(api.OpPlanQuery, api.PlanQueryParams{Key: "ctl:plan-floor"}, &q); Code(err) != api.CodeNotFound {
+		t.Fatalf("a refused plan left an operation: %+v %v", q, err)
+	}
+}
+
 // plan.query: the idempotency lookup of the link protocol. A key no plan
 // used is not found, a malformed key is refused, and only an admin
 // caller (today root or an admin; the CTL service's link once link

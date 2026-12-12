@@ -38,6 +38,8 @@ type Host struct {
 	Root, OpsUser, OpsGroup, CredExec, Backups string
 	// Keys is the directory of generated key pairs (one subdirectory per user).
 	Keys string
+	// State is the state directory (secret files lie under it).
+	State string
 	// Units are the units of airctl's own services by name.
 	Units map[string]string
 }
@@ -51,6 +53,7 @@ type Module struct {
 	Directory  port.Directory
 	Dropped    port.Dropped
 	Files      port.Files
+	Creds      port.Creds
 	Host       Host
 }
 
@@ -224,7 +227,7 @@ func (m *Module) host(*module.Call) (any, error) {
 			units[k] = v
 		}
 	}
-	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, Units: units}, nil
+	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, State: h.State, KeyMode: m.Creds.KeyMode(), Units: units}, nil
 }
 
 func (m *Module) accounts(*module.Call) (any, error) {

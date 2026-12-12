@@ -177,7 +177,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Approvals: f.Approvals,
 		Expected: expected(rec, h, o)}
 	if rec.Origin != svc.OriginRegistered {
-		if art, err := m.render(c.Ctx, rec.Spec); err == nil {
+		if art, _, err := m.render(c.Ctx, rec.Spec); err == nil {
 			res.ArtifactDigest = art.Digest
 			res.Stale = rec.Installed && art.Digest != rec.ArtifactDigest
 		}

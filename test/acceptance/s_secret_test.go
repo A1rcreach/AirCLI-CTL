@@ -81,7 +81,7 @@ func scanFor(t *testing.T, value string, outputs []string) []string {
 		return false
 	}
 	var found []string
-	for _, dir := range []string{root + "/.system/state", "/etc/systemd/system"} {
+	for _, dir := range []string{root + "/.system/state", "/var/lib/airctl", "/etc/systemd/system"} {
 		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || strings.HasSuffix(p, ".cred") {
 				return nil

@@ -116,6 +116,14 @@ var crashFrames = map[string]crashFrame{
 	"keys-cleanup": {api.IntentSSHKeysCleanup, func(state string) string {
 		return rawPlan(state, crh, hostStep(api.IntentSSHKeysCleanup, crh, nil))
 	}},
+	"secret-seal": {api.IntentSecretSeal, func(state string) string {
+		crashSecretVersion = int(time.Now().UnixNano()%1000000) + 1
+		crashSecretValue = fmt.Sprintf("crash-seal-%s-%d", state, time.Now().UnixNano())
+		return rawPlan(state, crs, secretStep(api.IntentSecretSeal, api.SecretSeal{Version: crashSecretVersion, Value: []byte(crashSecretValue)}))
+	}},
+	"secret-remove": {api.IntentSecretRemove, func(state string) string {
+		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -219,8 +227,8 @@ var (
 // directory) that exists only in the daemon's registry.
 func crregStep() api.Step {
 	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered", Backend: "systemd",
-		Monitor:     api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
-		Credentials: []api.CredentialUse{}, Dirs: []string{}})
+		Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
+		Dirs:    []string{}})
 	return api.Step{Intent: api.IntentServiceRegister, Target: "crreg", Payload: b}
 }
 
@@ -267,7 +275,22 @@ const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGrou
 	"PrivateTmp=yes\nPrivateDevices=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n" +
 	"RestrictSUIDSGID=yes\nLockPersonality=yes\nRestrictNamespaces=yes\nCapabilityBoundingSet=\n"
 
-const crsDir = root + "/.system/state/secrets/crs"
+// crs is the secret the secret.version.* frames change directly in the
+// daemon (no CTL record); crashSecretVersion the version a frame seals or
+// removes and crashSecretValue the value it seals.
+const (
+	crs    = "crs"
+	crsDir = root + "/.system/state/secrets/" + crs
+)
+
+var (
+	crashSecretVersion int
+	crashSecretValue   string
+)
+
+func secretStep(intent api.Intent, payload any) api.Step { return hostStep(intent, crs, payload) }
+
+func crsFile() string { return fmt.Sprintf("%s/%d.cred", crsDir, crashSecretVersion) }
 
 func fpOf(t *testing.T, user, comment string) string {
 	for _, k := range decode[[]api.SSHKeyInfo](t, ok(t, "adm1", "sshkey", "list", user)) {
@@ -317,11 +340,6 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crdrop")
 	}
-	secretClean := func() {
-		q("service", "uninstall", "crsvc")
-		q("service", "delete", "crsvc")
-		q("secret", "delete", "crs")
-	}
 	return []crashCase{
 		// service.* runs in the CTL service: its writes reach the daemon as
 		// plan.apply (the %raw cases below) and the CTL side is crashed at
@@ -362,38 +380,6 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
 		{api.OpGatewayRestart, nil, []string{"gateway", "restart"}, nil},
 		// policy.* are the CTL service's (ctl.db transactions, no daemon journal)
-		{api.OpSecretSet, func(t *testing.T) { secretClean() }, []string{"<crash-value-1", "secret", "set", "crs", "--from-stdin"},
-			func(t *testing.T, c bool) {
-				if exists(crsDir+"/1.cred") != c {
-					t.Errorf("version file present=%v, committed=%v", !c, c)
-				}
-			}},
-		{api.OpSecretRotate, func(t *testing.T) {
-			secretClean()
-			reset("crsvc.service")
-			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
-			q("service", "create", "crsvc", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
-				"--credential", "token=secret://crs")
-			q("service", "install", "crsvc")
-		}, []string{"<crash-value-2", "secret", "rotate", "crs", "--from-stdin"},
-			func(t *testing.T, c bool) {
-				unit, _ := os.ReadFile("/etc/systemd/system/crsvc.service.d/50-airctl.conf")
-				if strings.Contains(string(unit), "crs/2.cred") != c || exists(crsDir+"/2.cred") != c || !exists(crsDir+"/1.cred") {
-					t.Errorf("unit uses version 2=%v, file 2 present=%v, committed=%v", strings.Contains(string(unit), "crs/2.cred"), exists(crsDir+"/2.cred"), c)
-				}
-				if a, _ := unitState(t, "crsvc.service"); a != "active" {
-					t.Errorf("service %s after recovery", a)
-				}
-			}},
-		{api.OpSecretPrune, func(t *testing.T) {
-			secretClean()
-			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
-			_ = asIn("adm1", "crash-value-2", "secret", "rotate", "crs", "--from-stdin", "--yes")
-		}, []string{"secret", "prune", "crs"}, nil},
-		{api.OpSecretDelete, func(t *testing.T) {
-			secretClean()
-			_ = asIn("adm1", "crash-value-1", "secret", "set", "crs", "--from-stdin")
-		}, []string{"secret", "delete", "crs"}, nil},
 		// plan.apply has no CLI command (the CTL service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.
 		// One case per machine intent (the completeness check below).
@@ -531,6 +517,24 @@ func crashCases(t *testing.T) []crashCase {
 		}, []string{"%raw", "keys-cleanup"}, func(t *testing.T, c bool) {
 			if exists(crhGenerated) == c {
 				t.Errorf("generated keys present=%v, committed=%v", c, c)
+			}
+		}},
+		// the sealed value reaches neither airctl.db (journal, audit) nor
+		// ctl.db nor journald, whatever the phase the daemon died in
+		{api.OpPlanApply, nil, []string{"%raw", "secret-seal"}, func(t *testing.T, c bool) {
+			if exists(crsFile()) != c {
+				t.Errorf("version file present=%v, committed=%v", !c, c)
+			}
+			if l := scanFor(t, crashSecretValue, nil); len(l) > 0 {
+				t.Errorf("sealed value found in %v", l)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) {
+			crashSecretVersion = int(time.Now().UnixNano()%1000000) + 1
+			rawOK(t, rawPlan("setup", crs, secretStep(api.IntentSecretSeal, api.SecretSeal{Version: crashSecretVersion, Value: []byte("crash-remove-value")})))
+		}, []string{"%raw", "secret-remove"}, func(t *testing.T, c bool) {
+			if exists(crsFile()) == c {
+				t.Errorf("version file present=%v, committed=%v", c, c)
 			}
 		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {

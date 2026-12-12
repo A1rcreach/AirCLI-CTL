@@ -136,7 +136,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
-	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p, nil)
+	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p.Redacted(), nil)
 	if err != nil {
 		return nil, err
 	}

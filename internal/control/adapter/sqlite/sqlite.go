@@ -80,16 +80,15 @@ CREATE TABLE secrets(
 CREATE TABLE secret_versions(
   name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
   version INTEGER NOT NULL,
-  path TEXT NOT NULL,
-  cipher_sha256 TEXT NOT NULL,
   state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
   created_at INTEGER NOT NULL,
   PRIMARY KEY(name, version));
 CREATE TABLE secret_bindings(
-  secret TEXT NOT NULL REFERENCES secrets(name),
+  secret TEXT NOT NULL,
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   credential TEXT NOT NULL,
-  PRIMARY KEY(secret, service, credential));
+  delivered INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(service, credential));
 CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,

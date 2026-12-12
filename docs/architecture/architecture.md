@@ -40,7 +40,7 @@ root（机器侧请求）── airctl ─────────────�
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：policy.resolver 解析主体 → OpDef.Resource 载入资源 → authz.Evaluate（一次）→ 处理函数 → 审计出口
-                 L4 用例：service · service/approval · reconcile · monitor · secret · notify · policy · sshd · system · audit · plan（host.*、ssh.keys.* 执行器）
+                 L4 用例：service · service/approval · reconcile · monitor · notify · policy · sshd · system · audit · plan（host.*、ssh.keys.*、secret.version.* 执行器）
                  L3b 适配器：sqlite · systemdbus · backend/{systemd,nohup} · systemdcreds · file · passwd · proc · treewatch · treescan · privdrop · docker · journald …
 ```
 
@@ -98,7 +98,7 @@ root（机器侧请求）── airctl ─────────────�
 | L4.0 底座 | `app/journal` | 操作状态机（迁移表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、fault |
 | L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
 | L4.1 授权 | `app/authz` | 唯一授权求值器：按 `access.Class` 的内置规则 + 组授权 | domain、port、fault |
-| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, secret, notify, sshd, system, audit, install, plan, observe}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
+| L4.2 用例模块 | `app/{policy, service, service/approval, reconcile, monitor, notify, sshd, system, audit, install, plan, observe}` | 一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派） | api、domain、port、fault、app/module、app/journal、app/event |
 | L4.3 分派 | `app/dispatch` | 解码 → 载入资源 → 授权一次 → 处理 → 审计；`policy.explain` | api、domain、port、fault、app/module、app/authz |
 | L4.4 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、清扫、后台循环、reconcile 纠正经分派发出） | api、domain、port、fault、app/* |
 
@@ -160,7 +160,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 
 要点：
 - reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
-- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
+- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。secret 的业务数据也在 CTL 服务（`control/app/secret`，ctl.db secrets、secret_versions、secret_bindings），守护进程只执行 secret.version.seal/remove 意图，路径由两边按 secretref 版本路径规则推出；prune 按绑定记录的已投递版本判断，守护进程拒绝删除被 drop-in 引用的文件。
 - service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
 
 ### 2.5 一个请求的完整路径
@@ -195,10 +195,10 @@ daemon.handleConn
 | `app/service/approval` | `service.run_as.*`、`service.sandbox.*` | approvals |
 | `app/reconcile` | `reconcile.*` | drift_state |
 | `app/monitor` | `monitor.*` | monitor_items、monitor_findings、monitor_scans |
-| `app/secret` | `secret.*` | secrets、secret_versions、secret_bindings |
 | `app/notify` | `notify.*` | notifications、notification_reads、notification_deliveries |
 | `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（CTL） | `sshkey.*` | ctl.db sshkeys |
+| `control/app/secret`（CTL） | `secret.*` | ctl.db secrets、secret_versions、secret_bindings |
 | `app/sshd` | `sshd.*` | — |
 | `app/system` | `system.health`、`system.events`、`system.link.*`、`system.ctl.restart`、`apt.install` | — |
 | `app/audit` | `audit.*` | audit |

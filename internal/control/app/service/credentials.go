@@ -55,7 +55,7 @@ func references(s svc.Spec, secret string) bool {
 }
 
 func (m *Module) redeliver(ctx context.Context, rec svc.Record, secret string) error {
-	art, err := m.render(ctx, rec.Spec)
+	art, delivered, err := m.render(ctx, rec.Spec)
 	if err != nil {
 		return err
 	}
@@ -77,6 +77,7 @@ func (m *Module) redeliver(ctx context.Context, rec svc.Record, secret string) e
 		}
 		next := rec
 		next.ArtifactDigest = art.Digest
+		next.Delivered = delivered
 		_, err = m.put(c, next, rec.Revision, event{api.EventServiceRedelivered, rec.Name(), secret}, nil, after)
 		return err
 	})

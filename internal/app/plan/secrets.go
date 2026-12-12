@@ -1,0 +1,241 @@
+package plan
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+)
+
+// Secrets is the machine module of secret files: secret.version.seal
+// encrypts a value the CTL service sends (inline, never persisted) into
+// a version's file; secret.version.remove deletes a version's file. The
+// path follows from the secret's name and version (secretref.VersionPath
+// under the state directory); no step names a path.
+//
+// The floor of remove holds whatever the CTL service decided: a file a
+// unit drop-in refers to is not deleted (conflict), so a version still
+// delivered to a service survives a prune even when the CTL service's
+// records say otherwise.
+type Secrets struct {
+	Creds     port.Creds
+	Files     port.Files
+	UnitFiles port.UnitFiles
+	Layout    layout.Layout
+}
+
+const undoSecretRestore = "plan.secret.restore"
+
+// secretBackup restores a removed version's ciphertext.
+type secretBackup struct {
+	Path   string `json:"path"`
+	Backup string `json:"backup"`
+}
+
+// maxDropIn bounds a drop-in read by the remove floor.
+const maxDropIn = 1 << 20
+
+func (s *Secrets) Intents() []api.Intent {
+	return []api.Intent{api.IntentSecretSeal, api.IntentSecretRemove}
+}
+
+// Check: a valid secret name and version; seal carries a bounded value
+// and expects no file, remove carries no value.
+func (s *Secrets) Check(st api.Step) error {
+	if err := secretref.ValidName(st.Target); err != nil {
+		return err
+	}
+	if st.Expect != "" {
+		return fmt.Errorf("%s takes no expect", st.Intent)
+	}
+	if st.Intent == api.IntentSecretSeal {
+		var p api.SecretSeal
+		if err := decodeStrict(st.Payload, &p); err != nil {
+			return fmt.Errorf("secret.version.seal: payload is malformed")
+		}
+		defer clear(p.Value)
+		if p.Version < 1 {
+			return fmt.Errorf("secret.version.seal: version must be at least 1")
+		}
+		if len(p.Value) == 0 || len(p.Value) > api.SecretMaxValue {
+			return fmt.Errorf("secret.version.seal: the value must be 1..%d bytes", api.SecretMaxValue)
+		}
+		return nil
+	}
+	var p api.SecretRemove
+	if err := decodeStrict(st.Payload, &p); err != nil {
+		return fmt.Errorf("secret.version.remove: %w", err)
+	}
+	if p.Version < 1 {
+		return fmt.Errorf("secret.version.remove: version must be at least 1")
+	}
+	return nil
+}
+
+func (s *Secrets) file(name string, v int) string {
+	return secretref.VersionPath(s.Layout.State(), secretref.Ref{Name: name}, v)
+}
+
+// Run records the undo, then acts.
+func (s *Secrets) Run(ctx context.Context, op *journal.Op, st api.Step) ([]machine.Owned, error) {
+	if st.Intent == api.IntentSecretSeal {
+		var p api.SecretSeal
+		if err := decodeStrict(st.Payload, &p); err != nil {
+			return nil, fmt.Errorf("secret.version.seal: payload is malformed")
+		}
+		defer clear(p.Value)
+		return nil, s.seal(ctx, op, st.Target, p)
+	}
+	var p api.SecretRemove
+	if err := decodeStrict(st.Payload, &p); err != nil {
+		return nil, err
+	}
+	return nil, s.remove(ctx, op, st.Target, p.Version)
+}
+
+// dirs is the directory chain of a secret, shallowest first.
+func (s *Secrets) dirs(name string) []string {
+	chain := []string{s.Layout.Secrets()}
+	for p := name; p != "." && p != ""; p = path.Dir(p) {
+		chain = append(chain, path.Join(s.Layout.Secrets(), p))
+	}
+	sort.Slice(chain, func(i, j int) bool { return len(chain[i]) < len(chain[j]) })
+	return chain
+}
+
+func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.SecretSeal) error {
+	f := s.file(name, p.Version)
+	if ok, err := s.Files.Exists(f); err != nil || ok {
+		if err != nil {
+			return err
+		}
+		return fault.New(fault.Conflict, "version %d of secret %s already exists", p.Version, name)
+	}
+	var created []string
+	for _, d := range s.dirs(name) {
+		ok, err := s.Files.Exists(d)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			created = append([]string{d}, created...) // deepest first
+		}
+	}
+	if len(created) > 0 {
+		if err := op.Undo(ctx, journal.RemoveDirs(created)); err != nil {
+			return err
+		}
+	}
+	for _, d := range s.dirs(name) {
+		if err := s.Files.EnsureDir(d, 0o700, 0, 0); err != nil {
+			return err
+		}
+	}
+	cipher, err := s.Creds.Encrypt(ctx, p.Value)
+	if err != nil {
+		return fmt.Errorf("encrypt secret %s: %w", name, err)
+	}
+	if err := op.Undo(ctx, journal.RemoveFile(f)); err != nil {
+		return err
+	}
+	if err := s.Files.CreateExcl(f, cipher, 0o600, 0, 0); err != nil {
+		return err
+	}
+	if err := s.Creds.Check(ctx, cipher); err != nil {
+		return fmt.Errorf("secret %s version %d does not decrypt: %w", name, p.Version, err)
+	}
+	return nil
+}
+
+func (s *Secrets) remove(ctx context.Context, op *journal.Op, name string, v int) error {
+	f := s.file(name, v)
+	cipher, _, err := s.Files.ReadFile(f, api.SecretMaxValue*4)
+	if err != nil {
+		if ok, xerr := s.Files.Exists(f); xerr == nil && !ok {
+			return nil // already gone
+		}
+		return err
+	}
+	if unit, err := s.referrer(f); err != nil {
+		return err
+	} else if unit != "" {
+		return fault.New(fault.Conflict, "version %d of secret %s is still referred to by a drop-in of %s", v, name, unit)
+	}
+	backup, err := op.SaveBackup("secret.cred", cipher)
+	if err != nil {
+		return err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoSecretRestore, secretBackup{Path: f, Backup: backup})); err != nil {
+		return err
+	}
+	if err := s.Files.Remove(f); err != nil {
+		return err
+	}
+	chain := s.dirs(name)
+	for i := len(chain) - 1; i > 0; i-- { // the secrets directory itself stays
+		_ = s.Files.RemoveEmptyDir(chain[i])
+	}
+	return nil
+}
+
+// referrer is a unit whose drop-in (any *.conf in <unit>.d of the unit
+// directory) names file, or "".
+func (s *Secrets) referrer(file string) (string, error) {
+	dir := s.UnitFiles.Dir()
+	names, err := s.Files.List(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, n := range names {
+		if !strings.HasSuffix(n, ".d") {
+			continue
+		}
+		confs, err := s.Files.List(path.Join(dir, n))
+		if err != nil {
+			continue // not a directory
+		}
+		for _, c := range confs {
+			if !strings.HasSuffix(c, ".conf") {
+				continue
+			}
+			b, _, err := s.Files.ReadFile(path.Join(dir, n, c), maxDropIn)
+			if err != nil {
+				return "", err
+			}
+			if strings.Contains(string(b), file) {
+				return strings.TrimSuffix(n, ".d"), nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// RegisterCompensators registers the ciphertext restore (its directories
+// are made again first).
+func (s *Secrets) RegisterCompensators(j *journal.Journal) {
+	journal.Compensate(j, undoSecretRestore, func(ctx context.Context, b secretBackup) error {
+		data, err := j.ReadBackup(b.Backup, "")
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(path.Dir(b.Path), s.Layout.Secrets()+"/")
+		for _, d := range s.dirs(rel) {
+			if err := s.Files.EnsureDir(d, 0o700, 0, 0); err != nil {
+				return err
+			}
+		}
+		if ok, err := s.Files.Exists(b.Path); err != nil || ok {
+			return err
+		}
+		return s.Files.CreateExcl(b.Path, data, 0o600, 0, 0)
+	})
+}

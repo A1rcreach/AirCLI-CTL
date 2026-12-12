@@ -87,8 +87,9 @@ type World struct {
 	Sshd       *fakes.Sshd
 	App        *wiring.App
 	// CTL is the control plane and CTLDB its database.
-	CTL   *ctlwiring.App
-	CTLDB *ctlsqlite.DB
+	CTL       *ctlwiring.App
+	CTLDB     *ctlsqlite.DB
+	CTLDBPath string
 	// Options in effect.
 	Opts Options
 
@@ -243,7 +244,7 @@ func (w *World) start() {
 // bound to the host users of the same names.
 func (w *World) startCTL() {
 	t := w.T
-	w.CTLDB = ctlstore.New(t)
+	w.CTLDB, w.CTLDBPath = ctlstore.NewPath(t)
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{},
 		Sealer: w.Creds, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
@@ -356,11 +357,6 @@ func (w *World) Restart() *RecoveryReport {
 	rep, err := w.App.Journal.Recover(context.Background())
 	if err != nil {
 		w.T.Fatal(err)
-	}
-	for _, sweep := range w.App.Scheduler.Sweeps {
-		if err := sweep(context.Background()); err != nil {
-			w.T.Fatal(err)
-		}
 	}
 	return &RecoveryReport{Committed: rep.Committed, RolledBack: rep.RolledBack, Failed: rep.Failed}
 }

@@ -48,6 +48,8 @@ const (
 	IntentSSHKeysApply     Intent = "ssh.keys.apply"
 	IntentSSHKeysGenerate  Intent = "ssh.keys.generate"
 	IntentSSHKeysCleanup   Intent = "ssh.keys.cleanup"
+	IntentSecretSeal       Intent = "secret.version.seal"
+	IntentSecretRemove     Intent = "secret.version.remove"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
 )
 
@@ -56,7 +58,7 @@ const (
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
-	IntentSSHKeysCleanup, IntentSshdFragment}
+	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentSshdFragment}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -83,6 +85,23 @@ type Plan struct {
 	Subject   string `json:"subject"`
 	Revision  int64  `json:"revision,omitempty"`
 	Steps     []Step `json:"steps"`
+}
+
+// Redacted is the form of a plan that is persisted and hashed into the
+// audit log: the value of every secret.version.seal step is gone (no
+// digest of it either: a low-entropy value could be guessed from one).
+func (p *Plan) Redacted() any {
+	out := *p
+	out.Steps = make([]Step, len(p.Steps))
+	for i, s := range p.Steps {
+		if s.Intent == IntentSecretSeal {
+			var v SecretSeal
+			_ = json.Unmarshal(s.Payload, &v)
+			s.Payload, _ = json.Marshal(SecretSeal{Version: v.Version})
+		}
+		out.Steps[i] = s
+	}
+	return out
 }
 
 // PlanQueryParams names a plan by its idempotency key.
@@ -202,21 +221,11 @@ type ServiceRegistration struct {
 	// Program is the absolute program the unit runs ("" if none).
 	Program string         `json:"program"`
 	Monitor MonitorTargets `json:"monitor"`
-	// Credentials are the service's credentials and the secret each
-	// references: a referenced secret cannot be deleted.
-	Credentials []CredentialUse `json:"credentials"`
 	// Dirs are subdirectories of the service directory (relative paths,
 	// parents first) the daemon ensures, owned by the ops group; the kind
 	// and service directories are always ensured for a service with a
 	// directory (managed, adopted). Created ones go again on rollback.
 	Dirs []string `json:"dirs"`
-}
-
-// CredentialUse is one credential of a service and the secret it
-// references.
-type CredentialUse struct {
-	Name       string `json:"name"`
-	SecretName string `json:"secret_name"`
 }
 
 // MonitorTargets is what the daemon's monitor attributes to a service.
@@ -283,4 +292,24 @@ type SSHKeysDelta struct {
 type SSHKeysGenerate struct {
 	File    string `json:"file"`
 	Comment string `json:"comment"`
+}
+
+// SecretMaxValue bounds a secret value.
+const SecretMaxValue = 64 << 10
+
+// SecretSeal is the payload of secret.version.seal (target: the secret's
+// name): the daemon encrypts Value with systemd-creds into the version's
+// file (secretref.VersionPath under its state directory), which must not
+// exist yet, and proves it decrypts. Value is sensitive: it is redacted
+// (Plan.Redacted) before the plan is persisted or audited.
+type SecretSeal struct {
+	Version int    `json:"version"`
+	Value   []byte `json:"value,omitempty"`
+}
+
+// SecretRemove is the payload of secret.version.remove (target: the
+// secret's name): the daemon deletes the version's file, unless a unit
+// drop-in refers to it (conflict); the ciphertext is kept as the undo.
+type SecretRemove struct {
+	Version int `json:"version"`
 }

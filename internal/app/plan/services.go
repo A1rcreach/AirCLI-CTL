@@ -62,9 +62,6 @@ func registration(s api.Step) (machine.Service, error) {
 	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Backend: p.Backend, Unit: p.Unit, Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
 		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, Containers: p.Monitor.Containers, ExternalDeps: p.Monitor.ExternalDeps}}
-	for _, c := range p.Credentials {
-		r.Credentials = append(r.Credentials, machine.Credential{Name: c.Name, Secret: c.SecretName})
-	}
 	return r, r.Check()
 }
 

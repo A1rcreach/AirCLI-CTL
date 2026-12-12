@@ -657,7 +657,7 @@ flowchart TD
 
 - 删除 `api` 里没有执行器的意图声明：`cred.seal`、`file.put`、`file.remove`、`host.*`、`ssh.segment.put`、`proxy.apply`。`api.Intents` 只列 plan 执行器真正执行的意图，`TestPlanExecutesEveryIntent` 检查两者一致；其余意图在 daemon-spi.md 7.2 标为“计划中”，随第一个使用方加入。
 - restart 没有撤销步骤：plan 回滚（含 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，按现状保留，daemon-spi.md 7.2 已写明。
-- 移交 secret 批次：`secret.prune` 目前只按“retiring”状态删除旧版本，不确认绑定的服务已重投递新版本；重投递失败时会删掉仍被 unit 引用的密文。secret 迁入 CTL 时，prune 按 CTL 记录的已投递版本拒绝仍在用的版本。
+- （已由 15.15 解决：prune 按绑定记录的已投递版本判断，守护进程底线拒绝删除被 drop-in 引用的文件。）移交 secret 批次：`secret.prune` 目前只按“retiring”状态删除旧版本，不确认绑定的服务已重投递新版本；重投递失败时会删掉仍被 unit 引用的密文。secret 迁入 CTL 时，prune 按 CTL 记录的已投递版本拒绝仍在用的版本。
 - `cred.seal` 方案（随第一个使用方实现，不提前写只有一种来源的执行器）：
   - 两种来源，载荷二选一：`generate {bytes: 16..64}`，守护进程用 `crypto/rand` 生成并立即封存，明文不出守护进程（`T-42` 主密钥）；`inline {plaintext: base64}`，明文由 CTL 服务放进 plan（`T-82` 私钥、secret 批次的密钥值），字段标为敏感。
   - 路径由守护进程按布局推出：`target` 只给 `<owner>/<name>`，文件为 `<state>/creds/<owner>/<name>.cred`，不接受任意路径；登记为 owned `cred-file`。
@@ -689,6 +689,19 @@ flowchart TD
 - 偏离 daemon-spi 原定“密钥生成搬到 CTL”：在 CTL 生成就要经链路内联传私钥（同 cred.seal inline 的全部约束），而私钥只需留在 root 目录供管理员取走，所以生成留在守护进程执行器里；generate 的 Finisher 从 `state.authkeys` 读回该文件的公钥补全记录（Settle 同路径）。原来“先生成后登记”的孤儿问题随之消失：生成在 journal 步骤里，撤销登记在生成之前，回滚删掉这对文件，`sshkey.generate:staged` 崩溃点与 `TestCR_KeygenOrphan` 删除。
 - user.delete：account 的 Finisher 在删用户记录的同一事务里删该用户的密钥记录（account Repo 只多一个 `DeleteKeys`），同名重建的用户不继承旧记录（`TestUserDeleteDropsKeys`）。
 - 崩溃覆盖：守护进程崩溃表三个 ssh.keys.* 意图各 planned/prepared/applied（直接对 crh）；原七个 sshkey.* 守护进程用例移除（已不是守护进程操作）；CTL 侧 `TestCR_CTLKeyCrash`（sshkey.add、sshkey.generate）ctl.plan before/after/commit。
+
+### 15.15 secret 批次：密钥业务数据迁入 CTL <a id="t-secret"></a>
+
+- 业务数据：ctl.db `secrets`、`secret_versions`（name、version、state、created_at）、`secret_bindings`（service、credential、secret、delivered）；不存路径和密文摘要——没有读者，路径由 CTL 按 secretref 版本路径规则推出（state 目录来自 `state.host`）。守护进程 `app/secret`、`port.SecretRepo`、secret 三张表、注册表里的 credentials、启动清扫 `Sweeps` 与过渡只读 `state.secrets` 删除。
+- CTL `control/app/secret`：secret.* 操作、类别与确认不变；每个写操作渲染成 secret.version.* 步骤，经 pending 变更在 plan 提交后写记录、发事件。待提交记录不含 value。
+- 机器侧：`app/plan` 新增 Secrets 执行器（`secret.version.seal`、`secret.version.remove`，底线与载荷见 daemon-spi 7.2）。用专门意图而不是通用 `cred.seal`：路径规则是 secretref 的版本路径；`cred.seal` 的 generate 来源仍随 T-42。`plan.apply` 标为 Sensitive，`Plan.Redacted` 在 journal 与审计前去掉 value。
+- service lifecycle 改用 CTL 自己的数据：渲染时读 ctl.db 的当前版本推出路径，并把每个凭据投递的版本记进绑定（`Record.Delivered`）；install 记当前版本，uninstall 清空，重投递记新版本。
+- “版本仍在使用”两层判断：CTL 层 prune 只删没有任何绑定还在用的 retiring 版本，只剩在用版本时 `AIR-CONFLICT`；守护进程底线拒绝删除被任何 drop-in 引用的文件。rotate 提交后直接触发重投递（不再经守护进程事件 feed）；重投递失败不算 rotate 失败，旧版本保持投递、prune 保留它，reconcile 报 drop-in 过期。测试：`TestSecretPruneKeepsVersionStillDelivered`（CTL 层）、`TestSecretRemoveRefusedWhileReferenced`（守护进程层）。
+- 孤儿：seal 的撤销在写文件之前登记，回滚删掉新文件，所以启动清扫和 `secret.orphan_removed` 删除。
+- 偏离 15.12 的 inline 约束：跨网络（TCP 链路）没有按“只在双向 TLS 下接受 inline”拒绝，也没有登记 owned 密文摘要；留给 `cred.seal`（T-42/T-82）一起处理。
+- 崩溃覆盖：守护进程崩溃表两个 secret.version.* 意图各 planned/prepared/applied（直接对 crs），seal 用例在每个阶段扫描 airctl.db、ctl.db 与 journald 找不到明文；原四个 secret.* 守护进程用例移除（已不是守护进程操作），其中 secret.prune、secret.delete 原来的四个跳过随之消失——它们是只改库的守护进程操作，没有 prepared/applied 点；CTL 侧 `TestCR_CTLSecretCrash`（secret.set、secret.rotate）ctl.plan before/after/commit。
+- world `forward_test` 改用 `apt.install`（仍留在守护进程、需要转发授权）。
+- 崩溃点可按变更类别限定（`ctl.plan:before:service`，只在 crashtest 构建里）：rotate 自己的 seal plan 现在先经过 ctl.plan，`TestCR_CTLRedeliverCrash` 只让重投递（service 类别）的 plan 崩溃。重投递的 plan 之前崩溃时不会自动重试（原来靠守护进程事件 feed 重放），服务显示 stale，由管理员重新 install 投递当前版本，测试按此改写。`TestCR_CTLKeyCrash` 的两次 generate 之间等 1 秒：生成的文件名按秒唯一，同一秒内的第二次是冲突（原来靠运气通过）。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

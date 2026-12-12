@@ -121,9 +121,13 @@ type Record struct {
 	Revision       int64 // compare-and-swap counter
 	Installed      bool
 	ArtifactDigest string // sha256 of the installed artifact (unit text)
-	Note           string
-	CreatedAt      int64
-	UpdatedAt      int64
+	// Delivered is, per credential, the version of its secret the
+	// installed artifact delivers (none when not installed); it is what a
+	// prune holds on to (secret_bindings.delivered).
+	Delivered map[string]int
+	Note      string
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 // Name, Kind and UnitName are shorthands for the spec's.

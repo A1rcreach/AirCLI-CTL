@@ -62,20 +62,13 @@
 | `monitor.findings` | admin-only |  | `{open}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
-| `plan.apply` | link-only | 写（journal） | `{request_id, idempotency_key, subject, revision, steps}` |
+| `plan.apply` | link-only | 写（journal） 敏感 | `{request_id, idempotency_key, subject, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
-| `secret.delete` | admin-only | 写（journal） | `{name}` |
-| `secret.list` | admin-only |  | `{}` |
-| `secret.prune` | admin-only | 写（journal） | `{name}` |
-| `secret.rotate` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
-| `secret.set` | admin-only | 写（journal） 敏感 | `{name, value, note}` |
-| `secret.show` | admin-only |  | `{name}` |
 | `state.accounts` | link-only |  | `{}` |
 | `state.authkeys` | link-only |  | `{user}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{unit, lines}` |
 | `state.owned` | link-only |  | `{}` |
-| `state.secrets` | link-only |  | `{names}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
 | `state.units` | link-only |  | `{units, all}` |
@@ -140,6 +133,12 @@
 | `reconcile.apply` | service-op | 写 | `{plan_id}` |
 | `reconcile.plan` | public-read |  | `{services}` |
 | `reconcile.status` | public-read |  | `{services}` |
+| `secret.delete` | admin-only | 写 | `{name}` |
+| `secret.list` | admin-only |  | `{}` |
+| `secret.prune` | admin-only | 写 | `{name}` |
+| `secret.rotate` | admin-only | 写 敏感 | `{name, value, note}` |
+| `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
+| `secret.show` | admin-only |  | `{name}` |
 | `service.adopt` | admin-only | 写 | `{unit, name, kind}` |
 | `service.backup` | service-op | 写 | `{name}` |
 | `service.builtin.list` | public-read |  | `{}` |

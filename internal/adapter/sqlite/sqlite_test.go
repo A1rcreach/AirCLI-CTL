@@ -21,8 +21,7 @@ func open(t *testing.T) *DB {
 	return db
 }
 
-// A registration is replaced whole, keeps its secret bindings in step
-// (an unknown secret is refused) and goes with its bindings.
+// A registration is replaced whole and can be deleted.
 func TestRegistration(t *testing.T) {
 	db := open(t)
 	ctx := context.Background()
@@ -33,20 +32,13 @@ func TestRegistration(t *testing.T) {
 		}
 	}
 	r := machine.Service{Name: "demo", Kind: "server", Origin: "managed", Backend: "systemd", Unit: "demo.service", Revision: 1,
-		Monitor: machine.Monitor{Paths: []string{}, Ports: []int{8080}}, Dirs: []string{"data"},
-		Credentials: []machine.Credential{{Name: "token", Secret: "api"}}}
-	if err := db.Write(ctx, func(tx port.Tx) error { return tx.PutRegistration(r) }); !errors.Is(err, fault.NotFound) {
-		t.Fatalf("unknown secret accepted: %v", err)
-	}
-	must(db.Write(ctx, func(tx port.Tx) error {
-		return tx.PutSecret(port.SecretMeta{Name: "api", Current: 1, Revision: 1, CreatedBy: "root", CreatedAt: 1}, 0)
-	}))
+		Monitor: machine.Monitor{Paths: []string{}, Ports: []int{8080}}, Dirs: []string{"data"}}
 	must(db.Write(ctx, func(tx port.Tx) error { return tx.PutRegistration(r) }))
 	r.Revision = 2
 	must(db.Write(ctx, func(tx port.Tx) error { return tx.PutRegistration(r) }))
 	must(db.Read(ctx, func(tx port.Tx) error {
 		got, err := tx.Registration("demo")
-		if err == nil && (got.Revision != 2 || len(got.Credentials) != 1 || got.Monitor.Ports[0] != 8080 || got.Dirs[0] != "data") {
+		if err == nil && (got.Revision != 2 || got.Monitor.Ports[0] != 8080 || got.Dirs[0] != "data") {
 			t.Errorf("registration %+v", got)
 		}
 		return err
@@ -56,11 +48,7 @@ func TestRegistration(t *testing.T) {
 		if _, err := tx.Registration("demo"); !errors.Is(err, fault.NotFound) {
 			t.Errorf("deleted registration: %v", err)
 		}
-		bs, err := tx.Bindings("api")
-		if len(bs) != 0 {
-			t.Errorf("bindings left: %v", bs)
-		}
-		return err
+		return nil
 	}))
 }
 

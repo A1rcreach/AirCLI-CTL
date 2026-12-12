@@ -199,9 +199,10 @@ func TestCR_CTLInstallCrash(t *testing.T) {
 // A secret rotation is re-delivered by the CTL service (one plan per bound
 // service, run as its own audited request). The CTL service dies before,
 // after or at commit of that plan: the request is settled (interrupted, or
-// ok with exec_seq), and once the re-delivery ran again where it had not
-// committed, the record, the drop-in on disk and the running unit all
-// carry the current secret version.
+// ok with exec_seq). A re-delivery that did not run (died before its
+// plan) is not retried by itself: the service shows stale and the admin's
+// reinstall delivers the current version. Then the record, the drop-in on
+// disk and the running unit all carry the current secret version.
 func TestCR_CTLRedeliverCrash(t *testing.T) {
 	ctx := context.Background()
 	m := units(t)
@@ -226,7 +227,7 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 				head := auditHead(t)
 				was := fileDigest(file)
 				pid, _ := m.Status(ctx, ctlServiceUnit)
-				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point+":service"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				_ = asIn("adm1", fmt.Sprintf("rot-%d", i+2), "secret", "rotate", "crrot", "--from-stdin", "--yes")
@@ -246,6 +247,12 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
 					return d.Op == "service.redeliver"
 				}), point != "before")
+				if point == "before" {
+					if sh := showService(t, "crrot"); !sh.Stale {
+						t.Fatal("a re-delivery that did not run is not shown as stale")
+					}
+					q("service", "install", "crrot")
+				}
 				var sh api.ServiceShowResult
 				for j := 0; j < 100; j++ {
 					sh = showService(t, "crrot")
@@ -343,7 +350,8 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 					q("sshkey", "revoke", name, fp)
 				}
 			}, []string{"sshkey", "add", name, "--key", keyA, "--name", "a"}},
-			{api.OpSSHKeyGenerate, "g", nil, []string{"sshkey", "generate", name, "--name", "g"}},
+			// generated file names are unique per second: the runs must not share one
+			{api.OpSSHKeyGenerate, "g", func(t *testing.T) { time.Sleep(1100 * time.Millisecond) }, []string{"sshkey", "generate", name, "--name", "g"}},
 		} {
 			for _, point := range []string{"before", "after", "commit"} {
 				t.Run(string(c.op)+"/"+point, func(t *testing.T) {
@@ -371,6 +379,71 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 					}
 					if got := managed(t, c.label); got != want {
 						t.Fatalf("active recorded keys %q: %d, want %d (%+v)", c.label, got, want, keys(t))
+					}
+				})
+			}
+		}
+	})
+}
+
+// secret.set and secret.rotate run in the CTL service: it dies before,
+// after or at commit of the plan sealing the version. The request is
+// settled; the recorded versions and the version files agree with it, and
+// the value reaches neither database nor journald.
+func TestCR_CTLSecretCrash(t *testing.T) {
+	const name = "crctls"
+	dir := root + "/.system/state/secrets/" + name
+	current := func(t *testing.T) int {
+		r := as("adm1", "secret", "show", name)
+		if r.Code != 0 {
+			return 0
+		}
+		return decode[api.SecretInfo](t, r).Current
+	}
+	withCrashCTL(t, func() {
+		defer q("secret", "delete", name)
+		for _, c := range []struct {
+			op    api.Op
+			setup func(t *testing.T)
+			run   []string
+		}{
+			{api.OpSecretSet, func(t *testing.T) { q("secret", "delete", name) }, []string{"secret", "set", name, "--from-stdin"}},
+			{api.OpSecretRotate, func(t *testing.T) {
+				q("secret", "delete", name)
+				_ = asIn("adm1", "crash-base-value", "secret", "set", name, "--from-stdin", "--yes")
+			}, []string{"secret", "rotate", name, "--from-stdin"}},
+		} {
+			for _, point := range []string{"before", "after", "commit"} {
+				t.Run(string(c.op)+"/"+point, func(t *testing.T) {
+					committed := point != "before"
+					c.setup(t)
+					before := current(t)
+					value := randomSecret(t)
+					head := auditHead(t)
+					if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					r := asIn("adm1", value, append(c.run, "--yes")...)
+					_ = os.Remove(crashFile)
+					if r.Code == 0 {
+						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+					}
+					ctlRestart(t)
+					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+						return d.Op == string(c.op) && d.User == "adm1"
+					}), committed)
+					want := before
+					if committed {
+						want++
+					}
+					if got := current(t); got != want {
+						t.Fatalf("current version %d, want %d", got, want)
+					}
+					if f := fmt.Sprintf("%s/%d.cred", dir, before+1); exists(f) != committed {
+						t.Fatalf("%s present=%v, committed=%v", f, !committed, committed)
+					}
+					if l := scanFor(t, value, nil); len(l) > 0 {
+						t.Fatalf("secret value found in %v", l)
 					}
 				})
 			}

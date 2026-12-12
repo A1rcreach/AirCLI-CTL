@@ -41,9 +41,11 @@ func leaks(t *testing.T, w *World, value []byte, responses [][]byte) []string {
 			out = append(out, "file "+p)
 		}
 	}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		if b, err := os.ReadFile(w.DBPath + suffix); err == nil && has(b) {
-			out = append(out, "database"+suffix)
+	for _, db := range []string{w.DBPath, w.CTLDBPath} {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if b, err := os.ReadFile(db + suffix); err == nil && has(b) {
+				out = append(out, db+suffix)
+			}
 		}
 	}
 	for i, r := range responses {
@@ -144,7 +146,9 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	}
 }
 
-// The audit hash of a sensitive request does not depend on the value.
+// The audit hash of a sensitive request does not depend on the value:
+// neither the CTL service's record of secret.set nor the daemon's record
+// of the plan carrying it (Plan.Redacted) changes with the value.
 func TestSecretAuditHashExcludesTheValue(t *testing.T) {
 	w := New(t)
 	for _, v := range []string{"first-value", "second-value"} {
@@ -153,16 +157,22 @@ func TestSecretAuditHashExcludesTheValue(t *testing.T) {
 		}
 		w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "x"}, nil)
 	}
-	var recs []api.AuditRecord
-	w.Must("alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 100}, &recs)
+	var recs []api.DecisionRecord
+	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &recs)
 	var sums []string
 	for _, r := range recs {
-		if r.Op == string(api.OpSecretSet) {
+		if r.Op == string(api.OpSecretSet) && r.Phase == "intent" {
 			sums = append(sums, r.Request)
 		}
 	}
 	if len(sums) != 2 || sums[0] != sums[1] {
 		t.Fatalf("request hashes %v", sums)
+	}
+	var p api.Plan
+	_ = json.Unmarshal([]byte(`{"request_id":"r","idempotency_key":"k","subject":"x","steps":[{"intent":"secret.version.seal","target":"x","payload":{"version":1,"value":"Zmlyc3QtdmFsdWU="}}]}`), &p)
+	red, _ := json.Marshal(p.Redacted())
+	if bytes.Contains(red, []byte("Zmlyc3QtdmFsdWU=")) {
+		t.Fatalf("redacted plan carries the value: %s", red)
 	}
 }
 
@@ -192,8 +202,11 @@ func TestSecretRules(t *testing.T) {
 	}
 	if err := create(w, "alice", "svc", func(s *api.ServiceSpec) {
 		s.Credentials = []api.ServiceCredential{{Name: "c", Ref: "secret://missing"}}
-	}); Code(err) != api.CodeNotFound {
-		t.Fatalf("reference to a missing secret: %v", err)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "svc"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("install with a reference to a missing secret: %v", err)
 	}
 	// a failed verification leaves nothing behind
 	w.Creds.FailCheck = true
@@ -211,32 +224,6 @@ func TestSecretRules(t *testing.T) {
 	}
 }
 
-// Files no stored version accounts for are removed at startup.
-func TestSecretOrphansSweptAtStartup(t *testing.T) {
-	w := New(t)
-	if err := secretSet(w, "alice", "x", []byte("v")); err != nil {
-		t.Fatal(err)
-	}
-	_ = w.Files.EnsureDir("/aircreach/.system/state/secrets/ghost", 0o700, 0, 0)
-	_ = w.Files.WriteFile("/aircreach/.system/state/secrets/ghost/1.cred", []byte("x"), 0o600, 0, 0)
-	_ = w.Files.WriteFile("/aircreach/.system/state/secrets/x/7.cred", []byte("x"), 0o600, 0, 0)
-	w.Restart()
-	for _, p := range []string{"ghost/1.cred", "ghost", "x/7.cred"} {
-		if w.Files.M["/aircreach/.system/state/secrets/"+p] != nil {
-			t.Fatalf("%s not swept", p)
-		}
-	}
-	if w.Files.M["/aircreach/.system/state/secrets/x/1.cred"] == nil {
-		t.Fatal("live version swept")
-	}
-	if n := countEvents(t, w, "secret.orphan_removed", "x/7.cred"); n != 1 {
-		t.Fatalf("orphan events %d", n)
-	}
-}
-
-// A plaintext secret written into a stored contract around the API
-// (ctl.db) is refused by install and adopt, never leaked in the error,
-// while list and show keep working for every record.
 func TestStoredPlaintextSecretRefused(t *testing.T) {
 	w := New(t)
 	if err := create(w, "alice", "leaky", nil); err != nil {

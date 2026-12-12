@@ -617,7 +617,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 ### 4.4 触发与节奏
 
 - **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.apply`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired/installed/uninstalled/registered/adopted/start/stop/restart/enable/disable/backup/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.4 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
-- **密钥轮换的重投递**：`secret.rotated` 是守护进程事件，由 `control/app/feed` 交给服务模块的 `Redeliver`：对引用该密钥、已安装的服务各发一个计划（register → unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
+- **密钥轮换的重投递**：secret 模块在 rotate 提交后直接调用服务模块的 `Redeliver`（同在 CTL 服务，不经事件 feed）：对引用该密钥、已安装的服务各发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
 ### 4.5 一次核对
@@ -669,9 +669,9 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 | 包 | 层 |
 |---|---|
 | `internal/secretref` | L0（两面共用）：引用语法、名称校验、版本路径规则 |
-| `internal/port`（`creds.go`、`repo.go` 的 `SecretRepo`） | L2 |
+| `internal/port`（`creds.go`）、`control/port`（`secret.go` 的 `SecretRepo`） | L2 |
 | `internal/adapter/creds` | L3b：经 `execx` 调 `systemd-creds encrypt/decrypt`（固定 argv，明文只走 stdin），经 `fsx` 原子落盘 |
-| `internal/app/secret` | L4.2 |
+| `internal/control/app/secret`（CTL）、`internal/app/plan`（secret.version.* 执行器） | L4.2 |
 | `cmd/airctl __credexec` | 组合根的隐藏角色：读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 规则注入后 `execve` 目标（无 shell） |
 
 ### 5.3 关键接口
@@ -748,28 +748,19 @@ type SecretSetParams struct {
 
 ### 5.4 流程
 
-**设置 / 新建（`secret.set`，AdminOnly，Sensitive）**
-1. CLI 从 TTY 无回显读取（或 `--from-stdin`），绝不接受命令行参数形式的值。
-2. Dispatcher：审计哈希 = sha256(规范化的 `Redacted()` 请求，`value` 字段置空)；**不**对含明文的原始请求求 sha256（低熵秘密可被离线穷举）。
-3. `journal.Begin`：计划只记录 `{name, version, path}`；创建 `state/staging/<op_id>/`（只有 Begin 之后才创建）。
-4. `Creds.Encrypt` 写到 staging → rename 到 `VersionPath`；撤销步骤 = 删除该路径。
-5. verify-live：`Creds.Check` 能解密（不回传值）；密文 sha256 与记录一致。
-6. Commit：`secrets`、`secret_versions` 一个事务。明文 `[]byte` 立即清零。
+> 15.15（secret 批次）后的现状：secret 业务在 CTL 服务（`control/app/secret`，ctl.db），守护进程只执行 `secret.version.seal` / `secret.version.remove`（daemon-spi 7.2）。下面是现行流程。
 
-**绑定**：服务 spec 的 `Credentials[i].Ref` 写 `secret://…`；create/update 校验引用存在。`service.install` 时 secret 用例把引用解析成当前版本路径（`unit.Options.CredentialPaths`），渲染成 `LoadCredentialEncrypted=token:/aircreach/.system/state/secrets/komari-agent/token/3.cred`。
+**设置（`secret.set`，AdminOnly，Sensitive）**：CLI 从 TTY 无回显读取（或 `--from-stdin`）；审计哈希按 `Redacted()` 请求求；CTL 用 pending 变更（不含 value）发一个 seal 步骤（版本 1），plan 提交后写 `secrets`、`secret_versions` 并发 `secret.set` 事件。plan 的 value 在守护进程写 journal 与审计前由 `Plan.Redacted` 去掉。
 
-**`env:`/`arg:` 交付**：systemd 本身只交付文件。需要环境变量或命令行参数的程序，渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>` 或 `--arg 3=token`；`__credexec` 读文件、`execve` 目标，没有 shell。`arg:` 方式会让值出现在 `/proc/<pid>/cmdline`，校验时给 warn，并列为开放风险。
+**绑定**：服务 spec 的 `Credentials[i].Ref` 写 `secret://…`；install 时服务模块读 ctl.db 的当前版本，用 `secretref.VersionPath(<state>, ref, current)` 推出路径渲染 `LoadCredentialEncrypted=`，并把每个凭据投递的版本记进 `secret_bindings.delivered`。引用不存在的 secret 在 install 时 `AIR-NOT-FOUND`。
 
-**轮换（`secret.rotate`，AdminOnly，Sensitive）**
-1. Begin：计划 = `{name, from:v, to:v+1, services:[绑定且已安装的服务]}`。
-2. 加密新版本到 `<N+1>.cred`（staging → rename）。
-3. 对每个绑定服务：重新渲染 unit（路径换到新版本）→ `Backend.Install` → 若在运行则 `Restart` → 核对 active。撤销步骤：恢复旧 drop-in 并重启。
-4. Commit：`current=v+1`，旧版本 `state=retiring`。
-5. 清理：`secret.prune NAME` 或下一次启动的维护任务把 `retiring` 且没有任何 unit 引用的版本删除（`retired`）。保留至少一个旧版本直到清理，保证回滚可行。
+**`env:`/`arg:` 交付**：渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>`，明文只在被启动进程的内存里。
 
-**主机密钥轮换（大纲，非首版 op）**：`systemd-creds setup` 生成新主机密钥前，`airctl admin secrets reencrypt` 以 root 逐个 `decrypt`（明文只在内存）→ 用新密钥 `encrypt` 成新版本 → 按上面的"轮换"流程替换并重启绑定服务。整个过程在维护窗口手动执行，写进运维文档，不做成自动功能。
+**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；提交后服务模块对引用它、已安装的服务各发一个重投递计划。重投递失败不算轮换失败：旧版本保持投递，prune 保留它，reconcile 报 drop-in 过期，直到重新 install。
 
-**删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则删除所有版本文件与记录。
+**清理（`secret.prune`）**：只删没有任何绑定还记录为已投递的 retiring 版本；只剩在用版本时 `AIR-CONFLICT`。守护进程底线：被任何 unit drop-in 引用的版本文件拒绝删除（冲突）。删除前密文存进 journal 备份，可回滚。
+
+**删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则每个未 retired 的版本发一个 remove 步骤，提交后删记录。
 
 ### 5.5 komari-agent 改造（部署时手动步骤，写进 P8 迁移清单）
 

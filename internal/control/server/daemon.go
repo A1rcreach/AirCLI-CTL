@@ -259,13 +259,6 @@ func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	return out, nil
 }
 
-// SecretPaths reads the encrypted files of secrets' current versions
-// (state.secrets).
-func (d *Daemon) SecretPaths(_ context.Context, names []string) (map[string]string, error) {
-	var out api.StateSecretsResult
-	return out.Paths, d.own(api.OpStateSecrets, api.StateSecretsParams{Names: names}, &out)
-}
-
 // Accounts reads the host's users and groups (state.accounts).
 func (d *Daemon) Accounts(_ context.Context) (api.StateAccountsResult, error) {
 	var out api.StateAccountsResult

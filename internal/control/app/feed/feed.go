@@ -76,16 +76,8 @@ type Reconciler interface {
 	Trigger()
 }
 
-// Credentials re-delivers a rotated secret to the installed services
-// whose credentials reference it (control/app/service); a service that
-// already runs on the current version is skipped, so a repeat changes
-// nothing.
-type Credentials interface {
-	Redeliver(ctx context.Context, secret string) error
-}
-
 // Handlers are the control plane's handlers of daemon events.
-func Handlers(n Notifier, r Reconciler, cr Credentials, log *slog.Logger) []Handler {
+func Handlers(n Notifier, r Reconciler, log *slog.Logger) []Handler {
 	hs := []Handler{
 		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
 			var d dn.Draft
@@ -95,9 +87,6 @@ func Handlers(n Notifier, r Reconciler, cr Credentials, log *slog.Logger) []Hand
 				return nil
 			}
 			return n.Notify(ctx, d, key)
-		}},
-		{Kind: api.EventSecretRotated, Apply: func(ctx context.Context, e api.Event, _ string) error {
-			return cr.Redeliver(ctx, e.Subject)
 		}},
 	}
 	for _, k := range r.Kinds() {

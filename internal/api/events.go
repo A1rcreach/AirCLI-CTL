@@ -16,9 +16,6 @@ const (
 	EventOwnedDrift = "owned.drift"
 	// a plan was committed (app/plan)
 	EventPlanApply = "plan.apply"
-	// a secret got a new current version (app/secret); the CTL service
-	// re-delivers it to the bound services
-	EventSecretRotated = "secret.rotated"
 
 	// service record and lifecycle changes (the CTL service's
 	// control/app/service, after the change committed)
@@ -63,4 +60,12 @@ const (
 	EventSSHKeyRevoke   = "sshkey.revoke"
 	EventSSHKeyRotate   = "sshkey.rotate"
 	EventSSHKeyGenerate = "sshkey.generate"
+
+	// secret changes (the CTL service's control/app/secret, after the
+	// change committed); after a rotation the bound services are
+	// re-delivered the new version
+	EventSecretSet     = "secret.set"
+	EventSecretRotated = "secret.rotated"
+	EventSecretDeleted = "secret.deleted"
+	EventSecretPruned  = "secret.pruned"
 )

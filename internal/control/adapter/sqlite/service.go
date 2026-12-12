@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
 const svcCols = `name,kind,origin,backend,spec,revision,installed,artifact_digest,note,created_at,updated_at`
@@ -31,7 +32,49 @@ func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 }
 
 func (t *txn) GetService(name string) (service.Record, error) {
-	return scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
+	r, err := scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
+	if err != nil {
+		return r, err
+	}
+	r.Delivered, err = t.delivered(name)
+	return r, err
+}
+
+// delivered reads a service's bindings: credential → delivered version.
+func (t *txn) delivered(name string) (map[string]int, error) {
+	rows, err := t.tx.Query(`SELECT credential,delivered FROM secret_bindings WHERE service=? AND delivered>0`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var c string
+		var v int
+		if err := rows.Scan(&c, &v); err != nil {
+			return nil, err
+		}
+		out[c] = v
+	}
+	return out, rows.Err()
+}
+
+// bind replaces a service's bindings: one per credential, with the
+// version its installed artifact delivers.
+func (t *txn) bind(r service.Record) error {
+	if _, err := t.exec(`DELETE FROM secret_bindings WHERE service=?`, r.Spec.Name); err != nil {
+		return err
+	}
+	for _, c := range r.Spec.Credentials {
+		ref, err := secretref.Parse(c.Ref)
+		if err != nil {
+			return err
+		}
+		if _, err := t.exec(`INSERT INTO secret_bindings(secret,service,credential,delivered) VALUES(?,?,?,?)`, ref.Name, r.Spec.Name, c.Name, r.Delivered[c.Name]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *txn) ListServices() ([]service.Record, error) {
@@ -39,16 +82,24 @@ func (t *txn) ListServices() ([]service.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []service.Record
 	for rows.Next() {
 		r, err := scanService(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Delivered, err = t.delivered(out[i].Spec.Name); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func (t *txn) PutService(r service.Record, expect int64) error {
@@ -62,7 +113,7 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 			s.Name, s.Kind, string(r.Origin), string(s.Backend), string(spec), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt); err != nil {
 			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
 		}
-		return nil
+		return t.bind(r)
 	}
 	n, err := t.exec(`UPDATE services SET kind=?,origin=?,backend=?,spec=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
 		s.Kind, string(r.Origin), string(s.Backend), string(spec), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
@@ -72,7 +123,7 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 	if n != 1 {
 		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, s.Name)
 	}
-	return nil
+	return t.bind(r)
 }
 
 func (t *txn) DeleteService(name string, expect int64) error {

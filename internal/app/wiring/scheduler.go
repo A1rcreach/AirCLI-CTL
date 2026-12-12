@@ -30,9 +30,6 @@ type Scheduler struct {
 	Notify  module.Notifier
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
-	// Sweeps remove material no record accounts for; they run after
-	// recovery, before the first request.
-	Sweeps []func(context.Context) error
 }
 
 // Recover finishes operations a crash left open. It must run before the
@@ -52,11 +49,6 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 		}
 		s.Notify.Notify(ctx, dn.Draft{Topic: "journal.recovered", Severity: sev, Subject: "journal",
 			Title: "unfinished operations recovered at startup", Body: summary, Audience: dn.Audience{Kind: dn.Admins}})
-	}
-	for _, sweep := range s.Sweeps {
-		if err := sweep(ctx); err != nil {
-			return fmt.Errorf("startup sweep: %w", err)
-		}
 	}
 	return nil
 }

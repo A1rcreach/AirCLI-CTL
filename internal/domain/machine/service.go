@@ -25,8 +25,6 @@ type Service struct {
 	RunGroup  string
 	Program   string // the absolute program the unit runs ("" if none)
 	Monitor   Monitor
-	// Credentials name the secret each credential references.
-	Credentials []Credential
 	// Dirs are subdirectories of the service directory (relative).
 	Dirs      []string
 	UpdatedAt int64
@@ -41,11 +39,6 @@ type Monitor struct {
 }
 
 // Credential is one credential of a service and its secret.
-type Credential struct {
-	Name   string `json:"name"`
-	Secret string `json:"secret"`
-}
-
 // Service origins.
 const (
 	OriginManaged    = "managed"
@@ -102,11 +95,6 @@ func (s Service) Check() error {
 	for _, p := range s.Monitor.Paths {
 		if !path.IsAbs(p) {
 			return fmt.Errorf("service %s: monitored path %q is not absolute", s.Name, p)
-		}
-	}
-	for _, c := range s.Credentials {
-		if c.Name == "" || c.Secret == "" {
-			return fmt.Errorf("service %s: a credential needs a name and a secret", s.Name)
 		}
 	}
 	return nil

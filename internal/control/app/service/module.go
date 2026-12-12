@@ -27,6 +27,9 @@ import (
 type Repo interface {
 	port.ServiceRepo
 	port.PendingRepo
+	// GetSecret reads the current version of a credential's secret
+	// (control/app/secret owns the table).
+	GetSecret(name string) (port.SecretMeta, error)
 }
 
 // Machine reads what the daemon reports.
@@ -35,9 +38,6 @@ type Machine interface {
 	UnitState(ctx context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error)
 	UnitLogs(ctx context.Context, unit string, lines int) ([]string, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
-	// SecretPaths maps secret names to the encrypted file of their current
-	// version ("" for a secret that does not exist).
-	SecretPaths(ctx context.Context, names []string) (map[string]string, error)
 }
 
 // Plans sends a request's plan (control/app/machine.Planner).

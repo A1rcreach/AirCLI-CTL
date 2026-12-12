@@ -2,11 +2,9 @@ package sqlite
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // registryDDL is the services table of the daemon's registrations (it
@@ -43,29 +41,8 @@ func scanRegistration(sc interface{ Scan(...any) error }) (machine.Service, erro
 	return s, nil
 }
 
-func (t *txn) credentials(s *machine.Service) error {
-	rows, err := t.tx.Query(`SELECT credential,secret FROM secret_bindings WHERE service=? ORDER BY credential`, s.Name)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	s.Credentials = []machine.Credential{}
-	for rows.Next() {
-		var c machine.Credential
-		if err := rows.Scan(&c.Name, &c.Secret); err != nil {
-			return err
-		}
-		s.Credentials = append(s.Credentials, c)
-	}
-	return rows.Err()
-}
-
 func (t *txn) Registration(name string) (machine.Service, error) {
-	s, err := scanRegistration(t.tx.QueryRow(`SELECT `+regCols+` FROM services WHERE name=?`, name))
-	if err != nil {
-		return s, err
-	}
-	return s, t.credentials(&s)
+	return scanRegistration(t.tx.QueryRow(`SELECT `+regCols+` FROM services WHERE name=?`, name))
 }
 
 func (t *txn) Registrations() ([]machine.Service, error) {
@@ -85,15 +62,10 @@ func (t *txn) Registrations() ([]machine.Service, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		if err := t.credentials(&out[i]); err != nil {
-			return nil, err
-		}
-	}
 	return out, nil
 }
 
-// PutRegistration replaces the registration and its secret bindings.
+// PutRegistration replaces the registration.
 func (t *txn) PutRegistration(s machine.Service) error {
 	mon, err := json.Marshal(s.Monitor)
 	if err != nil {
@@ -109,21 +81,6 @@ revision=excluded.revision,run_user=excluded.run_user,run_group=excluded.run_gro
 monitor=excluded.monitor,dirs=excluded.dirs,updated_at=excluded.updated_at`,
 		s.Name, s.Kind, s.Origin, s.Backend, s.Unit, s.Installed, s.Revision, s.RunUser, s.RunGroup, s.Program, string(mon), string(dirs), s.UpdatedAt); err != nil {
 		return err
-	}
-	if _, err := t.exec(`DELETE FROM secret_bindings WHERE service=?`, s.Name); err != nil {
-		return err
-	}
-	for _, c := range s.Credentials {
-		var one int
-		if err := t.tx.QueryRow(`SELECT 1 FROM secrets WHERE name=?`, c.Secret).Scan(&one); err != nil {
-			if errors.Is(notFound(err), fault.NotFound) {
-				return fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, c.Secret)
-			}
-			return err
-		}
-		if _, err := t.exec(`INSERT INTO secret_bindings(secret,service,credential) VALUES(?,?,?)`, c.Secret, s.Name, c.Name); err != nil {
-			return err
-		}
 	}
 	return nil
 }

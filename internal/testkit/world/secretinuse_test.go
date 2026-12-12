@@ -1,0 +1,87 @@
+package world
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// agentWithSecret sets agent/token, installs and starts a service that
+// loads it.
+func agentWithSecret(t *testing.T, w *World) {
+	t.Helper()
+	if err := secretSet(w, "alice", "agent/token", []byte("first-value")); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
+		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
+	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "agent"}, nil)
+}
+
+const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"
+
+// CTL layer: when re-delivering a rotated secret fails, the binding still
+// records version 1 as delivered and prune refuses to remove it; once the
+// current version is delivered, prune removes it.
+func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
+	w := New(t)
+	agentWithSecret(t, w)
+	w.Units.FailOn["agent.service"] = true
+	if err := w.As("alice", api.OpSecretRotate, api.SecretSetParams{Name: "agent/token", Value: []byte("second-value")}, nil); err != nil {
+		t.Fatalf("rotate with a failing re-delivery: %v", err)
+	}
+	unit, _, _ := w.UnitFiles.Read("agent.service")
+	if !strings.Contains(string(unit), "secrets/agent/token/1.cred") {
+		t.Fatalf("failed re-delivery changed the drop-in:\n%s", unit)
+	}
+	if err := w.As("alice", api.OpSecretPrune, api.NameParams{Name: "agent/token"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("prune of a delivered version: %v", err)
+	}
+	if w.Files.M[firstCred] == nil {
+		t.Fatal("delivered version removed")
+	}
+	var info api.SecretInfo
+	w.Must("alice", api.OpSecretShow, api.NameParams{Name: "agent/token"}, &info)
+	if info.Current != 2 || len(info.Versions) != 2 || info.Versions[0].State != "retiring" {
+		t.Fatalf("after refused prune %+v", info)
+	}
+	w.Units.FailOn["agent.service"] = false
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
+	w.Must("alice", api.OpSecretPrune, api.NameParams{Name: "agent/token"}, nil)
+	if w.Files.M[firstCred] != nil {
+		t.Fatal("pruned version file kept")
+	}
+}
+
+// Daemon floor: a secret.version.remove step on a file a unit drop-in
+// still loads is refused with a conflict and the file stays, whatever
+// the CTL service believes about delivered versions.
+func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
+	w := New(t)
+	agentWithSecret(t, w)
+	payload, _ := json.Marshal(api.SecretRemove{Version: 1})
+	p := api.Plan{RequestID: "req-ctl:rm-1", Key: "ctl:rm-1", Subject: "agent/token",
+		Steps: []api.Step{{Intent: api.IntentSecretRemove, Target: "agent/token", Payload: payload}}}
+	err := w.Daemon(api.OpPlanApply, p, nil)
+	if Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "agent.service") {
+		t.Fatalf("remove of a referenced version: %v", err)
+	}
+	if w.Files.M[firstCred] == nil {
+		t.Fatal("referenced version file removed")
+	}
+	// not referenced any more: the same step removes it
+	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "agent"}, nil)
+	p.RequestID, p.Key = "req-ctl:rm-2", "ctl:rm-2"
+	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
+		t.Fatal(err)
+	}
+	if w.Files.M[firstCred] != nil {
+		t.Fatal("unreferenced version file kept")
+	}
+}

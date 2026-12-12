@@ -16,7 +16,7 @@ func addUnit(t *testing.T, w *World, unit string) {
 		t.Fatal(err)
 	}
 	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Backend: "systemd", Unit: unit,
-		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Credentials: []api.CredentialUse{}, Dirs: []string{}})
+		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Dirs: []string{}})
 	p := api.Plan{RequestID: "req-reg-" + unit, Key: "ctl:reg-" + unit, Subject: "planweb",
 		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: reg}}}
 	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {

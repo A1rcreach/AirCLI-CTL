@@ -66,7 +66,6 @@ type Store interface {
 type Tx interface {
 	RegistryRepo
 	MonitorRepo
-	SecretRepo
 	GatewayRepo
 	OpRepo
 	AuditRepo

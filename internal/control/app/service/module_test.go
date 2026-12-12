@@ -89,6 +89,11 @@ func (r *repo) DeletePending(id string) error {
 	r.log.add("unpending %s", id)
 	return nil
 }
+
+// GetSecret: every secret exists at version 1.
+func (r *repo) GetSecret(name string) (port.SecretMeta, error) {
+	return port.SecretMeta{Name: name, Current: 1}, nil
+}
 func (r *repo) Read(_ context.Context, fn func(Repo) error) error  { return fn(r) }
 func (r *repo) Write(_ context.Context, fn func(Repo) error) error { return fn(r) }
 
@@ -158,14 +163,7 @@ func (m *machine) UnitState(_ context.Context, p api.StateUnitsParams) (api.Stat
 }
 func (m *machine) UnitLogs(context.Context, string, int) ([]string, error) { return nil, nil }
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
-	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl"}, nil
-}
-func (m *machine) SecretPaths(_ context.Context, names []string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, n := range names {
-		out[n] = "/var/lib/airctl/secrets/" + n + "/1.cred"
-	}
-	return out, nil
+	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.system/state"}, nil
 }
 
 type clock struct{}

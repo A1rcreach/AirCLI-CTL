@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -15,38 +16,42 @@ import (
 )
 
 // render renders airctl's drop-in of a managed or adopted contract with
-// the current version of every credential's secret.
-func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, error) {
+// the current version of every credential's secret (its file follows
+// from secretref.VersionPath under the daemon's state directory), and
+// reports the version it delivers per credential.
+func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[string]int, error) {
 	h, err := m.Machine.Host(ctx)
 	if err != nil {
-		return unit.DropIn{}, err
+		return unit.DropIn{}, nil, err
 	}
 	o := unit.Options{Root: h.Root, CredExec: h.CredExec}
+	delivered := map[string]int{}
 	if len(s.Credentials) > 0 {
-		names := make([]string, 0, len(s.Credentials))
-		refs := make([]string, len(s.Credentials))
-		for i, c := range s.Credentials {
-			ref, err := secretref.Parse(c.Ref)
-			if err != nil {
-				return unit.DropIn{}, err
-			}
-			refs[i] = ref.Name
-			names = append(names, ref.Name)
-		}
-		paths, err := m.Machine.SecretPaths(ctx, names)
-		if err != nil {
-			return unit.DropIn{}, err
-		}
 		o.CredentialPaths = map[string]string{}
-		for i, c := range s.Credentials {
-			p := paths[refs[i]]
-			if p == "" {
-				return unit.DropIn{}, fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, refs[i])
+		err := m.Store.Read(ctx, func(tx Repo) error {
+			for _, c := range s.Credentials {
+				ref, err := secretref.Parse(c.Ref)
+				if err != nil {
+					return err
+				}
+				meta, err := tx.GetSecret(ref.Name)
+				if errors.Is(err, fault.NotFound) {
+					return fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, ref.Name)
+				}
+				if err != nil {
+					return err
+				}
+				o.CredentialPaths[c.Name] = secretref.VersionPath(h.State, ref, meta.Current)
+				delivered[c.Name] = meta.Current
 			}
-			o.CredentialPaths[c.Name] = p
+			return nil
+		})
+		if err != nil {
+			return unit.DropIn{}, nil, err
 		}
 	}
-	return unit.Render(s, o)
+	art, err := unit.Render(s, o)
+	return art, delivered, err
 }
 
 // observe reads the machine facts of one registered service.
@@ -126,7 +131,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if rec.Spec.Backend != svc.BackendSystemd {
 		return nil, fault.New(fault.Unsupported, "backend %s cannot install", rec.Spec.Backend)
 	}
-	art, err := m.render(c.Ctx, rec.Spec)
+	art, delivered, err := m.render(c.Ctx, rec.Spec)
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +153,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	next := rec
 	next.Installed = true
 	next.ArtifactDigest = art.Digest
+	next.Delivered = delivered
 	next.Spec.Desired.State, next.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
 		[]api.Step{dropin, {Intent: api.IntentUnitEnable, Target: art.Unit}, {Intent: run, Target: art.Unit}})
@@ -272,6 +278,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	next := rec
 	next.Installed = false
 	next.ArtifactDigest = ""
+	next.Delivered = nil
 	if adopted {
 		next.Origin = svc.OriginManaged
 		next.Spec.Unit.Name = svc.UnitName(name)

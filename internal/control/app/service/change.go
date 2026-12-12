@@ -11,7 +11,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
 // change is the pending business change of one request: the record to
@@ -126,17 +125,10 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 		Revision: rec.Revision, RunUser: s.Run.User, RunGroup: s.Run.Group,
 		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
 			Containers: nonNil(s.Monitor.Containers), ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
-		Credentials: []api.CredentialUse{}, Dirs: []string{}}
+		Dirs: []string{}}
 	if rec.Origin != svc.OriginRegistered {
 		reg.Program = svc.BinaryPath(h.Root, s)
 		reg.Dirs = subDirs(s)
-	}
-	for _, cr := range s.Credentials {
-		ref, err := secretref.Parse(cr.Ref)
-		if err != nil {
-			return api.Step{}, err
-		}
-		reg.Credentials = append(reg.Credentials, api.CredentialUse{Name: cr.Name, SecretName: ref.Name})
 	}
 	return step(api.IntentServiceRegister, s.Name, "", reg)
 }

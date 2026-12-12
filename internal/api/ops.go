@@ -95,9 +95,6 @@ const (
 	// service or not (built-in services; a unit name before a create)
 	// (link-only).
 	OpStateUnits Op = "state.units"
-	// OpStateSecrets reads where the current version of secrets lies
-	// (link-only; the CTL service renders credential paths from it).
-	OpStateSecrets Op = "state.secrets"
 	// OpStateLogs reads the last journal lines of a unit (link-only).
 	OpStateLogs Op = "state.logs"
 	// OpStateHost reads the machine layout the CTL service renders for:
@@ -256,7 +253,6 @@ var Ops = map[Op]Spec{
 	OpStateOwned:    {New: p[Empty]()},
 	OpStateService:  {New: p[StateServiceParams]()},
 	OpStateUnits:    {New: p[StateUnitsParams]()},
-	OpStateSecrets:  {New: p[StateSecretsParams]()},
 	OpStateLogs:     {New: p[StateLogsParams]()},
 	OpStateHost:     {New: p[Empty]()},
 	OpStateAccounts: {New: p[Empty]()},
@@ -280,7 +276,7 @@ var Ops = map[Op]Spec{
 
 	OpAptInstall:     {New: p[AptInstallParams]()},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},
-	OpPlanApply:      {New: p[Plan]()},
+	OpPlanApply:      {New: p[Plan](), Sensitive: true},
 	OpAccessDescribe: {New: p[DescribeParams]()},
 	OpAccessClasses:  {New: p[Empty]()},
 
@@ -854,17 +850,6 @@ type UnitFact struct {
 	MainPID       uint32 `json:"main_pid,omitempty"`
 }
 
-// StateSecretsParams names the secrets to read.
-type StateSecretsParams struct {
-	Names []string `json:"names"`
-}
-
-// StateSecretsResult is, per secret asked for, the encrypted file of its
-// current version ("" when the secret does not exist).
-type StateSecretsResult struct {
-	Paths map[string]string `json:"paths"`
-}
-
 // StateLogsParams names the unit and how many journal lines to read.
 type StateLogsParams struct {
 	Unit  string `json:"unit"`
@@ -887,6 +872,11 @@ type StateHostResult struct {
 	// Backups is the directory archives are published under
 	// (<backups>/<service>/<archive>).
 	Backups string `json:"backups"`
+	// State is the daemon's state directory (secret files lie under it,
+	// secretref.VersionPath).
+	State string `json:"state"`
+	// KeyMode is the key secret files are encrypted with ("host").
+	KeyMode string `json:"key_mode"`
 	// Units are the units of airctl's own services the daemon is
 	// configured with, by name ("ctl", "gateway"); a missing name is not
 	// configured.

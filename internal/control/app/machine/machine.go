@@ -55,7 +55,7 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	}); err != nil {
 		return api.PlanStatus{}, err
 	}
-	st, err := p.Apply(c, subject, revision, steps...)
+	st, err := p.apply(c, kind, subject, revision, steps...)
 	if err != nil {
 		if st.State == "rolled_back" {
 			if derr := p.Pending.Write(context.WithoutCancel(c.Ctx), func(tx port.PendingRepo) error { return tx.DeletePending(c.RequestID) }); derr != nil {
@@ -64,7 +64,7 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 		}
 		return st, err
 	}
-	crashpoint("commit")
+	crashpoint("commit", kind)
 	return st, f.Finish(context.WithoutCancel(c.Ctx), c.RequestID, data)
 }
 
@@ -72,12 +72,18 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 // the daemon's exec_log seq on c for the audit result. A plan the daemon
 // did not commit is an error.
 func (p *Planner) Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
-	crashpoint("before")
+	return p.apply(c, "", subject, revision, steps...)
+}
+
+// apply is Apply for a change of kind (kind limits crash points in crash
+// tests; empty for a plan without a pending change).
+func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	crashpoint("before", kind)
 	st, err := p.Link.Apply(c.Ctx, api.Plan{RequestID: c.RequestID, Key: Key(c.RequestID), Subject: subject, Revision: revision, Steps: steps})
 	if err != nil {
 		return st, err
 	}
-	crashpoint("after")
+	crashpoint("after", kind)
 	c.ExecSeq = st.ExecSeq
 	if st.State != "committed" {
 		return st, fault.New(fault.Conflict, "plan %s for %s: %s %s", st.Key, subject, st.State, st.Error)

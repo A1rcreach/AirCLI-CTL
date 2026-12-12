@@ -2,4 +2,4 @@
 
 package machine
 
-func crashpoint(string) {}
+func crashpoint(_, _ string) {}

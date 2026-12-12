@@ -309,6 +309,27 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpSshdSet, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
+		{api.OpGatewaySiteSet, func(t *testing.T) { q("gateway", "site", "delete", "crgs") },
+			[]string{"gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=127.0.0.1:3000"},
+			func(t *testing.T, c bool) {
+				l := decode[api.GatewaySiteListResult](t, ok(t, "adm1", "gateway", "site", "list"))
+				if (len(l.Sites) == 1) != c {
+					t.Errorf("sites %+v, committed=%v", l.Sites, c)
+				}
+			}},
+		{api.OpGatewaySiteDelete, func(t *testing.T) {
+			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=127.0.0.1:3000")
+		}, []string{"gateway", "site", "delete", "crgs"}, nil},
+		{api.OpGatewayApply, func(t *testing.T) {
+			gwReady(t)
+			q("gateway", "site", "set", "crgs", "--host", "crgs.example.org", "--route", "/=console")
+			_ = os.Remove(gwConfig)
+		}, []string{"gateway", "apply"},
+			func(t *testing.T, c bool) {
+				if exists(gwConfig) != c {
+					t.Errorf("configuration present=%v, committed=%v", !c, c)
+				}
+			}},
 		{api.OpPolicySetAdminGroups, nil, []string{"policy", "set-admin-groups", "sudo"}, nil},
 		{api.OpPolicySetAdminUsers, nil, []string{"policy", "set-admin-users", "root"}, nil},
 		{api.OpPolicyGrant, func(t *testing.T) { q("group", "create", "crg") },

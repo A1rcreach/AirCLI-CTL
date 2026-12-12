@@ -60,6 +60,29 @@ func (t *txn) PutCursor(stream string, seq, at int64) error {
 	return err
 }
 
+func (t *txn) AppendEvent(e port.Event) (bool, error) {
+	n, err := t.exec(`INSERT OR IGNORE INTO event_stream(ts,source,source_seq,kind,subject,data) VALUES(?,?,?,?,?,?)`,
+		e.TS, e.Source, e.SourceSeq, e.Kind, e.Subject, e.Data)
+	return n == 1, err
+}
+
+func (t *txn) ListEvents(since int64, limit int) ([]port.Event, error) {
+	rows, err := t.tx.Query(`SELECT seq,ts,source,source_seq,kind,subject,data FROM event_stream WHERE seq>? ORDER BY seq LIMIT ?`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.Event
+	for rows.Next() {
+		var e port.Event
+		if err := rows.Scan(&e.Seq, &e.TS, &e.Source, &e.SourceSeq, &e.Kind, &e.Subject, &e.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {

@@ -87,6 +87,9 @@ type Call struct {
 	Params    any
 	// ExecSeq is the daemon's exec_log sequence of a forwarded change.
 	ExecSeq int64
+	// Emit sends one streamed result before the final one (streamed
+	// operations only).
+	Emit func(res any) error
 }
 
 // Handler runs an operation.

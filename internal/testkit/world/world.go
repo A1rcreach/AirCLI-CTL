@@ -291,7 +291,7 @@ func (w *World) Account(name, role, host string) {
 // deleted host users) now; As does it after every call.
 func (w *World) Sync() {
 	w.T.Helper()
-	if err := w.CTL.Feed.Pass(context.Background()); err != nil {
+	if err := w.CTL.Feed.Pass(context.Background(), 0); err != nil {
 		w.T.Fatalf("daemon events: %v", err)
 	}
 }
@@ -381,7 +381,7 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	}
 	w.call.Lock()
 	defer w.call.Unlock()
-	if serr := w.CTL.Feed.Pass(context.Background()); serr != nil && w.stop != nil {
+	if serr := w.CTL.Feed.Pass(context.Background(), 0); serr != nil && w.stop != nil {
 		w.T.Fatalf("daemon events: %v", serr)
 	}
 	w.uid.Store(uid)
@@ -391,7 +391,7 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	}
 	defer c.Close()
 	err = c.Call(op, params, out)
-	if serr := w.CTL.Feed.Pass(context.Background()); serr != nil && w.stop != nil {
+	if serr := w.CTL.Feed.Pass(context.Background(), 0); serr != nil && w.stop != nil {
 		w.T.Fatalf("daemon events: %v", serr)
 	}
 	return err

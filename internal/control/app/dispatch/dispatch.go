@@ -175,7 +175,18 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		send(last)
 		return
 	}
-	call := &module.Call{Ctx: ctx, Caller: caller, Grant: grant, RequestID: requestID, Params: params}
+	emit := func(res any) error {
+		r := reply(req.ID, requestID, res)
+		if r.Error != nil {
+			return r.Error
+		}
+		r.More = true
+		if !send(r) {
+			return errors.New("client gone")
+		}
+		return nil
+	}
+	call := &module.Call{Ctx: ctx, Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
 	res, err := safe(def.Handler, call)
 	if aerr := d.result(ctx, intent, call.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr

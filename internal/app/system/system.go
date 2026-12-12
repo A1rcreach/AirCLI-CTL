@@ -56,7 +56,6 @@ type Module struct {
 	Plans    PlanLookup
 	Audit    AuditChain
 	Drift    DriftCount
-	Log      EventLog
 	AptGet   string // /usr/bin/apt-get
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
@@ -73,7 +72,6 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
-		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
 		{Op: api.OpSystemDaemonSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
 		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
 		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,

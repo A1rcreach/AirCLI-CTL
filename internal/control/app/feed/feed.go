@@ -27,10 +27,21 @@ const (
 // batch is how many events one pass reads at most.
 const batch = 500
 
-// Source reads the daemon's event log after a sequence.
+// Source reads the daemon's outbox after a sequence (events.fetch),
+// waiting up to wait for a first event.
 type Source interface {
-	Events(ctx context.Context, since int64, limit int) ([]api.Event, error)
+	Events(ctx context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error)
 }
+
+// Repo is what the reader writes in one transaction: the copied events
+// and the cursor past them.
+type Repo interface {
+	port.CursorRepo
+	port.EventRepo
+}
+
+// Follow wakes the followers of the merged stream (control/app/events).
+type Follow interface{ Notify() }
 
 // Notifier stores a notification draft (control/app/notify).
 type Notifier interface {
@@ -45,38 +56,47 @@ type Accounts interface {
 // Reader is the event reader.
 type Reader struct {
 	Source   Source
-	Store    port.UnitOfWork[port.CursorRepo]
+	Store    port.UnitOfWork[Repo]
+	Follow   Follow
 	Notify   Notifier
 	Accounts Accounts
 	Clock    port.Clock
 	Log      *slog.Logger
 }
 
-// Pass reads every event after the cursor (in batches) and acts on it; the
-// cursor moves only past events that were handled.
-func (r *Reader) Pass(ctx context.Context) error {
+// Pass reads every event after the cursor (in batches; the first fetch
+// waits up to wait) and acts on it. Delivery is at least once: an event is
+// acted on, then copied into the merged stream together with the cursor
+// in one transaction, so a crash in between repeats the action (the
+// actions are idempotent: notification drafts are upserted, unbinding a
+// deleted user twice is a no-op) but never the copy.
+func (r *Reader) Pass(ctx context.Context, wait time.Duration) error {
 	for {
 		var since int64
-		if err := r.Store.Read(ctx, func(c port.CursorRepo) error { var err error; since, err = c.Cursor(Stream); return err }); err != nil {
+		if err := r.Store.Read(ctx, func(c Repo) error { var err error; since, err = c.Cursor(Stream); return err }); err != nil {
 			return err
 		}
-		evs, err := r.Source.Events(ctx, since, batch)
+		evs, err := r.Source.Events(ctx, since, batch, wait)
+		wait = 0
 		if err != nil {
 			return err
 		}
 		if len(evs) == 0 {
 			return nil
 		}
-		last := since
+		done := 0
+		var herr error
 		for _, e := range evs {
-			if err := r.handle(ctx, e); err != nil {
-				r.save(ctx, last)
-				return err
+			if herr = r.handle(ctx, e); herr != nil {
+				break
 			}
-			last = e.Seq
+			done++
 		}
-		if err := r.save(ctx, last); err != nil {
+		if err := r.save(ctx, evs[:done]); err != nil {
 			return err
+		}
+		if herr != nil {
+			return herr
 		}
 		if len(evs) < batch {
 			return nil
@@ -84,8 +104,23 @@ func (r *Reader) Pass(ctx context.Context) error {
 	}
 }
 
-func (r *Reader) save(ctx context.Context, seq int64) error {
-	return r.Store.Write(ctx, func(c port.CursorRepo) error { return c.PutCursor(Stream, seq, r.Clock.Now().Unix()) })
+// save copies evs into the merged stream and moves the cursor past them.
+func (r *Reader) save(ctx context.Context, evs []api.Event) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	err := r.Store.Write(context.WithoutCancel(ctx), func(c Repo) error {
+		for _, e := range evs {
+			if _, err := c.AppendEvent(port.Event{TS: e.TS, Source: "daemon", SourceSeq: e.Seq, Kind: e.Kind, Subject: e.Subject, Data: e.Data}); err != nil {
+				return err
+			}
+		}
+		return c.PutCursor(Stream, evs[len(evs)-1].Seq, r.Clock.Now().Unix())
+	})
+	if err == nil && r.Follow != nil {
+		r.Follow.Notify()
+	}
+	return err
 }
 
 func (r *Reader) handle(ctx context.Context, e api.Event) error {
@@ -111,19 +146,17 @@ func (r *Reader) log() *slog.Logger {
 	return r.Log
 }
 
-// Run passes every interval until ctx ends; a failed pass (the daemon is
-// unavailable) is logged and retried at the next tick.
-func (r *Reader) Run(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		if err := r.Pass(ctx); err != nil && ctx.Err() == nil {
+// Run reads continuously, each fetch waiting for the daemon's next event
+// (long poll); a failed pass (the daemon is unavailable) is logged and
+// retried after retry.
+func (r *Reader) Run(ctx context.Context, retry time.Duration) {
+	for ctx.Err() == nil {
+		if err := r.Pass(ctx, 20*time.Second); err != nil && ctx.Err() == nil {
 			r.log().Warn("daemon events", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+			select {
+			case <-ctx.Done():
+			case <-time.After(retry):
+			}
 		}
 	}
 }

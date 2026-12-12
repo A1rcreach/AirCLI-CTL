@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/events"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
@@ -119,9 +120,10 @@ func Build(d Deps) (*App, error) {
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon}
+	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner})
+	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +131,7 @@ func Build(d Deps) (*App, error) {
 		return nil, err
 	}
 	disp.Ops = ops
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) port.CursorRepo { return tx }), Notify: note, Accounts: id,
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Notify: note, Accounts: id,
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
 }

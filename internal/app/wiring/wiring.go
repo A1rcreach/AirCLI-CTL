@@ -208,7 +208,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Links: d.Links,
+				Drift: need[system.DriftCount](r, "reconcile.drift"), AptGet: d.AptGet, Links: d.Links,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}, Settings: d.DaemonSettings}
 		}},
 	}

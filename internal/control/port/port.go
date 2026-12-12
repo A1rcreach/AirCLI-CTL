@@ -36,6 +36,7 @@ type Tx interface {
 	SettingRepo
 	NotificationRepo
 	CursorRepo
+	EventRepo
 }
 
 // CursorRepo keeps how far the CTL service has read a stream of the
@@ -44,6 +45,29 @@ type CursorRepo interface {
 	// Cursor returns the last sequence read of a stream (0 when none).
 	Cursor(stream string) (int64, error)
 	PutCursor(stream string, seq, at int64) error
+}
+
+// Event is one entry of the merged event stream (event_stream): a daemon
+// event copied in (Source "daemon", SourceSeq its daemon sequence) or a
+// business event of the CTL service (Source "ctl").
+type Event struct {
+	Seq       int64
+	TS        int64
+	Source    string
+	SourceSeq int64
+	Kind      string
+	Subject   string
+	Data      string
+}
+
+// EventRepo is the merged event stream. Owned by control/app/events and
+// the daemon event reader (control/app/feed).
+type EventRepo interface {
+	// AppendEvent appends e; a daemon event already copied (same
+	// SourceSeq) is ignored and reports false.
+	AppendEvent(e Event) (bool, error)
+	// ListEvents returns up to limit events after seq.
+	ListEvents(since int64, limit int) ([]Event, error)
 }
 
 // AuditRepo is the audit chain's table.

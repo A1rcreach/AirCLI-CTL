@@ -135,13 +135,16 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
-CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);`
+CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
+  source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';`
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "policy_roles", "policy_permissions", "services", "approvals",
 	"secrets", "secret_versions", "secret_bindings", "host_users", "host_groups", "sshkeys", "gateway_sites",
-	"monitor_findings", "notifications", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor"}
+	"monitor_findings", "notifications", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream"}
 
 // DB is the CTL service's database.
 type DB struct{ db *sql.DB }

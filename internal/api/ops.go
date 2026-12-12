@@ -739,8 +739,11 @@ type UnitTextResult struct {
 }
 
 type Event struct {
-	Seq     int64  `json:"seq"`
-	TS      int64  `json:"ts"`
+	Seq int64 `json:"seq"`
+	TS  int64 `json:"ts"`
+	// Source is where the event came from in the CTL service's merged
+	// stream: "daemon" (machine events) or "ctl" (business events).
+	Source  string `json:"source,omitempty"`
 	Kind    string `json:"kind"`
 	Subject string `json:"subject"`
 	Data    string `json:"data"`

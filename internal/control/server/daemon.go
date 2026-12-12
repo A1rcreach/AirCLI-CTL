@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
@@ -165,14 +166,14 @@ func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {
 
 // Events reads the daemon's event log after since as the CTL service
 // itself (control/app/feed).
-func (d *Daemon) Events(_ context.Context, since int64, limit int) ([]api.Event, error) {
+func (d *Daemon) Events(_ context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error) {
 	var out []api.Event
 	cl, err := d.Link.Dial()
 	if err != nil {
 		return nil, unavailable(err)
 	}
 	defer cl.Close()
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpEventsFetch, api.EventsFetchParams{Since: since, Limit: limit}, &out); err != nil {
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpEventsFetch, api.EventsFetchParams{Since: since, Limit: limit, WaitMs: int(wait / time.Millisecond)}, &out); err != nil {
 		return nil, unavailable(err)
 	}
 	return out, nil

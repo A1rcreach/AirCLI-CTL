@@ -25,9 +25,16 @@ type Plans interface {
 }
 
 // Module is the sshd module of the control plane.
+// Events publishes business events after a change committed
+// (control/app/events).
+type Events interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
 type Module struct {
 	State   State
 	Planner Plans
+	Events  Events
 }
 
 // Name is the module name.
@@ -68,5 +75,9 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: dsshd.Allowed[k].Name + " " + v + " (sshd -t passed)"}, nil
+	name := dsshd.Allowed[k].Name
+	if m.Events != nil {
+		m.Events.Publish(c.Ctx, "sshd.set", name, v)
+	}
+	return api.OpResult{OpID: st.OpID, Message: name + " " + v + " (sshd -t passed)"}, nil
 }

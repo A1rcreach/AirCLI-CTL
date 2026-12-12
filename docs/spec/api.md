@@ -115,7 +115,6 @@
 | `state.sshd` | link-only |  | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
-| `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
 | `system.link.rotate` | admin-only | 写（journal） | `{link}` |
 | `system.link.status` | admin-only |  | `{link}` |
@@ -178,6 +177,7 @@
 | `policy.show` | admin-only |  | `{}` |
 | `sshd.set` | admin-only | 写 | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
+| `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.settings.set` | admin-only | 写 | `{key, value}` |
 | `system.settings.show` | admin-only |  | `{}` |
 <!-- ctl-ops:end -->

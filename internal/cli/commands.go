@@ -32,7 +32,7 @@ func (e *env) whoami() *cobra.Command {
 				if host == "" {
 					host = "-"
 				}
-				fmt.Fprintf(e.out, "account: %s (uid %d)\nrole: %s\nhost: %s\nunread notifications: %d\n", r.User, r.UID, r.Role, host, r.Unread)
+				fmt.Fprintf(e.out, "account: %s (uid %d)\nroles: %s\nhost: %s\nunread notifications: %d\n", r.User, r.UID, roles(r.Roles), host, r.Unread)
 			})
 		}}
 }
@@ -531,30 +531,33 @@ func (e *env) accountCmd() *cobra.Command {
 					if a.Disabled {
 						state = "disabled"
 					}
-					rows = append(rows, []string{a.Name, a.Role, host, state, fmt.Sprint(a.Password), fmt.Sprint(a.TOTP)})
+					rows = append(rows, []string{a.Name, roles(a.Roles), host, state, fmt.Sprint(a.Password), fmt.Sprint(a.TOTP)})
 				}
-				e.table("ACCOUNT\tROLE\tHOST\tSTATE\tPASSWORD\tTOTP", rows)
+				e.table("ACCOUNT\tROLES\tHOST\tSTATE\tPASSWORD\tTOTP", rows)
 			})
 		}}
 	var cp api.AccountCreateParams
-	create := e.yesFlag(&cobra.Command{Use: "create NAME --role ROLE", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
+	create := e.yesFlag(&cobra.Command{Use: "create NAME [--role ROLE]...", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			cp.Name = a[0]
-			return e.write(api.OpIdentityAccountCreate, cp, fmt.Sprintf("create account %s with role %s?", cp.Name, cp.Role))
+			return e.write(api.OpIdentityAccountCreate, cp, fmt.Sprintf("create account %s with roles %s?", cp.Name, roles(cp.Roles)))
 		}})
-	create.Flags().StringVar(&cp.Role, "role", "", "admin, member or a custom role")
+	create.Flags().StringArrayVar(&cp.Roles, "role", nil, "admin, member or a custom role (repeat for several; none = only its own resources)")
 	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
 	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
-	_ = create.MarkFlagRequired("role")
 	named := func(use, short string, op api.Op, prompt string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, a []string) error {
 				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf(prompt, a[0]))
 			}})
 	}
-	setRole := e.yesFlag(&cobra.Command{Use: "set-role NAME ROLE", Short: "set an account's role (admin)", Args: cobra.ExactArgs(2),
+	roleAdd := e.yesFlag(&cobra.Command{Use: "add NAME ROLE", Short: "assign a role to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]))
+			return e.write(api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]))
+		}})
+	roleRemove := e.yesFlag(&cobra.Command{Use: "remove NAME ROLE", Short: "take a role from an account (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("take the role %s from %s?", a[1], a[0]))
 		}})
 	bind := e.yesFlag(&cobra.Command{Use: "bind NAME HOST", Short: "bind a host account to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -564,8 +567,16 @@ func (e *env) accountCmd() *cobra.Command {
 		named("delete", "delete an account and end its sessions (admin)", api.OpIdentityAccountDelete, "delete account %s?"),
 		named("disable", "disable an account and end its sessions (admin)", api.OpIdentityAccountDisable, "disable account %s?"),
 		named("enable", "enable an account (admin)", api.OpIdentityAccountEnable, "enable account %s?"),
-		setRole, bind,
+		group("role", "the roles of an account (admin; they combine as a union)", roleAdd, roleRemove), bind,
 		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "unbind the host account of %s?"))
+}
+
+// roles prints a list of roles ("-" for none).
+func roles(rs []string) string {
+	if len(rs) == 0 {
+		return "-"
+	}
+	return strings.Join(rs, ",")
 }
 
 func split(s string) []string {

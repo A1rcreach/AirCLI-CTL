@@ -17,14 +17,13 @@ type Session struct {
 }
 
 // Account is one entry of the own account store, independent of host
-// accounts: its role, the host account bound to it (local CLI by kernel
+// accounts: the host account bound to it (local CLI by kernel
 // uid; owner of host resources), whether it is disabled, the argon2id
 // password hash ("" = none yet), the TOTP second factor (secret, a pending secret while binding,
 // the last accepted time step) and the failed-login state. TOTP secrets
 // live only in the root-only database (0600, its directory 0700).
 type Account struct {
 	User         string
-	Role         string
 	HostUser     string // "" = not bound
 	HostUID      uint32 // meaningful when HostUser != ""
 	Disabled     bool
@@ -39,7 +38,8 @@ type Account struct {
 	UpdatedAt    int64
 }
 
-// IdentityRepo stores the own account store and the delegation sessions.
+// IdentityRepo stores the own account store, the roles assigned to each
+// account (policy_assignments) and the delegation sessions.
 // Owned by app/identity.
 type IdentityRepo interface {
 	// Account returns an account (ErrNotFound if none).
@@ -50,6 +50,17 @@ type IdentityRepo interface {
 	ListAccounts() ([]Account, error)
 	PutAccount(a Account) error
 	DeleteAccount(user string) error
+	// RolesOf lists the roles assigned to an account, sorted.
+	RolesOf(user string) ([]string, error)
+	// Assignments lists the roles of every account that holds one.
+	Assignments() (map[string][]string, error)
+	// Assign gives an account a role (Conflict if it holds it already).
+	Assign(user, role string) error
+	// Unassign takes a role from an account (NotFound if it does not
+	// hold it).
+	Unassign(user, role string) error
+	// RoleHolders lists the accounts a role is assigned to, sorted.
+	RoleHolders(role string) ([]string, error)
 	AddSession(s Session) error
 	// Session returns a session by token hash (ErrNotFound if none).
 	Session(tokenSHA256 string) (Session, error)

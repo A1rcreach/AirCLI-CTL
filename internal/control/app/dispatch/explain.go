@@ -31,7 +31,7 @@ func (m *ExplainModule) Name() string { return "explain" }
 
 // Ops is the module's operation table.
 func (m *ExplainModule) Ops() []module.OpDef {
-	return []module.OpDef{{Op: api.OpPolicyExplain, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.explain}}
+	return []module.OpDef{{Op: api.OpPolicyExplain, Class: policy.Self, Effect: module.Read, Resource: module.NoResource, Handler: m.explain}}
 }
 
 func (m *ExplainModule) explain(c *module.Call) (any, error) {
@@ -43,7 +43,7 @@ func (m *ExplainModule) explain(c *module.Call) (any, error) {
 	}
 	subj := c.Caller
 	if p.Subject != "" && p.Subject != subj.User {
-		if !c.Grant.Full() {
+		if !c.Caller.Subject().Admin() {
 			return nil, fault.New(fault.Denied, "explaining another user's decisions requires admin")
 		}
 		s, err := m.Lookup(c.Ctx, p.Subject)

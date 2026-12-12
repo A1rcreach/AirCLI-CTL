@@ -38,12 +38,13 @@
 | `airctl group remove-member GROUP USER [flags]` | --yes | remove a member (admin) |
 | `airctl health [flags]` |  | structured health counters (JSON) |
 | `airctl identity account bind NAME HOST [flags]` | --yes | bind a host account to an account (admin) |
-| `airctl identity account create NAME --role ROLE [flags]` | --host --note --role --yes | create an account (admin) |
+| `airctl identity account create NAME [--role ROLE]... [flags]` | --host --note --role --yes | create an account (admin) |
 | `airctl identity account delete NAME [flags]` | --yes | delete an account and end its sessions (admin) |
 | `airctl identity account disable NAME [flags]` | --yes | disable an account and end its sessions (admin) |
 | `airctl identity account enable NAME [flags]` | --yes | enable an account (admin) |
 | `airctl identity account list [flags]` |  | list accounts (admin) |
-| `airctl identity account set-role NAME ROLE [flags]` | --yes | set an account's role (admin) |
+| `airctl identity account role add NAME ROLE [flags]` | --yes | assign a role to an account (admin) |
+| `airctl identity account role remove NAME ROLE [flags]` | --yes | take a role from an account (admin) |
 | `airctl identity account unbind NAME [flags]` | --yes | remove an account's host binding (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote CTL service (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |

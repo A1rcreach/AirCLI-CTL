@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Role: "admin", Host: "alice"}, {Name: "bob", Role: "member", Host: "bob"}, {Name: "carol", Role: "deployer"}} {
+	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"member"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
 			t.Fatal(err)
 		}
@@ -110,13 +111,13 @@ func named(ctx context.Context, name string, params any) *module.Call {
 func TestResolve(t *testing.T) {
 	m, _ := newModule(t)
 	ctx := context.Background()
-	if s, err := m.ResolveUID(ctx, 0); err != nil || s.User != "root" || s.Role != policy.RoleAdmin {
+	if s, err := m.ResolveUID(ctx, 0); err != nil || s.User != "root" || !slices.Equal(s.Roles, []string{policy.RoleAdmin}) {
 		t.Fatalf("root: %+v %v", s, err)
 	}
 	if s, err := m.ResolveUID(ctx, 900); err == nil {
 		t.Fatalf("the CTL service's own uid resolved: %+v", s)
 	}
-	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || s.Role != "member" || s.Host != "bob" {
+	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Host != "bob" {
 		t.Fatalf("bob: %+v %v", s, err)
 	}
 	if _, err := m.ResolveUID(ctx, 1003); err == nil {
@@ -134,10 +135,10 @@ func TestResolve(t *testing.T) {
 	if _, err := m.bind(named(ctx, "carol", &api.AccountBindParams{Name: "carol", Host: "root"})); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("root bound: %v", err)
 	}
-	if _, err := m.accountCreate(named(ctx, "root", &api.AccountCreateParams{Name: "root", Role: "admin"})); fault.KindOf(err) != fault.Invalid {
+	if _, err := m.accountCreate(named(ctx, "root", &api.AccountCreateParams{Name: "root", Roles: []string{"admin"}})); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("reserved name: %v", err)
 	}
-	if _, err := m.accountCreate(named(ctx, "eve", &api.AccountCreateParams{Name: "eve", Role: "ghost"})); fault.KindOf(err) != fault.NotFound {
+	if _, err := m.accountCreate(named(ctx, "eve", &api.AccountCreateParams{Name: "eve", Roles: []string{"ghost"}})); fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("unknown role: %v", err)
 	}
 }
@@ -172,7 +173,7 @@ func TestLoginAndRepresent(t *testing.T) {
 	}
 	lr := res.(api.LoginResult)
 	s, err := m.Bearer(ctx, lr.Token, did.CTLService, "web")
-	if err != nil || s.User != "carol" || s.Role != "deployer" || s.Delegate != did.CTLService || s.Via != "web" {
+	if err != nil || s.User != "carol" || !slices.Equal(s.Roles, []string{"deployer"}) || s.Delegate != did.CTLService || s.Via != "web" {
 		t.Fatalf("represent: %+v %v", s, err)
 	}
 	if _, err := m.login(call(ctx, module.Caller{Via: ViaCLI}, &api.LoginParams{User: "carol", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {

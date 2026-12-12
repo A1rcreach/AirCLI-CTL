@@ -1,5 +1,5 @@
-// Package teststore opens a real SQLite store in a test's temp directory,
-// seeded like a fresh install (the operator role).
+// Package teststore opens a real daemon SQLite store (airctl.db) in a
+// test's temp directory, as a fresh install creates it.
 package teststore
 
 import (

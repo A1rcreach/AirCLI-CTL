@@ -1,6 +1,7 @@
 package world
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,11 +37,11 @@ func TestWhoami(t *testing.T) {
 	w := New(t)
 	var r api.WhoamiResult
 	w.Must("alice", api.OpIdentityWhoami, struct{}{}, &r)
-	if r.Role != "admin" || r.User != "alice" {
+	if !slices.Equal(r.Roles, []string{"admin"}) || r.User != "alice" {
 		t.Fatalf("%+v", r)
 	}
 	w.Must("bob", api.OpIdentityWhoami, struct{}{}, &r)
-	if r.Role == "admin" {
+	if slices.Contains(r.Roles, "admin") {
 		t.Fatalf("bob is admin: %+v", r)
 	}
 }

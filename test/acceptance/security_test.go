@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 func TestSEC_C1c_WhoamiRoles(t *testing.T) {
 	for user, role := range map[string]string{"alice": "alice", "ops": deployerRole, "bob": "member", "adm1": "admin", "root": "admin"} {
 		w := decode[api.WhoamiResult](t, ok(t, user, "identity", "whoami"))
-		if w.Role != role || w.User != user {
+		if !slices.Equal(w.Roles, []string{role}) || w.User != user {
 			t.Errorf("%s: %+v", user, w)
 		}
 	}

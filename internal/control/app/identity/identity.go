@@ -93,11 +93,26 @@ var viaRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}(:[a-z0-9][a-z0-9._-]{0,31}
 // RootCaller is uid 0 on the local socket: root is not an account and
 // always holds the admin role.
 func RootCaller() module.Caller {
-	return module.Caller{UID: 0, User: did.Root, Role: policy.RoleAdmin, Host: did.Root, Via: ViaCLI}
+	return module.Caller{UID: 0, User: did.Root, Roles: []string{policy.RoleAdmin}, Host: did.Root, Via: ViaCLI}
 }
 
-func callerOf(a port.Account) module.Caller {
-	return module.Caller{UID: a.HostUID, User: a.User, Role: a.Role, Host: a.HostUser}
+func callerOf(a port.Account, roles []string) module.Caller {
+	return module.Caller{UID: a.HostUID, User: a.User, Roles: roles, Host: a.HostUser}
+}
+
+// account reads an account and its roles in one transaction.
+func (m *Module) account(ctx context.Context, get func(r Repo) (port.Account, error)) (port.Account, []string, error) {
+	var a port.Account
+	var roles []string
+	err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		if a, err = get(r); err != nil {
+			return err
+		}
+		roles, err = r.RolesOf(a.User)
+		return err
+	})
+	return a, roles, err
 }
 
 // ResolveUID resolves a local socket peer: uid 0 is root; any other uid
@@ -106,8 +121,7 @@ func (m *Module) ResolveUID(ctx context.Context, uid uint32) (module.Caller, err
 	if uid == 0 {
 		return RootCaller(), nil
 	}
-	var a port.Account
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.AccountByHostUID(uid); return err })
+	a, roles, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.AccountByHostUID(uid) })
 	switch {
 	case errors.Is(err, fault.NotFound):
 		return module.Caller{}, fault.New(fault.Denied, "uid %d is not bound to an account", uid)
@@ -116,7 +130,7 @@ func (m *Module) ResolveUID(ctx context.Context, uid uint32) (module.Caller, err
 	case a.Disabled:
 		return module.Caller{}, fault.New(fault.Denied, "account %s is disabled", a.User)
 	}
-	c := callerOf(a)
+	c := callerOf(a, roles)
 	c.UID, c.Via = uid, ViaCLI
 	return c, nil
 }
@@ -129,24 +143,31 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 	if err := did.ValidName(name, "account"); err != nil {
 		return module.Caller{}, err
 	}
-	var a port.Account
-	if err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err }); err != nil {
+	a, roles, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.Account(name) })
+	if err != nil {
 		return module.Caller{}, fault.New(fault.NotFound, "account %s does not exist", name)
 	}
-	return callerOf(a), nil
+	return callerOf(a, roles), nil
 }
 
 // Members lists the enabled accounts holding a role.
 func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
 	var out []string
 	err := m.Store.Read(ctx, func(r Repo) error {
-		as, err := r.ListAccounts()
-		for _, a := range as {
-			if a.Role == role && !a.Disabled {
-				out = append(out, a.User)
+		users, err := r.RoleHolders(role)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			a, err := r.Account(u)
+			if err != nil {
+				return err
+			}
+			if !a.Disabled {
+				out = append(out, u)
 			}
 		}
-		return err
+		return nil
 	})
 	return out, err
 }
@@ -183,7 +204,11 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 	if err != nil {
 		return module.Caller{}, err
 	}
-	c := callerOf(a)
+	var roles []string
+	if err := m.Store.Read(ctx, func(r Repo) error { var err error; roles, err = r.RolesOf(a.User); return err }); err != nil {
+		return module.Caller{}, err
+	}
+	c := callerOf(a, roles)
 	c.Delegate, c.Via = delegate, via
 	return c, nil
 }
@@ -264,22 +289,22 @@ func (m *Module) Ops() []module.OpDef {
 	}
 	local := module.Write
 	ops := []module.OpDef{
-		{Op: api.OpIdentityWhoami, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
-		{Op: api.OpIdentityLogin, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.login},
-		{Op: api.OpIdentityLogout, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
+		{Op: api.OpIdentityWhoami, Class: policy.Self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
+		{Op: api.OpIdentityLogin, Class: policy.Entry, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.login},
+		{Op: api.OpIdentityLogout, Class: policy.Entry, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
 		{Op: api.OpIdentityPasswd, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: user, Handler: m.passwd},
 		// begin/confirm act only on the caller's own account
-		{Op: api.OpIdentityTOTPBegin, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
-		{Op: api.OpIdentityTOTPConfirm, Class: policy.PublicRead, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
+		{Op: api.OpIdentityTOTPBegin, Class: policy.Self, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
+		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
 		{Op: api.OpIdentityTOTPDisable, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
 	}
 	return append(append(ops, m.accountOps()...), m.oidcOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {
-	r := api.WhoamiResult{UID: c.Caller.UID, User: c.Caller.User, Role: c.Caller.Role, Host: c.Caller.Host,
+	r := api.WhoamiResult{UID: c.Caller.UID, User: c.Caller.User, Roles: c.Caller.Roles, Host: c.Caller.Host,
 		Delegate: c.Caller.Delegate, Via: c.Caller.Via}
-	r.Unread = m.Inbox.Unread(c.Ctx, c.Caller, c.Grant.Full())
+	r.Unread = m.Inbox.Unread(c.Ctx, c.Caller, c.Caller.Subject().Admin())
 	return r, nil
 }
 

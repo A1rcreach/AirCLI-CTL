@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	}
 	var who api.WhoamiResult
 	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil ||
-		who.User != "probe-svc" || who.Role != "member" || who.Via != "oidc" {
+		who.User != "probe-svc" || !slices.Equal(who.Roles, []string{"member"}) || who.Via != "oidc" {
 		t.Fatalf("whoami with the access token: %+v %v", who, err)
 	}
 	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list"))

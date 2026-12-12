@@ -148,33 +148,34 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpIdentityWhoami:           {New: p[Empty]()},
-	OpIdentityLogin:            {New: p[LoginParams](), Sensitive: true},
-	OpIdentityTOTPBegin:        {New: p[Empty]()},
-	OpIdentityTOTPConfirm:      {New: p[TOTPCodeParams](), Sensitive: true},
-	OpIdentityTOTPDisable:      {New: p[TOTPDisableParams](), Sensitive: true},
-	OpIdentityLogout:           {New: p[LogoutParams](), Sensitive: true},
-	OpIdentityPasswd:           {New: p[PasswdParams](), Sensitive: true},
-	OpIdentityAccountList:      {New: p[Empty]()},
-	OpIdentityAccountCreate:    {New: p[AccountCreateParams]()},
-	OpIdentityAccountDelete:    {New: p[NameParams]()},
-	OpIdentityAccountDisable:   {New: p[NameParams]()},
-	OpIdentityAccountEnable:    {New: p[NameParams]()},
-	OpIdentityAccountSetRole:   {New: p[AccountRoleParams]()},
-	OpIdentityAccountBind:      {New: p[AccountBindParams]()},
-	OpIdentityAccountUnbind:    {New: p[NameParams]()},
-	OpIdentityOIDCDiscovery:    {New: p[Empty]()},
-	OpIdentityOIDCJWKS:         {New: p[Empty]()},
-	OpIdentityOIDCAuthorize:    {New: p[OIDCAuthorizeParams]()},
-	OpIdentityOIDCToken:        {New: p[OIDCTokenParams](), Sensitive: true},
-	OpIdentityOIDCClientList:   {New: p[Empty]()},
-	OpIdentityOIDCClientCreate: {New: p[OIDCClientCreateParams]()},
-	OpIdentityOIDCClientDelete: {New: p[NameParams]()},
-	OpIdentityOIDCKeyList:      {New: p[OIDCKeyListParams]()},
-	OpIdentityOIDCKeyRotate:    {New: p[OIDCKeyRotateParams]()},
-	OpSystemHealth:             {New: p[Empty]()},
-	OpSystemStatus:             {New: p[Empty]()},
-	OpSystemEvents:             {New: p[EventsParams](), Stream: true},
+	OpIdentityWhoami:            {New: p[Empty]()},
+	OpIdentityLogin:             {New: p[LoginParams](), Sensitive: true},
+	OpIdentityTOTPBegin:         {New: p[Empty]()},
+	OpIdentityTOTPConfirm:       {New: p[TOTPCodeParams](), Sensitive: true},
+	OpIdentityTOTPDisable:       {New: p[TOTPDisableParams](), Sensitive: true},
+	OpIdentityLogout:            {New: p[LogoutParams](), Sensitive: true},
+	OpIdentityPasswd:            {New: p[PasswdParams](), Sensitive: true},
+	OpIdentityAccountList:       {New: p[Empty]()},
+	OpIdentityAccountCreate:     {New: p[AccountCreateParams]()},
+	OpIdentityAccountDelete:     {New: p[NameParams]()},
+	OpIdentityAccountDisable:    {New: p[NameParams]()},
+	OpIdentityAccountEnable:     {New: p[NameParams]()},
+	OpIdentityAccountRoleAdd:    {New: p[AccountRoleParams]()},
+	OpIdentityAccountRoleRemove: {New: p[AccountRoleParams]()},
+	OpIdentityAccountBind:       {New: p[AccountBindParams]()},
+	OpIdentityAccountUnbind:     {New: p[NameParams]()},
+	OpIdentityOIDCDiscovery:     {New: p[Empty]()},
+	OpIdentityOIDCJWKS:          {New: p[Empty]()},
+	OpIdentityOIDCAuthorize:     {New: p[OIDCAuthorizeParams]()},
+	OpIdentityOIDCToken:         {New: p[OIDCTokenParams](), Sensitive: true},
+	OpIdentityOIDCClientList:    {New: p[Empty]()},
+	OpIdentityOIDCClientCreate:  {New: p[OIDCClientCreateParams]()},
+	OpIdentityOIDCClientDelete:  {New: p[NameParams]()},
+	OpIdentityOIDCKeyList:       {New: p[OIDCKeyListParams]()},
+	OpIdentityOIDCKeyRotate:     {New: p[OIDCKeyRotateParams]()},
+	OpSystemHealth:              {New: p[Empty]()},
+	OpSystemStatus:              {New: p[Empty]()},
+	OpSystemEvents:              {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams]()},
 	OpServiceUpdate:         {New: p[ServiceUpdateParams]()},
@@ -569,11 +570,11 @@ type PolicyExplainParams struct {
 // ---- results ----
 
 type WhoamiResult struct {
-	UID    uint32 `json:"uid"`
-	User   string `json:"user"` // account name (root, ctl-service)
-	Role   string `json:"role"`
-	Host   string `json:"host,omitempty"` // bound host account
-	Unread int64  `json:"unread"`         // unread notifications
+	UID    uint32   `json:"uid"`
+	User   string   `json:"user"` // account name (root, ctl-service)
+	Roles  []string `json:"roles"`
+	Host   string   `json:"host,omitempty"` // bound host account
+	Unread int64    `json:"unread"`         // unread notifications
 	// Delegate is the account that acted for User ("" = direct); Via is
 	// the channel the request named.
 	Delegate string `json:"delegate,omitempty"`

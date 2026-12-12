@@ -1,7 +1,7 @@
 // Package policy owns the access policy: the custom roles and their
 // permissions (policy.show, policy.role.create/delete, policy.grant,
 // policy.revoke). The built-in roles admin and member are not stored.
-// Which role an account holds belongs to app/identity; deciding access
+// Which roles an account holds belongs to app/identity; deciding access
 // belongs to control/app/authz.
 package policy
 
@@ -23,7 +23,7 @@ import (
 )
 
 // Repo is what the module persists: the custom roles and permissions,
-// and the accounts holding a role that is deleted.
+// and who holds a role that is to be deleted.
 type Repo interface {
 	port.PolicyRepo
 	port.IdentityRepo
@@ -146,32 +146,22 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 	return api.OpResult{Message: "role " + p.Name + " created"}, nil
 }
 
-// roleDelete deletes a custom role and its permissions and moves its
-// holders to the member role, in one transaction.
+// roleDelete deletes a custom role and its permissions; a role still
+// assigned to an account is refused (take it away first).
 func (m *Module) roleDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
 	if err := customRole(p.Name); err != nil {
 		return nil, err
 	}
-	now := m.Env.Now().Unix()
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
-		if err := tx.DeleteRole(p.Name); err != nil {
-			return err
-		}
-		as, err := tx.ListAccounts()
+		holders, err := tx.RoleHolders(p.Name)
 		if err != nil {
 			return err
 		}
-		for _, a := range as {
-			if a.Role != p.Name {
-				continue
-			}
-			a.Role, a.UpdatedAt = policy.RoleMember, now
-			if err := tx.PutAccount(a); err != nil {
-				return err
-			}
+		if len(holders) > 0 {
+			return fault.New(fault.Conflict, "role %s is assigned to %s: remove it from them first", p.Name, strings.Join(holders, ", "))
 		}
-		return nil
+		return tx.DeleteRole(p.Name)
 	}); err != nil {
 		return nil, err
 	}
@@ -192,8 +182,8 @@ func (m *Module) grant(c *module.Call) (any, error) {
 		return nil, err
 	}
 	for _, op := range ops {
-		if !policy.Delegable(classes, op) {
-			return nil, fault.New(fault.Invalid, "%s cannot be permitted to a role: only service operations can", op)
+		if err := policy.CheckDelegable(classes, op); err != nil {
+			return nil, fault.New(fault.Invalid, "%v", err)
 		}
 	}
 	for _, n := range p.Services {

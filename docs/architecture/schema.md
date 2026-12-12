@@ -210,7 +210,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | secret.set ★ / secret.rotate ★ | AdminOnly（不可下放） | W | S | secret |
 | secret.list ★ / secret.show ★ | AdminOnly | | | secret |
 | secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
-| notify.list ★ / notify.count ★ | PublicRead（Scope=own/full） | | | none |
+| notify.list ★ / notify.count ★ | Self（admin 另见 admins 受众） | | | none |
 | notify.read ★ / notify.unread ★ / notify.read_all ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
 | user.* / group.* | AdminOnly（list/show 为 PublicRead） | W | | user/group |
 | sshkey.list | SelfOrAdmin | | | sshkey |
@@ -220,15 +220,15 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | apt.install | AdminOnly | W | | system |
 | audit.exec.list / verify / flush | AdminOnly | | | system |
 | policy.show / role.create / role.delete ★ | AdminOnly（不可下放） | W | | system |
-| identity.account.list / create / delete / disable / enable / set_role / bind / unbind | AdminOnly（Local；delete、disable、set_role、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
+| identity.account.list / create / delete / disable / enable / role.add / role.remove / bind / unbind | AdminOnly（Local；delete、disable、role.add、role.remove、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
-| identity.whoami | PublicRead | | | 任意 |
+| identity.whoami | Self | | | 任意 |
 | identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
 | identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
 | gateway.site.list | PublicRead | | | system |
 | gateway.site.set | AdminOnly（click） | W | | system |
 | gateway.site.delete / gateway.apply | AdminOnly（hold；apply 经 Caddy 管理接口校验并热加载） | W | | system |
-| policy.explain ★ | PublicRead（只能解释自己；admin 可 `--subject`） | | | 任意 |
+| policy.explain ★ | Self（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
 

@@ -53,10 +53,10 @@ func (c Confirm) Token(op api.Op) string {
 // Caller is who a request runs for, as the entry resolved it.
 type Caller struct {
 	// UID is the host uid of the account (0 when unbound or root).
-	UID  uint32
-	User string // account name
-	Role string
-	Host string // bound host user
+	UID   uint32
+	User  string   // account name
+	Roles []string // the roles assigned to the account
+	Host  string   // bound host user
 	// Delegate is the entry that presented the account ("ctl-service"
 	// for the web console, "remote-cli"; empty on ctl.sock).
 	Delegate string
@@ -66,7 +66,7 @@ type Caller struct {
 
 // Subject is the caller as policy sees it.
 func (c Caller) Subject() policy.Subject {
-	return policy.Subject{User: c.User, Role: c.Role, Host: c.Host}
+	return policy.Subject{User: c.User, Roles: c.Roles, Host: c.Host}
 }
 
 // Grant is the authorization a call runs under.

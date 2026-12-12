@@ -54,8 +54,8 @@ func (m *Module) Ops() []module.OpDef {
 		return policy.Resource{Kind: policy.Notification, Name: s.User, Owner: s.User}, nil
 	}
 	return []module.OpDef{
-		{Op: api.OpNotifyList, Class: policy.PublicRead, Effect: module.Read, Resource: self, Handler: m.list},
-		{Op: api.OpNotifyCount, Class: policy.PublicRead, Effect: module.Read, Resource: self, Handler: m.count},
+		{Op: api.OpNotifyList, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.list},
+		{Op: api.OpNotifyCount, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.count},
 		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(true)},
 		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(false)},
 		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.markAll},
@@ -130,7 +130,7 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 }
 
 func reader(c *module.Call) port.NotifyReader {
-	return port.NotifyReader{User: c.Caller.User, Role: c.Caller.Role, Admin: c.Grant.Full()}
+	return port.NotifyReader{User: c.Caller.User, Roles: c.Caller.Roles, Admin: c.Caller.Subject().Admin()}
 }
 
 // Unread counts the subject's unread notifications (for whoami).
@@ -138,7 +138,7 @@ func (in *Inbox) Unread(ctx context.Context, s module.Caller, admin bool) int64 
 	var unread int64
 	_ = in.Store.Read(ctx, func(tx Repo) error {
 		var err error
-		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.User, Role: s.Role, Admin: admin})
+		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.User, Roles: s.Roles, Admin: admin})
 		return err
 	})
 	return unread

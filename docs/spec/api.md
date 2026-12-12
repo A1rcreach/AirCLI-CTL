@@ -29,10 +29,13 @@
 
 | 类别 | 判定 |
 |---|---|
-| `public-read` | 任何本地账户；结果按资源可见范围裁剪（自己的 / 公开的），admin 全部可见 |
-| `admin-only` | 主体角色为内置 `admin`（本机 root 固定为 `admin`） |
+| `entry` | 入口在认出账号之前的表单（登录、登出、OIDC 发现/JWKS/令牌端点），匿名也可以 |
+| `self` | 只作用于调用者自己的操作；任何已登录账号都可以（包括没有角色的账号），永远不能放进角色 |
+| `public-read` | 持有任一角色的账号；结果按资源可见范围裁剪（自己的 / 公开的），admin 全部可见 |
+| `admin-only` | 主体的角色里有内置 `admin`（本机 root 固定为 `admin`） |
 | `self-or-admin` | 资源属主（未指定目标时即调用者）或 admin |
-| `service-op` | admin，或调用者所在组有匹配的 group grant（选择器 + op 列表）；数据库首次创建时播种 ops 组对普通服务的 start/stop/restart/backup 与 `monitor.check`（`install.OpsGrant`） |
+| `service-op` | admin，或调用者任一自定义角色有匹配的权限（选择器 + op 列表，多个角色取并集）；不预置任何自定义角色 |
+| `link-only` | 只由 CTL 服务经链路发出，从不代账号 |
 
 写操作分两种：
 
@@ -95,36 +98,37 @@
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写 | `{group, user}` |
 | `identity.account.bind` | admin-only | 写 | `{name, host}` |
-| `identity.account.create` | admin-only | 写 | `{name, role, host, note}` |
+| `identity.account.create` | admin-only | 写 | `{name, roles, host, note}` |
 | `identity.account.delete` | admin-only | 写 | `{name}` |
 | `identity.account.disable` | admin-only | 写 | `{name}` |
 | `identity.account.enable` | admin-only | 写 | `{name}` |
 | `identity.account.list` | admin-only |  | `{}` |
-| `identity.account.set_role` | admin-only | 写 | `{name, role}` |
+| `identity.account.role.add` | admin-only | 写 | `{name, role}` |
+| `identity.account.role.remove` | admin-only | 写 | `{name, role}` |
 | `identity.account.unbind` | admin-only | 写 | `{name}` |
-| `identity.login` | public-read | 写 敏感 | `{user, password, totp}` |
-| `identity.logout` | public-read | 写 敏感 | `{token}` |
-| `identity.oidc.authorize` | public-read | 写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
+| `identity.login` | entry | 写 敏感 | `{user, password, totp}` |
+| `identity.logout` | entry | 写 敏感 | `{token}` |
+| `identity.oidc.authorize` | self | 写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
 | `identity.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, account, public, note}` |
 | `identity.oidc.client.delete` | admin-only | 写 | `{name}` |
 | `identity.oidc.client.list` | admin-only |  | `{}` |
-| `identity.oidc.discovery` | public-read |  | `{}` |
-| `identity.oidc.jwks` | public-read |  | `{}` |
+| `identity.oidc.discovery` | entry |  | `{}` |
+| `identity.oidc.jwks` | entry |  | `{}` |
 | `identity.oidc.key.list` | admin-only |  | `{alg}` |
 | `identity.oidc.key.rotate` | admin-only | 写 | `{alg}` |
-| `identity.oidc.token` | public-read | 写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
+| `identity.oidc.token` | entry | 写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
 | `identity.passwd` | self-or-admin | 写 敏感 | `{user, password}` |
-| `identity.totp.begin` | public-read | 写 | `{}` |
-| `identity.totp.confirm` | public-read | 写 敏感 | `{code}` |
+| `identity.totp.begin` | self | 写 | `{}` |
+| `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | self-or-admin | 写 敏感 | `{user, code}` |
-| `identity.whoami` | public-read |  | `{}` |
+| `identity.whoami` | self |  | `{}` |
 | `monitor.findings` | admin-only |  | `{open}` |
-| `notify.count` | public-read |  | `{}` |
-| `notify.list` | public-read |  | `{unread_only, topic, severity, before_id, limit}` |
+| `notify.count` | self |  | `{}` |
+| `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
 | `notify.read` | self-or-admin | 写 | `{ids}` |
 | `notify.read_all` | self-or-admin | 写 | `{}` |
 | `notify.unread` | self-or-admin | 写 | `{ids}` |
-| `policy.explain` | public-read |  | `{subject, op, resource}` |
+| `policy.explain` | self |  | `{subject, op, resource}` |
 | `policy.grant` | admin-only | 写 | `{group, ops, services, kinds, allow_privileged, note}` |
 | `policy.revoke` | admin-only | 写 | `{id}` |
 | `policy.role.create` | admin-only | 写 | `{name, note}` |

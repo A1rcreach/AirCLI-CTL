@@ -52,10 +52,10 @@ func (m *Module) oidcOps() []module.OpDef {
 	}
 	local, click, hold := module.Write, module.ConfirmClick, module.ConfirmHold
 	return []module.OpDef{
-		{Op: api.OpIdentityOIDCDiscovery, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcDiscovery},
-		{Op: api.OpIdentityOIDCJWKS, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcJWKS},
-		{Op: api.OpIdentityOIDCAuthorize, Class: policy.PublicRead, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcAuthorize},
-		{Op: api.OpIdentityOIDCToken, Class: policy.PublicRead, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcToken},
+		{Op: api.OpIdentityOIDCDiscovery, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcDiscovery},
+		{Op: api.OpIdentityOIDCJWKS, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcJWKS},
+		{Op: api.OpIdentityOIDCAuthorize, Class: policy.Self, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcAuthorize},
+		{Op: api.OpIdentityOIDCToken, Class: policy.Entry, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcToken},
 		{Op: api.OpIdentityOIDCClientList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.oidcClientList},
 		{Op: api.OpIdentityOIDCClientCreate, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.oidcClientCreate},
 		{Op: api.OpIdentityOIDCClientDelete, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.oidcClientDelete},
@@ -353,11 +353,9 @@ func (m *Module) oidcToken(c *module.Call) (any, error) {
 	default:
 		return nil, oidcError("unsupported_grant_type")
 	}
-	a, err := m.usable(c.Ctx, claims.Subject)
-	if err != nil {
+	if _, err := m.usable(c.Ctx, claims.Subject); err != nil {
 		return nil, oidcError("invalid_grant")
 	}
-	claims.Role = a.Role
 	alg, err := oidc.ParseAlg(cl.SignAlg)
 	if err != nil {
 		return nil, fmt.Errorf("client %s: %w", cl.ID, err)

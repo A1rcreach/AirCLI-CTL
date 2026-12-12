@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3292
+      "loc": 3301
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3196
+      "loc": 3201
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4095
+      "loc": 4122
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1306
+      "loc": 1317
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7218
+      "loc": 7289
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15017
+      "loc": 15084
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3312
+      "loc": 3323
     },
     {
       "level": 7,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2427,
+      "loc": 2432,
       "testLoc": 135,
       "files": [
         {
@@ -729,7 +729,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 128
+          "loc": 132
         },
         {
           "name": "link.go",
@@ -741,7 +741,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1230
+          "loc": 1231
         },
         {
           "name": "plan.go",
@@ -1234,7 +1234,7 @@
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
       "loc": 482,
-      "testLoc": 392,
+      "testLoc": 430,
       "files": [
         {
           "name": "archtest.go",
@@ -1281,12 +1281,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2008,
+      "loc": 2019,
       "testLoc": 122,
       "files": [
         {
           "name": "commands.go",
-          "loc": 718
+          "loc": 729
         },
         {
           "name": "monitor.go",
@@ -1452,8 +1452,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1590,
-      "testLoc": 128,
+      "loc": 1661,
+      "testLoc": 219,
       "files": [
         {
           "name": "account.go",
@@ -1465,7 +1465,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 366
+          "loc": 431
         },
         {
           "name": "monitor.go",
@@ -1473,7 +1473,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 209
+          "loc": 211
         },
         {
           "name": "secret.go",
@@ -1485,7 +1485,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 230
+          "loc": 234
         },
         {
           "name": "sshkey.go",
@@ -1572,13 +1572,13 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the permissions of the custom roles.",
-      "loc": 40,
+      "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the permissions of the custom roles the caller holds (their union).",
+      "loc": 41,
       "testLoc": 0,
       "files": [
         {
           "name": "authz.go",
-          "loc": 40
+          "loc": 41
         }
       ],
       "imports": 4,
@@ -1687,20 +1687,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1218,
-      "testLoc": 844,
+      "loc": 1294,
+      "testLoc": 846,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 176
+          "loc": 229
         },
         {
           "name": "identity.go",
-          "loc": 478
+          "loc": 503
         },
         {
           "name": "oidc.go",
-          "loc": 564
+          "loc": 562
         }
       ],
       "imports": 8,
@@ -1809,12 +1809,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
-      "loc": 234,
+      "loc": 224,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 234
+          "loc": 224
         }
       ],
       "imports": 7,
@@ -2153,7 +2153,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 390,
+      "loc": 389,
       "testLoc": 227,
       "files": [
         {
@@ -2162,7 +2162,7 @@
         },
         {
           "name": "oidc.go",
-          "loc": 128
+          "loc": 127
         }
       ],
       "imports": 0,
@@ -2179,12 +2179,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 305,
-      "testLoc": 76,
+      "loc": 333,
+      "testLoc": 150,
       "files": [
         {
           "name": "access.go",
-          "loc": 296
+          "loc": 324
         },
         {
           "name": "role.go",
@@ -2353,7 +2353,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 585,
+      "loc": 596,
       "testLoc": 0,
       "files": [
         {
@@ -2370,7 +2370,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 144
+          "loc": 155
         },
         {
           "name": "ids.go",
@@ -2432,7 +2432,7 @@
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
       "loc": 1159,
-      "testLoc": 455,
+      "testLoc": 456,
       "files": [
         {
           "name": "config.go",
@@ -3223,7 +3223,7 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package teststore opens a real SQLite store in a test's temp directory, seeded like a fresh install (the operator role).",
+      "doc": "Package teststore opens a real daemon SQLite store (airctl.db) in a test's temp directory, as a fresh install creates it.",
       "loc": 28,
       "testLoc": 0,
       "files": [
@@ -3246,12 +3246,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 479,
-      "testLoc": 3651,
+      "loc": 488,
+      "testLoc": 3773,
       "files": [
         {
           "name": "world.go",
-          "loc": 479
+          "loc": 488
         }
       ],
       "imports": 29,
@@ -5213,8 +5213,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38645,
-    "testLoc": 11435,
+    "loc": 38846,
+    "testLoc": 11763,
     "edges": 474,
     "violations": 0,
     "unassigned": 0

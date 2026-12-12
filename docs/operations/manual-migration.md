@@ -216,7 +216,7 @@ DROP TABLE identity_accounts_old;
 DELETE FROM identity_sessions;
 ```
 
-3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account set-role NAME admin`；旧 `ops` 组成员先 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role NAME R`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `set-role`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
+3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account role add NAME admin`；旧 `ops` 组成员先 `airctl policy role create R` + `airctl policy grant R …` 再 `role add NAME R`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `role add`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
 4. `airctl identity account list` 核对；`airctl policy explain --subject NAME OP 资源` 抽查。
 
 ### 7.6 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -107,7 +108,7 @@ func TestRemoteEntry(t *testing.T) {
 		t.Fatalf("stale session: %+v", resp)
 	}
 	want := []module.Caller{{Delegate: did.RemoteCLI, Via: ViaRemote}, {User: "alice", Delegate: did.RemoteCLI, Via: ViaRemote}}
-	if len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
+	if len(seen) != 2 || !reflect.DeepEqual(seen, want) {
 		t.Fatalf("callers: %+v", seen)
 	}
 	if resp := roundTrip(c, api.Request{ID: "4", Op: api.OpIdentityWhoami, Via: "web"}); resp.Error == nil || resp.Error.Code != api.CodeInvalid {

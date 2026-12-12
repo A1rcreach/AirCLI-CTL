@@ -29,10 +29,10 @@ func TestCTLSockUnboundUIDRejected(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
 	if err := db.Write(ctx, func(tx port.Tx) error {
-		if err := tx.PutAccount(port.Account{User: "alice", Role: "member", HostUser: "alice", HostUID: 1000}); err != nil {
+		if err := tx.PutAccount(port.Account{User: "alice", HostUser: "alice", HostUID: 1000}); err != nil {
 			return err
 		}
-		return tx.PutAccount(port.Account{User: "carol", Role: "member", HostUser: "carol", HostUID: 1001, Disabled: true})
+		return tx.PutAccount(port.Account{User: "carol", HostUser: "carol", HostUID: 1001, Disabled: true})
 	}); err != nil {
 		t.Fatal(err)
 	}

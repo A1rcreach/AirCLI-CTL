@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -147,7 +148,7 @@ func TestCTLServiceAPISocketPrivate(t *testing.T) {
 	if !strings.Contains(out, "permission denied") {
 		t.Fatalf("bob on api.sock: %v %s", err, out)
 	}
-	if w := decode[api.WhoamiResult](t, ok(t, "root", "identity", "whoami")); w.Role != "admin" {
+	if w := decode[api.WhoamiResult](t, ok(t, "root", "identity", "whoami")); !slices.Equal(w.Roles, []string{"admin"}) {
 		t.Fatalf("root whoami (ctl.sock): %+v", w)
 	}
 	if h := decode[api.HealthResult](t, ok(t, "root", "health")); h.AuditChain != "ok" {

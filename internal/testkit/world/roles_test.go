@@ -1,0 +1,121 @@
+package world
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+func rolesOf(t *testing.T, w *World, name string) []string {
+	t.Helper()
+	var as []api.AccountInfo
+	w.Must("alice", api.OpIdentityAccountList, api.Empty{}, &as)
+	for _, a := range as {
+		if a.Name == name {
+			return a.Roles
+		}
+	}
+	t.Fatalf("no account %s", name)
+	return nil
+}
+
+// TestRoleUnionOfAssignments: an account holds any number of roles and
+// the union of their permissions applies; removing a role takes its
+// permissions away on the next request; a role still held is not
+// deleted.
+func TestRoleUnionOfAssignments(t *testing.T) {
+	w := New(t)
+	installPlain(t, w, "web")
+	w.Grant("stopper", "service.stop")
+	w.Grant("restarter", "service.restart")
+	role := func(op api.Op, r string) {
+		t.Helper()
+		w.Must("root", op, api.AccountRoleParams{Name: "ops", Role: r}, nil)
+	}
+	allowed := func(op api.Op) bool {
+		t.Helper()
+		err := w.As("ops", op, api.NameParams{Name: "web"}, nil)
+		if err != nil && Code(err) != api.CodeDenied {
+			t.Fatalf("%s: %v", op, err)
+		}
+		return err == nil
+	}
+	role(api.OpIdentityAccountRoleAdd, "stopper")
+	role(api.OpIdentityAccountRoleAdd, "restarter")
+	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"member", "restarter", "stopper"}) {
+		t.Fatalf("roles %v", got)
+	}
+	if !allowed(api.OpServiceRestart) || !allowed(api.OpServiceStop) {
+		t.Fatal("the union of two roles does not apply")
+	}
+	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
+	if allowed(api.OpServiceUninstall) {
+		t.Fatal("a permission no role holds applied")
+	}
+	if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "stopper"}, nil); Code(err) != api.CodeConflict {
+		t.Errorf("second add: %v", err)
+	}
+	if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "ghost"}, nil); Code(err) != api.CodeNotFound {
+		t.Errorf("unknown role: %v", err)
+	}
+	if err := w.As("alice", api.OpPolicyRoleDelete, api.NameParams{Name: "stopper"}, nil); Code(err) != api.CodeConflict {
+		t.Errorf("deleted a role still held: %v", err)
+	}
+	role(api.OpIdentityAccountRoleRemove, "stopper")
+	if allowed(api.OpServiceStop) || !allowed(api.OpServiceRestart) {
+		t.Fatal("the removed role still applies, or the other one stopped")
+	}
+	if err := w.As("root", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "stopper"}, nil); Code(err) != api.CodeNotFound {
+		t.Errorf("remove of a role not held: %v", err)
+	}
+	w.Must("alice", api.OpPolicyRoleDelete, api.NameParams{Name: "stopper"}, nil)
+	if err := w.As("bob", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}, nil); Code(err) != api.CodeDenied {
+		t.Errorf("a member assigned itself admin: %v", err)
+	}
+}
+
+// TestNoRoleOnlySelf: an account holding no role reaches only what acts
+// on itself (class self) and its own resources; public reads and
+// service operations need a role.
+func TestNoRoleOnlySelf(t *testing.T) {
+	w := New(t)
+	installPlain(t, w, "web")
+	w.Accounts.AddUser("nora")
+	w.Account("nora", "", "nora")
+	var who api.WhoamiResult
+	w.Must("nora", api.OpIdentityWhoami, api.Empty{}, &who)
+	if who.User != "nora" || len(who.Roles) != 0 {
+		t.Fatalf("whoami %+v", who)
+	}
+	w.Must("nora", api.OpNotifyCount, api.Empty{}, nil)
+	for _, op := range []api.Op{api.OpServiceStatus, api.OpServiceStop} {
+		if err := w.As("nora", op, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
+			t.Errorf("%s without a role: %v", op, err)
+		}
+	}
+	if err := w.As("nora", api.OpSystemHealth, api.Empty{}, nil); Code(err) != api.CodeDenied {
+		t.Errorf("a public read without a role: %v", err)
+	}
+	ex := explain(t, w, "nora", "", "service.status", "web")
+	if ex.Decision.Allow || ex.Decision.Rule != "no-role" {
+		t.Errorf("explain %+v", ex.Decision)
+	}
+	if ex := explain(t, w, "nora", "", "sshkey.list", "nora"); !ex.Decision.Allow || ex.Decision.Rule != "builtin:self" {
+		t.Errorf("own resource: %+v", ex.Decision)
+	}
+}
+
+// A self operation acts on the calling account and is never part of a
+// role: the policy module refuses to permit one.
+func TestSelfOpNeverPermitted(t *testing.T) {
+	w := New(t)
+	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "r"}, nil)
+	for _, op := range []string{"identity.whoami", "notify.list", "policy.explain", "identity.totp.begin"} {
+		err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "r", Ops: []string{op}}, nil)
+		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "never part of a role") {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+}

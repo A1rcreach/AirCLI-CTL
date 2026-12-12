@@ -17,7 +17,7 @@
               └─ adapter：SQLite、D-Bus systemd、openat2 文件系统、inotify、降权子进程、固定 argv 的外部命令
 ```
 
-- 身份只来自 SO_PEERCRED。授权类别（public-read / admin-only / self-or-admin / service-op / internal-only）每个 op 恰好一条；group grant 让某个组对选择器匹配的服务执行指定操作（数据库首次创建时播种 `install.OpsGrant`：ops 组对普通服务可 start/stop/restart/backup，以及 `monitor.check`）。
+- 身份只来自 SO_PEERCRED。授权类别（entry / self / public-read / admin-only / self-or-admin / service-op / link-only）每个 op 恰好一条；group grant 让某个组对选择器匹配的服务执行指定操作（数据库首次创建时播种 `install.OpsGrant`：ops 组对普通服务可 start/stop/restart/backup，以及 `monitor.check`）。
 - 不存在任何 airctl 的 sudoers 规则；客户端不经 sudo。用户的 sudo 授权（`user sudo grant`）是被管理的对象，不是 airctl 的提权通道。
 - systemd 只经 D-Bus；不解析 systemctl 输出；不使用 `sh -c`；外部命令只经 `primitive/execx`（固定 argv、清空环境）。
 - 以用户身份触碰的文件（`authorized_keys`、服务目录打包、通知页面）在降权子进程或调用者自己的进程里完成；路径用 openat2（`RESOLVE_BENEATH|NO_SYMLINKS|NO_XDEV|NO_MAGICLINKS`）逐级打开。

@@ -1,9 +1,10 @@
 // Package policy is the CTL service's authorization: who may perform
 // which operation on what (refactor-plan T-08: every account request is
 // decided here, the daemon only checks the link). It is the policy the
-// daemon used to evaluate, moved as is: built-in classes per operation,
-// the built-in roles admin and member, and the permissions of custom
-// roles over service operations. Pure: the caller loads the permissions
+// daemon used to evaluate: built-in classes per operation, the built-in
+// roles admin and member, and the permissions of custom roles over
+// service operations; an account holds any number of roles and their
+// union applies. Pure: the caller loads the permissions
 // and the facts of the target (access.describe for daemon-owned targets).
 package policy
 
@@ -17,23 +18,27 @@ import (
 type Class int
 
 const (
-	PublicRead  Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
+	Entry       Class = iota + 1 // the entries' forms before an account is known (sign-in, OIDC endpoints): anyone
+	Self                         // acts only on the calling account itself: any signed-in account, never part of a role
+	PublicRead                   // holders of any role; Scope from the resource (own/public), admin full
 	AdminOnly                    // admin only
 	SelfOrAdmin                  // the resource owner or admin
 	ServiceOp                    // admin, or a role permission on the service(s)
 	LinkOnly                     // the CTL service's own link requests (plans): never for an account
 )
 
+var classNames = [...]string{"", "entry", "self", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}
+
 func (c Class) String() string {
-	if c < PublicRead || c > LinkOnly {
+	if c < Entry || c > LinkOnly {
 		return "invalid"
 	}
-	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}[c]
+	return classNames[c]
 }
 
 // ParseClass is the class a name (String) stands for.
 func ParseClass(s string) (Class, bool) {
-	for c := PublicRead; c <= LinkOnly; c++ {
+	for c := Entry; c <= LinkOnly; c++ {
 		if c.String() == s {
 			return c, true
 		}
@@ -44,19 +49,29 @@ func ParseClass(s string) (Class, bool) {
 // Delegable reports whether a permission may name operations of the class.
 func (c Class) Delegable() bool { return c == ServiceOp }
 
-// Delegable reports whether op (or every op of a "prefix.*" wildcard that
-// exists) may be granted to a custom role.
-func Delegable(classes map[string]Class, op string) bool {
+// CheckDelegable checks that op (or every op of a "prefix.*" wildcard
+// that exists) may be permitted to a role: only service operations can.
+// A self operation acts on the calling account itself and is never part
+// of any role.
+func CheckDelegable(classes map[string]Class, op string) error {
 	if prefix, ok := strings.CutSuffix(op, "*"); ok && strings.HasSuffix(prefix, ".") {
 		for o, c := range classes {
 			if strings.HasPrefix(o, prefix) && len(o) > len(prefix) && c.Delegable() {
-				return true
+				return nil
 			}
 		}
-		return false
+		return fmt.Errorf("%s selects no service operation", op)
 	}
 	c, ok := classes[op]
-	return ok && c.Delegable()
+	switch {
+	case !ok:
+		return fmt.Errorf("unknown operation %s", op)
+	case c == Self:
+		return fmt.Errorf("%s acts only on the calling account (class self): it is never part of a role", op)
+	case !c.Delegable():
+		return fmt.Errorf("%s is class %s: only service operations can be permitted to a role", op, c)
+	}
+	return nil
 }
 
 // Built-in roles.
@@ -70,10 +85,13 @@ func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMem
 
 // Subject is the account a request runs for.
 type Subject struct {
-	User string // account name
-	Role string
-	Host string // bound host user ("" = unbound)
+	User  string   // account name ("" = not signed in)
+	Roles []string // the roles assigned to the account (their union applies)
+	Host  string   // bound host user ("" = unbound)
 }
+
+// Admin reports whether the subject holds the admin role.
+func (s Subject) Admin() bool { return slices.Contains(s.Roles, RoleAdmin) }
 
 // Resource kinds.
 const (
@@ -200,44 +218,56 @@ func notPlainWhy(f Facts) string {
 
 func deny(rule, reason string) Decision { return Decision{Allow: false, Rule: rule, Reason: reason} }
 
-// Evaluate decides a request against the permissions of all custom roles.
-func Evaluate(r Request, perms []Permission) Decision {
-	d, _ := Explain(r, perms)
-	return d
-}
-
-// Explain decides a request and records each step (policy.explain).
-func Explain(r Request, perms []Permission) (Decision, []string) {
+// Evaluate decides a request against the permissions of the custom roles
+// and records each step (policy.explain). Only control/app/authz calls
+// it (archtest policy-entry).
+func Evaluate(r Request, perms []Permission) (Decision, []string) {
 	var trace []string
 	step := func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }
 	class := r.Class
-	if class < PublicRead || class > LinkOnly {
+	if class < Entry || class > LinkOnly {
 		step("no built-in class for %s", r.Op)
 		return deny("default-deny", "unknown operation"), trace
 	}
 	step("class %s", class)
-	if class == LinkOnly {
+	switch class {
+	case LinkOnly:
 		return deny("default-deny", r.Op+" is sent by the CTL service itself, never for an account"), trace
+	case Entry:
+		return Decision{Allow: true, Rule: "builtin:entry", Reason: "an entry form, before an account is known", Scope: ScopePublic}, trace
 	}
-	if r.Subject.Role == RoleAdmin {
+	if r.Subject.User == "" {
+		step("no account is signed in")
+		return deny("default-deny", "requires a signed-in account"), trace
+	}
+	if class == Self {
+		step("acts on the calling account %s", r.Subject.User)
+		return Decision{Allow: true, Rule: "builtin:self", Reason: "acts on the caller itself", Scope: ScopeOwn}, trace
+	}
+	if r.Subject.Admin() {
 		step("role admin")
 		return Decision{Allow: true, Rule: "builtin:admin", Reason: "admin", Scope: ScopeFull}, trace
 	}
-	step("role %q is not admin", r.Subject.Role)
 	own := owns(r.Subject, r.Resource)
+	if class == SelfOrAdmin {
+		if own {
+			step("resource owner %s is the subject", r.Resource.Owner)
+			return Decision{Allow: true, Rule: "builtin:self", Reason: "own resource", Scope: ScopeOwn}, trace
+		}
+		return deny("default-deny", "requires admin or the owner"), trace
+	}
+	if len(r.Subject.Roles) == 0 {
+		step("account %s holds no role", r.Subject.User)
+		return deny("no-role", "the account holds no role: only its own resources"), trace
+	}
+	step("roles %s, not admin", strings.Join(r.Subject.Roles, ","))
 	switch class {
 	case PublicRead:
 		scope := ScopePublic
 		if own {
 			scope = ScopeOwn
 		}
-		return Decision{Allow: true, Rule: "builtin:public-read", Reason: "readable by anyone", Scope: scope}, trace
-	case SelfOrAdmin:
-		if own {
-			step("resource owner %s is the subject", r.Resource.Owner)
-			return Decision{Allow: true, Rule: "builtin:self", Reason: "own resource", Scope: ScopeOwn}, trace
-		}
-		return deny("default-deny", "requires admin or the owner"), trace
+		return Decision{Allow: true, Rule: "builtin:public-read", Reason: "readable by any role holder", Scope: scope}, trace
 	case AdminOnly:
 		return deny("default-deny", "requires admin"), trace
 	case ServiceOp:
@@ -246,19 +276,17 @@ func Explain(r Request, perms []Permission) (Decision, []string) {
 	return deny("default-deny", "no rule"), trace
 }
 
-// grants matches the permissions of the subject's role for a service
-// operation: every service involved must be selected.
+// grants matches the permissions of the subject's roles (their union) for
+// a service operation: every service involved must be selected by one
+// permission.
 func grants(r Request, perms []Permission, step func(string, ...any), trace []string) (Decision, []string) {
 	facts := targets(r.Resource)
 	if len(facts) == 0 {
 		return deny("default-deny", "requires admin (no service facts to match a grant against)"), trace
 	}
-	if r.Subject.Role == "" || BuiltinRole(r.Subject.Role) {
-		return deny("default-deny", fmt.Sprintf("role %q holds no permissions", r.Subject.Role)), trace
-	}
-	reason := "no permission of role " + r.Subject.Role + " covers " + r.Op
+	reason := "no permission of roles " + strings.Join(r.Subject.Roles, ",") + " covers " + r.Op
 	for _, g := range perms {
-		if g.Role != r.Subject.Role || !g.CoversOp(r.Op) {
+		if !slices.Contains(r.Subject.Roles, g.Role) || !g.CoversOp(r.Op) {
 			continue
 		}
 		ok, why := true, ""

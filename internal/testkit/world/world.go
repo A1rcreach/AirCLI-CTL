@@ -278,11 +278,12 @@ func (w *World) startCTL() {
 // OIDCIssuer is the OIDC provider issuer of the world's CTL service.
 const OIDCIssuer = "https://ctl.test"
 
-// Account stores an account bound to the host account host ("" =
-// unbound) directly in ctl.db, as an administrator would create it.
+// Account stores an account holding role ("" = none) and bound to the
+// host account host ("" = unbound) directly in ctl.db, as an
+// administrator would create it.
 func (w *World) Account(name, role, host string) {
 	w.T.Helper()
-	a := ctlport.Account{User: name, Role: role, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
+	a := ctlport.Account{User: name, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
 	if host != "" {
 		u, err := w.Accounts.User(host)
 		if err != nil {
@@ -290,7 +291,12 @@ func (w *World) Account(name, role, host string) {
 		}
 		a.HostUser, a.HostUID = u.Name, u.UID
 	}
-	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error { return tx.PutAccount(a) }); err != nil {
+	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error {
+		if err := tx.PutAccount(a); err != nil || role == "" {
+			return err
+		}
+		return tx.Assign(name, role)
+	}); err != nil {
 		w.T.Fatal(err)
 	}
 }
@@ -455,14 +461,17 @@ func Code(err error) api.Code {
 }
 
 // Grant has admin alice permit role (created if missing) the operations
-// on plain services. Role "bob" is a convenience: bob is given it.
+// on plain services. Role "bob" is a convenience: bob is given it (on
+// top of member).
 func (w *World) Grant(role string, ops ...string) int64 {
 	w.T.Helper()
 	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role}, nil)
 	var r api.PolicyGrantResult
 	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: ops, Note: "test"}, &r)
 	if role == "bob" {
-		w.Must("root", api.OpIdentityAccountSetRole, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil)
+		if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
+			w.T.Fatal(err)
+		}
 	}
 	return r.ID
 }

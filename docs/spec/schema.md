@@ -73,14 +73,13 @@ spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
 <!-- schema:ctl:begin -->
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
   host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
   hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
   failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
-CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
@@ -103,6 +102,11 @@ CREATE TABLE policy_permissions(
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX policy_permissions_role ON policy_permissions(role);
+CREATE TABLE policy_assignments(
+  account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  PRIMARY KEY(account, role));
+CREATE INDEX policy_assignments_role ON policy_assignments(role);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,

@@ -24,7 +24,11 @@ const (
 	OpIdentityAccountDelete  Op = "identity.account.delete"
 	OpIdentityAccountDisable Op = "identity.account.disable"
 	OpIdentityAccountEnable  Op = "identity.account.enable"
-	OpIdentityAccountSetRole Op = "identity.account.set_role"
+	// OpIdentityAccountRoleAdd and OpIdentityAccountRoleRemove assign a
+	// role to an account and take it away (an account's roles combine as
+	// a union).
+	OpIdentityAccountRoleAdd    Op = "identity.account.role.add"
+	OpIdentityAccountRoleRemove Op = "identity.account.role.remove"
 	// OpIdentityAccountBind binds a host account (its uid identifies the
 	// account on the local CLI; it owns host resources).
 	OpIdentityAccountBind   Op = "identity.account.bind"
@@ -33,13 +37,13 @@ const (
 
 // AccountCreateParams creates an account (no password yet).
 type AccountCreateParams struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
-	Host string `json:"host,omitempty"` // host account to bind
-	Note string `json:"note,omitempty"`
+	Name  string   `json:"name"`
+	Roles []string `json:"roles,omitempty"` // none = only its own resources
+	Host  string   `json:"host,omitempty"`  // host account to bind
+	Note  string   `json:"note,omitempty"`
 }
 
-// AccountRoleParams sets an account's role.
+// AccountRoleParams names an account and one role (role add/remove).
 type AccountRoleParams struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
@@ -53,16 +57,16 @@ type AccountBindParams struct {
 
 // AccountInfo is an account as listed (never the password or TOTP secret).
 type AccountInfo struct {
-	Name        string `json:"name"`
-	Role        string `json:"role"`
-	Host        string `json:"host,omitempty"`
-	HostUID     uint32 `json:"host_uid,omitempty"`
-	Disabled    bool   `json:"disabled"`
-	Password    bool   `json:"password"`
-	TOTP        bool   `json:"totp"`
-	LockedUntil int64  `json:"locked_until,omitempty"`
-	Note        string `json:"note,omitempty"`
-	CreatedAt   int64  `json:"created_at"`
+	Name        string   `json:"name"`
+	Roles       []string `json:"roles"`
+	Host        string   `json:"host,omitempty"`
+	HostUID     uint32   `json:"host_uid,omitempty"`
+	Disabled    bool     `json:"disabled"`
+	Password    bool     `json:"password"`
+	TOTP        bool     `json:"totp"`
+	LockedUntil int64    `json:"locked_until,omitempty"`
+	Note        string   `json:"note,omitempty"`
+	CreatedAt   int64    `json:"created_at"`
 }
 
 // LoginParams is a login attempt.

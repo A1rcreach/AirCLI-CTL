@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -528,6 +529,65 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 					t.Fatalf("%d notifications for %s", n, stray)
 				}
 			})
+		}
+	})
+}
+
+// TestCR_CTLAssignmentCrash: the CTL service dies around identity
+// account role add and remove, inside the transaction before it commits
+// (ctl.assignment:before-commit) or right after (ctl.assignment:after).
+// Restarted, the request is settled and the assignment is all or
+// nothing: unchanged before the commit, changed after it.
+func TestCR_CTLAssignmentCrash(t *testing.T) {
+	const role = "crassign"
+	holds := func(t *testing.T) bool {
+		for _, a := range decode[[]api.AccountInfo](t, ok(t, "adm1", "identity", "account", "list")) {
+			if a.Name == "bob" {
+				return slices.Contains(a.Roles, role)
+			}
+		}
+		t.Fatal("no account bob")
+		return false
+	}
+	withCrashCTL(t, func() {
+		q("policy", "role", "create", role)
+		defer q("policy", "role", "delete", role)
+		defer q("identity", "account", "role", "remove", "bob", role)
+		for _, c := range []struct {
+			verb  string
+			setup string
+		}{{"add", "remove"}, {"remove", "add"}} {
+			for _, point := range []string{"before-commit", "after"} {
+				t.Run(c.verb+"/"+point, func(t *testing.T) {
+					q("identity", "account", "role", c.setup, "bob", role)
+					was := holds(t)
+					head := auditHead(t)
+					if err := os.WriteFile(crashFile, []byte("ctl.assignment:"+point), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					r := as("adm1", "identity", "account", "role", c.verb, "bob", role, "--yes")
+					_ = os.Remove(crashFile)
+					if r.Code == 0 {
+						t.Fatalf("role %s succeeded although the CTL service died at ctl.assignment:%s: %s", c.verb, point, r)
+					}
+					ctlRestart(t)
+					op := string(api.OpIdentityAccountRoleAdd)
+					if c.verb == "remove" {
+						op = string(api.OpIdentityAccountRoleRemove)
+					}
+					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == op && d.User == "adm1" })
+					if res.Code != string(api.CodeInterrupted) {
+						t.Fatalf("settled as %+v", res)
+					}
+					want := was
+					if point == "after" {
+						want = c.verb == "add"
+					}
+					if got := holds(t); got != want {
+						t.Fatalf("bob holds %s: %v, want %v (was %v)", role, got, want, was)
+					}
+				})
+			}
 		}
 	})
 }

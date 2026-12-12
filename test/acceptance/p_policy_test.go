@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -45,15 +46,18 @@ func TestP_PolicyGrants(t *testing.T) {
 	}
 	// revoke takes effect on the next request
 	ok(t, "adm1", "policy", "role", "create", "bobrole", "--yes")
-	ok(t, "adm1", "identity", "account", "set-role", "bob", "bobrole", "--yes")
+	ok(t, "adm1", "identity", "account", "role", "add", "bob", "bobrole", "--yes")
 	g := decode[api.PolicyGrantResult](t, ok(t, "adm1", "policy", "grant", "bobrole", "--ops", "service.restart", "--services", "pg1", "--yes"))
 	ok(t, "bob", "service", "restart", "pg1", "--yes")
 	ok(t, "adm1", "policy", "revoke", itoa(g.ID), "--yes")
 	deny(t, api.CodeDenied, "bob", "service", "restart", "pg1", "--yes")
 	deny(t, api.CodeInvalid, "adm1", "policy", "grant", "bobrole", "--ops", "user.create", "--yes")
+	// a role still assigned is not deleted; taken away, it is
+	deny(t, api.CodeConflict, "adm1", "policy", "role", "delete", "bobrole", "--yes")
+	ok(t, "adm1", "identity", "account", "role", "remove", "bob", "bobrole", "--yes")
 	ok(t, "adm1", "policy", "role", "delete", "bobrole", "--yes")
-	if who := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami")); who.Role != "member" {
-		t.Fatalf("holder of a deleted role: %+v", who)
+	if who := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami")); !slices.Equal(who.Roles, []string{"member"}) {
+		t.Fatalf("roles after removal: %+v", who)
 	}
 
 	// the grant rule is the CTL service's decision, audited in its chain

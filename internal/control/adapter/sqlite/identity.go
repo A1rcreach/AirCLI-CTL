@@ -14,13 +14,13 @@ import (
 
 // ---- identity ----
 
-const accountCols = `user,role,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
+const accountCols = `user,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
 
 func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
 	var a port.Account
 	var hu sql.NullString
 	var huid sql.NullInt64
-	err := sc.Scan(&a.User, &a.Role, &hu, &huid, &a.Disabled, &a.Note, &a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep,
+	err := sc.Scan(&a.User, &hu, &huid, &a.Disabled, &a.Note, &a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep,
 		&a.Failures, &a.LockedUntil, &a.CreatedAt, &a.UpdatedAt)
 	a.HostUser, a.HostUID = hu.String, uint32(huid.Int64)
 	return a, err
@@ -64,12 +64,12 @@ func (t *txn) PutAccount(a port.Account) error {
 	if a.HostUser != "" {
 		hu, huid = a.HostUser, int64(a.HostUID)
 	}
-	_, err := t.exec(`INSERT INTO identity_accounts(`+accountCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(user) DO UPDATE SET role=excluded.role, host_user=excluded.host_user, host_uid=excluded.host_uid,
+	_, err := t.exec(`INSERT INTO identity_accounts(`+accountCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(user) DO UPDATE SET host_user=excluded.host_user, host_uid=excluded.host_uid,
 		disabled=excluded.disabled, note=excluded.note, hash=excluded.hash, totp_secret=excluded.totp_secret,
 		totp_pending=excluded.totp_pending, totp_last_step=excluded.totp_last_step, failures=excluded.failures,
 		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
-		a.User, a.Role, hu, huid, a.Disabled, a.Note, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.CreatedAt, a.UpdatedAt)
+		a.User, hu, huid, a.Disabled, a.Note, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.CreatedAt, a.UpdatedAt)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return fault.New(fault.Conflict, "host account %s is already bound to another account", a.HostUser)
 	}
@@ -79,6 +79,71 @@ func (t *txn) PutAccount(a port.Account) error {
 func (t *txn) DeleteAccount(user string) error {
 	_, err := t.exec(`DELETE FROM identity_accounts WHERE user=?`, user)
 	return err
+}
+
+// column runs a query of one text column.
+func (t *txn) column(q string, a ...any) ([]string, error) {
+	rows, err := t.tx.Query(q, a...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) RolesOf(user string) ([]string, error) {
+	return t.column(`SELECT role FROM policy_assignments WHERE account=? ORDER BY role`, user)
+}
+
+func (t *txn) RoleHolders(role string) ([]string, error) {
+	return t.column(`SELECT account FROM policy_assignments WHERE role=? ORDER BY account`, role)
+}
+
+func (t *txn) Assignments() (map[string][]string, error) {
+	rows, err := t.tx.Query(`SELECT account,role FROM policy_assignments ORDER BY account,role`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var a, r string
+		if err := rows.Scan(&a, &r); err != nil {
+			return nil, err
+		}
+		out[a] = append(out[a], r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) Assign(user, role string) error {
+	n, err := t.exec(`INSERT INTO policy_assignments(account,role) VALUES(?,?) ON CONFLICT DO NOTHING`, user, role)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fault.New(fault.Conflict, "account %s holds the role %s already", user, role)
+	}
+	return nil
+}
+
+func (t *txn) Unassign(user, role string) error {
+	n, err := t.exec(`DELETE FROM policy_assignments WHERE account=? AND role=?`, user, role)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fault.New(fault.NotFound, "account %s does not hold the role %s", user, role)
+	}
+	return nil
 }
 
 func (t *txn) ListSessions() ([]port.Session, error) {

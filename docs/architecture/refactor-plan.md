@@ -740,6 +740,15 @@ flowchart TD
 - 崩溃覆盖：没有新意图，也没有新的 journal 步骤（特权走的是 `service.register` 与 `unit.dropin.apply` 原有执行路径，两者三阶段崩溃用例已在 `TestCR_CrashRecoveryEveryWriteOp`）。
 - 改名：`audit.exec.anchor` → `audit.exec.flush`（CLI `audit exec flush`），`port.Anchor` → `port.ExecSink`。
 
+### 15.20 T-20/T-24：多角色并集、Self 类与无种子角色 <a id="t-20-24"></a>
+
+- 数据：`identity_accounts` 删掉 `role` 列与索引（直接重建，不做迁移）；新表 `policy_assignments(account, role)`，主键 `(account, role)`，账号删除级联删除。角色外键留到 T-21（届时 `policy_roles` 有内置角色行），T-20 在应用层校验角色存在。
+- 接口：`identity.account.set_role` 与 CLI `set-role` 删除，换成 `identity.account.role.add` / `identity.account.role.remove`（AdminOnly，按住确认；CLI `identity account role add|remove NAME ROLE`）；`identity account create` 的 `--role` 可重复、可省略（省略即无角色）。`whoami` 与 `identity.account.list` 的 `role` 字段换成 `roles` 数组；OIDC 令牌删掉 `role` 声明（令牌只放 `sub`，每次按 `sub` 重新判断）。
+- 求值：`policy.Subject.Roles`；任一角色是 `admin` 即全权；ServiceOp 匹配所有角色权限的并集。还有人持有的自定义角色不能删除（`AIR-CONFLICT`），原来"删除角色时持有者改回 member"的逻辑删掉。
+- 新类别：`Entry`（入口在认出账号之前的表单，匿名可做：login、logout、OIDC discovery/jwks/token）与 `Self`（只作用于调用者自己，任何已登录账号可做：whoami、TOTP begin/confirm、OIDC authorize、notify list/count、policy explain）。`PublicRead` 改为"持有任一角色"；没有角色的账号只剩 `Self` 和本人资源上的 `SelfOrAdmin`，其余以 `no-role` 拒绝。`Self` 永远不能放进角色：`policy.CheckDelegable` 拒绝（`AIR-INVALID`），archtest `TestSelfOpsNeverInRoles` 对整张控制面操作表检查。
+- 单一入口：`policy.Explain` 并入 `policy.Evaluate`（返回决定与逐步记录），archtest `policy-entry` 重新有意义：只有 `control/app/authz` 调用它。
+- 测试：`TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf`、`TestSelfOpNeverPermitted`（world）、`TestEvaluateRoleUnion`、`TestEvaluateNoRole`、`TestCheckDelegable`（领域）、`TestFreshDBHasNoCustomRoles`、`TestAssignments`（ctl.db）。崩溃：`TestCR_CTLAssignmentCrash` 在 `ctl.assignment:before-commit` / `after` 杀掉 CTL 服务，重启后请求被结算、分配要么不变要么已变。本地写在提交后崩溃也结算为 `AIR-INTERRUPTED`（结算只问守护进程的计划），这一点留给 T-26/T-28 的审计字段一起处理。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

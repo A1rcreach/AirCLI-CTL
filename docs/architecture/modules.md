@@ -265,14 +265,14 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 
 ### 2.1 职责
 
-对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条规则，可见范围是什么"。只在 CTL 服务做（`control/app/authz`），守护进程不认账号。支持按角色扩展（管理员把某些 op 授予自定义角色，可再按服务选择器收窄）。
+对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条规则，可见范围是什么"。只在 CTL 服务做（`control/app/authz`），守护进程不认账号。支持按角色扩展（管理员把某些 op 授予自定义角色，可再按服务选择器收窄）。一个账号可以挂任意多个角色（表 `policy_assignments`），权限取它们的并集；没有任何角色的账号只能做 `self` 类操作和本人资源上的 `self-or-admin` 操作。
 
 ### 2.2 层与包
 
-- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Request`、`Resource`、`Decision`、`Evaluate`/`Explain`）
+- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Subject`（账号名 + 角色列表 + 绑定主机账号）、`Request`、`Resource`、`Decision`、`Evaluate`（判定并返回逐步记录）、`CheckDelegable`）
 - 求值器：控制面 L4.1 `internal/control/app/authz`（`Authorize`、`Explain`）
 - 调用点：控制面 L4.2 `internal/control/app/dispatch`（唯一）
-- 存储：`control/port.PolicyRepo`（ctl.db，表 `policy_roles`、`policy_permissions`）
+- 存储：`control/port.PolicyRepo`（ctl.db，表 `policy_roles`、`policy_permissions`）；角色分配 `policy_assignments` 由 `control/port.IdentityRepo` 读写（`RolesOf`、`Assignments`、`Assign`、`Unassign`、`RoleHolders`），解析主体时与账号在同一个读事务里读出
 - 守护进程：`internal/domain/access` 只留调用方、操作类别和授权证明（`Grant`）的类型；`app/dispatch.Decide` 只认 `local-root` 与 `ctl-link`，账号请求用 CTL 带来的 `acting.grant`（见 daemon-spi 7.4）。
 
 ### 2.3 求值顺序
@@ -280,10 +280,15 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 短路，默认拒绝：
 1. op 不在内置类别表 → `default-deny`（启动自检保证不会发生）。
 2. `LinkOnly` → 拒绝（只由 CTL 服务自己或本机 root 经链路发出，从不代账号）。
-3. 是否 admin：主体角色为内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `control/app/identity` 在解析主体时给出，求值器不看主机账号、用户组或 uid。
-4. 按类别：`PublicRead` → 允许；`SelfOrAdmin` → Owner==User 则 `builtin:self`；`AdminOnly` → 拒绝。
-5. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体自定义角色的权限；命中 → `grant:<id>`。
-6. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no grant for role(s) …"）。
+3. `Entry` → `builtin:entry`，Scope=public：入口在认出账号之前的表单（`identity.login`、`identity.logout`、`identity.oidc.discovery`/`jwks`/`token`），匿名也可以。
+4. 没有登录的账号（主体账号名为空）→ 拒绝。
+5. `Self` → `builtin:self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.oidc.authorize`、`notify.list`/`count`、`policy.explain`），任何已登录账号都可以，永远不能放进角色（`CheckDelegable` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
+6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `control/app/identity` 在解析主体时给出，求值器不看主机账号、用户组或 uid。
+7. `SelfOrAdmin`：Owner==User（或绑定的主机账号）→ `builtin:self`；否则拒绝。
+8. 主体没有任何角色 → `no-role` 拒绝。
+9. `PublicRead` → 允许（持有任一角色即可），Scope 按资源取 own/public；`AdminOnly` → 拒绝。
+10. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**自定义角色的权限（并集）；命中 → `permission:<id>`。
+11. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no permission of roles … covers …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 
@@ -293,7 +298,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - 每个 op 的资源载入器在 `module.OpDef.Resource` 注册。
 ### 2.5 数据模型
 
-表 `policy_roles`（自定义角色）与 `policy_permissions`（角色权限：op 列表 + 服务选择器），见 schema 文档。内置角色 `admin`（一切）与 `member`（只有公开读与本人资源）不入表、不能挂权限。不预置任何自定义角色：内置角色只有 `admin` 与 `member`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
+表 `policy_roles`（自定义角色）、`policy_permissions`（角色权限：op 列表 + 服务选择器）与 `policy_assignments`（账号 × 角色，主键 `(account, role)`，账号删除时级联删除），见 schema 文档。内置角色 `admin`（一切）与 `member`（公开读与本人资源）不入表、不能挂权限，但可以分配。还有人持有的自定义角色不能删除（`AIR-CONFLICT`，先收回）。不预置任何自定义角色：内置角色只有 `admin` 与 `member`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
 
 ### 2.6 依赖规则
 
@@ -805,7 +810,7 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 
 ### 6.4 API / CLI / 页面
 
-- op（全部 `PublicRead` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
+- op（全部 `Self` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
 - CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl identity whoami` 顺带显示未读数。
 - 页面：通知页在 CTL 服务的网页控制台（`internal/control/server`）里；`airctl ui` 与 `internal/webui` 已在 T-10 删除。
 
@@ -851,10 +856,10 @@ type Spec struct {
 
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，CTL 服务）
 
-- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`identity_sessions`）与 `OIDCRepo`（ctl.db 表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）与 `control/domain/oidc`（EdDSA、ES256、RS256 三种 JWT 与 JWKS、PKCE、重定向 URI 规则、发现文档）；密钥对由 `port.SigningKeys` 生成，私钥统一编成 PKCS #8，经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）、`settings.reader`（读 `oidc.key_grace_seconds`，每次判断都现读）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
-- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有角色（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
+- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`policy_assignments`、`identity_sessions`）与 `OIDCRepo`（ctl.db 表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）与 `control/domain/oidc`（EdDSA、ES256、RS256 三种 JWT 与 JWKS、PKCE、重定向 URI 规则、发现文档）；密钥对由 `port.SigningKeys` 生成，私钥统一编成 PKCS #8，经 `identity.Sealer`（`port.Creds` + `port.Unsealer`，即 systemd-creds）封存；需要 `notify.inbox`、`policy.roles`（分配角色时校验角色存在）、`settings.reader`（读 `oidc.key_grace_seconds`，每次判断都现读）；提供 `identity.resolver`、`identity.members`（通知受众 admins 与 role:<名>）；订阅 `user`（主机账号删除 → 解除绑定）与 `role`（自定义角色删除 → 持有者改为 `member`）事件。
+- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`，权限取并集）、可选的绑定主机账号（名字 + uid，绑定时经 `port.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
 - **主体解析（各入口换成同一种主体）**：本机 CLI 经 `ctl.sock`，按对端内核 uid 解析（`ResolveUID`）：uid 0 → `root`（角色 `admin`）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Represent` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（验签名、签发者、`aud`、过期、客户端在册），其余是会话令牌。之后全部交给 `control/app/authz` 一处判断；守护进程不参与，只认 root 与 CTL 链路。
-- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/set_role/bind/unbind`（管理员；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete`（`create` 带 `sign_alg`，默认 EdDSA）与 `identity.oidc.key.list/rotate`（管理员；`rotate` 必须指明算法，只轮换该算法）。清扫同时删除过期授权码与宽限期已过的签名密钥，并在启动时补齐三种算法各一把当前密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受 CTL 服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受 CTL 服务连接）、`identity.oidc.client.list/create/delete`（`create` 带 `sign_alg`，默认 EdDSA）与 `identity.oidc.key.list/rotate`（管理员；`rotate` 必须指明算法，只轮换该算法）。清扫同时删除过期授权码与宽限期已过的签名密钥，并在启动时补齐三种算法各一把当前密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
 - 验收：未绑定的 uid、停用账号、非 CTL 服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；删除自定义角色后持有者变为 `member`；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；每种算法的两个流程（授权码、client credentials）都能签发并验证；JWKS 含三种算法的全部有效公钥且 kty/crv/alg/use/kid 正确；各算法独立轮换，旧密钥在宽限期内可验、过期后不可验；改 `oidc.key_grace_seconds` 立即生效（缩短即失效、延长恢复未删除的）（单元测试 `TestOIDCJWKSAndDiscovery`、`TestOIDCFlowsPerAlgorithm`、`TestOIDCRotationPerAlgorithm`、`TestOIDCKeyGraceFollowsTheSetting`）；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。
 
 ### 7.3 journal `internal/app/journal`（L4.0）

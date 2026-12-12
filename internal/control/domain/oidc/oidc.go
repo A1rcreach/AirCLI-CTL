@@ -39,7 +39,6 @@ type Claims struct {
 	ClientID string `json:"client_id,omitempty"`
 	Scope    string `json:"scope,omitempty"`
 	Nonce    string `json:"nonce,omitempty"`
-	Role     string `json:"role,omitempty"`
 }
 
 // IsJWT reports whether a bearer token has the compact JWS shape (a

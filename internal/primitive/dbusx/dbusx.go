@@ -37,8 +37,9 @@ type UnitStatus struct {
 	WorkingDir     string
 	ExecStart      []string
 	DropInPaths    []string
-	// ReloadedUsec is when the last ExecReload= of a service started
-	// (realtime microseconds, 0 = never reloaded).
+	// ReloadedUsec is when the latest reload of a service started: the
+	// newest start time over all its ExecReload= commands (realtime
+	// microseconds, 0 = never reloaded).
 	ReloadedUsec uint64
 }
 
@@ -419,15 +420,20 @@ func execStart(v dbus.Variant) []string {
 	return argv
 }
 
-// execStarted is the start time (realtime µs) of the last run of the
-// first entry of an a(sasbttttuii) exec property, 0 when it never ran.
+// execStarted is the latest start time (realtime µs) of any entry of an
+// a(sasbttttuii) exec property, 0 when none ever ran.
 func execStarted(v dbus.Variant) uint64 {
-	rows, ok := v.Value().([][]any)
-	if !ok || len(rows) == 0 || len(rows[0]) < 4 {
-		return 0
+	rows, _ := v.Value().([][]any)
+	var last uint64
+	for _, r := range rows {
+		if len(r) < 4 {
+			continue
+		}
+		if t, ok := r[3].(uint64); ok && t > last {
+			last = t
+		}
 	}
-	t, _ := rows[0][3].(uint64)
-	return t
+	return last
 }
 
 // List returns loaded units and unit files matching pattern.

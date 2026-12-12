@@ -166,6 +166,12 @@ func (p Plan) Check() error {
 
 // SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
 // service rendered.
+// UnitDropin is the payload of unit.dropin.apply: the complete drop-in
+// (<unit>.d/50-airctl.conf) the CTL service rendered.
+type UnitDropin struct {
+	Content string `json:"content"`
+}
+
 type SshdFragment struct {
 	Content string `json:"content"`
 }

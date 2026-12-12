@@ -48,6 +48,7 @@ type Deps struct {
 	Files      port.Files
 	Units      port.Units // sshd, system and the unit-event watcher
 	Backends   port.Backends
+	UnitFiles  port.UnitFiles // airctl's drop-ins (plan.apply unit.dropin.*)
 	Accounts   port.Accounts
 	Dropped    port.Dropped
 	KeyGen     port.KeyGen
@@ -191,7 +192,9 @@ func Build(d Deps) (*App, error) {
 		}},
 		{plan.Contract, func(r *registry) any {
 			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing),
-				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)}, sshdMachine}}
+				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Root: d.Layout.Root, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					sshdMachine}}
 		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,

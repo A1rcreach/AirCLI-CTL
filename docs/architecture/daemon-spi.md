@@ -641,6 +641,8 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 这样，即使 CTL 服务被攻破，最坏也只能在底线以内改服务，拿不到 root。
 
+已落地的底线：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。`privileged_services` 例外尚未实现，目前一律拒绝 root。
+
 ---
 
 ### 7.4 账号请求的转发：`access.describe`、`access.classes` 与 `acting`

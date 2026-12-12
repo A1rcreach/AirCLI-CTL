@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,14 +44,32 @@ var linkFrom int
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
 // crashFrames are the raw requests root sends to api.sock for link
-// operations no CLI command issues (plan.apply); each gets the crash
-// state so every run carries its own idempotency key.
-var crashFrames = map[api.Op]func(state string) string{
-	api.OpPlanApply: func(state string) string {
-		return fmt.Sprintf(`{"id":"1","op":"plan.apply","params":{"request_id":"crash-%s","idempotency_key":"ctl:crash-plan-%s-%d","subject":"crplan","steps":[{"intent":"unit.start","target":"crplan.service"}]}}`,
-			state, state, time.Now().UnixNano())
+// operations no CLI command issues (plan.apply), by the name a case gives
+// after "%raw"; each gets the crash state so every run carries its own
+// idempotency key.
+var crashFrames = map[string]func(state string) string{
+	"units": func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitStart, Target: "crplan.service"})
+	},
+	"dropin": func(state string) string {
+		b, _ := json.Marshal(api.UnitDropin{Content: crashDropIn})
+		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinApply, Target: "crdrop.service", Payload: b})
 	},
 }
+
+func rawPlan(state, subject string, steps ...api.Step) string {
+	b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpPlanApply, "params": api.Plan{
+		RequestID: "crash-" + state, Key: fmt.Sprintf("ctl:crash-%s-%s-%d", subject, state, time.Now().UnixNano()),
+		Subject: subject, Steps: steps}})
+	return string(b)
+}
+
+// crashDropIn is a drop-in within the daemon's floor, marked so the check
+// can tell it from the one service install wrote.
+const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=nobody\nGroup=nogroup\nSupplementaryGroups=\n" +
+	"ExecStart=\nExecStart=\"/usr/bin/sleep\" \"infinity\"\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\n" +
+	"PrivateTmp=yes\nPrivateDevices=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n" +
+	"RestrictSUIDSGID=yes\nLockPersonality=yes\nRestrictNamespaces=yes\nCapabilityBoundingSet=\n"
 
 const crashSpec = "/tmp/airctl-crash-spec.json"
 
@@ -383,9 +402,20 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 			q("service", "install", "crplan")
 			q("service", "stop", "crplan")
-		}, []string{"%raw"}, func(t *testing.T, c bool) {
+		}, []string{"%raw", "units"}, func(t *testing.T, c bool) {
 			if a, _ := unitState(t, "crplan.service"); (a == "active") != c {
 				t.Errorf("crplan.service %s, committed=%v", a, c)
+			}
+		}},
+		// unit.dropin.apply: a crashed plan leaves install's drop-in.
+		{api.OpPlanApply, func(t *testing.T) {
+			reset("crdrop.service")
+			q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+			q("service", "install", "crdrop")
+		}, []string{"%raw", "dropin"}, func(t *testing.T, c bool) {
+			got := readFile(t, "/etc/systemd/system/crdrop.service.d/50-airctl.conf")
+			if (got == crashDropIn) != c {
+				t.Errorf("drop-in is the plan's=%v, committed=%v", got == crashDropIn, c)
 			}
 		}},
 		{api.OpReconcileCorrect, func(t *testing.T) {
@@ -445,8 +475,8 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					t.Fatal(err)
 				}
 				var r result
-				if len(c.run) == 1 && c.run[0] == "%raw" {
-					frame := crashFrames[c.op]
+				if len(c.run) == 2 && c.run[0] == "%raw" {
+					frame := crashFrames[c.run[1]]
 					out, err := sh("env", "AIRCTL_ACCEPT_RAW="+frame(state), helper)
 					r.Out = out
 					if err != nil || !strings.Contains(out, `"ok":true`) {

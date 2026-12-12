@@ -23,7 +23,7 @@
       ],
       "z": 0,
       "packages": 4,
-      "loc": 2157
+      "loc": 2163
     },
     {
       "level": 1,
@@ -34,8 +34,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 21,
-      "loc": 4196
+      "packages": 22,
+      "loc": 4328
     },
     {
       "level": 2,
@@ -46,7 +46,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1157
+      "loc": 1161
     },
     {
       "level": 3,
@@ -58,7 +58,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 6963
+      "loc": 6984
     },
     {
       "level": 4,
@@ -75,7 +75,7 @@
       ],
       "z": 360,
       "packages": 30,
-      "loc": 12950
+      "loc": 13065
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 853
+      "loc": 854
     }
   ],
   "nodes": [
@@ -118,7 +118,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 708,
+      "loc": 709,
       "testLoc": 97,
       "files": [
         {
@@ -139,7 +139,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 339
+          "loc": 340
         },
         {
           "name": "local.go",
@@ -702,7 +702,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1927,
+      "loc": 1933,
       "testLoc": 130,
       "files": [
         {
@@ -735,7 +735,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 171
+          "loc": 177
         },
         {
           "name": "plane.go",
@@ -1055,9 +1055,13 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 207,
+      "loc": 312,
       "testLoc": 0,
       "files": [
+        {
+          "name": "dropins.go",
+          "loc": 105
+        },
         {
           "name": "plan.go",
           "loc": 119
@@ -1067,7 +1071,7 @@
           "loc": 88
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": -133.6,
       "y": -10,
@@ -1311,7 +1315,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 628,
+      "loc": 631,
       "testLoc": 250,
       "files": [
         {
@@ -1324,7 +1328,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 410
+          "loc": 413
         }
       ],
       "imports": 21,
@@ -1679,12 +1683,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 101,
+      "loc": 108,
       "testLoc": 0,
       "files": [
         {
+          "name": "crash_off.go",
+          "loc": 5
+        },
+        {
           "name": "machine.go",
-          "loc": 101
+          "loc": 103
         }
       ],
       "imports": 4,
@@ -1851,8 +1859,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 143.5,
-      "y": 44.6,
+      "x": 150.3,
+      "y": 47.5,
       "z": 102
     },
     {
@@ -1877,8 +1885,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 129.2,
-      "y": 74.3,
+      "x": 136,
+      "y": 77.2,
       "z": 102
     },
     {
@@ -1899,8 +1907,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": 97.1,
-      "y": 81.7,
+      "x": 103.8,
+      "y": 84.5,
       "z": 102
     },
     {
@@ -1925,8 +1933,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 71.3,
-      "y": 61.1,
+      "x": 78.1,
+      "y": 64,
       "z": 102
     },
     {
@@ -1955,8 +1963,8 @@
       ],
       "imports": 1,
       "importedBy": 12,
-      "x": 71.3,
-      "y": 28.1,
+      "x": 78.1,
+      "y": 31,
       "z": 102
     },
     {
@@ -1977,8 +1985,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 97.1,
-      "y": 7.6,
+      "x": 103.8,
+      "y": 10.4,
       "z": 102
     },
     {
@@ -1999,8 +2007,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 129.2,
-      "y": 14.9,
+      "x": 136,
+      "y": 17.8,
       "z": 102
     },
     {
@@ -2158,8 +2166,8 @@
       ],
       "imports": 1,
       "importedBy": 18,
-      "x": 75.7,
-      "y": 86,
+      "x": 83.3,
+      "y": 89,
       "z": 102
     },
     {
@@ -2180,8 +2188,8 @@
       ],
       "imports": 2,
       "importedBy": 10,
-      "x": 30.9,
-      "y": 110.3,
+      "x": 39.9,
+      "y": 115.2,
       "z": 102
     },
     {
@@ -2202,8 +2210,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -20,
-      "y": 112.8,
+      "x": -10.5,
+      "y": 121.5,
       "z": 102
     },
     {
@@ -2224,8 +2232,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -67,
-      "y": 93,
+      "x": -59,
+      "y": 106.7,
       "z": 102
     },
     {
@@ -2246,8 +2254,30 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -100.7,
-      "y": 54.7,
+      "x": -97.3,
+      "y": 73.5,
+      "z": 102
+    },
+    {
+      "id": "internal/domain/machine",
+      "layer": "L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "domain",
+      "module": "domain/machine",
+      "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
+      "loc": 132,
+      "testLoc": 85,
+      "files": [
+        {
+          "name": "dropin.go",
+          "loc": 132
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": -118.7,
+      "y": 27.6,
       "z": 102
     },
     {
@@ -2272,8 +2302,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -114.5,
-      "y": 5.6,
+      "x": -119.7,
+      "y": -23.1,
       "z": 102
     },
     {
@@ -2294,8 +2324,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": -105.5,
-      "y": -44.6,
+      "x": -100,
+      "y": -69.8,
       "z": 102
     },
     {
@@ -2316,8 +2346,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -75.7,
-      "y": -86,
+      "x": -62.9,
+      "y": -104.4,
       "z": 102
     },
     {
@@ -2338,8 +2368,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -30.9,
-      "y": -110.3,
+      "x": -15,
+      "y": -121,
       "z": 102
     },
     {
@@ -2372,8 +2402,8 @@
       ],
       "imports": 2,
       "importedBy": 20,
-      "x": 20,
-      "y": -112.8,
+      "x": 35.5,
+      "y": -116.6,
       "z": 102
     },
     {
@@ -2394,8 +2424,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 67,
-      "y": -93,
+      "x": 79.9,
+      "y": -92.1,
       "z": 102
     },
     {
@@ -2416,8 +2446,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 100.7,
-      "y": -54.7,
+      "x": 110.4,
+      "y": -51.7,
       "z": 102
     },
     {
@@ -2438,8 +2468,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 114.5,
-      "y": -5.6,
+      "x": 121.9,
+      "y": -2.3,
       "z": 102
     },
     {
@@ -2516,7 +2546,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 828,
+      "loc": 832,
       "testLoc": 0,
       "files": [
         {
@@ -2573,7 +2603,7 @@
         },
         {
           "name": "units.go",
-          "loc": 111
+          "loc": 115
         },
         {
           "name": "watch.go",
@@ -2594,12 +2624,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 555,
-      "testLoc": 12,
+      "loc": 576,
+      "testLoc": 40,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 555
+          "loc": 576
         }
       ],
       "external": [
@@ -2979,7 +3009,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 2522,
+      "testLoc": 2636,
       "files": [
         {
           "name": "world.go",
@@ -3771,6 +3801,10 @@
     {
       "from": "internal/app/plan",
       "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/plan",
@@ -4842,10 +4876,10 @@
     }
   ],
   "stats": {
-    "packages": 108,
-    "loc": 35118,
-    "testLoc": 8594,
-    "edges": 455,
+    "packages": 109,
+    "loc": 35397,
+    "testLoc": 8821,
+    "edges": 456,
     "violations": 0,
     "unassigned": 0
   }

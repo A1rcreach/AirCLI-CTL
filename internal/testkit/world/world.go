@@ -198,7 +198,7 @@ func (w *World) start() {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
-		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts,
+		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,

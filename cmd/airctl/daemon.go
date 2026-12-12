@@ -101,14 +101,15 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	}
 	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
+	unitFiles := &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}
 	backends := backend.NewRegistry(
-		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}},
+		&systemdbackend.Backend{Units: units, UnitFiles: unitFiles},
 		&nohup.Backend{Root: cfg.Root},
 	)
 	creds := &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Clock: clk, IDs: gen, Log: log,
-		Store: db, Files: fs, Units: units, Backends: backends,
+		Store: db, Files: fs, Units: units, Backends: backends, UnitFiles: unitFiles,
 		Accounts:   &passwd.System{},
 		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
 		KeyGen:     &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},

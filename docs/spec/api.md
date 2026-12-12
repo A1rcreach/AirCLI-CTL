@@ -121,6 +121,8 @@
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
+| `system.link.rotate` | admin-only | 写（journal） | `{}` |
+| `system.link.status` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |
 | `user.create` | admin-only | 写（journal） | `{name, kind}` |
 | `user.delete` | admin-only | 写（journal） | `{name}` |

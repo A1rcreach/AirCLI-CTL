@@ -498,3 +498,29 @@ func sortRows(rows [][]string) {
 		}
 	}
 }
+
+// systemCmd groups the operations on airctl itself that are not
+// top-level: the TCP links' key.
+func (e *env) systemCmd() *cobra.Command {
+	status := &cobra.Command{Use: "status", Short: "link key versions and hot-reload record (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.LinkStatusResult
+			return e.call(api.OpSystemLinkStatus, api.Empty{}, &r, func() {
+				prev := "-"
+				if r.Previous != 0 {
+					prev = fmt.Sprintf("%d (until %s)", r.Previous, time.Unix(r.PreviousUntil, 0).Format(time.RFC3339))
+				}
+				fmt.Fprintf(e.out, "current %d, previous %s\n", r.Current, prev)
+				var rows [][]string
+				for _, l := range r.Reloads {
+					rows = append(rows, []string{time.Unix(l.At, 0).Format(time.RFC3339), fmt.Sprint(l.Version), l.Error})
+				}
+				e.table("AT\tVERSION\tERROR", rows)
+			})
+		}}
+	rotate := e.yesFlag(&cobra.Command{Use: "rotate", Short: "write the next link key version; both ends hot-reload it, the previous version stays valid for 30s (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return e.write(api.OpSystemLinkRotate, api.Empty{}, "rotate the link key?")
+		}})
+	return group("system", "airctl itself: link key", group("link", "the TCP links' shared key", status, rotate))
+}

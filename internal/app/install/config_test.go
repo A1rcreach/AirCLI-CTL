@@ -62,7 +62,7 @@ func TestWebSection(t *testing.T) {
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","session_ttl_seconds":28800,"read_only":false,"link":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","session_ttl_seconds":28800,"read_only":true,"link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","secret_file":"/run/credentials/airctl.service/link"}}`
+	tcp := `{"delegate_user":"airctl-ctl","session_ttl_seconds":28800,"read_only":true,"link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
 	for _, w := range []string{unix, tcp} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err != nil {
 			t.Errorf("valid web section refused: %v", err)

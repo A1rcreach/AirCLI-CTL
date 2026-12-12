@@ -52,6 +52,8 @@ type Module struct {
 	Drift    DriftCount
 	Log      EventLog
 	AptGet   string // /usr/bin/apt-get
+	// Link is the TCP links' key (nil: no TCP link is configured).
+	Link port.LinkKeys
 }
 
 // Ops is the module's operation table. apt installs cannot be
@@ -61,6 +63,19 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemEvents, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.events},
+		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
+		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,
+			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
+				// a rotation cannot be undone: it happened if the file holds a
+				// newer version than the one the operation started from
+				var from int
+				_, err := fmt.Sscanf(op.Subject, "v%d", &from)
+				if err != nil || m.Link == nil {
+					return false, journal.Change{}, err
+				}
+				v, err := m.Link.FileVersion()
+				return err == nil && v > from, journal.Change{}, err
+			}}},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)
@@ -152,4 +167,58 @@ func SelfCheck(files port.Files, l layout.Layout, executable, config string) err
 		return fmt.Errorf("database %s must be root 0600 (mode %o uid %d)", l.DB(), db.Mode, db.UID)
 	}
 	return nil
+}
+
+func (m *Module) linkKeys() (port.LinkKeys, error) {
+	if m.Link == nil {
+		return nil, fault.New(fault.Unsupported, "no TCP link is configured (web.link mode tcp)")
+	}
+	return m.Link, nil
+}
+
+func (m *Module) linkStatus(c *module.Call) (any, error) {
+	k, err := m.linkKeys()
+	if err != nil {
+		return nil, err
+	}
+	st := k.Status()
+	res := api.LinkStatusResult{Current: st.Current, Previous: st.Previous, PreviousUntil: st.PreviousUntil, Reloads: []api.LinkReload{}}
+	for _, r := range st.Reloads {
+		res.Reloads = append(res.Reloads, api.LinkReload{At: r.At, Version: r.Version, Error: r.Err})
+	}
+	return res, nil
+}
+
+// linkRotate writes the next key version; both ends hot-reload it and the
+// previous version stays valid for the grace period, so no connection and
+// no restart is involved.
+func (m *Module) linkRotate(c *module.Call) (any, error) {
+	k, err := m.linkKeys()
+	if err != nil {
+		return nil, err
+	}
+	from, err := k.FileVersion()
+	if err != nil {
+		return nil, err
+	}
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemLinkRotate), fmt.Sprintf("v%d", from), c.Subject.UID, map[string]int{"from": from}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
+	if err := op.Prepared(c.Ctx); err != nil {
+		return fail(err)
+	}
+	v, err := k.Rotate()
+	if err != nil {
+		return fail(err)
+	}
+	if err := op.Applied(c.Ctx); err != nil {
+		return fail(err)
+	}
+	if err := op.Commit(c.Ctx); err != nil {
+		return fail(err)
+	}
+	return api.LinkRotateResult{OpID: op.ID(), Version: v}, nil
 }

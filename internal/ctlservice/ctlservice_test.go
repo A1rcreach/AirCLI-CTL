@@ -7,11 +7,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 type sent struct {
@@ -161,7 +164,8 @@ func TestErrorMapping(t *testing.T) {
 	}
 }
 
-// The shared-secret link presents the secret (hex) in its first frame.
+// The shared-secret link presents the current key version and its proof
+// (hex) in its first frame, and the next version after a reload.
 func TestSharedSecretLinkPresentsProof(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -169,21 +173,28 @@ func TestSharedSecretLinkPresentsProof(t *testing.T) {
 	}
 	defer l.Close()
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	got := make(chan string, 1)
+	path := t.TempDir() + "/link.key"
+	uid, gid := os.Getuid(), os.Getgid()
+	if err := keyring.Write(path, keyring.Key{Version: 4, Secret: secret}, uid, gid, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan api.LinkHello, 1)
 	go func() {
 		c, err := l.Accept()
 		if err != nil {
-			got <- ""
+			got <- api.LinkHello{}
 			return
 		}
 		defer c.Close()
 		raw, _ := api.ReadFrame(c)
 		var h api.LinkHello
 		_ = api.DecodeStrict(raw, &h)
-		got <- h.Proof
+		got <- h
 	}()
-	link, err := NewLink(LinkConfig{Mode: ModeTCP, Addr: l.Addr().String(), Trust: TrustSharedSecret, SecretFile: "/s"},
-		func(string) ([]byte, error) { return secret, nil })
+	open := func(p string) (*keyring.Ring, error) {
+		return keyring.Open(p, keyring.Policy{UID: uint32(uid), GID: int64(gid), Mode: 0o640}, func() time.Time { return time.Unix(0, 0) })
+	}
+	link, err := NewLink(LinkConfig{Mode: ModeTCP, Addr: l.Addr().String(), Trust: TrustSharedSecret, KeyFile: path}, open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,11 +203,12 @@ func TestSharedSecretLinkPresentsProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if p := <-got; p != hex.EncodeToString(secret) {
-		t.Errorf("proof %q", p)
+	if h := <-got; h.Version != 4 || h.Proof != hex.EncodeToString(secret) {
+		t.Errorf("hello version %d, proof matches %v", h.Version, h.Proof == hex.EncodeToString(secret))
 	}
-	if _, err := NewLink(LinkConfig{Mode: ModeTCP, SecretFile: "/s"}, func(string) ([]byte, error) { return []byte("short"), nil }); err == nil {
-		t.Error("a short secret was accepted")
+	_ = os.Chmod(path, 0o644)
+	if _, err := NewLink(LinkConfig{Mode: ModeTCP, KeyFile: path}, open); err == nil {
+		t.Error("a world-readable key file was accepted")
 	}
 	if l, _ := NewLink(LinkConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}, nil); l == nil {
 		t.Error("unix link")

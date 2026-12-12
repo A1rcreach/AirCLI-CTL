@@ -1021,7 +1021,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
 | `app/sshd` | sshd.show/set | 不变 |
-| `app/system` | system.health、system.events、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
+| `app/system` | system.health、system.events、system.link.status、system.link.rotate、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
 | `app/audit` | audit.list/verify/anchor | 现状：哈希链、journald 锚定、`rule` 字段已有；规划扩展见 §9 |
 | `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
 
@@ -1708,12 +1708,21 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 | 模式 | 守护进程配置 `web.link` | CTL 服务配置 `daemon` | 校验 |
 |---|---|---|---|
 | unix（默认） | `{"mode":"unix"}` | `{"mode":"unix","socket":"/run/airctl/api.sock"}` | SO_PEERCRED 认出 CTL 服务账号 |
-| tcp + 共享密钥 | `{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","secret_file":"…"}` | `{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","secret_file":"…"}` | 第一帧 `LinkHello{proof}`（密钥十六进制），常量时间比较；密钥 ≥ 32 字节，经 systemd 凭据交付 |
+| tcp + 共享密钥 | `{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}` | `{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}` | 第一帧 `LinkHello{version, proof}`（该版本密钥的十六进制），按版本常量时间比较；见下"链路密钥" |
 | tcp + 双向 TLS | 第 2 项证书模块实现；现在配置会被拒绝 | 同左 | 链路 CA 签发的两端证书 |
 
 传输必须显式选择；选 tcp 不写信任方式拒绝启动；tcp 只能是回环地址。
 
-**谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；链路密钥的出示在 CTL 服务，验证在守护进程；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。
+**链路密钥**（`internal/primitive/keyring`，两端同一份实现）：
+
+- **文件**：独立的密钥文件，内容为一个 JSON 对象 `{"version":N,"key":"<十六进制>"}`，密钥至少 32 字节，版本从 1 起递增。属主必须是 root、属组必须是 CTL 服务账号的主组、模式不宽于 `0640`，且不能是符号链接；每次加载都校验，不合格拒绝加载（启动时拒绝启动，运行中拒绝本次重载并记录，继续用当前密钥）。
+- **写入**：一律原子写——同目录临时文件，先设好属主与模式，fsync，再 rename 覆盖。
+- **热加载**：两端都用 inotify 监听密钥文件所在目录（`IN_CLOSE_WRITE`、`IN_MOVED_TO`、`IN_CREATE`、`IN_ATTRIB`，按文件名过滤），文件出现更高版本即切换；同版本忽略，更低版本拒绝并记录。
+- **宽限期**：切换后旧版本再有效 30 秒（`keyring.Grace`），期间新连接出示新旧任一版本都放行；30 秒后旧版本失效。准入只在连接建立时做一次，已建立的连接不受轮换影响——零重启、零断连。CTL 服务每次拨号出示自己当前持有的版本。
+- **轮换**：`airctl system link rotate`（op `system.link.rotate`，仅管理员，按住确认，记日志）在守护进程里生成下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。轮换不可撤销：崩溃恢复时文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。没有配置 TCP 链路时两者都返回 `AIR-UNSUPPORTED`。
+- 第 2 项远程 CLI 的 TCP 端口用同一套密钥文件与校验（尚未实现）。
+
+**谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；链路密钥由 `airctl system link rotate` 生成，出示在 CTL 服务，验证在守护进程；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。
 
 ### 13.8 插件扩展点
 

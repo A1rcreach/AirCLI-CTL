@@ -53,11 +53,11 @@ type ListenConfig struct {
 // a trust strategy (shared_secret now; mutual TLS comes with the
 // certificate module).
 type LinkConfig struct {
-	Mode       string `json:"mode"`
-	Socket     string `json:"socket,omitempty"`
-	Addr       string `json:"addr,omitempty"`
-	Trust      string `json:"trust,omitempty"`
-	SecretFile string `json:"secret_file,omitempty"`
+	Mode    string `json:"mode"`
+	Socket  string `json:"socket,omitempty"`
+	Addr    string `json:"addr,omitempty"`
+	Trust   string `json:"trust,omitempty"`
+	KeyFile string `json:"key_file,omitempty"`
 }
 
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$`)
@@ -122,8 +122,8 @@ func (c Config) Validate() error {
 		if !absPath(d.Socket) {
 			bad("daemon.socket", "want an absolute clean path")
 		}
-		if d.Addr != "" || d.Trust != "" || d.SecretFile != "" {
-			bad("daemon", "addr, trust and secret_file are set only with mode tcp")
+		if d.Addr != "" || d.Trust != "" || d.KeyFile != "" {
+			bad("daemon", "addr, trust and key_file are set only with mode tcp")
 		}
 	case ModeTCP:
 		if !loopback(d.Addr) {
@@ -134,8 +134,8 @@ func (c Config) Validate() error {
 		}
 		switch d.Trust {
 		case TrustSharedSecret:
-			if !absPath(d.SecretFile) {
-				bad("daemon.secret_file", "want an absolute clean path")
+			if !absPath(d.KeyFile) {
+				bad("daemon.key_file", "want an absolute clean path")
 			}
 		case "mutual_tls":
 			bad("daemon.trust", "mutual_tls arrives with the certificate module; use shared_secret")

@@ -98,10 +98,10 @@ const (
 // LinkConfig is the CTL service → daemon link. The mode has no default;
 // tcp needs a trust strategy.
 type LinkConfig struct {
-	Mode       string `json:"mode"`
-	Listen     string `json:"listen,omitempty"`
-	Trust      string `json:"trust,omitempty"`
-	SecretFile string `json:"secret_file,omitempty"`
+	Mode    string `json:"mode"`
+	Listen  string `json:"listen,omitempty"`
+	Trust   string `json:"trust,omitempty"`
+	KeyFile string `json:"key_file,omitempty"`
 }
 
 // LogConfig is the log section.
@@ -170,8 +170,8 @@ func (c Config) Validate() error {
 		l := w.Link
 		switch l.Mode {
 		case LinkUnix:
-			if l.Listen != "" || l.Trust != "" || l.SecretFile != "" {
-				bad("web.link", fmt.Errorf("mode unix takes no listen, trust or secret_file"))
+			if l.Listen != "" || l.Trust != "" || l.KeyFile != "" {
+				bad("web.link", fmt.Errorf("mode unix takes no listen, trust or key_file"))
 			}
 		case LinkTCP:
 			if ap, err := netip.ParseAddrPort(l.Listen); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
@@ -179,7 +179,7 @@ func (c Config) Validate() error {
 			}
 			switch l.Trust {
 			case TrustSharedSecret:
-				bad("web.link.secret_file", validate.AbsPath(l.SecretFile))
+				bad("web.link.key_file", validate.AbsPath(l.KeyFile))
 			case "mutual_tls":
 				bad("web.link.trust", fmt.Errorf("mutual_tls arrives with the certificate module; use shared_secret"))
 			default:

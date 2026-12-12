@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"net"
 	"time"
@@ -10,6 +8,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 // Admission establishes who is at the other end of an accepted
@@ -34,14 +33,16 @@ func (PeerCredAdmission) Admit(c net.Conn) (access.Peer, error) {
 	return PeerCred(uc)
 }
 
-// SharedSecretAdmission admits a TCP connection of the CTL service: its
-// first frame must be api.LinkHello carrying the link secret (compared
-// in constant time, never logged); the connection then counts as the CTL
-// service account (Peer).
+// SharedSecretAdmission admits a TCP link connection: its first frame
+// must be api.LinkHello carrying a key version and proof the hot-reloaded
+// link key accepts (the current version, or the previous one during its
+// grace period; compared in constant time, never logged). The connection
+// then counts as Peer. Admission happens once per connection, so a
+// rotation never drops an established one.
 type SharedSecretAdmission struct {
-	Secret []byte
-	Peer   access.Peer
-	Clock  port.Clock
+	Keys  *keyring.Ring
+	Peer  access.Peer
+	Clock port.Clock
 	// Timeout bounds the wait for the hello frame (0 = 5s).
 	Timeout time.Duration
 }
@@ -62,7 +63,7 @@ func (a SharedSecretAdmission) Admit(c net.Conn) (access.Peer, error) {
 		return access.Peer{}, ErrLinkProof
 	}
 	var h api.LinkHello
-	if api.DecodeStrict(raw, &h) != nil || subtle.ConstantTimeCompare([]byte(h.Proof), []byte(hex.EncodeToString(a.Secret))) != 1 {
+	if api.DecodeStrict(raw, &h) != nil || !a.Keys.Verify(h.Version, h.Proof) {
 		return access.Peer{}, ErrLinkProof
 	}
 	return a.Peer, nil

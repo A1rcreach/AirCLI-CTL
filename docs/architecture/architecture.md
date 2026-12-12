@@ -526,7 +526,7 @@ graph LR
 | 角色 | 是什么 | 持有什么 |
 |---|---|---|
 | 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `port.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
-| CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时持有链路共享密钥（经 systemd 凭据读入），负责**出示** |
+| CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
 | 身份模块 `app/identity` | 主体解析、自建口令库（argon2id）、委托令牌签发与吊销 | 表 `identity_passwords`、`identity_sessions` |
 | 凭据模块 `app/secret` | `secret://` 引用的存与取（systemd-creds 加密、`LoadCredentialEncrypted` 交付） | 只存取，不做签名、出示或验证 |
@@ -541,7 +541,7 @@ graph LR
 3. **会话吊销**：身份模块订阅账户事件（事件总线上的观察者），`user.deleted` 与 `user.disable` 立即删除该账户所有会话；删账户同时删口令。过期会话由调度器定时清扫。
 4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
-   - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{proof}` 是链路共享密钥的十六进制，守护进程常量时间比较，失败即断开；密钥至少 32 字节，经 systemd 凭据交付给两端。
+   - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate` 原子写入下一版本，旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
    - 传输必须在配置里显式选择；选 TCP 却没有选信任方式拒绝启动。双向 TLS 由第 2 项证书模块在同一抽象下加一个实现，本项不放空实现，配置里写 `mutual_tls` 会被拒绝。
 5. **两档确认**：`OpDef.Confirm` 取 `hold`（按住确认：删用户、改 root 策略、重启/删除服务、sudo 授权、sshd、密钥删除等高风险操作）或 `click`（点击加确认气泡：其余写操作）；读操作为 `none`。每个写 op 都必须标档（`wiring` 启动校验）。经网页的请求必须带 `confirm = "<档>:<op>"`，与 op 表一致才执行，否则 `AIR-INVALID`；CLI 照旧 `[y/N]`。
 6. **只读开关**：`web.read_only`（必填）。只读只用于内部测试，正式发布读写都开；同一代码路径，由调度器拒绝委托连接上的写操作并审计。

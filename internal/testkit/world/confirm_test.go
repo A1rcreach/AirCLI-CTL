@@ -18,7 +18,7 @@ var highRisk = []string{
 	"secret.delete", "secret.prune",
 	"service.delete", "service.restore",
 	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",
-	"sshd.set", "sshkey.revoke",
+	"sshd.set", "sshkey.revoke", "system.link.rotate",
 	"user.delete", "user.sudo.grant", "user.sudo.revoke",
 }
 

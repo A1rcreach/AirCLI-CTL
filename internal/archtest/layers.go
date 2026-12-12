@@ -43,6 +43,7 @@ var Layers = []Layer{
 	// L3a primitives; L3b adapters implement ports and never import each
 	// other (their list holds primitive, not adapter).
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
+	{"internal/primitive/keyring", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/inotify"}},
 	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/domain", "internal/primitive", "internal/fault"}},
 
 	// L4 application. L4.0 is the base every module stands on; modules see
@@ -56,13 +57,13 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 4, "L4.4 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/domain/access", "internal/primitive/peercred", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
 	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n"}},
 	{"internal/webui", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n"}},
-	{"internal/ctlservice", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient"}},
+	{"internal/ctlservice", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/primitive/keyring"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},

@@ -65,6 +65,8 @@ type Deps struct {
 	Sshd     port.Sshd
 	SshUnit  string
 	AptGet   string
+	// LinkKeys is the TCP links' key (nil: no TCP link).
+	LinkKeys port.LinkKeys
 	Creds    port.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
@@ -201,7 +203,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet}
+				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Link: d.LinkKeys}
 		}},
 	}
 	built, err := assemble(parts)

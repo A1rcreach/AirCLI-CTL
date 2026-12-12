@@ -203,6 +203,9 @@ var Ops = map[Op]Spec{
 	OpGatewaySiteDelete: {New: p[NameParams]()},
 	OpGatewayApply:      {New: p[Empty]()},
 
+	OpSystemLinkStatus: {New: p[Empty]()},
+	OpSystemLinkRotate: {New: p[Empty]()},
+
 	OpAptInstall: {New: p[AptInstallParams]()},
 
 	OpAuditList:   {New: p[AuditListParams]()},

@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -35,6 +36,9 @@ type crashCase struct {
 	// check verifies live state for the outcome (committed or not).
 	check func(t *testing.T, committed bool)
 }
+
+// linkFrom is the key version before a crashed rotation.
+var linkFrom int
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
@@ -328,6 +332,12 @@ func crashCases(t *testing.T) []crashCase {
 			func(t *testing.T, c bool) {
 				if exists(gwConfig) != c {
 					t.Errorf("configuration present=%v, committed=%v", !c, c)
+				}
+			}},
+		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom, _ = keyring.Peek(linkKey) }, []string{"system", "link", "rotate"},
+			func(t *testing.T, c bool) {
+				if v, _ := keyring.Peek(linkKey); (v > linkFrom) != c {
+					t.Errorf("key file version %d after %d, committed=%v", v, linkFrom, c)
 				}
 			}},
 		{api.OpPolicySetAdminGroups, nil, []string{"policy", "set-admin-groups", "sudo"}, nil},

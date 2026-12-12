@@ -1,8 +1,6 @@
 package ctlservice
 
 import (
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -12,6 +10,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 // Link opens connections to the daemon and presents the mutual
@@ -30,10 +29,11 @@ type UnixLink struct{ Socket string }
 func (l UnixLink) Dial() (*apiclient.Client, error) { return apiclient.Dial(l.Socket) }
 
 // SharedSecretLink dials the daemon's loopback TCP link and presents the
-// shared link secret in the first frame.
+// current version of the hot-reloaded link key in the first frame. A
+// rotation takes effect for the next dial; open connections stay up.
 type SharedSecretLink struct {
-	Addr   string
-	Secret []byte
+	Addr string
+	Keys *keyring.Ring
 }
 
 // Dial connects and sends api.LinkHello.
@@ -42,27 +42,26 @@ func (l SharedSecretLink) Dial() (*apiclient.Client, error) {
 	if err != nil {
 		return nil, &apiclient.UnavailableError{Err: err}
 	}
-	if err := api.WriteFrame(c, api.LinkHello{Proof: hex.EncodeToString(l.Secret)}); err != nil {
+	k := l.Keys.Current()
+	if err := api.WriteFrame(c, api.LinkHello{Version: k.Version, Proof: keyring.Proof(k)}); err != nil {
 		c.Close()
 		return nil, &apiclient.UnavailableError{Err: err}
 	}
 	return apiclient.Wrap(c), nil
 }
 
-// NewLink builds the link the configuration selects (factory).
-func NewLink(c LinkConfig, read func(string) ([]byte, error)) (Link, error) {
+// NewLink builds the link the configuration selects (factory); open loads
+// the link key file (with its owner/mode policy and inotify watch).
+func NewLink(c LinkConfig, open func(path string) (*keyring.Ring, error)) (Link, error) {
 	switch c.Mode {
 	case ModeUnix:
 		return UnixLink{Socket: c.Socket}, nil
 	case ModeTCP:
-		b, err := read(c.SecretFile)
+		r, err := open(c.KeyFile)
 		if err != nil {
-			return nil, fmt.Errorf("daemon.secret_file: %w", err)
+			return nil, fmt.Errorf("daemon.key_file: %w", err)
 		}
-		if len(b) < 32 {
-			return nil, errors.New("daemon.secret_file: the link secret must be at least 32 bytes")
-		}
-		return SharedSecretLink{Addr: c.Addr, Secret: b}, nil
+		return SharedSecretLink{Addr: c.Addr, Keys: r}, nil
 	}
 	return nil, fmt.Errorf("daemon.mode %q", c.Mode)
 }

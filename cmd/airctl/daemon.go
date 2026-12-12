@@ -26,6 +26,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/linkkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/proc"
@@ -48,6 +49,7 @@ import (
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 func daemonCmd() *cobra.Command {
@@ -66,6 +68,8 @@ type app struct {
 	core   *wiring.App
 	units  *systemdbus.Manager
 	db     *sqlite.DB
+	link   *linkkey.Keys
+	peer   access.Peer
 }
 
 func wire(cfg install.Config, log *slog.Logger) (*app, error) {
@@ -128,6 +132,14 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Channels:  chans,
 		Passwords: argon2id.New(gen), Delegation: delegation(cfg), WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
 	}
+	// the watch lives as long as the process
+	keys, peer, err := linkKeys(context.Background(), cfg, gen, log)
+	if err != nil {
+		return nil, err
+	}
+	if keys != nil {
+		deps.LinkKeys = keys
+	}
 	if g := cfg.Gateway; g != nil {
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
 		deps.Gateway = gatewayapp.Settings{Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}}
@@ -139,7 +151,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
-	return &app{server: srv, core: a, units: units, db: db}, nil
+	return &app{server: srv, core: a, units: units, db: db, link: keys, peer: peer}, nil
 }
 
 func runDaemon(configPath, listen string) error {
@@ -191,7 +203,7 @@ func runDaemon(configPath, listen string) error {
 		log.Info("watchdog heartbeat", "every", every.String())
 	}
 	log.Info("airctld serving", "version", version, "root", cfg.Root)
-	if err := serveLink(ctx, a, cfg, log); err != nil {
+	if err := serveLink(ctx, a, cfg, a.link, a.peer, log); err != nil {
 		return err
 	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
@@ -239,29 +251,57 @@ func delegation(cfg install.Config) identity.Delegation {
 	return identity.Delegation{User: cfg.Web.DelegateUser, Group: cfg.OpsGroup, TTL: time.Duration(cfg.Web.SessionTTL) * time.Second}
 }
 
-// serveLink starts the TCP link of the CTL service when the web section
-// chooses it: loopback only, every connection admitted by the shared
-// link secret and counted as the CTL service account.
-func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+// linkKeys opens the link key when the web section chooses the TCP link:
+// owned by root, group of the CTL service account, mode 0640 at most;
+// the same rule both ends apply. Rotation writes it the same way.
+func linkKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.Logger) (*linkkey.Keys, access.Peer, error) {
 	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
-		return nil
-	}
-	secret, _, err := (&file.Root{}).ReadFile(cfg.Web.Link.SecretFile, 4<<10)
-	if err != nil {
-		return fmt.Errorf("web.link.secret_file: %w", err)
-	}
-	if len(secret) < 32 {
-		return fmt.Errorf("web.link.secret_file: the link secret must be at least 32 bytes")
+		return nil, access.Peer{}, nil
 	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
-		return fmt.Errorf("web.delegate_user: %w", err)
+		return nil, access.Peer{}, fmt.Errorf("web.delegate_user: %w", err)
+	}
+	ring, err := openKeys(ctx, cfg.Web.Link.KeyFile, u.GID, log)
+	if err != nil {
+		return nil, access.Peer{}, fmt.Errorf("web.link.key_file: %w", err)
+	}
+	return &linkkey.Keys{Ring: ring, Path: cfg.Web.Link.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids},
+		access.Peer{UID: u.UID, GID: u.GID}, nil
+}
+
+// linkKeyMode is the widest mode a link key file may have.
+const linkKeyMode = 0o640
+
+// openKeys loads a link key file (root:gid, at most 0640) and hot-reloads
+// it through inotify, logging every reload.
+func openKeys(ctx context.Context, path string, gid uint32, log *slog.Logger) (*keyring.Ring, error) {
+	ring, err := keyring.Open(path, keyring.Policy{UID: 0, GID: int64(gid), Mode: linkKeyMode}, clock.System{}.Now)
+	if err != nil {
+		return nil, err
+	}
+	err = ring.Watch(ctx, func(err error) {
+		if err != nil {
+			log.Error("link key reload refused", "err", err)
+			return
+		}
+		cur, prev, _ := ring.Versions()
+		log.Info("link key reloaded", "version", cur, "previous", prev)
+	})
+	return ring, err
+}
+
+// serveLink serves the TCP link of the CTL service: loopback only, every
+// connection admitted by the hot-reloaded link key and counted as peer.
+func serveLink(ctx context.Context, a *app, cfg install.Config, keys *linkkey.Keys, peer access.Peer, log *slog.Logger) error {
+	if keys == nil {
+		return nil
 	}
 	tl, err := net.Listen("tcp", cfg.Web.Link.Listen)
 	if err != nil {
 		return err
 	}
-	adm := daemon.SharedSecretAdmission{Secret: secret, Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}}
+	adm := daemon.SharedSecretAdmission{Keys: keys.Ring, Peer: peer, Clock: clock.System{}}
 	go func() {
 		if err := a.server.Serve(ctx, tl, adm); err != nil {
 			log.Error("ctl link", "err", err)

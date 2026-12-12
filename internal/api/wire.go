@@ -164,11 +164,9 @@ func DecodeStrict(raw []byte, dst any) error {
 	return nil
 }
 
-// LinkHello is the first frame of the CTL service on a TCP link to the
-// daemon: the shared link secret (the daemon compares it in constant
-// time). Unix-socket connections send no hello: the kernel vouches.
-// LinkHello is the first frame on the CTL service's TCP link; Proof is the
-// hex-encoded shared link secret.
+// LinkHello is the first frame on a TCP link: the key version the
+// presenting end holds and its proof (the hex of that version's secret).
 type LinkHello struct {
-	Proof string `json:"proof"`
+	Version int    `json:"version"`
+	Proof   string `json:"proof"`
 }

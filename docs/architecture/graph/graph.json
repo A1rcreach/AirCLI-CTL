@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3095
+      "loc": 3094
     },
     {
       "level": 0,
@@ -88,8 +88,8 @@
         "L6 客户端"
       ],
       "z": 540,
-      "packages": 4,
-      "loc": 2843
+      "packages": 3,
+      "loc": 2633
     },
     {
       "level": 7,
@@ -99,7 +99,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 823
+      "loc": 780
     }
   ],
   "nodes": [
@@ -111,7 +111,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 678,
+      "loc": 635,
       "testLoc": 18,
       "files": [
         {
@@ -137,16 +137,12 @@
         {
           "name": "main.go",
           "loc": 24
-        },
-        {
-          "name": "ui.go",
-          "loc": 43
         }
       ],
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 46,
+      "imports": 45,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -805,7 +801,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 25,
+      "importedBy": 24,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -827,7 +823,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 5,
+      "importedBy": 4,
       "x": 0,
       "y": 0,
       "z": 540
@@ -1487,7 +1483,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 476,
+      "loc": 475,
       "testLoc": 146,
       "files": [
         {
@@ -1496,7 +1492,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 113
+          "loc": 112
         }
       ],
       "imports": 0,
@@ -1618,8 +1614,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -30.3,
-      "y": 22.9,
+      "x": -35,
+      "y": -14.8,
       "z": 552
     },
     {
@@ -2096,7 +2092,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 1,
       "x": 0,
       "y": 0,
       "z": 24
@@ -2554,28 +2550,6 @@
       "z": -90
     },
     {
-      "id": "internal/webui",
-      "layer": "L6 客户端",
-      "level": 6,
-      "sub": 1,
-      "group": "webui",
-      "module": "webui",
-      "doc": "Package webui is the local notification page behind `airctl ui`.",
-      "loc": 210,
-      "testLoc": 129,
-      "files": [
-        {
-          "name": "webui.go",
-          "loc": 210
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -4.7,
-      "y": -37.7,
-      "z": 552
-    },
-    {
       "id": "tools/archgraph",
       "layer": "测试与工具",
       "level": -1,
@@ -2782,10 +2756,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/primitive/retry"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/webui"
     },
     {
       "from": "cmd/airctl/credexec",
@@ -4172,27 +4142,15 @@
       "to": "internal/testkit/teststore"
     },
     {
-      "from": "internal/webui",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/webui",
-      "to": "internal/apiclient"
-    },
-    {
-      "from": "internal/webui",
-      "to": "internal/i18n"
-    },
-    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
-    "packages": 93,
-    "loc": 31980,
-    "testLoc": 7880,
-    "edges": 396,
+    "packages": 92,
+    "loc": 31726,
+    "testLoc": 7751,
+    "edges": 392,
     "violations": 0,
     "unassigned": 0
   }

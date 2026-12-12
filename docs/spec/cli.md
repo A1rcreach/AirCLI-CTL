@@ -98,7 +98,6 @@
 | `airctl sshd set KEY VALUE [flags]` | --yes | set an allow-listed sshd key (admin) |
 | `airctl sshd show [flags]` |  | effective sshd settings (allow-listed keys) |
 | `airctl status [flags]` | --watch | managed services, live state and drift |
-| `airctl ui [flags]` | --listen | local notification page on 127.0.0.1 (one-time login link; ssh -L for remote use) |
 | `airctl user create NAME [flags]` | --kind --yes | create a login user (admin) |
 | `airctl user delete NAME [flags]` | --yes | delete user and home (admin) |
 | `airctl user disable NAME [flags]` | --yes | disable login (admin) |
@@ -112,7 +111,6 @@
 ## 本地命令
 
 - `airctl admin install|uninstall|rollback`：root 在本机执行，见 `ARCHITECTURE.md` 的“安装”。
-- `airctl ui [--listen 127.0.0.1:0]`：以调用者身份连 socket，在 127.0.0.1 上起只读收件箱页面，打印一次性登录链接（令牌只能用一次，换成 HttpOnly、SameSite=Strict 的会话 cookie）；只接受 127.0.0.1 监听地址。
 
 ## 与 Python 版的对照
 

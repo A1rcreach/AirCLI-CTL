@@ -32,7 +32,6 @@
 
 ```
 任意本地用户 ── airctl（L6 cli，无特权）──┐
-任意本地用户 ── airctl ui（L6 webui，无特权，127.0.0.1）──┤  API：长度前缀 JSON，unix socket
                                                          ▼
                           /run/airctl/api.sock（0666，systemd socket 激活）
                                                          │ SO_PEERCRED → uid/gid/pid
@@ -68,7 +67,7 @@
 | **L3b** | 适配器 | 实现端口，按所封装的技术命名 | `internal/adapter/*` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
 | **L5** | 入口 | 传输、对端身份、帧、限流 | `internal/daemon` | `api`、`app/dispatch`、`app/wiring` |
-| **L6** | 客户端 | 输入 → 请求，响应 → 输出 | `internal/apiclient`、`internal/cli`、`internal/webui` | `api`、`apiclient` |
+| **L6** | 客户端 | 输入 → 请求，响应 → 输出 | `internal/apiclient`、`internal/cli` | `api`、`apiclient` |
 | — | 组合根 | 构造适配器，注入 app，选择角色（client/daemon/ui/admin/`__privdrop`/`__credexec`） | `cmd/airctl`（含进程入口 `cmd/airctl/credexec`） | 全部 internal |
 | — | 测试与工具 | 假适配器、架构测试、视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | 见层表 |
 
@@ -299,7 +298,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 9. 待用户拍板的点（设计里已给默认值）
 
-1. **通知前端形态**：默认 `airctl ui`——以调用者身份运行的本地无特权 HTTP（只监听 127.0.0.1，随机端口 + 一次性 token，经 `ssh -L` 访问），页面只读写通知。备选：不做网页，只做 CLI + TUI。
+1. **通知前端形态**：通知在 CLI（`airctl notify …`）和经 CTL 服务的网页控制台里读写；不再有本地通知页 `airctl ui`（控制面分离后，网页只由 CTL 服务提供）。
 2. **nohup 后端能力**：默认只观测（登记 + 进程/端口/路径监管），不负责启停；如需启停，另行设计（需要 pidfd、降权、日志去向）。
 3. **"普通服务"由谁操作**：默认 admin + `ops` 组授权；是否保留"任何本地用户都能启停普通服务"。
 4. **komari-agent 专用账号的影响**：面板终端将以 `komari-agent`（nologin）身份运行，原先"面板终端可用（ubuntu 身份）"的能力会消失；是否接受。

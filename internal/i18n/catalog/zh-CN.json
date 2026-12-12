@@ -93,7 +93,6 @@
  "cli.cmd.airctl.sshkey.revoke": "吊销密钥",
  "cli.cmd.airctl.sshkey.rotate": "添加新密钥后吊销旧密钥（本人或管理员）",
  "cli.cmd.airctl.status": "受管服务、实时状态与漂移",
- "cli.cmd.airctl.ui": "127.0.0.1 上的本地通知页（一次性登录链接；远程用 ssh -L）",
  "cli.cmd.airctl.user": "登录用户",
  "cli.cmd.airctl.user.create": "创建登录用户（管理员）",
  "cli.cmd.airctl.user.delete": "删除用户及其主目录（管理员）",

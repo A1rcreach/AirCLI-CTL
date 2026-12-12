@@ -93,7 +93,6 @@
  "cli.cmd.airctl.sshkey.revoke": "revoke a key",
  "cli.cmd.airctl.sshkey.rotate": "add a new key, then revoke the old one (self or admin)",
  "cli.cmd.airctl.status": "managed services, live state and drift",
- "cli.cmd.airctl.ui": "local notification page on 127.0.0.1 (one-time login link; ssh -L for remote use)",
  "cli.cmd.airctl.user": "login users",
  "cli.cmd.airctl.user.create": "create a login user (admin)",
  "cli.cmd.airctl.user.delete": "delete user and home (admin)",

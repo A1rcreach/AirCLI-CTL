@@ -78,4 +78,4 @@
 | I-1 | 网页账号：连续 5 次口令错误后锁定（口令对也拒绝）、管理员重设口令解锁；TOTP 先校验一个码才绑定，绑定后登录需要验证码且每个码只能用一次，管理员可解除（`TestI_LoginLockoutAndTOTP`，经 TCP 链路以 CTL 服务账号登录） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |
-| N-1 | 监控发现通知进 adm1 收件箱、bob 看不到；`whoami` 显示未读数；`notify read --all` 后为 0；`airctl ui`：无令牌 401、一次性链接 303、复用 401、页面进程以调用者身份运行（`TestN_1_…`） |
+| N-1 | 监控发现通知进 adm1 收件箱、bob 看不到；`whoami` 显示未读数；`notify read --all` 后为 0（`TestN_1_InboxCLI`） |

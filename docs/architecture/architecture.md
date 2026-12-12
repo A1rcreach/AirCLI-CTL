@@ -5,7 +5,7 @@
 > 配套文档：
 > - `modules.md`：各模块的职责、op、验收标准（§1–§6 是设计期文档，§7–§8 已按代码校对，§9 起是规划中的设计）；
 > - `schema.md`：SQLite schema、API 操作表、CLI 命令面（含规划中的变更）；
-> - §10 术语表（一个概念一个名字）、§11 目录树、§12 规划中的基础能力（审计、备份、可观测性、环境隔离）。
+> - §10 术语表（一个概念一个名字）、§11 目录树、§12 规划中的基础能力（审计、备份、可观测性、环境隔离）、§13 规划中的网页前端、§14 规划中的四个后续事项、§15 实施排期（网关与认证、证书、审计、前端，按优先级）。
 >
 > 基本立场（用户决定）：
 > - **不保留任何兼容**：不兼容旧行为、旧数据、旧 Python 版、也不兼容此前 Go 代码的包结构、op 名和 API。旧数据只在部署时手动迁移（`docs/operations/manual-migration.md`）。
@@ -360,7 +360,7 @@ test/{acceptance,harness}/  真机验收与崩溃套件
 tools/archgraph/            分层视图生成器
 ```
 
-规划新增（§12，尚未实现，实现时同步进上面的树和 `layers.go`）：
+规划新增（§12–§15，尚未实现，实现时同步进上面的树和 `layers.go`）：
 
 ```
 internal/
@@ -368,6 +368,9 @@ internal/
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
   app/{backup,metrics,plugin}/          L4.2：备份模块、指标模块、插件注册模块
+  domain/{gateway,cert}/                L1：网关路由/上游/站点模型、证书元数据（§15）
+  app/{gateway,cert,identity}/          L4.2：网关模块、证书模块、身份解析（从 app/policy 拆出，§15）
+  adapter/{caddy,authelia}/             L3b：渲染 Caddyfile、渲染 Authelia 用户文件（§15）
   webui/{bridge,auth,plugin,assets}/    L6：HTTP 桥、认证模式、插件宿主、嵌入的前端产物
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
@@ -425,6 +428,8 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ## 13. 规划中的网页前端
 
 > 状态：**设计，未实现**。细节在 `modules.md` §13；视觉与品牌在前端仓库 `AirCLI-Web/docs/design/`。
+>
+> 已被 §15 取代的部分：网关模式的信任条件改为“互信凭证 + `Remote-User` 映射到主机账号”（unix socket 只作备选）；不再有 `AdminConsole` 类别，网页可执行全部正常操作，敏感操作改为轻量确认（`OpDef.Confirm`）；网关不再是“仓库外、无 op”，数据模型进守护进程。以 §15 为准，实施时改写本节。
 
 ### 13.1 位置
 
@@ -480,3 +485,150 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 - 开发阶段，前后端同一个二进制，契约不一致就是构建错误；升级是"重启 + 健康检查 + 回滚"，没有数据迁移；多机只是配置字段与接口。
 - 所有"兼容/迁移/降级"都做成**预留设计**：写清楚机制，但代码里没有任何旧格式的处理分支；启用它们需要一个明确的"已正式发布"开关，开发阶段打开会被配置校验拒绝。
 - 所有"版本"都用**内容指纹**表达（契约指纹、schema 指纹）：只有"一样/不一样"，没有"新/旧"，所以也不需要版本比较代码。
+
+---
+
+## 15. 实施排期
+
+> 状态：**排期，未实现**。本节把已拍板的方案排成执行队列，按优先级排序；每项写目标、依赖、预计产出与验收。与 §12–§14 或 `modules.md` §13 的旧写法冲突时，**以本节为准**，实施对应项时把旧文字改掉（不留两种说法）。所有提交只在本地，不推送、不部署；服务器切换仍需用户单独授权（§5 的 S7）。
+
+### 15.1 顺序总览
+
+| 序 | 事项 | 一句话 | 依赖 |
+|---|---|---|---|
+| 1 | 网关与认证 | 网关数据模型进守护进程、Caddy 只执行、Authelia 只管密码与两步验证、互信凭证校验网关请求、身份解析拆成 `app/identity` | 现有 `port.Backend`、`app/secret`、`app/account`、`app/policy` |
+| 2 | 证书模块 | 新增 `domain/cert` 与 `app/cert`，私钥走 `secret://`，网关只引用证书名 | 1 |
+| 3 | 审计记不下就不执行 | 把分派器的审计从"失败只记日志"改成写操作先记意图、记不下就不执行 | 1（审计表在 1 里加列，两次改动合并到同一张表的一次设计） |
+| 4 | 前端实施 | 在 AirCLI-Web 装 Radix 与 Tailwind，基于现有令牌、品牌与布局规范做真实页面和组件库 | 3（后端前置）；接口契约生成器（§14） |
+| 5 | 网页第一阶段 | 登录、仪表盘只读、密钥与策略的元数据查看；全部只读 | 1、4（对外开放域名与 TLS 另需 2） |
+
+```mermaid
+graph LR
+  E1[1 网关与认证] --> E2[2 证书模块]
+  E1 --> E3[3 审计记不下就不执行]
+  E3 --> E4[4 前端实施]
+  C[§14 接口契约生成器] --> E4
+  E1 --> E5[5 网页第一阶段]
+  E4 --> E5
+  E2 -. 对外开放域名与 TLS .-> E5
+```
+
+审计改造单独列为第 3 项，而不是写进前端那一项：它只改后端分派器、和前端代码无关，可以和第 2 项并行；但它必须在任何网页写入口出现之前完成，所以放在第 4 项之前。
+
+### 15.2 第 1 项：网关与认证（最高优先）
+
+**目标**：网关和认证从"仓库外的约定"变成有数据模型、有端口、有测试的模块；只有一套用户库；网页请求的"你是谁"和"请求是否真的来自网关"由两层分别校验。
+
+**拍板结果（本项按此实现）**：
+
+1. **网关数据模型在守护进程里**：路由、上游、站点是 `domain/gateway`（L1，纯模型与校验）和 `app/gateway`（L4.2，用例模块，拥有 `GatewayRepo`）。守护进程只写库并渲染配置，**不监听端口、不做 TLS 终止**。
+2. **Caddy 是独立登记的服务，只负责执行**：新增端口 `port.GatewayRuntime`（L2：渲染、校验、落地）和适配器 `adapter/caddy`（L3b：把模型翻译成 Caddyfile，落地用 `port.Files`）。Caddy 的启停与 reload 走现有的 `port.Backend`（D-Bus）；`Backend` 目前没有 reload 能力，本项补上（`BackendCaps.Reload`，systemd 后端调用 `ReloadUnit`，nohup 后端返回 `AIR-UNSUPPORTED`）。
+3. **Authelia 只做密码和两步验证（A 方案）**：Authelia 的用户文件由 airctl 根据主机账号生成；`user create/delete/passwd` 之后重新渲染并 reload Authelia。用户名单的唯一来源是主机账号，不存在第二套用户库，也不允许手改该文件（下次渲染即覆盖，摘要不一致时发 `warn` 通知）。新增端口 `port.AuthUsers` 与适配器 `adapter/authelia`。
+4. **网关到守护进程的传输用互信凭证校验**：认证管"你是谁"（Authelia 校验密码与两步验证，`Remote-User` 必须能映射到主机账号），互信凭证管"这个请求是否来自网关"。两层分开防御：只伪造 `Remote-User` 没有凭证会被拒，只拿到凭证没有登录态也不会变成任何人。凭证在 HTTP 桥（`internal/webui` 网关模式，`airctl web`）入口校验，失败一律拒绝；桥到守护进程仍是本机 `api.sock` 上的委托连接，身份由 SO_PEERCRED 认出委托账号。
+5. **权限收紧的 unix socket 只作为信任根的备选**（桥监听 `0660`、属组 caddy 的 socket，并用 SO_PEERCRED 核对对端是 Caddy）：写进设计作为备选，本项不实现。
+6. **网页身份就是登录态**：网页可以执行全部正常操作，不再有"提权类操作只能在命令行做"的限制。敏感操作在网页上做**轻量确认**（输入操作名或滑动确认），不设二级密码。
+
+**待确认点：共享密钥还是双向 TLS，以及怎么轮换**
+
+| | 共享密钥（证明头） | 双向 TLS |
+|---|---|---|
+| 做法 | Caddy 在每个转发请求上加 `X-AirCreach-Gateway`；桥启动时从 systemd 凭据读出同一个值，常量时间比较；Caddy 侧先清掉客户端自带的同名头 | 桥在回环上只接受 TLS，要求客户端证书由一个只为这条链路建的私有 CA 签发；Caddy 的 `reverse_proxy` 用客户端证书连桥 |
+| 存放 | `secret://` 引用，两边都用 `LoadCredentialEncrypted` 交付 | CA 与两端证书由第 2 项的证书模块管理，私钥同样走 `secret://` |
+| 轮换 | 复用 `secret.rotate`：现有的"轮换时一并重新交付服务"把新值同时交给 Caddy 与桥；需要短暂接受新旧两个值，或两边同时重启（有秒级中断） | 换证书不换 CA 时可以平滑轮换；到期提醒复用第 2 项；CA 本身轮换要两端同时换 |
+| 好处 | 实现小，不依赖第 2 项，第 1 项可以独立完成 | 凭证不出现在 HTTP 头里，抓包或日志误记都拿不到可重放的值；身份绑定在 TLS 握手上 |
+| 代价 | 头值一旦进了日志或被转储就能重放，必须保证 Caddy 与桥都不记录该头 | 依赖第 2 项，第 1 项会被拖后；多一套 CA 与证书要维护；排错比看一个头难 |
+
+本节不替用户选。若选共享密钥，第 1 项内即可完成；若选双向 TLS，凭证部分在第 2 项之后落地，第 1 项先完成其余部分，期间网关模式不对外开放。
+
+**一并处理的现有问题**：
+
+- `modules.md` §13.7 的信任条件自相矛盾（"三个条件同时满足"与"证明头和 unix socket 二选一"并存，§13.12 的验收又按三个都要写）：收敛为"互信凭证 + `Remote-User` 能映射到主机账号"两条都要满足；只做回环不算条件；unix socket 写为备选信任根。
+- 身份解析从 `app/policy` 拆出：新模块 `app/identity`（L4.2）提供 `identity.resolver`，负责 `Resolve`（SO_PEERCRED → 主体）、`Lookup`（用户名 → 主体）、委托、网页身份映射，以及 Authelia 用户文件的渲染。`app/policy` 只留管理员名单和授权规则（`policy.admins`、grant/revoke/explain）。
+- 撤销计划中的策略类别 `AdminConsole`，也不引入 `OpDef.DirectOnly`（拍板后不再按渠道拒绝）。改为 `OpDef.Confirm`：标记敏感操作（`policy.set_admin_*`、`policy.grant/revoke`、`user.sudo.*`、`sshd.set`、`service.*.approve`、删除类等，清单以 op 表为准）。CLI 照旧 `[y/N]`；网页弹出轻量确认；`via=web` 的请求必须带 `confirm` 且值等于 op 名，否则守护进程返回 `AIR-INVALID`，保证前端漏做确认时操作不会执行。授权规则不变：网页用户的权限与他在 CLI 上相同。
+- `policy.explain` 的 `As` 参数（`api/ops.go`）改名为 `subject`，把 `as` 这个词只留给委托连接的 `Request.as`。
+- `app/dispatch.Session` 现在在连接建立时固定主体；改为**按请求解析主体**：普通连接每个请求都是连接者本人，委托连接每个请求按 `as` 解析。
+- 委托的限制：只能代表专用组（配置项，如 `web-users`）里的账号；不能代表 uid 0；其它连接带 `as` 一律 `AIR-DENIED`。不再限制代表 admin 做提权类操作（由上面的 `Confirm` 承担防误操作）。
+- 委托连接单独设连接上限：`daemon/server.go` 现在每个 uid 最多 16 个连接，所有网页用户共用委托账号的 uid，会成为全局瓶颈；委托账号改用独立上限（配置项），并按被代表用户再限流。
+- 审计表与 `audit.Entry` 增加 `delegate`、`via` 两列；`access.Subject` 增加 `Delegate`、`Via`。
+- 改写 `modules.md` §13.2 页面包表里"网关是仓库外的 Caddy"那段描述（本次已改，见该表 `gateway` 行）。
+
+**预计产出**：
+
+| 类别 | 内容 |
+|---|---|
+| 新增包 | `domain/gateway`、`app/gateway`、`app/identity`、`adapter/caddy`、`adapter/authelia` |
+| 新增端口 | `port.GatewayRuntime`、`port.AuthUsers`；`port.Backend` 增加 reload 能力 |
+| 修改 | `app/policy`（删除 `Resolve`/`Lookup`）、`app/dispatch`（按请求解析主体、`Confirm` 检查）、`app/module`（`OpDef.Confirm`）、`daemon`（委托连接上限）、`api`（`Request.as/via/confirm`、explain 的 `subject`）、`domain/audit` 与 `adapter/sqlite`（两列）、`internal/webui`（网关模式与互信凭证校验）、`internal/archtest/layers.go` |
+| 新 op / CLI | `gateway.site.*`、`gateway.route.*`、`gateway.render`（只渲染不落地，用于预览）、`gateway.apply`；`airctl gateway …` |
+| 文档 | `modules.md` 新增网关与身份两章、重写 §13.7；本文 §1、§3、§10、§11 同步；`schema.md` 加网关表与审计两列；`docs/operations/manual-migration.md` 写审计两列与 Authelia 用户文件的手动切换 |
+| 测试 | Caddyfile 与 Authelia 用户文件的 golden 测试；权限矩阵加委托用例（非委托连接带 `as`、代表 uid 0、代表专用组外账号都被拒）；`Confirm` 表驱动测试（网页请求缺确认即拒）；连接上限测试；真机 harness 用 D-Bus reload 一个测试 unit |
+
+**验收标准**：
+
+1. 网关模式下：没有互信凭证、凭证错误、`Remote-User` 对应不到主机账号，三种情况都被拒；只在回环上伪造 `Remote-User` 被拒。
+2. 同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝；敏感 op 经网页缺确认时不执行。
+3. `user create/delete/passwd` 之后 Authelia 用户文件与主机账号一致，并已 reload；手改该文件会在下次渲染时被覆盖并产生通知。
+4. `app/policy` 不再含身份解析代码；archtest 层表与新包一致；`scripts/check.sh` 与 harness 全绿。
+
+**本项的其它待确认点**：Authelia 用户文件里的密码哈希从哪来。主机账号的哈希在 `/etc/shadow`，常见的 yescrypt（`$y$`）Authelia 不支持，sha512-crypt（`$6$`）支持。做法一：只读 shadow 里的哈希，要求账号用 sha512-crypt；做法二：`airctl user passwd` 时另算一个 argon2id 哈希交给 `app/identity` 保存。两者都只有一套用户名单；区别是密码是否同一份。实施前请用户选。
+
+### 15.3 第 2 项：证书模块
+
+**目标**：补上缺失的证书管理，让网关只按名字引用证书。
+
+**依赖**：第 1 项的网关模型（站点引用证书名）；现有 `app/secret`（`secret://` + systemd-creds + `LoadCredentialEncrypted`）、`app/notify`、`app/monitor`。
+
+**预计产出**：
+
+- 新增 `domain/cert`（证书元数据：名字、域名、签发者、有效期、指纹；校验）与 `app/cert`（L4.2，拥有 `CertRepo`，提供 `cert.catalog`）。
+- 私钥只以 `secret://` 引用存在，交付给 Caddy 用 `LoadCredentialEncrypted`；数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时由 `adapter/caddy` 引用凭据路径。
+- 到期提醒复用 monitor 的定时扫描和 notify 的收件箱，不另建调度。
+- op：`cert.import/list/show/delete`；CLI `airctl cert …`。证书签发方式（导入现成证书，还是由 Caddy 走 ACME）在本项设计时列选项请用户定。
+- 备份：私钥的 `.cred` 用主机密钥加密，只能在原机恢复；这与已定的"备份只在原机恢复、异地恢复第一批不做"一致，多机同步留到多机部署时再设计。
+- 文档：`modules.md` 新增证书一章，`schema.md` 加表。测试：私钥不出现在数据库、审计与日志的扫描测试；到期提醒的时钟测试（用 `port.Clock`）。
+
+**验收标准**：网关渲染出的配置只含凭据引用；删除仍被站点引用的证书被拒；到期前按配置天数产生通知。
+
+### 15.4 第 3 项：审计记不下就不执行
+
+**目标**：落实 `modules.md` §9.4。现在 `app/dispatch/dispatch.go` 在审计写失败时只记一条日志（"AUDIT WRITE FAILED"），操作照常执行。
+
+**依赖**：第 1 项（审计表的 `delegate`、`via` 两列先加好，审计表只改一次设计）；现有 `modules.md` §9 统一审计设计。
+
+**预计产出**：`port.Auditor` 取代 `dispatch.Recorder`；写操作先记意图，失败返回 `AIR-INTERNAL`（审计不可用），处理函数不执行；启动时为悬空意图补结果；archtest 规则 `audit-entry`；`TestWriteOpsAudited`。
+
+**验收标准**：审计器故意失败时，任何写 op 的处理函数一次都不被调用；正常时每个写 op 恰好一条意图加一条结果。
+
+### 15.5 第 4 项：前端实施（AirCLI-Web 仓库）
+
+> 本节只是计划，本次不改 AirCLI-Web 仓库。
+
+**目标**：从脚手架进入真实页面。
+
+**依赖**：第 3 项（后端前置条件：审计记不下就不执行，任何网页入口出现前必须完成）；§14 的契约生成器 `tools/apigen`（页面用生成的类型）；前端仓库现有的 `src/styles/tokens.css`、`docs/design/brand.md`（航迹青 `#3dd6e6` 等）、`docs/design/dark-theme.md` §7 布局原则。
+
+**预计产出**：
+
+- 安装 Radix（按组件分包）与 Tailwind；Tailwind 主题全部映射到 `tokens.css` 的 CSS 变量，组件里不写颜色字面量。
+- 组件库 `@aircreach/ui` 与控制台应用按 `modules.md` §13.3 的目标布局拆分；应用外壳按 dark-theme.md §7：视口固定、组件外框固定、内部分区各自滚动，只用在适合的页面（登录页、错误页可以整页滚动）。
+- 敏感操作的轻量确认组件（输入操作名或滑动），第一阶段不会用到写操作，但组件与第 1 项的 `confirm` 字段一起定型。
+- 测试：令牌 lint、对比度脚本、体积预算、`prefers-reduced-motion` 检查（`modules.md` §13.12 第 5 条）。
+
+**验收标准**：组件画廊在三套主题下通过对比度与令牌检查；构建产物能被 `internal/webui/assets` 嵌入。
+
+### 15.6 第 5 项：网页第一阶段范围
+
+**目标**：第一个可用的网页，全部只读。后续阶段再开放全部正常操作（敏感操作走轻量确认，见第 1 项）。
+
+**依赖**：第 1 项（登录与身份）、第 4 项（页面与组件）。经公网域名对外开放还需要第 2 项的站点证书；在此之前只在本机或内网验收。
+
+**范围**：
+
+1. 登录：经 Caddy + Authelia（密码 + 两步验证），登录后显示 `system.whoami` 的身份。
+2. 仪表盘只读视图：服务状态、漂移、监控发现、通知未读数。
+3. 密钥查看：`secret.list/show`，**只显示元数据，绝不显示密钥值**。
+4. 策略查看：`policy.show/explain`。
+
+**预计产出**：`internal/webui` 网关模式下只对白名单内的读 op 放行（第一阶段的白名单写在桥的配置里，后续阶段删掉）；前端对应页面；端到端测试覆盖"未登录被拒、写 op 被拒、密钥值不出现在任何响应里"。
+
+**验收标准**：上述四项可用；对任何写 op 的请求都被拒；响应与页面里扫不到密钥值。

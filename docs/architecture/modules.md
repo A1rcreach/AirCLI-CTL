@@ -1608,7 +1608,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 | `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
 | `monitor` | `monitor.items/findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
 | `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
-| `gateway` | （暂无） | **保留的路由**。网关是仓库外的 Caddy，目前没有对应的 op；内容待网关相关的 op 设计后再定，不在这里发明接口 |
+| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §15.2） | 网关的数据模型（站点、路由、上游）在守护进程的 `domain/gateway` 与 `app/gateway` 里，守护进程只写库并渲染配置；Caddy 是独立登记的服务，只负责执行（`port.GatewayRuntime` + `adapter/caddy`，启停与 reload 走 `port.Backend`）。站点只引用证书名（证书模块，`architecture.md` §15.3） |
 | `auth` | `system.whoami`、`policy.show/explain`、`user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
 
 ### 13.3 技术栈
@@ -1676,6 +1676,8 @@ AirCLI-Web/
 - 桥不缓存、不持久化任何东西（密钥值只在请求内存里经过，敏感 op 的参数已由守护进程按 `Sensitive` 规则处理）。
 
 ### 13.7 认证与身份
+
+> 本节的信任条件与 `AdminConsole` 已被 `architecture.md` §15.2 的拍板结果取代：网关请求用互信凭证（共享密钥或双向 TLS，待选）校验，权限收紧的 unix socket 只作备选信任根；网页登录态即身份，可执行全部正常操作，敏感操作改为轻量确认（`OpDef.Confirm`）；委托只能代表专用组里的账号、不能代表 uid 0。实施第 1 项时按 §15.2 重写本节。
 
 守护进程的身份只来自 SO_PEERCRED。网页有两种模式，对应两种取得身份的办法：
 

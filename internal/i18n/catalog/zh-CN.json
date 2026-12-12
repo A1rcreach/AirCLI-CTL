@@ -76,7 +76,7 @@
  "cli.cmd.airctl.gateway.site.set": "新建或替换网关站点（管理员）",
  "cli.cmd.airctl.gateway.site.delete": "删除网关站点（管理员）",
  "cli.cmd.airctl.gateway.apply": "渲染、校验并安装网关配置，然后重载网关（管理员）",
- "cli.cmd.airctl.system": "airctl 自身：链路密钥",
+ "cli.cmd.airctl.system": "airctl 自身：链路密钥、CTL 服务",
  "cli.cmd.airctl.system.link": "TCP 链路的共享密钥",
  "cli.cmd.airctl.system.link.status": "链路密钥版本与热加载记录（管理员）",
  "cli.cmd.airctl.system.link.rotate": "写入下一版链路密钥；两端热加载，旧版本再有效 30 秒（管理员）",
@@ -162,5 +162,7 @@
  "cli.cmd.airctl.identity.oidc.key.list": "列出签名密钥（管理员）",
  "cli.cmd.airctl.identity.oidc.key.rotate": "启用新签名密钥；旧密钥在其令牌过期前继续用于验证（管理员）",
  "cli.cmd.airctl.identity.login": "在远程守护进程（--remote）上登录账号并保存会话令牌",
- "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌"
+ "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌",
+ "cli.cmd.airctl.system.ctl": "CTL 服务",
+ "cli.cmd.airctl.system.ctl.restart": "重启 CTL 服务：先返回回执，随后重启（管理员）"
 }

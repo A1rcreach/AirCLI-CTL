@@ -80,6 +80,8 @@ type Deps struct {
 	// writes on delegated requests (internal test mode).
 	Delegation  identity.Delegation
 	WebReadOnly bool
+	// CTLUnit is the CTL service's unit ("" = no CTL service).
+	CTLUnit string
 	// OIDC is the OIDC provider setting (empty issuer: provider off).
 	OIDC identity.OIDC
 	// GatewayRuntime is the gateway program's executor (nil: the gateway
@@ -209,7 +211,8 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Link: d.LinkKeys}
+				Drift: need[system.DriftCount](r, "reconcile.drift"), Log: need[system.EventLog](r, "event.log"), AptGet: d.AptGet, Link: d.LinkKeys,
+				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units}}
 		}},
 	}
 	built, err := assemble(parts)

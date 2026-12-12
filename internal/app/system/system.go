@@ -22,8 +22,8 @@ import (
 // table: health reads the other modules' provided queries.
 var Contract = module.Contract{
 	Module:   "system",
-	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "event.log"},
-	Emits:    []string{"apt"},
+	Requires: []module.Name{"journal.stats", "audit.chain", "reconcile.drift", "event.log", "notify.notifier"},
+	Emits:    []string{"apt", "ctl"},
 }
 
 // OpStats counts journal operations.
@@ -54,6 +54,8 @@ type Module struct {
 	AptGet   string // /usr/bin/apt-get
 	// Link is the TCP links' key (nil: no TCP link is configured).
 	Link port.LinkKeys
+	// CTL is the CTL service's unit.
+	CTL CTLService
 }
 
 // Ops is the module's operation table. apt installs cannot be
@@ -76,6 +78,10 @@ func (m *Module) Ops() []module.OpDef {
 				v, err := m.Link.FileVersion()
 				return err == nil && v > from, journal.Change{}, err
 			}}},
+		// the receipt commits before the restart, which follows the reply
+		// (a crash before the commit rolls back: nothing was restarted)
+		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRestart,
+			Recover: journal.Recoverer{}},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)

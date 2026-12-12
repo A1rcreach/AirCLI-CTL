@@ -31,6 +31,15 @@ type Call struct {
 	OpID string
 }
 
+// Receipt is the result of a handler whose effect must follow its reply:
+// the dispatcher sends Result first and then runs Then in the background
+// (detached from the request), e.g. restarting the CTL service a web
+// request came through.
+type Receipt struct {
+	Result any
+	Then   func(ctx context.Context)
+}
+
 // Handler implements one operation.
 type Handler func(c *Call) (any, error)
 

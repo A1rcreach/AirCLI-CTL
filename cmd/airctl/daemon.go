@@ -132,7 +132,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Anchor:     &journald.Anchor{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, Unsealer: creds, OIDC: oidcSetting(cfg),
+		Creds: creds, Unsealer: creds, OIDC: oidcSetting(cfg), CTLUnit: ctlUnit(cfg),
 		CredExec:  install.BinLink,
 		Channels:  chans,
 		Passwords: argon2id.New(gen), Delegation: dlg, WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
@@ -247,6 +247,14 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 		}
 	}
 	return out, nil
+}
+
+// ctlUnit is the CTL service's unit ("" without a web section).
+func ctlUnit(cfg install.Config) string {
+	if cfg.Web == nil {
+		return ""
+	}
+	return cfg.Web.CTLUnit
 }
 
 // oidcSetting is the OIDC provider setting of the web section.

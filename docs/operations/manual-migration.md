@@ -245,3 +245,7 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 
 要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:root`，`chmod 600`），在 `/etc/airctl/config.json` 加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启守护进程。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
+### 7.8 `web` 段新增必填字段 `ctl_unit`
+
+已有 `web` 段的配置加 `"ctl_unit": "<CTL 服务的 unit 名，如 airctl-ctl.service>"`，否则守护进程拒绝启动（配置校验报 `web.ctl_unit`）。`airctl system ctl restart` 重启的就是这个 unit。
+

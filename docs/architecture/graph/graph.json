@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3043
+      "loc": 3053
     },
     {
       "level": 0,
@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1628
+      "loc": 1640
     },
     {
       "level": 1,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 11020
+      "loc": 11110
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2765
+      "loc": 2774
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 780
+      "loc": 788
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 635,
+      "loc": 643,
       "testLoc": 18,
       "files": [
         {
@@ -127,7 +127,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 373
+          "loc": 381
         },
         {
           "name": "local.go",
@@ -745,7 +745,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1412,
+      "loc": 1424,
       "testLoc": 86,
       "files": [
         {
@@ -758,7 +758,7 @@
         },
         {
           "name": "link.go",
-          "loc": 32
+          "loc": 43
         },
         {
           "name": "oidc.go",
@@ -766,7 +766,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 924
+          "loc": 925
         },
         {
           "name": "wire.go",
@@ -882,12 +882,12 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 487,
+      "loc": 496,
       "testLoc": 341,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 420
+          "loc": 429
         },
         {
           "name": "explain.go",
@@ -986,12 +986,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 731,
+      "loc": 735,
       "testLoc": 195,
       "files": [
         {
           "name": "config.go",
-          "loc": 320
+          "loc": 324
         },
         {
           "name": "errors.go",
@@ -1054,7 +1054,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 255,
+      "loc": 264,
       "testLoc": 22,
       "files": [
         {
@@ -1063,7 +1063,7 @@
         },
         {
           "name": "module.go",
-          "loc": 96
+          "loc": 105
         },
         {
           "name": "op.go",
@@ -1362,19 +1362,23 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 286,
+      "loc": 351,
       "testLoc": 0,
       "files": [
+        {
+          "name": "ctl.go",
+          "loc": 59
+        },
         {
           "name": "events.go",
           "loc": 62
         },
         {
           "name": "system.go",
-          "loc": 224
+          "loc": 230
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 2,
       "x": 123.9,
       "y": 45.4,
@@ -1388,7 +1392,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 604,
+      "loc": 607,
       "testLoc": 229,
       "files": [
         {
@@ -1401,7 +1405,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 385
+          "loc": 388
         }
       ],
       "imports": 24,
@@ -1444,12 +1448,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1877,
+      "loc": 1886,
       "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 623
+          "loc": 632
         },
         {
           "name": "monitor.go",
@@ -1744,7 +1748,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": -107.8,
       "y": -20.8,
       "z": 102
@@ -2314,7 +2318,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1329,
+      "loc": 1336,
       "testLoc": 0,
       "files": [
         {
@@ -2347,7 +2351,7 @@
         },
         {
           "name": "units.go",
-          "loc": 351
+          "loc": 358
         }
       ],
       "imports": 6,
@@ -2411,12 +2415,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
-      "loc": 316,
-      "testLoc": 1915,
+      "loc": 319,
+      "testLoc": 1966,
       "files": [
         {
           "name": "world.go",
-          "loc": 316
+          "loc": 319
         }
       ],
       "imports": 22,
@@ -3585,6 +3589,10 @@
     },
     {
       "from": "internal/app/system",
+      "to": "internal/domain/notify"
+    },
+    {
+      "from": "internal/app/system",
       "to": "internal/domain/validate"
     },
     {
@@ -3998,9 +4006,9 @@
   ],
   "stats": {
     "packages": 89,
-    "loc": 30541,
-    "testLoc": 6964,
-    "edges": 380,
+    "loc": 30670,
+    "testLoc": 7015,
+    "edges": 381,
     "violations": 0,
     "unassigned": 0
   }

@@ -90,7 +90,7 @@ func setup() {
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"reconcile_interval_seconds": 3,
 		"gateway":                    map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "console_socket": gwConsole},
-		"web": map[string]any{"delegate_user": linkUser, "session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
+		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlUnit, "session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
 			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
 	cfg["remote_cli"] = map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}
 	writeRemoteKey()

@@ -349,3 +349,10 @@ func (uf *UnitFiles) Verify(ctx context.Context, unit, fragment string, dropIn [
 func (uf *UnitFiles) Logs(ctx context.Context, unit string, lines int) ([]string, error) {
 	return uf.Journal[unit], nil
 }
+
+// CallLog returns the calls received so far.
+func (u *Units) CallLog() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return append([]string(nil), u.Calls...)
+}

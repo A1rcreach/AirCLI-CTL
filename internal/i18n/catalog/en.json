@@ -76,7 +76,7 @@
  "cli.cmd.airctl.gateway.site.set": "create or replace a gateway site (admin)",
  "cli.cmd.airctl.gateway.site.delete": "delete a gateway site (admin)",
  "cli.cmd.airctl.gateway.apply": "render, validate and install the gateway configuration, then reload the gateway (admin)",
- "cli.cmd.airctl.system": "airctl itself: link key",
+ "cli.cmd.airctl.system": "airctl itself: link key, CTL service",
  "cli.cmd.airctl.system.link": "the TCP links' shared key",
  "cli.cmd.airctl.system.link.status": "link key versions and hot-reload record (admin)",
  "cli.cmd.airctl.system.link.rotate": "write the next link key version; both ends hot-reload it, the previous version stays valid for 30s (admin)",
@@ -162,5 +162,7 @@
  "cli.cmd.airctl.identity.oidc.key.list": "list the signing keys (admin)",
  "cli.cmd.airctl.identity.oidc.key.rotate": "make a new signing key current; the old one verifies until its tokens expire (admin)",
  "cli.cmd.airctl.identity.login": "sign an account in on a remote daemon (--remote) and keep its session token",
- "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token"
+ "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token",
+ "cli.cmd.airctl.system.ctl": "the CTL service",
+ "cli.cmd.airctl.system.ctl.restart": "restart the CTL service: the receipt comes back first, the restart follows it (admin)"
 }

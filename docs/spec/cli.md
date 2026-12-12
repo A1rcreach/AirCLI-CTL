@@ -14,6 +14,7 @@
 
 | 命令 | 选项 | 说明 |
 |---|---|---|
+| `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote daemon (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
 | `airctl admin install [flags]` |  | install or upgrade to this binary |

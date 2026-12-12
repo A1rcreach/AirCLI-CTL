@@ -99,6 +99,9 @@ type WebConfig struct {
 	ReadOnly *bool `json:"read_only"`
 	// Link is how the CTL service reaches the daemon.
 	Link LinkConfig `json:"link"`
+	// CTLUnit is the systemd unit the CTL service runs as (system ctl
+	// restart restarts it).
+	CTLUnit string `json:"ctl_unit"`
 	// OIDCIssuer is the https URL the CTL service is reached at as an
 	// OpenID Connect provider (optional; empty: the provider is off).
 	OIDCIssuer string `json:"oidc_issuer,omitempty"`
@@ -183,6 +186,7 @@ func (c Config) Validate() error {
 		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {
 			bad("web.delegate_user", fmt.Errorf("the CTL service needs its own account (not root or the ops user)"))
 		}
+		bad("web.ctl_unit", validate.UnitName(w.CTLUnit))
 		if w.SessionTTL < 300 || w.SessionTTL > 7*86400 {
 			bad("web.session_ttl_seconds", fmt.Errorf("%d is out of range 300..604800", w.SessionTTL))
 		}

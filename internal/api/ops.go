@@ -222,6 +222,7 @@ var Ops = map[Op]Spec{
 	OpGatewayApply:      {New: p[Empty]()},
 
 	OpSystemLinkStatus: {New: p[Empty]()},
+	OpSystemCTLRestart: {New: p[Empty]()},
 	OpSystemLinkRotate: {New: p[Empty]()},
 
 	OpAptInstall: {New: p[AptInstallParams]()},

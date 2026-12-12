@@ -246,11 +246,20 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if err != nil {
 		return send(api.Response{Error: api.AsError(err)}) && alive
 	}
+	var then func(context.Context)
+	if r, ok := res.(module.Receipt); ok {
+		res, then = r.Result, r.Then
+	}
 	b, err := json.Marshal(res)
 	if err != nil {
 		return send(api.Response{Error: api.Errorf(api.CodeInternal, "encode: %v", err)})
 	}
-	return send(api.Response{OK: true, Result: b}) && alive
+	sent := send(api.Response{OK: true, Result: b})
+	if then != nil {
+		// the reply is out (or the client is gone): the effect follows
+		go then(context.WithoutCancel(ctx))
+	}
+	return sent && alive
 }
 
 // confirmed enforces the confirmation tier of an operation on requests

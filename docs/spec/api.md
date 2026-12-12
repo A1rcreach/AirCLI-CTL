@@ -138,6 +138,7 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写（journal） | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写（journal） | `{user, old_fingerprint, public_key}` |
+| `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.events` | public-read | 流式 | `{since, limit, follow}` |
 | `system.health` | public-read |  | `{}` |
 | `system.link.rotate` | admin-only | 写（journal） | `{}` |

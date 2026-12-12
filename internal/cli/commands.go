@@ -584,7 +584,16 @@ func (e *env) systemCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpSystemLinkRotate, api.Empty{}, "rotate the link key?")
 		}})
-	return group("system", "airctl itself: link key", group("link", "the TCP links' shared key", status, rotate))
+	ctlRestart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the CTL service: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.confirm("restart the CTL service?"); err != nil {
+				return err
+			}
+			var r api.CTLRestartResult
+			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
+		}})
+	return group("system", "airctl itself: link key, CTL service", group("link", "the TCP links' shared key", status, rotate),
+		group("ctl", "the CTL service", ctlRestart))
 }
 
 // totpCmd binds and removes the TOTP second factor of an account.

@@ -79,7 +79,7 @@
 | `airctl service start NAME [flags]` | --yes | start the unit |
 | `airctl service status NAME [flags]` |  | service record and live state |
 | `airctl service stop NAME [flags]` | --yes | stop the unit |
-| `airctl service uninstall NAME [flags]` | --yes | stop, disable and remove the unit (record kept) |
+| `airctl service uninstall NAME [flags]` | --yes | remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is restarted with its vendor settings and released (record kept) |
 | `airctl service unit NAME [flags]` |  | full unit text (admin) |
 | `airctl service update NAME [flags]` | --from-file --revision --yes | replace a service's contract (compare-and-swap) |
 | `airctl sshd set KEY VALUE [flags]` | --yes | set an allow-listed sshd key (admin) |

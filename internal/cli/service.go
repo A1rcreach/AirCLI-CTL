@@ -315,7 +315,11 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceRestart, "restart", "restart the unit", "restart"),
 		name(api.OpServiceEnable, "enable", "enable the unit", "enable"),
 		name(api.OpServiceDisable, "disable", "disable the unit", "disable"),
-		name(api.OpServiceUninstall, "uninstall", "stop, disable and remove the unit (record kept)", "uninstall"),
+		e.yesFlag(&cobra.Command{Use: "uninstall NAME", Short: "remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is restarted with its vendor settings and released (record kept)", Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, a []string) error {
+				return e.write(api.OpServiceUninstall, api.NameParams{Name: a[0]},
+					fmt.Sprintf("uninstall service %s? A managed unit is stopped, disabled and removed; an adopted unit keeps running but is RESTARTED with its vendor settings and released.", a[0]))
+			}}),
 		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "delete"),
 		list, statusCmd, logs, unit,
 		name(api.OpServiceBackup, "backup", "archive the service directory as the service user", "back up"),

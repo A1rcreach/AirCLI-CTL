@@ -69,7 +69,7 @@
  "cli.cmd.airctl.service.start": "启动单元",
  "cli.cmd.airctl.service.status": "服务记录与实时状态",
  "cli.cmd.airctl.service.stop": "停止单元",
- "cli.cmd.airctl.service.uninstall": "停止、禁用并移除单元（保留记录）",
+ "cli.cmd.airctl.service.uninstall": "移除 airctl 的 drop-in：自建服务的单元会被停止、禁用并删除；收编的单元会以厂商配置重启并解除收编（保留记录）",
  "cli.cmd.airctl.service.unit": "完整单元文本（管理员）",
  "cli.cmd.airctl.service.update": "替换服务契约（比较后交换）",
  "cli.cmd.airctl.gateway": "网关模块：站点及其配置",

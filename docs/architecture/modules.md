@@ -255,6 +255,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 4. `Digest` 只随 Run/Exec/Unit/Credentials 变化：改 `Desired`、`Monitor`、`DependsOn` 后 run_as 批准仍有效；改 `Run.User` 后批准失效（`AIR-UNSAFE: approval stale`）。
 5. `depends_on` 写入一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生任何与之相关的漂移、unit 中没有 `After=`/`Requires=` 来自它。
 6. `[harness]` systemd 后端：install → start → Observe(active) → stop → uninstall，drop-in 与底座消失且 DaemonReload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置。
+   - **收编服务的 uninstall 会重启**：删掉 drop-in 后，原来在运行的收编单元会以厂商配置重启（原来没运行的不启动），不禁用，并解除收编（记录回到自建、unit 名回到默认）。CLI 的确认提示写明"会重启"。
 7. nohup 后端：对 Start/Stop/Install 返回 `ErrUnsupported`，CLI 显示 `AIR-UNSUPPORTED`；Observe 能找到一个用测试进程模拟的服务。
 8. archtest：`app/service` 若 import `adapter/...` 或引用 `port.UnitFiles` 即失败。
 
@@ -1024,7 +1025,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 | 模块 | op | 说明 |
 |---|---|---|
-| `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/restore/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
+| `app/service` | service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `app/service/approval`） | 只经 `port.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
 | `app/account` | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `app/sshkey` | sshkey.* | `sshkey generate` 的私钥存在 `state/generated-keys`，孤儿由启动清扫处理 |
 | `app/sshd` | sshd.show/set | 不变 |

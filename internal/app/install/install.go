@@ -239,7 +239,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		return m, err
 	}
 	if _, err := in.Units.Restart(ctx, ServiceUnit); err != nil {
-		return m, fmt.Errorf("airctl.service did not start (see journalctl -u airctl.service): %w", err)
+		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", ServiceUnit, ServiceUnit, err)
 	}
 	in.say("installed airctl %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
 	return m, nil

@@ -1116,7 +1116,7 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 为什么不是 op，也不做"维护模式"：数据库文件被守护进程打开着，运行中替换会让它继续写旧文件；让守护进程进入维护模式再换文件，等于要做一套"关闭数据库再重开"的机制，收益只是少停几秒。所以：**守护进程必须已停止**。
 
 步骤：
-1. 前置：必须是 root；`airctl.socket` 和 `airctl.service` 都不在运行（经 D-Bus 查询；先停 socket，否则 socket 激活会在恢复中途拉起守护进程）。有 `--stop` 时由命令停掉它们。
+1. 前置：必须是 root；`airctld.socket` 和 `airctld.service` 都不在运行（经 D-Bus 查询；先停 socket，否则 socket 激活会在恢复中途拉起守护进程）。有 `--stop` 时由命令停掉它们。
 2. 解开备份（需要同一主机的密钥，否则明确报错）、核对 manifest、解出到 scratch、`integrity_check`。
 3. 核对备份里的 `instance_id` 与 `environment`：与当前库的不一致时拒绝，`--force` 才继续（防止把 staging 的备份恢复到 prod，见 §12.6）。
 4. **journal 的交互**：备份是在 journal 门里做的，所以备份里没有未完成的操作，启动时的 `Scheduler.Recover` 无事可做。反过来要看**当前**库：若有未完成操作（守护进程在操作中途崩溃），恢复会丢掉这些记录而它们的副作用还留在主机上——默认拒绝，`--discard-unfinished` 才继续，并把这些操作 ID 写进 journald。
@@ -1683,7 +1683,7 @@ CREATE TABLE plugins(
 ### 15.1 现状
 
 `airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与两个 unit 的状态做快照（`port.Snapshots`）→ 写 `/usr/local/lib/airctl/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。已经具备的关键性质：
-- `airctl.socket` 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；`airctl.service` 是 `Requires=airctl.socket` 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
+- `airctld.socket` 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；`airctld.service` 是 `Requires=airctld.socket` 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
 - 数据库不被安装/回滚触碰；`rollback` 把快照逐条还原。
 
 缺口：没有升级前的预检；重启后只看 unit 是否启动，不核对"新版本真的健康"；失败时要人手 `rollback`；在途请求直接被断开。
@@ -1697,7 +1697,7 @@ CREATE TABLE plugins(
 | 1 预检 | 以 root 运行；用严格校验解析配置（§12）；新二进制 `daemon --check` 的**影子运行**：对数据库的一份 `VACUUM INTO` 副本，跑配置校验、`wiring.Build` 自检、`integrity_check`，在临时目录的私有 socket 上起服务并调一次 `system.health`，然后退出并删除副本 | 中止，什么都没改 |
 | 2 快照 | `port.Snapshots.Take`（沿用现有机制）记录将被改动的路径与 unit 状态 | 中止 |
 | 3 落地 | 写 `airctl-<新 release>`（不影响运行中的进程）→ 重写 unit（ExecStart 固定到新二进制）→ 切换 `/usr/local/bin/airctl` 链接 → `Reload`。若 socket unit 的内容变了，需要 `--allow-socket-restart` 才继续（重启 socket 会短暂拒绝连接） | 自动回滚 |
-| 4 切换 | `Restart(airctl.service)`：旧进程收到 SIGTERM 后**优雅退出**——不再读新帧，等在途请求完成（受 `TimeoutStopSec` 限制，默认 30 s），未完成的 journal 操作留给新进程的 `Recover`；新进程恢复与清扫完成后发 `READY=1` | 自动回滚 |
+| 4 切换 | `Restart(airctld.service)`：旧进程收到 SIGTERM 后**优雅退出**——不再读新帧，等在途请求完成（受 `TimeoutStopSec` 限制，默认 30 s），未完成的 journal 操作留给新进程的 `Recover`；新进程恢复与清扫完成后发 `READY=1` | 自动回滚 |
 | 5 健康检查 | 经 socket 调 `system.status`、`system.health`：`release` 等于新版本、`environment` 与配置一致、`契约指纹` 与新二进制一致、审计链完好、`unfinished` 为 0（恢复报告里的除外）；连续 3 次、间隔 3 s 通过才算成功，总超时 60 s | 自动回滚 |
 | 6 回滚 | `Rollback(快照 ID)`（逐字节还原文件与 unit 状态）→ `Restart` → 对旧版本做同样的健康检查 → 报告失败原因并以非零退出；守护进程起来后读标记文件 `<state>/upgrade.json` 给管理员发 `error` 通知"升级失败，已回滚到 <release>" | 若回滚后旧版本也不健康：停下并保留现场，明确提示人工介入 |
 | 7 收尾 | 保留上一个二进制（`airctl-<旧 release>`），默认只保留最近 2 个，多余的由 `admin upgrade --prune` 删除 | — |

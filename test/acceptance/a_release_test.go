@@ -25,14 +25,14 @@ func link(t *testing.T) string {
 // Runs first (file order a_…): the only snapshot then is the suite set-up install.
 func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	base := link(t)
-	unitBefore := readFile(t, "/etc/systemd/system/airctl.service")
+	unitBefore := readFile(t, "/etc/systemd/system/airctld.service")
 	svcBefore := decode[api.ServiceListResult](t, ok(t, "root", "service", "list"))
 
 	out := must(filepath.Join(binDir, "airctl-next"), "admin", "install")
 	if !strings.Contains(out, "sha256") || !strings.HasSuffix(link(t), "airctl-1.1.0") {
 		t.Fatalf("upgrade: %s link=%s", out, link(t))
 	}
-	if a, _ := unitState(t, "airctl.service"); a != "active" {
+	if a, _ := unitState(t, "airctld.service"); a != "active" {
 		t.Fatalf("after upgrade: %s", a)
 	}
 	if n := len(decode[api.ServiceListResult](t, ok(t, "alice", "service", "list")).Services); n != len(svcBefore.Services) {
@@ -40,7 +40,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	}
 
 	ok(t, "root", "admin", "rollback")
-	if link(t) != base || readFile(t, "/etc/systemd/system/airctl.service") != unitBefore {
+	if link(t) != base || readFile(t, "/etc/systemd/system/airctld.service") != unitBefore {
 		t.Fatalf("rollback did not restore the previous release (link %s)", link(t))
 	}
 	ok(t, "alice", "health") // socket activation brings the old version back
@@ -53,7 +53,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	if _, err := os.Lstat("/usr/local/bin/airctl"); err == nil {
 		t.Fatal("command link kept after rolling back the first install")
 	}
-	for _, u := range []string{"airctl.service", "airctl.socket"} {
+	for _, u := range []string{"airctld.service", "airctld.socket"} {
 		if _, err := os.Stat("/etc/systemd/system/" + u); err == nil {
 			t.Fatalf("%s kept", u)
 		}

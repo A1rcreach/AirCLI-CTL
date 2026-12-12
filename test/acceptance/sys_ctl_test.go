@@ -17,7 +17,7 @@ import (
 // gwUnit stands in for the gateway program's unit (gateway.unit): a
 // sleeping placeholder unit so the real systemd restarts something. The
 // CTL service's unit (web.ctl_unit) is the deployed one.
-const gwUnit = "caddyacc.service"
+const gwUnit = "gateway-caddy.service"
 
 // placeholder starts a sleeping unit and returns its main PID.
 func placeholder(t *testing.T, unit string) (*systemdbus.Manager, uint32) {

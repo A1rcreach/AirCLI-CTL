@@ -350,7 +350,7 @@ func waitDaemon(t *testing.T) {
 	t.Helper()
 	m := units(t)
 	for i := 0; i < 100; i++ {
-		_ = m.ResetFailed(context.Background(), "airctl.service")
+		_ = m.ResetFailed(context.Background(), "airctld.service")
 		if as("adm1", "health").Code == 0 {
 			return
 		}

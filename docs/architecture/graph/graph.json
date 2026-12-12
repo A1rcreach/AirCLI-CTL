@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3509
+      "loc": 3510
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3348
+      "loc": 3370
     },
     {
       "level": 1,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 16096
+      "loc": 16149
     },
     {
       "level": 5,
@@ -873,12 +873,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 771,
-      "testLoc": 293,
+      "loc": 785,
+      "testLoc": 303,
       "files": [
         {
           "name": "config.go",
-          "loc": 287
+          "loc": 301
         },
         {
           "name": "errors.go",
@@ -894,7 +894,7 @@
         }
       ],
       "imports": 7,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 93.7,
       "y": 137,
       "z": 372
@@ -1611,12 +1611,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 412,
+      "loc": 414,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 326
+          "loc": 328
         },
         {
           "name": "explain.go",
@@ -1703,8 +1703,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1527,
-      "testLoc": 1003,
+      "loc": 1564,
+      "testLoc": 1070,
       "files": [
         {
           "name": "accounts.go",
@@ -1712,7 +1712,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 571
+          "loc": 608
         },
         {
           "name": "oidc.go",
@@ -2746,12 +2746,12 @@
       "group": "fault",
       "module": "fault",
       "doc": "Package fault defines the error kinds every layer reports.",
-      "loc": 63,
+      "loc": 85,
       "testLoc": 29,
       "files": [
         {
           "name": "fault.go",
-          "loc": 63
+          "loc": 85
         }
       ],
       "imports": 0,
@@ -3286,15 +3286,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 538,
-      "testLoc": 4523,
+      "loc": 539,
+      "testLoc": 4565,
       "files": [
         {
           "name": "world.go",
-          "loc": 538
+          "loc": 539
         }
       ],
-      "imports": 30,
+      "imports": 31,
       "importedBy": 0,
       "x": -15,
       "y": 26,
@@ -5212,6 +5212,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/app/install"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/app/wiring"
     },
     {
@@ -5305,9 +5309,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 41223,
-    "testLoc": 13511,
-    "edges": 487,
+    "loc": 41299,
+    "testLoc": 13630,
+    "edges": 488,
     "violations": 0,
     "unassigned": 0
   }

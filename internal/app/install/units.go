@@ -7,11 +7,11 @@ import (
 
 // Unit names installed by airctl.
 const (
-	SocketUnit  = "airctl.socket"
-	ServiceUnit = "airctl.service"
+	SocketUnit  = "airctld.socket"
+	ServiceUnit = "airctld.service"
 )
 
-// RenderSocket renders airctl.socket: api.sock is 0660 root:group, group
+// RenderSocket renders airctld.socket: api.sock is 0660 root:group, group
 // being the CTL service's primary group, so only root (machine-side
 // requests) and the CTL service (everyone else's requests, authorized
 // by the control plane and forwarded) may connect; other users get
@@ -31,7 +31,7 @@ func RenderSocket(socket, group string) string {
 		"WantedBy=sockets.target\n"
 }
 
-// RenderService renders airctl.service for the pinned binary.
+// RenderService renders airctld.service for the pinned binary.
 func RenderService(binary, config string) (string, error) {
 	for _, p := range []string{binary, config} {
 		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\n\"'\\%$;") {

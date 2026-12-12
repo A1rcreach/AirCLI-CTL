@@ -137,14 +137,14 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	m := units(t)
 	ctx := context.Background()
 	must("chmod", "-t", root)
-	_, _ = m.Restart(ctx, "airctl.service")
+	_, _ = m.Restart(ctx, "airctld.service")
 	r := as("alice", "health") // a daemon operation, forwarded by the CTL service
 	must("chmod", "+t", root)
 	if r.Code == 0 {
 		t.Fatalf("daemon served with an unsealed root: %s", r)
 	}
-	_ = m.ResetFailed(ctx, "airctl.service")
-	if _, err := m.Restart(ctx, "airctl.service"); err != nil {
+	_ = m.ResetFailed(ctx, "airctld.service")
+	if _, err := m.Restart(ctx, "airctld.service"); err != nil {
 		t.Fatal(err)
 	}
 	ok(t, "alice", "health")

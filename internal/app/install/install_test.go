@@ -93,7 +93,7 @@ func contains(xs []string, x string) bool {
 func TestInstallSocketGroup(t *testing.T) {
 	setup := func(t *testing.T) (*Installer, *fakes.Accounts, *fakes.Files) {
 		cfg := DefaultConfig()
-		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: "airctl-ctl.service", Link: LinkConfig{Mode: LinkUnix}}
+		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: DefaultCTLUnit, Link: LinkConfig{Mode: LinkUnix}}
 		fs := fakes.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 		acc := fakes.NewAccounts(fs)
 		var out bytes.Buffer

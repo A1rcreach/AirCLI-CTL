@@ -324,6 +324,7 @@
 
 - 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctl.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若 CTL 服务默认也叫 `airctl.service` 而守护进程不改名，两者冲突。按用户口径解读并已确认：守护进程改名为 `airctld`。
 - `web.ctl_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
+- 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultCTLUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.ctl_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.10 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
 
 ---
 

@@ -45,6 +45,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
@@ -64,8 +65,8 @@ const Root = "/aircreach"
 // CTLUnit is the CTL service unit of the world's daemon; GatewayUnit
 // the gateway program's.
 const (
-	CTLUnit     = "airctl-ctl.service"
-	GatewayUnit = "caddy.service"
+	CTLUnit     = install.DefaultCTLUnit
+	GatewayUnit = install.DefaultGatewayUnit
 )
 
 // World is one in-process daemon.
@@ -218,7 +219,7 @@ func (w *World) start() {
 		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &fakes.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: "airctl.service", CredExec: "/usr/local/bin/airctl",
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
 		GatewayUnit:    GatewayUnit, PrivilegedServices: w.Opts.PrivilegedServices,

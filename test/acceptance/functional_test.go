@@ -145,8 +145,8 @@ func TestF_SVC_4_ListAllClassifies(t *testing.T) {
 	if class["dbus.service"] != "external" {
 		t.Fatalf("dbus.service class %q", class["dbus.service"])
 	}
-	if class["airctl.service"] == "managed" {
-		t.Fatal("airctl itself listed as managed")
+	if class["airctld.service"] == "managed" {
+		t.Fatal("the daemon itself listed as managed")
 	}
 }
 

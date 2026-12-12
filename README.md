@@ -16,7 +16,7 @@ sudo airctl admin rollback              # 回到上一个 Go 发布物；首次�
 sudo airctl admin uninstall             # 停用并删除单元与命令链接，数据保留
 ```
 
-`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `/usr/local/lib/airctl/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `/etc/airctl/config.json`（已有则沿用）→ 写 `airctl.socket`/`airctl.service`、daemon-reload、enable、启动 → 等守护进程应答并打印 health。
+`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `/usr/local/lib/airctl/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `/etc/airctl/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等守护进程应答并打印 health。
 
 没有任何 airctl 相关的 sudoers 规则；不导入 Python 版数据（部署时手动迁移：`docs/operations/manual-migration.md`）。
 

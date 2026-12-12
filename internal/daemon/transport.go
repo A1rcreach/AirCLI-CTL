@@ -27,7 +27,7 @@ func ActivatedListener() (*net.UnixListener, error) {
 		return nil, fmt.Errorf("not socket-activated (LISTEN_PID=%d LISTEN_FDS=%d)", pid, n)
 	}
 	unix.CloseOnExec(3)
-	f := os.NewFile(3, "airctl.socket")
+	f := os.NewFile(3, "airctld.socket")
 	l, err := net.FileListener(f)
 	f.Close()
 	if err != nil {

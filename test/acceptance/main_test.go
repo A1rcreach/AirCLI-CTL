@@ -106,8 +106,8 @@ func setup() {
 	cfg := map[string]any{"root": root, "ops_user": "ops", "ops_group": "ops", "unit_dir": "/etc/systemd/system",
 		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": sshUnit,
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
-		"gateway": map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "unit": gwUnit},
-		"web": map[string]any{"delegate_user": linkUser, "ctl_unit": ctlServiceUnit,
+		"gateway": map[string]any{"admin_socket": gwAdmin, "config": gwConfig},
+		"web": map[string]any{"delegate_user": linkUser,
 			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
 	cfg["remote_cli"] = map[string]any{"key_file": remoteKey}
 	writeRemoteKey()

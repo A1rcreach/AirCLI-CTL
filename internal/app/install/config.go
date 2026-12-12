@@ -68,13 +68,14 @@ type GatewayConfig struct {
 	AdminSocket string `json:"admin_socket"`
 	Config      string `json:"config"`
 	// Unit is the gateway program's systemd unit (state.host reports it to
-	// the CTL service, which restarts it with unit.restart).
+	// the CTL service, which restarts it with unit.restart); default
+	// DefaultGatewayUnit.
 	Unit string `json:"unit"`
 }
 
 // WebConfig is the web section: the CTL service's account, the session
-// lifetime and the read-only switch. Every field is required when the
-// section is present. Any enabled account of the account store with a
+// lifetime and the read-only switch. Every field but ctl_unit (default
+// DefaultCTLUnit) is required when the section is present. Any enabled account of the account store with a
 // password may sign in on the web; root is not an account.
 type WebConfig struct {
 	// DelegateUser is the account the CTL service runs as: the daemon
@@ -85,7 +86,7 @@ type WebConfig struct {
 	// Link is how the CTL service reaches the daemon.
 	Link LinkConfig `json:"link"`
 	// CTLUnit is the systemd unit the CTL service runs as (system ctl
-	// restart restarts it).
+	// restart restarts it); default DefaultCTLUnit.
 	CTLUnit string `json:"ctl_unit"`
 }
 
@@ -119,6 +120,13 @@ type LogConfig struct {
 
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
+
+// The built-in units' default names (the daemon's own are fixed:
+// SocketUnit, ServiceUnit).
+const (
+	DefaultCTLUnit     = "airctl.service"
+	DefaultGatewayUnit = "gateway-caddy.service"
+)
 
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
@@ -246,6 +254,12 @@ func ParseConfig(b []byte) (Config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return c, err
+	}
+	if c.Web != nil && c.Web.CTLUnit == "" {
+		c.Web.CTLUnit = DefaultCTLUnit
+	}
+	if c.Gateway != nil && c.Gateway.Unit == "" {
+		c.Gateway.Unit = DefaultGatewayUnit
 	}
 	return c, c.Validate()
 }

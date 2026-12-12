@@ -23,7 +23,7 @@ import (
 // link account, its state directory holding ctl.db, its runtime directory
 // holding the local socket of the CLI.
 const (
-	ctlServiceUnit   = "airctl-ctl.service"
+	ctlServiceUnit   = "airctl.service"
 	ctlServiceBin    = "/usr/local/sbin/airctl-ctl-service"
 	ctlServiceConfig = "/etc/airctl/ctl-service.json"
 	ctlSock          = "/run/airctl-ctl/ctl.sock"

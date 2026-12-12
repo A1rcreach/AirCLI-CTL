@@ -22,7 +22,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
 | `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
 | `/etc/sudoers.d/airctl`（`ALL ALL=(ops) NOPASSWD`）、`/etc/sudoers.d/ops-airctl`（旧版） | 旧提权规则 | 无（D3：不再有任何 airctl sudoers 规则） | 手动删除，见 §2 |
-| `/etc/systemd/system/airctl-broker.socket`、`airctl-broker@.service` | 旧 broker | `airctl.socket` + `airctl.service` | 手动停用并删除，见 §2 |
+| `/etc/systemd/system/airctl-broker.socket`、`airctl-broker@.service` | 旧 broker | `airctld.socket` + `airctld.service` | 手动停用并删除，见 §2 |
 
 ## 2. 停旧版、装新版
 
@@ -88,7 +88,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（账号、角色和权限都有命令，不要直接写 `identity_accounts` / `policy_roles` / `policy_role_versions` 表。）
 
-1. `systemctl stop airctl.socket airctl.service`
+1. `systemctl stop airctld.socket airctld.service`
 2. `cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-manual`
 3. 按需执行（`sqlite3 /aircreach/.system/state/airctl.db`）：
    - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO groups(name, created_at) VALUES('<组>', strftime('%s','now'));`
@@ -267,11 +267,15 @@ CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <
 
 要让其他机器上的 airctl 接入：以 root 生成链路密钥文件 `/etc/airctl/remote.key`（内容 `{"version":1,"key":"<至少 64 个十六进制字符>"}`，`chown root:<CTL 服务账号的主组>`，`chmod 640`）；在守护进程配置 `/etc/airctl/config.json` 加 `"remote_cli": {"key_file": "/etc/airctl/remote.key"}`（轮换用），在 CTL 服务配置加 `"remote_cli": {"listen": "127.0.0.1:7445", "key_file": "/etc/airctl/remote.key", "session_ttl_seconds": 28800}`，重启两者。把密钥文件经安全渠道复制给远程用户（其本机属主为该用户、模式 `0600`）；远程用户建 SSH 隧道 `ssh -L 7445:127.0.0.1:7445 主机` 后执行 `airctl --remote 127.0.0.1:7445 --link-key 副本 identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
-### 7.8 `web` 段新增必填字段 `ctl_unit`
+### 7.8 `web.ctl_unit` 有默认值 `airctl.service`
 
-已有 `web` 段的配置加 `"ctl_unit": "<CTL 服务的 unit 名，如 airctl-ctl.service>"`，否则守护进程拒绝启动（配置校验报 `web.ctl_unit`）。`airctl system ctl restart` 重启的就是这个 unit。
+CTL 服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段写 `"ctl_unit": "<unit 名>"`。`airctl system ctl restart` 重启的就是这个 unit。
 
-### 7.9 `gateway` 段新增必填字段 `unit`
+### 7.9 `gateway.unit` 有默认值 `gateway-caddy.service`
 
-已有 `gateway` 段的配置加 `"unit": "<网关程序的 unit 名，如 caddy.service>"`，否则守护进程拒绝启动（配置校验报 `gateway.unit`）。`airctl gateway status|restart` 与 `airctl service builtin list` 读的就是这个 unit。
+网关程序的 unit 名默认 `gateway-caddy.service`；用别的名字时在 `gateway` 段写 `"unit": "<unit 名>"`。`airctl gateway status|restart` 与 `airctl service builtin list` 读的就是这个 unit。发行版自带的 `caddy.service` 手工停用（`systemctl disable --now caddy.service`）。
+
+### 7.10 守护进程 unit 改名为 `airctld.socket`/`airctld.service`
+
+airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/system/airctl.socket`、`airctl.service`（`systemctl disable --now airctl.socket airctl.service` 后删除两个文件、`systemctl daemon-reload`），再执行 `airctl admin install` 写入 `airctld.socket`/`airctld.service`；之后 `airctl.service` 这个名字归 CTL 服务。
 

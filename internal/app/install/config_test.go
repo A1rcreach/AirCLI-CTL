@@ -61,12 +61,18 @@ func TestWebSection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
-	unix := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"unix"}}`
+	unix := `{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
 	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
-	for _, w := range []string{unix, tcp} {
-		if _, err := ParseConfig([]byte(full + w + "}")); err != nil {
+	for w, unit := range map[string]string{unix: DefaultCTLUnit, tcp: "airctl-ctl.service"} {
+		c, err := ParseConfig([]byte(full + w + "}"))
+		if err != nil {
 			t.Errorf("valid web section refused: %v", err)
+		} else if c.Web.CTLUnit != unit {
+			t.Errorf("ctl_unit %q, want %q", c.Web.CTLUnit, unit)
 		}
+	}
+	if DefaultCTLUnit != "airctl.service" || ServiceUnit != "airctld.service" || SocketUnit != "airctld.socket" {
+		t.Errorf("unit names %s %s %s", DefaultCTLUnit, ServiceUnit, SocketUnit)
 	}
 	for name, w := range map[string]string{
 		"tcp without trust": strings.Replace(tcp, `,"trust":"shared_secret"`, "", 1),
@@ -91,6 +97,10 @@ func TestGatewaySection(t *testing.T) {
 	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","unit":"caddy.service"}`
 	if _, err := ParseConfig([]byte(full + ok + "}")); err != nil {
 		t.Fatalf("valid gateway section refused: %v", err)
+	}
+	c, err := ParseConfig([]byte(full + strings.Replace(ok, `,"unit":"caddy.service"`, "", 1) + "}"))
+	if err != nil || c.Gateway.Unit != "gateway-caddy.service" {
+		t.Fatalf("gateway unit default: %v %v", c.Gateway, err)
 	}
 	for name, g := range map[string]string{
 		"console socket (the CTL service's)": strings.Replace(ok, "}", `,"console_socket":"/run/airctl-ctl/http.sock"}`, 1),

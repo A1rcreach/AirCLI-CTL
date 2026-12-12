@@ -146,7 +146,7 @@ func TestPlanApplySafetyFloor(t *testing.T) {
 		step api.Step
 		code api.Code
 	}{
-		{api.Step{Intent: api.IntentUnitStop, Target: "airctl.service"}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentUnitStop, Target: "airctld.service"}, api.CodeUnsafe},
 		{api.Step{Intent: api.IntentUnitStop, Target: CTLUnit}, api.CodeUnsafe},
 		{api.Step{Intent: api.IntentUnitStart, Target: "x.service", Expect: "abc"}, api.CodeUnsafe},
 	} {

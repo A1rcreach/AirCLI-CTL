@@ -161,7 +161,7 @@
  "cli.cmd.airctl.identity.oidc.key": "OIDC 签名密钥（管理员）",
  "cli.cmd.airctl.identity.oidc.key.list": "列出当前还能验证的签名密钥（管理员）",
  "cli.cmd.airctl.identity.oidc.key.rotate": "为某一种算法启用新签名密钥；旧密钥在宽限期内继续用于验证（管理员）",
- "cli.cmd.airctl.identity.login": "在远程守护进程（--remote）上登录账号并保存会话令牌",
+ "cli.cmd.airctl.identity.login": "在远程 CTL 服务（--remote）上登录账号并保存会话令牌",
  "cli.cmd.airctl.identity.logout": "结束远程会话（--remote）并删除保存的令牌",
  "cli.cmd.airctl.system.ctl": "CTL 服务",
  "cli.cmd.airctl.system.ctl.restart": "重启 CTL 服务：先返回回执，随后重启（管理员）",

@@ -25,8 +25,8 @@ type OIDC struct {
 	Issuer string
 }
 
-// Sealer seals a signing key's seed with systemd-creds and unseals it
-// when the key must sign. The seed never reaches the database in the
+// Sealer seals a signing key's seed with the CTL master key (AES-256-GCM;
+// adapter/masterkey) and unseals it when the key must sign. The seed never reaches the database in the
 // clear.
 type Sealer interface {
 	Encrypt(ctx context.Context, plaintext []byte) ([]byte, error)

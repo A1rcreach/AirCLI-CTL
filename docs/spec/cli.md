@@ -1,29 +1,20 @@
 # CLI
 
-一个二进制 `airctl`。除 `admin install|uninstall|rollback`、`ui` 与隐藏的 `daemon`、`__privdrop`、`__credexec` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写系统文件（`--from-file`/`--from-stdin` 只读调用者自己能读的输入）。
+一个二进制 `airctl`。除 `admin install|uninstall|rollback` 与隐藏的 `daemon`、`ctl-service`、`__privdrop`、`__credexec` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写系统文件（`--from-file`/`--from-stdin` 只读调用者自己能读的输入）。
 
-全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认 `/run/airctl/api.sock`）。
+全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认按请求选：root 的守护进程操作走守护进程的 `/run/airctl/api.sock`，其余一律走 CTL 服务的 `/run/airctl-ctl/ctl.sock`；非 root 连 api.sock 得到 EACCES）。
 
-退出码：0 成功；1 运行失败；2 用法/校验错误（AIR-INVALID）；3 拒绝（AIR-DENIED/AIR-UNSAFE）；4 不存在；5 冲突；6 守护进程不可用。`monitor check` 另有：1 = warn，2 = fail（`--json` 时同样生效）。
+退出码：0 成功；1 运行失败；2 用法/校验错误（AIR-INVALID）；3 拒绝（AIR-DENIED/AIR-UNSAFE）；4 不存在；5 冲突；6 不可用（连不上 socket，或 CTL 服务连不上守护进程：AIR-UNAVAILABLE）。`monitor check` 另有：1 = warn，2 = fail（`--json` 时同样生效）。
 
 写命令一律需要 `--yes` 或交互确认（确认只是客户端交互，不进请求，不参与授权）。
 
 ## 命令树
 
-下表由 `airctl … --help` 生成（只列叶子命令与其选项）。全局选项 `--remote HOST:PORT`、`--link-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`、`~/.config/airctl/session`）让命令发往远程守护进程的 `remote_cli` 监听，并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 `api.sock`。
+下表由命令树生成（`TestCLIDocMatchesCommands` 校验，`AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands` 重新生成；只列可见的叶子命令与其自身选项）。全局选项 `--remote HOST:PORT`、`--link-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`、`~/.config/airctl/session`）让命令发往 CTL 服务的远程 CLI 入口（CTL 配置 `remote_cli` 段的回环监听，经 SSH 隧道到达），并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 socket（见上文 `--socket`）。
 
+<!-- cli:begin -->
 | 命令 | 选项 | 说明 |
 |---|---|---|
-| `airctl service builtin list` |  | airctl's own services (CTL service, gateway): unit state and the commands that manage them |
-| `airctl gateway status` |  | the gateway program's unit state and the stored sites count |
-| `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
-| `airctl system settings show` |  | the System section: the daemon's and the CTL service's settings, the link key versions and the run-time settings with default and allowed range (admin) |
-| `airctl system settings set KEY VALUE` | --yes | change a run-time setting (`oidc.key_grace_seconds`); validated, audited, in force at once without a restart (admin) |
-| `airctl system link status LINK` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |
-| `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it (admin) |
-| `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
-| `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote daemon (--remote) and keep its session token |
-| `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
 | `airctl admin install [flags]` |  | install or upgrade to this binary |
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
@@ -32,20 +23,38 @@
 | `airctl audit list [flags]` | --limit | recent audit records (admin) |
 | `airctl audit verify [flags]` |  | verify the audit hash chain (admin) |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |
+| `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
+| `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
+| `airctl gateway site delete NAME [flags]` | --yes | delete a gateway site (admin) |
+| `airctl gateway site list [flags]` |  | stored gateway sites |
+| `airctl gateway site set NAME [flags]` | --cert --host --route --yes | create or replace a gateway site (admin) |
+| `airctl gateway status [flags]` |  | the gateway program's unit state |
 | `airctl group add-member GROUP USER [flags]` | --yes | add a member to an airctl group (admin) |
 | `airctl group create NAME [flags]` | --yes | create a group (admin) |
 | `airctl group delete NAME [flags]` | --yes | delete an airctl group (admin) |
 | `airctl group list [flags]` |  | list groups |
 | `airctl group remove-member GROUP USER [flags]` | --yes | remove a member (admin) |
 | `airctl health [flags]` |  | structured health counters (JSON) |
-| `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
-| `airctl sshkey cleanup USER [flags]` | --yes | delete staged private keys (admin) |
-| `airctl sshkey disable USER FINGERPRINT [flags]` | --yes | disable a key |
-| `airctl sshkey enable USER FINGERPRINT [flags]` | --yes | enable a key |
-| `airctl sshkey generate USER [flags]` | --name --yes | generate a key pair; the private key stays in root's state dir (admin) |
-| `airctl sshkey list [USER] [flags]` |  | list keys (live file + airctl state) |
-| `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
-| `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
+| `airctl identity account bind NAME HOST [flags]` | --yes | bind a host account to an account (admin) |
+| `airctl identity account create NAME --role ROLE [flags]` | --host --note --role --yes | create an account (admin) |
+| `airctl identity account delete NAME [flags]` | --yes | delete an account and end its sessions (admin) |
+| `airctl identity account disable NAME [flags]` | --yes | disable an account and end its sessions (admin) |
+| `airctl identity account enable NAME [flags]` | --yes | enable an account (admin) |
+| `airctl identity account list [flags]` |  | list accounts (admin) |
+| `airctl identity account set-role NAME ROLE [flags]` | --yes | set an account's role (admin) |
+| `airctl identity account unbind NAME [flags]` | --yes | remove an account's host binding (admin) |
+| `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote CTL service (--remote) and keep its session token |
+| `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
+| `airctl identity oidc client create ID [flags]` | --account --note --public --redirect-uri --sign-alg --yes | register an OIDC client (admin; a confidential client's secret is shown once) |
+| `airctl identity oidc client delete ID [flags]` | --yes | delete an OIDC client; its tokens are refused at once (admin) |
+| `airctl identity oidc client list [flags]` |  | list OIDC clients (admin) |
+| `airctl identity oidc key list [flags]` | --alg | list the signing keys that verify now (admin) |
+| `airctl identity oidc key rotate [flags]` | --alg --yes | make a new signing key of one algorithm current; the old one keeps verifying for the grace period (admin) |
+| `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |
+| `airctl identity totp begin [flags]` | --yes | start binding a TOTP second factor to your own account (shows the secret once) |
+| `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
+| `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
+| `airctl identity whoami [flags]` |  | show caller identity and role |
 | `airctl monitor check NAME [flags]` | --window | post-deploy health check (exit 0 pass, 1 warn, 2 fail) |
 | `airctl monitor findings [flags]` | --open | what the monitor reported (admin) |
 | `airctl monitor items [flags]` | --registered --unregistered | what lives under the root, registered and unregistered (admin) |
@@ -54,14 +63,11 @@
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
-| `airctl policy explain OP [RESOURCE] [flags]` | --as | show how policy decides an operation |
+| `airctl policy explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
 | `airctl policy grant ROLE --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | permit a custom role service operations (admin) |
 | `airctl policy revoke ID [flags]` | --yes | remove a permission (admin) |
-| `airctl policy role create NAME [flags]` | --note, --yes | create a custom role (admin) |
+| `airctl policy role create NAME [flags]` | --note --yes | create a custom role (admin) |
 | `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; its holders become members (admin) |
-| `airctl identity account list|create|delete|disable|enable|set-role|bind|unbind` | --role, --host, --note, --yes | the account store (admin) |
-| `airctl identity oidc client list|create|delete` | --redirect-uri, --account, --public, --sign-alg, --note, --yes | OIDC clients (admin; a confidential client's secret is shown once; `--sign-alg` is EdDSA (default), ES256 or RS256) |
-| `airctl identity oidc key list|rotate` | --alg, --yes | OIDC signing keys, one current key per algorithm (admin); `rotate` needs `--alg EdDSA|ES256|RS256` and rotates that algorithm only |
 | `airctl policy show [flags]` |  | roles and their permissions (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |
@@ -74,6 +80,7 @@
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
 | `airctl service adopt UNIT [flags]` | --kind --name --yes | take over an external unit (admin) |
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
+| `airctl service builtin list [flags]` |  | airctl's own services (CTL service, gateway) and the commands that manage them |
 | `airctl service create NAME [flags]` | --backend --container --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed service from its contract |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
@@ -97,7 +104,20 @@
 | `airctl service update NAME [flags]` | --from-file --revision --yes | replace a service's contract (compare-and-swap) |
 | `airctl sshd set KEY VALUE [flags]` | --yes | set an allow-listed sshd key (admin) |
 | `airctl sshd show [flags]` |  | effective sshd settings (allow-listed keys) |
+| `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
+| `airctl sshkey cleanup USER [flags]` | --yes | delete staged private keys (admin) |
+| `airctl sshkey disable USER FINGERPRINT [flags]` | --yes | disable a key |
+| `airctl sshkey enable USER FINGERPRINT [flags]` | --yes | enable a key |
+| `airctl sshkey generate USER [flags]` | --name --yes | generate a key pair; the private key stays in root's state dir (admin) |
+| `airctl sshkey list [USER] [flags]` |  | list keys (live file + airctl state) |
+| `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
+| `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
 | `airctl status [flags]` | --watch | managed services, live state and drift |
+| `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
+| `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin) |
+| `airctl system link status LINK [flags]` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |
+| `airctl system settings set KEY VALUE [flags]` | --yes | change a run-time setting; it is in force at once (admin) |
+| `airctl system settings show [flags]` |  | the daemon's and the CTL service's settings, the link key versions and the settings you can change (admin) |
 | `airctl user create NAME [flags]` | --kind --yes | create a login user (admin) |
 | `airctl user delete NAME [flags]` | --yes | delete user and home (admin) |
 | `airctl user disable NAME [flags]` | --yes | disable login (admin) |
@@ -106,11 +126,11 @@
 | `airctl user show NAME [flags]` |  | show one user with keys |
 | `airctl user sudo grant NAME [flags]` | --yes | grant passwordless sudo (admin) |
 | `airctl user sudo revoke NAME [flags]` | --yes | revoke sudo (admin) |
-| `airctl whoami [flags]` |  | show caller identity and role |
+<!-- cli:end -->
 
 ## 本地命令
 
-- `airctl admin install|uninstall|rollback`：root 在本机执行，见 `ARCHITECTURE.md` 的“安装”。
+- `airctl admin install|uninstall|rollback`：root 在本机执行，见 `docs/architecture/architecture.md` 的“安装”。安装要求 CTL 服务账号（`web.delegate_user`）已存在：api.sock 的属组取它的实际主组。
 
 ## 与 Python 版的对照
 
@@ -124,7 +144,7 @@
 | `ssh config` | `sshd show/set` |
 | `audit`（未登记 unit 检查） | `monitor items/findings` 与 `status`（漂移） |
 | `audit-log`、`events`、`alerts` | `audit list/verify`、`events`、`notify …` |
-| `broker whoami/audit-verify` | `whoami`、`audit verify` |
+| `broker whoami/audit-verify` | `identity whoami`、`audit verify` |
 | `add` | `service create` |
 | `service set-run-as`、`set-no-new-privileges` | `service run-as …`、`service sandbox …` |
 | `init`、`uninstall` | `admin install`、`admin uninstall` |

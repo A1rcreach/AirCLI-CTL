@@ -161,7 +161,7 @@
  "cli.cmd.airctl.identity.oidc.key": "OIDC signing keys (admin)",
  "cli.cmd.airctl.identity.oidc.key.list": "list the signing keys that verify now (admin)",
  "cli.cmd.airctl.identity.oidc.key.rotate": "make a new signing key of one algorithm current; the old one keeps verifying for the grace period (admin)",
- "cli.cmd.airctl.identity.login": "sign an account in on a remote daemon (--remote) and keep its session token",
+ "cli.cmd.airctl.identity.login": "sign an account in on a remote CTL service (--remote) and keep its session token",
  "cli.cmd.airctl.identity.logout": "end the remote session (--remote) and forget its token",
  "cli.cmd.airctl.system.ctl": "the CTL service",
  "cli.cmd.airctl.system.ctl.restart": "restart the CTL service: the receipt comes back first, the restart follows it (admin)",

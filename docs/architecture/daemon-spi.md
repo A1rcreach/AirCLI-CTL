@@ -643,23 +643,24 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 ---
 
-### 7.4 账号请求的转发：`access.describe` 与 `acting`
+### 7.4 账号请求的转发：`access.describe`、`access.classes` 与 `acting`
 
 授权全部在 CTL 服务判定（T-08）；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理不归自己的操作（还在守护进程里的模块）分两步：
 
 1. **取事实**：CTL 服务发 `access.describe`（`{op, params}`，请求带 `acting` 说明为哪个账号问），守护进程用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、服务事实、修订号）原样返回，不做判断。只有 CTL 服务链路能调用；这一问本身记一条审计（规则 `builtin:ctl-link`）。
 2. **判定并转发**：CTL 服务用自己的授权求值得出决定，允许时把原请求转发给守护进程，请求带 `acting{user, uid, host, via, grant{rule, reason, scope, revision}}`。守护进程只检查连接是 CTL 服务链路、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。守护进程的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
 
-只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。网页渠道（`via` 为 `web`）的写操作仍要带确认串。
+3. **类别表**：CTL 服务每次连上守护进程时发一次 `access.classes`（无参数），守护进程返回全部守护进程操作的类别（`{classes: {op: class}}`），CTL 服务缓存它，用于校验策略授权（`policy.grant` 只接受 ServiceOp 类的守护进程操作）与 `policy explain`。同样只有 CTL 服务链路能调用。
+
+`access.describe` 与 `access.classes` 不进守护进程的操作表（`docs/spec/api.md` 的守护进程操作表也不列），由分派器直接处理。只在守护进程内部用的操作（`InternalOnly`）不能经转发执行。确认档在 CTL 服务检查：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。守护进程连不上时 CTL 服务回 `AIR-UNAVAILABLE`（HTTP 503）。
 
 ## 8. 会过时的现有段落
 
-这次只列出来，不改这些文件。
+写本文时列出的待改段落。第①步已改写的：`architecture.md` 第 1 节进程模型（`api.sock` 0660 root:CTL 主组、CLI 经 `ctl.sock`）、`docs/spec/{api,cli,schema}.md`、`manual-migration.md` 的 operator 预置与远程 CLI；其余仍待对应任务改写。
 
 **`architecture.md`**
 - 开头的“配套文档”和“基本立场”：模块清单与“登记 + 监管”的分工（监管结论搬到 CTL 服务）。
 - `0 一页结论：第 2 条（端口拆分）、第 3–4 条（模块契约和作用域工作单元的对象变了）、第 5 条（授权入口搬到 CTL 服务）、第 7 条（事件总线改成发件箱）。
-- `1 进程模型与信任边界：任意本地用户直连 `api.sock`（0666）、身份只来自 SO_PEERCRED、审计规则。
 - `2.1–`2.3 分层总表、L4 子层、archtest 规则（`unit-of-work`、`backend`、`read-only`、`policy-entry` 要改写或删，要加 `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open`）。
 - `2.4 模块契约与装配里的依赖图，`2.5 一个请求的完整路径。
 - `3 模块总览，`4 横切约定里的配置必填项和国际化（CLI 文案大多搬到 CTL 服务），`5 实施阶段，`6 删除和重写清单。

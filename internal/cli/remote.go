@@ -105,15 +105,15 @@ func (e *env) connect(op api.Op, withToken bool) (*apiclient.Client, apiclient.E
 	return c, env, err
 }
 
-// login signs an account in on a remote daemon and stores the session
+// login signs an account in on the CTL service's remote CLI entry and stores the session
 // token (mode 0600); the token itself is never printed.
 func (e *env) login() *cobra.Command {
 	var code string
 	var fromStdin bool
-	c := &cobra.Command{Use: "login ACCOUNT", Short: "sign an account in on a remote daemon (--remote) and keep its session token", Args: cobra.ExactArgs(1),
+	c := &cobra.Command{Use: "login ACCOUNT", Short: "sign an account in on a remote CTL service (--remote) and keep its session token", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if !e.remote.on() {
-				return usagef("login is for a remote daemon (--remote); the local CLI is identified by its uid")
+				return usagef("login is for a remote CTL service (--remote); the local CLI is identified by its uid")
 			}
 			pw, err := e.readSecret(fromStdin)
 			if err != nil {
@@ -147,7 +147,7 @@ func (e *env) logout() *cobra.Command {
 	return &cobra.Command{Use: "logout", Short: "end the remote session (--remote) and forget its token", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if !e.remote.on() {
-				return usagef("logout is for a remote daemon (--remote)")
+				return usagef("logout is for a remote CTL service (--remote)")
 			}
 			tok := e.remote.token()
 			if tok == "" {

@@ -1,19 +1,15 @@
 # SQLite schema 与操作日志
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，WAL，`foreign_keys=ON`，`busy_timeout=5000`。只有守护进程打开它。库在第一次启动时按下面的 DDL 一次建好并播种（admin 组、ops 组对普通服务的 group grant）；没有 schema 版本号，也没有迁移机制：结构变化时按 `docs/operations/manual-migration.md` 手动处理。DDL 原文在 `internal/adapter/sqlite/sqlite.go`，以代码为准。
+两个库，各归一个进程，互不打开对方的库：守护进程的 `airctl.db`（机器侧事实与操作日志）与 CTL 服务的 `ctl.db`（账号、策略、通知、设置与授权审计）。都用 WAL、`foreign_keys=ON`、`busy_timeout=5000`；都在第一次打开时按下面的 DDL 一次建好，不播种任何角色或授权（内置角色 `admin`、`member` 不入表）；没有 schema 版本号，也没有迁移机制：结构变化时旧表删掉重建，`docs/operations/manual-migration.md` 只作参考。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
+## 守护进程库 `airctl.db`
+
+位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。
+
+<!-- schema:daemon:begin -->
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE policy_permissions(
-  id INTEGER PRIMARY KEY,
-  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
-  ops TEXT NOT NULL,
-  selector TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_permissions_role ON policy_permissions(role);
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -85,13 +81,128 @@ CREATE TABLE monitor_scans(
   complete INTEGER NOT NULL DEFAULT 0,
   entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '');
+CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, subject TEXT NOT NULL,
+  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
+  principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX operations_state ON operations(state);
+CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id);
+CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+  subject TEXT NOT NULL, data TEXT NOT NULL);
+```
+<!-- schema:daemon:end -->
+
+`desired` 与 reconcile：
+spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
+
+```json
+"desired": {"state": "running", "enabled": true, "ports": [8080], "depends_on": [], "policy": "report"}
+```
+
+`desired` 不参与 `spec_digest`（批准不因改期望状态失效）。reconcile 计划只在内存里，不入库；每次修正是 `operations` 里一条 `type='reconcile.apply'`，并在审计里多一条 `op='reconcile.correct'`。
+
+## CTL 服务库 `ctl.db`
+
+位置 `/var/lib/airctl/ctl.db`（CTL 配置 `database` 可改），属主是 CTL 服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有 CTL 服务打开。OIDC 签名私钥用 CTL 主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master-key` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记 CTL 读到守护进程事件的位置（流 `daemon.events`）。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是业务模块搬入控制面（T-05）后的落点，现阶段这些事实仍由守护进程库承载。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+
+<!-- schema:ctl:begin -->
+```sql
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE INDEX identity_accounts_role ON identity_accounts(role);
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE policy_permissions(
+  id INTEGER PRIMARY KEY,
+  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+  ops TEXT NOT NULL,
+  selector TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX policy_permissions_role ON policy_permissions(role);
+CREATE TABLE services(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE approvals(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE secrets(
+  name TEXT PRIMARY KEY,
+  current INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE secret_versions(
+  name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  cipher_sha256 TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(name, version));
+CREATE TABLE secret_bindings(
+  secret TEXT NOT NULL REFERENCES secrets(name),
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  credential TEXT NOT NULL,
+  PRIMARY KEY(secret, service, credential));
+CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
+CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE monitor_findings(
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  declared INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
   severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
   subject TEXT NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL,
-  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','role')),
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
@@ -107,43 +218,24 @@ CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, channel));
-CREATE TABLE operations(id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL,
-  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
-  principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE INDEX operations_state ON operations(state);
-CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
-  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
+  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
-  op_id TEXT NOT NULL, request_id TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+  exec_seq INTEGER NOT NULL DEFAULT 0,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
-  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
-  hash TEXT NOT NULL DEFAULT '',
-  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
-  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  CHECK((host_user IS NULL) = (host_uid IS NULL)));
-CREATE INDEX identity_accounts_role ON identity_accounts(role);
-CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-CREATE INDEX identity_sessions_user ON identity_sessions(user);
-CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
-  subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 ```
+<!-- schema:ctl:end -->
 
-spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
+## 审计链（两层）
 
-```json
-"desired": {"state": "running", "enabled": true, "ports": [8080], "depends_on": [], "policy": "report"}
-```
+两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
-`desired` 不参与 `spec_digest`（批准不因改期望状态失效）。reconcile 计划只在内存里，不入库；每次修正是 `operations` 里一条 `type='reconcile.apply'`，并在审计里多一条 `op='reconcile.correct'`。
-
-## 审计链
-
-`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。`audit.verify` 从头重算。守护进程启动时、之后每小时、以及 `audit.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
+- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；转发到守护进程的操作带守护进程审计的 `exec_seq`）。被拒绝的请求只在这一层。
+- **守护进程执行审计**（`airctl.db`）：守护进程实际执行的操作，记调用方（`local-root`、`ctl-link` 带代理的账号与 `ctl:<规则>`、`internal-auto`）与结果。`audit.verify` 从头重算；守护进程启动时、之后每小时、以及 `audit.anchor` 时，把 `{seq, hash}` 以 `MESSAGE_ID=airctl-audit-anchor`、`AIRCTL_AUDIT_SEQ`、`AIRCTL_AUDIT_HASH` 字段写入 journald（原生协议 `/run/systemd/journal/socket`）。
 
 ## 操作日志（journal）状态机
 
@@ -164,9 +256,9 @@ planned ──▶ prepared ──▶ applied ──▶ committed
 
 ## 监控与通知表
 
-- `monitor_items`：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
-- `monitor_findings`：去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；连续两次完整扫描都不再出现才标记 resolved。
-- `monitor_scans`：每次扫描（full/incremental）的开始、结束、是否完整、条目数。
-- `notifications`：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 user/group/admins。
-- `notification_reads`：按读者记已读。
-- `notification_deliveries`：每个外发通道的投递结果。
+- `monitor_items`（airctl.db）：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
+- `monitor_findings`（airctl.db）：去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；连续两次完整扫描都不再出现才标记 resolved。
+- `monitor_scans`（airctl.db）：每次扫描（full/incremental）的开始、结束、是否完整、条目数。
+- `notifications`（ctl.db）：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 `admins`、`user`（账号）或 `role`（角色）。守护进程只发 `notify.draft` 事件，由 CTL 读取后写入。
+- `notification_reads`（ctl.db）：按读者记已读。
+- `notification_deliveries`（ctl.db）：每个外发通道的投递结果。

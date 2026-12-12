@@ -147,6 +147,13 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT
   via TEXT NOT NULL,                                -- 请求自报的渠道（web）；只作标注
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id);
+-- 身份（app/identity）------------------------------------------------------
+CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+                                   -- hash：argon2id PHC 串；user 必须是主机账号
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+                                   -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
+CREATE INDEX identity_sessions_user ON identity_sessions(user);
 CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
@@ -192,7 +199,10 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | audit.list / verify / anchor | AdminOnly | | | system |
 | policy.show / set_admin_groups / set_admin_users ★ | AdminOnly（不可下放） | W | | system |
 | policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
-| policy.explain ★ | PublicRead（只能解释自己；admin 可 `--as`） | | | 任意 |
+| identity.whoami | PublicRead | | | 任意 |
+| identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
+| identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
+| policy.explain ★ | PublicRead（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
 
@@ -223,7 +233,7 @@ airctl user create NAME --kind human|bot|system
 
 ### 4.1 表改名：`ssh_keys` → `sshkeys`
 
-术语表（`architecture.md` §10）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.2）。
+术语表（`architecture.md` §10）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
 
 ### 4.2 `audit` 表（详见 `modules.md` §9.6）
 

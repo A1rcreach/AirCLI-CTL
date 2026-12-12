@@ -968,11 +968,12 @@ type Spec struct {
 - 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
 - 规划中的变化：`audit.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）、`Request` 增加可选的 `as`、`via`（§13.7）。
 
-### 7.2 身份 `internal/app/policy`（L4.2）
+### 7.2 身份 `internal/app/identity`（L4.2）
 
-- 职责：`Resolve(peer) access.Subject`（uid→用户名，组列表）；`system.whoami`（显示 Subject、policy 判定出的角色描述、未读通知数）。不再判定 admin。
-- 接口：`func (m *Module) Resolve(ctx context.Context, uid, gid uint32, pid int32) (access.Subject, error)`。
-- 验收：不存在的 uid → Subject.User = `uid:<n>`，Groups 只含主组名；`whoami` 的角色描述来自 `policy.Explain`。
+- 契约：拥有 `IdentityRepo`（表 `identity_passwords`、`identity_sessions`）；需要 `notify.inbox`；提供 `identity.resolver`；订阅 `user` 事件。
+- 职责：`Resolve(peer)`（SO_PEERCRED → 主体）、`Lookup(name)`；自建口令（argon2id，经 `port.Passwords`，实现是 `adapter/argon2id`）；委托令牌的签发（`identity.login`，只接受 CTL 服务账号）、解析（`Represent(conn, token, via)`：令牌 sha256 查库、校验过期与可委托性）与吊销（`identity.logout`、改口令、账号删除/停用事件）；`identity.whoami`（主体、policy 判定出的角色描述、未读通知数）。不判定授权，授权在 `app/policy`。
+- 可委托：运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不。会话有效期来自配置 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 验收：非 CTL 服务连接登录/带令牌、伪造与过期令牌、运维组外或系统账号都被拒；`user.deleted`、`user.disable` 之后会话立即失效。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
@@ -1566,12 +1567,12 @@ airctl metrics [--text]
 
 ### 13.1 职责与现状
 
-现状（代码）：`internal/webui`（L6）只有站内通知页——Go 标准库 HTTP 服务加 `embed` 的一个 41 行 HTML 和一个 35 行原生 JS；`airctl ui` 以调用者身份运行，只听 127.0.0.1，一次性 token 换 `HttpOnly; SameSite=Strict` cookie，写请求要 CSRF 头与 JSON 内容类型；页面只有四个接口（通知列表、未读数、标已读、标未读），每个都是把请求翻译成 `notify.*` op 发给守护进程。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，与 Authelia 没有任何关系。
+现状（代码）：`internal/webui`（L6）只有站内通知页——Go 标准库 HTTP 服务加 `embed` 的一个 41 行 HTML 和一个 35 行原生 JS；`airctl ui` 以调用者身份运行，只听 127.0.0.1，一次性 token 换 `HttpOnly; SameSite=Strict` cookie，写请求要 CSRF 头与 JSON 内容类型；页面只有四个接口（通知列表、未读数、标已读、标未读），每个都是把请求翻译成 `notify.*` op 发给守护进程。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，
 
 目标：完整的网页控制台——服务、密钥、监控、通知、网关、认证六个页面包，视觉上是 AirCreach 自己的品牌（见前端仓库 `docs/design/brand.md`），暗色黑色系为默认和主推，并为第三方插件留一个受限的扩展点。
 
 不变的原则：
-- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过一个 L6 的 HTTP 桥把请求翻译成**同一批 op**，经 `apiclient` 发给守护进程；**从不碰数据库**，不在前端或桥里做任何授权判断（被拒就显示守护进程给的原因）。
+- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过 L6 的 CTL 服务（`internal/ctlservice`）把请求翻译成**同一批 op**，经 `apiclient` 发给守护进程；**从不碰数据库**，不在前端或 CTL 服务里做任何授权判断（被拒就显示守护进程给的原因）。
 - 授权仍只在守护进程的唯一策略入口里求值一次。
 
 ### 13.2 总体结构
@@ -1580,14 +1581,15 @@ airctl metrics [--text]
 浏览器（React SPA，嵌在二进制里）
    │ HTTP（回环；经 Caddy forward_auth 时由网关终止 TLS）
    ▼
-airctl web / airctl ui   ← L6 internal/webui：HTTP 桥 + 静态资源 + 认证 + 插件宿主
+airctl ctl-service       ← L6 internal/ctlservice：CTL 服务（登录、op 翻译）
+airctl ui                ← L6 internal/webui：本地通知页 + 静态资源 + 插件宿主
    │ apiclient（unix socket，同一套帧协议）
    ▼
 airctld（SO_PEERCRED 身份；委托通道见 §13.7）→ dispatch → 授权一次 → 模块
 ```
 
 两个仓库：
-- `AirCLI-CTL`（本仓库，Go）：守护进程、CLI、HTTP 桥、嵌入的前端产物。
+- `AirCLI-CTL`（本仓库，Go）：守护进程、CLI、CTL 服务、嵌入的前端产物。
 - `AirCLI-Web`（`/workspace/programs/AirCLI-Web`）：前端源码与设计文档（`docs/design/dark-theme.md`、`brand.md`）。
 
 Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/webui` 行需要把 `internal/webui` 自己加进允许列表，使子包可以互相引用，仍只能依赖 `api`、`apiclient`）：
@@ -1595,7 +1597,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 | 包 | 内容 |
 |---|---|
 | `internal/webui` | 服务装配：监听、模式选择（本地/网关）、路由、安全头 |
-| `internal/webui/bridge` | HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
+| `internal/ctlservice` | CTL 服务：HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
 | `internal/webui/auth` | 两种身份模式（§13.7）；会话与 CSRF |
 | `internal/webui/plugin` | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
 | `internal/webui/assets` | `//go:embed all:dist`：前端构建产物 |
@@ -1655,64 +1657,52 @@ AirCLI-Web/
 - 例外：日志、长文本、文档类内容在**自己的滚动区**里滚动；确实适合整页流式的页面（登录页、错误页）可以整页滚。
 - 因为列表在固定高度的容器里，长列表必须虚拟化（§13.10）。
 
-### 13.6 HTTP 桥（`internal/webui/bridge`，Go）
+### 13.6 CTL 服务（`internal/ctlservice`，Go）
 
-桥是**翻译器**，不是 API 设计：
+CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 API 设计：
 
 | 路由 | 说明 |
 |---|---|
 | `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `InternalOnly` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
 | `POST /api/stream/{op}` | 流式 op（`system.events`、`service.logs`）：`text/event-stream`，每个响应一个 SSE 事件，客户端断开即取消 |
-| `GET /api/session` | 当前身份（`system.whoami`）、环境、语言、已启用的插件列表 |
+| `GET /api/session` | 当前身份（`identity.whoami`）、环境、语言、已启用的插件列表 |
 | `GET /api/contract` | 契约指纹与 op 描述（§14.1） |
 | `GET /api/i18n/{lang}` | 消息目录（§13.9） |
 | `GET /plugins/{id}/…` | 插件资源（§13.8） |
 | 其它 `GET` | 嵌入的 SPA 静态资源；未知路径回落到 `index.html`（客户端路由） |
 
 要点：
-- 路由表由 `api.Ops` 生成（同一个来源也生成前端的 TS 类型，§14.1），所以 CLI、桥、前端三处不会各写一份。读 op 也用 `POST`（避免缓存、统一 CSRF 规则）。
+- 路由表由 `api.Ops` 生成（同一个来源也生成前端的 TS 类型，§14.1），所以 CLI、CTL 服务、前端三处不会各写一份。读 op 也用 `POST`（避免缓存、统一 CSRF 规则）。
 - 错误映射（一处）：`AIR-INVALID` → 400、`AIR-DENIED` → 403、`AIR-NOTFOUND` → 404、`AIR-CONFLICT` → 409、`AIR-UNSAFE` → 422、`AIR-UNSUPPORTED` → 501、`AIR-UNIT`/`AIR-EXEC` → 502、`AIR-INTERNAL` → 500、守护进程不可用 → 503。
 - 安全：只接受同源请求；所有 `POST` 要求自定义头 `X-AirCreach-Request: 1`（强制预检）和 `Content-Type: application/json`；校验 `Host`（本地模式只接受 `127.0.0.1:<port>`，网关模式是配置的 `web.allowed_hosts`，防 DNS 重绑定）；请求体上限 1 MiB（插件安装不走网页）；响应带 `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
-- 桥不缓存、不持久化任何东西（密钥值只在请求内存里经过，敏感 op 的参数已由守护进程按 `Sensitive` 规则处理）。
+- CTL 服务不缓存、不持久化任何东西（密钥值只在请求内存里经过，敏感 op 的参数已由守护进程按 `Sensitive` 规则处理）。
 
 ### 13.7 认证与身份
 
-> 本节的信任条件与 `AdminConsole` 已被 `architecture.md` §15.2 的拍板结果取代：网关请求用互信凭证（共享密钥或双向 TLS，待选）校验，权限收紧的 unix socket 只作备选信任根；网页登录态即身份，可执行全部正常操作，敏感操作改为轻量确认（`OpDef.Confirm`）；委托只能代表专用组里的账号、不能代表 uid 0。实施第 1 项时按 §15.2 重写本节。
+守护进程认人只有两种依据：直连时是 SO_PEERCRED；经 CTL 服务时是 CTL 服务连接（链路已被 `daemon.Admission` 验证）加每个请求里的委托令牌。
 
-守护进程的身份只来自 SO_PEERCRED。网页有两种模式，对应两种取得身份的办法：
+**本地模式（`airctl ui`）**：以调用者本人运行，监听 `127.0.0.1:<随机端口>`，一次性 token 换 cookie；用调用者自己的 uid 连守护进程。
 
-**本地模式（`airctl ui`，保持现状）**：以调用者本人运行，监听 `127.0.0.1:<随机端口>`，一次性 token 换 cookie；桥用调用者自己的 uid 连守护进程，所以身份天然正确，不需要任何信任扩展。
+**CTL 服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `/etc/airctl/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到 CTL 服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
 
-**网关模式（`airctl web`，由 systemd 以专用账号 `airctl-web` 运行）**：挂在 Caddy 的 `forward_auth`（Authelia）后面。桥信任 `Remote-User`，但只在满足全部条件时：
-1. 连接来自回环地址（或 `web.listen` 配成 unix socket 时来自该 socket）；
-2. 请求带网关证明头 `X-AirCreach-Gateway`，其值等于桥启动时从 systemd 凭据（`LoadCredentialEncrypted`）读出的共享密钥，常量时间比较；
-3. `Remote-User` 能映射到本机账号（`policy.resolver` 的 `Lookup`：Authelia 用户名必须等于主机账号名；找不到 → 403"没有对应的账号"）。`Remote-Groups` 等一律忽略，组以主机组数据库为准。
+- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_passwords` 里的口令，签发随机令牌（库里只存 sha256，绑定用户名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
+- **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号仍可委托（运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不），否则 `AIR-DENIED`。授权按被代表用户本人求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
+- **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。
+- **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该用户全部会话失效；身份模块订阅 `user.deleted`、`user.disable` 事件，立即删除该账号的全部会话。
+- **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
+- 审计记录 `delegate`（CTL 服务账号）与 `via`；`via` 对任何连接都只是标注，不改变授权。
 
-只做"回环"这一条是不够的：本机任何用户都能连 127.0.0.1 并伪造 `Remote-User`。所以 2 是必需的，或者让桥监听权限收紧的 unix socket（`0660`，属组 caddy）；两者择一，推荐 unix socket（Caddy 的 `reverse_proxy` 支持），回环 TCP 加证明头作为备选。
+**CTL 服务 → 守护进程的链路**（同一抽象：守护进程侧 `daemon.Admission` 验证，CTL 服务侧 `ctlservice.Link` 出示）：
 
-Caddy 侧（示意，按实际 Authelia 版本核对端点）：
+| 模式 | 守护进程配置 `web.link` | CTL 服务配置 `daemon` | 校验 |
+|---|---|---|---|
+| unix（默认） | `{"mode":"unix"}` | `{"mode":"unix","socket":"/run/airctl/api.sock"}` | SO_PEERCRED 认出 CTL 服务账号 |
+| tcp + 共享密钥 | `{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","secret_file":"…"}` | `{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","secret_file":"…"}` | 第一帧 `LinkHello{proof}`（密钥十六进制），常量时间比较；密钥 ≥ 32 字节，经 systemd 凭据交付 |
+| tcp + 双向 TLS | 第 2 项证书模块实现；现在配置会被拒绝 | 同左 | 链路 CA 签发的两端证书 |
 
-```
-airctl.example.com {
-	request_header -Remote-User -Remote-Groups -X-AirCreach-Gateway   # 先清掉客户端自带的
-	forward_auth authelia:9091 {
-		uri /api/authz/forward-auth
-		copy_headers Remote-User Remote-Groups
-	}
-	reverse_proxy unix//run/airctl/web.sock {
-		header_up X-AirCreach-Gateway {env.AIRCTL_GATEWAY_PROOF}
-	}
-}
-```
+传输必须显式选择；选 tcp 不写信任方式拒绝启动；tcp 只能是回环地址。
 
-**身份如何到达守护进程（唯一的信任扩展，需要用户确认）**：`airctl-web` 进程的 uid 对所有网页用户都一样，SO_PEERCRED 区分不了人。方案：
-
-- `api.Request` 增加两个可选字段：`as`（要代为执行的主机用户名）和 `via`（渠道标注：`web`、`web:plugin:<id>`）。
-- `as` 只被**委托连接**接受：守护进程配置 `web.delegate_user`（`airctl-web`），连接的 SO_PEERCRED uid 等于它才生效；其它连接带 `as` 一律 `AIR-DENIED`。委托名单在 root 拥有的配置文件里，不能通过 API 修改。
-- 生效时，`Subject` 是被代表的用户（`Lookup` 解析），并记下 `Delegate`；授权就按这个用户本人求值，所以网页用户永远不会比他在 CLI 里多出权限。审计的 `actor` 是该用户，`via` 记渠道。
-- 新增策略类别 `AdminConsole`：管理员专用，**且只能经非委托的直连**。归入此类的 op 在网页（以及任何委托连接）上都被拒：`policy.set_admin_groups`、`policy.set_admin_users`、`policy.grant`、`policy.revoke`、`user.sudo.grant`、`user.sudo.revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve`，以及全部 `plugin.*` 写 op。这些权限提升类操作留在命令行。
-- `via` 对任何连接都只是标注，不改变授权（用户伪造它只会误导自己那条记录的归因）。
-- 代价与风险：`airctl-web` 被攻破，等价于可以冒充除 `AdminConsole` 之外的任何用户的操作——所以它是专用账号、`nologin`、只能连两个地方（守护进程 socket 和自己的监听）、systemd 沙箱收紧、网关证明头与 unix socket 权限共同挡住本机其他进程。**这改变了"身份只来自 SO_PEERCRED"的既定原则，是否接受请用户拍板**；被否决的替代：每个用户一个桥进程（以该用户运行）——部署与资源开销大，且网关需要按用户路由。
+**谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；链路密钥的出示在 CTL 服务，验证在守护进程；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。
 
 ### 13.8 插件扩展点
 
@@ -1877,7 +1867,7 @@ CREATE TABLE plugins(
 | 7 收尾 | 保留上一个二进制（`airctl-<旧 release>`），默认只保留最近 2 个，多余的由 `admin upgrade --prune` 删除 | — |
 
 关于"不中断"，说清楚边界：
-- **监听 socket 不断**（systemd 持有），升级窗口内的新连接排队等待，窗口通常是几秒（取决于恢复与清扫耗时）；`Backlog` 提高到 256，CLI 与网页桥对连接失败重试 3 次（读操作）。
+- **监听 socket 不断**（systemd 持有），升级窗口内的新连接排队等待，窗口通常是几秒（取决于恢复与清扫耗时）；`Backlog` 提高到 256，CLI 与 CTL 服务对连接失败重试 3 次（读操作）。
 - **在途的连接会被断开**：已发出但未完成的写请求，客户端收到的是连接断开，不是结果。CLI 对写操作**不自动重试**，提示"用 `airctl audit list --request-id` 或 journal 查看是否已完成"。这正是审计"先意图后结果"（§9.4）能帮上的地方。
 - 这是**重启式升级**，不是进程内热补丁：不做 fd 传递、不让新旧进程并存。理由：socket 激活已经解决了"监听不断"，再做并存要让两个进程同时写同一个 SQLite，风险大于收益。
 
@@ -1980,7 +1970,7 @@ docs/architecture/
 
 | 选项 | 优点 | 代价 |
 |---|---|---|
-| 服务器上的 Caddy 提供静态目录，放在 Authelia 后面（内部可见） | 不出内网；复用已有网关与登录 | 要在网关配置里加一个站点；构建产物要同步到服务器 |
+| 网关模块（Caddy 适配器）提供静态目录，经 CTL 服务登录后可见（内部可见） | 不出内网；复用已有网关与登录 | 要在网关配置里加一个站点；构建产物要同步到服务器 |
 | 公开托管（如代码托管平台的静态页） | 免运维 | 需要推送仓库，**要用户单独批准**；架构文档是否适合公开也要先判断 |
 | 内嵌进 airctl 的网页前端（`/docs`） | 一个入口 | 二进制变大，文档与产品发布绑定，不推荐 |
 

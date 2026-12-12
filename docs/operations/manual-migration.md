@@ -128,7 +128,23 @@ CREATE INDEX audit_request ON audit(request_id);
 
 `delegate` 是代为执行的委托账号（直连为空），`via` 是请求自报的渠道（如 `web`）。两列同样进入哈希，所以已经按旧表建过的库也要再归档、重建一次（同一段 SQL）。
 
-### 7.2 表 `ssh_keys` 改名 `sshkeys`
+### 7.2 新增身份表（自建认证）
+
+网页登录的口令与会话存在身份模块自己的两张表里。已有的库手动建表：
+
+```sql
+-- 身份（app/identity）------------------------------------------------------
+CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+                                   -- hash：argon2id PHC 串；user 必须是主机账号
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+                                   -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
+CREATE INDEX identity_sessions_user ON identity_sessions(user);
+```
+
+建表后用 `airctl identity passwd USER` 为需要网页登录的运维组成员设口令（至少 12 个字符；口令从终端读取，不回显，或 `--from-stdin`）。守护进程配置加 `web` 段（`delegate_user`、`session_ttl_seconds`、`read_only`、`link`），CTL 服务的配置写在 `/etc/airctl/ctl-service.json`。
+
+### 7.3 表 `ssh_keys` 改名 `sshkeys`
 
 列、主键和数据都不变，只改表名（索引随表一起改名）：
 

@@ -315,9 +315,9 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 备份（控制面：数据库 + 加密凭据，规划） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
 | 指标（规划） | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 配置与环境（规划） | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
-| 网页前端（规划） | `internal/webui`（+ `bridge`、`auth`、`plugin`、`assets`）；前端仓库 `AirCLI-Web` | HTTP 桥、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl web` | — |
+| 网页前端（规划） | `internal/webui`（+ `plugin`、`assets`）、`internal/ctlservice`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
 | 插件（网页扩展点，规划） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
-| 契约指纹（规划） | `tools/apigen`、`internal/webui/bridge` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
+| 契约指纹（规划） | `tools/apigen`、`internal/ctlservice` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
 | 主机（规划） | `domain/config`、`port.Peers`（预留） | `config.Host`、`port.Peer` | — | `--host`（预留） | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
@@ -326,7 +326,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
 
-重命名表（旧 → 新）见 `review.md` 末尾。表 `ssh_keys` 已改名 `sshkeys`（`schema.md` §4.1；已有库的手动 SQL 见 `manual-migration.md` §7.2）。
+重命名表（旧 → 新）见 `review.md` 末尾。表 `ssh_keys` 已改名 `sshkeys`（`schema.md` §4.1；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
 
 ---
 
@@ -370,8 +370,10 @@ internal/
   app/{backup,metrics,plugin}/          L4.2：备份模块、指标模块、插件注册模块
   domain/{gateway,cert}/                L1：网关路由/上游/站点模型、证书元数据（§15）
   app/{gateway,cert,identity}/          L4.2：网关模块、证书模块、身份解析（从 app/policy 拆出，§15）
-  adapter/{caddy,authelia}/             L3b：渲染 Caddyfile、渲染 Authelia 用户文件（§15）
-  webui/{bridge,auth,plugin,assets}/    L6：HTTP 桥、认证模式、插件宿主、嵌入的前端产物
+  adapter/caddy/                        L3b：网关模块的 Caddy 适配器（§15）
+  adapter/argon2id/                     L3b：口令哈希（§15）
+  webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物
+  ctlservice/                           L6：CTL 服务（网页控制台的 HTTP 服务进程）
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
 scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
@@ -433,21 +435,21 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ### 13.1 位置
 
-网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经 `internal/webui`（Go，L6）里的 HTTP 桥，把请求翻译成同一批 op，经 `apiclient` 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 现有的通知页成长为这个桥；`airctl ui`（本地模式）保留。
+网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/ctlservice`，Go，L6），由它把请求翻译成同一批 op 发给守护进程；从不碰数据库，不做授权判断。`internal/webui` 保留本地通知页；`airctl ui`（本地模式）保留。
 
 ```
-浏览器 SPA ──HTTP──▶ L6 webui（bridge · auth · plugin · assets）──apiclient──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
+浏览器 SPA ──HTTP──▶ L6 ctlservice ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
 前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──embed──▶ internal/webui/assets
 ```
 
 | 项 | 内容 |
 |---|---|
-| 层与包 | L6 `internal/webui`、`webui/{bridge,auth,plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
+| 层与包 | L6 `internal/ctlservice`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.2 `app/plugin` |
 | 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
 | 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（保留，暂无 op）、`auth` |
 | 新 op | `plugin.install/remove/enable/disable/list/show` |
 | 新表 | `plugins` |
-| 新 CLI | `airctl plugin …`、`airctl web` |
+| 新 CLI | `airctl plugin …`、`airctl ctl-service` |
 | 线协议变化 | `Request.as`、`Request.via`、`Response.request_id` |
 | 新策略类别 | `AdminConsole`（只能经非委托直连） |
 
@@ -475,7 +477,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 现在做什么 | 预留到正式发布后 |
 |---|---|---|---|---|---|
-| 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；L6 `webui/bridge` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、桥启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
+| 前后端接口契约（§14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；L6 `ctlservice` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
 | 升级通道（§15） | L4.2 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`port.Files`、`port.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
 | 多机预留（§16） | L1 `domain/config`（`host` 段、主机覆盖）；L2 `port.Peers`（只有接口） | `port.Files`、`port.Environ` | 无；`meta.host`；审计表将来增 `host` 列 | 设计主机 × 环境配置分层与 `host.id` 绑定 | `Peers` 适配器、请求信封的 `host`、CLI `--host`；认证走 SSH 转发 socket + 委托用户 |
 | 文档站（§17） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 | — |
@@ -496,7 +498,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 序 | 事项 | 一句话 | 依赖 |
 |---|---|---|---|
-| 1 | 网关与认证 | 网关数据模型进守护进程、Caddy 只执行、Authelia 只管密码与两步验证、互信凭证校验网关请求、身份解析拆成 `app/identity` | 现有 `port.Backend`、`app/secret`、`app/account`、`app/policy` |
+| 1 | 网关与认证 | 网关模块（Caddy 为适配器）、自建 argon2id 认证与委托令牌（`app/identity`）、CTL 服务、CTL 服务 → 守护进程链路互信（unix 默认，TCP 共享密钥备选）、两档确认 | 现有 `port.Backend`、`app/secret`、`app/account`、`app/policy` |
 | 2 | 证书模块 | 新增 `domain/cert` 与 `app/cert`，私钥走 `secret://`，网关只引用证书名 | 1 |
 | 3 | 审计记不下就不执行 | 把分派器的审计从"失败只记日志"改成写操作先记意图、记不下就不执行 | 1（审计表在 1 里加列，两次改动合并到同一张表的一次设计） |
 | 4 | 前端实施 | 在 AirCLI-Web 装 Radix 与 Tailwind，基于现有令牌、品牌与布局规范做真实页面和组件库 | 3（后端前置）；接口契约生成器（§14） |
@@ -517,60 +519,45 @@ graph LR
 
 ### 15.2 第 1 项：网关与认证（最高优先）
 
-**目标**：网关和认证从"仓库外的约定"变成有数据模型、有端口、有测试的模块；只有一套用户库；网页请求的"你是谁"和"请求是否真的来自网关"由两层分别校验。
+**目标**：网关从"仓库外的约定"变成有数据模型、有端口、有测试的模块；认证由我们自己实现，只有一套用户名单（主机账号）；"你是谁"与"请求是否来自 CTL 服务"由两层分别校验。
+
+**角色与名称**：
+
+| 角色 | 是什么 | 持有什么 |
+|---|---|---|
+| 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `port.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
+| CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时持有链路共享密钥（经 systemd 凭据读入），负责**出示** |
+| 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
+| 身份模块 `app/identity` | 主体解析、自建口令库（argon2id）、委托令牌签发与吊销 | 表 `identity_passwords`、`identity_sessions` |
+| 凭据模块 `app/secret` | `secret://` 引用的存与取（systemd-creds 加密、`LoadCredentialEncrypted` 交付） | 只存取，不做签名、出示或验证 |
+| `__credexec` | 组合根的隐藏角色：服务启动时读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 规则注入后 `execve` 目标程序 | 只是凭据模块交付链的最后一步（把文件形态的凭据变成环境变量或参数），不参与认证，也不是链路凭证 |
+
+网页和 CLI 是同等的客户端：权限跟账号走，不跟入口走。root 级操作在网页上也能做，用最高确认档。
 
 **拍板结果（本项按此实现）**：
 
-1. **网关数据模型在守护进程里**：路由、上游、站点是 `domain/gateway`（L1，纯模型与校验）和 `app/gateway`（L4.2，用例模块，拥有 `GatewayRepo`）。守护进程只写库并渲染配置，**不监听端口、不做 TLS 终止**。
-2. **Caddy 是独立登记的服务，只负责执行**：新增端口 `port.GatewayRuntime`（L2：渲染、校验、落地）和适配器 `adapter/caddy`（L3b：把模型翻译成 Caddyfile，落地用 `port.Files`）。Caddy 的启停与 reload 走现有的 `port.Backend`（D-Bus）；`Backend` 目前没有 reload 能力，本项补上（`BackendCaps.Reload`，systemd 后端调用 `ReloadUnit`，nohup 后端返回 `AIR-UNSUPPORTED`）。
-3. **Authelia 只做密码和两步验证（A 方案）**：Authelia 的用户文件由 airctl 根据主机账号生成；`user create/delete/passwd` 之后重新渲染并 reload Authelia。用户名单的唯一来源是主机账号，不存在第二套用户库，也不允许手改该文件（下次渲染即覆盖，摘要不一致时发 `warn` 通知）。新增端口 `port.AuthUsers` 与适配器 `adapter/authelia`。
-4. **网关到守护进程的传输用互信凭证校验**：认证管"你是谁"（Authelia 校验密码与两步验证，`Remote-User` 必须能映射到主机账号），互信凭证管"这个请求是否来自网关"。两层分开防御：只伪造 `Remote-User` 没有凭证会被拒，只拿到凭证没有登录态也不会变成任何人。凭证在 HTTP 桥（`internal/webui` 网关模式，`airctl web`）入口校验，失败一律拒绝；桥到守护进程仍是本机 `api.sock` 上的委托连接，身份由 SO_PEERCRED 认出委托账号。
-5. **权限收紧的 unix socket 只作为信任根的备选**（桥监听 `0660`、属组 caddy 的 socket，并用 SO_PEERCRED 核对对端是 Caddy）：写进设计作为备选，本项不实现。
-6. **网页身份就是登录态**：网页可以执行全部正常操作，不再有"提权类操作只能在命令行做"的限制。敏感操作在网页上做**轻量确认**（输入操作名或滑动确认），不设二级密码。
+1. **自建认证**：密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`），存在身份模块自己的用户库 `identity_passwords`。用户名单仍是主机账号：只有存在的主机账号才能设密码和登录。不依赖任何外部认证程序。设密码：`airctl identity passwd [USER]`（本人或管理员；至少 12 个字符；设完后该用户所有会话立即失效）。
+2. **委托令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定用户名与过期时间（`web.session_ttl_seconds`，300～604800）。只有运维组（`ops_group`）里、uid ≥ 1000、有登录 shell 的账号可被委托；root 与系统账号永远不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
+3. **会话吊销**：身份模块订阅账户事件（事件总线上的观察者），`user.deleted` 与 `user.disable` 立即删除该账户所有会话；删账户同时删口令。过期会话由调度器定时清扫。
+4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。
+   - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
+   - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{proof}` 是链路共享密钥的十六进制，守护进程常量时间比较，失败即断开；密钥至少 32 字节，经 systemd 凭据交付给两端。
+   - 传输必须在配置里显式选择；选 TCP 却没有选信任方式拒绝启动。双向 TLS 由第 2 项证书模块在同一抽象下加一个实现，本项不放空实现，配置里写 `mutual_tls` 会被拒绝。
+5. **两档确认**：`OpDef.Confirm` 取 `hold`（按住确认：删用户、改 root 策略、重启/删除服务、sudo 授权、sshd、密钥删除等高风险操作）或 `click`（点击加确认气泡：其余写操作）；读操作为 `none`。每个写 op 都必须标档（`wiring` 启动校验）。经网页的请求必须带 `confirm = "<档>:<op>"`，与 op 表一致才执行，否则 `AIR-INVALID`；CLI 照旧 `[y/N]`。
+6. **只读开关**：`web.read_only`（必填）。只读只用于内部测试，正式发布读写都开；同一代码路径，由调度器拒绝委托连接上的写操作并审计。
+7. **网关模块与 Caddy**：网关模型渲染出的配置里，控制台路由是到 CTL 服务（unix socket 默认，或回环地址）的普通反向代理，不含 forward_auth、证明头或客户端证书。Caddy 的启停与 reload 走 `port.Backend`（D-Bus）。
+8. **审计**：审计表与 `audit.Entry` 有 `delegate`、`via` 两列；`access.Subject` 有 `Delegate`、`Via`。
 
-**待确认点：共享密钥还是双向 TLS，以及怎么轮换**
+**已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`port.GatewayRuntime` 与 Caddy 适配器。
 
-| | 共享密钥（证明头） | 双向 TLS |
-|---|---|---|
-| 做法 | Caddy 在每个转发请求上加 `X-AirCreach-Gateway`；桥启动时从 systemd 凭据读出同一个值，常量时间比较；Caddy 侧先清掉客户端自带的同名头 | 桥在回环上只接受 TLS，要求客户端证书由一个只为这条链路建的私有 CA 签发；Caddy 的 `reverse_proxy` 用客户端证书连桥 |
-| 存放 | `secret://` 引用，两边都用 `LoadCredentialEncrypted` 交付 | CA 与两端证书由第 2 项的证书模块管理，私钥同样走 `secret://` |
-| 轮换 | 复用 `secret.rotate`：现有的"轮换时一并重新交付服务"把新值同时交给 Caddy 与桥；需要短暂接受新旧两个值，或两边同时重启（有秒级中断） | 换证书不换 CA 时可以平滑轮换；到期提醒复用第 2 项；CA 本身轮换要两端同时换 |
-| 好处 | 实现小，不依赖第 2 项，第 1 项可以独立完成 | 凭证不出现在 HTTP 头里，抓包或日志误记都拿不到可重放的值；身份绑定在 TLS 握手上 |
-| 代价 | 头值一旦进了日志或被转储就能重放，必须保证 Caddy 与桥都不记录该头 | 依赖第 2 项，第 1 项会被拖后；多一套 CA 与证书要维护；排错比看一个头难 |
-
-本节不替用户选。若选共享密钥，第 1 项内即可完成；若选双向 TLS，凭证部分在第 2 项之后落地，第 1 项先完成其余部分，期间网关模式不对外开放。
-
-**一并处理的现有问题**：
-
-- `modules.md` §13.7 的信任条件自相矛盾（"三个条件同时满足"与"证明头和 unix socket 二选一"并存，§13.12 的验收又按三个都要写）：收敛为"互信凭证 + `Remote-User` 能映射到主机账号"两条都要满足；只做回环不算条件；unix socket 写为备选信任根。
-- 身份解析从 `app/policy` 拆出：新模块 `app/identity`（L4.2）提供 `identity.resolver`，负责 `Resolve`（SO_PEERCRED → 主体）、`Lookup`（用户名 → 主体）、委托、网页身份映射，以及 Authelia 用户文件的渲染。`app/policy` 只留管理员名单和授权规则（`policy.admins`、grant/revoke/explain）。
-- 撤销计划中的策略类别 `AdminConsole`，也不引入 `OpDef.DirectOnly`（拍板后不再按渠道拒绝）。改为 `OpDef.Confirm`：标记敏感操作（`policy.set_admin_*`、`policy.grant/revoke`、`user.sudo.*`、`sshd.set`、`service.*.approve`、删除类等，清单以 op 表为准）。CLI 照旧 `[y/N]`；网页弹出轻量确认；`via=web` 的请求必须带 `confirm` 且值等于 op 名，否则守护进程返回 `AIR-INVALID`，保证前端漏做确认时操作不会执行。授权规则不变：网页用户的权限与他在 CLI 上相同。
-- `policy.explain` 的 `As` 参数（`api/ops.go`）改名为 `subject`，把 `as` 这个词只留给委托连接的 `Request.as`。
-- `app/dispatch.Session` 现在在连接建立时固定主体；改为**按请求解析主体**：普通连接每个请求都是连接者本人，委托连接每个请求按 `as` 解析。
-- 委托的限制：只能代表专用组（配置项，如 `web-users`）里的账号；不能代表 uid 0；其它连接带 `as` 一律 `AIR-DENIED`。不再限制代表 admin 做提权类操作（由上面的 `Confirm` 承担防误操作）。
-- 委托连接单独设连接上限：`daemon/server.go` 现在每个 uid 最多 16 个连接，所有网页用户共用委托账号的 uid，会成为全局瓶颈；委托账号改用独立上限（配置项），并按被代表用户再限流。
-- 审计表与 `audit.Entry` 增加 `delegate`、`via` 两列；`access.Subject` 增加 `Delegate`、`Via`。
-- 改写 `modules.md` §13.2 页面包表里"网关是仓库外的 Caddy"那段描述（本次已改，见该表 `gateway` 行）。
-
-**预计产出**：
-
-| 类别 | 内容 |
-|---|---|
-| 新增包 | `domain/gateway`、`app/gateway`、`app/identity`、`adapter/caddy`、`adapter/authelia` |
-| 新增端口 | `port.GatewayRuntime`、`port.AuthUsers`；`port.Backend` 增加 reload 能力 |
-| 修改 | `app/policy`（删除 `Resolve`/`Lookup`）、`app/dispatch`（按请求解析主体、`Confirm` 检查）、`app/module`（`OpDef.Confirm`）、`daemon`（委托连接上限）、`api`（`Request.as/via/confirm`、explain 的 `subject`）、`domain/audit` 与 `adapter/sqlite`（两列）、`internal/webui`（网关模式与互信凭证校验）、`internal/archtest/layers.go` |
-| 新 op / CLI | `gateway.site.*`、`gateway.route.*`、`gateway.render`（只渲染不落地，用于预览）、`gateway.apply`；`airctl gateway …` |
-| 文档 | `modules.md` 新增网关与身份两章、重写 §13.7；本文 §1、§3、§10、§11 同步；`schema.md` 加网关表与审计两列；`docs/operations/manual-migration.md` 写审计两列与 Authelia 用户文件的手动切换 |
-| 测试 | Caddyfile 与 Authelia 用户文件的 golden 测试；权限矩阵加委托用例（非委托连接带 `as`、代表 uid 0、代表专用组外账号都被拒）；`Confirm` 表驱动测试（网页请求缺确认即拒）；连接上限测试；真机 harness 用 D-Bus reload 一个测试 unit |
+**仍未完成**：`app/gateway` 用例模块（站点的增删改、渲染、落地与 reload 的 op 与 CLI、`gateway_sites` 表）以及 `port.Backend` 的 reload 能力。
 
 **验收标准**：
 
-1. 网关模式下：没有互信凭证、凭证错误、`Remote-User` 对应不到主机账号，三种情况都被拒；只在回环上伪造 `Remote-User` 被拒。
-2. 同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝；敏感 op 经网页缺确认时不执行。
-3. `user create/delete/passwd` 之后 Authelia 用户文件与主机账号一致，并已 reload；手改该文件会在下次渲染时被覆盖并产生通知。
-4. `app/policy` 不再含身份解析代码；archtest 层表与新包一致；`scripts/check.sh` 与 harness 全绿。
-
-**本项的其它待确认点**：Authelia 用户文件里的密码哈希从哪来。主机账号的哈希在 `/etc/shadow`，常见的 yescrypt（`$y$`）Authelia 不支持，sha512-crypt（`$6$`）支持。做法一：只读 shadow 里的哈希，要求账号用 sha512-crypt；做法二：`airctl user passwd` 时另算一个 argon2id 哈希交给 `app/identity` 保存。两者都只有一套用户名单；区别是密码是否同一份。实施前请用户选。
+1. 非 CTL 服务账号的连接带令牌、伪造令牌、过期令牌、运维组外账号、root 与系统账号，全部被拒；TCP 链路无证明、证明错误、首帧不是 hello 都被断开。
+2. 同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝；网页请求的确认档或 op 不符时不执行。
+3. 删除或停用主机账号后，该账号的网页会话立即失效。
+4. 网关渲染出的配置不含任何凭证；archtest 层表与新包一致；`scripts/check.sh` 与 harness 全绿。
 
 ### 15.3 第 2 项：证书模块
 
@@ -583,7 +570,8 @@ graph LR
 - 新增 `domain/cert`（证书元数据：名字、域名、签发者、有效期、指纹；校验）与 `app/cert`（L4.2，拥有 `CertRepo`，提供 `cert.catalog`）。
 - 私钥只以 `secret://` 引用存在，交付给 Caddy 用 `LoadCredentialEncrypted`；数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时由 `adapter/caddy` 引用凭据路径。
 - 到期提醒复用 monitor 的定时扫描和 notify 的收件箱，不另建调度。
-- op：`cert.import/list/show/delete`；CLI `airctl cert …`。证书签发方式（导入现成证书，还是由 Caddy 走 ACME）在本项设计时列选项请用户定。
+- 证书来源两种都支持：ACME 自动签发与手工导入证书和私钥。op：`cert.import/list/show/delete` 与 ACME 站点登记；CLI `airctl cert …`。
+- CTL 服务 → 守护进程链路的双向 TLS 在本项落地：作为 `daemon.Admission` 与 `ctlservice.Link` 的第三种实现，链路 CA 与两端证书由本模块管理。
 - 备份：私钥的 `.cred` 用主机密钥加密，只能在原机恢复；这与已定的"备份只在原机恢复、异地恢复第一批不做"一致，多机同步留到多机部署时再设计。
 - 文档：`modules.md` 新增证书一章，`schema.md` 加表。测试：私钥不出现在数据库、审计与日志的扫描测试；到期提醒的时钟测试（用 `port.Clock`）。
 
@@ -624,7 +612,7 @@ graph LR
 
 **范围**：
 
-1. 登录：经 Caddy + Authelia（密码 + 两步验证），登录后显示 `system.whoami` 的身份。
+1. 登录：经网关到 CTL 服务，用户名 + 口令（argon2id，`identity.login`），登录后显示 `identity.whoami` 的身份。
 2. 仪表盘只读视图：服务状态、漂移、监控发现、通知未读数。
 3. 密钥查看：`secret.list/show`，**只显示元数据，绝不显示密钥值**。
 4. 策略查看：`policy.show/explain`。

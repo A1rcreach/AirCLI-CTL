@@ -139,13 +139,12 @@ const (
 
 // Approval is an admin decision bound to one spec digest.
 type Approval struct {
-	Service       string
-	Kind          string
-	SpecDigest    string
-	Reason        string
-	ApprovedByUID uint32
-	ApprovedBy    string
-	CreatedAt     int64
+	Service    string
+	Kind       string
+	SpecDigest string
+	Reason     string
+	ApprovedBy string
+	CreatedAt  int64
 }
 
 // ApprovalKinds lists every approval kind.

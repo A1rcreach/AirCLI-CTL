@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3267
+      "loc": 3270
     },
     {
       "level": 0,
@@ -18,24 +18,25 @@
       "names": [
         "L0 契约",
         "L0 消息目录",
+        "L0 秘密引用语法",
         "L0 纯原语",
+        "L0 输入规则",
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 4,
-      "loc": 2270
+      "packages": 6,
+      "loc": 2655
     },
     {
       "level": 1,
       "label": "L1 领域 domain",
       "names": [
         "L1 领域",
-        "L1 领域底座",
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 22,
-      "loc": 4450
+      "packages": 20,
+      "loc": 4316
     },
     {
       "level": 2,
@@ -46,7 +47,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1209
+      "loc": 1212
     },
     {
       "level": 3,
@@ -58,7 +59,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 7108
+      "loc": 7099
     },
     {
       "level": 4,
@@ -75,7 +76,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 13510
+      "loc": 13836
     },
     {
       "level": 5,
@@ -96,7 +97,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3281
+      "loc": 3294
     },
     {
       "level": 7,
@@ -188,16 +189,16 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/backend",
-      "doc": "Package backend is the registry of service backends (strategy pattern): each backend (systemd, nohup, …) implements port.Backend in its own sub-package, and the registry selects one by the kind a contract names.",
+      "doc": "Package backend is the registry of service backends (strategy pattern): each backend (systemd, nohup, …) implements port.Backend in its own sub-package, and the registry selects one by the kind a registration names.",
       "loc": 35,
-      "testLoc": 27,
+      "testLoc": 26,
       "files": [
         {
           "name": "registry.go",
           "loc": 35
         }
       ],
-      "imports": 3,
+      "imports": 2,
       "importedBy": 2,
       "x": 191.2,
       "y": 71.5,
@@ -211,15 +212,15 @@
       "group": "adapter",
       "module": "adapter/backend",
       "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 97,
-      "testLoc": 54,
+      "loc": 78,
+      "testLoc": 47,
       "files": [
         {
           "name": "nohup.go",
-          "loc": 97
+          "loc": 78
         }
       ],
-      "imports": 5,
+      "imports": 4,
       "importedBy": 2,
       "x": 158.2,
       "y": 90.6,
@@ -232,16 +233,16 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/backend",
-      "doc": "Package systemd is the systemd service backend: it renders the overrides domain/unit derives from the contract as a drop-in and drives units through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 194,
+      "doc": "Package systemd is the systemd service backend: it reports a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
+      "loc": 73,
       "testLoc": 0,
       "files": [
         {
           "name": "systemd.go",
-          "loc": 194
+          "loc": 73
         }
       ],
-      "imports": 4,
+      "imports": 3,
       "importedBy": 2,
       "x": 158.2,
       "y": 52.5,
@@ -519,22 +520,26 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 998,
-      "testLoc": 163,
+      "loc": 992,
+      "testLoc": 173,
       "files": [
         {
           "name": "monitor.go",
           "loc": 139
         },
         {
+          "name": "registry.go",
+          "loc": 135
+        },
+        {
           "name": "sqlite.go",
-          "loc": 859
+          "loc": 718
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 11,
+      "imports": 9,
       "importedBy": 3,
       "x": -126.7,
       "y": -133,
@@ -702,7 +707,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2040,
+      "loc": 2213,
       "testLoc": 130,
       "files": [
         {
@@ -710,8 +715,12 @@
           "loc": 18
         },
         {
+          "name": "events.go",
+          "loc": 44
+        },
+        {
           "name": "forward.go",
-          "loc": 99
+          "loc": 82
         },
         {
           "name": "gateway.go",
@@ -731,15 +740,15 @@
         },
         {
           "name": "ops.go",
-          "loc": 1072
+          "loc": 1162
         },
         {
           "name": "plan.go",
-          "loc": 187
+          "loc": 242
         },
         {
           "name": "plane.go",
-          "loc": 19
+          "loc": 20
         },
         {
           "name": "settings.go",
@@ -751,7 +760,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 37,
+      "importedBy": 36,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -800,8 +809,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 98.9,
-      "y": 101.9,
+      "x": 101.7,
+      "y": 104.7,
       "z": 384
     },
     {
@@ -822,8 +831,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 48.9,
-      "y": 133.3,
+      "x": 50.3,
+      "y": 137.1,
       "z": 384
     },
     {
@@ -833,7 +842,7 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 622,
+      "loc": 604,
       "testLoc": 272,
       "files": [
         {
@@ -842,17 +851,17 @@
         },
         {
           "name": "forward.go",
-          "loc": 161
+          "loc": 143
         },
         {
           "name": "peers.go",
           "loc": 29
         }
       ],
-      "imports": 8,
+      "imports": 7,
       "importedBy": 2,
-      "x": 89.1,
-      "y": 229.3,
+      "x": 92,
+      "y": 236.7,
       "z": 396
     },
     {
@@ -863,7 +872,7 @@
       "group": "app",
       "module": "app/event",
       "doc": "Package event is the machine event stream: a typed publish/subscribe bus (observer pattern) that persists every event and wakes followers.",
-      "loc": 216,
+      "loc": 213,
       "testLoc": 46,
       "files": [
         {
@@ -872,11 +881,11 @@
         },
         {
           "name": "units.go",
-          "loc": 60
+          "loc": 57
         }
       ],
       "imports": 1,
-      "importedBy": 8,
+      "importedBy": 6,
       "x": 38,
       "y": 0,
       "z": 360
@@ -903,8 +912,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -9.5,
-      "y": 141.7,
+      "x": -9.8,
+      "y": 145.7,
       "z": 384
     },
     {
@@ -937,8 +946,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -66.3,
-      "y": 125.6,
+      "x": -68.2,
+      "y": 129.1,
       "z": 384
     },
     {
@@ -970,7 +979,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 12,
+      "importedBy": 10,
       "x": -19,
       "y": 32.9,
       "z": 360
@@ -983,7 +992,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 314,
+      "loc": 310,
       "testLoc": 22,
       "files": [
         {
@@ -992,7 +1001,7 @@
         },
         {
           "name": "module.go",
-          "loc": 105
+          "loc": 101
         },
         {
           "name": "op.go",
@@ -1007,8 +1016,8 @@
           "loc": 44
         }
       ],
-      "imports": 9,
-      "importedBy": 17,
+      "imports": 8,
+      "importedBy": 16,
       "x": -19,
       "y": -32.9,
       "z": 360
@@ -1021,7 +1030,7 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies, records deduplicated findings and notifies admins of new ones, and runs post-deploy health checks.",
-      "loc": 689,
+      "loc": 687,
       "testLoc": 0,
       "files": [
         {
@@ -1038,13 +1047,13 @@
         },
         {
           "name": "scan.go",
-          "loc": 321
+          "loc": 319
         }
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -111.6,
-      "y": 87.7,
+      "x": -114.8,
+      "y": 90.2,
       "z": 384
     },
     {
@@ -1054,19 +1063,19 @@
       "sub": 2,
       "group": "app",
       "module": "app/observe",
-      "doc": "Package observe answers state.service: what the machine reports for the services the daemon has put on it (installed or registered) — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers.",
-      "loc": 111,
+      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what the machine reports for the registered services — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers), state.units (any unit by name: built-in services, a unit name before a create), state.logs (a unit's journal, redacted) and state.host (the machine layout).",
+      "loc": 222,
       "testLoc": 0,
       "files": [
         {
           "name": "observe.go",
-          "loc": 111
+          "loc": 222
         }
       ],
-      "imports": 7,
+      "imports": 9,
       "importedBy": 1,
-      "x": -137.7,
-      "y": 34.7,
+      "x": -141.6,
+      "y": 35.7,
       "z": 384
     },
     {
@@ -1087,8 +1096,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -139.9,
-      "y": -24.3,
+      "x": -143.9,
+      "y": -24.9,
       "z": 384
     },
     {
@@ -1109,8 +1118,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -117.9,
-      "y": -79.1,
+      "x": -121.3,
+      "y": -81.3,
       "z": 384
     },
     {
@@ -1121,26 +1130,52 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 344,
+      "loc": 788,
       "testLoc": 0,
       "files": [
         {
           "name": "dropins.go",
-          "loc": 111
+          "loc": 236
         },
         {
           "name": "plan.go",
           "loc": 144
         },
         {
+          "name": "services.go",
+          "loc": 298
+        },
+        {
           "name": "units.go",
-          "loc": 89
+          "loc": 110
         }
       ],
-      "imports": 8,
+      "imports": 10,
       "importedBy": 1,
-      "x": -75.6,
-      "y": -120.2,
+      "x": -77.7,
+      "y": -123.6,
+      "z": 384
+    },
+    {
+      "id": "internal/app/registry",
+      "layer": "L4.2 用例模块",
+      "level": 4,
+      "sub": 2,
+      "group": "app",
+      "module": "app/registry",
+      "doc": "Package registry is the read side of the daemon's service registrations (written by the service.register / service.forget plan steps, app/plan): the monitor, the observer and the unit watcher read the machine facts of services from it.",
+      "loc": 77,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "registry.go",
+          "loc": 77
+        }
+      ],
+      "imports": 6,
+      "importedBy": 1,
+      "x": -20.7,
+      "y": -144.5,
       "z": 384
     },
     {
@@ -1151,102 +1186,22 @@
       "group": "app",
       "module": "app/secret",
       "doc": "Package secret is the secret use case: the database keeps only references and metadata; each version's value is encrypted with systemd-creds into its own file, delivered to services by systemd (LoadCredentialEncrypted=), rotated as a first-class operation, and never appears in units, audit, events, journal plans or responses.",
-      "loc": 589,
+      "loc": 575,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 521
+          "loc": 507
         },
         {
           "name": "sweep.go",
           "loc": 68
         }
       ],
-      "imports": 12,
+      "imports": 11,
       "importedBy": 1,
-      "x": -20.2,
-      "y": -140.6,
-      "z": 384
-    },
-    {
-      "id": "internal/app/service",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/service",
-      "doc": "Package service implements the service use cases on the service contract: managed services (create → install → lifecycle → uninstall → delete), adoption of external units, registrations, backups and status.",
-      "loc": 1801,
-      "testLoc": 62,
-      "files": [
-        {
-          "name": "builtin.go",
-          "loc": 29
-        },
-        {
-          "name": "catalog.go",
-          "loc": 108
-        },
-        {
-          "name": "credentials.go",
-          "loc": 86
-        },
-        {
-          "name": "desired.go",
-          "loc": 48
-        },
-        {
-          "name": "lifecycle.go",
-          "loc": 437
-        },
-        {
-          "name": "module.go",
-          "loc": 253
-        },
-        {
-          "name": "origin.go",
-          "loc": 135
-        },
-        {
-          "name": "query.go",
-          "loc": 306
-        },
-        {
-          "name": "spec.go",
-          "loc": 306
-        },
-        {
-          "name": "undo.go",
-          "loc": 93
-        }
-      ],
-      "imports": 13,
-      "importedBy": 1,
-      "x": 56.8,
-      "y": -136.6,
-      "z": 384
-    },
-    {
-      "id": "internal/app/service/approval",
-      "layer": "L4.2 用例模块",
-      "level": 4,
-      "sub": 2,
-      "group": "app",
-      "module": "app/service",
-      "doc": "Package approval implements the run-as and sandbox exceptions of the service contract: an admin approves the identity or the relaxed hardening of exactly the current contract (bound by its digest), and app/service refuses to install an exception service without a bound approval.",
-      "loc": 266,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "approval.go",
-          "loc": 266
-        }
-      ],
-      "imports": 10,
-      "importedBy": 1,
-      "x": 20.8,
-      "y": -136.6,
+      "x": 39.8,
+      "y": -140.5,
       "z": 384
     },
     {
@@ -1267,8 +1222,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 91,
-      "y": -109,
+      "x": 93.5,
+      "y": -112.1,
       "z": 384
     },
     {
@@ -1297,8 +1252,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": 127.5,
-      "y": -62.6,
+      "x": 131,
+      "y": -64.4,
       "z": 384
     },
     {
@@ -1323,8 +1278,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 141.9,
-      "y": -5.4,
+      "x": 145.9,
+      "y": -5.5,
       "z": 384
     },
     {
@@ -1335,7 +1290,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.4).",
-      "loc": 610,
+      "loc": 584,
       "testLoc": 244,
       "files": [
         {
@@ -1344,14 +1299,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 73
+          "loc": 74
         },
         {
           "name": "wiring.go",
-          "loc": 411
+          "loc": 384
         }
       ],
-      "imports": 23,
+      "imports": 22,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1365,8 +1320,8 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 479,
-      "testLoc": 146,
+      "loc": 482,
+      "testLoc": 384,
       "files": [
         {
           "name": "archtest.go",
@@ -1374,7 +1329,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 116
+          "loc": 119
         }
       ],
       "imports": 0,
@@ -1540,7 +1495,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 980,
+      "loc": 1117,
       "testLoc": 128,
       "files": [
         {
@@ -1552,18 +1507,22 @@
           "loc": 209
         },
         {
+          "name": "service.go",
+          "loc": 116
+        },
+        {
           "name": "sqlite.go",
-          "loc": 225
+          "loc": 226
         },
         {
           "name": "store.go",
-          "loc": 180
+          "loc": 200
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 3,
       "x": 181.7,
       "y": -52.8,
@@ -1591,8 +1550,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 197.8,
-      "y": 52.8,
+      "x": 205.5,
+      "y": 54.3,
       "z": 384
     },
     {
@@ -1613,8 +1572,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 191.3,
-      "y": 81.5,
+      "x": 199.5,
+      "y": 82.8,
       "z": 384
     },
     {
@@ -1625,12 +1584,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 357,
+      "loc": 380,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 272
+          "loc": 295
         },
         {
           "name": "explain.go",
@@ -1639,8 +1598,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 173,
-      "y": 104.4,
+      "x": 182.4,
+      "y": 106.3,
       "z": 396
     },
     {
@@ -1651,18 +1610,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package events is the CTL service's merged event stream (the event_stream table of ctl.db): the daemon's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the CTL service's own modules publish after a change committed (source \"ctl\").",
-      "loc": 129,
+      "loc": 160,
       "testLoc": 0,
       "files": [
         {
           "name": "events.go",
-          "loc": 129
+          "loc": 160
         }
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 146.5,
-      "y": 117.2,
+      "x": 157.2,
+      "y": 120.9,
       "z": 384
     },
     {
@@ -1673,18 +1632,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a deleted host user unbinds its accounts).",
-      "loc": 262,
+      "loc": 273,
       "testLoc": 30,
       "files": [
         {
           "name": "feed.go",
-          "loc": 262
+          "loc": 273
         }
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 117.1,
-      "y": 117.2,
+      "x": 128.2,
+      "y": 123.9,
       "z": 384
     },
     {
@@ -1713,8 +1672,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": 90.7,
-      "y": 104.4,
+      "x": 100.5,
+      "y": 114.9,
       "z": 384
     },
     {
@@ -1725,8 +1684,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 108,
-      "testLoc": 0,
+      "loc": 176,
+      "testLoc": 95,
       "files": [
         {
           "name": "crash_off.go",
@@ -1734,13 +1693,13 @@
         },
         {
           "name": "machine.go",
-          "loc": 103
+          "loc": 171
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
-      "x": 72.3,
-      "y": 81.5,
+      "x": 78.9,
+      "y": 95.5,
       "z": 384
     },
     {
@@ -1751,18 +1710,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 134,
+      "loc": 142,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 134
+          "loc": 142
         }
       ],
       "imports": 3,
-      "importedBy": 14,
-      "x": 65.8,
-      "y": 52.8,
+      "importedBy": 15,
+      "x": 67.1,
+      "y": 68.9,
       "z": 360
     },
     {
@@ -1783,8 +1742,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 72.3,
-      "y": 24.2,
+      "x": 67.1,
+      "y": 39.8,
       "z": 384
     },
     {
@@ -1795,18 +1754,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the custom roles and their permissions (policy.show, policy.role.create/delete, policy.grant, policy.revoke).",
-      "loc": 232,
+      "loc": 234,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 232
+          "loc": 234
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
-      "x": 90.7,
-      "y": 1.2,
+      "x": 78.9,
+      "y": 13.2,
       "z": 384
     },
     {
@@ -1817,7 +1776,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 887,
+      "loc": 896,
       "testLoc": 0,
       "files": [
         {
@@ -1825,12 +1784,8 @@
           "loc": 137
         },
         {
-          "name": "link.go",
-          "loc": 54
-        },
-        {
           "name": "loop.go",
-          "loc": 232
+          "loc": 242
         },
         {
           "name": "module.go",
@@ -1838,21 +1793,71 @@
         },
         {
           "name": "observe.go",
-          "loc": 167
+          "loc": 168
         },
         {
           "name": "plan.go",
           "loc": 101
         },
         {
+          "name": "records.go",
+          "loc": 52
+        },
+        {
           "name": "status.go",
           "loc": 47
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
-      "x": 117.1,
-      "y": -11.5,
+      "x": 100.5,
+      "y": -6.3,
+      "z": 384
+    },
+    {
+      "id": "internal/control/app/service",
+      "layer": "控制面 L4 用例",
+      "level": 4,
+      "sub": 2,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
+      "loc": 1638,
+      "testLoc": 453,
+      "files": [
+        {
+          "name": "approval.go",
+          "loc": 130
+        },
+        {
+          "name": "change.go",
+          "loc": 202
+        },
+        {
+          "name": "credentials.go",
+          "loc": 83
+        },
+        {
+          "name": "lifecycle.go",
+          "loc": 316
+        },
+        {
+          "name": "module.go",
+          "loc": 291
+        },
+        {
+          "name": "query.go",
+          "loc": 301
+        },
+        {
+          "name": "write.go",
+          "loc": 315
+        }
+      ],
+      "imports": 9,
+      "importedBy": 1,
+      "x": 128.2,
+      "y": -15.3,
       "z": 384
     },
     {
@@ -1873,8 +1878,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 146.5,
-      "y": -11.5,
+      "x": 157.2,
+      "y": -12.3,
       "z": 384
     },
     {
@@ -1895,8 +1900,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 173,
-      "y": 1.2,
+      "x": 182.4,
+      "y": 2.3,
       "z": 384
     },
     {
@@ -1907,12 +1912,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 236,
+      "loc": 274,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 172
+          "loc": 179
+        },
+        {
+          "name": "classes.go",
+          "loc": 31
         },
         {
           "name": "view.go",
@@ -1923,10 +1932,10 @@
           "loc": 34
         }
       ],
-      "imports": 15,
+      "imports": 17,
       "importedBy": 2,
-      "x": 191.3,
-      "y": 24.2,
+      "x": 199.5,
+      "y": 25.8,
       "z": 408
     },
     {
@@ -1947,8 +1956,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 148.7,
-      "y": 45.1,
+      "x": 138.8,
+      "y": 37.6,
       "z": 102
     },
     {
@@ -1973,8 +1982,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 136.4,
-      "y": 74.8,
+      "x": 129.3,
+      "y": 66.9,
       "z": 102
     },
     {
@@ -1995,8 +2004,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": 106.7,
-      "y": 87.1,
+      "x": 104.3,
+      "y": 85.1,
       "z": 102
     },
     {
@@ -2021,8 +2030,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 77,
-      "y": 74.8,
+      "x": 73.4,
+      "y": 85.1,
       "z": 102
     },
     {
@@ -2033,7 +2042,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 322,
+      "loc": 305,
       "testLoc": 76,
       "files": [
         {
@@ -2041,18 +2050,14 @@
           "loc": 296
         },
         {
-          "name": "names.go",
-          "loc": 17
-        },
-        {
           "name": "role.go",
           "loc": 9
         }
       ],
-      "imports": 1,
-      "importedBy": 14,
-      "x": 64.7,
-      "y": 45.1,
+      "imports": 0,
+      "importedBy": 17,
+      "x": 48.4,
+      "y": 66.9,
       "z": 102
     },
     {
@@ -2063,18 +2068,52 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
-      "loc": 433,
-      "testLoc": 198,
+      "loc": 442,
+      "testLoc": 199,
       "files": [
         {
           "name": "reconcile.go",
-          "loc": 433
+          "loc": 442
         }
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 77,
-      "y": 15.4,
+      "x": 38.8,
+      "y": 37.6,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/service",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
+      "loc": 670,
+      "testLoc": 188,
+      "files": [
+        {
+          "name": "desired.go",
+          "loc": 73
+        },
+        {
+          "name": "facts.go",
+          "loc": 30
+        },
+        {
+          "name": "spec.go",
+          "loc": 301
+        },
+        {
+          "name": "validate.go",
+          "loc": 266
+        }
+      ],
+      "imports": 3,
+      "importedBy": 5,
+      "x": 48.4,
+      "y": 8.2,
       "z": 102
     },
     {
@@ -2095,8 +2134,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 106.7,
-      "y": 3.1,
+      "x": 73.4,
+      "y": -10,
       "z": 102
     },
     {
@@ -2117,8 +2156,34 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 136.4,
-      "y": 15.4,
+      "x": 104.3,
+      "y": -10,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/unit",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
+      "loc": 204,
+      "testLoc": 105,
+      "files": [
+        {
+          "name": "render.go",
+          "loc": 51
+        },
+        {
+          "name": "unit.go",
+          "loc": 153
+        }
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 129.3,
+      "y": 8.2,
       "z": 102
     },
     {
@@ -2129,7 +2194,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 363,
+      "loc": 403,
       "testLoc": 0,
       "files": [
         {
@@ -2153,20 +2218,28 @@
           "loc": 60
         },
         {
+          "name": "pending.go",
+          "loc": 19
+        },
+        {
           "name": "policy.go",
           "loc": 17
         },
         {
           "name": "port.go",
-          "loc": 91
+          "loc": 93
+        },
+        {
+          "name": "service.go",
+          "loc": 19
         },
         {
           "name": "setting.go",
           "loc": 17
         }
       ],
-      "imports": 5,
-      "importedBy": 18,
+      "imports": 6,
+      "importedBy": 20,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2179,7 +2252,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1128,
+      "loc": 1141,
       "testLoc": 413,
       "files": [
         {
@@ -2188,7 +2261,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 254
+          "loc": 267
         },
         {
           "name": "link.go",
@@ -2262,22 +2335,22 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 234,
+      "loc": 153,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 207
+          "loc": 126
         },
         {
           "name": "class.go",
           "loc": 27
         }
       ],
-      "imports": 1,
-      "importedBy": 20,
-      "x": 76.6,
-      "y": 87,
+      "imports": 0,
+      "importedBy": 19,
+      "x": 54.4,
+      "y": 79.6,
       "z": 102
     },
     {
@@ -2298,8 +2371,8 @@
       ],
       "imports": 2,
       "importedBy": 10,
-      "x": 31.3,
-      "y": 111.6,
+      "x": 2.7,
+      "y": 96.4,
       "z": 102
     },
     {
@@ -2320,8 +2393,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -20.2,
-      "y": 114.1,
+      "x": -49.8,
+      "y": 82.6,
       "z": 102
     },
     {
@@ -2342,8 +2415,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -67.7,
-      "y": 94,
+      "x": -86.6,
+      "y": 42.5,
       "z": 102
     },
     {
@@ -2364,8 +2437,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -101.8,
-      "y": 55.3,
+      "x": -95.8,
+      "y": -11,
       "z": 102
     },
     {
@@ -2376,22 +2449,26 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 216,
-      "testLoc": 119,
+      "loc": 343,
+      "testLoc": 127,
       "files": [
         {
           "name": "dropin.go",
-          "loc": 132
+          "loc": 146
         },
         {
           "name": "owned.go",
           "loc": 84
+        },
+        {
+          "name": "service.go",
+          "loc": 113
         }
       ],
-      "imports": 0,
-      "importedBy": 5,
-      "x": -115.7,
-      "y": 5.7,
+      "imports": 1,
+      "importedBy": 14,
+      "x": -74.7,
+      "y": -61.1,
       "z": 102
     },
     {
@@ -2416,8 +2493,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -106.7,
-      "y": -45.1,
+      "x": -29.8,
+      "y": -91.7,
       "z": 102
     },
     {
@@ -2438,64 +2515,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -76.6,
-      "y": -87,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/secretref",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/secretref",
-      "doc": "Package secretref is the syntax of secret references: the only place that parses or builds \"secret://\u003cname\u003e\".",
-      "loc": 53,
-      "testLoc": 29,
-      "files": [
-        {
-          "name": "secretref.go",
-          "loc": 53
-        }
-      ],
-      "imports": 1,
-      "importedBy": 3,
-      "x": -31.3,
-      "y": -111.6,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/service",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/service",
-      "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 681,
-      "testLoc": 188,
-      "files": [
-        {
-          "name": "desired.go",
-          "loc": 73
-        },
-        {
-          "name": "facts.go",
-          "loc": 40
-        },
-        {
-          "name": "spec.go",
-          "loc": 302
-        },
-        {
-          "name": "validate.go",
-          "loc": 266
-        }
-      ],
-      "imports": 2,
-      "importedBy": 19,
-      "x": 20.2,
-      "y": -114.1,
+      "x": 24.5,
+      "y": -93.3,
       "z": 102
     },
     {
@@ -2516,8 +2537,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 67.7,
-      "y": -94,
+      "x": 71.1,
+      "y": -65.2,
       "z": 102
     },
     {
@@ -2538,53 +2559,9 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 101.8,
-      "y": -55.3,
+      "x": 95,
+      "y": -16.4,
       "z": 102
-    },
-    {
-      "id": "internal/domain/unit",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/unit",
-      "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
-      "loc": 153,
-      "testLoc": 105,
-      "files": [
-        {
-          "name": "unit.go",
-          "loc": 153
-        }
-      ],
-      "imports": 1,
-      "importedBy": 4,
-      "x": 115.7,
-      "y": -5.7,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/validate",
-      "layer": "L1 领域底座",
-      "level": 1,
-      "sub": 0,
-      "group": "domain",
-      "module": "domain/validate",
-      "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 159,
-      "testLoc": 17,
-      "files": [
-        {
-          "name": "validate.go",
-          "loc": 159
-        }
-      ],
-      "imports": 1,
-      "importedBy": 20,
-      "x": 0,
-      "y": 0,
-      "z": 90
     },
     {
       "id": "internal/fault",
@@ -2603,7 +2580,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 45,
+      "importedBy": 44,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2638,7 +2615,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 846,
+      "loc": 809,
       "testLoc": 0,
       "files": [
         {
@@ -2647,7 +2624,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 75
+          "loc": 47
         },
         {
           "name": "clock.go",
@@ -2690,12 +2667,16 @@
           "loc": 46
         },
         {
+          "name": "registry.go",
+          "loc": 13
+        },
+        {
           "name": "release.go",
           "loc": 50
         },
         {
           "name": "repo.go",
-          "loc": 195
+          "loc": 173
         },
         {
           "name": "units.go",
@@ -2706,8 +2687,8 @@
           "loc": 54
         }
       ],
-      "imports": 8,
-      "importedBy": 43,
+      "imports": 6,
+      "importedBy": 42,
       "x": -30,
       "y": 0,
       "z": 180
@@ -2925,8 +2906,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 0,
-      "y": 0,
+      "x": 55.1,
+      "y": 141.7,
       "z": 36
     },
     {
@@ -2950,6 +2931,28 @@
       "x": 35.2,
       "y": -29.6,
       "z": 270
+    },
+    {
+      "id": "internal/secretref",
+      "layer": "L0 秘密引用语法",
+      "level": 0,
+      "sub": 5,
+      "group": "secretref",
+      "module": "secretref",
+      "doc": "Package secretref is the syntax of secret references: the only place that parses or builds \"secret://\u003cname\u003e\".",
+      "loc": 53,
+      "testLoc": 29,
+      "files": [
+        {
+          "name": "secretref.go",
+          "loc": 53
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 0,
+      "y": 0,
+      "z": 60
     },
     {
       "id": "internal/testkit/ctlstore",
@@ -3105,7 +3108,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 476,
-      "testLoc": 3099,
+      "testLoc": 3180,
       "files": [
         {
           "name": "world.go",
@@ -3117,6 +3120,28 @@
       "x": -15,
       "y": 26,
       "z": -90
+    },
+    {
+      "id": "internal/validate",
+      "layer": "L0 输入规则",
+      "level": 0,
+      "sub": 4,
+      "group": "validate",
+      "module": "validate",
+      "doc": "Package validate holds pure input validation rules shared by the domain.",
+      "loc": 159,
+      "testLoc": 17,
+      "files": [
+        {
+          "name": "validate.go",
+          "loc": 159
+        }
+      ],
+      "imports": 1,
+      "importedBy": 23,
+      "x": -5.5,
+      "y": 189.9,
+      "z": 48
     },
     {
       "id": "tools/archgraph",
@@ -3304,6 +3329,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/domain/service"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/port"
     },
     {
@@ -3328,10 +3357,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/port"
     },
     {
@@ -3348,10 +3373,6 @@
     },
     {
       "from": "internal/adapter/backend",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/adapter/backend",
       "to": "internal/fault"
     },
     {
@@ -3360,11 +3381,7 @@
     },
     {
       "from": "internal/adapter/backend/nohup",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/adapter/backend/nohup",
-      "to": "internal/domain/unit"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/adapter/backend/nohup",
@@ -3380,11 +3397,7 @@
     },
     {
       "from": "internal/adapter/backend/systemd",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/adapter/backend/systemd",
-      "to": "internal/domain/unit"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/adapter/backend/systemd",
@@ -3416,15 +3429,15 @@
     },
     {
       "from": "internal/adapter/file",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/adapter/file",
       "to": "internal/port"
     },
     {
       "from": "internal/adapter/file",
       "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/adapter/file",
+      "to": "internal/validate"
     },
     {
       "from": "internal/adapter/ids",
@@ -3444,10 +3457,6 @@
     },
     {
       "from": "internal/adapter/passwd",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/adapter/passwd",
       "to": "internal/fault"
     },
     {
@@ -3461,6 +3470,10 @@
     {
       "from": "internal/adapter/passwd",
       "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/adapter/passwd",
+      "to": "internal/validate"
     },
     {
       "from": "internal/adapter/privdrop",
@@ -3521,14 +3534,6 @@
     {
       "from": "internal/adapter/sqlite",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/adapter/sqlite",
-      "to": "internal/domain/secretref"
-    },
-    {
-      "from": "internal/adapter/sqlite",
-      "to": "internal/domain/service"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -3592,15 +3597,11 @@
     },
     {
       "from": "internal/adapter/treescan",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/adapter/treescan",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/adapter/treescan",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/adapter/treescan",
-      "to": "internal/domain/validate"
     },
     {
       "from": "internal/adapter/treescan",
@@ -3615,6 +3616,10 @@
       "to": "internal/primitive/dirwalk"
     },
     {
+      "from": "internal/adapter/treescan",
+      "to": "internal/validate"
+    },
+    {
       "from": "internal/adapter/treewatch",
       "to": "internal/port"
     },
@@ -3625,10 +3630,6 @@
     {
       "from": "internal/adapter/treewatch",
       "to": "internal/primitive/inotify"
-    },
-    {
-      "from": "internal/adapter/unitfile",
-      "to": "internal/domain/validate"
     },
     {
       "from": "internal/adapter/unitfile",
@@ -3645,6 +3646,10 @@
     {
       "from": "internal/adapter/unitfile",
       "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/adapter/unitfile",
+      "to": "internal/validate"
     },
     {
       "from": "internal/apiclient",
@@ -3676,15 +3681,15 @@
     },
     {
       "from": "internal/app/account",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/account",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/account",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/account",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/audit",
@@ -3724,19 +3729,15 @@
     },
     {
       "from": "internal/app/dispatch",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/dispatch",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/dispatch",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/dispatch",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/dispatch",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/event",
@@ -3784,11 +3785,7 @@
     },
     {
       "from": "internal/app/install",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/install",
-      "to": "internal/domain/validate"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/install",
@@ -3797,6 +3794,10 @@
     {
       "from": "internal/app/install",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/install",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/journal",
@@ -3832,10 +3833,6 @@
     },
     {
       "from": "internal/app/module",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/module",
       "to": "internal/fault"
     },
     {
@@ -3853,6 +3850,10 @@
     {
       "from": "internal/app/monitor",
       "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/monitor",
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/monitor",
@@ -3864,19 +3865,15 @@
     },
     {
       "from": "internal/app/monitor",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/monitor",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/monitor",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/monitor",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/monitor",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/observe",
@@ -3892,11 +3889,11 @@
     },
     {
       "from": "internal/app/observe",
-      "to": "internal/domain/service"
+      "to": "internal/domain/account"
     },
     {
       "from": "internal/app/observe",
-      "to": "internal/domain/validate"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/observe",
@@ -3905,6 +3902,14 @@
     {
       "from": "internal/app/observe",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/primitive/redact"
+    },
+    {
+      "from": "internal/app/observe",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/outbox",
@@ -3964,11 +3969,15 @@
     },
     {
       "from": "internal/app/plan",
-      "to": "internal/domain/machine"
+      "to": "internal/domain/account"
     },
     {
       "from": "internal/app/plan",
-      "to": "internal/domain/validate"
+      "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/plan",
@@ -3977,6 +3986,34 @@
     {
       "from": "internal/app/plan",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/validate"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/secret",
@@ -4008,14 +4045,6 @@
     },
     {
       "from": "internal/app/secret",
-      "to": "internal/domain/secretref"
-    },
-    {
-      "from": "internal/app/secret",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/secret",
       "to": "internal/fault"
     },
     {
@@ -4027,96 +4056,8 @@
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/app/service",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/layout"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/unit"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/port"
-    },
-    {
-      "from": "internal/app/service",
-      "to": "internal/primitive/redact"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/api"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/app/event"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/app/journal"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/domain/access"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/domain/account"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/app/service/approval",
-      "to": "internal/port"
+      "from": "internal/app/secret",
+      "to": "internal/secretref"
     },
     {
       "from": "internal/app/sshd",
@@ -4184,15 +4125,15 @@
     },
     {
       "from": "internal/app/sshkey",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/sshkey",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/sshkey",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/sshkey",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/system",
@@ -4216,15 +4157,15 @@
     },
     {
       "from": "internal/app/system",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/app/system",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/system",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/system",
+      "to": "internal/validate"
     },
     {
       "from": "internal/app/wiring",
@@ -4280,15 +4221,11 @@
     },
     {
       "from": "internal/app/wiring",
+      "to": "internal/app/registry"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/app/secret"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/service"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/app/service/approval"
     },
     {
       "from": "internal/app/wiring",
@@ -4380,6 +4317,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/service"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/control/port"
     },
     {
@@ -4520,6 +4461,10 @@
     },
     {
       "from": "internal/control/app/machine",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/machine",
       "to": "internal/fault"
     },
     {
@@ -4583,6 +4528,10 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/app/policy",
+      "to": "internal/validate"
+    },
+    {
       "from": "internal/control/app/reconcile",
       "to": "internal/api"
     },
@@ -4613,6 +4562,46 @@
     {
       "from": "internal/control/app/reconcile",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/reconcile",
+      "to": "internal/validate"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/domain/service"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/domain/unit"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/secretref"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/app/settings",
@@ -4704,11 +4693,19 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/service"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/settings"
     },
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/app/sshd"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/wiring",
@@ -4723,8 +4720,16 @@
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/control/domain/policy",
-      "to": "internal/fault"
+      "from": "internal/control/domain/service",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/domain/service",
+      "to": "internal/secretref"
+    },
+    {
+      "from": "internal/control/domain/service",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/domain/setting",
@@ -4733,6 +4738,10 @@
     {
       "from": "internal/control/domain/sshd",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/unit",
+      "to": "internal/control/domain/service"
     },
     {
       "from": "internal/control/port",
@@ -4753,6 +4762,10 @@
     {
       "from": "internal/control/port",
       "to": "internal/control/domain/reconcile"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/service"
     },
     {
       "from": "internal/control/server",
@@ -4811,56 +4824,36 @@
       "to": "internal/primitive/peercred"
     },
     {
-      "from": "internal/domain/access",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/domain/account",
-      "to": "internal/domain/validate"
-    },
-    {
       "from": "internal/domain/account",
       "to": "internal/fault"
     },
     {
+      "from": "internal/domain/account",
+      "to": "internal/validate"
+    },
+    {
       "from": "internal/domain/gateway",
-      "to": "internal/domain/validate"
+      "to": "internal/validate"
+    },
+    {
+      "from": "internal/domain/machine",
+      "to": "internal/validate"
     },
     {
       "from": "internal/domain/monitor",
-      "to": "internal/domain/service"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/domain/monitor",
-      "to": "internal/domain/validate"
+      "to": "internal/validate"
     },
     {
       "from": "internal/domain/notify",
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/domain/secretref",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/domain/service",
-      "to": "internal/domain/secretref"
-    },
-    {
-      "from": "internal/domain/service",
-      "to": "internal/domain/validate"
-    },
-    {
       "from": "internal/domain/sshkey",
-      "to": "internal/domain/validate"
-    },
-    {
-      "from": "internal/domain/unit",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/domain/validate",
-      "to": "internal/fault"
+      "to": "internal/validate"
     },
     {
       "from": "internal/port",
@@ -4884,15 +4877,7 @@
     },
     {
       "from": "internal/port",
-      "to": "internal/domain/service"
-    },
-    {
-      "from": "internal/port",
       "to": "internal/domain/sshkey"
-    },
-    {
-      "from": "internal/port",
-      "to": "internal/domain/unit"
     },
     {
       "from": "internal/primitive/execx",
@@ -4905,6 +4890,10 @@
     {
       "from": "internal/primitive/keyring",
       "to": "internal/primitive/inotify"
+    },
+    {
+      "from": "internal/secretref",
+      "to": "internal/validate"
     },
     {
       "from": "internal/testkit/ctlstore",
@@ -4924,11 +4913,11 @@
     },
     {
       "from": "internal/testkit/fakes",
-      "to": "internal/domain/monitor"
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/testkit/fakes",
-      "to": "internal/domain/service"
+      "to": "internal/domain/monitor"
     },
     {
       "from": "internal/testkit/fakes",
@@ -5059,15 +5048,19 @@
       "to": "internal/testkit/teststore"
     },
     {
+      "from": "internal/validate",
+      "to": "internal/fault"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
     "packages": 113,
-    "loc": 36288,
-    "testLoc": 9273,
-    "edges": 479,
+    "loc": 36875,
+    "testLoc": 10089,
+    "edges": 471,
     "violations": 0,
     "unassigned": 0
   }

@@ -1,0 +1,298 @@
+package plan
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
+
+// Services is the machine module of service registrations:
+// service.register (the facts of a service, and its directories),
+// service.forget and service.backup. A registration is written at once
+// and restored by its undo; created directories are removed again.
+type Services struct {
+	Store     port.UnitOfWork[port.RegistryRepo]
+	Files     port.Files
+	Dropped   port.Dropped
+	Directory account.Directory
+	Layout    layout.Layout
+	OpsUser   string
+	OpsGroup  string
+	Clock     port.Clock
+}
+
+const undoRegistration = "plan.service.restore"
+
+// previous is the undo payload of a registration step: the registration
+// before the step (Absent: there was none).
+type previous struct {
+	Absent bool            `json:"absent"`
+	Was    machine.Service `json:"was"`
+}
+
+// Intents names the intents the module performs.
+func (m *Services) Intents() []api.Intent {
+	return []api.Intent{api.IntentServiceRegister, api.IntentServiceForget, api.IntentServiceBackup}
+}
+
+func decodeStrict(raw []byte, v any) error {
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
+
+// registration turns a register step into the registration it stores.
+func registration(s api.Step) (machine.Service, error) {
+	var p api.ServiceRegistration
+	if err := decodeStrict(s.Payload, &p); err != nil {
+		return machine.Service{}, fmt.Errorf("service.register: %w", err)
+	}
+	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Backend: p.Backend, Unit: p.Unit, Installed: p.Installed, Revision: p.Revision,
+		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
+		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, Containers: p.Monitor.Containers, ExternalDeps: p.Monitor.ExternalDeps}}
+	for _, c := range p.Credentials {
+		r.Credentials = append(r.Credentials, machine.Credential{Name: c.Name, Secret: c.SecretName})
+	}
+	return r, r.Check()
+}
+
+// Check is the safety floor of a registration step.
+func (m *Services) Check(s api.Step) error {
+	if err := validate.ServiceName(s.Target); err != nil {
+		return err
+	}
+	if s.Expect != "" {
+		return fmt.Errorf("a service step carries no expect")
+	}
+	switch s.Intent {
+	case api.IntentServiceRegister:
+		_, err := registration(s)
+		return err
+	case api.IntentServiceForget:
+		if len(s.Payload) > 0 {
+			return fmt.Errorf("service.forget carries no payload")
+		}
+	case api.IntentServiceBackup:
+		var p api.ServiceBackup
+		if err := decodeStrict(s.Payload, &p); err != nil {
+			return fmt.Errorf("service.backup: %w", err)
+		}
+		if p.Archive == "" || path.Base(p.Archive) != p.Archive || strings.HasPrefix(p.Archive, ".") || !strings.HasSuffix(p.Archive, ".tar.gz") {
+			return fmt.Errorf("service.backup: %q is not an archive file name", p.Archive)
+		}
+	}
+	return nil
+}
+
+// Run performs one step.
+func (m *Services) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
+	switch s.Intent {
+	case api.IntentServiceRegister:
+		r, err := registration(s)
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.register(ctx, op, r)
+	case api.IntentServiceForget:
+		return nil, m.forget(ctx, op, s.Target)
+	default:
+		var p api.ServiceBackup
+		if err := decodeStrict(s.Payload, &p); err != nil {
+			return nil, err
+		}
+		return nil, m.backup(ctx, op, s.Target, p.Archive)
+	}
+}
+
+// remember records the undo that puts the current registration of name
+// back.
+func (m *Services) remember(ctx context.Context, op *journal.Op, name string) error {
+	var prev previous
+	err := m.Store.Read(ctx, func(tx port.RegistryRepo) error {
+		var err error
+		prev.Was, err = tx.Registration(name)
+		return err
+	})
+	if errors.Is(err, fault.NotFound) {
+		prev = previous{Absent: true, Was: machine.Service{Name: name}}
+	} else if err != nil {
+		return err
+	}
+	return op.Undo(ctx, journal.NewStep(undoRegistration, prev))
+}
+
+func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Service) error {
+	if r.HasDir() && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) {
+		if err := account.CheckRunAs(m.Directory, r.RunUser, r.RunGroup); err != nil {
+			return err
+		}
+	}
+	if err := m.remember(ctx, op, r.Name); err != nil {
+		return err
+	}
+	if r.HasDir() {
+		if err := m.ensureDirs(ctx, op, r); err != nil {
+			return err
+		}
+	}
+	r.UpdatedAt = m.Clock.Now().Unix()
+	return m.Store.Write(ctx, func(tx port.RegistryRepo) error { return tx.PutRegistration(r) })
+}
+
+func (m *Services) forget(ctx context.Context, op *journal.Op, name string) error {
+	if err := m.remember(ctx, op, name); err != nil {
+		return err
+	}
+	return m.Store.Write(ctx, func(tx port.RegistryRepo) error { return tx.DeleteRegistration(name) })
+}
+
+func (m *Services) opsIDs() (int, int, error) {
+	u, err := m.Directory.User(m.OpsUser)
+	if err != nil {
+		return 0, 0, fmt.Errorf("ops user: %w", err)
+	}
+	g, err := m.Directory.Group(m.OpsGroup)
+	if err != nil {
+		return 0, 0, fmt.Errorf("ops group: %w", err)
+	}
+	return int(u.UID), int(g.GID), nil
+}
+
+// ensureDirs creates the kind and service directories (root-owned) and
+// the subdirectories (writable by the ops group) that are missing; the
+// undo removes the created ones again. Existing directories are left as
+// they are: every write re-registers the service, and an admin's sealing
+// of an exception service's directory (root-owned, 0755) must survive it.
+func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, r machine.Service) error {
+	opsUID, opsGID, err := m.opsIDs()
+	if err != nil {
+		return err
+	}
+	kind, target := m.Layout.Kind(r.Kind), r.Dir(m.Layout.Root)
+	type dir struct {
+		path string
+		mode uint32
+		uid  int
+	}
+	dirs := []dir{{kind, layout.KindMode, 0}, {target, layout.ServiceMode, 0}}
+	for _, d := range r.Dirs {
+		dirs = append(dirs, dir{path.Join(target, d), layout.ServiceSubMode, opsUID})
+	}
+	var missing []string
+	var create []dir
+	for _, d := range dirs {
+		ok, err := m.Files.Exists(d.path)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			missing = append(missing, d.path)
+			create = append(create, d)
+		}
+	}
+	if len(missing) > 0 {
+		rev := make([]string, len(missing))
+		for i := range missing {
+			rev[i] = missing[len(missing)-1-i]
+		}
+		if err := op.Undo(ctx, journal.RemoveDirs(rev)); err != nil {
+			return err
+		}
+	}
+	for _, d := range create {
+		if err := m.Files.EnsureDir(d.path, d.mode, d.uid, opsGID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// backup archives the service directory, read by a child running as the
+// registered run identity (C3/L1), into a root-only partial file that is
+// published as root:ops 0640 under <root>/backups/<name>/.
+func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive string) error {
+	var r machine.Service
+	if err := m.Store.Read(ctx, func(tx port.RegistryRepo) error {
+		var err error
+		r, err = tx.Registration(name)
+		return err
+	}); err != nil {
+		if errors.Is(err, fault.NotFound) {
+			return fault.New(fault.NotFound, "service %s is not registered", name)
+		}
+		return err
+	}
+	if !r.HasDir() {
+		return fault.New(fault.Conflict, "service %s has no service directory", name)
+	}
+	user, group := r.RunUser, r.RunGroup
+	if user == "" {
+		user, group = m.OpsUser, m.OpsGroup
+	}
+	u, err := m.Directory.User(user)
+	if err != nil {
+		return err
+	}
+	g, err := m.Directory.Group(group)
+	if err != nil {
+		return err
+	}
+	if u.UID == 0 || g.GID == 0 {
+		return fault.New(fault.Unsafe, "refusing to archive as uid/gid 0")
+	}
+	_, opsGID, err := m.opsIDs()
+	if err != nil {
+		return err
+	}
+	dir := path.Join(m.Layout.Archives(), name)
+	final := path.Join(dir, archive)
+	partial := path.Join(dir, "."+archive+".partial")
+	if err := op.Undo(ctx, journal.RemoveFile(final), journal.RemoveFile(partial)); err != nil {
+		return err
+	}
+	for _, d := range []string{m.Layout.Archives(), dir} {
+		if err := m.Files.EnsureDir(d, layout.BackupsMode, 0, opsGID); err != nil {
+			return err
+		}
+	}
+	w, err := m.Files.OpenCreate(partial, 0o600, 0, 0)
+	if err != nil {
+		return err
+	}
+	terr := m.Dropped.Tar(ctx, port.Cred{UID: u.UID, GID: g.GID}, r.Dir(m.Layout.Root), w)
+	cerr := w.Close()
+	if terr != nil {
+		return terr
+	}
+	if cerr != nil {
+		return cerr
+	}
+	if err := m.Files.SetOwnerMode(partial, layout.ArchiveMode, 0, opsGID); err != nil {
+		return err
+	}
+	return m.Files.Rename(partial, final)
+}
+
+// RegisterCompensators registers the registration undo with j.
+func (m *Services) RegisterCompensators(j *journal.Journal) {
+	journal.Compensate(j, undoRegistration, func(ctx context.Context, p previous) error {
+		return m.Store.Write(ctx, func(tx port.RegistryRepo) error {
+			if p.Absent {
+				return tx.DeleteRegistration(p.Was.Name)
+			}
+			return tx.PutRegistration(p.Was)
+		})
+	})
+}

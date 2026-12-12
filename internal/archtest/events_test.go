@@ -53,14 +53,16 @@ func apiSelectors(n ast.Node, consts map[string]string, add func(string)) {
 	})
 }
 
-// daemonPublished is the set of event kinds the daemon publishes with
-// the api constants: the kind argument of every Publish/publish call in
-// internal/app, followed through event.Kind(...), a package-level table
-// it indexes and a local variable assigned in the same function, plus
-// the event.UnitKinds the wiring hands to WatchUnits. A kind
+// published is the set of event kinds a plane publishes with the api
+// constants: the kind argument of every Publish/publish call under dir
+// (internal/app: the daemon; internal/control/app: the CTL service),
+// followed through event.Kind(...), a package-level table it indexes and
+// a local variable assigned in the same function, plus the
+// event.UnitKinds the wiring hands to WatchUnits and the event{...}
+// values the CTL service module publishes once a change commits. A kind
 // written as a string literal that equals an api constant is reported:
 // those kinds are published with the constant only.
-func daemonPublished(t *testing.T, root string, consts map[string]string) (map[string]bool, []string) {
+func published(t *testing.T, root, dir string, consts map[string]string) (map[string]bool, []string) {
 	t.Helper()
 	values := map[string]bool{}
 	for _, v := range consts {
@@ -69,7 +71,7 @@ func daemonPublished(t *testing.T, root string, consts map[string]string) (map[s
 	pkgs := map[string][]*ast.File{}
 	names := map[*ast.File]string{}
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(filepath.Join(root, "internal/app"), func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return err
 		}
@@ -160,6 +162,16 @@ func daemonPublished(t *testing.T, root string, consts map[string]string) (map[s
 					}
 				}
 				ast.Inspect(fn.Body, func(x ast.Node) bool {
+					if cl, ok := x.(*ast.CompositeLit); ok {
+						if id, ok := cl.Type.(*ast.Ident); ok && id.Name == "event" {
+							for _, e := range cl.Elts {
+								if kv, ok := e.(*ast.KeyValueExpr); ok {
+									e = kv.Value
+								}
+								kind(e)
+							}
+						}
+					}
 					c, ok := x.(*ast.CallExpr)
 					if !ok || len(c.Args) < 2 {
 						return true
@@ -183,29 +195,43 @@ func daemonPublished(t *testing.T, root string, consts map[string]string) (map[s
 }
 
 // Every event kind the CTL service's reconcile pass is triggered by is
-// published by the daemon (with the same api constant), so a trigger
-// without an end-to-end case still cannot name an event that never comes.
+// published (with the same api constant) by the daemon for a feed trigger
+// and by the CTL service for a business trigger, so a trigger without an
+// end-to-end case still cannot name an event that never comes;
+// every api event constant is published by the daemon or the CTL service.
 func TestReconcileTriggersArePublished(t *testing.T) {
 	root := "../.."
 	consts := eventConsts(t, root)
-	pub, bad := daemonPublished(t, root, consts)
-	for _, b := range bad {
+	daemon, bad := published(t, root, "internal/app", consts)
+	ctl, badCTL := published(t, root, "internal/control/app", consts)
+	for _, b := range append(bad, badCTL...) {
 		t.Error(b)
 	}
 	for _, k := range reconcile.TriggerKinds {
-		if !pub[k] {
+		if !daemon[k] {
 			t.Errorf("reconcile trigger %q is not published by the daemon", k)
 		}
 	}
-	// the checker sees the publish forms in use (table, local variable)
-	for _, k := range []string{"service.enable", "service.sandbox_revoked", "unit.state", "plan.apply"} {
-		if !pub[k] {
-			t.Errorf("checker missed the published kind %q", k)
+	for _, k := range reconcile.BusinessKinds {
+		if !ctl[k] {
+			t.Errorf("reconcile business trigger %q is not published by the CTL service", k)
+		}
+	}
+	// the checker sees the publish forms in use (table, local variable,
+	// event value)
+	for _, k := range []string{"unit.state", "plan.apply"} {
+		if !daemon[k] {
+			t.Errorf("checker missed the daemon's published kind %q", k)
+		}
+	}
+	for _, k := range []string{"service.enable", "service.sandbox_revoked", "service.created"} {
+		if !ctl[k] {
+			t.Errorf("checker missed the CTL service's published kind %q", k)
 		}
 	}
 	// every constant is published (an unused one would be dead code)
 	for n, v := range consts {
-		if !pub[v] {
+		if !daemon[v] && !ctl[v] {
 			t.Errorf("api.%s (%q) is never published", n, v)
 		}
 	}

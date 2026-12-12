@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -100,6 +99,3 @@ func (e Env) Notify(ctx context.Context, d notify.Draft) {
 		e.Notifier.Notify(ctx, d)
 	}
 }
-
-// Ops is the ops identity plain services run as.
-func (e Env) Ops() service.Identity { return service.Identity{User: e.OpsUser, Group: e.OpsGroup} }

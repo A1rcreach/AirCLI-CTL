@@ -13,9 +13,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Contract declares the module to the composition root. It owns no

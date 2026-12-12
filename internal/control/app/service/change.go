@@ -1,0 +1,202 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+)
+
+// change is the pending business change of one request: the record to
+// put (compare-and-swap on Expect; Expect 0 inserts) or the service to
+// delete, and the event to publish once it is committed.
+type change struct {
+	Record  *svc.Record `json:"record,omitempty"`
+	Expect  int64       `json:"expect"`
+	Delete  string      `json:"delete,omitempty"`
+	Event   string      `json:"event"`
+	Subject string      `json:"subject"`
+	Data    string      `json:"data"`
+}
+
+// Finish commits a pending change after its plan committed, and deletes
+// the pending record in the same transaction (control/app/machine). A
+// change already finished is not applied again.
+func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
+	var ch change
+	applied := false
+	err := m.Store.Write(ctx, func(tx Repo) error {
+		p, err := tx.GetPending(requestID)
+		if errors.Is(err, fault.NotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(p.Data, &ch); err != nil {
+			return err
+		}
+		switch {
+		case ch.Delete != "":
+			err = tx.DeleteService(ch.Delete, ch.Expect)
+		case ch.Record != nil:
+			err = tx.PutService(*ch.Record, ch.Expect)
+		}
+		if err != nil {
+			return err
+		}
+		applied = true
+		return tx.DeletePending(requestID)
+	})
+	if err == nil && applied && ch.Event != "" {
+		m.publish(ctx, ch.Event, ch.Subject, ch.Data)
+	}
+	return err
+}
+
+// event is what a committed change publishes.
+type event struct{ kind, subject, data string }
+
+// commit sends the request's plan and commits ch once it is committed;
+// ev is published then.
+func (m *Module) commit(c *module.Call, ch change, ev event, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	ch.Event, ch.Subject, ch.Data = ev.kind, ev.subject, ev.data
+	data, err := json.Marshal(ch)
+	if err != nil {
+		return api.PlanStatus{}, err
+	}
+	return m.Planner.Change(c, m, Kind, data, subject, revision, steps...)
+}
+
+// put commits rec (stored at revision expect) through steps; the daemon's
+// registration of the service follows the record in the same plan.
+func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, before, after []api.Step) (api.PlanStatus, error) {
+	rec.Revision = expect + 1
+	rec.UpdatedAt = m.Env.Clock.Now().Unix()
+	if expect == 0 {
+		rec.CreatedAt = rec.UpdatedAt
+	}
+	reg, err := m.registerStep(c.Ctx, rec)
+	if err != nil {
+		return api.PlanStatus{}, err
+	}
+	stored := rec
+	stored.Revision = expect // PutService sets expect+1
+	steps := append(append(append([]api.Step{}, before...), reg), after...)
+	return m.commit(c, change{Record: &stored, Expect: expect}, ev, rec.Name(), rec.Revision, steps...)
+}
+
+// keep runs steps that change nothing in the record (it is re-registered
+// at its revision, so the daemon's registry stays in step).
+func (m *Module) keep(c *module.Call, rec svc.Record, ev event, steps ...api.Step) (api.PlanStatus, error) {
+	reg, err := m.registerStep(c.Ctx, rec)
+	if err != nil {
+		return api.PlanStatus{}, err
+	}
+	return m.commit(c, change{}, ev, rec.Name(), rec.Revision, append([]api.Step{reg}, steps...)...)
+}
+
+func step(intent api.Intent, target, expect string, payload any) (api.Step, error) {
+	s := api.Step{Intent: intent, Target: target, Expect: expect}
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return s, err
+		}
+		s.Payload = b
+	}
+	return s, nil
+}
+
+// registerStep renders the machine facts of rec (service.register).
+func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, error) {
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return api.Step{}, err
+	}
+	s := rec.Spec
+	reg := api.ServiceRegistration{Kind: s.Kind, Origin: string(rec.Origin), Backend: string(s.Backend), Unit: s.Unit.Name, Installed: rec.Installed,
+		Revision: rec.Revision, RunUser: s.Run.User, RunGroup: s.Run.Group,
+		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
+			Containers: nonNil(s.Monitor.Containers), ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
+		Credentials: []api.CredentialUse{}, Dirs: []string{}}
+	if rec.Origin != svc.OriginRegistered {
+		reg.Program = svc.BinaryPath(h.Root, s)
+		reg.Dirs = subDirs(s)
+	}
+	for _, cr := range s.Credentials {
+		ref, err := secretref.Parse(cr.Ref)
+		if err != nil {
+			return api.Step{}, err
+		}
+		reg.Credentials = append(reg.Credentials, api.CredentialUse{Name: cr.Name, SecretName: ref.Name})
+	}
+	return step(api.IntentServiceRegister, s.Name, "", reg)
+}
+
+func forgetStep(name string) api.Step {
+	return api.Step{Intent: api.IntentServiceForget, Target: name}
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+func nonNilInts(v []int) []int {
+	if v == nil {
+		return []int{}
+	}
+	return v
+}
+
+// subDirs lists the subdirectories a contract needs inside its service
+// directory, relative and parents first.
+func subDirs(s svc.Spec) []string {
+	set := map[string]bool{}
+	add := func(rel string) {
+		if rel == "" || rel == "." {
+			return
+		}
+		cur := ""
+		for _, c := range strings.Split(rel, "/") {
+			if cur == "" {
+				cur = c
+			} else {
+				cur += "/" + c
+			}
+			set[cur] = true
+		}
+	}
+	for _, d := range s.Unit.ReadWritePaths {
+		add(d)
+	}
+	add(s.Exec.WorkingDir)
+	for _, v := range s.Exec.EnvPaths {
+		add(v)
+	}
+	out := make([]string, 0, len(set))
+	for d := range set {
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if strings.Count(out[i], "/") != strings.Count(out[j], "/") {
+			return strings.Count(out[i], "/") < strings.Count(out[j], "/")
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+func result(st api.PlanStatus, msg string) api.OpResult {
+	return api.OpResult{OpID: st.OpID, Message: msg}
+}

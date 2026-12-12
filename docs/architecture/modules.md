@@ -106,7 +106,7 @@ type MonitorScope struct {
 
 type Credential struct {
 	Name    string `json:"name"`    // 交付名（$CREDENTIALS_DIRECTORY/<name>），[a-z0-9_.-]{1,64}
-	Ref     string `json:"ref"`     // secret://<name>（domain/secretref 解析）
+	Ref     string `json:"ref"`     // secret://<name>（internal/secretref 解析）
 	Deliver string `json:"deliver"` // "file"（默认）| "env:<KEY>" | "arg:<index>"（后两者经 __credexec 注入，见 §5）
 }
 
@@ -243,7 +243,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 
 ### 1.6 依赖规则
 
-- `domain/service` 只 import `domain/validate`、`domain/secretref`；`domain/unit` 只 import `domain/service`。
+- `domain/service` 只 import `internal/validate`、`internal/secretref`；`domain/unit` 只 import `domain/service`。
 - `app/service` 只经 `port.Backend` 操作运行时；**禁止** import 任何 adapter，也不再直接调用 `port.Units`/`port.UnitFiles`（这两个端口只给 reconcile 观测、monitor 列 unit、system 的临时单元用）。
 - 后端适配器不读数据库、不做授权。
 
@@ -616,7 +616,8 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 ### 4.4 触发与节奏
 
-- **事件触发**：CTL 的事件读取（`control/app/feed`）为 `unit.state`、`unit.job`、`unit.files`、`owned.drift` 、`plan.apply` 与服务记录变化（`service.desired/installed/uninstalled/registered/adopted/updated/deleted/start/stop/restart/enable/disable/run_as_approved/run_as_revoked/sandbox_approved/sandbox_revoked`）。触发名不手写：守护进程发布和 CTL 订阅引用同一组常量 `internal/api/events.go`，`archtest` 的 `TestReconcileTriggersArePublished` 从守护进程源码收集实际发布的事件，检查每个触发名都在其中、每个常量都有发布、发布处不写字面量注册处理器，只做"请求一次核对"（合并、250ms 去抖）。重复触发不改变任何东西（一次核对只公告变化了的漂移），满足处理器幂等约束，每种都有回放用例。
+- **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.apply`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired/installed/uninstalled/registered/adopted/start/stop/restart/enable/disable/backup/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.4 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
+- **密钥轮换的重投递**：`secret.rotated` 是守护进程事件，由 `control/app/feed` 交给服务模块的 `Redeliver`：对引用该密钥、已安装的服务各发一个计划（register → unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
 ### 4.5 一次核对
@@ -667,7 +668,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 | 包 | 层 |
 |---|---|
-| `internal/domain/secretref` | L1：引用语法、名称校验、版本路径规则 |
+| `internal/secretref` | L0（两面共用）：引用语法、名称校验、版本路径规则 |
 | `internal/port`（`creds.go`、`repo.go` 的 `SecretRepo`） | L2 |
 | `internal/adapter/creds` | L3b：经 `execx` 调 `systemd-creds encrypt/decrypt`（固定 argv，明文只走 stdin），经 `fsx` 原子落盘 |
 | `internal/app/secret` | L4.2 |

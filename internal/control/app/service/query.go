@@ -1,0 +1,301 @@
+package service
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// records reads every record and its approvals.
+func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Approvals, error) {
+	var recs []svc.Record
+	apps := map[string]svc.Approvals{}
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		if recs, err = tx.ListServices(); err != nil {
+			return err
+		}
+		for _, r := range recs {
+			a, err := tx.Approvals(r.Name())
+			if err != nil {
+				return err
+			}
+			apps[r.Name()] = a
+		}
+		return nil
+	})
+	return recs, apps, err
+}
+
+// observed reads the machine facts of the named services (all registered
+// ones when names is empty), by name.
+func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.ServiceObservation, api.StateServiceResult, error) {
+	st, err := m.Machine.ServiceState(ctx, api.StateServiceParams{Names: names})
+	out := map[string]api.ServiceObservation{}
+	for _, o := range st.Services {
+		out[o.Name] = o
+	}
+	return out, st, err
+}
+
+// info builds the API view of a record with its live state (ok false: the
+// daemon could not be asked).
+func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool) api.ServiceInfo {
+	s := r.Spec
+	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Backend: string(s.Backend), Unit: s.Unit.Name,
+		Installed: r.Installed, Revision: r.Revision, Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
+		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
+	if r.Origin == svc.OriginRegistered {
+		si.Target = strings.Join(s.Monitor.Paths, ",")
+	} else {
+		si.Target = svc.TargetDir(root, s)
+	}
+	d := desiredToAPI(s.Desired)
+	si.Desired = &d
+	if s.Run.User != "" {
+		si.RunAs = s.Run.User + ":" + s.Run.Group
+	}
+	switch {
+	case !ok || o.Error != "":
+		si.ActiveState = "unknown"
+	case s.Unit.Name != "" && !o.Present:
+		si.ActiveState = "not-found"
+	default:
+		si.ActiveState, si.SubState, si.FileState, si.NRestarts = o.ActiveState, o.SubState, o.UnitFileState, o.NRestarts
+	}
+	return si
+}
+
+// infos builds the API view of every record.
+func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, api.StateServiceResult, error) {
+	recs, apps, err := m.records(ctx)
+	if err != nil {
+		return nil, nil, api.StateServiceResult{}, err
+	}
+	ops, h, err := m.ops(ctx)
+	if err != nil {
+		return nil, nil, api.StateServiceResult{}, err
+	}
+	obs, st, oerr := m.observed(ctx)
+	out := []api.ServiceInfo{}
+	for _, r := range recs {
+		o, ok := obs[r.Name()]
+		out = append(out, m.info(r, apps[r.Name()], ops, h.Root, o, ok && oerr == nil))
+	}
+	return out, recs, st, nil
+}
+
+func (m *Module) list(c *module.Call) (any, error) {
+	p := c.Params.(*api.ServiceListParams)
+	infos, recs, _, err := m.infos(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.ServiceListResult{Services: infos}
+	if p.All {
+		byUnit := map[string]string{}
+		for _, r := range recs {
+			if r.UnitName() != "" {
+				byUnit[r.UnitName()] = string(r.Origin)
+			}
+		}
+		us, err := m.Machine.UnitState(c.Ctx, api.StateUnitsParams{All: true})
+		if err != nil {
+			return nil, err
+		}
+		sort.Slice(us.Units, func(i, j int) bool { return us.Units[i].Unit < us.Units[j].Unit })
+		for _, u := range us.Units {
+			class := byUnit[u.Unit]
+			if class == "" {
+				class = "external"
+			}
+			out.Units = append(out.Units, api.UnitInfo{Name: u.Unit, Class: class, ActiveState: u.ActiveState, SubState: u.SubState, FileState: u.UnitFileState})
+		}
+	}
+	return out, nil
+}
+
+// ServiceList and ServiceShow are the list and show views read by the
+// control plane itself (control/app/reconcile), without a caller.
+func (m *Module) ServiceList(ctx context.Context) (api.ServiceListResult, error) {
+	r, err := m.list(&module.Call{Ctx: ctx, Params: &api.ServiceListParams{}})
+	if err != nil {
+		return api.ServiceListResult{}, err
+	}
+	return r.(api.ServiceListResult), nil
+}
+
+func (m *Module) ServiceShow(ctx context.Context, name string) (api.ServiceShowResult, error) {
+	r, err := m.show(&module.Call{Ctx: ctx, Params: &api.NameParams{Name: name}})
+	if err != nil {
+		return api.ServiceShowResult{}, err
+	}
+	return r.(api.ServiceShowResult), nil
+}
+
+// one builds the API view of one record.
+func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Approvals) (api.ServiceInfo, api.ServiceObservation, error) {
+	ops, h, err := m.ops(ctx)
+	if err != nil {
+		return api.ServiceInfo{}, api.ServiceObservation{}, err
+	}
+	obs, _, oerr := m.observed(ctx, rec.Name())
+	o, ok := obs[rec.Name()]
+	return m.info(rec, apps, ops, h.Root, o, ok && oerr == nil), o, nil
+}
+
+func (m *Module) status(c *module.Call) (any, error) {
+	rec, apps, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+	if err != nil {
+		return nil, err
+	}
+	si, _, err := m.one(c.Ctx, rec, apps)
+	return si, err
+}
+
+// show returns the contract, its facts and whether the installed artifact
+// is behind the contract.
+func (m *Module) show(c *module.Call) (any, error) {
+	rec, apps, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+	if err != nil {
+		return nil, err
+	}
+	ops, h, err := m.ops(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	si, o, err := m.one(c.Ctx, rec, apps)
+	if err != nil {
+		return nil, err
+	}
+	f := svc.Classify(rec, apps.Kinds(), ops)
+	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Approvals: f.Approvals,
+		Expected: expected(rec, h, o)}
+	if rec.Origin != svc.OriginRegistered {
+		if art, err := m.render(c.Ctx, rec.Spec); err == nil {
+			res.ArtifactDigest = art.Digest
+			res.Stale = rec.Installed && art.Digest != rec.ArtifactDigest
+		}
+	}
+	return res, nil
+}
+
+// expected is what the installed record means on this machine.
+func expected(rec svc.Record, h api.StateHostResult, o api.ServiceObservation) api.ServiceExpected {
+	e := api.ServiceExpected{UID: -1, GID: -1}
+	if rec.Installed {
+		e.InstalledDigest = rec.ArtifactDigest
+		if rec.Origin != svc.OriginRegistered {
+			e.ExecStart = svc.LaunchArgv(h.Root, h.CredExec, rec.Spec)
+		}
+	}
+	if rec.Spec.Run.User != "" && o.Name != "" {
+		e.UID, e.GID = o.RunUID, o.RunGID
+	}
+	return e
+}
+
+func (m *Module) statusAll(c *module.Call) (any, error) {
+	infos, _, st, err := m.infos(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := api.StatusResult{Services: infos, Ports: []int{}}
+	for _, l := range st.Listeners {
+		res.Ports = append(res.Ports, l.Port)
+	}
+	sort.Ints(res.Ports)
+	return res, nil
+}
+
+func (m *Module) logs(c *module.Call) (any, error) {
+	p := c.Params.(*api.ServiceLogsParams)
+	rec, _, err := m.load(c.Ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if rec.UnitName() == "" {
+		return nil, fault.New(fault.Conflict, "service %s has no unit", p.Name)
+	}
+	n := p.Lines
+	if n <= 0 || n > 5000 {
+		n = 100
+	}
+	lines, err := m.Machine.UnitLogs(c.Ctx, rec.UnitName(), n)
+	if err != nil {
+		return nil, err
+	}
+	if lines == nil {
+		lines = []string{}
+	}
+	return api.LogsResult{Lines: lines}, nil
+}
+
+func (m *Module) unit(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	rec, _, err := m.load(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if rec.UnitName() == "" {
+		return nil, fault.New(fault.Conflict, "service %s has no unit", name)
+	}
+	o, err := m.observe(c.Ctx, name, true)
+	if err != nil {
+		return nil, err
+	}
+	if o.Artifact == "" {
+		return nil, fault.New(fault.NotFound, "service %s has no airctl drop-in (not installed)", name)
+	}
+	return api.UnitTextResult{Unit: rec.UnitName(), Text: o.Artifact}, nil
+}
+
+// builtinList is the overview of the built-in services' units: the list
+// is business data; the daemon reports the units' state.
+func (m *Module) builtinList(c *module.Call) (any, error) {
+	res := api.BuiltinListResult{Services: []api.BuiltinService{}}
+	h, err := m.Machine.Host(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	var units []string
+	for _, b := range Builtins {
+		if u := h.Units[b.Name]; u != "" {
+			units = append(units, u)
+		}
+	}
+	if len(units) == 0 {
+		return res, nil
+	}
+	us, err := m.Machine.UnitState(c.Ctx, api.StateUnitsParams{Units: units})
+	if err != nil {
+		return nil, err
+	}
+	byUnit := map[string]api.UnitFact{}
+	for _, u := range us.Units {
+		byUnit[u.Unit] = u
+	}
+	for _, b := range Builtins {
+		name := h.Units[b.Name]
+		if name == "" {
+			continue
+		}
+		u := byUnit[name]
+		load := u.LoadState
+		if !u.Present && load == "" {
+			load = "not-found"
+		}
+		res.Services = append(res.Services, api.BuiltinService{Name: b.Name, Unit: name, LoadState: load,
+			ActiveState: u.ActiveState, SubState: u.SubState, MainPID: u.MainPID, Manage: b.Manage})
+	}
+	return res, nil
+}
+
+func desiredToAPI(d svc.Desired) api.DesiredState {
+	return api.DesiredState{State: d.State, Enabled: d.Enabled, Policy: d.Policy}
+}

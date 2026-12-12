@@ -33,11 +33,25 @@ var hardening = map[string]string{
 // in besides the managed root.
 var programRoots = []string{"/usr", "/bin"}
 
+// Run is what a drop-in that passed the floor runs: its identity, the
+// ExecStart program and whether hardening is relaxed (NoNewPrivileges=no).
+type Run struct {
+	User, Group string
+	Program     string
+	Relaxed     bool
+}
+
+// Exception reports whether the drop-in runs with an exception: as
+// another account than ops, or with relaxed hardening.
+func (r Run) Exception(opsUser, opsGroup string) bool {
+	return r.User != opsUser || (r.Group != "" && r.Group != opsGroup) || r.Relaxed
+}
+
 // CheckDropIn enforces the floor on a unit drop-in: whitelisted settings
 // only; a non-root User=; the hardening settings present and not
 // weakened; no capabilities or supplementary groups; and one ExecStart
 // whose program is under root (the managed root) or a system directory.
-func CheckDropIn(content, root string) error {
+func CheckDropIn(content, root string) (Run, error) {
 	section := ""
 	last := map[string]string{}
 	seen := map[string]bool{}
@@ -48,22 +62,22 @@ func CheckDropIn(content, root string) error {
 			continue
 		}
 		if strings.HasSuffix(line, "\\") {
-			return fmt.Errorf("line %d: continuation lines are not allowed", i+1)
+			return Run{}, fmt.Errorf("line %d: continuation lines are not allowed", i+1)
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = line[1 : len(line)-1]
 			if _, ok := dropInKeys[section]; !ok {
-				return fmt.Errorf("line %d: section [%s] is not allowed", i+1, section)
+				return Run{}, fmt.Errorf("line %d: section [%s] is not allowed", i+1, section)
 			}
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok || section == "" {
-			return fmt.Errorf("line %d: not a setting", i+1)
+			return Run{}, fmt.Errorf("line %d: not a setting", i+1)
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if !slices.Contains(dropInKeys[section], k) {
-			return fmt.Errorf("line %d: %s= is not allowed", i+1, k)
+			return Run{}, fmt.Errorf("line %d: %s= is not allowed", i+1, k)
 		}
 		if k == "ExecStart" && v != "" {
 			exec = append(exec, v)
@@ -75,36 +89,36 @@ func CheckDropIn(content, root string) error {
 	}
 	switch u := last["User"]; {
 	case u == "" || u == "root" || strings.TrimLeft(u, "0") == "":
-		return fmt.Errorf("the User= setting must name a non-root account")
+		return Run{}, fmt.Errorf("the User= setting must name a non-root account")
 	}
 	if g := last["Group"]; g == "root" || (g != "" && strings.TrimLeft(g, "0") == "") {
-		return fmt.Errorf("the Group= setting must not be root")
+		return Run{}, fmt.Errorf("the Group= setting must not be root")
 	}
 	for k, want := range hardening {
 		if last[k] != want {
-			return fmt.Errorf("%s= must be %s", k, want)
+			return Run{}, fmt.Errorf("%s= must be %s", k, want)
 		}
 	}
 	if nnp := last["NoNewPrivileges"]; nnp != "yes" && nnp != "no" {
-		return fmt.Errorf("the NoNewPrivileges= setting must be set")
+		return Run{}, fmt.Errorf("the NoNewPrivileges= setting must be set")
 	}
 	for _, k := range []string{"CapabilityBoundingSet", "SupplementaryGroups"} {
 		if !seen[k] || last[k] != "" {
-			return fmt.Errorf("%s= must be reset to empty", k)
+			return Run{}, fmt.Errorf("%s= must be reset to empty", k)
 		}
 	}
 	if len(exec) != 1 {
-		return fmt.Errorf("exactly one ExecStart= is required")
+		return Run{}, fmt.Errorf("exactly one ExecStart= is required")
 	}
 	prog, err := program(exec[0])
 	if err != nil {
-		return err
+		return Run{}, err
 	}
 	roots := append([]string{root}, programRoots...)
 	if !slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(prog, r) }) {
-		return fmt.Errorf("the ExecStart= program %s is outside the managed root and system directories", prog)
+		return Run{}, fmt.Errorf("the ExecStart= program %s is outside the managed root and system directories", prog)
 	}
-	return nil
+	return Run{User: last["User"], Group: last["Group"], Program: prog, Relaxed: last["NoNewPrivileges"] == "no"}, nil
 }
 
 // program returns the absolute, clean program of an ExecStart value,

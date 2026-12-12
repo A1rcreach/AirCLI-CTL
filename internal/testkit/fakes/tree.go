@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -86,7 +86,7 @@ func (t *Tree) Items(_ context.Context, root string) ([]monitor.Item, error) {
 		e, _ := t.entry(p)
 		t.Visited[p]++
 		out = append(out, item(e, ""))
-		if e.Type == monitor.TypeDir && service.Kinds[path.Base(p)] {
+		if e.Type == monitor.TypeDir && machine.ServiceKinds[path.Base(p)] {
 			for _, k := range t.children(p) {
 				ke, _ := t.entry(k)
 				t.Visited[k]++

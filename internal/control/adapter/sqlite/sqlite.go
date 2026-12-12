@@ -141,6 +141,7 @@ CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
+CREATE TABLE plan_pending(request_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE reconcile_drift(
   service TEXT PRIMARY KEY,
   fingerprint TEXT NOT NULL,
@@ -151,7 +152,7 @@ CREATE TABLE reconcile_drift(
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "policy_roles", "policy_permissions", "services", "approvals",
 	"secrets", "secret_versions", "secret_bindings", "host_users", "host_groups", "sshkeys", "gateway_sites",
-	"monitor_findings", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream", "reconcile_drift"}
+	"monitor_findings", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream", "plan_pending", "reconcile_drift"}
 
 // DB is the CTL service's database.
 type DB struct{ db *sql.DB }

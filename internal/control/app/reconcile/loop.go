@@ -20,16 +20,20 @@ const (
 	debounce   = 250 * time.Millisecond
 )
 
-// TriggerKinds are the daemon events that ask for a pass: unit state and
-// unit file changes, drift of an owned object, a committed plan, and the
-// service record changes that move the desired state or the expected
-// facts (the daemon publishes them with the same api constants).
-var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApply,
-	api.EventServiceDesired, api.EventServiceInstalled, api.EventServiceUninstalled, api.EventServiceRegistered,
-	api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStart,
+// TriggerKinds are the daemon events that ask for a pass (through the
+// feed, control/app/feed): unit state and unit file changes, drift of an
+// owned object and a committed plan.
+var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApply}
+
+// BusinessKinds are the CTL service's own business events that ask for a
+// pass (subscribed on the merged stream, control/app/events, by the
+// wiring): the service record changes that move the desired state or the
+// expected facts.
+var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesired, api.EventServiceInstalled, api.EventServiceUninstalled,
+	api.EventServiceRegistered, api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStart,
 	api.EventServiceStop, api.EventServiceRestart, api.EventServiceEnable, api.EventServiceDisable,
 	api.EventServiceRunAsApproved, api.EventServiceRunAsRevoked, api.EventServiceSandboxApproved,
-	api.EventServiceSandboxRevoked}
+	api.EventServiceSandboxRevoked, api.EventServiceRedelivered}
 
 // Kinds are the event kinds a pass is triggered by (control/app/feed).
 func (m *Module) Kinds() []string { return TriggerKinds }

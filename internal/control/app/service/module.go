@@ -1,0 +1,291 @@
+// Package service is the CTL service's service module: the contracts of
+// managed services, adoptions of external units and registrations, with
+// their privilege approvals, kept in ctl.db. A change to the machine is
+// rendered here (control/domain/unit) and sent to the daemon as one plan
+// per request; every write also re-registers the service's machine facts
+// (service.register / service.forget), so the daemon's registry follows
+// the record. The record itself is committed after the plan (pending
+// change, control/app/machine): business data and machine never disagree.
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
+
+// Repo is what the module persists: service records and approvals, and
+// the pending changes it finishes.
+type Repo interface {
+	port.ServiceRepo
+	port.PendingRepo
+}
+
+// Machine reads what the daemon reports.
+type Machine interface {
+	ServiceState(ctx context.Context, p api.StateServiceParams) (api.StateServiceResult, error)
+	UnitState(ctx context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error)
+	UnitLogs(ctx context.Context, unit string, lines int) ([]string, error)
+	Host(ctx context.Context) (api.StateHostResult, error)
+	// SecretPaths maps secret names to the encrypted file of their current
+	// version ("" for a secret that does not exist).
+	SecretPaths(ctx context.Context, names []string) (map[string]string, error)
+}
+
+// Plans sends a request's plan (control/app/machine.Planner).
+type Plans interface {
+	Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+}
+
+// Events publishes business events after a change committed.
+type Events interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Builtin is one of airctl's own services (service.builtin.list): the
+// catalogue is business data; its unit is the one the daemon is
+// configured with (state.host).
+type Builtin struct {
+	Name   string
+	Manage string // the commands of the module that manages it
+}
+
+// Builtins are airctl's own services.
+var Builtins = []Builtin{
+	{Name: "ctl", Manage: "airctl system ctl restart"},
+	{Name: "gateway", Manage: "airctl gateway status|restart"},
+}
+
+// Internal runs one of the control plane's own actions with its two audit
+// records (control/app/dispatch.Dispatcher.Internal): a re-delivery after
+// a secret rotation.
+type Internal interface {
+	Internal(ctx context.Context, who, op, reason string, fn func(c *module.Call) error) error
+}
+
+// Module is the service module of the control plane.
+type Module struct {
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Planner Plans
+	Machine Machine
+	Events  Events
+	// Internal audits the module's own re-deliveries.
+	Internal Internal
+}
+
+// Kind is the kind of the module's pending changes.
+const Kind = "service"
+
+// Name is the module name.
+func (m *Module) Name() string { return "service" }
+
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	one, none := m.resource, module.NoResource
+	svcOp, pub, admin := policy.ServiceOp, policy.PublicRead, policy.AdminOnly
+	r, w := module.Read, module.Write
+	click, hold := module.ConfirmClick, module.ConfirmHold
+	return []module.OpDef{
+		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: click, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: click, Resource: m.updateResource, Handler: m.update},
+		{Op: api.OpServiceSetDesired, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.setDesired},
+		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: hold, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceInstall, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.install},
+		{Op: api.OpServiceStart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
+		{Op: api.OpServiceStop, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
+		{Op: api.OpServiceRestart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceEnable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
+		{Op: api.OpServiceDisable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
+		{Op: api.OpServiceUninstall, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.uninstall},
+		{Op: api.OpServiceBackup, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.backup},
+		{Op: api.OpServiceList, Class: pub, Effect: r, Resource: none, Handler: m.list},
+		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
+		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
+		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
+		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
+		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.register},
+		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveRunAs},
+		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
+		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveSandbox},
+		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
+	}
+}
+
+// targetName extracts the service a request is about.
+func targetName(params any) string {
+	switch p := params.(type) {
+	case *api.NameParams:
+		return p.Name
+	case *api.ServiceLogsParams:
+		return p.Name
+	case *api.ServiceAdoptParams:
+		return p.Name
+	case *api.ServiceRegisterParams:
+		return p.Name
+	case *api.ServiceSetDesiredParams:
+		return p.Name
+	case *api.ApproveRunAsParams:
+		return p.Name
+	case *api.ApproveSandboxParams:
+		return p.Name
+	}
+	return ""
+}
+
+// ops is the ops identity plain services run as (from the daemon's
+// machine layout).
+func (m *Module) ops(ctx context.Context) (svc.Identity, api.StateHostResult, error) {
+	h, err := m.Machine.Host(ctx)
+	return svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, h, err
+}
+
+// Resource is the policy resource of one service from its record (for a
+// forwarded operation on a service: monitor.check).
+func (m *Module) Resource(ctx context.Context, name string) (policy.Resource, error) {
+	return m.facts(ctx, name)
+}
+
+// facts builds the policy resource of one service from its record.
+func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error) {
+	r := policy.Resource{Kind: policy.Service, Name: name}
+	if name == "" {
+		return r, nil
+	}
+	if err := validate.ServiceName(name); err != nil {
+		return r, err
+	}
+	var rec svc.Record
+	var apps svc.Approvals
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		if rec, err = tx.GetService(name); err != nil {
+			return err
+		}
+		apps, err = tx.Approvals(name)
+		return err
+	})
+	if errors.Is(err, fault.NotFound) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	ops, _, err := m.ops(ctx)
+	if err != nil {
+		return r, err
+	}
+	f := svc.Classify(rec, apps.Kinds(), ops)
+	r.Service, r.Revision = &f, rec.Revision
+	return r, nil
+}
+
+func (m *Module) resource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	return m.facts(ctx, targetName(params))
+}
+
+// createResource adds the facts the proposed contract would have.
+func (m *Module) createResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	p := params.(*api.ServiceCreateParams)
+	r, err := m.facts(ctx, p.Name)
+	if err != nil {
+		return r, err
+	}
+	s, err := specFromAPI(p.ServiceSpec)
+	if err != nil {
+		return r, err
+	}
+	ops, _, err := m.ops(ctx)
+	if err != nil {
+		return r, err
+	}
+	s.Normalize(svc.OriginManaged, ops)
+	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
+	r.Proposed = &f
+	return r, nil
+}
+
+// updateResource adds the facts of the replacement contract (approvals
+// carried over: the policy sees whether the result is still plain).
+func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	p := params.(*api.ServiceUpdateParams)
+	r, err := m.facts(ctx, p.Spec.Name)
+	if err != nil || r.Service == nil {
+		return r, err
+	}
+	s, err := specFromAPI(p.Spec)
+	if err != nil {
+		return r, err
+	}
+	ops, _, err := m.ops(ctx)
+	if err != nil {
+		return r, err
+	}
+	origin := svc.Origin(r.Service.Origin)
+	s.Normalize(origin, ops)
+	f := svc.Proposed(s, origin, r.Service.Approvals, ops)
+	r.Proposed = &f
+	return r, nil
+}
+
+// load reads a record and its approvals.
+func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Approvals, error) {
+	if err := validate.ServiceName(name); err != nil {
+		return svc.Record{}, nil, err
+	}
+	var rec svc.Record
+	var apps svc.Approvals
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		if rec, err = tx.GetService(name); err != nil {
+			return err
+		}
+		apps, err = tx.Approvals(name)
+		return err
+	})
+	if errors.Is(err, fault.NotFound) {
+		return rec, nil, fault.New(fault.NotFound, "service %s is not registered", name)
+	}
+	return rec, apps, err
+}
+
+// safe refuses a stored contract that does not pass validation as unsafe
+// (a plaintext secret, a path outside the service directory): it is
+// checked when a write builds on the record and at install, never on a
+// read, so one bad record does not break a listing.
+func safe(rec svc.Record) error {
+	var ve *validate.Error
+	if err := rec.Spec.Validate(rec.Origin); errors.As(err, &ve) && ve.Unsafe {
+		return fault.New(fault.Unsafe, "the stored contract of %s is unsafe (%s); fix it with service update before using it", rec.Name(), ve.Msg)
+	}
+	return nil
+}
+
+// stale refuses a request decided on another revision of the service.
+func stale(c *module.Call, rec svc.Record) error {
+	if c.Grant.Resource.Service != nil && c.Grant.Resource.Revision != rec.Revision {
+		return fault.New(fault.Conflict, "service %s changed while the request was decided (revision %d, decided on %d)", rec.Name(), rec.Revision, c.Grant.Resource.Revision)
+	}
+	return nil
+}
+
+// publish announces a committed change (reconcile reacts to it through
+// the merged stream's subscription, not through this module).
+func (m *Module) publish(ctx context.Context, kind, subject, data string) {
+	if m.Events != nil {
+		m.Events.Publish(ctx, kind, subject, data)
+	}
+}
+
+func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(name, "airctl-") }

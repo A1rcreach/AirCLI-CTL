@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Root is the root-privileged file adapter.

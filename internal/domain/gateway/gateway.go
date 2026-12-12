@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Site is one set of host names with its routes.

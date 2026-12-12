@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/settings"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -34,7 +35,7 @@ type Daemon interface {
 	machine.Link
 	sshd.State
 	reconcile.Machine
-	reconcile.Records
+	service.Machine
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -71,6 +72,7 @@ type App struct {
 	// Planner sends the business operations' plans.
 	Planner *machine.Planner
 	link    machine.Link
+	finish  map[string]module.Finisher // the Finisher of each pending change kind
 	log     *slog.Logger
 }
 
@@ -106,14 +108,15 @@ func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 // of the CTL service left open (intent at or below upTo, the chain head
 // when this run started); it returns how many are still open.
 func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
-	return machine.Settle(ctx, a.Audit, a.link, upTo)
+	return machine.Settle(ctx, a.Audit, a.link, a.Planner.Pending, a.finish, upTo)
 }
 
 // Build assembles the control plane (the composition root of its use
 // cases; the CTL service's main and the test worlds both call it).
 func Build(d Deps) (*App, error) {
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
-	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: d.Daemon}
+	cls := &classes{daemon: d.Daemon}
+	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: cls}
 	set := &settings.Module{Env: env, Store: View(d.Store, func(tx port.Tx) settings.Repo { return tx }),
 		Configured: api.SystemSettingsResult{CTL: d.CTL}, Daemon: d.Daemon}
 	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
@@ -123,14 +126,15 @@ func Build(d Deps) (*App, error) {
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
-	planner := &machine.Planner{Link: d.Daemon}
+	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log, IDs: d.IDs,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
+	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Internal: disp}
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
-		Services: reconcile.LinkServices{Daemon: d.Daemon}, Machine: d.Daemon, Planner: planner, Internal: disp,
+		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Internal: disp,
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
-	ops, err := Ops(id, pol, set, note, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec)
+	ops, err := Ops(id, pol, set, note, svcs, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +142,12 @@ func Build(d Deps) (*App, error) {
 		return nil, err
 	}
 	disp.Ops = ops
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, id, rec, logOr(d.Log)),
+	cls.ops = ops
+	disp.Services = svcs
+	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, id, rec, svcs, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs}, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

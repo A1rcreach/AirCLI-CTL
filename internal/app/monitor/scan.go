@@ -3,14 +3,13 @@ package monitor
 import (
 	"context"
 	"fmt"
-	"path"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Scan modes.
@@ -19,13 +18,12 @@ const (
 	ModeIncremental = "incremental"
 )
 
-func (m *Module) services(ctx context.Context) ([]service.Record, error) {
-	recs, _, err := m.Services.Records(ctx)
-	return recs, err
+func (m *Module) services(ctx context.Context) ([]machine.Service, error) {
+	return m.Services.All(ctx)
 }
 
 // classified lists and classifies the root's items.
-func (m *Module) classified(ctx context.Context, recs []service.Record) ([]dm.Item, error) {
+func (m *Module) classified(ctx context.Context, recs []machine.Service) ([]dm.Item, error) {
 	raw, err := m.Scanner.Items(ctx, m.Env.Layout.Root)
 	if err != nil {
 		return nil, err
@@ -99,7 +97,7 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root)...)
 	fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
 	for _, r := range recs {
-		fs = append(fs, dm.PathFindings(r.Name(), m.pathStates(r.Spec.Monitor.Paths), 0, 0)...)
+		fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), 0, 0)...)
 	}
 	return m.persist(ctx, info, items, fs)
 }
@@ -145,20 +143,20 @@ func owner(items []dm.Item, p string) (dm.Item, bool) {
 
 // observe gathers external dependencies (processes, containers, specs)
 // and listening processes running from below the root.
-func (m *Module) observe(ctx context.Context, items []dm.Item, recs []service.Record) ([]dm.ExternalDep, []dm.StrayListener) {
+func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Service) ([]dm.ExternalDep, []dm.StrayListener) {
 	root := m.Env.Layout.Root
 	itemOf := map[string]dm.Item{} // service name → its item
 	unitOf := map[string]string{}  // unit → service
-	specOf := map[string]*service.Spec{}
+	specOf := map[string]*machine.Service{}
 	for i := range recs {
 		r := &recs[i]
-		specOf[r.Name()] = &r.Spec
-		if u := r.UnitName(); u != "" {
-			unitOf[u] = r.Name()
+		specOf[r.Name] = r
+		if u := r.Unit; u != "" {
+			unitOf[u] = r.Name
 		}
-		dir := service.TargetDir(root, r.Spec)
-		it := dm.Item{Path: dir, Kind: r.Kind(), Name: r.Name(), Category: dm.Registered, Service: r.Name()}
-		itemOf[r.Name()] = it
+		dir := r.Dir(root)
+		it := dm.Item{Path: dir, Kind: r.Kind, Name: r.Name, Category: dm.Registered, Service: r.Name}
+		itemOf[r.Name] = it
 	}
 	observed := map[string][]dm.ObservedPath{} // item path → paths
 	itemByPath := map[string]dm.Item{}
@@ -209,14 +207,14 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []service.Re
 		}
 	}
 	for _, r := range recs {
-		it := itemOf[r.Name()]
-		if a := r.Spec.Exec.Argv; len(a) > 0 && path.IsAbs(a[0]) {
-			addObs(it, dm.ObservedPath{Path: a[0], Source: dm.FromSpec, Detail: "Exec.Argv[0]"})
+		it := itemOf[r.Name]
+		if r.Program != "" {
+			addObs(it, dm.ObservedPath{Path: r.Program, Source: dm.FromSpec, Detail: "program"})
 		}
 		if m.Mounts == nil {
 			continue
 		}
-		for _, c := range r.Spec.Monitor.Containers {
+		for _, c := range r.Monitor.Containers {
 			srcs, err := m.Mounts.Mounts(ctx, c)
 			if err != nil {
 				continue

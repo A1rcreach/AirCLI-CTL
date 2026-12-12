@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // ConfigPath is the daemon configuration (root:root, sealed).

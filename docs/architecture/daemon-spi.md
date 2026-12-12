@@ -573,6 +573,9 @@ sequenceDiagram
 崩溃时：
 - 守护进程中途停止：`operations` 里没完成的 plan 在启动时按撤销步骤整组回滚（或由恢复器确认已经完成后提交）；`exec_log` 里只有意图、没有结果的记录在恢复之后补一条“守护进程在结果写入前停止”的结果；CTL 服务从 `events` 里看到恢复事件。
 - CTL 服务在发出 plan 之后、提交自己的数据之前停止：它的审计里留着只有 intent 的记录。重启后它对每条这样的记录用幂等键调 `plan.query`：已提交就补提交业务数据并写 result；已回滚或从未到达守护进程（`AIR-NOTFOUND`）就写失败的 result，业务数据不动。
+  - 补提交靠 ctl.db 的 `plan_pending`：同时改业务数据的请求，先把要提交的业务变更（按模块自己的编码）写成一行 pending（键是请求 ID），再发 plan（`machine.Planner.Change`）；plan 提交后，模块的 Finisher 在一个事务里提交业务变更并删掉这一行；plan 回滚就删掉这一行；链路出错、不知道 plan 是否执行时保留，交给重启后的 Settle。
+  - Settle 对每个悬空请求：plan 已提交且有 pending，调该模块的 Finisher 补提交，审计 result 为 ok 并带 `exec_seq`；已回滚或没到达，删掉 pending，result 为 `AIR-INTERRUPTED`。补提交幂等：Finisher 在同一事务里删 pending，result 写过的请求不再处理，Settle 执行多少次结果都一样（`TestSettlePendingIdempotent`）。
+  - 崩溃点 `ctl.plan:commit` 落在 plan 已提交、业务数据未写之间，harness 用它验证重启后业务数据被补写、审计 result 为 ok。
 
 ---
 

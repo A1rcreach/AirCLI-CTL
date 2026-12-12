@@ -29,7 +29,7 @@ func TestOwnedCommitSameTx(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	path := w.UnitFiles.DropInPath("planweb.service")
-	p := unitPlan("ctl:own-1", dropInStep("planweb.service", goodDropIn),
+	p := unitPlan("ctl:own-1", dropInStep(w, "planweb.service", goodDropIn),
 		api.Step{Intent: api.IntentUnitStart, Target: "missing.service"})
 	if err := w.Daemon(api.OpPlanApply, p, nil); err == nil {
 		t.Fatal("plan with a missing unit succeeded")
@@ -37,14 +37,14 @@ func TestOwnedCommitSameTx(t *testing.T) {
 	if _, ok := ownedOf(t, w, path); ok {
 		t.Fatal("a rolled-back plan recorded the drop-in")
 	}
-	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:own-2", dropInStep("planweb.service", goodDropIn)), nil); err != nil {
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:own-2", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
 		t.Fatal(err)
 	}
 	it, ok := ownedOf(t, w, path)
 	if !ok || it.Kind != string(machine.KindDropIn) || it.Service != "planweb" || it.Digest != machine.Digest([]byte(goodDropIn)) || it.Drift != "" {
 		t.Fatalf("owned after commit: %+v (%v)", it, ok)
 	}
-	rm := api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service"}
+	rm := api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Expect: current(w, "planweb.service")}
 	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:own-3", rm), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestOwnedScanFindsDrift(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	path := w.UnitFiles.DropInPath("planweb.service")
-	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:own-4", dropInStep("planweb.service", goodDropIn)), nil); err != nil {
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:own-4", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
 		t.Fatal(err)
 	}
 	scan := func(want string) {

@@ -1,51 +1,64 @@
-// Package observe answers state.service: what the machine reports for the
-// services the daemon has put on it (installed or registered) — unit
-// state, the unit's configured identity and ExecStart, the main process's
-// identity, drop-ins and the artifact digest — plus the host's listening
-// sockets and running containers. It returns machine facts only, never a
-// business expectation (desired state, policy, monitored ports): the CTL
-// service compares them with its own records (T-06). It stays when the
-// service records move to the CTL service: it then reads the daemon's own
-// service registrations instead of the catalog.
+// Package observe answers the CTL service's machine reads over the link:
+// state.service (what the machine reports for the registered services —
+// unit state, the unit's configured identity and ExecStart, the main
+// process's identity, drop-ins and the artifact digest — plus the host's
+// listening sockets and running containers), state.units (any unit by
+// name: built-in services, a unit name before a create), state.logs (a
+// unit's journal, redacted) and state.host (the machine layout). Machine
+// facts only, never a business expectation: the CTL service compares them
+// with its own records.
 package observe
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.catalog"}}
+var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}}
 
-// Catalog lists the services the daemon put on the machine.
-type Catalog interface {
-	Records(ctx context.Context) ([]svc.Record, map[string][]string, error)
+// Registry lists the daemon's service registrations.
+type Registry interface {
+	All(ctx context.Context) ([]machine.Service, error)
+}
+
+// Host is the machine layout state.host reports.
+type Host struct {
+	Root, OpsUser, OpsGroup, CredExec, Backups string
+	// Units are the units of airctl's own services by name.
+	Units map[string]string
 }
 
 type Module struct {
-	Catalog    Catalog
+	Registry   Registry
 	Backends   port.Backends
+	Units      port.UnitObserver
 	Procs      port.Processes
 	Containers port.Containers
+	Directory  account.Directory
+	Host       Host
 }
 
 func (m *Module) Ops() []module.OpDef {
+	link, r, sys := access.LinkOnly, module.Read, module.SystemResource
 	return []module.OpDef{
-		{Op: api.OpStateService, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
+		{Op: api.OpStateService, Class: link, Effect: r, Resource: sys, Handler: m.state},
+		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
+		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
+		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 	}
 }
-
-// onMachine: installed managed/adopted services and registrations; a
-// prepared record has nothing on the machine yet.
-func onMachine(r svc.Record) bool { return r.Origin == svc.OriginRegistered || r.Installed }
 
 func (m *Module) state(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateServiceParams)
@@ -54,22 +67,22 @@ func (m *Module) state(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	recs, _, err := m.Catalog.Records(c.Ctx)
+	regs, err := m.Registry.All(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	res := api.StateServiceResult{Services: []api.ServiceObservation{}, Listeners: []api.ListenerFact{}, Containers: map[string]bool{}}
 	found := map[string]bool{}
-	for _, r := range recs {
-		if !onMachine(r) || (len(p.Names) > 0 && !slices.Contains(p.Names, r.Name())) {
+	for _, s := range regs {
+		if len(p.Names) > 0 && !slices.Contains(p.Names, s.Name) {
 			continue
 		}
-		found[r.Name()] = true
-		res.Services = append(res.Services, m.observe(c.Ctx, r.Spec))
+		found[s.Name] = true
+		res.Services = append(res.Services, m.observe(c.Ctx, s, p.Artifacts))
 	}
 	for _, n := range p.Names {
 		if !found[n] {
-			return nil, fault.New(fault.NotFound, "service %s is not on the machine", n)
+			return nil, fault.New(fault.NotFound, "service %s is not registered", n)
 		}
 	}
 	sort.Slice(res.Services, func(i, j int) bool { return res.Services[i].Name < res.Services[j].Name })
@@ -87,8 +100,16 @@ func (m *Module) state(c *module.Call) (any, error) {
 }
 
 // observe asks the service's backend; a failure is reported in the entry.
-func (m *Module) observe(ctx context.Context, s svc.Spec) api.ServiceObservation {
-	o := api.ServiceObservation{Name: s.Name, Backend: string(s.Backend), Unit: s.Unit.Name}
+func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) api.ServiceObservation {
+	o := api.ServiceObservation{Name: s.Name, Backend: s.Backend, Unit: s.Unit, RunUID: -1, RunGID: -1}
+	if s.RunUser != "" && m.Directory != nil {
+		if u, err := m.Directory.User(s.RunUser); err == nil {
+			o.RunUID = int64(u.UID)
+		}
+		if g, err := m.Directory.Group(s.RunGroup); err == nil {
+			o.RunGID = int64(g.GID)
+		}
+	}
 	b, err := m.Backends.For(s.Backend)
 	if err != nil {
 		o.Error = err.Error()
@@ -101,11 +122,101 @@ func (m *Module) observe(ctx context.Context, s svc.Spec) api.ServiceObservation
 	}
 	o.Present, o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.Present, ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
 	o.ArtifactDigest, o.DropIns, o.ExecStart = ob.ArtifactDigest, ob.DropIns, ob.ExecStart
-	o.User, o.Group, o.MainPID = ob.User, ob.Group, ob.MainPID
+	o.User, o.Group, o.MainPID, o.NRestarts = ob.User, ob.Group, ob.MainPID, ob.NRestarts
 	if ob.MainPID > 0 && m.Procs != nil {
 		if pi, err := m.Procs.Process(ob.MainPID); err == nil {
 			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
 		}
 	}
+	if artifact && s.Unit != "" && ob.ArtifactDigest != "" {
+		text, err := b.Current(ctx, s.Unit)
+		if err != nil {
+			o.Error = err.Error()
+		} else {
+			o.Artifact = string(text)
+		}
+	}
 	return o
+}
+
+// units reads units by name, or every .service unit.
+func (m *Module) units(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateUnitsParams)
+	res := api.StateUnitsResult{Units: []api.UnitFact{}}
+	if p.All {
+		if len(p.Units) > 0 {
+			return nil, fault.New(fault.Invalid, "state.units takes units or all, not both")
+		}
+		list, err := m.Units.List(c.Ctx, "*.service")
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range list {
+			res.Units = append(res.Units, api.UnitFact{Unit: u.Name, Present: true, LoadState: "loaded",
+				ActiveState: u.ActiveState, SubState: u.SubState, UnitFileState: u.FileState})
+		}
+		sort.Slice(res.Units, func(i, j int) bool { return res.Units[i].Unit < res.Units[j].Unit })
+		return res, nil
+	}
+	if len(p.Units) > 64 {
+		return nil, fault.New(fault.Invalid, "at most 64 units")
+	}
+	for _, u := range p.Units {
+		if err := validate.UnitName(u); err != nil {
+			return nil, err
+		}
+		st, err := m.Units.Status(c.Ctx, u)
+		if err != nil && !errors.Is(err, fault.NotFound) {
+			return nil, err
+		}
+		present := err == nil && st.LoadState != "" && st.LoadState != "not-found"
+		res.Units = append(res.Units, api.UnitFact{Unit: u, Present: present, LoadState: st.LoadState,
+			ActiveState: st.ActiveState, SubState: st.SubState, UnitFileState: st.UnitFileState, MainPID: st.MainPID})
+	}
+	return res, nil
+}
+
+// logs reads the last journal lines of a registered service's unit,
+// redacted.
+func (m *Module) logs(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateLogsParams)
+	if err := validate.UnitName(p.Unit); err != nil {
+		return nil, err
+	}
+	n := p.Lines
+	if n <= 0 || n > 5000 {
+		n = 100
+	}
+	regs, err := m.Registry.All(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(regs, func(s machine.Service) bool { return s.Unit == p.Unit })
+	if i < 0 {
+		return nil, fault.New(fault.NotFound, "unit %s belongs to no registered service", p.Unit)
+	}
+	b, err := m.Backends.For(regs[i].Backend)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := b.Logs(c.Ctx, p.Unit, n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, redact.Line(l))
+	}
+	return api.StateLogsResult{Lines: out}, nil
+}
+
+func (m *Module) host(*module.Call) (any, error) {
+	h := m.Host
+	units := map[string]string{}
+	for k, v := range h.Units {
+		if v != "" {
+			units[k] = v
+		}
+	}
+	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, Units: units}, nil
 }

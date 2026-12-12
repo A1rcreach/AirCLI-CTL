@@ -20,6 +20,24 @@ var replayFixtures = map[string]struct {
 	publish  func(w *World)
 	snapshot func(t *testing.T, w *World) string
 }{
+	// re-delivery skips services already on the current version: the
+	// records (revision, installed digest) stay as the first run left them
+	"secret.rotated": {
+		publish: func(w *World) {
+			w.App.Scheduler.Events.Publish(context.Background(), "secret.rotated", "replay", "")
+		},
+		snapshot: func(t *testing.T, w *World) string {
+			var out string
+			_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+				rs, err := tx.ListServices()
+				for _, r := range rs {
+					out += fmt.Sprintf("%s:%d:%s;", r.Name(), r.Revision, r.ArtifactDigest)
+				}
+				return err
+			})
+			return out
+		},
+	},
 	"notify.draft": {
 		publish: func(w *World) {
 			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warn", "title": "replayed draft",

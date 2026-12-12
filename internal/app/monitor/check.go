@@ -7,10 +7,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -38,15 +38,15 @@ func (m *Module) check(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Invalid, "window must be 0..%d seconds", int(MaxWindow/time.Second))
 		}
 	}
-	rec, err := m.Services.Record(c.Ctx, p.Name)
+	rec, err := m.Services.Get(c.Ctx, p.Name)
 	if errors.Is(err, fault.NotFound) {
 		return nil, fault.New(fault.NotFound, "service %s not found", p.Name)
 	}
 	if err != nil {
 		return nil, err
 	}
-	in := dm.CheckInput{Service: p.Name, Ports: rec.Spec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
-	unit := rec.UnitName()
+	in := dm.CheckInput{Service: p.Name, Ports: rec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
+	unit := rec.Unit
 	if unit != "" && m.Units != nil {
 		before, err := m.Units.Status(c.Ctx, unit)
 		if err == nil && before.LoadState == "loaded" {
@@ -84,15 +84,15 @@ func (m *Module) check(c *module.Call) (any, error) {
 			}
 		}
 	}
-	in.Paths = m.pathStates(rec.Spec.Monitor.Paths)
-	item := dm.Item{Path: service.TargetDir(m.Env.Layout.Root, rec.Spec), Kind: rec.Kind(), Name: rec.Name(), Service: rec.Name()}
+	in.Paths = m.pathStates(rec.Monitor.Paths)
+	item := dm.Item{Path: rec.Dir(m.Env.Layout.Root), Kind: rec.Kind, Name: rec.Name, Service: rec.Name}
 	var obs []dm.ObservedPath
 	for pid := range pids {
 		if ps, err := m.Procs.Paths(pid); err == nil {
 			obs = append(obs, ps...)
 		}
 	}
-	for _, d := range dm.ExternalDeps(item, obs, &rec.Spec) {
+	for _, d := range dm.ExternalDeps(item, obs, &rec) {
 		if !d.Declared {
 			in.Undeclared = append(in.Undeclared, d)
 		}
@@ -107,13 +107,13 @@ func (m *Module) check(c *module.Call) (any, error) {
 
 // servicePIDs are the live processes of a service: in its unit, or (no
 // unit) running from its directory.
-func (m *Module) servicePIDs(rec service.Record, unit string) map[uint32]bool {
+func (m *Module) servicePIDs(rec machine.Service, unit string) map[uint32]bool {
 	out := map[uint32]bool{}
 	ps, err := m.Procs.All()
 	if err != nil {
 		return out
 	}
-	dir := service.TargetDir(m.Env.Layout.Root, rec.Spec)
+	dir := rec.Dir(m.Env.Layout.Root)
 	for _, p := range ps {
 		if (unit != "" && p.Unit == unit) || (unit == "" && p.Exe != "" && validate.Within(dir, p.Exe)) {
 			out[p.PID] = true

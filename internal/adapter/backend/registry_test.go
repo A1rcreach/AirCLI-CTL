@@ -3,17 +3,16 @@ package backend
 import (
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
 type stub struct {
 	port.Backend
-	kind service.BackendKind
+	kind string
 }
 
-func (s stub) Kind() service.BackendKind { return s.kind }
+func (s stub) Kind() string { return s.kind }
 
 func TestRegistry(t *testing.T) {
 	a, b := stub{kind: "systemd"}, stub{kind: "nohup"}

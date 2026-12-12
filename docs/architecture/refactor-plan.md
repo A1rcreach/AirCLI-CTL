@@ -527,7 +527,7 @@ flowchart TD
 | 数据面应用 | `internal/app/*`（`dispatch`、`execlog`、`oplog`、`owned`、`outbox`、`fswatch`、`linkca` 与意图处理器）、`internal/domain/machine`、`internal/port`、`internal/adapter/sqlite` | 底线检查、记账、恢复 | 第三道边界：机器安全底线 |
 | SPI 与实现 | `internal/spi`、`internal/host/*`、`internal/primitive/*` | 碰机器 | 无业务名词 |
 
-数据流向：读请求 CTL 服务 → 自己的库（必要时 `state.*` 读机器）；写请求 CTL 服务 → 审计 intent（写不进即拒绝）→ 渲染成 plan（一组意图 + 幂等键）→ 链路 `plan.apply` → `exec_log` → `operations`（整组原子执行，失败按撤销步骤整组回滚）→ SPI → 提交 `owned` 与 `events` → 回复（含 `exec_log` seq）→ CTL 提交业务数据并写审计 result；CTL 服务在回复之前停止的，重启后用幂等键调 `plan.query` 补提交或记失败；机器变化守护进程 → `events` → CTL 服务按游标取件 → 监控结论与通知。
+数据流向：读请求 CTL 服务 → 自己的库（必要时 `state.*` 读机器）；写请求 CTL 服务 → 审计 intent（写不进即拒绝）→ 渲染成 plan（一组意图 + 幂等键）→ 链路 `plan.apply` → `exec_log` → `operations`（整组原子执行，失败按撤销步骤整组回滚）→ SPI → 提交 `owned` 与 `events` → 回复（含 `exec_log` seq）→ CTL 提交业务数据并写审计 result；CTL 服务在回复之前停止的，重启后用幂等键调 `plan.query` 补提交或记失败；补提交的业务变更在发 plan 之前写进 ctl.db 的 `plan_pending`，提交后与业务数据同一事务删除，Settle 幂等（见 daemon-spi.md §7）；机器变化守护进程 → `events` → CTL 服务按游标取件 → 监控结论与通知。
 
 ---
 
@@ -735,3 +735,13 @@ graph LR
 | 第 9 章设计模式、第 10 章零侵入 | 使用点落在 `T-06`、`T-07`、`T-60`、`T-63`、`T-91` 等任务的范围里 | 已写入 |
 | 第 13 章不保留向后兼容 | 每个任务的“删除”列；`T-92` 文档改写；自审第一轮 | 已写入 |
 | D-15 前端基础层先行、独立仓库并行 | `P-1.1`～`P-1.5`；后端支持 `T-27`、`T-28`、`T-70`、`T-72` | 已写入 |
+
+### 15.x 服务子批次 2+3 落地补记
+
+- `state.secrets`（守护进程 link-only 读，返回密钥当前版本的加密文件路径，供 CTL 渲染 drop-in）是过渡接口：密钥模块迁到 CTL 时删除，在 secret 批次里删掉。
+- 业务事件订阅：reconcile 不由服务模块直接调用，而是在装配层订阅 CTL 合并事件流里的 `service.*` 业务事件（见 modules.md §4.4）。
+- 不安全契约：create/update/adopt 与 install 时拒绝（`fault.Unsafe`）；list/show 不因某条记录不合规而整体失败。`service.unsafe_contract` 事件已删除。
+- 密钥轮换后的重投递由 CTL 事件驱动；与轮换非原子，窗口内由 reconcile 的 `unit.render` 漂移发现。
+- 守护进程 drop-in 执行器的底线：unit 必须属于已登记服务且 drop-in 的运行身份与登记一致；例外（非 ops 身份或放宽加固）要求程序链封存、服务目录 root 所有且组/其他不可写；写入前按片段 verify，daemon-reload 后检查 unit 已加载；expect 摘要不符即冲突。重新登记不改动已存在目录的属主和权限。
+- 网页侧：服务操作的分类（可授予角色的操作）由 CTL 操作表提供，与守护进程上报的分类合并。
+

@@ -8,8 +8,9 @@ import (
 	"syscall"
 )
 
-// crashFile names the crash point for crash tests ("ctl.plan:before" or
-// "ctl.plan:after"); only binaries built with -tags crashtest contain
+// crashFile names the crash point for crash tests ("ctl.plan:before",
+// "ctl.plan:after", or "ctl.plan:commit": a committed plan whose business
+// change is not applied yet); only binaries built with -tags crashtest contain
 // this hook. The CTL service cannot remove the file (it is root's); the
 // test does.
 const crashFile = "/run/airctl-crashpoint"

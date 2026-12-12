@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Category is the column an item belongs to.
@@ -135,14 +135,14 @@ var Own = map[string]bool{".system": true, "backups": true}
 
 // Covering returns the registered service whose directory or
 // Monitor.Paths covers p ("" when none).
-func Covering(p string, services []service.Record, root string) string {
+func Covering(p string, services []machine.Service, root string) string {
 	for _, r := range services {
-		if validate.Within(service.TargetDir(root, r.Spec), p) {
-			return r.Name()
+		if validate.Within(r.Dir(root), p) {
+			return r.Name
 		}
-		for _, mp := range r.Spec.Monitor.Paths {
+		for _, mp := range r.Monitor.Paths {
 			if validate.Within(mp, p) {
-				return r.Name()
+				return r.Name
 			}
 		}
 	}
@@ -152,14 +152,14 @@ func Covering(p string, services []service.Record, root string) string {
 // Classify assigns categories from the registry. Kind directories are
 // Ignored (their children are the items), airctl's own directories System,
 // anything else directly under the root is Unregistered.
-func Classify(items []Item, services []service.Record, root string) []Item {
+func Classify(items []Item, services []machine.Service, root string) []Item {
 	out := make([]Item, 0, len(items))
 	for _, it := range items {
 		it.Service = ""
 		switch {
 		case it.Kind == "" && Own[it.Name]:
 			it.Category = System
-		case it.Kind == "" && service.Kinds[it.Name] && it.IsDir:
+		case it.Kind == "" && machine.ServiceKinds[it.Name] && it.IsDir:
 			it.Category = Ignored
 		default:
 			if s := Covering(it.Path, services, root); s != "" {
@@ -196,7 +196,7 @@ func allowed(p string) bool {
 // ExternalDeps decides which observed paths are external to an item: not
 // below its directory, not below the owning spec's Monitor.Paths, not a
 // system path. Declared marks paths below Monitor.ExternalDeps.
-func ExternalDeps(item Item, observed []ObservedPath, spec *service.Spec) []ExternalDep {
+func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service) []ExternalDep {
 	seen := map[string]bool{}
 	var out []ExternalDep
 	for _, o := range observed {
@@ -300,10 +300,10 @@ type UnitRef struct {
 
 // UnitFindings reports units that point into the root while no service
 // record claims them.
-func UnitFindings(units []UnitRef, services []service.Record, root string) []Finding {
+func UnitFindings(units []UnitRef, services []machine.Service, root string) []Finding {
 	claimed := map[string]bool{}
 	for _, r := range services {
-		if n := r.UnitName(); n != "" {
+		if n := r.Unit; n != "" {
 			claimed[n] = true
 		}
 	}
@@ -340,7 +340,7 @@ type StrayListener struct {
 
 // ListenerFindings reports listening processes below the root that no
 // service record covers (the pid is left out of the key: it changes).
-func ListenerFindings(ls []StrayListener, services []service.Record, root string) []Finding {
+func ListenerFindings(ls []StrayListener, services []machine.Service, root string) []Finding {
 	var out []Finding
 	for _, l := range ls {
 		if Covering(l.Path, services, root) == "" {

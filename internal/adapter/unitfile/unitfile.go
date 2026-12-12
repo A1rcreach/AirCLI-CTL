@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // DropIn is the file name of airctl's drop-in inside <unit>.d/.

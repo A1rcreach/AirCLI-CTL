@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -14,18 +13,29 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // DropIns executes unit.dropin.apply and unit.dropin.remove: airctl's
 // drop-in (<unit>.d/50-airctl.conf) of a service unit, rendered by the CTL
 // service and held to the floor of domain/machine before it is written.
+//
+// The floor of apply does not trust the CTL beyond the drop-in text: the
+// unit must belong to a registered service whose run account the drop-in
+// names; a drop-in that runs with an exception (another account than ops,
+// relaxed hardening) needs a sealed program chain and a root-owned,
+// non-group/other-writable service directory; the drop-in is verified on
+// top of the fragment it extends and the unit must load after the reload.
 type DropIns struct {
 	Files     port.Files
 	UnitFiles port.UnitFiles
 	Units     port.UnitControl
+	Store     port.UnitOfWork[port.RegistryRepo]
 	Root      string // the managed root an ExecStart program may live under
+	OpsUser   string
+	OpsGroup  string
 	Protected []string
 }
 
@@ -46,7 +56,7 @@ func dropIn(s api.Step) (api.UnitDropin, error) {
 }
 
 // Check: a valid, unprotected .service unit; apply carries a drop-in that
-// passes the floor, remove carries nothing.
+// passes the text floor, remove carries nothing.
 func (d *DropIns) Check(s api.Step) error {
 	if err := validate.UnitName(s.Target); err != nil {
 		return err
@@ -56,9 +66,6 @@ func (d *DropIns) Check(s api.Step) error {
 	}
 	if slices.Contains(d.Protected, s.Target) {
 		return fmt.Errorf("unit %s is protected", s.Target)
-	}
-	if s.Expect != "" {
-		return fmt.Errorf("expected digests are not checked yet")
 	}
 	if s.Intent == api.IntentUnitDropinRemove {
 		if len(s.Payload) != 0 {
@@ -70,37 +77,155 @@ func (d *DropIns) Check(s api.Step) error {
 	if err != nil {
 		return err
 	}
-	return machine.CheckDropIn(p.Content, d.Root)
+	_, err = machine.CheckDropIn(p.Content, d.Root)
+	return err
 }
 
-// Run backs the drop-in up, writes (or removes) it and reloads systemd.
-// The undo is a daemon-reload recorded before the file restore, so the
-// reverse replay restores the file first and reloads after.
+// Run checks the expected digest of the current drop-in ("" = none),
+// backs the drop-in and the base unit up, writes (or removes) them,
+// reloads systemd and checks the unit loaded. The undo is a daemon-reload
+// recorded before the file restores, so the reverse replay restores the
+// files first and reloads after.
 func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	file := d.UnitFiles.DropInPath(s.Target)
+	cur, _, err := d.UnitFiles.Read(s.Target)
+	if err != nil && !errors.Is(err, fault.NotFound) {
+		return nil, err
+	}
+	digest := ""
+	if cur != nil {
+		digest = machine.Digest(cur)
+	}
+	if digest != s.Expect {
+		return nil, fault.New(fault.Conflict, "drop-in of %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))
+	}
+	var run machine.Run
+	var base bool
+	var fragment string
+	var p api.UnitDropin
+	if s.Intent == api.IntentUnitDropinApply {
+		if p, err = dropIn(s); err != nil {
+			return nil, err
+		}
+		if run, err = machine.CheckDropIn(p.Content, d.Root); err != nil {
+			return nil, err
+		}
+		if err := d.floor(ctx, s.Target, run); err != nil {
+			return nil, err
+		}
+		if fragment, base, err = d.fragment(ctx, s.Target); err != nil {
+			return nil, err
+		}
+		if err := d.UnitFiles.Verify(ctx, s.Target, fragment, []byte(p.Content)); err != nil {
+			return nil, fault.New(fault.Invalid, "drop-in of %s does not verify: %v", s.Target, err)
+		}
+	}
 	restore, err := op.BackupFile(file)
 	if err != nil {
 		return nil, err
 	}
-	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore); err != nil {
+	restoreBase, err := op.BackupFile(path.Join(d.UnitFiles.Dir(), s.Target))
+	if err != nil {
 		return nil, err
 	}
-	obj := machine.Removed(machine.KindDropIn, file)
-	if s.Intent == api.IntentUnitDropinRemove {
-		if err := d.Files.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-	} else {
-		p, err := dropIn(s)
-		if err != nil {
-			return nil, err
-		}
-		if err := d.UnitFiles.Write(s.Target, []byte(p.Content), false); err != nil {
-			return nil, err
-		}
-		obj = machine.Wrote(machine.KindDropIn, file, serviceOf(s.Target), []byte(p.Content))
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreBase); err != nil {
+		return nil, err
 	}
-	return []machine.Owned{obj}, d.Units.DaemonReload(ctx)
+	if s.Intent == api.IntentUnitDropinRemove {
+		if err := d.UnitFiles.Remove(s.Target); err != nil && !errors.Is(err, fault.NotFound) {
+			return nil, err
+		}
+		return []machine.Owned{machine.Removed(machine.KindDropIn, file)}, d.Units.DaemonReload(ctx)
+	}
+	if err := d.UnitFiles.Write(s.Target, []byte(p.Content), base); err != nil {
+		return nil, err
+	}
+	obj := machine.Wrote(machine.KindDropIn, file, serviceOf(s.Target), []byte(p.Content))
+	if err := d.Units.DaemonReload(ctx); err != nil {
+		return nil, err
+	}
+	st, err := d.Units.Status(ctx, s.Target)
+	if err != nil {
+		return nil, err
+	}
+	if st.LoadState != "loaded" {
+		return nil, fault.New(fault.Unit, "unit %s did not load (%s)", s.Target, st.LoadState)
+	}
+	return []machine.Owned{obj}, nil
+}
+
+// floor holds the drop-in to the registration of the unit's service: the
+// account it names is the registered one, and an exception runs only a
+// sealed program from a root-owned service directory.
+func (d *DropIns) floor(ctx context.Context, unit string, run machine.Run) error {
+	reg, err := d.registration(ctx, unit)
+	if err != nil {
+		return err
+	}
+	if run.User != reg.RunUser || (reg.RunGroup != "" && run.Group != reg.RunGroup) {
+		return fault.New(fault.Unsafe, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
+	}
+	if !run.Exception(d.OpsUser, d.OpsGroup) {
+		return nil
+	}
+	for _, prog := range []string{reg.Program, run.Program} {
+		if prog == "" {
+			continue
+		}
+		if err := d.Files.AssertSealedChain(prog); err != nil {
+			return fault.New(fault.Unsafe, "exception service %s: program is not sealed: %v", reg.Name, err)
+		}
+	}
+	fi, err := d.Files.Stat(reg.Dir(d.Root))
+	if err != nil {
+		return err
+	}
+	if fi.Mode&0o022 != 0 || fi.UID != 0 {
+		return fault.New(fault.Unsafe, "exception service %s: directory must be root-owned and not group/other writable (mode %o)", reg.Name, fi.Mode)
+	}
+	return nil
+}
+
+// registration is the registered, non-registration-only service of unit.
+func (d *DropIns) registration(ctx context.Context, unit string) (machine.Service, error) {
+	var regs []machine.Service
+	if err := d.Store.Read(ctx, func(tx port.RegistryRepo) error {
+		var err error
+		regs, err = tx.Registrations()
+		return err
+	}); err != nil {
+		return machine.Service{}, err
+	}
+	for _, r := range regs {
+		if r.Unit == unit && r.HasDir() {
+			return r, nil
+		}
+	}
+	return machine.Service{}, fault.New(fault.Unsafe, "unit %s belongs to no registered service; register it in the same plan before its drop-in", unit)
+}
+
+// fragment is the unit file the drop-in extends ("" with base = airctl
+// writes its base unit: none exists, or it is the one in the unit
+// directory).
+func (d *DropIns) fragment(ctx context.Context, unit string) (string, bool, error) {
+	st, err := d.Units.Status(ctx, unit)
+	if errors.Is(err, fault.NotFound) || (err == nil && (st.LoadState == "not-found" || st.FragmentPath == "")) {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if st.FragmentPath == path.Join(d.UnitFiles.Dir(), unit) {
+		return "", true, nil
+	}
+	return st.FragmentPath, false, nil
+}
+
+func short(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
 }
 
 // serviceOf is the service a unit belongs to: its name without .service.

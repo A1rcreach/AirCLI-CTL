@@ -41,16 +41,39 @@ type Daemon interface {
 	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
 }
 
+// Services gives the facts of a service from the control plane's own
+// records (control/app/service): a forwarded operation on a service (the
+// daemon names only the service) is decided on them.
+type Services interface {
+	Resource(ctx context.Context, name string) (policy.Resource, error)
+}
+
 // Dispatcher routes, authorizes and audits requests.
 type Dispatcher struct {
-	Ops    map[api.Op]module.OpDef
-	Authz  Authorizer
-	Audit  Auditor
-	Daemon Daemon
+	Ops      map[api.Op]module.OpDef
+	Authz    Authorizer
+	Audit    Auditor
+	Daemon   Daemon
+	Services Services
 	// IDs names the control plane's own actions (Internal).
 	IDs interface{ New() string }
 	// WebReadOnly refuses every write that comes in over the web.
 	WebReadOnly bool
+}
+
+// describe asks the daemon for the class and target of a forwarded
+// operation; a service target gets its facts from the service records.
+func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (policy.Class, policy.Resource, error) {
+	class, res, err := d.Daemon.Describe(ctx, caller, op, raw)
+	if err != nil || res.Kind != policy.Service || res.Name == "" || d.Services == nil {
+		return class, res, err
+	}
+	facts, err := d.Services.Resource(ctx, res.Name)
+	if err != nil {
+		return class, res, err
+	}
+	res.Service, res.Revision = facts.Service, facts.Revision
+	return class, res, nil
 }
 
 func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
@@ -101,7 +124,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		} else if d.Daemon == nil {
 			err = api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
 		} else {
-			class, res, err = d.Daemon.Describe(ctx, caller, req.Op, req.Params)
+			class, res, err = d.describe(ctx, caller, req.Op, req.Params)
 		}
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err

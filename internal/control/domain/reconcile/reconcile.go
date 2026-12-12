@@ -84,8 +84,11 @@ type Target struct {
 	// Rendered is true for installed managed/adopted services: airctl
 	// wrote the unit, so its file, ExecStart and identity are checked.
 	Rendered   bool
-	UnitDigest string   // recorded sha256 of the rendered unit
-	ExecStart  []string // expected argv
+	UnitDigest string // recorded sha256 of the rendered unit
+	// RenderDigest is the sha256 the drop-in renders to now (current
+	// contract and secret versions); "" = not rendered.
+	RenderDigest string
+	ExecStart    []string // expected argv
 	// Run identity ("" = not checked) and its resolution (-1 = missing).
 	User, Group string
 	UID, GID    int64
@@ -172,6 +175,11 @@ func Diff(t Target, o Observed) []Drift {
 			add("unit.file", "present", "unreadable", ActInvestigate, RiskHigh)
 		case o.UnitDigest != t.UnitDigest:
 			add("unit.file", "sha256:"+short(t.UnitDigest), "sha256:"+short(o.UnitDigest)+" (modified outside airctl)", ActReinstall, RiskHigh)
+		// the installed drop-in is airctl's but no longer what the record
+		// renders to: the contract changed since install, or a secret was
+		// rotated and its re-delivery did not happen (yet)
+		case t.RenderDigest != "" && t.RenderDigest != t.UnitDigest:
+			add("unit.render", "sha256:"+short(t.RenderDigest), "sha256:"+short(t.UnitDigest)+" (stale contract or secret version)", ActReinstall, RiskMedium)
 		}
 	}
 	if t.Unit != "" && !loaded && !notFound && o.LoadState != "" {
@@ -383,6 +391,7 @@ type Record struct {
 	Revision                    int64
 	Installed                   bool
 	InstalledDigest             string
+	RenderDigest                string
 	ExecStart                   []string
 	User, Group                 string
 	UID, GID                    int64
@@ -399,7 +408,7 @@ const BackendNohup = "nohup"
 // adopted services are Rendered: their artifact digest, argv and identity
 // are checked; registrations are checked for the identity they name.
 func TargetFrom(r Record) Target {
-	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest,
+	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest, RenderDigest: r.RenderDigest,
 		Desired: r.Desired, Ports: r.Ports, Containers: r.Containers, UID: -1, GID: -1,
 		Rendered: r.Origin != OriginRegistered && r.Installed, Plain: r.Plain}
 	if t.Rendered {

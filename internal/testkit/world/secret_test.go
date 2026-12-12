@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 func randomValue(t *testing.T) []byte {
@@ -234,15 +234,19 @@ func TestSecretOrphansSweptAtStartup(t *testing.T) {
 	}
 }
 
-// A plaintext secret written into a stored contract around the API is
-// flagged at startup and nothing acts on (or shows) that record.
+// A plaintext secret written into a stored contract around the API
+// (ctl.db) is refused by install and adopt, never leaked in the error,
+// while list and show keep working for every record.
 func TestStoredPlaintextSecretRefused(t *testing.T) {
 	w := New(t)
 	if err := create(w, "alice", "leaky", nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := create(w, "alice", "fine", nil); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
-	if err := w.DB.Write(ctx, func(tx port.Tx) error {
+	if err := w.CTLDB.Write(ctx, func(tx ctlport.Tx) error {
 		r, err := tx.GetService("leaky")
 		if err != nil {
 			return err
@@ -252,17 +256,17 @@ func TestStoredPlaintextSecretRefused(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w.Restart()
-	if n := countEvents(t, w, "service.unsafe_contract", "leaky"); n != 1 {
-		t.Fatalf("self-check events %d", n)
+	var raw json.RawMessage
+	err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "leaky"}, &raw)
+	if Code(err) != api.CodeUnsafe || strings.Contains(err.Error(), "plaintext-in-the-db") {
+		t.Fatalf("install of an unsafe record: %v", err)
 	}
-	for _, op := range []api.Op{api.OpServiceInstall, api.OpServiceShow} {
-		var raw json.RawMessage
-		err := w.As("alice", op, api.NameParams{Name: "leaky"}, &raw)
-		if Code(err) != api.CodeUnsafe || strings.Contains(err.Error(), "plaintext-in-the-db") {
-			t.Fatalf("%s on an unsafe record: %v", op, err)
-		}
+	var list api.ServiceListResult
+	w.Must("alice", api.OpServiceList, api.ServiceListParams{}, &list)
+	if len(list.Services) != 2 {
+		t.Fatalf("list with an unsafe record: %+v", list)
 	}
+	show(t, w, "alice", "leaky")
 }
 
 // The komari-agent shape: a service account that never logs in, its

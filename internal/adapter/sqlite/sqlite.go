@@ -15,8 +15,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -30,24 +28,7 @@ import (
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE services(
-  name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
-  spec TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  artifact_digest TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE approvals(
-  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
-  spec_digest TEXT NOT NULL,
-  reason TEXT NOT NULL,
-  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
-  PRIMARY KEY(service, kind));
+` + registryDDL + `
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -225,128 +206,6 @@ func (t *txn) exec(q string, a ...any) (int64, error) {
 		return 0, err
 	}
 	return r.RowsAffected()
-}
-
-// ---- services ----
-
-const svcCols = `name,kind,origin,backend,spec,revision,installed,artifact_digest,note,created_at,updated_at`
-
-func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
-	var r service.Record
-	var name, kind, backend, spec string
-	if err := sc.Scan(&name, &kind, &r.Origin, &backend, &spec, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
-		return r, notFound(err)
-	}
-	if err := json.Unmarshal([]byte(spec), &r.Spec); err != nil {
-		return r, fmt.Errorf("corrupt spec for %s: %w", name, err)
-	}
-	if r.Spec.Name != name || r.Spec.Kind != kind || string(r.Spec.Backend) != backend {
-		return r, fmt.Errorf("corrupt service row %s: columns disagree with the spec", name)
-	}
-	return r, nil
-}
-
-func (t *txn) GetService(name string) (service.Record, error) {
-	return scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
-}
-
-func (t *txn) ListServices() ([]service.Record, error) {
-	rows, err := t.tx.Query(`SELECT ` + svcCols + ` FROM services ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []service.Record
-	for rows.Next() {
-		r, err := scanService(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) PutService(r service.Record, expect int64) error {
-	spec, err := json.Marshal(r.Spec)
-	if err != nil {
-		return err
-	}
-	s := r.Spec
-	if expect == 0 {
-		_, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-			s.Name, s.Kind, string(r.Origin), string(s.Backend), string(spec), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt)
-		if err != nil {
-			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
-		}
-		return t.bind(s)
-	}
-	n, err := t.exec(`UPDATE services SET kind=?,origin=?,backend=?,spec=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
-		s.Kind, string(r.Origin), string(s.Backend), string(spec), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, s.Name)
-	}
-	return t.bind(s)
-}
-
-// bind replaces the secret bindings of a service with those its
-// contract declares.
-func (t *txn) bind(s service.Spec) error {
-	if _, err := t.exec(`DELETE FROM secret_bindings WHERE service=?`, s.Name); err != nil {
-		return err
-	}
-	for _, c := range s.Credentials {
-		ref, err := secretref.Parse(c.Ref)
-		if err != nil {
-			return err
-		}
-		var one int
-		if err := t.tx.QueryRow(`SELECT 1 FROM secrets WHERE name=?`, ref.Name).Scan(&one); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: credential %s of %s references secret %s, which does not exist", fault.NotFound, c.Name, s.Name, ref.Name)
-			}
-			return err
-		}
-		if _, err := t.exec(`INSERT INTO secret_bindings(secret,service,credential) VALUES(?,?,?)`, ref.Name, s.Name, c.Name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (t *txn) DeleteService(name string, expect int64) error {
-	n, err := t.exec(`DELETE FROM services WHERE name=? AND revision=?`, name, expect)
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, name)
-	}
-	return nil
-}
-
-// ---- approvals ----
-
-func (t *txn) GetApproval(svc, kind string) (service.Approval, error) {
-	var a service.Approval
-	err := t.tx.QueryRow(`SELECT service,kind,spec_digest,reason,approved_by_uid,approved_by,created_at FROM approvals WHERE service=? AND kind=?`, svc, kind).
-		Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.ApprovedByUID, &a.ApprovedBy, &a.CreatedAt)
-	return a, notFound(err)
-}
-
-func (t *txn) PutApproval(a service.Approval) error {
-	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,reason,approved_by_uid,approved_by,created_at) VALUES(?,?,?,?,?,?,?)
-ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=excluded.reason,approved_by_uid=excluded.approved_by_uid,approved_by=excluded.approved_by,created_at=excluded.created_at`,
-		a.Service, a.Kind, a.SpecDigest, a.Reason, a.ApprovedByUID, a.ApprovedBy, a.CreatedAt)
-	return err
-}
-
-func (t *txn) DeleteApproval(svc, kind string) error {
-	_, err := t.exec(`DELETE FROM approvals WHERE service=? AND kind=?`, svc, kind)
-	return err
 }
 
 // ---- secrets ----

@@ -1,14 +1,25 @@
 package world
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
+// addUnit installs unit with a drop-in of its own and registers the
+// service planweb for it (a drop-in is only written for a registered
+// service's unit).
 func addUnit(t *testing.T, w *World, unit string) {
 	t.Helper()
 	if err := w.UnitFiles.Write(unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n"), true); err != nil {
+		t.Fatal(err)
+	}
+	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Backend: "systemd", Unit: unit,
+		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Credentials: []api.CredentialUse{}, Dirs: []string{}})
+	p := api.Plan{RequestID: "req-reg-" + unit, Key: "ctl:reg-" + unit, Subject: "planweb",
+		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: reg}}}
+	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
 		t.Fatal(err)
 	}
 }

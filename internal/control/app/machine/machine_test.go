@@ -1,0 +1,95 @@
+package machine
+
+import (
+	"context"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+type ledger struct{ recs []audit.Record }
+
+func (l *ledger) List(context.Context, int64, int) ([]audit.Record, error) { return l.recs, nil }
+func (l *ledger) Append(_ context.Context, r audit.Record) (int64, error) {
+	r.Seq = int64(len(l.recs) + 1)
+	l.recs = append(l.recs, r)
+	return r.Seq, nil
+}
+
+type link map[string]api.PlanStatus
+
+func (k link) Apply(context.Context, api.Plan) (api.PlanStatus, error) { return api.PlanStatus{}, nil }
+func (k link) Query(_ context.Context, key string) (api.PlanStatus, error) {
+	if st, ok := k[key]; ok {
+		return st, nil
+	}
+	return api.PlanStatus{}, &api.Error{Code: api.CodeNotFound}
+}
+
+type pendings map[string]port.Pending
+
+func (p pendings) PutPending(x port.Pending) error { p[x.RequestID] = x; return nil }
+func (p pendings) GetPending(id string) (port.Pending, error) {
+	if x, ok := p[id]; ok {
+		return x, nil
+	}
+	return port.Pending{}, fault.NotFound
+}
+func (p pendings) DeletePending(id string) error                                  { delete(p, id); return nil }
+func (p pendings) Read(_ context.Context, fn func(port.PendingRepo) error) error  { return fn(p) }
+func (p pendings) Write(_ context.Context, fn func(port.PendingRepo) error) error { return fn(p) }
+
+// finisher commits a change once per request: like a module's Finisher it
+// deletes the pending row in the same step.
+type finisher struct {
+	p       pendings
+	applied map[string]int
+}
+
+func (f *finisher) Finish(_ context.Context, id string, data []byte) error {
+	f.applied[id+"="+string(data)]++
+	return f.p.DeletePending(id)
+}
+
+// Settle applies the pending change of a committed plan, drops the one of
+// a rolled-back plan and of a plan that never reached the daemon, and a
+// second (and third) run changes nothing: no change applied twice, no
+// second audit result.
+func TestSettlePendingIdempotent(t *testing.T) {
+	l := &ledger{recs: []audit.Record{
+		{Seq: 1, Phase: audit.Intent, RequestID: "ok", Op: "service.create"},
+		{Seq: 2, Phase: audit.Intent, RequestID: "back", Op: "service.create"},
+		{Seq: 3, Phase: audit.Intent, RequestID: "lost", Op: "service.create"},
+	}}
+	k := link{Key("ok"): {State: "committed", ExecSeq: 9}, Key("back"): {State: "rolled_back"}}
+	p := pendings{}
+	for _, id := range []string{"ok", "back", "lost"} {
+		p[id] = port.Pending{RequestID: id, Kind: "service", Data: []byte(id)}
+	}
+	f := &finisher{p: p, applied: map[string]int{}}
+	for run := 1; run <= 3; run++ {
+		open, err := Settle(context.Background(), l, k, p, map[string]module.Finisher{"service": f}, 3)
+		if err != nil || open != 0 {
+			t.Fatalf("run %d: open %d, %v", run, open, err)
+		}
+		if len(p) != 0 {
+			t.Fatalf("run %d: pending left %v", run, p)
+		}
+		if len(f.applied) != 1 || f.applied["ok=ok"] != 1 {
+			t.Fatalf("run %d: applied %v", run, f.applied)
+		}
+		if len(l.recs) != 6 {
+			t.Fatalf("run %d: %d audit records, want 3 intents and 3 results", run, len(l.recs))
+		}
+	}
+	for _, r := range l.recs[3:] {
+		want := map[string]string{"ok": "ok", "back": "error", "lost": "error"}[r.RequestID]
+		if r.Outcome != want || (r.RequestID == "ok" && r.ExecSeq != 9) {
+			t.Errorf("result %+v", r)
+		}
+	}
+}

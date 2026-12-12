@@ -8,8 +8,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Requests the CTL service forwards for an account (api/forward.go): the
@@ -114,24 +113,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 }
 
 func wireResource(r access.Resource) api.Resource {
-	out := api.Resource{Kind: string(r.Kind), Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
-	if r.Service != nil {
-		f := wireFacts(*r.Service)
-		out.Service = &f
-	}
-	if r.Proposed != nil {
-		f := wireFacts(*r.Proposed)
-		out.Proposed = &f
-	}
-	for _, f := range r.Services {
-		out.Services = append(out.Services, wireFacts(f))
-	}
-	return out
-}
-
-func wireFacts(f service.Facts) api.ServiceFacts {
-	return api.ServiceFacts{Name: f.Name, Kind: f.Kind, Origin: string(f.Origin), Backend: string(f.Backend), RunUser: f.RunUser,
-		RunGroup: f.RunGroup, Hardening: f.Hardening, Approvals: f.Approvals, Plain: f.Plain, Revision: f.Revision}
+	return api.Resource{Kind: string(r.Kind), Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
 }
 
 // classes answers access.classes: the policy class of every operation,

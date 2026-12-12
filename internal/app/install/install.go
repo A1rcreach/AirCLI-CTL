@@ -22,10 +22,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Fixed host paths.
@@ -84,7 +84,7 @@ func (in *Installer) touched() (files, dirs []string) {
 
 // kinds are the service kind directories, sorted.
 func kinds() []string {
-	return slices.Sorted(maps.Keys(service.Kinds))
+	return slices.Sorted(maps.Keys(machine.ServiceKinds))
 }
 
 func (in *Installer) unitStates(ctx context.Context, units []string) []port.UnitState {

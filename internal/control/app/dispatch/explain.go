@@ -68,7 +68,7 @@ func (m *ExplainModule) explain(c *module.Call) (any, error) {
 		res, err = def.Resource(ctx, subj, params)
 	} else if m.D.Daemon != nil {
 		raw, _ := json.Marshal(params)
-		class, res, err = m.D.Daemon.Describe(ctx, subj, op, raw)
+		class, res, err = m.D.describe(ctx, subj, op, raw)
 	} else {
 		err = fault.New(fault.Invalid, "unknown operation %q", p.Op)
 	}

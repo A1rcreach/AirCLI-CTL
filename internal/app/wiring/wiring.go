@@ -26,9 +26,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
+	svcregistry "github.com/A1rcreach/AirCLI-CTL/internal/app/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/secret"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/service/approval"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
@@ -135,30 +134,12 @@ func Build(d Deps) (*App, error) {
 		{secret.ResolverContract, func(*registry) any {
 			return &secret.Resolver{Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }), Layout: d.Layout}
 		}},
-		{approval.ReaderContract, func(*registry) any {
-			return &approval.Reader{Store: scope(d.Store, func(tx port.Tx) approval.Repo { return tx })}
-		}},
-		{service.CatalogContract, func(r *registry) any {
-			return &service.Catalog{Env: env(service.CatalogContract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
-				Approvals: need[service.Approvals](r, "approval.reader")}
-		}},
-		{approval.Contract, func(r *registry) any {
-			return &approval.Module{Env: env(approval.Contract, r), Journal: journal.NewScope(j, func(tx port.Tx) approval.Repo { return tx }),
-				Catalog: need[approval.Catalog](r, "service.catalog"), Directory: d.Accounts,
-				Approvals: need[*approval.Reader](r, "approval.reader")}
-		}},
-		{service.Contract, func(r *registry) any {
-			return &service.Module{Env: env(service.Contract, r), Store: scope(d.Store, func(tx port.Tx) service.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) service.Repo { return tx }), Backends: d.Backends, Files: d.Files,
-				Directory: d.Accounts, Dropped: d.Dropped, Ports: d.Ports, HostUnits: d.Units,
-				Secrets:   need[service.SecretResolver](r, "secret.resolver"),
-				Catalog:   need[*service.Catalog](r, "service.catalog"),
-				Approvals: need[service.Forgetter](r, "approval.forgetter"), Builtins: builtins(d)}
+		{svcregistry.Contract, func(*registry) any {
+			return &svcregistry.Registry{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx })}
 		}},
 		{secret.Contract, func(r *registry) any {
 			return &secret.Module{Env: env(secret.Contract, r), Store: scope(d.Store, func(tx port.Tx) secret.Repo { return tx }),
-				Journal: journal.NewScope(j, func(tx port.Tx) secret.Repo { return tx }), Creds: d.Creds, Files: d.Files,
-				Services: need[secret.Redeliverer](r, "service.redeliverer")}
+				Journal: journal.NewScope(j, func(tx port.Tx) secret.Repo { return tx }), Creds: d.Creds, Files: d.Files}
 		}},
 		{sshkey.Contract, func(r *registry) any {
 			return &sshkey.Module{Env: env(sshkey.Contract, r), Store: scope(d.Store, func(tx port.Tx) sshkey.Repo { return tx }),
@@ -179,11 +160,14 @@ func Build(d Deps) (*App, error) {
 		{sshd.Contract, func(*registry) any { return sshdMachine }},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
-				Services: need[monitor.Services](r, "service.catalog"),
+				Services: need[monitor.Services](r, "service.registry"),
 				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
-			return &observe.Module{Catalog: need[observe.Catalog](r, "service.catalog"), Backends: d.Backends, Procs: d.Procs, Containers: d.Containers}
+			return &observe.Module{Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
+				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts,
+				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
+					Backups: d.Layout.Archives(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": d.Gateway.Unit}}}
 		}},
 		{outbox.Contract, func(r *registry) any {
 			return &outbox.Module{Log: need[outbox.Log](r, "event.log")}
@@ -195,7 +179,9 @@ func Build(d Deps) (*App, error) {
 		{plan.Contract, func(r *registry) any {
 			return &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
-					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Root: d.Layout.Root, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock},
 					sshdMachine}}
 		}},
 		{system.Contract, func(r *registry) any {
@@ -232,13 +218,13 @@ func Build(d Deps) (*App, error) {
 			bus.Subscribe(sources(p.contract.Subscribes), v.(subscriber).On)
 		}
 	}
-	svc := built["service"].(*service.Module)
+	reg := built["registry"].(*svcregistry.Registry)
 	sec := built["secret"].(*secret.Module)
 	key := built["sshkey"].(*sshkey.Module)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
-		Watched: svc.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
+		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
 		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module),
-		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep, svc.CheckStored}}
+		Sweeps: []func(context.Context) error{sec.Sweep, key.Sweep}}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j}, nil
 }
 
@@ -372,19 +358,6 @@ func (s scoped[R]) Write(ctx context.Context, fn func(R) error) error {
 // scope narrows the store to the repositories view selects.
 func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 	return scoped[R]{store, view}
-}
-
-// builtins are airctl's own services the configuration names, each with
-// the commands of the module that manages it.
-func builtins(d Deps) []service.Builtin {
-	var out []service.Builtin
-	if d.CTLUnit != "" {
-		out = append(out, service.Builtin{Name: "ctl", Unit: d.CTLUnit, Manage: "airctl system ctl restart"})
-	}
-	if d.Gateway.Unit != "" {
-		out = append(out, service.Builtin{Name: "gateway", Unit: d.Gateway.Unit, Manage: "airctl gateway status|restart"})
-	}
-	return out
 }
 
 // notices hands the daemon's notifications to the CTL service: each draft

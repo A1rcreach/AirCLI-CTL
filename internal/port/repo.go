@@ -6,7 +6,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshkey"
 )
 
@@ -67,8 +66,7 @@ type Store interface {
 // aggregate repositories. Use cases depend on the narrowest repository
 // they need; only the transaction runner hands out the full Tx.
 type Tx interface {
-	ServiceRepo
-	ApprovalRepo
+	RegistryRepo
 	MonitorRepo
 	SecretRepo
 	AccountRepo
@@ -78,26 +76,6 @@ type Tx interface {
 	AuditRepo
 	EventRepo
 	OwnedRepo
-}
-
-// ServiceRepo stores service records. Owned by app/service.
-type ServiceRepo interface {
-	GetService(name string) (service.Record, error)
-	ListServices() ([]service.Record, error)
-	// PutService inserts (expect=0) or compare-and-swaps (expect=current
-	// revision); the stored revision becomes expect+1. It keeps the
-	// secret bindings of the contract's credentials in step; a reference
-	// to a secret that does not exist is ErrNotFound.
-	PutService(r service.Record, expect int64) error
-	DeleteService(name string, expect int64) error
-}
-
-// ApprovalRepo stores privilege approvals bound to a service. Owned by
-// app/service/approval.
-type ApprovalRepo interface {
-	GetApproval(svc, kind string) (service.Approval, error)
-	PutApproval(a service.Approval) error
-	DeleteApproval(svc, kind string) error
 }
 
 // StoredItem is a monitor item with its bookkeeping.

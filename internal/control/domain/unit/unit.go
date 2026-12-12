@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 // Options are the facts Overrides needs beyond the contract.

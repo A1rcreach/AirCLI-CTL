@@ -8,24 +8,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-func TestWritesUnsupported(t *testing.T) {
+func TestArtifactAndLogsUnsupported(t *testing.T) {
 	b := &Backend{}
 	ctx := context.Background()
-	if c := b.Caps(); !c.Observe || c.Install || c.Start || c.Stop {
-		t.Fatalf("caps %+v", c)
-	}
-	if _, err := b.Start(ctx, "x"); !errors.Is(err, fault.Unsupported) {
+	if _, err := b.Current(ctx, "x"); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
-	if _, err := b.Stop(ctx, "x"); !errors.Is(err, fault.Unsupported) {
-		t.Fatal(err)
-	}
-	if err := b.Install(ctx, port.Artifact{}); !errors.Is(err, fault.Unsupported) {
+	if _, err := b.Logs(ctx, "x", 10); !errors.Is(err, fault.Unsupported) {
 		t.Fatal(err)
 	}
 }
@@ -38,8 +31,8 @@ func TestObserveFindsProcess(t *testing.T) {
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
 	b := &Backend{Root: "/nonexistent-root"}
-	s := service.Spec{Name: "self", Kind: "server", Backend: service.BackendNohup,
-		Monitor: service.MonitorScope{Paths: []string{filepath.Dir(exe)}}}
+	s := machine.Service{Name: "self", Kind: "server", Backend: "nohup",
+		Monitor: machine.Monitor{Paths: []string{filepath.Dir(exe)}}}
 	o, err := b.Observe(context.Background(), s)
 	if err != nil {
 		t.Fatal(err)

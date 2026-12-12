@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME).

@@ -24,51 +24,41 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
-	svc "github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
 // MaxValue bounds a secret value.
 const MaxValue = 64 << 10
 
-// Contract declares the module to the composition root. Rotation needs
-// the service module to re-deliver credentials; the service module in
-// turn resolves credentials through the Resolver, a separate read-side
-// component, so the two never depend on each other in a cycle.
+// Contract declares the module to the composition root. A rotation
+// publishes secret.rotated; the CTL service re-delivers the new version
+// to the bound services (one plan per service, after the rotation
+// committed: not atomic with it — the old version stays until pruned,
+// and reconcile reports a drop-in rendered on an old version as drift).
 var Contract = module.Contract{
 	Module:   "secret",
 	Owns:     []string{"SecretRepo"},
-	Requires: []module.Name{"service.redeliverer", "notify.notifier"},
+	Requires: []module.Name{"notify.notifier"},
 	Emits:    []string{"secret"},
 }
 
-// ResolverContract declares the read side: credential references →
-// encrypted files, for unit rendering.
-var ResolverContract = module.Contract{
-	Module:   "secret.resolver",
-	Provides: []module.Name{"secret.resolver"},
-}
+// ResolverContract declares the read side: state.secrets, the encrypted
+// file of each secret's current version, for the CTL service's unit
+// rendering (until the secrets move to the CTL service).
+var ResolverContract = module.Contract{Module: "secret.resolver"}
 
 // Repo is what the module persists: secrets and their versions.
 type Repo = port.SecretRepo
 
-// Redeliverer re-delivers credentials to an installed service during a
-// rotation: it re-renders the service on the override and returns the
-// database change to commit with the rotation (all or nothing).
-type Redeliverer interface {
-	Redeliver(ctx context.Context, op *journal.Op, service string, override map[string]string) (journal.Change, error)
-}
-
 // Module is the secret use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Journal  journal.Scope[Repo]
-	Creds    port.Creds
-	Files    port.Files
-	Services Redeliverer
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Journal journal.Scope[Repo]
+	Creds   port.Creds
+	Files   port.Files
 }
 
 // Ops is the module's operation table. Every write rolls back an
@@ -254,9 +244,9 @@ func (m *Module) set(c *module.Call) (any, error) {
 	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("secret %s stored (version 1); reference it as %s", p.Name, secretref.Ref{Name: p.Name})}, nil
 }
 
-// rotate implements secret.rotate: version v+1 becomes current and every
-// installed service bound to the secret is re-rendered and restarted on
-// it, all or nothing; the old version is kept (retiring) until pruned.
+// rotate implements secret.rotate: version v+1 becomes current; the old
+// version is kept (retiring) until pruned. The bound services are
+// re-delivered by the CTL service on secret.rotated.
 func (m *Module) rotate(c *module.Call) (any, error) {
 	p := c.Params.(*api.SecretSetParams)
 	defer clear(p.Value)
@@ -284,14 +274,6 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	if err != nil {
 		return fail(err)
 	}
-	var redelivered []journal.Change
-	for _, s := range services {
-		ch, err := m.Services.Redeliver(c.Ctx, op, s, map[string]string{p.Name: ver.Path})
-		if err != nil {
-			return fail(fmt.Errorf("redeliver %s to %s: %w", p.Name, s, err))
-		}
-		redelivered = append(redelivered, ch)
-	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
@@ -317,15 +299,15 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 			meta.Note = p.Note
 		}
 		return tx.PutSecret(meta, meta.Revision)
-	}, redelivered...)
+	})
 	if err != nil {
 		return fail(err)
 	}
-	m.publish(c.Ctx, "secret.rotated", p.Name, fmt.Sprintf("version %d → %d", next-1, next))
+	m.publish(c.Ctx, api.EventSecretRotated, p.Name, fmt.Sprintf("version %d → %d", next-1, next))
 	m.Env.Notify(c.Ctx, notify.Draft{Topic: "secret.rotated", Severity: notify.Info, Subject: p.Name,
-		Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "re-delivered to: " + or(strings.Join(services, ", "), "(no installed service)"),
+		Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + or(strings.Join(services, ", "), "(none)"),
 		Audience: notify.Audience{Kind: notify.Admins}})
-	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("secret %s rotated to version %d (re-delivered to %d service(s)); prune the old version with secret prune", p.Name, next, len(services))}, nil
+	return api.OpResult{OpID: op.ID(), Message: fmt.Sprintf("secret %s rotated to version %d (%d bound service(s) are re-delivered by the CTL service); prune the old version with secret prune once they run on it", p.Name, next, len(services))}, nil
 }
 
 func boundServices(bs []port.SecretBinding) []string {
@@ -472,28 +454,32 @@ type Resolver struct {
 	Layout layout.Layout
 }
 
-// Paths implements service.SecretResolver: credential name → encrypted
-// file of the secret's current version (or override[secret]).
-func (r *Resolver) Paths(ctx context.Context, creds []svc.Credential, override map[string]string) (map[string]string, error) {
-	out := map[string]string{}
-	err := r.Store.Read(ctx, func(tx Repo) error {
-		for _, c := range creds {
-			ref, err := secretref.Parse(c.Ref)
-			if err != nil {
+// Ops is the read side's operation table (the CTL service's link only).
+func (r *Resolver) Ops() []module.OpDef {
+	return []module.OpDef{
+		{Op: api.OpStateSecrets, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: r.paths},
+	}
+}
+
+// paths answers state.secrets: secret name → encrypted file of its current
+// version ("" for a secret that does not exist).
+func (r *Resolver) paths(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateSecretsParams)
+	out := api.StateSecretsResult{Paths: map[string]string{}}
+	err := r.Store.Read(c.Ctx, func(tx Repo) error {
+		for _, n := range p.Names {
+			if err := secretref.ValidName(n); err != nil {
 				return err
 			}
-			if p, ok := override[ref.Name]; ok {
-				out[c.Name] = p
+			meta, err := tx.GetSecret(n)
+			if errors.Is(err, fault.NotFound) {
+				out.Paths[n] = ""
 				continue
 			}
-			meta, err := tx.GetSecret(ref.Name)
-			if errors.Is(err, fault.NotFound) {
-				return fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, ref.Name)
-			}
 			if err != nil {
 				return err
 			}
-			out[c.Name] = secretref.VersionPath(r.Layout.State(), secretref.Ref{Name: ref.Name}, meta.Current)
+			out.Paths[n] = secretref.VersionPath(r.Layout.State(), secretref.Ref{Name: n}, meta.Current)
 		}
 		return nil
 	})

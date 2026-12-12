@@ -31,6 +31,29 @@ type Log struct {
 
 	mu   sync.Mutex
 	wake chan struct{}
+	subs []subscription
+}
+
+// subscription is an in-process reaction to the CTL service's own
+// business events (Subscribe).
+type subscription struct {
+	kinds map[string]bool
+	fn    func()
+}
+
+// Subscribe calls fn after every business event of one of kinds was
+// appended (in the publishing goroutine: fn must not block). Composition
+// roots wire it, so a reacting module never depends on the publishing
+// one. A crash between the append and fn loses the call: a reacting
+// module keeps its own fallback (reconcile: its periodic pass).
+func (l *Log) Subscribe(kinds []string, fn func()) {
+	set := map[string]bool{}
+	for _, k := range kinds {
+		set[k] = true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.subs = append(l.subs, subscription{kinds: set, fn: fn})
 }
 
 func (l *Log) Name() string { return "system.events" }
@@ -73,6 +96,14 @@ func (l *Log) Publish(ctx context.Context, kind, subject, data string) {
 		return
 	}
 	l.Notify()
+	l.mu.Lock()
+	subs := l.subs
+	l.mu.Unlock()
+	for _, s := range subs {
+		if s.kinds[kind] {
+			s.fn()
+		}
+	}
 }
 
 func (l *Log) log() *slog.Logger {

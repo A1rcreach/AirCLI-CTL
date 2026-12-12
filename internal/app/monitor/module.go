@@ -14,7 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -33,17 +33,17 @@ var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 
 var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
-	Requires: []module.Name{"service.catalog", "notify.notifier"},
+	Requires: []module.Name{"service.registry", "notify.notifier"},
 	Emits:    []string{"monitor"},
 }
 
 // Repo is what the module persists: items, findings and scans.
 type Repo = port.MonitorRepo
 
-// Services is what the monitor reads from the service module.
+// Services is what the monitor reads of the service registrations.
 type Services interface {
-	Records(ctx context.Context) ([]service.Record, map[string][]string, error)
-	Record(ctx context.Context, name string) (service.Record, error)
+	All(ctx context.Context) ([]machine.Service, error)
+	Get(ctx context.Context, name string) (machine.Service, error)
 	Resource(ctx context.Context, name string) (access.Resource, error)
 }
 

@@ -3,8 +3,8 @@ package reconcile
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // status implements reconcile.status: the drift the last pass persisted,
@@ -14,7 +14,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
 	want := map[string]bool{}
 	for _, n := range p.Services {
-		if err := policy.ValidServiceName(n); err != nil {
+		if err := validate.ServiceName(n); err != nil {
 			return nil, err
 		}
 		want[n] = true

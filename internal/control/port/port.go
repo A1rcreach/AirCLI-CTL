@@ -39,6 +39,8 @@ type Tx interface {
 	CursorRepo
 	EventRepo
 	DriftRepo
+	ServiceRepo
+	PendingRepo
 }
 
 // CursorRepo keeps how far the CTL service has read a stream of the

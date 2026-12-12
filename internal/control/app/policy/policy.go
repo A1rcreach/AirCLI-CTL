@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
@@ -195,7 +197,7 @@ func (m *Module) grant(c *module.Call) (any, error) {
 		}
 	}
 	for _, n := range p.Services {
-		if err := policy.ValidServiceName(n); err != nil {
+		if err := validate.ServiceName(n); err != nil {
 			return nil, err
 		}
 	}

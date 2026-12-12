@@ -3,7 +3,7 @@ package service
 import (
 	"fmt"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Desired run states.

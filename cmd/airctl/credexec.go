@@ -6,7 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/cmd/airctl/credexec"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 // credexecCmd is the hidden launcher units use for env:/arg: credential

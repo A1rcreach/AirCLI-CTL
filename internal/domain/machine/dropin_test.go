@@ -41,16 +41,24 @@ CapabilityBoundingSet=
 `
 
 func TestCheckDropInAcceptsRendered(t *testing.T) {
-	if err := CheckDropIn(Good, "/aircreach"); err != nil {
+	run, err := CheckDropIn(Good, "/aircreach")
+	if err != nil {
 		t.Fatal(err)
 	}
+	if want := (Run{User: "demo", Group: "demo", Program: "/aircreach/demo/bin/run"}); run != want {
+		t.Fatalf("run = %+v, want %+v", run, want)
+	}
+	if !run.Exception("ops", "ops") || run.Exception("demo", "demo") {
+		t.Fatalf("exception misjudged for %+v", run)
+	}
 	launcher := strings.Replace(Good, `ExecStart="/aircreach/demo/bin/run"`, `ExecStart="/usr/local/bin/airctl" "__credexec"`, 1)
-	if err := CheckDropIn(launcher, "/aircreach"); err != nil {
+	if _, err := CheckDropIn(launcher, "/aircreach"); err != nil {
 		t.Fatalf("launcher: %v", err)
 	}
 	relaxed := strings.Replace(Good, "NoNewPrivileges=yes", "NoNewPrivileges=no", 1)
-	if err := CheckDropIn(relaxed, "/aircreach"); err != nil {
-		t.Fatalf("relaxed: %v", err)
+	run, err = CheckDropIn(relaxed, "/aircreach")
+	if err != nil || !run.Relaxed || !run.Exception("demo", "demo") {
+		t.Fatalf("relaxed: %+v %v", run, err)
 	}
 }
 
@@ -78,7 +86,7 @@ func TestCheckDropInFloor(t *testing.T) {
 		if bad == Good {
 			t.Fatalf("%s: case did not change the drop-in", name)
 		}
-		if err := CheckDropIn(bad, "/aircreach"); err == nil {
+		if _, err := CheckDropIn(bad, "/aircreach"); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

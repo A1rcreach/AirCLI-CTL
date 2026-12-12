@@ -91,6 +91,19 @@ const (
 	// it, with the host's listeners and containers (link-only; machine
 	// facts only, no desired state).
 	OpStateService Op = "state.service"
+	// OpStateUnits reads the state of units by name, registered to a
+	// service or not (built-in services; a unit name before a create)
+	// (link-only).
+	OpStateUnits Op = "state.units"
+	// OpStateSecrets reads where the current version of secrets lies
+	// (link-only; the CTL service renders credential paths from it).
+	OpStateSecrets Op = "state.secrets"
+	// OpStateLogs reads the last journal lines of a unit (link-only).
+	OpStateLogs Op = "state.logs"
+	// OpStateHost reads the machine layout the CTL service renders for:
+	// the managed root, the ops identity and the credential launcher
+	// (link-only).
+	OpStateHost Op = "state.host"
 	// OpEventsFetch reads the daemon's outbox after the CTL service's
 	// cursor, waiting up to wait_ms for a first event (link-only).
 	OpEventsFetch Op = "events.fetch"
@@ -236,6 +249,10 @@ var Ops = map[Op]Spec{
 	OpStateSshd:    {New: p[Empty]()},
 	OpStateOwned:   {New: p[Empty]()},
 	OpStateService: {New: p[StateServiceParams]()},
+	OpStateUnits:   {New: p[StateUnitsParams]()},
+	OpStateSecrets: {New: p[StateSecretsParams]()},
+	OpStateLogs:    {New: p[StateLogsParams]()},
+	OpStateHost:    {New: p[Empty]()},
 	OpEventsFetch:  {New: p[EventsFetchParams]()},
 	OpEventsAck:    {New: p[EventsAckParams]()},
 
@@ -800,6 +817,72 @@ type SSHKeyGenerateResult struct {
 // the machine).
 type StateServiceParams struct {
 	Names []string `json:"names,omitempty"`
+	// Artifacts adds the text of airctl's artifact (the drop-in) to each
+	// observation.
+	Artifacts bool `json:"artifacts,omitempty"`
+}
+
+// StateUnitsParams names the units to read.
+type StateUnitsParams struct {
+	Units []string `json:"units,omitempty"`
+	// All lists every .service unit systemd knows instead.
+	All bool `json:"all,omitempty"`
+}
+
+// StateUnitsResult is the state of each unit asked for, in order.
+type StateUnitsResult struct {
+	Units []UnitFact `json:"units"`
+}
+
+// UnitFact is what systemd reports of one unit; Present is false when
+// systemd does not know it.
+type UnitFact struct {
+	Unit          string `json:"unit"`
+	Present       bool   `json:"present"`
+	LoadState     string `json:"load_state,omitempty"`
+	ActiveState   string `json:"active_state,omitempty"`
+	SubState      string `json:"sub_state,omitempty"`
+	UnitFileState string `json:"unit_file_state,omitempty"`
+	MainPID       uint32 `json:"main_pid,omitempty"`
+}
+
+// StateSecretsParams names the secrets to read.
+type StateSecretsParams struct {
+	Names []string `json:"names"`
+}
+
+// StateSecretsResult is, per secret asked for, the encrypted file of its
+// current version ("" when the secret does not exist).
+type StateSecretsResult struct {
+	Paths map[string]string `json:"paths"`
+}
+
+// StateLogsParams names the unit and how many journal lines to read.
+type StateLogsParams struct {
+	Unit  string `json:"unit"`
+	Lines int    `json:"lines"`
+}
+
+// StateLogsResult is the unit's last journal lines.
+type StateLogsResult struct {
+	Lines []string `json:"lines"`
+}
+
+// StateHostResult is the machine layout: the managed root services live
+// under, the ops identity plain services run as and the launcher units
+// run for env:/arg: credential delivery.
+type StateHostResult struct {
+	Root     string `json:"root"`
+	OpsUser  string `json:"ops_user"`
+	OpsGroup string `json:"ops_group"`
+	CredExec string `json:"cred_exec"`
+	// Backups is the directory archives are published under
+	// (<backups>/<service>/<archive>).
+	Backups string `json:"backups"`
+	// Units are the units of airctl's own services the daemon is
+	// configured with, by name ("ctl", "gateway"); a missing name is not
+	// configured.
+	Units map[string]string `json:"units"`
 }
 
 // StateServiceResult is what the machine reports: per service, and the
@@ -814,22 +897,29 @@ type StateServiceResult struct {
 // ExecStart (as systemd reports them), the main process and its identity,
 // the unit's drop-ins and the digest of airctl's artifact on disk.
 type ServiceObservation struct {
-	Name           string       `json:"name"`
-	Backend        string       `json:"backend"`
-	Unit           string       `json:"unit,omitempty"`
-	Present        bool         `json:"present"`
-	LoadState      string       `json:"load_state,omitempty"`
-	ActiveState    string       `json:"active_state,omitempty"`
-	SubState       string       `json:"sub_state,omitempty"`
-	UnitFileState  string       `json:"unit_file_state,omitempty"`
-	ArtifactDigest string       `json:"artifact_digest,omitempty"`
-	DropIns        []string     `json:"drop_ins,omitempty"`
-	ExecStart      []string     `json:"exec_start,omitempty"`
-	User           string       `json:"user,omitempty"`
-	Group          string       `json:"group,omitempty"`
-	MainPID        uint32       `json:"main_pid,omitempty"`
-	Process        *ProcessFact `json:"process,omitempty"`
-	Error          string       `json:"error,omitempty"`
+	Name           string   `json:"name"`
+	Backend        string   `json:"backend"`
+	Unit           string   `json:"unit,omitempty"`
+	Present        bool     `json:"present"`
+	LoadState      string   `json:"load_state,omitempty"`
+	ActiveState    string   `json:"active_state,omitempty"`
+	SubState       string   `json:"sub_state,omitempty"`
+	UnitFileState  string   `json:"unit_file_state,omitempty"`
+	ArtifactDigest string   `json:"artifact_digest,omitempty"`
+	DropIns        []string `json:"drop_ins,omitempty"`
+	ExecStart      []string `json:"exec_start,omitempty"`
+	User           string   `json:"user,omitempty"`
+	Group          string   `json:"group,omitempty"`
+	// RunUID/RunGID resolve the registered run identity on this host (-1
+	// when it does not resolve).
+	RunUID    int64        `json:"run_uid"`
+	RunGID    int64        `json:"run_gid"`
+	MainPID   uint32       `json:"main_pid,omitempty"`
+	NRestarts uint32       `json:"n_restarts,omitempty"`
+	Process   *ProcessFact `json:"process,omitempty"`
+	// Artifact is the text of airctl's artifact (when asked for).
+	Artifact string `json:"artifact,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 type ProcessFact struct {

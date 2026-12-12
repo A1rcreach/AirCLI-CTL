@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 func spec() service.Spec {

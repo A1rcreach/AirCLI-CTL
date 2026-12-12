@@ -18,7 +18,7 @@ func observeService(t *testing.T, w *World, names ...string) (api.StateServiceRe
 
 // state.service reports what the machine says about the services on it:
 // the unit's state follows a stop done behind airctl's back, and a
-// prepared (not installed) service has nothing on the machine.
+// prepared (not installed) service is registered but has no unit yet.
 func TestStateServiceMachineFacts(t *testing.T) {
 	w := New(t)
 	w.Grant("bob", "service.*")
@@ -38,14 +38,12 @@ func TestStateServiceMachineFacts(t *testing.T) {
 	if err := create(w, "bob", "prep", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := observeService(t, w, "prep"); Code(err) != api.CodeNotFound {
-		t.Fatalf("prepared service observed: %v", err)
+	res, err = observeService(t, w, "prep")
+	if err != nil || len(res.Services) != 1 || res.Services[0].Present || res.Services[0].ArtifactDigest != "" {
+		t.Fatalf("prepared service: %+v %v", res.Services, err)
 	}
-	all, _ := observeService(t, w)
-	for _, s := range all.Services {
-		if s.Name == "prep" {
-			t.Fatal("prepared service in the full observation")
-		}
+	if _, err := observeService(t, w, "nosuch"); Code(err) != api.CodeNotFound {
+		t.Fatalf("unregistered service observed: %v", err)
 	}
 }
 

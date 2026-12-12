@@ -74,26 +74,9 @@ type Described struct {
 
 // Resource is what policy needs about the target of an operation.
 type Resource struct {
-	Kind      string         `json:"kind"`
-	Name      string         `json:"name,omitempty"`
-	Owner     string         `json:"owner,omitempty"`
-	HostOwner string         `json:"host_owner,omitempty"`
-	Service   *ServiceFacts  `json:"service,omitempty"`
-	Proposed  *ServiceFacts  `json:"proposed,omitempty"`
-	Services  []ServiceFacts `json:"services,omitempty"`
-	Revision  int64          `json:"revision,omitempty"`
-}
-
-// ServiceFacts are the facts of a service a permission selects on.
-type ServiceFacts struct {
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind"`
-	Origin    string   `json:"origin"`
-	Backend   string   `json:"backend"`
-	RunUser   string   `json:"run_user,omitempty"`
-	RunGroup  string   `json:"run_group,omitempty"`
-	Hardening string   `json:"hardening,omitempty"`
-	Approvals []string `json:"approvals,omitempty"`
-	Plain     bool     `json:"plain"`
-	Revision  int64    `json:"revision,omitempty"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	Owner     string `json:"owner,omitempty"`
+	HostOwner string `json:"host_owner,omitempty"`
+	Revision  int64  `json:"revision,omitempty"`
 }

@@ -132,3 +132,11 @@ type Env struct {
 
 // Now is the current time.
 func (e Env) Now() time.Time { return e.Clock.Now() }
+
+// Finisher commits a module's pending business change once the plan of
+// its request committed (plan_pending, control/app/machine), deleting the
+// pending record in the same transaction; a change already finished is
+// not applied again.
+type Finisher interface {
+	Finish(ctx context.Context, requestID string, data []byte) error
+}

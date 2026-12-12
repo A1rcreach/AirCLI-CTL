@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 var (

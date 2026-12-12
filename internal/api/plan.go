@@ -29,6 +29,7 @@ type Intent string
 const (
 	IntentServiceRegister  Intent = "service.register"
 	IntentServiceForget    Intent = "service.forget"
+	IntentServiceBackup    Intent = "service.backup"
 	IntentUnitDropinApply  Intent = "unit.dropin.apply"
 	IntentUnitDropinRemove Intent = "unit.dropin.remove"
 	IntentUnitStart        Intent = "unit.start"
@@ -52,7 +53,7 @@ const (
 
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
-var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentUnitDropinApply, IntentUnitDropinRemove,
+var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentFilePut, IntentFileRemove,
 	IntentCredSeal, IntentHostUserEnsure, IntentHostUserRemove, IntentHostGroupEnsure, IntentHostGroupRemove,
 	IntentHostGroupMember, IntentHostSudoersPut, IntentSSHSegmentPut, IntentSshdFragment, IntentProxyApply}
@@ -174,14 +175,68 @@ func (p Plan) Check() error {
 	return nil
 }
 
-// SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
-// service rendered.
 // UnitDropin is the payload of unit.dropin.apply: the complete drop-in
-// (<unit>.d/50-airctl.conf) the CTL service rendered.
+// (<unit>.d/50-airctl.conf) the CTL service rendered. The daemon writes
+// its fixed base unit beside it when the unit has no fragment.
 type UnitDropin struct {
 	Content string `json:"content"`
 }
 
+// ServiceRegistration is the payload of service.register (target: the
+// service name): the machine facts the daemon keeps of a service, and
+// the directories to ensure. It carries no contract: the daemon watches,
+// observes and backs up from these facts only.
+type ServiceRegistration struct {
+	Kind    string `json:"kind"`    // server|workspace|agents|container|system: the directory root/<kind>/<name>
+	Origin  string `json:"origin"`  // managed|adopted|registered
+	Backend string `json:"backend"` // systemd|nohup
+	Unit    string `json:"unit"`    // the unit, or "" (a registration without one)
+	// Installed is whether the CTL service has installed airctl's
+	// artifact on the unit (the daemon watches installed units).
+	Installed bool  `json:"installed"`
+	Revision  int64 `json:"revision"` // the CTL service's revision of the service (stored, never interpreted)
+	// RunUser/RunGroup is the account the service runs as (backups are
+	// taken as it); "" for a registration without a unit.
+	RunUser  string `json:"run_user"`
+	RunGroup string `json:"run_group"`
+	// Program is the absolute program the unit runs ("" if none).
+	Program string         `json:"program"`
+	Monitor MonitorTargets `json:"monitor"`
+	// Credentials are the service's credentials and the secret each
+	// references: a referenced secret cannot be deleted.
+	Credentials []CredentialUse `json:"credentials"`
+	// Dirs are subdirectories of the service directory (relative paths,
+	// parents first) the daemon ensures, owned by the ops group; the kind
+	// and service directories are always ensured for a service with a
+	// directory (managed, adopted). Created ones go again on rollback.
+	Dirs []string `json:"dirs"`
+}
+
+// CredentialUse is one credential of a service and the secret it
+// references.
+type CredentialUse struct {
+	Name       string `json:"name"`
+	SecretName string `json:"secret_name"`
+}
+
+// MonitorTargets is what the daemon's monitor attributes to a service.
+type MonitorTargets struct {
+	Paths        []string `json:"paths"`
+	Ports        []int    `json:"ports"`
+	Containers   []string `json:"containers"`
+	ExternalDeps []string `json:"external_deps"`
+}
+
+// ServiceBackup is the payload of service.backup (target: the service
+// name): the archive file to write under the service's backup directory,
+// a name the CTL service chose. The daemon archives the service directory
+// as the registered run identity.
+type ServiceBackup struct {
+	Archive string `json:"archive"`
+}
+
+// SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
+// service rendered.
 type SshdFragment struct {
 	Content string `json:"content"`
 }

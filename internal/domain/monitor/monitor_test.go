@@ -3,19 +3,19 @@ package monitor
 import (
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
-func rec(kind, name string, mut func(*service.Spec)) service.Record {
-	r := service.Record{Spec: service.Spec{Name: name, Kind: kind}}
+func rec(kind, name string, mut func(*machine.Service)) machine.Service {
+	r := machine.Service{Name: name, Kind: kind}
 	if mut != nil {
-		mut(&r.Spec)
+		mut(&r)
 	}
 	return r
 }
 
 func TestClassify(t *testing.T) {
-	recs := []service.Record{rec("server", "a", nil), rec("server", "x", func(s *service.Spec) { s.Monitor.Paths = []string{"/r/workspace/shared"} })}
+	recs := []machine.Service{rec("server", "a", nil), rec("server", "x", func(s *machine.Service) { s.Monitor.Paths = []string{"/r/workspace/shared"} })}
 	got := Classify([]Item{
 		{Path: "/r/server", Name: "server", IsDir: true},
 		{Path: "/r/.system", Name: ".system", IsDir: true},
@@ -38,7 +38,7 @@ func TestClassify(t *testing.T) {
 
 func TestExternalDeps(t *testing.T) {
 	it := Item{Path: "/r/server/a", Service: "a"}
-	spec := &service.Spec{Monitor: service.MonitorScope{Paths: []string{"/opt/a"}, ExternalDeps: []string{"/srv/data"}}}
+	spec := &machine.Service{Monitor: machine.Monitor{Paths: []string{"/opt/a"}, ExternalDeps: []string{"/srv/data"}}}
 	deps := ExternalDeps(it, []ObservedPath{
 		{Path: "/r/server/a/bin", Source: FromExe}, {Path: "/usr/lib/x.so", Source: FromFD}, {Path: "/opt/a/conf", Source: FromFD},
 		{Path: "/srv/data/x", Source: FromFD}, {Path: "/srv/other", Source: FromFD}, {Path: "/srv/other", Source: FromFD},
@@ -73,7 +73,7 @@ func TestEntryFindingsAndKeys(t *testing.T) {
 }
 
 func TestUnitAndListenerFindings(t *testing.T) {
-	recs := []service.Record{rec("server", "a", func(s *service.Spec) { s.Unit.Name = "a.service" })}
+	recs := []machine.Service{rec("server", "a", func(s *machine.Service) { s.Unit = "a.service" })}
 	fs := UnitFindings([]UnitRef{
 		{Name: "a.service", WorkingDir: "/r/server/a"},
 		{Name: "rogue.service", ExecStart: []string{"/r/workspace/z/run"}},

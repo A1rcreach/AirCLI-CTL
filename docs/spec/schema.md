@@ -15,19 +15,14 @@ CREATE TABLE services(
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
-  spec TEXT NOT NULL,
-  revision INTEGER NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
   installed INTEGER NOT NULL DEFAULT 0,
-  artifact_digest TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE approvals(
-  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
-  spec_digest TEXT NOT NULL,
-  reason TEXT NOT NULL,
-  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
-  PRIMARY KEY(service, kind));
+  revision INTEGER NOT NULL,
+  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
+  program TEXT NOT NULL DEFAULT '',
+  monitor TEXT NOT NULL,
+  dirs TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -230,6 +225,7 @@ CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
+CREATE TABLE plan_pending(request_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE reconcile_drift(
   service TEXT PRIMARY KEY,
   fingerprint TEXT NOT NULL,

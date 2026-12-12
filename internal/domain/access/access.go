@@ -4,13 +4,6 @@
 // The only evaluator is app/authz, called once per request by app/dispatch.
 package access
 
-import (
-	"slices"
-	"strings"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-)
-
 // Peer is the kernel-reported identity of a connection (SO_PEERCRED).
 type Peer struct {
 	UID uint32
@@ -90,12 +83,7 @@ type Resource struct {
 	Owner string // account/notification: the owning account
 	// HostOwner is the host user owning a host resource (host user, SSH key).
 	HostOwner string
-	Service   *service.Facts // existing service (nil if absent)
-	Proposed  *service.Facts // create/update/set_desired: facts after the change
-	// Services is set when a request covers several services
-	// (reconcile.apply): every one must be permitted.
-	Services []service.Facts
-	Revision int64 // revision seen at authorization; writes CAS against it
+	Revision  int64 // revision seen at authorization; writes CAS against it
 }
 
 // Request is one authorization question.
@@ -136,72 +124,3 @@ type Grant struct {
 
 // Full reports whether the grant carries full (admin) visibility.
 func (g Grant) Full() bool { return g.Decision.Scope == ScopeFull }
-
-// ServiceSelector narrows a permission to some services.
-type ServiceSelector struct {
-	Names     []string `json:"names"`      // empty = any
-	Kinds     []string `json:"kinds"`      // empty = any
-	PlainOnly bool     `json:"plain_only"` // only plain services
-}
-
-// Role is a custom role: a name whose permissions app/policy keeps.
-type Role struct {
-	Name      string
-	Note      string
-	CreatedBy string
-	CreatedAt int64
-}
-
-// Permission lets the holders of a custom role perform service
-// operations on the selected services.
-type Permission struct {
-	ID        int64
-	Role      string
-	Ops       []string // exact op names or a "service.*" style prefix wildcard
-	Selector  ServiceSelector
-	Note      string
-	CreatedBy string
-	CreatedAt int64
-}
-
-// CoversOp reports whether the permission names op.
-func (g Permission) CoversOp(op string) bool {
-	for _, o := range g.Ops {
-		if o == op || strings.HasSuffix(o, ".*") && strings.HasPrefix(op, strings.TrimSuffix(o, "*")) {
-			return true
-		}
-	}
-	return false
-}
-
-// Selects reports whether the selector admits a service; the reason
-// explains a refusal.
-func (s ServiceSelector) Selects(f service.Facts) (bool, string) {
-	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
-		return false, "service " + f.Name + " is not selected by the permission"
-	}
-	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
-		return false, "kind " + f.Kind + " is not selected by the permission"
-	}
-	if s.PlainOnly && !f.Plain {
-		return false, "service " + f.Name + " is not plain" + notPlainWhy(f)
-	}
-	return true, ""
-}
-
-func notPlainWhy(f service.Facts) string {
-	switch {
-	case len(f.Approvals) > 0:
-		return ": has " + strings.Join(f.Approvals, ", ") + " approval"
-	case f.Origin != service.OriginManaged:
-		return ": origin " + string(f.Origin)
-	case f.Kind == "system":
-		return ": kind system"
-	case f.Backend != service.BackendSystemd:
-		return ": backend " + string(f.Backend)
-	case f.Hardening != service.HardeningStrict:
-		return ": hardening " + f.Hardening
-	default:
-		return ": runs as " + f.RunUser + ":" + f.RunGroup
-	}
-}

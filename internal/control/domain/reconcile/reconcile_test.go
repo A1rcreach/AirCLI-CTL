@@ -60,6 +60,7 @@ func TestDiff(t *testing.T) {
 		{"unit file missing", nil, func(o *Observed) { o.UnitFile = FileMissing }, []want{{"unit.file", ActReinstall, RiskHigh, PermitReport, false}}},
 		{"unit file unreadable", nil, func(o *Observed) { o.UnitFile = FileUnreadable }, []want{{"unit.file", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"unit file modified", nil, func(o *Observed) { o.UnitDigest = "bbbbbbbbbbbbbbbb" }, []want{{"unit.file", ActReinstall, RiskHigh, PermitReport, false}}},
+		{"stale render (contract or secret version)", func(t *Target) { t.RenderDigest = "cccccccccccccccc" }, nil, []want{{"unit.render", ActReinstall, RiskMedium, PermitReport, false}}},
 		{"unit load error", nil, func(o *Observed) { o.LoadState = "bad-setting" }, []want{{"unit.load", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"drop-in override", nil, func(o *Observed) { o.DropIns = []string{"/etc/systemd/system/web.d/x.conf"} },
 			[]want{{"unit.dropins", ActInvestigate, RiskHigh, PermitReport, false}}},

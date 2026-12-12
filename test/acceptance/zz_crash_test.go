@@ -4,6 +4,8 @@ package acceptance
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,7 +55,9 @@ var crashFrames = map[string]func(state string) string{
 	},
 	"dropin": func(state string) string {
 		b, _ := json.Marshal(api.UnitDropin{Content: crashDropIn})
-		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinApply, Target: "crdrop.service", Payload: b})
+		cur, _ := os.ReadFile("/etc/systemd/system/crdrop.service.d/50-airctl.conf")
+		sum := sha256.Sum256(cur)
+		return rawPlan(state, "crdrop", api.Step{Intent: api.IntentUnitDropinApply, Target: "crdrop.service", Payload: b, Expect: hex.EncodeToString(sum[:])})
 	},
 }
 
@@ -64,14 +68,13 @@ func rawPlan(state, subject string, steps ...api.Step) string {
 	return string(b)
 }
 
-// crashDropIn is a drop-in within the daemon's floor, marked so the check
-// can tell it from the one service install wrote.
-const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=nobody\nGroup=nogroup\nSupplementaryGroups=\n" +
+// crashDropIn is a drop-in within the daemon's floor (the registered ops
+// identity of crdrop), marked so the check can tell it from the one
+// service install wrote; the plan expects the drop-in install wrote.
+const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGroup=ops\nSupplementaryGroups=\n" +
 	"ExecStart=\nExecStart=\"/usr/bin/sleep\" \"infinity\"\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\n" +
 	"PrivateTmp=yes\nPrivateDevices=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\n" +
 	"RestrictSUIDSGID=yes\nLockPersonality=yes\nRestrictNamespaces=yes\nCapabilityBoundingSet=\n"
-
-const crashSpec = "/tmp/airctl-crash-spec.json"
 
 const crsDir = root + "/.system/state/secrets/crs"
 
@@ -110,21 +113,7 @@ func lastOpState(t *testing.T, op api.Op) string {
 }
 
 func crashCases(t *testing.T) []crashCase {
-	svcCreated := func() {
-		q("service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data")
-	}
 	reset := func(u string) { _ = units(t).ResetFailed(context.Background(), u) } // repeated restarts hit StartLimitBurst
-	svcInstalled := func() { reset("cr.service"); svcCreated(); q("service", "install", "cr"); q("service", "start", "cr") }
-	unitFile := "/etc/systemd/system/cr.service.d/50-airctl.conf"
-	active := func() string { a, _ := unitState(t, "cr.service"); return a }
-	extOrig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
-	extFresh := func(t *testing.T) {
-		reset("crx.service")
-		q("service", "uninstall", "crx")
-		q("service", "delete", "crx")
-		writeUnit(t, "crx.service", extOrig)
-		q("service", "create", "crx", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
-	}
 	user := func() { q("user", "create", "cru") }
 	secretClean := func() {
 		q("service", "uninstall", "crsvc")
@@ -135,89 +124,9 @@ func crashCases(t *testing.T) []crashCase {
 	shell := func() string { return strings.TrimSpace(must("getent", "passwd", "cru")) }
 	sudoFile := "/etc/sudoers.d/airctl-cru"
 	return []crashCase{
-		{api.OpServiceCreate, func(t *testing.T) { q("service", "uninstall", "cr"); q("service", "delete", "cr") },
-			[]string{"service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data"},
-			func(t *testing.T, c bool) {
-				if exists(root+"/server/cr/data") != c {
-					t.Errorf("service dir present=%v, committed=%v", !c, c)
-				}
-			}},
-		{api.OpServiceInstall, func(t *testing.T) { svcCreated(); q("service", "uninstall", "cr") },
-			[]string{"service", "install", "cr"},
-			func(t *testing.T, c bool) {
-				if exists(unitFile) != c || (active() == "active") != c {
-					t.Errorf("unit present=%v active=%s, committed=%v", exists(unitFile), active(), c)
-				}
-			}},
-		{api.OpServiceStop, func(t *testing.T) { svcInstalled() }, []string{"service", "stop", "cr"}, nil},
-		{api.OpServiceStart, func(t *testing.T) { svcInstalled(); q("service", "stop", "cr") }, []string{"service", "start", "cr"}, nil},
-		{api.OpServiceRestart, func(t *testing.T) { svcInstalled() }, []string{"service", "restart", "cr"}, nil},
-		{api.OpServiceDisable, func(t *testing.T) { svcInstalled() }, []string{"service", "disable", "cr"}, nil},
-		{api.OpServiceEnable, func(t *testing.T) { svcInstalled(); q("service", "disable", "cr") }, []string{"service", "enable", "cr"},
-			func(t *testing.T, c bool) {
-				if _, f := unitState(t, "cr.service"); (f == "enabled") != c {
-					t.Errorf("unit file state %s, committed=%v", f, c)
-				}
-			}},
-		{api.OpServiceUpdate, func(t *testing.T) {
-			q("service", "uninstall", "cr")
-			q("service", "delete", "cr")
-			_ = os.RemoveAll(root + "/server/cr/data2")
-			svcCreated()
-			writeSpec(t, crashSpec, "cr", func(s *api.ServiceSpec) { s.Unit.ReadWritePaths = append(s.Unit.ReadWritePaths, "data2") })
-		}, []string{"service", "update", "cr", "--from-file", crashSpec},
-			func(t *testing.T, c bool) {
-				if exists(root+"/server/cr/data2") != c {
-					t.Errorf("new directory present=%v, committed=%v", !c, c)
-				}
-				sh := decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", "cr"))
-				if (len(sh.Spec.Unit.ReadWritePaths) == 2) != c {
-					t.Errorf("contract %v, committed=%v", sh.Spec.Unit.ReadWritePaths, c)
-				}
-			}},
-		{api.OpServiceSetDesired, func(t *testing.T) { svcInstalled(); q("service", "set-desired", "cr", "--policy", "report") },
-			[]string{"service", "set-desired", "cr", "--policy", "apply"}, nil},
-		{api.OpServiceBackup, func(t *testing.T) { svcCreated() }, []string{"service", "backup", "cr"},
-			func(t *testing.T, c bool) {
-				if left, _ := filepath.Glob(root + "/backups/cr/.*"); len(left) != 0 {
-					t.Errorf("partial archives left: %v", left)
-				}
-			}},
-		{api.OpServiceUninstall, func(t *testing.T) { svcInstalled() }, []string{"service", "uninstall", "cr"},
-			func(t *testing.T, c bool) {
-				if exists(unitFile) == c {
-					t.Errorf("unit present=%v, committed=%v", exists(unitFile), c)
-				}
-			}},
-		{api.OpServiceDelete, func(t *testing.T) { svcCreated(); q("service", "uninstall", "cr") }, []string{"service", "delete", "cr"}, nil},
-		{api.OpServiceAdopt, extFresh, []string{"service", "adopt", "crx.service", "--name", "crx", "--kind", "server"},
-			func(t *testing.T, c bool) {
-				if readFile(t, "/etc/systemd/system/crx.service") != extOrig {
-					t.Error("adopt changed the unit")
-				}
-			}},
-		{api.OpServiceRegister, func(t *testing.T) { q("service", "delete", "crreg") },
-			[]string{"service", "register", "crreg", "--kind", "server", "--monitor-path", root + "/server/crreg"}, nil},
-		{api.OpServiceRunAsApprove, func(t *testing.T) {
-			_, _ = sh("useradd", "-M", "-s", "/usr/sbin/nologin", "svccr")
-			q("service", "uninstall", "cr")
-			q("service", "run-as", "revoke", "cr")
-			q("service", "sandbox", "revoke", "cr")
-			q("service", "delete", "cr")
-			q("service", "create", "cr", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svccr", "--run-group", "svccr")
-		}, []string{"service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash"}, nil},
-		{api.OpServiceRunAsRevoke, func(t *testing.T) {
-			q("service", "run-as", "approve", "cr", "--user", "svccr", "--group", "svccr", "--reason", "crash")
-		}, []string{"service", "run-as", "revoke", "cr"}, nil},
-		{api.OpServiceSandboxApprove, func(t *testing.T) {
-			q("service", "sandbox", "revoke", "cr")
-			if r := updateSpec(t, "adm1", "cr", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); r.Code != 0 {
-				t.Fatalf("setup: %s", r)
-			}
-		},
-			[]string{"service", "sandbox", "approve", "cr", "--reason", "crash"}, nil},
-		{api.OpServiceSandboxRevoke, func(t *testing.T) { q("service", "sandbox", "approve", "cr", "--reason", "crash") },
-			[]string{"service", "sandbox", "revoke", "cr"}, nil},
+		// service.* runs in the CTL service: its writes reach the daemon as
+		// plan.apply (the %raw cases below) and the CTL side is crashed at
+		// ctl.plan:* (TestCR_CTLSettlesInterrupted, TestCR_CTLFinishesPendingAtCommit).
 		{api.OpUserCreate, func(t *testing.T) { q("user", "delete", "cru") }, []string{"user", "create", "cru"},
 			func(t *testing.T, c bool) {
 				if userExists("cru") != c {

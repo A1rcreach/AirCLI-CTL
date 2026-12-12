@@ -8,12 +8,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Units is the machine module for unit state: unit.start, unit.stop,
-// unit.restart, unit.enable and unit.disable. Each step records its
+// unit.restart, unit.enable and unit.disable; a start or restart that
+// leaves the unit not running fails the plan. Each step records its
 // opposite as the undo before acting; a restart has none (nothing to
 // return to). Protected units (the daemon's and the CTL service's own)
 // are refused by the safety floor.
@@ -60,7 +62,26 @@ func (u *Units) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.
 			return nil, err
 		}
 	}
-	return nil, u.act(ctx, s.Intent, s.Target)
+	if err := u.act(ctx, s.Intent, s.Target); err != nil {
+		return nil, err
+	}
+	if s.Intent == api.IntentUnitStart || s.Intent == api.IntentUnitRestart {
+		return nil, u.running(ctx, s.Target)
+	}
+	return nil, nil
+}
+
+// running fails a start or restart that left the unit not running, so
+// the plan rolls back (an install never commits a dead service).
+func (u *Units) running(ctx context.Context, unit string) error {
+	st, err := u.Units.Status(ctx, unit)
+	if err != nil {
+		return err
+	}
+	if st.ActiveState != "active" && st.ActiveState != "activating" && st.ActiveState != "reloading" {
+		return fault.New(fault.Unit, "unit %s is %s/%s after start", unit, st.ActiveState, st.SubState)
+	}
+	return nil
 }
 
 func (u *Units) act(ctx context.Context, i api.Intent, unit string) error {

@@ -1,0 +1,316 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+)
+
+// render renders airctl's drop-in of a managed or adopted contract with
+// the current version of every credential's secret.
+func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, error) {
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return unit.DropIn{}, err
+	}
+	o := unit.Options{Root: h.Root, CredExec: h.CredExec}
+	if len(s.Credentials) > 0 {
+		names := make([]string, 0, len(s.Credentials))
+		refs := make([]string, len(s.Credentials))
+		for i, c := range s.Credentials {
+			ref, err := secretref.Parse(c.Ref)
+			if err != nil {
+				return unit.DropIn{}, err
+			}
+			refs[i] = ref.Name
+			names = append(names, ref.Name)
+		}
+		paths, err := m.Machine.SecretPaths(ctx, names)
+		if err != nil {
+			return unit.DropIn{}, err
+		}
+		o.CredentialPaths = map[string]string{}
+		for i, c := range s.Credentials {
+			p := paths[refs[i]]
+			if p == "" {
+				return unit.DropIn{}, fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, refs[i])
+			}
+			o.CredentialPaths[c.Name] = p
+		}
+	}
+	return unit.Render(s, o)
+}
+
+// observe reads the machine facts of one registered service.
+func (m *Module) observe(ctx context.Context, name string, artifact bool) (api.ServiceObservation, error) {
+	st, err := m.Machine.ServiceState(ctx, api.StateServiceParams{Names: []string{name}, Artifacts: artifact})
+	if err != nil {
+		return api.ServiceObservation{}, err
+	}
+	for _, o := range st.Services {
+		if o.Name == name {
+			if o.Error != "" {
+				return o, fault.New(fault.Unit, "service %s: %s", name, o.Error)
+			}
+			return o, nil
+		}
+	}
+	return api.ServiceObservation{}, fault.New(fault.NotFound, "the daemon has no registration of service %s", name)
+}
+
+func active(o api.ServiceObservation) bool {
+	return o.ActiveState == "active" || o.ActiveState == "activating" || o.ActiveState == "reloading"
+}
+
+// approved enforces the approvals a contract needs: an exception (another
+// run account, relaxed hardening) needs an approval bound to the current
+// contract. The daemon's drop-in floor sees the exception in the drop-in
+// itself and then checks the sealed program chain and the service
+// directory.
+func approved(rec svc.Record, apps svc.Approvals, ops svc.Identity) error {
+	s, name := rec.Spec, rec.Name()
+	if s.Run.User != ops.User || s.Run.Group != ops.Group {
+		has, valid := apps.Bound(svc.ApprovalRunAs, s)
+		if !has {
+			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Run.User, s.Run.Group)
+		}
+		if !valid {
+			return fault.New(fault.Denied, "run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
+		}
+	}
+	if s.Unit.Hardening == svc.HardeningRelaxed {
+		has, valid := apps.Bound(svc.ApprovalSandbox, s)
+		if !has {
+			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox approval", name)
+		}
+		if !valid {
+			return fault.New(fault.Denied, "sandbox approval of %s does not match the current contract; re-approve", name)
+		}
+	}
+	return nil
+}
+
+// install writes airctl's drop-in, enables the unit and starts it (or
+// restarts it when it runs) in one plan; the daemon rolls the whole plan
+// back when the unit is not running afterwards.
+func (m *Module) install(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	rec, apps, err := m.load(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := stale(c, rec); err != nil {
+		return nil, err
+	}
+	if rec.Origin == svc.OriginRegistered {
+		return nil, fault.New(fault.Conflict, "service %s is a registration and cannot be installed", name)
+	}
+	if err := safe(rec); err != nil {
+		return nil, err
+	}
+	ops, _, err := m.ops(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := approved(rec, apps, ops); err != nil {
+		return nil, err
+	}
+	if rec.Spec.Backend != svc.BackendSystemd {
+		return nil, fault.New(fault.Unsupported, "backend %s cannot install", rec.Spec.Backend)
+	}
+	art, err := m.render(c.Ctx, rec.Spec)
+	if err != nil {
+		return nil, err
+	}
+	before, err := m.observe(c.Ctx, name, false)
+	if err != nil {
+		return nil, err
+	}
+	if rec.Origin == svc.OriginManaged && !rec.Installed && before.Present && before.ArtifactDigest == "" {
+		return nil, fault.New(fault.Conflict, "unit %s already exists; an admin can adopt it", art.Unit)
+	}
+	dropin, err := step(api.IntentUnitDropinApply, art.Unit, before.ArtifactDigest, api.UnitDropin{Content: art.Text})
+	if err != nil {
+		return nil, err
+	}
+	run := api.IntentUnitStart
+	if active(before) {
+		run = api.IntentUnitRestart
+	}
+	next := rec
+	next.Installed = true
+	next.ArtifactDigest = art.Digest
+	next.Spec.Desired.State, next.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
+		[]api.Step{dropin, {Intent: api.IntentUnitEnable, Target: art.Unit}, {Intent: run, Target: art.Unit}})
+	if err != nil {
+		return nil, err
+	}
+	after, _ := m.observe(c.Ctx, name, false)
+	return result(st, fmt.Sprintf("service %s installed (%s %s)", name, art.Unit, after.ActiveState)), nil
+}
+
+// lifecycleIntent is the machine intent of each lifecycle operation, and
+// lifecycleEvent the event it publishes.
+var lifecycleIntent = map[api.Op]api.Intent{
+	api.OpServiceStart:   api.IntentUnitStart,
+	api.OpServiceStop:    api.IntentUnitStop,
+	api.OpServiceRestart: api.IntentUnitRestart,
+	api.OpServiceEnable:  api.IntentUnitEnable,
+	api.OpServiceDisable: api.IntentUnitDisable,
+}
+
+var lifecycleEvent = map[api.Op]string{
+	api.OpServiceStart:   api.EventServiceStart,
+	api.OpServiceStop:    api.EventServiceStop,
+	api.OpServiceRestart: api.EventServiceRestart,
+	api.OpServiceEnable:  api.EventServiceEnable,
+	api.OpServiceDisable: api.EventServiceDisable,
+}
+
+func (m *Module) lifecycle(which api.Op) module.Handler {
+	return func(c *module.Call) (any, error) {
+		name := c.Params.(*api.NameParams).Name
+		rec, _, err := m.load(c.Ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if err := stale(c, rec); err != nil {
+			return nil, err
+		}
+		unitName := rec.UnitName()
+		switch {
+		case rec.Origin == svc.OriginRegistered:
+			return nil, fault.New(fault.Conflict, "service %s is registered; airctl never changes it", name)
+		case unitName == "":
+			return nil, fault.New(fault.Conflict, "service %s has no unit", name)
+		case rec.Origin == svc.OriginManaged && !rec.Installed:
+			return nil, fault.New(fault.Conflict, "service %s is not installed", name)
+		}
+		ev := event{kind: lifecycleEvent[which], subject: name}
+		act := api.Step{Intent: lifecycleIntent[which], Target: unitName}
+		var st api.PlanStatus
+		if d, changed := intent(rec.Spec.Desired, which); changed {
+			next := rec
+			next.Spec.Desired = d
+			st, err = m.put(c, next, rec.Revision, ev, nil, []api.Step{act})
+		} else {
+			st, err = m.keep(c, rec, ev, act)
+		}
+		if err != nil {
+			return nil, err
+		}
+		after, _ := m.observe(c.Ctx, name, false)
+		verb := strings.TrimPrefix(string(which), "service.")
+		return result(st, fmt.Sprintf("%s %s: %s/%s (%s)", verb, unitName, after.ActiveState, after.SubState, after.UnitFileState)), nil
+	}
+}
+
+// intent is what an airctl lifecycle command means for the desired state:
+// start/restart → running, stop → stopped, enable/disable → enabled or
+// not. Only changes made around airctl are drift.
+func intent(d svc.Desired, which api.Op) (svc.Desired, bool) {
+	next := d
+	switch which {
+	case api.OpServiceStart, api.OpServiceRestart:
+		next.State = svc.RunRunning
+	case api.OpServiceStop:
+		next.State = svc.RunStopped
+	case api.OpServiceEnable:
+		next.Enabled = svc.Bool(true)
+	case api.OpServiceDisable:
+		next.Enabled = svc.Bool(false)
+	}
+	same := next.State == d.State && (next.Enabled == d.Enabled ||
+		(next.Enabled != nil && d.Enabled != nil && *next.Enabled == *d.Enabled))
+	return next, !same
+}
+
+// uninstall removes airctl's drop-in. A managed unit is stopped and
+// disabled first; an adopted unit stays, and one that runs is restarted
+// so that it runs with its vendor settings again (the vendor unit is
+// released: the record becomes a managed one, not installed).
+func (m *Module) uninstall(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	rec, _, err := m.load(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := stale(c, rec); err != nil {
+		return nil, err
+	}
+	adopted := rec.Origin == svc.OriginAdopted
+	if !adopted && rec.Origin != svc.OriginManaged {
+		return nil, fault.New(fault.Conflict, "service %s is %s and has no airctl unit", name, rec.Origin)
+	}
+	if !rec.Installed {
+		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
+	}
+	unitName := rec.UnitName()
+	before, err := m.observe(c.Ctx, name, false)
+	if err != nil {
+		return nil, err
+	}
+	remove := api.Step{Intent: api.IntentUnitDropinRemove, Target: unitName, Expect: before.ArtifactDigest}
+	var steps []api.Step
+	if adopted {
+		steps = append(steps, remove)
+		if active(before) {
+			steps = append(steps, api.Step{Intent: api.IntentUnitRestart, Target: unitName})
+		}
+	} else {
+		steps = append(steps, api.Step{Intent: api.IntentUnitStop, Target: unitName}, api.Step{Intent: api.IntentUnitDisable, Target: unitName}, remove)
+	}
+	next := rec
+	next.Installed = false
+	next.ArtifactDigest = ""
+	if adopted {
+		next.Origin = svc.OriginManaged
+		next.Spec.Unit.Name = svc.UnitName(name)
+	}
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUninstalled, name, unitName}, steps, nil)
+	if err != nil {
+		return nil, err
+	}
+	return result(st, "service "+name+" uninstalled (record and data kept)"), nil
+}
+
+// backup archives the service directory (service.backup: the daemon reads
+// it as the registered run identity and publishes the archive under its
+// backups directory).
+func (m *Module) backup(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	rec, _, err := m.load(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := stale(c, rec); err != nil {
+		return nil, err
+	}
+	if rec.Origin == svc.OriginRegistered {
+		return nil, fault.New(fault.Conflict, "service %s is a registration and has no service directory", name)
+	}
+	h, err := m.Machine.Host(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Clock.Now().UTC().Format("20060102T150405"))
+	final := path.Join(h.Backups, name, file)
+	b, err := step(api.IntentServiceBackup, name, "", api.ServiceBackup{Archive: file})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.keep(c, rec, event{api.EventServiceBackup, name, final}, b)
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: st.OpID, Message: "archive " + final, Detail: map[string]string{"path": final}}, nil
+}

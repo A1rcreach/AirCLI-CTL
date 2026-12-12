@@ -1,0 +1,116 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+const svcCols = `name,kind,origin,backend,spec,revision,installed,artifact_digest,note,created_at,updated_at`
+
+func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
+	var r service.Record
+	var name, kind, backend, spec string
+	if err := sc.Scan(&name, &kind, &r.Origin, &backend, &spec, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return r, fault.NotFound
+		}
+		return r, err
+	}
+	if err := json.Unmarshal([]byte(spec), &r.Spec); err != nil {
+		return r, fmt.Errorf("corrupt spec for %s: %w", name, err)
+	}
+	if r.Spec.Name != name || r.Spec.Kind != kind || string(r.Spec.Backend) != backend {
+		return r, fmt.Errorf("corrupt service row %s: columns disagree with the spec", name)
+	}
+	return r, nil
+}
+
+func (t *txn) GetService(name string) (service.Record, error) {
+	return scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
+}
+
+func (t *txn) ListServices() ([]service.Record, error) {
+	rows, err := t.tx.Query(`SELECT ` + svcCols + ` FROM services ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []service.Record
+	for rows.Next() {
+		r, err := scanService(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutService(r service.Record, expect int64) error {
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return err
+	}
+	s := r.Spec
+	if expect == 0 {
+		if _, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			s.Name, s.Kind, string(r.Origin), string(s.Backend), string(spec), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt); err != nil {
+			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
+		}
+		return nil
+	}
+	n, err := t.exec(`UPDATE services SET kind=?,origin=?,backend=?,spec=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
+		s.Kind, string(r.Origin), string(s.Backend), string(spec), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, s.Name)
+	}
+	return nil
+}
+
+func (t *txn) DeleteService(name string, expect int64) error {
+	n, err := t.exec(`DELETE FROM services WHERE name=? AND revision=?`, name, expect)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, name)
+	}
+	return nil
+}
+
+func (t *txn) Approvals(name string) (service.Approvals, error) {
+	rows, err := t.tx.Query(`SELECT service,kind,spec_digest,reason,approved_by,created_at FROM approvals WHERE service=?`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := service.Approvals{}
+	for rows.Next() {
+		var a service.Approval
+		if err := rows.Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.ApprovedBy, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out[a.Kind] = a
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PutApproval(a service.Approval) error {
+	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,reason,approved_by,created_at) VALUES(?,?,?,?,?,?)
+ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=excluded.reason,approved_by=excluded.approved_by,created_at=excluded.created_at`,
+		a.Service, a.Kind, a.SpecDigest, a.Reason, a.ApprovedBy, a.CreatedAt)
+	return err
+}
+
+func (t *txn) DeleteApproval(svc, kind string) error {
+	_, err := t.exec(`DELETE FROM approvals WHERE service=? AND kind=?`, svc, kind)
+	return err
+}

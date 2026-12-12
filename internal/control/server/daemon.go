@@ -21,6 +21,7 @@ type Daemon struct {
 
 	mu      sync.Mutex
 	classes map[string]policy.Class
+	host    *api.StateHostResult // the machine layout (fixed while the daemon runs)
 }
 
 func acting(c module.Caller, g api.Grant) *api.Acting {
@@ -46,24 +47,7 @@ func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params 
 }
 
 func resourceOf(r api.Resource) policy.Resource {
-	out := policy.Resource{Kind: r.Kind, Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
-	if r.Service != nil {
-		f := factsOf(*r.Service)
-		out.Service = &f
-	}
-	if r.Proposed != nil {
-		f := factsOf(*r.Proposed)
-		out.Proposed = &f
-	}
-	for _, f := range r.Services {
-		out.Services = append(out.Services, factsOf(f))
-	}
-	return out
-}
-
-func factsOf(f api.ServiceFacts) policy.Facts {
-	return policy.Facts{Name: f.Name, Kind: f.Kind, Origin: f.Origin, Backend: f.Backend, RunUser: f.RunUser, RunGroup: f.RunGroup,
-		Hardening: f.Hardening, Approvals: f.Approvals, Plain: f.Plain}
+	return policy.Resource{Kind: r.Kind, Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
 }
 
 // Forward sends the request for c under the grant; streamed responses go
@@ -168,18 +152,6 @@ func (d *Daemon) StateService(_ context.Context, names []string) (api.StateServi
 	return out, d.own(api.OpStateService, api.StateServiceParams{Names: names}, &out)
 }
 
-// ServiceList and ServiceShow read the service records the daemon still
-// keeps (the reconciler's source until the service module moves).
-func (d *Daemon) ServiceList(_ context.Context) (api.ServiceListResult, error) {
-	var out api.ServiceListResult
-	return out, d.own(api.OpServiceList, api.ServiceListParams{}, &out)
-}
-
-func (d *Daemon) ServiceShow(_ context.Context, name string) (api.ServiceShowResult, error) {
-	var out api.ServiceShowResult
-	return out, d.own(api.OpServiceShow, api.NameParams{Name: name}, &out)
-}
-
 // Settings reads the daemon's part of the System section as the CTL
 // service itself (no acting account).
 func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {
@@ -251,4 +223,45 @@ func (d *Daemon) Classes(_ context.Context) (map[string]policy.Class, error) {
 	}
 	d.classes = m
 	return m, nil
+}
+
+// ServiceState reads the machine facts of registered services
+// (state.service), with airctl's artifact text when asked for.
+func (d *Daemon) ServiceState(_ context.Context, p api.StateServiceParams) (api.StateServiceResult, error) {
+	var out api.StateServiceResult
+	return out, d.own(api.OpStateService, p, &out)
+}
+
+// UnitState reads units by name, or every .service unit (state.units).
+func (d *Daemon) UnitState(_ context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error) {
+	var out api.StateUnitsResult
+	return out, d.own(api.OpStateUnits, p, &out)
+}
+
+// UnitLogs reads the last journal lines of a unit (state.logs).
+func (d *Daemon) UnitLogs(_ context.Context, unit string, lines int) ([]string, error) {
+	var out api.StateLogsResult
+	return out.Lines, d.own(api.OpStateLogs, api.StateLogsParams{Unit: unit, Lines: lines}, &out)
+}
+
+// Host reads the machine layout once (state.host).
+func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.host != nil {
+		return *d.host, nil
+	}
+	var out api.StateHostResult
+	if err := d.own(api.OpStateHost, api.Empty{}, &out); err != nil {
+		return out, err
+	}
+	d.host = &out
+	return out, nil
+}
+
+// SecretPaths reads the encrypted files of secrets' current versions
+// (state.secrets).
+func (d *Daemon) SecretPaths(_ context.Context, names []string) (map[string]string, error) {
+	var out api.StateSecretsResult
+	return out.Paths, d.own(api.OpStateSecrets, api.StateSecretsParams{Names: names}, &out)
 }

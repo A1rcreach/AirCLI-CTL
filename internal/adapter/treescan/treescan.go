@@ -9,12 +9,12 @@ import (
 	"path"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dirwalk"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Scanner implements port.TreeScanner.
@@ -48,7 +48,7 @@ func (Scanner) Items(_ context.Context, root string) ([]monitor.Item, error) {
 	var out []monitor.Item
 	for _, e := range top {
 		out = append(out, item(e, ""))
-		if e.Type != dirwalk.Dir || !service.Kinds[path.Base(e.Path)] {
+		if e.Type != dirwalk.Dir || !machine.ServiceKinds[path.Base(e.Path)] {
 			continue
 		}
 		kids, err := dirwalk.List(e.Path)

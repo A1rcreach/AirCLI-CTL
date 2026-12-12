@@ -308,8 +308,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 				if strings.Contains(s, "sh -c") || strings.Contains(s, "bash -c") {
 					add("shell", "shell command strings are forbidden")
 				}
-				if strings.Contains(s, secretScheme) && pkg != "internal/domain/secretref" && !isTest && !strings.HasPrefix(pkg, "test") {
-					add("secret-literal", "secret references are parsed and built only by domain/secretref")
+				if strings.Contains(s, secretScheme) && pkg != "internal/secretref" && !isTest && !strings.HasPrefix(pkg, "test") {
+					add("secret-literal", "secret references are parsed and built only by internal/secretref")
 				}
 			}
 		case *ast.CompositeLit:

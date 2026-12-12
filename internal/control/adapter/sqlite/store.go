@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // txn is one transaction; it implements port.Tx.
@@ -176,5 +177,24 @@ func (t *txn) PutDrift(st reconcile.State) error {
 
 func (t *txn) DeleteDrift(svc string) error {
 	_, err := t.exec(`DELETE FROM reconcile_drift WHERE service=?`, svc)
+	return err
+}
+
+func (t *txn) PutPending(p port.Pending) error {
+	_, err := t.exec(`INSERT INTO plan_pending(request_id,kind,data,created_at) VALUES(?,?,?,?)`, p.RequestID, p.Kind, p.Data, p.CreatedAt)
+	return err
+}
+
+func (t *txn) GetPending(requestID string) (port.Pending, error) {
+	var p port.Pending
+	err := t.tx.QueryRow(`SELECT request_id,kind,data,created_at FROM plan_pending WHERE request_id=?`, requestID).Scan(&p.RequestID, &p.Kind, &p.Data, &p.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, fault.NotFound
+	}
+	return p, err
+}
+
+func (t *txn) DeletePending(requestID string) error {
+	_, err := t.exec(`DELETE FROM plan_pending WHERE request_id=?`, requestID)
 	return err
 }

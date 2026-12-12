@@ -9,8 +9,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
@@ -26,30 +25,12 @@ type Backend struct {
 
 var _ port.Backend = (*Backend)(nil)
 
-func (b *Backend) Kind() service.BackendKind { return service.BackendNohup }
-
-func (b *Backend) Caps() port.BackendCaps { return port.BackendCaps{Observe: true} }
+func (b *Backend) Kind() string { return "nohup" }
 
 func unsupported(what string) error {
 	return fmt.Errorf("nohup services are observe-only: %s: %w", what, fault.Unsupported)
 }
 
-func (b *Backend) Render(service.Spec, unit.Options) (port.Artifact, error) {
-	return port.Artifact{}, unsupported("render")
-}
-func (b *Backend) Verify(context.Context, port.Artifact) error  { return unsupported("verify") }
-func (b *Backend) Install(context.Context, port.Artifact) error { return unsupported("install") }
-func (b *Backend) Remove(context.Context, string) error         { return unsupported("remove") }
-func (b *Backend) Start(context.Context, string) (port.JobResult, error) {
-	return "", unsupported("start")
-}
-func (b *Backend) Stop(context.Context, string) (port.JobResult, error) {
-	return "", unsupported("stop")
-}
-func (b *Backend) Restart(context.Context, string) (port.JobResult, error) {
-	return "", unsupported("restart")
-}
-func (b *Backend) SetEnabled(context.Context, string, bool) error { return unsupported("enable") }
 func (b *Backend) Current(context.Context, string) ([]byte, error) {
 	return nil, unsupported("read artifact")
 }
@@ -58,18 +39,18 @@ func (b *Backend) Logs(context.Context, string, int) ([]string, error) {
 }
 
 // Observe finds the service's process: an executable inside the service
-// directory or one of its monitored paths, or exactly Exec.Argv[0].
-func (b *Backend) Observe(_ context.Context, s service.Spec) (port.Observation, error) {
+// directory or one of its monitored paths, or exactly its program.
+func (b *Backend) Observe(_ context.Context, s machine.Service) (port.Observation, error) {
 	procs, err := b.Proc.Processes()
 	if err != nil {
 		return port.Observation{}, err
 	}
-	dirs := append([]string{service.TargetDir(b.Root, s)}, s.Monitor.Paths...)
+	dirs := append([]string{s.Dir(b.Root)}, s.Monitor.Paths...)
 	match := func(exe string) bool {
 		if exe == "" {
 			return false
 		}
-		if len(s.Exec.Argv) > 0 && exe == s.Exec.Argv[0] {
+		if s.Program != "" && exe == s.Program {
 			return true
 		}
 		for _, d := range dirs {

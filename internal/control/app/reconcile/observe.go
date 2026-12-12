@@ -7,8 +7,9 @@ import (
 	"path"
 	"sort"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -46,7 +47,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 	} else {
 		seen := map[string]bool{}
 		for _, n := range names {
-			if err := policy.ValidServiceName(n); err != nil {
+			if err := validate.ServiceName(n); err != nil {
 				return nil, err
 			}
 			r, ok := byName[n]

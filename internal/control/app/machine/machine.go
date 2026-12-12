@@ -5,15 +5,22 @@
 // writes the request's audit result with the daemon's exec_log seq. A
 // CTL service that stopped between its audit intent and that result
 // settles the request after a restart through plan.query (Settle).
+//
+// A request that also changes business data writes that change as a
+// pending row before its plan and applies it after (Planner.Change and
+// the module's Finisher, control/app/module); Settle applies or drops a row a stopped
+// service left, so business data and machine never disagree.
 package machine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -26,9 +33,39 @@ type Link interface {
 // Key is the idempotency key of the plan a request sends.
 func Key(requestID string) string { return "ctl:" + requestID }
 
+// Pendings is the store of pending changes.
+type Pendings = port.UnitOfWork[port.PendingRepo]
+
 // Planner sends a request's plan.
 type Planner struct {
-	Link Link
+	Link    Link
+	Pending Pendings
+	Clock   port.Clock
+}
+
+// Change sends the plan of a request that also changes business data:
+// it records data (the change, in kind's own encoding) as pending, sends
+// the plan (Apply) and, once the plan committed, has f apply the change
+// (f commits it and deletes the pending row in one transaction). A plan
+// rolled back drops the pending row; a service that stops after the plan
+// leaves the row to Settle, which applies or drops it.
+func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	if err := p.Pending.Write(c.Ctx, func(tx port.PendingRepo) error {
+		return tx.PutPending(port.Pending{RequestID: c.RequestID, Kind: kind, Data: data, CreatedAt: p.Clock.Now().Unix()})
+	}); err != nil {
+		return api.PlanStatus{}, err
+	}
+	st, err := p.Apply(c, subject, revision, steps...)
+	if err != nil {
+		if st.State == "rolled_back" {
+			if derr := p.Pending.Write(context.WithoutCancel(c.Ctx), func(tx port.PendingRepo) error { return tx.DeletePending(c.RequestID) }); derr != nil {
+				return st, fmt.Errorf("%w (and the pending change was not dropped: %v)", err, derr)
+			}
+		}
+		return st, err
+	}
+	crashpoint("commit")
+	return st, f.Finish(context.WithoutCancel(c.Ctx), c.RequestID, data)
 }
 
 // Apply sends steps as the plan of the request c is running and records
@@ -63,7 +100,10 @@ type Ledger interface {
 // AIR-INTERRUPTED. A plan the daemon has not finished
 // recovering is left for the next pass. It returns how many requests
 // are still open.
-func Settle(ctx context.Context, l Ledger, link Link, upTo int64) (open int, err error) {
+//
+// A pending change of the request is applied by the Finisher of its kind
+// when the plan committed, and dropped otherwise.
+func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[string]module.Finisher, upTo int64) (open int, err error) {
 	rs, err := l.List(ctx, 0, 0)
 	if err != nil {
 		return 0, err
@@ -94,10 +134,38 @@ func Settle(ctx context.Context, l Ledger, link Link, upTo int64) (open int, err
 		default:
 			return open + 1, qerr
 		}
+		if err := settlePending(ctx, pend, fin, r.RequestID, res.Outcome == "ok"); err != nil {
+			return open + 1, err
+		}
 		if _, err := l.Append(context.WithoutCancel(ctx), res); err != nil {
 			return open + 1, err
 		}
 		done[r.RequestID] = true
 	}
 	return open, nil
+}
+
+// settlePending applies (committed) or drops the pending change a
+// request left, if any.
+func settlePending(ctx context.Context, pend Pendings, fin map[string]module.Finisher, requestID string, committed bool) error {
+	var p port.Pending
+	err := pend.Read(ctx, func(tx port.PendingRepo) error {
+		var err error
+		p, err = tx.GetPending(requestID)
+		return err
+	})
+	if errors.Is(err, fault.NotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !committed {
+		return pend.Write(ctx, func(tx port.PendingRepo) error { return tx.DeletePending(requestID) })
+	}
+	f, ok := fin[p.Kind]
+	if !ok {
+		return fmt.Errorf("pending change of request %s: no finisher for %q", requestID, p.Kind)
+	}
+	return f.Finish(ctx, requestID, p.Data)
 }

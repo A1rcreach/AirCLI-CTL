@@ -62,7 +62,8 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类 | `internal/api`、`internal/fault` | 无（只标准库） |
-| **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{validate, layout, access, service, unit, reconcile, secretref, monitor, notify, account, sshkey, sshd, audit}` | `domain`、`fault` |
+| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref` | `fault`（secretref 另可 `validate`） |
+| **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{layout, access, service, unit, reconcile, monitor, notify, account, sshkey, sshd, audit}` | `domain`、`fault` |
 | **L2** | 端口 | 只有接口和数据类型 | `internal/port` | `domain`、`fault` |
 | **L3a** | 原语 | 对内核/总线的最薄封装 | `internal/primitive/{fsx, execx, dbusx, procfs, inotify, dirwalk}` | `fault` |
 | **L3b** | 适配器 | 实现端口，按所封装的技术命名 | `internal/adapter/*` | `port`、`domain`、`primitive`、`fault` |
@@ -117,7 +118,7 @@ root（机器侧请求）── airctl ─────────────�
 | `policy-entry` | 只有 `app/dispatch`（和 `app/authz` 自身）可调用 `Evaluate` |
 | `error-code` | `AIR-*` 字面量只在 `internal/api` |
 | `systemctl` / `shell` | 禁止 `systemctl` 字符串、`sh -c`/`bash -c`、shell + `-c` 的 argv |
-| `secret-literal` | `secret://` 只在 `domain/secretref` |
+| `secret-literal` | `secret://` 只在 `internal/secretref` |
 | `port-shape` | `port` 里不得有超过 3 条语句的函数 |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
 
@@ -237,7 +238,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | **P2 单一策略入口** | 新建 `domain/access`、`app/policy`、`app/core.Dispatcher`；删 `internal/authz`、`service.privileged/authorize`、daemon 内授权与审计；`policy_grants` 表与 `policy.grant/revoke/explain` | 每个 op 都有内置规则与资源载入器（启动自检）；AST 规则 `policy-entry` 通过；权限矩阵测试（§modules 3.6）全绿 |
 | **P3 spec 契约 + 后端** | `domain/service` 契约、`domain/unit`、`port.Backend`、`adapter/backend/systemd`、`adapter/backend/nohup`（只观测）、新 schema 的 `services` | 渲染 golden 测试；真实 systemd harness 跑 install/start/stop/uninstall；nohup 后端对写能力返回 `AIR-UNSUPPORTED` |
 | **P4 reconcile 对接 spec 契约** | `reconcile.Target` 由 spec 契约构造；`drift_state` 表；漂移→通知 | reconcile 首版的验收全部在新结构上复跑通过 |
-| **P5 secret** | `domain/secretref`、`adapter/creds`、`app/secret`、`__credexec`、审计脱敏、staging 清扫 | §modules 6 的"秘密不出现"扫描测试通过；轮换崩溃套件通过 |
+| **P5 secret** | `internal/secretref`、`adapter/creds`、`app/secret`、`__credexec`、审计脱敏、staging 清扫 | §modules 6 的"秘密不出现"扫描测试通过；轮换崩溃套件通过 |
 | **P6 monitor** | inotify 浅层监视 + 定时全量扫描、外部依赖发现、`monitor.check` | §modules 4 验收 |
 | **P7 notify** | `domain/notify`、`app/notify`、站内通道、CLI、`webui` 通知页；email 槽 | §modules 7 验收 |
 | **P8 收尾** | 重写 `docs/spec/*`、重写 `ARCHITECTURE.md`、重写手动迁移清单（含 komari-agent 专用账号与新 token）、验收套件与崩溃套件覆盖全部新写 op | `scripts/check.sh` + harness 全绿 |
@@ -321,7 +322,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 例外审批 | `app/service/approval` | `service.Approval`、`service.Approvals`、`approval.Module` | `service.run_as.*`、`service.sandbox.*` | `airctl service run-as/sandbox` | `service` |
 | 漂移 / 纠正 | `domain/reconcile`、`app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
 | 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
-| 秘密 | `domain/secretref`、`app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
+| 秘密 | `internal/secretref`、`app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
 | 通知 | `domain/notify`、`app/notify` | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
 | 访问策略（自定义角色 + 角色权限） | `app/policy` | `policy.Module`、`port.PolicyRepo`、`access.Role`、`access.Permission` | `policy.*` | `airctl policy` | — |
 | 授权求值 | `domain/access`、`app/authz` | `access.Request`、`access.Class`、`authz.Evaluator` | — | — | — |
@@ -358,8 +359,10 @@ internal/
   api/                      L0 线协议：op 表、类型、AIR-* 码、帧
   i18n/                     L0 消息目录（嵌入的 en、zh-CN）
   fault/                    L0 错误种类
+  validate/                 L0 两面共用的输入规则（名称、路径、文本）
+  secretref/                L0 两面共用的 secret:// 引用语法
   domain/                   L1 纯领域
-    access/ account/ audit/ layout/ monitor/ notify/ reconcile/ secretref/ service/ sshd/ sshkey/ unit/ validate/
+    access/ account/ audit/ layout/ monitor/ notify/ reconcile/ service/ sshd/ sshkey/ unit/
   port/                     L2 端口（按消费方拆分）
   primitive/                L3a 原语
     dbusx/ dirwalk/ execx/ fsx/ inotify/ procfs/ retry/

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Key statuses in airctl's records.

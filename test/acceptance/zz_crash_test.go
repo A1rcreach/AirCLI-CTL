@@ -177,17 +177,6 @@ func crashCases(t *testing.T) []crashCase {
 			}},
 		{api.OpServiceSetDesired, func(t *testing.T) { svcInstalled(); q("service", "set-desired", "cr", "--policy", "report") },
 			[]string{"service", "set-desired", "cr", "--policy", "apply"}, nil},
-		{api.OpReconcileApply, func(t *testing.T) {
-			svcInstalled()
-			q("service", "set-desired", "cr", "--policy", "apply")
-			if _, err := units(t).Stop(context.Background(), "cr.service"); err != nil {
-				t.Fatal(err)
-			}
-		}, []string{"reconcile", "apply", "%plan"}, func(t *testing.T, committed bool) {
-			if want := map[bool]string{true: "active", false: "inactive"}[committed]; active() != want {
-				t.Fatalf("committed=%v but unit is %s", committed, active())
-			}
-		}},
 		{api.OpServiceBackup, func(t *testing.T) { svcCreated() }, []string{"service", "backup", "cr"},
 			func(t *testing.T, c bool) {
 				if left, _ := filepath.Glob(root + "/backups/cr/.*"); len(left) != 0 {
@@ -451,8 +440,6 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 						continue
 					}
 					switch {
-					case a == "%plan":
-						a = decode[api.PlanResult](t, ok(t, "adm1", "reconcile", "plan", "cr")).ID
 					case a == "%grant":
 						a = lastGrant(t, "crg")
 					case a == "%n":
@@ -641,6 +628,69 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		if strings.Contains(drop, "MaxAuthTries "+c.value) != c.committed {
 			t.Fatalf("%s: drop-in %q, committed=%v", c.point, drop, c.committed)
 		}
+	}
+	// reconcile.apply is a CTL operation: it reaches the machine only as
+	// the plan it sends. The CTL service dies before or after that plan;
+	// Settle closes the request (interrupted with the unit still stopped,
+	// or ok with the exec_seq of the committed plan and the unit started).
+	_ = m.ResetFailed(ctx, "crapply.service")
+	q("service", "create", "crapply", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+	q("service", "install", "crapply")
+	q("service", "start", "crapply")
+	q("service", "set-desired", "crapply", "--policy", "apply")
+	defer func() {
+		q("service", "uninstall", "crapply")
+		q("service", "delete", "crapply")
+		_ = m.ResetFailed(ctx, "crapply.service")
+	}()
+	for _, c := range []struct {
+		point     string
+		committed bool
+	}{{"before", false}, {"after", true}} {
+		t.Run("reconcile.apply/"+c.point, func(t *testing.T) {
+			if _, err := m.Stop(ctx, "crapply.service"); err != nil {
+				t.Fatal(err)
+			}
+			id := decode[api.PlanResult](t, ok(t, "adm1", "reconcile", "plan", "crapply")).ID
+			if err := os.WriteFile(crashFile, []byte("ctl.plan:"+c.point), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := as("adm1", "reconcile", "apply", id, "--yes")
+			_ = os.Remove(crashFile)
+			if r.Code == 0 {
+				t.Fatalf("the request succeeded although the CTL service died at ctl.plan:%s: %s", c.point, r)
+			}
+			ctlUp()
+			var res api.DecisionRecord
+			for i := 0; i < 50 && res.Seq == 0; i++ {
+				recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
+				req := ""
+				for _, d := range recs {
+					if d.Op == "reconcile.apply" && d.User == "adm1" && d.Phase == "intent" {
+						req = d.RequestID
+					}
+				}
+				for _, d := range recs {
+					if req != "" && d.RequestID == req && d.Phase == "result" {
+						res = d
+					}
+				}
+				if res.Seq == 0 {
+					time.Sleep(200 * time.Millisecond)
+				}
+			}
+			if res.Seq == 0 {
+				t.Fatal("the open request was not settled")
+			}
+			if c.committed && (res.Outcome != "ok" || res.ExecSeq <= 0) || !c.committed && res.Code != string(api.CodeInterrupted) {
+				t.Fatalf("settled as %+v", res)
+			}
+			if want := map[bool]string{true: "active", false: "inactive"}[c.committed]; func() string { a, _ := unitState(t, "crapply.service"); return a }() != want {
+				t.Fatalf("committed=%v but crapply.service is not %s", c.committed, want)
+			}
+			_ = m.ResetFailed(ctx, "crapply.service")
+			q("service", "start", "crapply")
+		})
 	}
 	// The reconciler's automatic correction: the unit is stopped outside
 	// airctl, the CTL service's pass sends the correction and dies before

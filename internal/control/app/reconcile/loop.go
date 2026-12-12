@@ -20,10 +20,14 @@ const (
 )
 
 // TriggerKinds are the daemon events that ask for a pass: unit state and
-// unit file changes, drift of an owned object, and service record changes.
-var TriggerKinds = []string{"unit.state", "unit.job", "unit.files", "owned.drift",
+// unit file changes, drift of an owned object, a committed plan, and the
+// service record changes that move the desired state or the expected
+// facts (the kinds exactly as internal/app/service publishes them).
+var TriggerKinds = []string{"unit.state", "unit.job", "unit.files", "owned.drift", "plan.apply",
 	"service.desired", "service.installed", "service.uninstalled", "service.registered", "service.adopted",
-	"service.deleted", "service.started", "service.stopped", "service.restarted"}
+	"service.updated", "service.deleted", "service.start", "service.stop", "service.restart",
+	"service.enable", "service.disable", "service.run_as_approved", "service.run_as_revoked",
+	"service.sandbox_approved", "service.sandbox_revoked"}
 
 // Kinds are the event kinds a pass is triggered by (control/app/feed).
 func (m *Module) Kinds() []string { return TriggerKinds }

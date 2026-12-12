@@ -91,8 +91,18 @@ func TestF_SVC_8_Contract(t *testing.T) {
 	if sh.Stale || sh.Spec.Desired.Enabled == nil || !*sh.Spec.Desired.Enabled {
 		t.Fatalf("show after enable: %+v", sh)
 	}
-	if st := decode[api.ReconcileStatusResult](t, ok(t, "bob", "reconcile", "status", "ct")); st.Drifted != 0 {
-		t.Fatalf("drift after enable: %+v", st)
+	// reconcile.status is what the CTL service's last pass persisted; the
+	// daemon's events for the reinstall and the enable trigger a pass (the
+	// fallback period is minutes, so converging here proves the trigger)
+	var rs api.ReconcileStatusResult
+	for i := 0; i < 50; i++ {
+		if rs = decode[api.ReconcileStatusResult](t, ok(t, "bob", "reconcile", "status", "ct")); rs.Drifted == 0 {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if rs.Drifted != 0 {
+		t.Fatalf("drift after enable: %+v", rs)
 	}
 	ok(t, "alice", "service", "stop", "ct", "--yes")
 	ok(t, "alice", "service", "uninstall", "ct", "--yes")

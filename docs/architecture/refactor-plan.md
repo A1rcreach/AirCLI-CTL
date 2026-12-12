@@ -1,0 +1,735 @@
+# airctl 架构重构计划（控制面与数据面分离）
+
+> 日期：2026-12-12　分支：`docs/refactor-plan`（基于 `1efde62`，本地，未推送）　状态：**计划，未实施**。
+>
+> 本文分两层：
+> - **设计决定层**（第 1–14 章）：重构后系统应当是什么样、为什么。每条决定都有编号（`D-…`），并且都落到执行层的任务上。
+> - **执行任务层**（第 15–17 章）：可提交的代码修改任务（`T-…`、`P-…`），每个任务写明来源决定、文件范围、要删除的旧东西和验收标准；第 16 章是总排期。
+>
+> 十四个待决问题和七家授权调研结论**不是核对项，而是任务来源**：第 12 章写最终决定，第 3 章写授权设计，第 15 章把它们逐条转成任务。文末第 18 章是“设计决定 → 任务”对照表。
+>
+> 相关文档：`docs/architecture/daemon-spi.md`（守护进程 SPI 层，本计划第 5 章说明它在新架构中的位置以及要对它做的修改）、`architecture.md`、`modules.md`、`schema.md`、`docs/spec/*`、`docs/operations/manual-migration.md`。这些文档里与本计划冲突的段落，在对应任务里改写（第 15 章各任务的“文档”一项）。
+
+---
+
+## 0. 结论先行
+
+1. **控制面与数据面分离。** CTL 服务（`airctl.service`，专用账号运行）持有全部业务数据：账号、角色、OIDC、审计、完整服务配置、凭据元数据、SSH 公钥元数据、网关站点、监控结论、通知、系统设置；它做授权判断，把业务配置渲染成机器意图。守护进程（`airctld.service`，root）只管机器：执行意图、记账、恢复、观测。
+2. **守护进程只剩 8 张表**：`meta`、`operations`、`owned`、`services`（瘦身）、`exec_log`、`events`、`fs_items`、`fs_scans`。其余业务表全部上移到 CTL 服务自己的 SQLite。
+3. **授权重写，判断只在 CTL 服务。** 多角色取并集；`admin` 锁死；`user` 默认角色可改可重置（出厂模板只读嵌入代码 + 数据库不可变版本 + 当前生效指针）；自定义角色自由；删除 `operator` 出厂预置。借鉴 Zanzibar 的 zookie，用单调递增的授权版本号保证“撤销之后不会再按旧数据放行”。
+4. **守护进程只接两种调用方**：经链路准入的 CTL 服务，和本机 root（应急）。非 root 的本地 CLI 经 CTL 服务的 unix socket。
+5. **OIDC 三种签名算法**（EdDSA、ES256、RS256），每种算法的密钥独立管理和轮换，旧密钥验证宽限期可配（默认 10 分钟，最小 1 分钟，热生效）。
+6. **TOTP 密钥加密存储**，锁定规则可配，锁定提示继续模糊。
+7. **systemd 三统一**：有厂商原件就引用，没有就给底座 unit，改动只走 drop-in；只经 D-Bus。内置 unit 默认名：守护进程 `airctld.service`、CTL 服务 `airctl.service`、网关 `gateway-caddy.service`。
+8. **卸载收编服务时，是否重启由操作者勾选**；CLI 一律 Y/N 确认，网页两档确认。
+9. **不保留任何向后兼容**（第 13 章是硬性约束）。
+10. **前端（AirCLI-Web）是并行轨道 P-1**，与后端互不阻塞（第 11 章、第 16 章）。
+
+---
+
+## 1. 新整体架构 <a id="d1"></a>
+
+**D-1　控制面与数据面分离。**
+
+| | 控制面：CTL 服务 | 数据面：守护进程 |
+|---|---|---|
+| systemd unit | `airctl.service`（专用账号，非 root） | `airctld.socket` + `airctld.service`（root，socket 激活） |
+| 持有的数据 | 账号、会话、角色与角色版本、角色分配、OIDC 密钥与客户端、审计、完整服务配置、审批、凭据元数据、SSH 公钥元数据、网关站点、证书元数据、监控结论、通知、系统设置 | 8 张表（第 2 章）、链路 CA 与链路密钥文件 |
+| 做的判断 | 认证、授权、确认档、只读模式、业务校验、渲染 | 链路准入、机器安全底线（daemon-spi.md 第 7.3 节）、幂等、期望摘要比对 |
+| 对外 | HTTP（经网关）、本地 unix socket（非 root CLI）、远程 CLI 回环监听、OIDC 端点 | 链路（CTL 服务）、`api.sock`（本机 root） |
+| 碰机器 | 从不直接碰 | 只经 SPI（第 5 章） |
+
+为什么这样分：
+- 现在守护进程既是 root 执行者又是业务数据库的唯一持有者，业务规则的每一处缺陷都离 root 只有一步。分离之后，CTL 服务被攻破最多只能在“机器安全底线”以内改服务，拿不到 root。
+- 授权、审计、通知这些业务功能变化最快，放在非特权进程里，改起来不碰 root 代码。
+- 守护进程的意图集合小而稳定，容易做崩溃测试和契约测试。
+
+**D-1a　调用路径。**
+
+| 调用方 | 走哪条路 | 身份 |
+|---|---|---|
+| 浏览器 | 网关（Caddy）→ CTL 服务 HTTP | 会话 cookie → 账号 |
+| 外部服务 | 网关 → CTL 服务 `/api/op/*`（Bearer OIDC 访问令牌） | `sub` → 账号 |
+| 本机非 root CLI | CTL 服务的 unix socket（`/run/airctl/ctl.sock`，0666） | SO_PEERCRED uid → 绑定的账号；未绑定的 uid 拒绝 |
+| 远程 CLI | SSH 隧道 → CTL 服务的回环 TCP 监听（独立链路密钥）→ `identity login` 换会话令牌 | 会话令牌 → 账号 |
+| 本机 root CLI | 业务命令同样经 CTL 服务 socket（root 固定映射为 `admin`）；应急命令 `airctl admin …` 直连守护进程 `api.sock` | 业务侧：`admin`；应急侧：`local-root` |
+| CTL 服务 | 链路：`api.sock`（SO_PEERCRED 认 CTL 服务账号）或回环 TCP + 链路密钥，证书模块完成后加双向 TLS | `ctl-link` |
+
+`api.sock` 的权限从 0666 收紧为 0660（属主 root，属组为 CTL 服务账号的主组）：除 root 和 CTL 服务以外，本机任何进程都连不上守护进程。
+
+---
+
+## 2. 数据划分 <a id="d2"></a>
+
+**D-2　守护进程 8 张表，业务表全部上移到 CTL 服务自有的 SQLite。**
+
+### 2.1 守护进程的 8 张表
+
+| 表 | 来源 | 内容 |
+|---|---|---|
+| `meta` | 保留（内容重写） | 库结构标识、机器 ID、链路 CA 公开证书指纹 |
+| `operations` | 保留 | 机器操作日志：计划、撤销步骤、状态；启动时恢复 |
+| `owned` | **新增** | 受管机器对象：`kind`（`dropin`、`base-unit`、`file`、`cred-file`、`cert-file`、`proxy-config`、`sshd-fragment`、`ssh-segment`、`host-user`、`host-group`、`sudoers`）、`path`、`service`、期望摘要、渲染内容、偏差状态与发现时间 |
+| `services` | 保留，瘦身 | `name`、`backend`（`systemd`/`nohup`）、unit 名或 pidfile、`origin`（收编 `adopted` / 托管 `managed`）、已应用版本号（CTL 服务给的 `revision`，守护进程不解释） |
+| `exec_log` | **新增**（取代守护进程侧的 `audit`） | 每个意图先写后执行，哈希链，写不进就拒绝；链头定期经 SPI `Anchor` 写进 journald |
+| `events` | 保留，改为发件箱 | 操作提交、unit 状态变化、owned 偏差、扫描变化；CTL 服务带游标来取，确认后游标前移 |
+| `fs_items` | 由 `monitor_items` 改名 | 文件系统扫描快照条目 |
+| `fs_scans` | 由 `monitor_scans` 改名 | 扫描记录 |
+
+不存在的东西：没有 `originals` 表（厂商 unit 从不改动，见第 6 章）；`authorized_keys` 用带标记的托管块（owned `ssh-segment`），不存整份文件；链路密钥和链路 CA 是文件，不进库。
+
+### 2.2 现有 28 张表逐一归属
+
+现有表以 `internal/adapter/sqlite/sqlite.go` 为准：`1efde62` 有 27 张，主工作目录里进行中的 OIDC 提交新增了 `settings`，共 28 张。
+
+| 现有表 | 去向 | 说明 |
+|---|---|---|
+| `meta` | 守护进程保留；CTL 服务另建自己的 `meta` | 两个库各有一份，内容不同（CTL 侧存 `authz_revision`、出厂模板摘要等） |
+| `operations` | 守护进程 | |
+| `services` | **拆分**：守护进程留瘦身版；完整 spec、`kind`、`note`、制品摘要进 CTL 服务的 `services` | |
+| `events` | 守护进程（发件箱） | CTL 服务不再有事件总线以外的事件表 |
+| `monitor_items` | 守护进程，改名 `fs_items` | `category`、`service` 这类业务归类搬到 CTL 服务的监控结论里算，守护进程只存机器事实 |
+| `monitor_scans` | 守护进程，改名 `fs_scans` | |
+| `identity_accounts` | CTL 服务 | 删掉 `role` 列（改由 `policy_assignments` 表示，见第 3 章） |
+| `identity_sessions` | CTL 服务 | |
+| `identity_oidc_keys` | CTL 服务 | 带 `alg` 列，私钥密文由 CTL 服务主密钥加密（第 4 章） |
+| `identity_oidc_clients` | CTL 服务 | 带 `sign_alg` |
+| `identity_oidc_codes` | CTL 服务 | |
+| `policy_roles` | CTL 服务，重建 | 加 `builtin`、`current_version` |
+| `policy_permissions` | **删除**，由 CTL 服务的 `policy_role_versions` 取代 | 规则按不可变版本整体保存 |
+| `approvals` | CTL 服务 | |
+| `secrets`、`secret_versions`、`secret_bindings` | CTL 服务（只存元数据） | 密文文件在机器上，由守护进程写，进 owned `cred-file` |
+| `sshkeys` | CTL 服务（元数据） | 机器上只有 authorized_keys 的托管块 |
+| `gateway_sites` | CTL 服务 | |
+| `monitor_findings` | CTL 服务 | 由 CTL 服务根据 `events` 和 `fs_items` 得出 |
+| `notifications`、`notification_reads`、`notification_deliveries` | CTL 服务 | |
+| `audit` | CTL 服务 | 业务审计；守护进程侧是 `exec_log` |
+| `settings` | CTL 服务 | 系统设置（`airctl system settings`），OIDC 宽限期、登录锁定规则都在这里 |
+| `users`、`groups` | 拆分：机器上的存在由守护进程 owned（`host-user`、`host-group`）记；`kind`（human/bot/system）这类业务标签进 CTL 服务的 `host_users`、`host_groups` | |
+| `drift_state` | **删除** | 偏差由 owned 的偏差状态表示；“要不要纠正”由 CTL 服务按服务配置决定 |
+
+用户列出的“上移 20 张”是：`identity_*` 5 张、`policy_*` 2 张、完整 `services` 规格、`approvals`、`secrets*` 3 张、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications*` 3 张、`audit`、CTL 服务自己的 `meta`。核实代码后另有 `settings`、`users`、`groups` 三张也归 CTL 服务（部分），`drift_state` 删除，归属如上表。
+
+### 2.3 CTL 服务自有库
+
+- 路径 `/var/lib/airctl/ctl.db`，由 `airctl.service` 的 `StateDirectory=airctl` 建目录（0700，属主 CTL 服务账号），库文件 0600。WAL、`synchronous(FULL)`、单连接写，与守护进程库相同的打开参数。
+- 没有 schema 版本、没有迁移：新库按 DDL 直接建，旧库部署时手工处理。
+- 新表（除上面上移的以外）：`policy_role_versions`、`policy_assignments`、`host_users`、`host_groups`、`event_cursor`（取件游标）、证书模块的 `certs`。
+
+---
+
+## 3. 授权模块重新设计 <a id="d3"></a>
+
+**D-3　授权判断只在 CTL 服务做，按本章设计重写。** 对应第 12 章的决定 1、2、3、6（确认档元数据），执行任务组见第 15.2 节（`T-20`～`T-29`）。
+
+### 3.1 调研：七家怎么做 <a id="d3-1"></a>
+
+调研分两轮：第一轮看五个维度（权限模型、多角色组合、默认角色、防提权与误操作、一致性与缓存）；第二轮专看“默认角色可改可重置”。第二轮的逐家结论原样来自本次通话里发出的调研卡片；第一轮的细节在本子任务里无法读取父会话，按各系统公开文档整理。
+
+| 系统 | 权限模型 / 多角色 | 默认角色怎么重置 | 默认权限放在哪 | 防误操作 / 防提权 | 一致性、缓存 |
+|---|---|---|---|---|---|
+| Kubernetes RBAC | 只有允许规则，主体的权限是所有绑定的并集；聚合 ClusterRole 用标签把小角色合进大角色 | API 服务器每次启动补回默认 ClusterRole 缺的权限和默认 Binding 缺的主体，不删多出来的；注解 `rbac.authorization.kubernetes.io/autoupdate: "false"` 可关掉；`kubectl auth reconcile --remove-extra-permissions` 对齐清单 | 写在 API 服务器程序里 | 防提权：只能授出自己已有的权限，否则要有 `escalate`/`bind` 动词 | 授权器读 informer 缓存，撤销有短暂延迟 |
+| AWS IAM | 显式拒绝优先，其次允许，默认拒绝；多策略合并求值 | 客户托管策略每改一次生成新版本（最多 5 个），把旧版本“设为默认版本”就是回滚，立即生效；没有“恢复出厂”；内联策略无版本 | AWS 托管策略由 AWS 维护，用户只能挂不能改 | 策略模拟器（未挂上的策略也能测）、权限边界 | 最终一致，改动传播有延迟 |
+| Google Cloud IAM | 角色是权限集合，允许策略绑定成员；多绑定取并集 | 预定义角色不能改，由 Google 更新；自定义角色无版本无重置，只能停用或删除后恢复（恢复期限本次未查到） | Google 维护，etag 固定为 `AA==` | 读到 etag 再写，对不上就失败（并发控制）；从预定义角色复制出的自定义角色与原角色从此无关 | 最终一致 |
+| HashiCorp Vault | 策略按路径授能力，令牌上的多条策略取并集；`deny` 优先 | 没有重置：`default` 策略不能删但能随便改，Vault 永不覆盖；`root` 不能改不能删 | 程序里，初始化时写入，之后归用户 | 审计设备全部失败就拒绝请求；建令牌可 `-no-default-policy` | 策略即时生效 |
+| Open Policy Agent | 没有内置角色，全看策略代码 | 没有回滚命令，让 bundle 服务器重新下发旧版本；bundle 带 revision；`persist` 只为离线启动 | 策略代码和数据，可进 Git、可签名 | 代码评审、测试、签名；决策日志记下 bundle revision | 每个决策可追溯到 bundle revision |
+| Casbin | 模型文件 + 策略存储，`g` 规则做角色继承 | 无内置重置，自己换回默认策略再 `LoadPolicy()` | 模型文件和策略存储（CSV 或数据库） | 无内置保护；`EnforceEx` 返回命中的规则，可用来试判 | 内存中的策略，需要自己重新加载 |
+| Zanzibar / SpiceDB / OpenFGA | 关系元组 + 命名空间配置，角色之间是关系包含（member 包含 viewer），不复制 | OpenFGA：授权模型不可变，每写一次得到新 ID，生产固定 ID，回滚就是把 ID 改回旧的（关系数据本身无版本）；SpiceDB `WriteSchema` 整体替换并挡住破坏类型安全的修改（有无内置历史本次未查到）；Zanzibar 有关系变更 changelog，论文未写配置怎么回滚 | 模型 / schema | OpenFGA 建议影子检查：新旧模型同时判断，对比后再切换 | **zookie**（见 3.3） |
+
+### 3.2 借鉴清单 <a id="d3-2"></a>
+
+| 借鉴 | 来源 | 在 airctl 里怎么用 | 落到任务 |
+|---|---|---|---|
+| 只有允许规则，多绑定取并集 | K8s RBAC、GCP IAM、Vault | 账号可挂多个角色，权限取并集；不做用户可配置的 deny | `T-20` |
+| 默认角色由代码定义 | K8s RBAC（程序内默认）、AWS 托管策略、GCP 预定义角色 | `user` 的出厂模板嵌入代码、只读；`admin` 完全在代码里、锁死 | `T-21`、`T-25` |
+| 不可变版本 + 指针，“设为默认版本”即回滚 | AWS 客户托管策略版本、OpenFGA 不可变模型 ID | `policy_role_versions` 只追加，`policy_roles.current_version` 是指针 | `T-22` |
+| 写入带版本号，对不上就拒绝 | GCP etag | 修改、重置、回滚都必须带 `--expect-version` | `T-22` |
+| 默认变化时不偷偷改用户的配置 | Vault 永不覆盖（对照 K8s 启动补齐） | 升级带来新出厂默认时只通知、不自动补 | `T-23` |
+| 防提权：不能授出自己没有的权限 | K8s RBAC escalate 检查 | 改角色、分配角色前检查操作者自己是否持有这些权限 | `T-27` |
+| 改前看差异、只试不写 | K8s `auth reconcile`、AWS 策略模拟器、OpenFGA 影子检查 | 差异预览、`--dry-run`、影响账号数 | `T-27` |
+| 判定可解释 | Casbin `EnforceEx`、AWS 策略模拟器 | `policy explain` 返回命中的角色、角色版本和规则，或拒绝原因 | `T-28` |
+| 决策记下所用的策略版本 | OPA 决策日志的 bundle revision | 审计每条记录 `authz_revision` 和命中的角色版本 | `T-28` |
+| 角色之间“包含”而不是复制 | Zanzibar 关系包含、Casbin `g` 继承 | **不采用**：角色之间不做继承，权限并集已够用，继承会让“重置 user”影响到其他角色 | — |
+| 一致性令牌 | Zanzibar zookie | 单调递增的授权版本号（3.3） | `T-26` |
+| 审计失败就拒绝 | Vault 审计设备 | 两层审计都失败即拒绝（第 8.2 节） | `T-12`、`T-13` |
+
+### 3.3 Zanzibar zookie 与 airctl 的授权版本号 <a id="d3-3"></a>
+
+**它解决什么。** Zanzibar 论文里的“新敌人”问题：先把 Bob 从文档的可见列表里移除，再往文档里加新内容。如果检查权限时用的是撤销之前的旧快照，Bob 就会看到撤销之后才加的内容，也就是被误放行。根源是“判断所用的数据”可能比“刚刚完成的撤销”更旧。
+
+**机制。** 写入关系（ACL 变更）时，Zanzibar 返回一个 zookie，里面编码了这次写入的全局时间戳。客户端把 zookie 和受保护的内容存在一起；之后检查权限时带上它，Zanzibar 保证用**不旧于该时间戳**的数据判断，否则等待或拒绝。这样既能用缓存和副本提速，又不会因为数据太旧而误放行。
+
+**airctl 怎么借鉴。**
+- CTL 服务库的 `meta` 里有一个 `authz_revision`（64 位整数，只增不减）。下列变更在**同一个事务里**把它加一：角色版本的发布（修改、重置、回滚）、角色的创建和删除、角色分配的增减、账号停用或删除、账号与主机账号的绑定和解绑。
+- 每次授权判断都在一个读事务里读出当前 `authz_revision`，用同一个快照里的角色、版本和分配求值。
+- 写操作的回复里带上判断时的 `authz_revision`；变更授权数据的操作回复里带上变更后的新值。
+- 审计每条记录带 `authz_revision` 和命中的角色版本（`user@7` 这种写法），事后能复现“当时按哪一版权限放行或拒绝”。
+
+**单机单库 SQLite 下哪些天然满足、哪些要显式做。**
+
+| 方面 | 天然满足吗 | 说明 |
+|---|---|---|
+| 判断时读到最新的授权数据 | 是 | 只有一个 SQLite 库、一个写连接；WAL 模式下，提交后开始的读事务一定看得到这次提交。不需要客户端回传 zookie |
+| 一次判断内部的一致性 | 是，但要显式用一个读事务 | 角色、版本、分配必须在同一个读事务里读，否则可能拼出两个版本的混合体（`T-26` 的测试覆盖） |
+| 网页会话 | **要显式做** | 会话里只存账号名，不存角色或权限；每个请求重新判断。禁止为了快把权限放进会话或 cookie |
+| OIDC 访问令牌 | **要显式做** | 令牌里只有 `sub`，不放角色或权限声明；CTL 服务每次按 `sub` 重新判断，撤销立即生效 |
+| 长连接（日志跟随、事件流） | **要显式做** | 连接建立时记下 `authz_revision`；每推一条消息前比较，版本变了就重新判断，不再有权限就断开 |
+| 守护进程 | **要显式做** | 守护进程不做授权、不缓存任何授权结果；它只看链路调用方是 `ctl-link` 还是 `local-root` |
+| 授权缓存 | 不做 | 本机单库求值很便宜；缓存是“新敌人”问题的来源，所以不做（D-3 的“不做授权缓存”） |
+
+### 3.4 角色模型 <a id="d3-4"></a>
+
+| 角色 | 是什么 | 可改 | 可删 | 存在哪 |
+|---|---|---|---|---|
+| `admin` | 全部权限 | 否（锁死） | 否 | 只在代码里；库里 `policy_roles` 有一行 `builtin=1` 只为外键和分配，没有版本行 |
+| `user`（原 `member`） | 默认角色：出厂内容是公开读和本人资源 | 是（按版本） | 否 | 出厂模板在代码里；生效内容在 `policy_role_versions` |
+| 自定义角色 | 管理员自由创建 | 是（按版本） | 是（还有分配时拒绝） | `policy_role_versions` |
+
+- **删除 `operator` 出厂预置**：建库时不再种任何自定义角色。需要运维角色时管理员自己建。
+- **多角色并集**（第 12 章决定 2）：`policy_assignments(account, role)`；一个账号可以挂多个角色，权限是它们当前生效版本的并集。没有任何角色的账号只有“本人资源”（`SelfOrAdmin` 类的本人部分）。
+- **操作类别**：`AdminOnly`（只有 `admin` 能做，任何其他角色——包括 `user` 和自定义角色——都不能加进去）、`Internal`（只能由守护进程内部或链路使用，任何角色都不能加）、`ServiceOp`、`SelfOrAdmin`、`Public`。往非 admin 角色里加 `AdminOnly` 或 `Internal` 操作的请求，直接以 `AIR-INVALID` 拒绝，代码里写死。
+- **选择器只做精确匹配**：服务名列表、服务种类列表、`plain_only`；不支持通配符和正则。
+- **不做用户可配置的 deny 规则。**
+
+### 3.5 `user` 角色可改可重置：不可变版本 + 指针 <a id="d3-5"></a>
+
+（第 12 章决定 3；任务 `T-21`、`T-22`。）
+
+- **出厂模板只读嵌入代码**：`control/domain/policy` 里定义 `user` 的出厂规则和它的内容摘要（规则规范化 JSON 的 sha256）。不进数据库，不能被改。
+- **数据库不可变版本**：`policy_role_versions(role, version, rules, digest, source, factory_digest, created_by, created_at)`，主键 `(role, version)`，只插入、从不更新或删除。`source` 取 `factory`（建库时）、`edit`、`reset`、`rollback`。
+- **当前生效指针**：`policy_roles.current_version`。
+- **修改** = 追加一个新版本并把指针指过去；**重置** = 把出厂内容发布为一个新版本（`source=reset`）；**回滚** = 把指针指回某个旧版本（同时追加一条 `source=rollback` 的版本记录，内容复制旧版本，保证“指针变化”本身也在版本历史里可见）。
+- **并发**：修改、重置、回滚都必须带 `expect_version`（CLI `--expect-version N`，网页自动带上页面加载时的版本），和当前指针不符就 `AIR-CONFLICT`。
+- 三种动作都增加 `authz_revision`，都写审计（旧版本号与摘要、新版本号与摘要、来源）。
+- 命令：`airctl policy role show NAME`、`policy role history NAME`、`policy role edit NAME --expect-version N …`、`policy role reset user --expect-version N`、`policy role rollback NAME --to M --expect-version N`，都支持 `--dry-run`。
+
+### 3.6 升级带来新出厂默认：只提示，不自动补 <a id="d3-6"></a>
+
+（第 12 章决定 3；任务 `T-23`。）
+
+- CTL 服务启动时比较代码里 `user` 出厂模板的摘要和 `meta.factory_digest.user`。不同就发一条通知（受众 `admins`，去重键 `policy.factory.user:<新摘要>`），内容是出厂规则的差异（多了哪些操作、少了哪些操作），并提示可以用 `policy role reset user` 采用新默认。然后更新 `meta.factory_digest.user`。
+- **无论 `user` 当前是不是出厂内容，都不自动改动生效版本。**
+- 为什么不学 K8s 的启动补齐：K8s 补齐的前提是“默认角色的规则归系统管”，用户扩展走聚合的另一个角色；而 airctl 明确让管理员改 `user` 本身，自动补齐会悄悄放大权限（新操作在管理员不知情时进入所有账号），而且只补不删，管理员收紧过的权限也可能被补回来。
+- 为什么不完全学 Vault 的永不覆盖：Vault 不告诉用户默认变了，管理员只能自己去比对。airctl 保留“永不覆盖”，再加上通知和差异，加上一键重置。
+
+### 3.7 改前差异、dry-run、防提权 <a id="d3-7"></a>
+
+（任务 `T-27`。）
+
+- **差异预览**：修改、重置、回滚、角色分配之前，先算出新旧规则差异（多出和减少的操作 × 选择器），以及受影响的账号数。网页先展示差异再确认（高危，按住）；CLI 打印差异后 Y/N。
+- **`--dry-run`**：只算差异和影响，不写库，不增加 `authz_revision`，写一条 `outcome=dry-run` 的审计。
+- **防提权**：操作者要把某个权限放进角色或把某个角色分配给账号，自己必须已经持有这些权限（`admin` 自然满足）。不满足时返回 `AIR-DENIED`，拒绝原因写清缺哪些权限。
+
+### 3.8 explain 与审计 <a id="d3-8"></a>
+
+（任务 `T-28`。）
+
+- `airctl policy explain [--subject 账号] OP [资源]`：返回允许或拒绝、所用的 `authz_revision`、命中的角色和角色版本、命中的规则；拒绝时给出原因（`no-role`、`class-admin-only`、`selector-mismatch`、`account-disabled` 等固定词）。网页的按钮可用状态也用它（第 11 章）。
+- 审计每条记录新增 `authz_revision`、`roles`（命中的“角色@版本”列表）、`reason`（拒绝原因，固定词）。
+
+### 3.9 授权放在哪：调用方与边界 <a id="d3-9"></a>
+
+- 只有 CTL 服务做授权判断（第 12 章决定 1）。守护进程只接受链路准入的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认识账号和角色。
+- 本机 CLI：root 的业务命令经 CTL 服务 socket，固定映射为 `admin`（决定 4：root 不是账号，不能网页登录）；非 root 按 SO_PEERCRED 的 uid 找绑定账号，未绑定拒绝（决定 5）。
+- 确认档（`none`/`click`/`hold`）仍然写在操作表里，由 CTL 服务校验（第 7 章）。
+
+---
+
+## 4. 身份：OIDC 与 TOTP <a id="d4"></a>
+
+### 4.1 OIDC 三种签名算法 <a id="d4-1"></a>
+
+**D-4　OIDC 签名支持 EdDSA（Ed25519）、ES256（P-256）、RS256（RSA 3072 位）。**（第 12 章决定 7；任务 `T-40`。）
+
+- JWKS（`/oidc/jwks`）列出三种算法当前在用的密钥和仍在宽限期内的旧密钥，每把带 `kid`、`alg`、`use=sig`。发现文档的 `id_token_signing_alg_values_supported` 列出三种。
+- 每个 OIDC 客户端登记时选签名算法（`sign_alg`，默认 EdDSA）；授权码流程和客户端凭据流程都按客户端的算法签名，验签按令牌头的 `kid` 找密钥并核对 `alg` 一致（拒绝 `none` 和算法不符）。
+- **每种算法的密钥独立管理**：`identity_oidc_keys` 带 `alg`；`airctl identity oidc key rotate --alg ES256` 只轮换这一种。
+- 主工作目录里进行中的提交已经按这个设计在守护进程里实现（表 `identity_oidc_keys.alg`、`identity_oidc_clients.sign_alg`）；本计划的执行任务是把它迁入 CTL 服务并改用 CTL 服务主密钥加密（4.3）。
+
+### 4.2 轮换宽限期可配 <a id="d4-2"></a>
+
+**D-5　旧签名密钥的验证宽限期可配。**（第 12 章决定 8；任务 `T-41`。）
+
+- 系统设置 `identity.oidc.rotation_grace_seconds`：默认 600（10 分钟），最小 60（1 分钟），最大 86400。
+- 存在 CTL 服务的 `settings` 表，与 `airctl system settings` 同一套；改动即时生效，不重启：清扫与 JWKS 每次都读当前设置（读事务内），不在启动时缓存。
+- 链路密钥热加载的 30 秒宽限期**保持固定**（设计决定，见第 17 章 R-9）。
+
+### 4.3 CTL 服务主密钥与 systemd-creds <a id="d4-3"></a>
+
+**D-6　OIDC 私钥和 TOTP 密钥用 CTL 服务主密钥加密入库；主密钥是 systemd-creds 密文，启动时经 `LoadCredentialEncrypted` 解密交给 CTL 服务。**
+
+- 问题：OIDC 私钥和 TOTP 密钥上移到非 root 的 CTL 服务后，CTL 服务不能直接用主机密钥做 systemd-creds 加解密（主机密钥只有 root 能读）；daemon-spi.md 也规定 `Creds.Open` 只给链路 CA 用。
+- 方案：安装时守护进程生成 32 字节主密钥，经 `cred.seal` 意图封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；`airctl.service` 的 drop-in 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动 CTL 服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
+- CTL 服务用主密钥做 AES-256-GCM 加密每条记录，附加数据是“表名 + 主键 + 算法”，防止把一条密文挪到另一行。
+- 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
+- 主密钥轮换：`airctl system ctl rekey`（root），重新封存新主密钥并在一个事务里重新加密全部记录，之后重启 CTL 服务（先回执再重启）。
+
+### 4.4 TOTP <a id="d4-4"></a>
+
+**D-7　TOTP 密钥加密存储，锁定规则可配，提示模糊。**（第 12 章决定 10；任务 `T-50`～`T-52`。）
+
+- `identity_accounts.totp_secret`、`totp_pending` 存主密钥加密后的密文（4.3）。
+- 系统设置 `identity.login.max_failures`（默认 5，范围 3～20）、`identity.login.lock_seconds`（默认 900，范围 60～86400），即时生效。
+- 失败回答不区分口令错还是验证码错；锁定期间的提示只说“已锁定，到某时解锁”，不说是哪一项触发的。
+- 旧的明文 TOTP 密钥不迁移：部署时让已绑定 TOTP 的账号重新绑定（manual-migration.md 写操作步骤，仅作参考说明）。
+
+---
+
+## 5. SPI 层与新架构 <a id="d5"></a>
+
+**D-8　守护进程碰机器只经 SPI；默认实现名为中性的 `host`。** 设计全文见 `docs/architecture/daemon-spi.md`（接口 `Exec`、`Files`、`AsUser`、`Units`、`UnitFiles`、`Backend`、`Processes`、`Ports`、`Accounts`、`Creds`、`Sshd`、`Proxy`、`TreeWatch`/`TreeScan`、`Containers`、`Packages`、`Anchor`，集合 `spi.Set`；默认实现 `internal/host/*`；测试替身 `testkit/hostfake`；契约测试 `spi/spitest`；archtest 规则 `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open`；只允许编译期组装或按配置在已编译实现中选择）。
+
+和新架构的关系：
+- SPI 是数据面最底下的一层：CTL 服务 → 链路 → 准入 → 分派 → `exec_log` → 意图处理器与协调（`operations`、`owned`、`events`）→ SPI → `host/*` → 原语 → 机器。
+- **记账在 SPI 之上**：8 张表由分派层和协调层写，SPI 实现不 import 存储、不碰数据库。所以替换实现不会绕过 `exec_log` 和 `operations`。
+- SPI 里没有任何业务名词，这正是控制面与数据面分离在代码层的体现。
+
+**本计划要对 daemon-spi.md 做的修改**（任务 `T-90`）：
+1. 第 0 节和全文：守护进程 unit 名写为 `airctld.socket`/`airctld.service`，CTL 服务为 `airctl.service`（第 6 章）。
+2. 第 1 节分层图：补上“非 root 本地 CLI 经 CTL 服务 socket”这条路径；`api.sock` 权限改为 0660（root:CTL 服务主组）。
+3. 第 3.7 节 `Creds`：补充 CTL 服务主密钥由 `cred.seal` 封存、经 `LoadCredentialEncrypted` 交付（第 4.3 节）；`Open` 仍只给 `app/linkca`。
+4. 第 6.2 节表格最后一行：只读原语的 `exec_log` 写失败从“只记日志，不拦截”改为**拒绝**（第 8.2 节，审计两层都失败即拒绝）。
+5. 第 7.2 节：`unit.dropin.remove` 的 `then` 明确取 `restart` 或 `none`，由 CTL 服务按操作者的勾选传入（第 7.1 节）；内置服务的 unit 名有默认值（第 6.2 节）。
+6. 第 8 节“会过时的现有段落”：补上本计划带来的改动（`policy` 整章重写、`operator` 预置删除、`member` 改名 `user`）。
+
+---
+
+## 6. systemd 三统一与内置 unit <a id="d6"></a>
+
+### 6.1 三统一原则
+
+**D-9　有厂商原件就引用；没有就给底座 unit；改动只走 drop-in。**（第 12 章决定 11；任务 `T-60`。）
+
+1. **有原件引用**：unit 已有厂商片段（`/usr/lib/systemd/system`、`/lib/systemd/system` 等）就不写整份 unit，原件一个字节都不碰。
+2. **没原件给底座**：写最小底座 unit 到 `unit_dir`，首行 `# airctl base unit`，保留 `[Install] WantedBy=multi-user.target`（systemd 257 上只有 drop-in 没有片段时服务加载不起来）。
+3. **改动只走 drop-in**：`<服务>.service.d/50-airctl.conf`；drop-in 里不加 `ExecReload`。
+- 只经 D-Bus `org.freedesktop.systemd1` 管理和读取，不解析 `systemctl` 文本；外部程序只经 `execx` 固定 argv，不用 `sh -c`。
+- 底座 unit 和 drop-in 都进 owned（`base-unit`、`dropin`），偏差由 owned 发现。
+
+### 6.2 内置 unit 默认名
+
+**D-10　内置 unit 有默认值，配置可覆盖。**（第 12 章决定 13；任务 `T-61`～`T-63`。）
+
+| 角色 | 默认 unit | 配置项 | 说明 |
+|---|---|---|---|
+| 守护进程 | `airctld.socket`、`airctld.service` | 无（由 `admin install` 写入，固定名） | 由 `airctl.socket`/`airctl.service` 改名；与 README、代码注释里已经在用的进程名 `airctld` 一致 |
+| CTL 服务 | `airctl.service` | `web.ctl_unit`（默认 `airctl.service`） | 改名后不再与守护进程重名 |
+| 网关 | `gateway-caddy.service` | `gateway.unit`（默认 `gateway-caddy.service`） | 按三统一：系统里没有这个名字的厂商原件，所以 airctl 写底座 unit（运行发行版的 caddy 程序，配置文件路径来自 `gateway.config`）再加 drop-in；发行版自带的 `caddy.service` 部署时手工停用 |
+
+- 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctl.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若 CTL 服务默认也叫 `airctl.service` 而守护进程不改名，两者冲突。按用户口径解读并已确认：守护进程改名为 `airctld`。
+- `web.ctl_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
+
+---
+
+## 7. 卸载与确认交互 <a id="d7"></a>
+
+### 7.1 卸载收编服务：勾选式确认是否重启
+
+**D-11**（第 12 章决定 12；任务 `T-70`。）
+
+- 卸载收编服务 = 删除 airctl 的 drop-in、daemon-reload；**是否按厂商配置重启由操作者选择**，不再总是重启。
+- 网页：卸载对话框里一个勾选框“卸载后按厂商配置重启服务”，**默认不勾**；对话框说明不重启时，正在运行的进程仍带着 airctl 的配置，直到下次重启。
+- CLI：`airctl service uninstall NAME [--restart|--no-restart]`；两个参数都没给且在终端里，就问“卸载后按厂商配置重启服务？[y/N]”；不在终端里又没给参数，报错退出（不猜）。
+- 托管服务（airctl 的底座 unit）卸载仍是停止、禁用、删除底座和 drop-in，没有勾选项。
+- CTL 服务把选择作为 `unit.dropin.remove` 的 `then = restart | none` 传给守护进程。
+
+### 7.2 确认：CLI 统一 Y/N，网页两档
+
+**D-12**（第 12 章决定 6，用户当场确认；任务 `T-71`、`T-72`。）
+
+- 网页：高危操作按住确认（`hold`），普通写操作点击加确认气泡（`click`），读操作 `none`。网页请求必须带 `confirm = "<档>:<操作>"`，与操作表一致才执行。
+- CLI（本地和远程）：所有写操作统一 `[y/N]`，`--yes` 跳过；不套用网页的两档，也不要求输入操作名。
+- 只读模式 `web.read_only` 只对网页请求生效。
+- 主工作目录的 `fc4b936` 已经是这个行为；执行任务是验证并保留，并把它迁到 CTL 服务（确认档的校验点从守护进程分派器移到 CTL 服务）。
+
+---
+
+## 8. 证书与审计 <a id="d8"></a>
+
+### 8.1 证书模块的拆分
+
+**D-13**（任务 `T-80`～`T-82`。）
+
+| 部分 | 放在哪 | 理由 |
+|---|---|---|
+| 链路 CA、CTL 服务客户端证书签发与吊销、链路准入（双向 TLS 的服务端验证） | 守护进程（`app/linkca`） | 准入是守护进程的信任根，不能交给被它验证的一方 |
+| 站点证书元数据（名字、域名、签发者、有效期、指纹）、ACME 账号与签发流程、到期提醒 | CTL 服务（`control/app/cert`、表 `certs`） | 业务数据；到期提醒复用通知 |
+| 证书文件与私钥密文落盘、网关 unit 的 drop-in（`LoadCredentialEncrypted`）、Caddy 配置加载 | 守护进程（`file.put`、`cred.seal`、`unit.dropin.apply`、`proxy.apply`） | 都是机器动作 |
+
+- 私钥只在 CTL 服务内存中短暂存在（ACME 签发时生成），立即经 `cred.seal` 封存；`ctl.db`、审计、日志里都没有私钥。网关站点只按名字引用证书。
+- 远程 CLI 与跨网络链路在双向 TLS 落地之后才允许监听非回环地址（第 12 章决定 9）。
+
+### 8.2 审计两层都失败即拒绝
+
+**D-14**（任务 `T-12`、`T-13`。）
+
+- CTL 服务：每个请求（读和写）先写审计意图，写不进就拒绝（`AIR-INTERNAL`，审计不可用），什么都不做；完成后写结果。
+- 守护进程：每个意图先写 `exec_log`，写不进就拒绝；只读的 `state.*` 也一样（修改 daemon-spi.md 第 6.2 节）。
+- 两层各自有哈希链，链头定期写进 journald；`request_id` 把两层的记录对上。
+- 启动时为悬空意图补一条“进程在结果写入前停止”的结果。
+
+---
+
+## 9. 设计模式的使用 <a id="d9"></a>
+
+只在能解决具体问题的地方用，下面每条都写清用在哪、为什么值得。
+
+| 模式 | 用在哪 | 为什么值得 |
+|---|---|---|
+| 纯函数渲染 | CTL 服务里：服务配置 → unit drop-in 与底座 unit 全文；网关站点 → Caddy 配置；sshd 片段；authorized_keys 托管块 | 输入相同输出就相同，可以对渲染结果做快照测试；渲染结果的摘要就是 owned 的期望摘要，偏差判断不用再读业务配置 |
+| 适配器 | `host/*` 对 SPI；`host/caddy` 对 `Proxy`（Caddy 只是一个适配器）；CTL 服务的 `control/adapter/sqlite` 对仓库端口 | 隔离第三方技术：换反向代理、换存储只换一个包 |
+| SPI | 守护进程与机器之间（第 5 章） | 让“替换实现也必须记账”由结构保证，而不是靠自觉 |
+| 事件发件箱 | 守护进程 `events` + CTL 服务的取件游标（`event_cursor`） | 状态变化与事件写在同一个事务里，不会出现“改了但没通知”；CTL 服务宕机后按游标补取，不丢事件 |
+| 工作单元（`UnitOfWork`） | 两个库的应用层都只拿到作用域化的工作单元（`port.UnitOfWork[R]`），看不到整库 | 模块只能改自己拥有的表；跨表原子提交在一个事务里 |
+| 日志与恢复（`operations` + `Recoverer`） | 守护进程的每个机器改动：先写计划，副作用之前先写撤销步骤 | kill -9 后启动即可恢复到一致状态；崩溃测试按操作 × 状态点覆盖 |
+| 先回执再重启（`SelfRestart`） | `system.ctl.restart`、`gateway.restart`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
+| 命令对象（`journal.Change`，改名后在 `app/oplog`） | 跨对象的原子改动（删服务连带删审批对应的 drop-in） | 一次提交、一次恢复 |
+| 幂等键 + 期望摘要（乐观并发） | 链路信封；角色版本的 `expect_version` | CTL 服务重试不会做两遍；并发修改不会互相覆盖 |
+
+明确不用的：插件式运行时加载（Go plugin、dlopen）、通用事件总线跨进程、ORM、依赖注入框架。
+
+---
+
+## 10. 零侵入与非侵入设计点 <a id="d10"></a>
+
+| 设计点 | 方式 | 说明 |
+|---|---|---|
+| 收编服务只加 drop-in | 不改厂商原件 | 卸载即删 drop-in，厂商行为完整回来；没有 `originals` 表 |
+| authorized_keys 托管块 | 标记段 | 只替换 airctl 的标记段，用户手写的其他行原样保留 |
+| sshd 片段 | 独立片段文件 | 不改 `sshd_config` 主文件 |
+| sudoers | `/etc/sudoers.d/` 下独立文件 | 不改主文件 |
+| 网关与 Caddy 不持凭证 | 站点只按名字引用证书；私钥经 `LoadCredentialEncrypted` 交付 | 网关配置泄露不等于私钥泄露 |
+| unit 名配置注入 | `web.ctl_unit`、`gateway.unit` 有默认值、可覆盖 | 代码里不写死部署细节 |
+| SPI 实现的选择 | 组合根编译期组装；后端按配置名从已编译实现中选 | 业务代码不知道具体实现 |
+| 机器安全底线 | `domain/machine` 的白名单，不依赖业务 | CTL 服务怎么变，守护进程的底线不变 |
+| 模块之间 | 端口接口 + 模块契约（拥有的仓库、提供、订阅） | 模块之间不 import 彼此 |
+| 控制面与数据面 | 只经链路意图协议（`internal/api`） | 两边的代码树互不 import（archtest 规则） |
+| 前端 | 只经 CTL 服务 HTTP API 和契约指纹 | 前端仓库不 import 后端代码 |
+
+---
+
+## 11. 前端并行 <a id="d11"></a>
+
+**D-15　前端是独立仓库 `/workspace/programs/AirCLI-Web`，与后端完全并行，没有先后依赖。**（任务组 P-1，第 15.9 节。）
+
+- **第一阶段只做基础层**：
+  - 设计 token：色板（品牌色航迹青 `#3dd6e6` 与暗色主题，来自 `docs/design/brand.md`、`dark-theme.md`）、字体层级、间距、圆角与阴影、动效参数（时长、缓动，尊重 `prefers-reduced-motion`）；
+  - 基础组件：按钮、输入框、卡片、布局容器、对话框、按住确认按钮、确认气泡、勾选框、表格、空状态；
+  - app-shell：视口固定外框，各区域独立滚动；
+  - 模块骨架与目录结构。
+- 视觉标准：“非常惊艳”。基础层的完整设计文档经用户确认之后，才开始做业务页面。
+- **接口契约在哪里约定**：
+  - CTL 服务 HTTP API（`/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}` 等）；类型与操作表由 `tools/apigen` 生成 `contract.json` / `contract.ts` 和内容指纹，构建时、CTL 服务启动时、页面连接时校验指纹，不一致就拒绝（不设版本号）。
+  - 插件：沙箱 iframe（不带 `allow-same-origin`）、每个插件独立 CSP、`postMessage` 桥、清单里的操作白名单，插件清单也带内容指纹，宿主和桥各查一次。
+- **前端依赖后端的能力**：`policy.explain`（按钮可用状态与拒绝原因）、操作表里的确认档元数据（`none`/`click`/`hold`，随契约导出）、只读模式（`system.status` 与会话信息里带 `read_only`）、卸载勾选项（第 7.1 节）、角色版本与差异预览（第 3.7 节）。这些在后端相应步骤里提供；在提供之前，前端基础层用契约里的类型和假数据开发，互不阻塞。
+
+---
+
+## 12. 十四个待决问题的最终决定 <a id="d12"></a>
+
+所有条目统一遵守“不保留任何向后兼容”（第 13 章）。“任务”列指向第 15 章。
+
+| # | 原决定（提交） | 最终状态 | 设计章节 | 任务 |
+|---|---|---|---|---|
+| 1 | 授权判断放在守护进程（`7b9b1f5`） | **推翻**：授权在 CTL 服务 | [3.9](#d3-9)、[1](#d1) | `T-05`、`T-08`、`T-20` |
+| 2 | 一个账号一个角色 | **推翻**：多角色权限并集 | [3.4](#d3-4)、[3.2](#d3-2) | `T-20` |
+| 3 | 内置 `admin`/`member` 不能挂权限，建库预置 `operator` | **改为**：内置只有 `admin`（锁死全部权限）和 `user`（默认角色，可改可重置：不可变版本 + 指针，升级新默认只提示不自动补）；自定义角色自由；**删除 `operator` 出厂预置** | [3.4](#d3-4)、[3.5](#d3-5)、[3.6](#d3-6) | `T-21`～`T-25` |
+| 4 | root 不是账号、不能经网页登录 | **沿用**（用户确认按设计） | [3.9](#d3-9) | `T-08` |
+| 5 | 本机没有绑定账号的 uid 一律拒绝（`7b9b1f5`） | **沿用**；新架构下非 root 本地 CLI 经 CTL 服务 unix socket，按 uid 找绑定账号 | [1](#d1)、[3.9](#d3-9) | `T-08` |
+| 6 | 两档确认只用于网页，CLI 统一 y/N（`fc4b936`） | **用户当场确认** | [7.2](#d7) | `T-71`、`T-72` |
+| 7 | OIDC 签名只支持 EdDSA（`78dc737`） | **改为** EdDSA / ES256 / RS256 | [4.1](#d4-1) | `T-40` |
+| 8 | 旧签名密钥验证 10 分钟（硬编码） | **改为**可配：默认 10 分钟，最小 1 分钟，热生效 | [4.2](#d4-2) | `T-41` |
+| 9 | 远程 CLI 只监听回环，跨机器走 SSH 隧道（`fc4b936`） | **沿用**；证书模块双向 TLS 落地后再开放跨网络 | [1](#d1)、[8.1](#d8) | `T-09`、`T-82` |
+| 10 | TOTP 密钥只靠数据库文件权限保护，5 次锁 15 分钟（`fe17636`） | **改为** systemd-creds 体系加密（4.3），锁定规则可配，提示模糊 | [4.4](#d4-4) | `T-50`～`T-52` |
+| 11 | 原生服务给最小底座 unit（`48d30ce`） | **纳入** systemd 三统一 | [6.1](#d6) | `T-60` |
+| 12 | 卸载收编服务总是重启（`48d30ce`、`5d10c47`） | **改为**勾选式确认是否重启 | [7.1](#d7) | `T-70` |
+| 13 | `web.ctl_unit`、`gateway.unit` 必填无默认（`c93f1a7`、`4a0c221`） | **改为**有默认值：守护进程 `airctld.service`、CTL 服务 `airctl.service`、网关 `gateway-caddy.service`（按用户口径解读，用户已确认） | [6.2](#d6) | `T-61`～`T-63` |
+| 14 | 34 个结构性跳过没有逐条核对，修补单独提交（`7e6c72a`） | **改为**逐条核对，并 fixup 合回原提交 | [15.8](#t-skip) | `T-100`、`T-101` |
+
+授权章节的反向引用：3.2 的并集 ← 条目 2；3.4、3.5、3.6 ← 条目 3；3.9 ← 条目 1、4、5；3.3 的 zookie 借鉴服务于条目 1（授权迁到 CTL 服务之后的一致性）。
+
+---
+
+## 13. 硬性执行约束 <a id="d13"></a>
+
+**不保留任何向后兼容。** 下列约束对每个任务都成立，评审时逐条查：
+
+1. **旧表结构直接删除重建**：两个库都按新 DDL 建；代码里不出现 `ALTER TABLE` 迁移、schema 版本号或“检测旧表”的分支。
+2. **旧接口直接移除**：旧操作名、旧 HTTP 端点、旧链路帧、旧配置字段直接删除；未知字段照旧严格拒绝。
+3. **旧数据不写迁移代码**：`docs/operations/manual-migration.md` 只作部署时的参考说明。
+4. **旧命令直接替换**：例如 `identity account set-role` 由 `identity account role add/remove` 取代，旧命令不留。
+5. **无别名、无 shim、无版本标记**：不留兼容别名、转发层、带版本号的包名或类型名；一个概念一个名字（例如 `member` 全面改名 `user`）。
+6. 通用件只进 `internal/primitive/*`，不建 `common`、`utils`。
+7. 外部命令只经 `execx` 固定 argv，不用 `sh -c`；systemd 只经 D-Bus。
+8. 审计两层都失败即拒绝。
+9. 每个任务提交前 `scripts/check.sh` 全绿；需要 root 或 systemd 的用例在 harness 里跑。只本地提交，不推送、不部署、不连服务器。
+
+---
+
+## 14. 模块边界、数据流向与信任边界 <a id="d14"></a>
+
+**D-16**（任务 `T-01`、`T-04`、`T-08`、`T-90`。）
+
+```mermaid
+flowchart TD
+    subgraph U["不受信"]
+        BR["浏览器 / 外部服务"]
+        RCLI["远程 CLI（经 SSH 隧道）"]
+    end
+    subgraph L["本机非特权"]
+        LCLI["本机非 root CLI"]
+        GW["网关 gateway-caddy.service<br/>（不持凭证）"]
+    end
+    subgraph C["控制面：CTL 服务 airctl.service（专用账号）"]
+        HTTP["HTTP / ctl.sock / 远程 CLI 回环监听"]
+        AUTHN["认证：会话、OIDC、TOTP"]
+        AUTHZ["授权：角色并集、authz_revision、确认档、只读模式"]
+        BIZ["业务模块：服务配置、凭据元数据、网关站点、证书、监控结论、通知"]
+        AUD["审计（先写，失败即拒绝）"]
+        RND["纯函数渲染 → 机器意图"]
+        CDB[("ctl.db")]
+    end
+    subgraph D["数据面：守护进程 airctld.service（root）"]
+        ADM["链路准入（ctl-link / local-root）"]
+        DSP["分派：严格解码、机器安全底线、幂等键"]
+        EL["exec_log（先写，失败即拒绝）"]
+        CO["协调：operations、owned、events（发件箱）"]
+        SPI["SPI（internal/spi）"]
+        HOST["host/*"]
+        DDB[("airctl.db：8 张表")]
+    end
+    ROOT["本机 root：airctl admin …"]
+    M["机器：systemd（D-Bus）、/etc、/aircreach、passwd、Caddy 管理 socket"]
+
+    BR -->|HTTPS| GW --> HTTP
+    RCLI -->|回环 TCP + 链路密钥| HTTP
+    LCLI -->|ctl.sock，SO_PEERCRED| HTTP
+    HTTP --> AUTHN --> AUTHZ --> AUD --> BIZ --> RND
+    BIZ --- CDB
+    AUTHZ --- CDB
+    RND -->|"链路：api.sock 0660 / 回环 TCP / 双向 TLS"| ADM
+    ROOT -->|api.sock，uid 0| ADM
+    ADM --> DSP --> EL --> CO --> SPI --> HOST --> M
+    CO --- DDB
+    EL --- DDB
+    CO -.->|"events.fetch / ack（游标）"| BIZ
+```
+
+| 层 | 代码位置（目标） | 职责 | 信任 |
+|---|---|---|---|
+| 客户端 | `internal/cli`、`internal/apiclient`、AirCLI-Web | 发请求、Y/N 或两档确认的交互 | 不受信 |
+| 网关 | Caddy（`gateway-caddy.service`） | TLS 终止、反向代理到 CTL 服务 | 不持凭证、不做判断 |
+| 控制面入口 | `internal/control/server`（由 `internal/ctlservice` 改造） | HTTP、`ctl.sock`、远程 CLI 监听、OIDC 端点 | 第一道信任边界：在这里认出账号 |
+| 控制面应用 | `internal/control/app/*`、`internal/control/domain/*`、`internal/control/port`、`internal/control/adapter/sqlite` | 认证、授权、审计、业务、渲染 | 业务数据只在这里 |
+| 链路协议 | `internal/api`（意图信封、结果、错误码）、`internal/fault` | 两面之间唯一的共享代码（另加 `internal/primitive/*`） | 第二道信任边界：守护进程只认链路准入 |
+| 数据面入口 | `internal/daemon` | 监听、准入、帧 | 只有 `ctl-link` 与 `local-root` |
+| 数据面应用 | `internal/app/*`（`dispatch`、`execlog`、`oplog`、`owned`、`outbox`、`fswatch`、`linkca` 与意图处理器）、`internal/domain/machine`、`internal/port`、`internal/adapter/sqlite` | 底线检查、记账、恢复 | 第三道边界：机器安全底线 |
+| SPI 与实现 | `internal/spi`、`internal/host/*`、`internal/primitive/*` | 碰机器 | 无业务名词 |
+
+数据流向：读请求 CTL 服务 → 自己的库（必要时 `state.*` 意图读机器）；写请求 CTL 服务 → 审计意图 → 渲染 → 链路意图 → `exec_log` → `operations` → SPI → 提交 `owned` 与 `events` → 回复（含 `exec_log` seq）→ CTL 审计结果；机器变化守护进程 → `events` → CTL 服务按游标取件 → 监控结论与通知。
+
+---
+
+## 15. 执行任务清单
+
+每个任务：**来源**（设计决定或第 12 章条目）、**范围**（已用 `rg` 在 `1efde62` 核实的现有路径；“新增”表示新建）、**删除**、**验收**。所有任务的验收都隐含“`scripts/check.sh` 全绿（含 `go test -race ./...` 与 archtest）”，下面只写额外的测试与检查。新测试名是计划中的名字。
+
+### 15.1 数据拆分与两层审计（排期 ①）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-01` 控制面代码树与层规则 | D-1、D-16 | 新增 `internal/control/{domain,port,app,adapter/sqlite,server}`；`internal/archtest/layers.go`、`archtest.go` 加规则 `control-imports`（控制面不能 import `internal/app/**`、`internal/spi`、`internal/host/**`、`internal/daemon`）与 `daemon-imports`（数据面不能 import `internal/control/**`） | — | `TestLayerTable`、`TestRepositoryFollowsArchitecture`；`TestCheckerCatchesViolations` 新增正反例 |
+| `T-02` CTL 服务自有库 | D-2 | 新增 `internal/control/adapter/sqlite`（第 2.2 节归 CTL 服务的表 + `policy_role_versions`、`policy_assignments`、`host_users`、`host_groups`、`event_cursor`）；`airctl.service` 的 `StateDirectory=airctl` | — | 新增 `TestCTLSchemaFresh`（新库建表、重开不重建）；库文件 0600、目录 0700 的检查 |
+| `T-03` 守护进程 8 张表 | D-2 | `internal/adapter/sqlite/sqlite.go`、`sqlite_test.go`、`busy_test.go`；`internal/port/*` | 删除 `identity_*`、`policy_*`、`approvals`、`drift_state`、`secret*`、`groups`、`users`、`sshkeys`、`gateway_sites`、`monitor_findings`、`notification*`、`audit`、`settings` 的 DDL 与仓库代码；`monitor_items`/`monitor_scans` 改名 `fs_items`/`fs_scans` | 新增 `TestDaemonSchemaTables` 断言恰好 8 张表；`rg 'CREATE TABLE' internal/adapter/sqlite` 只出现这 8 个名字 |
+| `T-04` 链路意图协议 | D-1、D-16 | `internal/api/link.go`、`wire.go`、`ops.go`（意图信封、幂等键、期望摘要，daemon-spi.md 第 7 节） | 守护进程上的业务操作名（`service.*`、`identity.*`、`policy.*` 等）从守护进程的操作表删除 | 新增 `TestIntentEnvelopeStrict`（未知字段、未知意图拒绝）；`TestIdempotencyKey` |
+| `T-05` 业务模块搬到控制面 | 条目 1、D-1 | `internal/app/{identity,policy,authz,notify,audit,secret,service/approval,gateway,monitor,account,sshkey,settings}`、`internal/domain/{account,identity,oidc,notify,secretref,sshkey,service,gateway,monitor,audit,access}` → `internal/control/...`；`internal/adapter/{argon2id,channel,sshkeygen}` → 控制面 | 守护进程侧这些包整体删除；`domain/access` 缩成 `domain/machine.Caller` | `rg -l 'app/identity|app/policy|app/authz' internal/app internal/daemon cmd/airctl/daemon.go` 为空；`internal/testkit/world` 的对应用例迁到控制面后全部通过 |
+| `T-06` 数据面协调层 | D-2、D-8 | `internal/app/journal` → `app/oplog`；`app/reconcile` → `app/owned`；`app/event` → `app/outbox`；新增 `app/execlog`、`app/fswatch`（由 `app/monitor` 的扫描部分来） | 旧包名不留 | 崩溃套件 `test/acceptance/zz_crash_test.go` 在 harness 中全绿；新增 `TestOwnedCommitSameTx` |
+| `T-07` 发件箱与取件游标 | D-2、第 9 章 | `app/outbox`；`internal/control/app/ingest`（新增）；意图 `events.fetch`、`events.ack` | `app/event` 的进程内总线跨模块订阅 | 新增 `TestOutboxCursorResume`（CTL 服务重启后从游标补取、不重复不丢） |
+| `T-08` 入口与调用方 | 条目 1、4、5；D-1a | `internal/daemon/transport.go`、`admission*.go`；`internal/control/server` 新增 `ctl.sock`；`internal/cli/root.go` 选择连接；`internal/app/install/units.go` 的 socket 权限 | `api.sock` 0666 与“任意本地用户直连守护进程”的路径；守护进程侧按 uid 找账号的代码 | 新增 `TestDaemonRejectsNonRootNonCTL`；`TestCTLSockUnboundUIDRejected`（决定 5）；`TestRootMapsToAdminNotAccount` 与“root 网页登录被拒”（决定 4）；harness：非 root 用户连 `api.sock` 得到 EACCES |
+| `T-09` 远程 CLI 迁到控制面 | 条目 9 | `internal/cli/remote.go`、`internal/app/install/config.go` 的 `RemoteCLIConfig` → CTL 服务配置 `remote_cli`；`internal/adapter/linkkey` 的远程密钥部分 | 守护进程的 `remote_cli` 监听与配置段 | 监听地址非回环时 CTL 服务拒绝启动（测试 `TestRemoteListenLoopbackOnly`）；harness：经 SSH 隧道登录、执行一次读操作 |
+| `T-10` 删除 `airctl ui` | D-1 | `internal/webui`、`internal/cli/commands.go` 中 `ui` 命令 | 整个包与命令 | `rg -n 'webui' internal cmd` 为空 |
+| `T-11` 配置拆分 | D-1 | `internal/app/install/config.go`（守护进程 `/etc/airctl/config.json` 只留机器侧字段）、`internal/ctlservice/config.go` → `internal/control/server/config.go`（`/etc/airctl/ctl-service.json` 收入 `web.*`、`remote_cli`、OIDC） | 守护进程配置里的 `web` 业务字段、`notify_channels` | `TestParseConfigStrict`、`TestConfigValidate` 按新字段改写；旧字段出现即报未知字段 |
+| `T-12` 守护进程 `exec_log` 失败即拒绝 | D-14 | `internal/app/dispatch/dispatch.go`、`app/execlog`、`internal/adapter/journald` → 锚 `exec_log` | `dispatch.Recorder` 与“AUDIT WRITE FAILED 只记日志”的分支 | 新增 `TestExecLogFailureRefusesAll`（写和 `state.*` 读都不执行处理器）；悬空意图启动补结果的测试 |
+| `T-13` CTL 审计失败即拒绝 | D-14 | `internal/control/app/audit`、控制面分派 | — | 新增 `TestCTLAuditFailureRefuses`；每个写操作恰好一条意图 + 一条结果（`TestWriteOpsAudited` 迁到控制面） |
+
+### 15.2 授权模块重写（排期 ②）
+
+可分 6 次提交：`T-20`+`T-24` → `T-21`+`T-22` → `T-23` → `T-25`+`T-26` → `T-27` → `T-28`+`T-29`。
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-20` 多角色并集 | 条目 2；3.4 | `internal/control/app/policy`、`control/app/authz`、`control/app/identity/accounts.go`；表 `policy_assignments`；CLI `identity account role add/remove` | `identity_accounts.role` 列与索引；`identity account set-role` 命令 | 新增 `TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf` |
+| `T-21` `user` 出厂模板与版本表 | 条目 3；3.5 | `internal/control/domain/policy`（出厂模板与摘要）；表 `policy_role_versions`、`policy_roles.current_version` | `policy_permissions` 表与代码 | 新增 `TestFactoryTemplateDigestStable`、`TestVersionsImmutable`（仓库没有更新、删除版本的方法） |
+| `T-22` 修改、重置、回滚 | 条目 3；3.5 | `control/app/policy`；CLI `policy role show/history/edit/reset/rollback`；`--expect-version` | `policy grant/revoke` 命令（由 `policy role edit` 取代） | 新增 `TestResetPublishesFactoryAsNewVersion`、`TestRollbackMovesPointer`、`TestEditStaleVersionConflict`（`AIR-CONFLICT`） |
+| `T-23` 新出厂默认只提示 | 条目 3；3.6 | `control/app/policy` 启动检查、`control/app/notify` | — | 新增 `TestFactoryChangeNotifiesOnly`（生效版本不变、恰好一条去重通知、差异正确） |
+| `T-24` 删除 `operator` 预置 | 条目 3 | `cmd/airctl/daemon.go`（`sqlite.Seed{Role: install.OperatorRole, Ops: install.OperatorOps}`）、`internal/app/install/config.go`（`OperatorRole`、`OperatorOps`）、`internal/adapter/sqlite/sqlite.go`（`Seed` 与 `create` 里的种子）、`sqlite_test.go`、`internal/testkit/teststore/teststore.go`、`internal/testkit/world/world.go`、`world/policy_test.go`、`internal/app/authz/authz_test.go`、`internal/app/identity/identity_test.go`、`test/acceptance/{main_test.go,p_policy_test.go,security_test.go}`；文档 `architecture.md`、`modules.md`、`graph/*`、`manual-migration.md`；i18n：`internal/i18n/catalog/*.json` 现在没有 `operator` 文案（已核实），保持为空 | `OperatorRole`、`OperatorOps`、`Seed` 类型及其参数 | `rg -n -i operator --glob '!docs/archive/**'` 只剩自定义角色示例里的说明性文字或为空；新增 `TestFreshDBHasNoCustomRoles` |
+| `T-25` `admin` 锁死、`member` 改名 `user` | 条目 3；3.4 | `internal/domain/access/access.go`（`RoleMember`）→ 控制面 `domain/policy`；`app/policy/policy.go`、`app/identity/identity.go`、测试与 i18n 中的 `member` | `RoleMember` 与字符串 `"member"` | 新增 `TestAdminImmutable`（改、删、加规则都 `AIR-INVALID`）；`rg -n '"member"' internal` 为空 |
+| `T-26` 授权版本号（zookie 借鉴） | 3.3 | `control/adapter/sqlite`（`meta.authz_revision`）、`control/app/authz`、`control/app/policy`、`control/app/identity`；长连接 | — | 新增 `TestAuthzRevisionBumpsSameTx`、`TestEvaluateSingleSnapshot`、`TestRevokedStreamDisconnects`、`TestSessionHoldsNoPermissions` |
+| `T-27` 差异预览、dry-run、防提权 | 3.7 | `control/app/policy`、CLI、HTTP | — | 新增 `TestDryRunWritesNothing`、`TestNoEscalation`、`TestDiffImpactCount` |
+| `T-28` explain 与审计字段 | 3.8 | `control/app/authz`、`control/app/audit`；CLI `policy explain` | — | 新增 `TestExplainReasons`（每个固定拒绝原因各一例）、`TestAuditRecordsRoleVersions` |
+| `T-29` 类别约束与选择器 | 3.4 | `control/domain/policy`、操作表 | 选择器里的任何通配符支持（若有） | 新增 `TestAdminOnlyNeverInNonAdminRole`、`TestInternalNeverInAnyRole`、`TestSelectorExactMatch` |
+
+### 15.3 OIDC 三算法迁入控制面（排期 ③）
+
+主工作目录里进行中的三算法与可配宽限期会在数据拆分之前先提交（在守护进程里）；本步把它迁入 CTL 服务并按新结构落地。
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-40` 三算法 | 条目 7；4.1 | `internal/domain/oidc` → `control/domain/oidc`；`internal/app/identity/oidc.go` → 控制面；`internal/ctlservice/oidc.go` → `control/server` | 守护进程里的 OIDC 代码与表 | `TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRejectAlgMismatchAndNone`、`TestRotateOneAlgOnly` |
+| `T-41` 宽限期可配 | 条目 8；4.2 | `control/app/settings`、`control/app/identity`（清扫与 JWKS） | 常量 10 分钟 | `TestGraceDefault600Min60`、`TestGraceHotReload`（改设置后无需重启即按新值清扫） |
+| `T-42` CTL 服务主密钥 | D-6 | 意图 `cred.seal` 封存主密钥；`airctl.service` drop-in 的 `LoadCredentialEncrypted`；AEAD 用标准库，读取凭据目录的小函数放 `internal/primitive/fsx` | OIDC 私钥经守护进程 `Creds.Open` 解封的路径 | `TestSealedRowBoundToKey`（挪行解不开）；扫描测试：`ctl.db` 中无明文私钥；harness：CTL 服务启动后能签发，停掉 `LoadCredentialEncrypted` 则拒绝启动 |
+
+### 15.4 TOTP（排期 ④）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-50` 密钥加密 | 条目 10；4.4 | `control/app/identity`（TOTP）、`control/adapter/sqlite` | 明文 `totp_secret` 读写路径 | `TestTOTPSecretEncryptedAtRest`；harness：`sqlite3 ctl.db` 读出的列不是 base32 明文 |
+| `T-51` 锁定规则可配 | 条目 10 | `internal/domain/identity`（`MaxFailures`、`LockFor` 常量）→ 设置项 | 两个常量 | `TestLockoutDefaults`、`TestLockoutConfigurableBounds`、`TestLockoutHotReload` |
+| `T-52` 模糊提示（验证与保留） | 条目 10 | 登录回答与 i18n 文案 | 任何区分口令与验证码的文案 | `TestLoginFailureIndistinguishable`（口令错、验证码错、锁定的回答除解锁时间外一致） |
+
+### 15.5 systemd 三统一与 unit 改名（排期 ⑤）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-60` 三统一 | 条目 11；6.1 | `internal/adapter/unitfile`、`systemdbus`（后续 `host/systemd`）、`internal/domain/unit` 的渲染 → 控制面 | 任何写整份厂商 unit 的代码（若残留） | `TestVendorUnitUntouched`、`TestBaseUnitMarkerAndInstall`、`TestDropInOnlyPath`、`TestNoExecReloadInDropIn`；harness：systemd 257 上底座 + drop-in 能加载 |
+| `T-61` 守护进程改名 `airctld` | 条目 13；6.2 | `internal/app/install/units.go`（`SocketUnit`、`ServiceUnit`）、`internal/daemon/transport.go`、`test/acceptance/{a_release_test.go,functional_test.go,security_test.go,zz_crash_test.go}`、README、`docs/spec/*` | `airctl.socket`/`airctl.service` 作为守护进程名的一切出现 | `rg -n 'airctl\.socket'` 为空；harness：`admin install` 后 `airctld.service` active |
+| `T-62` 内置 unit 默认值 | 条目 13 | `internal/app/install/config.go`（`WebConfig.CTLUnit`、`GatewayConfig.Unit`）→ 新配置位置；`internal/app/service/builtin.go` | “缺了拒绝启动”的校验 | `TestWebSection`、`TestGatewaySection` 改为断言默认 `airctl.service`、`gateway-caddy.service` |
+| `T-63` 网关底座 unit | 6.2 | `internal/app/gateway/unit.go` → 控制面渲染 + 意图 `unit.dropin.apply`（带底座） | — | `TestGatewayBaseUnitRender`；harness：`gateway.restart` 先回执再重启 |
+
+### 15.6 卸载勾选与确认（排期 ⑥）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-70` 卸载勾选是否重启 | 条目 12；7.1 | `internal/app/service/lifecycle.go`、`origin.go`（→ 控制面）；`internal/cli/service.go`（`--restart`/`--no-restart` 与提问）；i18n `cli.cmd.airctl.service.uninstall`；意图 `unit.dropin.remove` 的 `then` | “收编单元卸载总是重启”的代码与文案（`5d10c47` 的提示） | `TestUninstallAdoptedNoRestart`、`TestUninstallAdoptedRestart`、`TestUninstallNonTTYRequiresFlag`；harness：两种选择下 unit 的 `MainPID` 变或不变 |
+| `T-71` CLI 统一 Y/N（验证与保留） | 条目 6；7.2 | `internal/cli/commands.go`、`remote.go` | 任何“输入操作名”的确认 | `internal/cli/ops_test.go` 新增 `TestEveryWriteOpPromptsYN`（本地与远程） |
+| `T-72` 网页两档与只读（验证与保留，迁到控制面） | 条目 6；7.2 | `internal/app/module/op.go`（`Confirm`）、`internal/app/dispatch/dispatch.go` 的校验 → 控制面；契约导出确认档 | 守护进程分派器中的确认档与只读检查 | `TestConfirmTable`（`internal/testkit/world/confirm_test.go`）迁到控制面后通过；新增 `TestReadOnlyWebOnly`；契约里每个写操作都有确认档 |
+
+### 15.7 证书模块（排期 ⑤ 之后、⑥ 之前，记为 ⑤′）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` |
+| `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs` | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒 |
+| `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
+
+### 15.8 34 个结构性跳过核对与 fixup（排期 ⑦） <a id="t-skip"></a>
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-100` 逐条核对 | 条目 14 | `test/acceptance/zz_crash_test.go`（跳过点：`t.Skipf("%s has no %s step (database-only operation)", …)`） | 理由不成立的跳过改成真实用例 | 一张表列出 34 条（操作 × 状态点 × 具体原因 × 是否属实）；不合理的跳过为 0 |
+| `T-101` fixup 合回原提交 | 条目 14 | `7e6c72a` 的两行分别合回：`OpSystemCTLRestart` 用例 → `c93f1a7`，`OpGatewayRestart` 用例 → `4a0c221`；先打本地备份分支，再 `git rebase -i --autosquash` | `7e6c72a` 作为独立提交消失 | 每个被改写的提交单独检出，崩溃覆盖检查与 `go test` 通过；HEAD 上 harness 全绿；给出新旧哈希对照。注意：`c93f1a7` 之后所有提交（含 `78e9e0f`、`1efde62` 以及之后的）哈希都会变，本分支 `docs/refactor-plan` 要随之 rebase 到改写后的 `1efde62` 对应提交 |
+
+### 15.9 前端并行轨道 P-1（AirCLI-Web）
+
+| 任务 | 范围 | 验收 |
+|---|---|---|
+| `P-1.1` 基础层设计文档 | `AirCLI-Web/docs/design/`：token、组件、app-shell、动效、目录结构 | 用户确认（视觉标准“非常惊艳”） |
+| `P-1.2` 设计 token | `src/styles/tokens.css` 扩展：色板、字体层级、间距、动效参数 | 令牌 lint、对比度脚本、三套主题检查 |
+| `P-1.3` 基础组件 | 按钮、输入框、卡片、布局容器、对话框、按住确认、确认气泡、勾选框 | 组件画廊；`prefers-reduced-motion` 检查 |
+| `P-1.4` app-shell 与模块骨架 | 固定外框、区域独立滚动；路由与模块目录 | 体积预算；滚动区域测试 |
+| `P-1.5` 接入契约 | 使用 `tools/apigen` 生成的 `contract.ts` 与指纹 | 指纹不一致时页面拒绝连接 |
+
+后端为前端提供的能力分别在 `T-28`（explain）、`T-72`（确认档元数据、只读模式）、`T-70`（卸载勾选）、`T-27`（差异预览）里交付；前端在此之前用契约类型和假数据开发。
+
+### 15.10 SPI 对齐与文档（排期 ⑧）
+
+| 任务 | 来源 | 范围 | 删除 | 验收 |
+|---|---|---|---|---|
+| `T-90` 修改 daemon-spi.md | D-8 | 第 5 章列出的 6 处 | 与本计划冲突的句子 | 文档评审；archtest 版本标记规则通过 |
+| `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例 |
+| `T-92` 文档改写 | 全部 | `architecture.md`、`modules.md`、`schema.md`、`graph/`（`go run ./tools/archgraph`）、`docs/spec/{api,cli,schema,systemd-dbus}.md`、`manual-migration.md`（仅参考说明：两个新库直接新建；守护进程 unit 改名的手工步骤；`caddy.service` 停用；TOTP 重新绑定；角色与分配手工重建） | 文档里的旧说法（不留两种说法） | graph 一致性测试通过；`rg -n 'airctl\.socket|set-role|operator'` 在 `docs/architecture` 与 `docs/spec` 为空 |
+
+---
+
+## 16. 实施顺序与验收（执行层总排期）
+
+```mermaid
+graph LR
+  S0[本计划] --> S1[① 数据拆分 + 两层审计]
+  S1 --> S2[② 授权重写]
+  S2 --> S3[③ OIDC 迁入控制面]
+  S3 --> S4[④ TOTP 加密]
+  S4 --> S5[⑤ systemd 三统一]
+  S5 --> S5b[⑤′ 证书]
+  S5b --> S6[⑥ 卸载勾选与确认]
+  S6 --> S7[⑦ 跳过核对 fixup]
+  S7 --> S8[⑧ SPI 对齐与文档]
+  S8 --> R[两轮自审]
+  P1[P-1 前端基础层（并行）]
+```
+
+| 步 | 包含任务 | 前置 | 提交粒度 | 验收 |
+|---|---|---|---|---|
+| 0 | 本计划 | — | 1 次（本提交） | archtest 版本标记规则通过 |
+| ① 数据拆分 | `T-01`～`T-13` | 0；主工作目录进行中的 OIDC、TOTP 提交先落地 | 约 6 次：层规则与骨架；CTL 自有库；守护进程 8 张表；链路意图与模块搬迁；入口、远程 CLI、配置拆分；两层审计 | 每次 `check.sh`；最后一次 harness 全绿（含崩溃套件）；守护进程库恰好 8 张表 |
+| ② 授权重写 | `T-20`～`T-29` | ①（授权数据在 CTL 自有库） | 6 次（见 15.2） | `check.sh`；harness：多角色、重置、回滚、撤销后立即拒绝 |
+| ③ OIDC | `T-40`～`T-42` | ①、②（令牌换账号后走新授权） | 2 次：主密钥；三算法与宽限期迁移 | `check.sh`；harness：三种算法各签发一次并验签 |
+| ④ TOTP | `T-50`～`T-52` | ③（共用主密钥） | 1～2 次 | `check.sh`；harness：绑定、登录、锁定 |
+| ⑤ systemd | `T-60`～`T-63` | ① | 2 次：三统一；改名与默认值 | `check.sh`；harness：`admin install`、三个内置 unit |
+| ⑤′ 证书 | `T-80`～`T-82` | ⑤（网关底座 unit 与 drop-in）、③（主密钥机制）。放在 ⑥ 之前，因为网页写入口要在站点 TLS 与双向 TLS 链路之后才对外开放；放在 ⑤ 之后，因为证书交付依赖 drop-in 与 `LoadCredentialEncrypted` | 3 次 | `check.sh`；harness：链路双向 TLS、站点证书热加载 |
+| 两层审计 | `T-12`、`T-13`（在 ① 内） | — | — | 放在 ①：两张审计表（`exec_log`、CTL `audit`）在 ① 里新建，一次设计到位；且必须早于任何网页写入口 |
+| ⑥ 卸载与确认 | `T-70`～`T-72` | ①、⑤ | 2 次 | `check.sh`；harness：卸载两种选择 |
+| ⑦ 跳过核对 fixup | `T-100`、`T-101` | 无代码依赖（改写的是 `c93f1a7`、`4a0c221`）；若主工作目录已先完成，本步只做核实 | 历史改写，不新增提交 | 被改写的每个提交单独检出通过崩溃覆盖检查与 `go test`；新旧哈希对照 |
+| ⑧ SPI 对齐 | `T-90`～`T-92` | ①～⑥ | 3 次 | `check.sh`；`spitest`；harness 全绿 |
+| 自审 | — | ⑧ | 每轮发现单独提交 | 两轮：第一轮对照第 13 章硬约束与第 18 章逐条核对；第二轮从信任边界（第 14 章）找越权路径 |
+| **P-1 前端（并行）** | `P-1.1`～`P-1.5` | 无；已在另一进程开始 | AirCLI-Web 仓库自己的提交 | 不阻塞也不被阻塞；接入真实接口时只依赖契约指纹 |
+
+---
+
+## 17. 已按推荐方案确认的决定
+
+用户已确认“其他的都按照你的设计来”。写作中发现、原本待定的点，按推荐方案定为设计决定：
+
+| 编号 | 问题 | 已确认的方案 | 所在章节 / 任务 |
+|---|---|---|---|
+| R-1 | 内置 unit 映射 | 守护进程 `airctld.socket`/`airctld.service`，CTL 服务 `airctl.service`，网关 `gateway-caddy.service` | 6.2 / `T-61`～`T-63` |
+| R-2 | `gateway-caddy.service` 没有厂商原件 | 按三统一写 airctl 底座 unit + drop-in；发行版的 `caddy.service` 部署时手工停用 | 6.2 / `T-63` |
+| R-3 | 默认角色叫 `member` 还是 `user` | 全面改名 `user`，不留别名 | 3.4 / `T-25` |
+| R-4 | 上移到非 root 的 CTL 服务后 OIDC、TOTP 密钥怎么用 systemd-creds | CTL 服务主密钥：systemd-creds 封存，`LoadCredentialEncrypted` 启动时解密；记录级 AES-256-GCM | 4.3 / `T-42` |
+| R-5 | CTL 服务库放哪 | `/var/lib/airctl/ctl.db`（`StateDirectory=airctl`，0700/0600） | 2.3 / `T-02` |
+| R-6 | 审计“两层都失败即拒绝”是否包含读 | 包含：两层对读和写都失败即拒绝（修改 daemon-spi.md 第 6.2 节） | 8.2 / `T-12`、`T-13` |
+| R-7 | 自定义角色能否包含仅管理员操作 | 不能：`AdminOnly` 只属于 `admin`；`Internal` 不进任何角色 | 3.4 / `T-29` |
+| R-8 | 升级新默认时 `user` 从未改过，是否自动跟随 | 不跟随，一律只提示（可一键 `reset`） | 3.6 / `T-23` |
+| R-9 | 链路密钥 30 秒宽限期要不要可配 | 保持固定 30 秒 | 4.2 |
+| R-10 | 卸载重启勾选框默认值；非交互 CLI | 默认不勾；非交互且未给 `--restart`/`--no-restart` 时报错 | 7.1 / `T-70` |
+| R-11 | `users`、`groups`、`drift_state`、`settings` 的归属 | `users`/`groups` 拆为守护进程 owned + CTL 服务 `host_users`/`host_groups`；`drift_state` 删除；`settings` 归 CTL 服务 | 2.2 / `T-02`、`T-03` |
+| R-12 | 远程 CLI 监听放哪 | 移到 CTL 服务（由它认证账号），仍只监听回环 | 1 / `T-09` |
+| R-13 | `api.sock` 权限 | 0660，root:CTL 服务主组 | 1 / `T-08` |
+| R-14 | 控制面代码放哪 | `internal/control/*`，两面互不 import，由 archtest 保证 | 14 / `T-01` |
+| R-15 | 证书拆分 | 链路 CA 与准入在守护进程；站点证书元数据、ACME、到期提醒在 CTL 服务；证书文件、网关 drop-in、Caddy 重载在守护进程 | 8.1 / `T-80`～`T-82` |
+| R-16 | fixup 改写历史后本分支怎么办 | 本分支随之 rebase 到改写后的 `1efde62` 对应提交 | 15.8 / `T-101` |
+
+---
+
+## 18. 设计决定 → 执行任务对照表
+
+状态取值：已写入（有执行任务与验收）/ 仅有描述无执行步骤 / 缺失。本表没有“仅有描述”或“缺失”的条目。
+
+| 设计决定 | 执行任务 | 状态 |
+|---|---|---|
+| D-1 控制面与数据面分离；D-2 8 张表与上移表划分 | `T-01`～`T-11` | 已写入 |
+| 条目 1 授权在 CTL 服务 | `T-05`、`T-08`、`T-20` | 已写入 |
+| 条目 2 多角色并集 | `T-20` | 已写入 |
+| 条目 3 `admin` 锁死、`user` 可改可重置（不可变版本 + 指针）、升级只提示、自定义角色自由、删除 `operator` 预置 | `T-21`～`T-25`、`T-29` | 已写入 |
+| 条目 4 root 不是账号、不能网页登录（沿用） | `T-08` | 已写入 |
+| 条目 5 未绑定 uid 拒绝（沿用；非 root 经 CTL socket） | `T-08` | 已写入 |
+| 条目 6 CLI 统一 Y/N、网页两档、只读只对网页 | `T-71`、`T-72` | 已写入 |
+| 条目 7 OIDC 三算法 | `T-40` | 已写入 |
+| 条目 8 宽限期可配（默认 10 分钟、最小 1 分钟、热生效） | `T-41` | 已写入 |
+| 条目 9 远程 CLI 仅回环（沿用），双向 TLS 后开放 | `T-09`、`T-82` | 已写入 |
+| 条目 10 TOTP 加密、锁定可配、提示模糊 | `T-42`、`T-50`～`T-52` | 已写入 |
+| 条目 11 systemd 三统一 | `T-60` | 已写入 |
+| 条目 12 卸载勾选重启 | `T-70` | 已写入 |
+| 条目 13 unit 默认名 `airctld.service` / `airctl.service` / `gateway-caddy.service` | `T-61`～`T-63` | 已写入 |
+| 条目 14 34 个跳过逐条核对并 fixup | `T-100`、`T-101` | 已写入 |
+| 3.3 zookie 借鉴：单调授权版本号 | `T-26` | 已写入 |
+| 3.7 差异预览、dry-run、防提权 | `T-27` | 已写入 |
+| 3.8 explain、审计记录角色版本与拒绝原因 | `T-28` | 已写入 |
+| 3.4 精确匹配选择器、不做 deny、不做授权缓存 | `T-29`、`T-26`（`TestSessionHoldsNoPermissions`） | 已写入 |
+| D-6 CTL 服务主密钥（`LoadCredentialEncrypted`） | `T-42` | 已写入 |
+| D-8 SPI 与 `host`；对 daemon-spi.md 的修改 | `T-90`、`T-91` | 已写入 |
+| D-13 证书拆分 | `T-80`～`T-82` | 已写入 |
+| D-14 审计两层失败即拒绝 | `T-12`、`T-13` | 已写入 |
+| 第 9 章设计模式、第 10 章零侵入 | 使用点落在 `T-06`、`T-07`、`T-60`、`T-63`、`T-91` 等任务的范围里 | 已写入 |
+| 第 13 章不保留向后兼容 | 每个任务的“删除”列；`T-92` 文档改写；自审第一轮 | 已写入 |
+| D-15 前端基础层先行、独立仓库并行 | `P-1.1`～`P-1.5`；后端支持 `T-27`、`T-28`、`T-70`、`T-72` | 已写入 |

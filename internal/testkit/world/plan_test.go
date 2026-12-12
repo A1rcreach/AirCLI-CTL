@@ -138,8 +138,8 @@ func TestPlanApplyRollsBackWhole(t *testing.T) {
 	}
 }
 
-// The safety floor refuses before anything runs: protected units, an
-// intent without a machine module yet, a unit step with a payload.
+// The safety floor refuses before anything runs: protected units, a
+// unit step with an expect digest.
 func TestPlanApplySafetyFloor(t *testing.T) {
 	w := New(t)
 	for _, c := range []struct {
@@ -149,7 +149,6 @@ func TestPlanApplySafetyFloor(t *testing.T) {
 		{api.Step{Intent: api.IntentUnitStop, Target: "airctl.service"}, api.CodeUnsafe},
 		{api.Step{Intent: api.IntentUnitStop, Target: CTLUnit}, api.CodeUnsafe},
 		{api.Step{Intent: api.IntentUnitStart, Target: "x.service", Expect: "abc"}, api.CodeUnsafe},
-		{api.Step{Intent: api.IntentFilePut, Target: "/etc/x"}, api.CodeUnsupported},
 	} {
 		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:plan-floor", c.step), nil)); got != c.code {
 			t.Errorf("%+v: %s, want %s", c.step, got, c.code)

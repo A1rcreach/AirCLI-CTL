@@ -37,6 +37,8 @@ const MaxValue = 64 << 10
 // to the bound services (one plan per service, after the rotation
 // committed: not atomic with it — the old version stays until pruned,
 // and reconcile reports a drop-in rendered on an old version as drift).
+// prune does not yet check that the re-delivery happened; that check
+// comes with the move of this module to the CTL service.
 var Contract = module.Contract{
 	Module:   "secret",
 	Owns:     []string{"SecretRepo"},
@@ -357,8 +359,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	return api.OpResult{OpID: op.ID(), Message: "secret " + name + " deleted"}, nil
 }
 
-// prune implements secret.prune: retiring versions (no unit uses them
-// since the rotation re-delivered every bound service) are removed.
+// prune implements secret.prune: retiring versions are removed.
 func (m *Module) prune(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	meta, vs, _, err := m.load(c.Ctx, name)

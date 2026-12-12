@@ -600,29 +600,31 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 }
 ```
 
-- **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`file.put`、`cred.seal` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
+- **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`service.register`、`unit.start` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
 - **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodePlan`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
 - **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
 - **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。现在守护进程是执行后写审计，取的就是那条记录；T-12 改成先写后执行后语义不变。没有这个键返回 `AIR-NOTFOUND`。
 - **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
 - **版本号**：`revision` 是 CTL 服务那边对象（服务 spec 等）的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
-- **敏感载荷**：`cred.seal` 的明文只在内存里，`operations` 和 `exec_log` 只记摘要。链路是 unix socket 或双向 TLS；跨网络必须是双向 TLS。
+- **敏感载荷**：`cred.seal`（计划中，方案见 refactor-plan.md 15.12）有两种明文来源：generate 由守护进程用 `crypto/rand` 生成，明文不出守护进程；inline 由 CTL 服务放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏，各处只记密文摘要。链路是 unix socket 或双向 TLS；跨网络必须是双向 TLS，否则拒绝带 inline 明文的 plan。inline 结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试，内存里不保留明文。
 - **读不进 plan。** `state.*` 读意图、`events.fetch`/`events.ack`、`link.*` 是单独的链路操作，不进 plan。
 
 ### 7.2 意图清单（第一批，plan 的步骤与单独的链路操作）
+
+标“计划中”的意图还没有执行器，`api.Intents` 里没有它们（守护进程按未知意图拒绝），随第一个使用方一起加入；`api.Intents` 与 plan 执行器登记的意图一致由 `TestPlanExecutesEveryIntent` 检查。
 
 | 意图 | 作用 |
 |---|---|
 | `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、后端、unit、运行身份、程序、监控范围、凭据引用、子目录）；登记时补建缺失的目录，已有目录不改 |
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
 | `unit.dropin.apply`、`unit.dropin.remove` | 写或删 drop-in（需要时写或删底座 unit），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载 |
-| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程和 CTL 服务自己的 unit；start/restart 之后 unit 没在运行则整组回滚 |
-| `file.put`、`file.remove` | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
-| `cred.seal` | 加密一段明文，写成某个服务的凭据密文文件 |
-| `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers |
-| `ssh.segment.put` | 替换某个用户 authorized_keys 里 AirCreach 的标记段 |
+| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程和 CTL 服务自己的 unit；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
+| `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
+| `cred.seal`（计划中：generate 随 T-42，inline 随 T-82/secret 批次） | 加密一段明文（守护进程生成或 CTL 内联），写成按布局推出路径的凭据密文文件，只记密文摘要 |
+| `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put`（计划中） | 主机用户、组和 sudoers |
+| `ssh.segment.put`（计划中） | 替换某个用户 authorized_keys 里 AirCreach 的标记段 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
-| `proxy.apply` | 写代理配置、校验、加载，失败就回滚 |
+| `proxy.apply`（计划中） | 写代理配置、校验、加载，失败就回滚 |
 | `state.*`（只读） | unit 状态、进程、端口、passwd、group、owned 列表与偏差、`fs_items` |
 | `events.fetch`、`events.ack` | 取发件箱，确认游标 |
 | `link.*` | 链路密钥轮换、链路证书签发与吊销（只有 `local-root` 能签发 CTL 服务自己的证书） |

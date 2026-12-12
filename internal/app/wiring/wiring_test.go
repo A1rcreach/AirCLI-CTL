@@ -2,6 +2,7 @@ package wiring
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,5 +83,18 @@ func TestBuildFromContracts(t *testing.T) {
 	}
 	if len(app.Ops) != want {
 		t.Fatalf("%d definitions, want %d", len(app.Ops), want)
+	}
+}
+
+// Every intent a plan may hold has an executor, and no executor runs an
+// undeclared intent.
+func TestPlanExecutesEveryIntent(t *testing.T) {
+	app, err := Build(Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Sorted(slices.Values(api.Intents))
+	if !slices.Equal(app.Intents, want) {
+		t.Fatalf("plan executes %v, api declares %v", app.Intents, want)
 	}
 }

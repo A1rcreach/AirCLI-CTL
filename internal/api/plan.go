@@ -25,7 +25,9 @@ const (
 // Intent names one machine step of a plan.
 type Intent string
 
-// The machine intents a plan may hold.
+// The machine intents a plan may hold: each one has a plan executor
+// (an intent is declared together with its first user; daemon-spi.md
+// §7.2 lists the planned ones).
 const (
 	IntentServiceRegister  Intent = "service.register"
 	IntentServiceForget    Intent = "service.forget"
@@ -37,26 +39,13 @@ const (
 	IntentUnitRestart      Intent = "unit.restart"
 	IntentUnitEnable       Intent = "unit.enable"
 	IntentUnitDisable      Intent = "unit.disable"
-	IntentFilePut          Intent = "file.put"
-	IntentFileRemove       Intent = "file.remove"
-	IntentCredSeal         Intent = "cred.seal"
-	IntentHostUserEnsure   Intent = "host.user.ensure"
-	IntentHostUserRemove   Intent = "host.user.remove"
-	IntentHostGroupEnsure  Intent = "host.group.ensure"
-	IntentHostGroupRemove  Intent = "host.group.remove"
-	IntentHostGroupMember  Intent = "host.group.member"
-	IntentHostSudoersPut   Intent = "host.sudoers.put"
-	IntentSSHSegmentPut    Intent = "ssh.segment.put"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
-	IntentProxyApply       Intent = "proxy.apply"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentFilePut, IntentFileRemove,
-	IntentCredSeal, IntentHostUserEnsure, IntentHostUserRemove, IntentHostGroupEnsure, IntentHostGroupRemove,
-	IntentHostGroupMember, IntentHostSudoersPut, IntentSSHSegmentPut, IntentSshdFragment, IntentProxyApply}
+	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentSshdFragment}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64

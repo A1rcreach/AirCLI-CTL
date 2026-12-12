@@ -259,7 +259,7 @@
 **D-6　OIDC 私钥和 TOTP 密钥用 CTL 服务主密钥加密入库；主密钥是 systemd-creds 密文，启动时经 `LoadCredentialEncrypted` 解密交给 CTL 服务。**
 
 - 问题：OIDC 私钥和 TOTP 密钥上移到非 root 的 CTL 服务后，CTL 服务不能直接用主机密钥做 systemd-creds 加解密（主机密钥只有 root 能读）；daemon-spi.md 也规定 `Creds.Open` 只给链路 CA 用。
-- 方案：安装时守护进程生成 32 字节主密钥，经 `cred.seal` 意图封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；`airctl.service` 的 drop-in 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动 CTL 服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
+- 方案：安装时守护进程生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；`airctl.service` 的 drop-in 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动 CTL 服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
 - CTL 服务用主密钥做 AES-256-GCM 加密每条记录，附加数据是“表名 + 主键 + 算法”，防止把一条密文挪到另一行。
 - 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
 - 主密钥轮换：`airctl system ctl rekey`（root），重新封存新主密钥并在一个事务里重新加密全部记录，之后重启 CTL 服务（先回执再重启）。
@@ -578,7 +578,7 @@ flowchart TD
 |---|---|---|---|---|
 | `T-40` 三算法 | 条目 7；4.1 | `internal/domain/oidc` → `control/domain/oidc`；`internal/app/identity/oidc.go` → 控制面；`internal/ctlservice/oidc.go` → `control/server` | 守护进程里的 OIDC 代码与表 | `TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRejectAlgMismatchAndNone`、`TestRotateOneAlgOnly` |
 | `T-41` 宽限期可配 | 条目 8；4.2 | `control/app/settings`、`control/app/identity`（清扫与 JWKS） | 常量 10 分钟 | `TestGraceDefault600Min60`、`TestGraceHotReload`（改设置后无需重启即按新值清扫） |
-| `T-42` CTL 服务主密钥 | D-6 | 意图 `cred.seal` 封存主密钥；`airctl.service` drop-in 的 `LoadCredentialEncrypted`；AEAD 用标准库，读取凭据目录的小函数放 `internal/primitive/fsx` | OIDC 私钥经守护进程 `Creds.Open` 解封的路径 | `TestSealedRowBoundToKey`（挪行解不开）；扫描测试：`ctl.db` 中无明文私钥；harness：CTL 服务启动后能签发，停掉 `LoadCredentialEncrypted` 则拒绝启动 |
+| `T-42` CTL 服务主密钥 | D-6 | 意图 `cred.seal` 封存主密钥（generate 来源随本任务实现，见 [15.12](#t-credseal)）；`airctl.service` drop-in 的 `LoadCredentialEncrypted`；AEAD 用标准库，读取凭据目录的小函数放 `internal/primitive/fsx` | OIDC 私钥经守护进程 `Creds.Open` 解封的路径 | `TestSealedRowBoundToKey`（挪行解不开）；扫描测试：`ctl.db` 中无明文私钥；harness：CTL 服务启动后能签发，停掉 `LoadCredentialEncrypted` 则拒绝启动 |
 
 ### 15.4 TOTP（排期 ④）
 
@@ -611,7 +611,7 @@ flowchart TD
 |---|---|---|---|---|
 | `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` |
 | `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs` | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒 |
-| `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
+| `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`（inline 来源，本任务与 secret 批次谁先用谁实现，见 [15.12](#t-credseal)）、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
 
 ### 15.8 34 个结构性跳过核对与 fixup（排期 ⑦） <a id="t-skip"></a>
 
@@ -652,6 +652,22 @@ flowchart TD
 - 网页侧：服务操作的分类（可授予角色的操作）由 CTL 操作表提供，与守护进程上报的分类合并。
 - 崩溃覆盖：守护进程崩溃表对 plan.apply 的每种机器意图（plan 执行器登记的全部意图）各有一个 planned/prepared/applied 用例，完整性检查按意图做（缺一种即失败）；start/restart 之后 unit 未运行时整组回滚另有用例（`TestCR_PlanStartCheckRollsBack`）。CTL 侧对 service.install（多步 plan）和密钥轮换重投递各有 ctl.plan:before/after/commit 用例，检查业务数据、审计 result、unit 状态三者一致。
 
+
+### 15.12 服务子批次 4：守护进程剩余 service 残留与 `cred.seal` 方案 <a id="t-credseal"></a>
+
+- 删除 `api` 里没有执行器的意图声明：`cred.seal`、`file.put`、`file.remove`、`host.*`、`ssh.segment.put`、`proxy.apply`。`api.Intents` 只列 plan 执行器真正执行的意图，`TestPlanExecutesEveryIntent` 检查两者一致；其余意图在 daemon-spi.md 7.2 标为“计划中”，随第一个使用方加入。
+- restart 没有撤销步骤：plan 回滚（含 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，按现状保留，daemon-spi.md 7.2 已写明。
+- 移交 secret 批次：`secret.prune` 目前只按“retiring”状态删除旧版本，不确认绑定的服务已重投递新版本；重投递失败时会删掉仍被 unit 引用的密文。secret 迁入 CTL 时，prune 按 CTL 记录的已投递版本拒绝仍在用的版本。
+- `cred.seal` 方案（随第一个使用方实现，不提前写只有一种来源的执行器）：
+  - 两种来源，载荷二选一：`generate {bytes: 16..64}`，守护进程用 `crypto/rand` 生成并立即封存，明文不出守护进程（`T-42` 主密钥）；`inline {plaintext: base64}`，明文由 CTL 服务放进 plan（`T-82` 私钥、secret 批次的密钥值），字段标为敏感。
+  - 路径由守护进程按布局推出：`target` 只给 `<owner>/<name>`，文件为 `<state>/creds/<owner>/<name>.cred`，不接受任意路径；登记为 owned `cred-file`。
+  - 持久化前脱敏：inline 明文在写 `operations`、`exec_log`、CTL 待提交记录、审计哈希之前替换掉；不记明文摘要（低熵明文可被猜出）。
+  - 只记密文摘要：owned 摘要、步骤结果、`expect` 比较都用密文的 sha256。
+  - 恢复不需要明文：撤销步骤是删除新密文或恢复旧密文文件，回滚和崩溃恢复都不用明文。
+  - inline 结果不明（链路断开、CTL 服务在发出 plan 后重启）：不重发；CTL 服务用 `plan.query` 查键，未提交或查不到就把业务请求结算为 `interrupted`，由调用方重试；CTL 服务内存里不保留明文（请求结束即丢弃）。
+  - 链路要求：本机 unix socket + peercred（`ctl-link`）；跨网络只在双向 TLS 下接受 inline，否则以 `AIR-UNSAFE` 拒绝带 inline 明文的 plan。
+  - 测试：明文扫描测试——在 planned/prepared/applied 各崩溃点跑一次 inline 封存，扫描 `airctl.db`、`ctl.db`、journal、日志与审计，找不到明文字节；generate 来源同样扫描主密钥明文。
+  - 归属：generate → `T-42`；inline → `T-82` 与 secret 批次中先到的使用方。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

@@ -77,7 +77,24 @@ func useCase(pkg string) bool {
 }
 
 func isPure(pkg string) bool {
-	return pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/") || pkg == "internal/domain" || strings.HasPrefix(pkg, "internal/domain/")
+	return under(pkg, []string{"internal/port", "internal/domain", "internal/control/port", "internal/control/domain"})
+}
+
+// dataPlane are the trees of the daemon (the root machine side); the
+// control plane may import none of them, and none of them the control plane.
+var dataPlane = []string{"internal/app", "internal/domain", "internal/port", "internal/adapter", "internal/daemon", "internal/spi", "internal/host"}
+
+// planeRule names the broken plane rule of an import of target by pkg,
+// or "" when the import stays inside a plane or uses shared code.
+func planeRule(pkg, target string) string {
+	control := []string{"internal/control"}
+	switch {
+	case under(pkg, control) && under(target, dataPlane):
+		return "control-imports"
+	case under(pkg, dataPlane) && under(target, control):
+		return "daemon-imports"
+	}
+	return ""
 }
 
 // Violation is one broken rule.
@@ -225,7 +242,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if isTest && (under(target, []string{"internal/testkit"})) {
 			continue
 		}
-		if known && !under(target, list) {
+		if rule := planeRule(pkg, target); rule != "" {
+			add(rule, fmt.Sprintf("%s must not import %s: the control plane and the daemon share only api, fault and primitive", pkg, target))
+		} else if known && !under(target, list) {
 			add("layer", fmt.Sprintf("%s must not import %s", pkg, target))
 		}
 	}

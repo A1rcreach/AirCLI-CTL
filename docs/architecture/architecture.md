@@ -72,6 +72,20 @@
 | — | 组合根 | 构造适配器，注入 app，选择角色（client/daemon/ui/admin/`__privdrop`/`__credexec`） | `cmd/airctl`（含进程入口 `cmd/airctl/credexec`） | 全部 internal |
 | — | 测试与工具 | 假适配器、架构测试、视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | 见层表 |
 
+### 2.1a 控制面代码树
+
+控制面（CTL 服务，`airctl.service`）在 `internal/control/*` 下按同样的层次组织，与上表的守护进程代码树（数据面）互不 import：
+
+| 层 | 包 | 可 import（internal） |
+|---|---|---|
+| 控制面 L1 领域 | `internal/control/domain/*` | `control/domain`、`fault` |
+| 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
+| 控制面 L3b 适配器 | `internal/control/adapter/*` | `control/port`、`control/domain`、`primitive`、`fault` |
+| 控制面 L4 用例 | `internal/control/app/*` | `api`、`control/domain`、`control/port`、`fault` |
+| 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
+
+两面之间只共享 `internal/api`（链路契约）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。
+
 ### 2.2 L4 内部子层
 
 | 子层 | 包 | 职责 | 可 import |

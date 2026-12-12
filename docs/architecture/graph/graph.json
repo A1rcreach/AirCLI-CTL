@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 7,
-      "loc": 3065
+      "loc": 3095
     },
     {
       "level": 0,
@@ -33,7 +33,7 @@
       ],
       "z": 90,
       "packages": 17,
-      "loc": 3627
+      "loc": 3628
     },
     {
       "level": 2,
@@ -1486,16 +1486,16 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 446,
-      "testLoc": 136,
+      "loc": 476,
+      "testLoc": 146,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 344
+          "loc": 363
         },
         {
           "name": "layers.go",
-          "loc": 102
+          "loc": 113
         }
       ],
       "imports": 0,
@@ -1825,12 +1825,12 @@
       "group": "domain",
       "module": "domain/oidc",
       "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 389,
+      "loc": 390,
       "testLoc": 227,
       "files": [
         {
           "name": "keys.go",
-          "loc": 261
+          "loc": 262
         },
         {
           "name": "oidc.go",
@@ -4160,8 +4160,8 @@
   ],
   "stats": {
     "packages": 92,
-    "loc": 31725,
-    "testLoc": 7777,
+    "loc": 31756,
+    "testLoc": 7787,
     "edges": 395,
     "violations": 0,
     "unassigned": 0

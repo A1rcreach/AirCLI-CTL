@@ -59,6 +59,17 @@ var Layers = []Layer{
 	// L5 entry
 	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
 
+	// The control plane (the CTL service, airctl.service): the same stack
+	// in its own tree. It holds the business data and decides; it reaches
+	// the machine only through link intents to the daemon. The two planes
+	// share only internal/api, internal/fault and internal/primitive, and
+	// never import each other (rules control-imports and daemon-imports).
+	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/control/domain", "internal/fault"}},
+	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/control/domain", "internal/fault"}},
+	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault"}},
+	{"internal/control/app", 4, 2, "控制面 L4 用例", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/fault"}},
+	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/control/domain", "internal/primitive", "internal/fault"}},
+
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
 	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/keyring"}},

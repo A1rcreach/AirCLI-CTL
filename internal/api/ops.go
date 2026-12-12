@@ -198,6 +198,11 @@ var Ops = map[Op]Spec{
 	OpSshdShow: {New: p[Empty]()},
 	OpSshdSet:  {New: p[SshdSetParams]()},
 
+	OpGatewaySiteList:   {New: p[Empty]()},
+	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
+	OpGatewaySiteDelete: {New: p[NameParams]()},
+	OpGatewayApply:      {New: p[Empty]()},
+
 	OpAptInstall: {New: p[AptInstallParams]()},
 
 	OpAuditList:   {New: p[AuditListParams]()},

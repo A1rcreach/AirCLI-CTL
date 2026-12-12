@@ -22,3 +22,14 @@ type GatewayRuntime interface {
 	// Install writes the configuration atomically, owned like its directory.
 	Install(conf []byte) error
 }
+
+// GatewayRepo stores the gateway sites. Owned by app/gateway.
+type GatewayRepo interface {
+	// ListSites returns every site sorted by name.
+	ListSites() ([]gateway.Site, error)
+	// GetSite is ErrNotFound for an unknown name.
+	GetSite(name string) (gateway.Site, error)
+	// PutSite creates or replaces a site.
+	PutSite(s gateway.Site, at int64) error
+	DeleteSite(name string) error
+}

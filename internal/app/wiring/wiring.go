@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -75,6 +76,11 @@ type Deps struct {
 	// writes on delegated requests (internal test mode).
 	Delegation  identity.Delegation
 	WebReadOnly bool
+	// GatewayRuntime is the gateway program's executor (nil: the gateway
+	// is not configured and gateway.apply is unsupported); Gateway names
+	// the gateway service and the CTL service's address.
+	GatewayRuntime port.GatewayRuntime
+	Gateway        gateway.Settings
 }
 
 // App is the composed application.
@@ -172,6 +178,11 @@ func Build(d Deps) (*App, error) {
 				Journal:   journal.NewScope(j, func(tx port.Tx) account.Repo { return tx }),
 				Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts,
 				Keys: need[account.Keys](r, "sshkey.describer")}
+		}},
+		{gateway.Contract, func(r *registry) any {
+			return &gateway.Module{Env: env(gateway.Contract, r), Store: scope(d.Store, func(tx port.Tx) gateway.Repo { return tx }),
+				Journal: journal.NewScope(j, func(tx port.Tx) gateway.Repo { return tx }), Runtime: d.GatewayRuntime,
+				Backends: d.Backends, Services: need[gateway.Services](r, "service.catalog"), Settings: d.Gateway}
 		}},
 		{sshd.Contract, func(r *registry) any {
 			return &sshd.Module{Env: env(sshd.Contract, r), Journal: journal.NewScope(j, nothing), Sshd: d.Sshd, Files: d.Files,

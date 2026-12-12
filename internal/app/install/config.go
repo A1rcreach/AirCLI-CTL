@@ -48,6 +48,22 @@ type Config struct {
 	// Web enables the web console: the CTL service may present delegation
 	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
+	// Gateway configures the gateway module's runtime (absent: sites can
+	// be stored but gateway.apply is unsupported).
+	Gateway *GatewayConfig `json:"gateway,omitempty"`
+}
+
+// GatewayConfig is the gateway section. Caddy is the gateway program;
+// Config is the Caddyfile airctl owns (its directory must belong to the
+// gateway account); Service is the registered airctl service running
+// Caddy; the console route reaches the CTL service at exactly one of
+// ConsoleSocket or ConsoleAddr.
+type GatewayConfig struct {
+	Caddy         string `json:"caddy"`
+	Config        string `json:"config"`
+	Service       string `json:"service"`
+	ConsoleSocket string `json:"console_socket,omitempty"`
+	ConsoleAddr   string `json:"console_addr,omitempty"`
 }
 
 // WebConfig is the web section: the CTL service's account, the session
@@ -172,6 +188,21 @@ func (c Config) Validate() error {
 			}
 		default:
 			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))
+		}
+	}
+	if g := c.Gateway; g != nil {
+		bad("gateway.caddy", validate.AbsPath(g.Caddy))
+		bad("gateway.config", validate.AbsPath(g.Config))
+		bad("gateway.service", validate.ServiceName(g.Service))
+		switch {
+		case (g.ConsoleSocket == "") == (g.ConsoleAddr == ""):
+			bad("gateway", fmt.Errorf("set exactly one of console_socket and console_addr"))
+		case g.ConsoleSocket != "":
+			bad("gateway.console_socket", validate.AbsPath(g.ConsoleSocket))
+		default:
+			if ap, err := netip.ParseAddrPort(g.ConsoleAddr); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
+				bad("gateway.console_addr", fmt.Errorf("want a loopback address:port"))
+			}
 		}
 	}
 	if _, ok := LogLevels[c.Log.Level]; !ok {

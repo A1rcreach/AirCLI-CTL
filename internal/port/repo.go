@@ -84,6 +84,7 @@ type Tx interface {
 	SSHKeyRepo
 	PolicyRepo
 	IdentityRepo
+	GatewayRepo
 	OpRepo
 	AuditRepo
 	EventRepo

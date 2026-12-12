@@ -121,9 +121,30 @@ func checkUpstream(u string) error {
 	return nil
 }
 
-// Validate checks the whole configuration: hosts are unique across sites
-// and a console route has the CTL service to go to.
+// ValidateSites checks and normalizes every site; a host is served by
+// one site only.
+func ValidateSites(sites []Site) error {
+	owner := map[string]string{}
+	for i := range sites {
+		if err := sites[i].Validate(); err != nil {
+			return err
+		}
+		for _, h := range sites[i].Hosts {
+			if o, dup := owner[h]; dup {
+				return invalid("host %s is served by both %s and %s", h, o, sites[i].Name)
+			}
+			owner[h] = sites[i].Name
+		}
+	}
+	return nil
+}
+
+// Validate checks the whole configuration: the sites (ValidateSites) and
+// that a console route has the CTL service to go to.
 func (c Config) Validate() error {
+	if err := ValidateSites(c.Sites); err != nil {
+		return err
+	}
 	if (c.Console.Socket == "") == (c.Console.Addr == "") && c.usesConsole() {
 		return invalid("console route: set exactly one of the CTL service socket or address")
 	}
@@ -135,18 +156,6 @@ func (c Config) Validate() error {
 	if c.Console.Addr != "" {
 		if err := checkUpstream(c.Console.Addr); err != nil {
 			return invalid("console: %v", err)
-		}
-	}
-	owner := map[string]string{}
-	for i := range c.Sites {
-		if err := c.Sites[i].Validate(); err != nil {
-			return err
-		}
-		for _, h := range c.Sites[i].Hosts {
-			if o, dup := owner[h]; dup {
-				return invalid("host %s is served by both %s and %s", h, o, c.Sites[i].Name)
-			}
-			owner[h] = c.Sites[i].Name
 		}
 	}
 	return nil

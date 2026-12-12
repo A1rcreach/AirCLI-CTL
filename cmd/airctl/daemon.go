@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path"
 
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/channel/email"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
@@ -35,6 +37,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treescan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
+	gatewayapp "github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -42,6 +45,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -68,7 +72,11 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	clk := clock.System{}
 	gen := ids.Random{Clock: clk}
 	l := layout.Layout{Root: cfg.Root}
-	fs := &file.Root{Allowed: []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}}
+	allowed := []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}
+	if cfg.Gateway != nil {
+		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
+	}
+	fs := &file.Root{Allowed: allowed}
 	for _, d := range []string{l.OpBackups(), l.UnitBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
 		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
 			return nil, err
@@ -99,7 +107,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		&systemdbackend.Backend{Units: units, UnitFiles: &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}, FS: fs},
 		&nohup.Backend{Root: cfg.Root},
 	)
-	a, err := wiring.Build(wiring.Deps{
+	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends,
 		Accounts:   &passwd.System{},
@@ -119,7 +127,12 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		CredExec:  install.BinLink,
 		Channels:  chans,
 		Passwords: argon2id.New(gen), Delegation: delegation(cfg), WebReadOnly: cfg.Web != nil && *cfg.Web.ReadOnly,
-	})
+	}
+	if g := cfg.Gateway; g != nil {
+		deps.GatewayRuntime = &caddy.Runtime{Binary: g.Caddy, Config: g.Config, Scratch: l.Scratch(), Files: fs}
+		deps.Gateway = gatewayapp.Settings{Service: g.Service, Console: dgateway.Console{Socket: g.ConsoleSocket, Addr: g.ConsoleAddr}}
+	}
+	a, err := wiring.Build(deps)
 	if err != nil {
 		units.Close()
 		db.Close()

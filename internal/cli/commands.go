@@ -307,6 +307,52 @@ func (e *env) sshdCmd() *cobra.Command {
 	return group("sshd", "sshd configuration", show, set)
 }
 
+// gatewayCmd manages the gateway module's sites; apply makes them
+// effective (render, validate, install, reload).
+func (e *env) gatewayCmd() *cobra.Command {
+	list := &cobra.Command{Use: "list", Short: "stored gateway sites", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.GatewaySiteListResult
+			return e.call(api.OpGatewaySiteList, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, s := range r.Sites {
+					var routes []string
+					for _, rt := range s.Routes {
+						routes = append(routes, rt.Path+"="+rt.Upstream)
+					}
+					rows = append(rows, []string{s.Name, strings.Join(s.Hosts, ","), s.Cert, strings.Join(routes, " ")})
+				}
+				e.table("NAME	HOSTS	CERT	ROUTES", rows)
+			})
+		}}
+	var hosts, routes []string
+	var cert string
+	set := e.yesFlag(&cobra.Command{Use: "set NAME", Short: "create or replace a gateway site (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			site := api.GatewaySite{Name: a[0], Hosts: hosts, Cert: cert}
+			for _, r := range routes {
+				p, up, ok := strings.Cut(r, "=")
+				if !ok {
+					return usagef("--route %q: want PATH=UPSTREAM", r)
+				}
+				site.Routes = append(site.Routes, api.GatewayRoute{Path: p, Upstream: up})
+			}
+			return e.write(api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: site}, fmt.Sprintf("store gateway site %s?", a[0]))
+		}})
+	set.Flags().StringArrayVar(&hosts, "host", nil, "host name served by the site (repeatable)")
+	set.Flags().StringArrayVar(&routes, "route", nil, "PATH=UPSTREAM; upstream is console, unix:/path or a loopback host:port (repeatable)")
+	set.Flags().StringVar(&cert, "cert", "", "certificate name (default: the gateway's own)")
+	del := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a gateway site (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpGatewaySiteDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete gateway site %s?", a[0]))
+		}})
+	apply := e.yesFlag(&cobra.Command{Use: "apply", Short: "render, validate and install the gateway configuration, then reload the gateway (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return e.write(api.OpGatewayApply, api.Empty{}, "apply the gateway configuration and reload the gateway?")
+		}})
+	return group("gateway", "gateway module: sites and their configuration", group("site", "gateway sites", list, set, del), apply)
+}
+
 func (e *env) aptCmd() *cobra.Command {
 	install := e.yesFlag(&cobra.Command{Use: "install PACKAGE", Short: "install a Debian package in a transient unit (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {

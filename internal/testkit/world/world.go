@@ -16,16 +16,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
 	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
@@ -80,6 +83,15 @@ type Options struct {
 	Delegation identity.Delegation
 }
 
+// The world's gateway: Caddy is replaced by /bin/true for validation,
+// the configuration directory belongs to the gateway account.
+const (
+	GatewayService = "gw"
+	GatewayConfig  = "/etc/caddy/airctl.caddyfile"
+	GatewayUID     = 997
+	ConsoleSocket  = "/run/airctl-ctl/http.sock"
+)
+
 // New starts a world with an admin user "alice" (sudo) and a plain user
 // "bob".
 func New(t *testing.T) *World { return NewWith(t, Options{}) }
@@ -97,6 +109,7 @@ func NewWith(t *testing.T, o Options) *World {
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
 		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
 	}
+	_ = w.Files.EnsureDir("/etc/caddy", 0o750, GatewayUID, GatewayUID)
 	w.Accounts = fakes.NewAccounts(w.Files)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
@@ -145,7 +158,9 @@ func (w *World) start() {
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Anchor: &fakes.Anchor{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CredExec: "/usr/local/bin/airctl", Channels: w.Opts.Channels,
-		Delegation: w.Opts.Delegation,
+		Delegation:     w.Opts.Delegation,
+		GatewayRuntime: &caddy.Runtime{Binary: "/bin/true", Config: GatewayConfig, Scratch: w.Layout.Scratch(), Files: w.Files},
+		Gateway:        gateway.Settings{Service: GatewayService, Console: dgateway.Console{Socket: ConsoleSocket}},
 	})
 	if err != nil {
 		t.Fatal(err)

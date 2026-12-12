@@ -47,6 +47,10 @@
 | `audit.anchor` | admin-only |  | `{}` |
 | `audit.list` | admin-only |  | `{limit}` |
 | `audit.verify` | admin-only |  | `{}` |
+| `gateway.apply` | admin-only | 写（journal） | `{}` |
+| `gateway.site.delete` | admin-only | 写（journal） | `{name}` |
+| `gateway.site.list` | public-read |  | `{}` |
+| `gateway.site.set` | admin-only | 写（journal） | `{site}` |
 | `group.add_member` | admin-only | 写（journal） | `{group, user}` |
 | `group.create` | admin-only | 写（journal） | `{name}` |
 | `group.delete` | admin-only | 写（journal） | `{name}` |

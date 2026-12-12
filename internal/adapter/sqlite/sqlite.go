@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/service"
@@ -34,6 +35,7 @@ CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updat
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE policy_grants(
   id INTEGER PRIMARY KEY,
   grp TEXT NOT NULL,
@@ -996,4 +998,58 @@ func (t *txn) DeleteSessionsOf(user string) (int64, error) {
 
 func (t *txn) PruneSessions(now int64) (int64, error) {
 	return t.exec(`DELETE FROM identity_sessions WHERE expires_at<=?`, now)
+}
+
+// ---- gateway ----
+
+func (t *txn) ListSites() ([]gateway.Site, error) {
+	rows, err := t.tx.Query(`SELECT site FROM gateway_sites ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []gateway.Site
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var s gateway.Site
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			return nil, fmt.Errorf("gateway site: %w", err)
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) GetSite(name string) (gateway.Site, error) {
+	var raw string
+	err := t.tx.QueryRow(`SELECT site FROM gateway_sites WHERE name=?`, name).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return gateway.Site{}, fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
+	}
+	if err != nil {
+		return gateway.Site{}, err
+	}
+	var s gateway.Site
+	return s, json.Unmarshal([]byte(raw), &s)
+}
+
+func (t *txn) PutSite(s gateway.Site, at int64) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`INSERT INTO gateway_sites(name,site,updated_at) VALUES(?,?,?)
+		ON CONFLICT(name) DO UPDATE SET site=excluded.site, updated_at=excluded.updated_at`, s.Name, string(b), at)
+	return err
+}
+
+func (t *txn) DeleteSite(name string) error {
+	n, err := t.exec(`DELETE FROM gateway_sites WHERE name=?`, name)
+	if err == nil && n == 0 {
+		return fmt.Errorf("gateway site %s: %w", name, fault.NotFound)
+	}
+	return err
 }

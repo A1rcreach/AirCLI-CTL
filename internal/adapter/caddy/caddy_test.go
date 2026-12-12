@@ -46,4 +46,11 @@ func TestInstallOnlyIntoTheGatewayDirectory(t *testing.T) {
 	if err := r.Install([]byte("x")); err == nil {
 		t.Fatal("installed into a root-owned directory")
 	}
+	_ = f.EnsureDir("/etc/caddy", 0o750, 997, 997)
+	if err := r.Install([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if _, fi, err := f.ReadFile(r.Config, 10); err != nil || fi.UID != 997 || fi.GID != 997 || fi.Mode != 0o640 {
+		t.Fatalf("installed %+v %v", fi, err)
+	}
 }

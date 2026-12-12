@@ -12,6 +12,7 @@ import (
 // confirm by press-and-hold (module.ConfirmHold): privilege changes,
 // approvals, sshd and removals. Every other write is click-confirmed.
 var highRisk = []string{
+	"gateway.apply", "gateway.site.delete",
 	"group.delete", "group.remove_member",
 	"policy.grant", "policy.revoke", "policy.set_admin_groups", "policy.set_admin_users",
 	"secret.delete", "secret.prune",

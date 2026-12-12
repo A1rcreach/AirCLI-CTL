@@ -10,19 +10,30 @@ var classes = map[string]Class{
 	"user.create": AdminOnly, "identity.whoami": Self, "identity.login": Entry,
 	"user.show": PublicRead, "sshkey.add": SelfOrAdmin, "sshkey.list": SelfOrAdmin,
 	"service.stop": ServiceOp, "service.start": ServiceOp, "service.delete": ServiceOp,
-	"plan.apply": LinkOnly, "policy.grant": AdminOnly, "identity.passwd": SelfOrAdmin,
+	"plan.apply": LinkOnly, "policy.role.edit": AdminOnly, "identity.passwd": SelfOrAdmin,
 }
 
-func TestCheckDelegable(t *testing.T) {
+func TestCheckRules(t *testing.T) {
 	for op, want := range map[string]string{
-		"service.stop": "", "service.*": "", "user.create": "only service operations", "user.*": "selects no service operation",
-		"plan.apply": "only service operations", "no.such": "unknown operation", "*": "unknown operation", "service.": "unknown operation",
-		"identity.whoami": "never part of a role", "identity.login": "only service operations",
+		"service.stop": "", "service.*": "", "user.show": "", "user.create": "only public reads and service operations", "user.*": "selects no service operation",
+		"plan.apply": "only public reads and service operations", "no.such": "unknown operation", "*": "a wildcard is a prefix", "service.": "unknown operation",
+		"identity.whoami": "never part of a role", "identity.login": "only public reads and service operations",
 	} {
-		err := CheckDelegable(classes, op)
+		err := CheckRules(classes, []Rule{{Ops: []string{op}}})
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-			t.Errorf("CheckDelegable(%q) = %v, want %q", op, err, want)
+			t.Errorf("CheckRules(%q) = %v, want %q", op, err, want)
 		}
+	}
+	// a selector narrows service operations only
+	plain := ServiceSelector{PlainOnly: true}
+	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "service.*"}, Selector: plain}}); err != nil {
+		t.Errorf("selector on service operations: %v", err)
+	}
+	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "user.show"}, Selector: ServiceSelector{Names: []string{"web"}}}}); err == nil || !strings.Contains(err.Error(), "is a public read") {
+		t.Errorf("selector on a public read: %v", err)
+	}
+	if err := CheckRules(classes, []Rule{{}}); err == nil {
+		t.Error("a rule without operations")
 	}
 }
 
@@ -35,11 +46,14 @@ func TestClassNames(t *testing.T) {
 }
 
 // TestEvaluateMatrix is the decision matrix of the built-in classes and
-// the permissions of custom roles.
+// the rules of the roles' versions in effect.
 func TestEvaluateMatrix(t *testing.T) {
 	plain := &Facts{Name: "web", Kind: "server", Plain: true}
 	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Backend: "systemd", Hardening: "strict"}
-	perms := []Permission{{ID: 7, Role: "deployer", Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}
+	perms := []Version{
+		{Role: "deployer", Version: 7, Rules: []Rule{{Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}},
+		{Role: RoleUser, Version: 2, Rules: UserFactory()},
+	}
 	admin := Subject{User: "admin", Roles: []string{RoleAdmin}, Host: "root"}
 	carol := Subject{User: "carol", Roles: []string{"deployer", RoleAdmin}}
 	ops := Subject{User: "ops", Roles: []string{"deployer"}}
@@ -62,15 +76,16 @@ func TestEvaluateMatrix(t *testing.T) {
 		{anon, "identity.whoami", Resource{}, false, "default-deny", ""},
 		{anon, "identity.login", Resource{}, true, "builtin:entry", ScopePublic},
 		{anon, "user.show", Resource{}, false, "default-deny", ""},
-		{bob, "user.show", Resource{Kind: User, HostOwner: "bob-host"}, true, "builtin:public-read", ScopeOwn},
-		{bob, "user.show", Resource{Kind: User, HostOwner: "alice"}, true, "builtin:public-read", ScopePublic},
+		{bob, "user.show", Resource{Kind: User, HostOwner: "bob-host"}, true, "role:user@2", ScopeOwn},
+		{bob, "user.show", Resource{Kind: User, HostOwner: "alice"}, true, "role:user@2", ScopePublic},
+		{ops, "user.show", Resource{Kind: User, HostOwner: "alice"}, false, "default-deny", ""},
 		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob-host"}, true, "builtin:self", ScopeOwn},
 		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob"}, false, "default-deny", ""},
 		{carol, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "carol"}, true, "builtin:admin", ScopeFull},
 		{ops, "sshkey.add", Resource{Kind: SSHKey}, false, "default-deny", ""},
 		{bob, "sshkey.list", Resource{Kind: SSHKey, HostOwner: "alice"}, false, "default-deny", ""},
 		{bob, "identity.passwd", Resource{Kind: Account, Owner: "bob"}, true, "builtin:self", ScopeOwn},
-		{ops, "service.stop", svc(plain), true, "permission:7", ScopeOwn},
+		{ops, "service.stop", svc(plain), true, "role:deployer@7", ScopeOwn},
 		{ops, "service.stop", svc(priv), false, "default-deny", ""},
 		{ops, "service.delete", svc(plain), false, "default-deny", ""},
 		{ops, "service.stop", Resource{Kind: Service, Name: "web"}, false, "default-deny", ""},
@@ -94,17 +109,17 @@ func TestEvaluateMatrix(t *testing.T) {
 	}
 }
 
-// TestEvaluateRoleUnion: the permissions of every role an account
+// TestEvaluateRoleUnion: the rules of every role an account
 // holds apply, and only those.
 func TestEvaluateRoleUnion(t *testing.T) {
 	web := &Facts{Name: "web", Kind: "server", Plain: true}
-	perms := []Permission{
-		{ID: 1, Role: "starter", Ops: []string{"service.start"}},
-		{ID: 2, Role: "stopper", Ops: []string{"service.stop"}},
-		{ID: 3, Role: "other", Ops: []string{"service.delete"}},
+	perms := []Version{
+		{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}},
+		{Role: "stopper", Version: 4, Rules: []Rule{{Ops: []string{"service.stop"}}}},
+		{Role: "other", Version: 1, Rules: []Rule{{Ops: []string{"service.delete"}}}},
 	}
 	both := Subject{User: "ops", Roles: []string{"starter", "stopper"}}
-	for op, rule := range map[string]string{"service.start": "permission:1", "service.stop": "permission:2", "service.delete": ""} {
+	for op, rule := range map[string]string{"service.start": "role:starter@1", "service.stop": "role:stopper@4", "service.delete": ""} {
 		d, _ := Evaluate(Request{Subject: both, Op: op, Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, perms)
 		if d.Allow != (rule != "") || rule != "" && d.Rule != rule {
 			t.Errorf("%s: %+v", op, d)
@@ -121,7 +136,7 @@ func TestEvaluateRoleUnion(t *testing.T) {
 // need a role.
 func TestEvaluateNoRole(t *testing.T) {
 	none := Subject{User: "nobody", Host: "nobody"}
-	perms := []Permission{{ID: 1, Role: "starter", Ops: []string{"service.start"}}}
+	perms := []Version{{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}}}
 	web := &Facts{Name: "web", Kind: "server", Plain: true}
 	cases := []struct {
 		op    string

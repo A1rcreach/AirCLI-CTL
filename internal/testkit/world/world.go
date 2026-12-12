@@ -460,20 +460,23 @@ func Code(err error) api.Code {
 	return "?" + api.Code(err.Error())
 }
 
-// Grant has admin alice permit role (created if missing) the operations
-// on plain services. Role "bob" is a convenience: bob is given it (on
-// top of user).
-func (w *World) Grant(role string, ops ...string) int64 {
+// Permit has admin alice give role (created if missing) a rule naming
+// the operations on plain services, as its next version. Role "bob" is a
+// convenience: bob is given it (on top of user).
+func (w *World) Permit(role string, ops ...string) {
 	w.T.Helper()
-	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role}, nil)
-	var r api.PolicyGrantResult
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: ops, Note: "test"}, &r)
+	rule := api.RoleRule{Ops: ops, Selector: api.ServiceSelector{PlainOnly: true}}
+	var cur api.PolicyRoleResult
+	if err := w.As("alice", api.OpPolicyRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {
+		w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role, Note: "test", Rules: []api.RoleRule{rule}}, nil)
+	} else {
+		w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: role, ExpectVersion: cur.Role.Version, Rules: append(cur.Current.Rules, rule)}, nil)
+	}
 	if role == "bob" {
 		if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
 			w.T.Fatal(err)
 		}
 	}
-	return r.ID
 }
 
 // CTLAudit lists the control plane's audit records (its decisions:

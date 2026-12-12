@@ -55,7 +55,7 @@ func active(t *testing.T, w *World, unit string) string {
 
 func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "web")
 	ctx := context.Background()
 	if r := plan(t, w, "bob"); r.Drifted != 0 || r.ID != "" {
@@ -114,7 +114,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 
 func TestReconcileAutoRateLimited(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "flap")
 	ctx := context.Background()
 	if err := desired(t, w, "bob", "flap", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
@@ -146,7 +146,7 @@ func TestReconcileAutoRateLimited(t *testing.T) {
 
 func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "who")
 	ctx := context.Background()
 	if err := desired(t, w, "bob", "who", func(d *api.DesiredState) { d.Policy = "auto" }); err != nil {
@@ -173,7 +173,7 @@ func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
 
 func TestReconcileApplyBoundToState(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "app")
 	ctx := context.Background()
 	if err := desired(t, w, "bob", "app", func(d *api.DesiredState) { d.Policy = "apply" }); err != nil {
@@ -219,7 +219,7 @@ func TestReconcileApplyBoundToState(t *testing.T) {
 
 func TestReconcilePorts(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "net")
 	if err := update(t, w, "bob", "net", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080, 8081}; s.DependsOn = []string{"db.service"} }); err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestReconcilePorts(t *testing.T) {
 
 func TestSetDesiredRules(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "plain")
 	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.State = "paused" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad state: %v", err)
@@ -295,7 +295,7 @@ func countEvents(t *testing.T, w *World, kind, subject string) int {
 // across 100 passes and a daemon restart; convergence is news once too.
 func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "web")
 	ctx := context.Background()
 	w.Pass(ctx)

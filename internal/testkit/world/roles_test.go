@@ -22,14 +22,14 @@ func rolesOf(t *testing.T, w *World, name string) []string {
 }
 
 // TestRoleUnionOfAssignments: an account holds any number of roles and
-// the union of their permissions applies; removing a role takes its
-// permissions away on the next request; a role still held is not
+// the union of their rules applies; removing a role takes its
+// rules away on the next request; a role still held is not
 // deleted.
 func TestRoleUnionOfAssignments(t *testing.T) {
 	w := New(t)
 	installPlain(t, w, "web")
-	w.Grant("stopper", "service.stop")
-	w.Grant("restarter", "service.restart")
+	w.Permit("stopper", "service.stop")
+	w.Permit("restarter", "service.restart")
 	role := func(op api.Op, r string) {
 		t.Helper()
 		w.Must("root", op, api.AccountRoleParams{Name: "ops", Role: r}, nil)
@@ -113,7 +113,7 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 	w := New(t)
 	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "r"}, nil)
 	for _, op := range []string{"identity.whoami", "notify.list", "policy.explain", "identity.totp.begin"} {
-		err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "r", Ops: []string{op}}, nil)
+		err := w.As("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{op}}}}, nil)
 		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "never part of a role") {
 			t.Errorf("%s: %v", op, err)
 		}
@@ -131,8 +131,11 @@ func TestAdminImmutable(t *testing.T) {
 		if err := w.As(as, api.OpPolicyRoleDelete, api.NameParams{Name: "admin"}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s deleted admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpPolicyGrant, api.PolicyGrantParams{Role: "admin", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"service.stop"}}}}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s added a rule to admin: %v", as, err)
+		}
+		if err := w.As(as, api.OpPolicyRoleRollback, api.PolicyRoleRollbackParams{Name: "admin", To: 1, ExpectVersion: 2}, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("%s rolled admin back: %v", as, err)
 		}
 	}
 	var pol api.PolicyResult

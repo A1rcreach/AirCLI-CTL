@@ -1,29 +1,28 @@
-// Package policy owns the access policy: the custom roles and their
-// permissions (policy.show, policy.role.create/delete, policy.grant,
-// policy.revoke). The built-in roles admin and user are not stored.
+// Package policy owns the access policy: the roles and their immutable
+// versions (policy.show, policy.role.show/history, policy.role.create/
+// edit/reset/rollback/delete). admin is locked; user starts at its factory
+// template and is edited, reset and rolled back like a custom role. Every
+// change appends a version and moves the role's pointer in one
+// transaction, when the version in effect is the one the caller saw.
 // Which roles an account holds belongs to app/identity; deciding access
 // belongs to control/app/authz.
 package policy
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"strings"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Repo is what the module persists: the custom roles and permissions,
-// and who holds a role that is to be deleted.
+// Repo is what the module persists: the roles and their versions, and
+// who holds a role that is to be deleted.
 type Repo interface {
 	port.PolicyRepo
 	port.IdentityRepo
@@ -33,79 +32,107 @@ type Repo interface {
 type Module struct {
 	Env   module.Env
 	Store port.UnitOfWork[Repo]
-	// Classes are the policy classes of the daemon's operations (asked
-	// over the link): a permission may name only service operations.
+	// Classes are the policy classes of every operation (the daemon's,
+	// asked over the link, and the control plane's own): a rule may name
+	// public reads and service operations only.
 	Classes Classes
 }
 
-// Classes lists the daemon operations' policy classes.
+// Classes lists the operations' policy classes.
 type Classes interface {
 	Classes(ctx context.Context) (map[string]policy.Class, error)
 }
 
-// RoleExists checks that a role can be assigned: built-in or defined.
+// RoleExists checks that a role can be assigned.
 func (m *Module) RoleExists(ctx context.Context, name string) error {
-	if policy.BuiltinRole(name) {
-		return nil
-	}
-	err := m.Store.Read(ctx, func(r Repo) error { _, err := r.Role(name); return err })
-	if errors.Is(err, fault.NotFound) {
-		return fault.New(fault.NotFound, "role %s does not exist", name)
-	}
-	return err
+	return m.Store.Read(ctx, func(r Repo) error { _, err := r.Role(name); return err })
 }
 
-// Ops is the module's operation table. Its writes only touch the
-// database: an unfinished one is rolled back.
 // Name is the module name.
 func (m *Module) Name() string { return "policy" }
 
-// Ops is the module's operation table.
+// Ops is the module's operation table. Its writes only touch ctl.db, one
+// transaction each.
 func (m *Module) Ops() []module.OpDef {
-	sys, j := module.SystemResource, module.Write
+	sys, w, r := module.SystemResource, module.Write, module.Read
 	return []module.OpDef{
-		{Op: api.OpPolicyShow, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpPolicyRoleCreate, Class: policy.AdminOnly, Effect: j, Confirm: module.ConfirmClick, Resource: sys, Handler: m.roleCreate},
-		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleDelete},
-		{Op: api.OpPolicyGrant, Class: policy.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.grant},
-		{Op: api.OpPolicyRevoke, Class: policy.AdminOnly, Effect: j, Confirm: module.ConfirmHold, Resource: sys, Handler: m.revoke},
+		{Op: api.OpPolicyShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.policyShow},
+		{Op: api.OpPolicyRoleShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleShow},
+		{Op: api.OpPolicyRoleHistory, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleHistory},
+		{Op: api.OpPolicyRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmClick, Resource: sys, Handler: m.roleCreate},
+		{Op: api.OpPolicyRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleEdit},
+		{Op: api.OpPolicyRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleReset},
+		{Op: api.OpPolicyRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleRollback},
+		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleDelete},
 	}
 }
 
-func permissionAPI(g policy.Permission) api.Permission {
-	return api.Permission{ID: g.ID, Role: g.Role, Ops: g.Ops, Note: g.Note, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt,
-		Selector: api.ServiceSelector{Names: g.Selector.Names, Kinds: g.Selector.Kinds, PlainOnly: g.Selector.PlainOnly}}
+func roleAPI(r policy.Role) api.Role {
+	return api.Role{Name: r.Name, Builtin: r.Builtin, Note: r.Note, Version: r.Current, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
+}
+
+func rulesAPI(rs []policy.Rule) []api.RoleRule {
+	out := []api.RoleRule{}
+	for _, r := range rs {
+		out = append(out, api.RoleRule{Ops: r.Ops, Selector: api.ServiceSelector{Names: r.Selector.Names, Kinds: r.Selector.Kinds, PlainOnly: r.Selector.PlainOnly}})
+	}
+	return out
+}
+
+func versionAPI(v policy.Version) api.RoleVersion {
+	return api.RoleVersion{Role: v.Role, Version: v.Version, Rules: rulesAPI(v.Rules), Digest: v.Digest, Source: v.Source,
+		FactoryDigest: v.FactoryDigest, CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt}
 }
 
 func (m *Module) policyShow(c *module.Call) (any, error) {
-	res := api.PolicyResult{Roles: []api.Role{
-		{Name: policy.RoleAdmin, Builtin: true, Note: "everything"},
-		{Name: policy.RoleUser, Builtin: true, Note: "public reads and own resources"},
-	}, Permissions: []api.Permission{}}
+	res := api.PolicyResult{Roles: []api.Role{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		rs, err := tx.ListRoles()
-		if err != nil {
-			return err
-		}
 		for _, r := range rs {
-			res.Roles = append(res.Roles, api.Role{Name: r.Name, Note: r.Note, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt})
+			res.Roles = append(res.Roles, roleAPI(r))
 		}
-		gs, err := tx.ListPermissions()
+		return err
+	})
+	return res, err
+}
+
+func (m *Module) roleShow(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	var res api.PolicyRoleResult
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		r, err := tx.Role(name)
 		if err != nil {
 			return err
 		}
-		for _, g := range gs {
-			res.Permissions = append(res.Permissions, permissionAPI(g))
+		res.Role = roleAPI(r)
+		if r.Current == 0 {
+			return nil
 		}
+		v, err := tx.Version(name, r.Current)
+		if err != nil {
+			return err
+		}
+		cur := versionAPI(v)
+		res.Current = &cur
 		return nil
 	})
 	return res, err
 }
 
-func uniqueSorted(in []string) []string {
-	out := slices.Clone(in)
-	slices.Sort(out)
-	return slices.Compact(out)
+func (m *Module) roleHistory(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	res := api.PolicyRoleHistoryResult{Versions: []api.RoleVersion{}}
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		if _, err := tx.Role(name); err != nil {
+			return err
+		}
+		vs, err := tx.Versions(name)
+		for _, v := range vs {
+			res.Versions = append(res.Versions, versionAPI(v))
+		}
+		return err
+	})
+	return res, err
 }
 
 func note(n string) error {
@@ -115,43 +142,136 @@ func note(n string) error {
 	return nil
 }
 
-// customRole validates the name of a custom role.
-func customRole(name string) error {
-	if err := identity.ValidName(name, "role"); err != nil {
-		return err
+// rules validates and canonicalizes rules a caller wrote.
+func (m *Module) rules(ctx context.Context, in []api.RoleRule) ([]policy.Rule, error) {
+	rs := make([]policy.Rule, 0, len(in))
+	for _, r := range in {
+		for _, n := range r.Selector.Names {
+			if err := validate.ServiceName(n); err != nil {
+				return nil, err
+			}
+		}
+		rs = append(rs, policy.Rule{Ops: r.Ops, Selector: policy.ServiceSelector{Names: r.Selector.Names, Kinds: r.Selector.Kinds, PlainOnly: r.Selector.PlainOnly}})
 	}
-	if policy.BuiltinRole(name) {
-		return fault.New(fault.Invalid, "%s is a built-in role", name)
+	classes, err := m.Classes.Classes(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if err := policy.CheckRules(classes, rs); err != nil {
+		return nil, fault.New(fault.Invalid, "%v", err)
+	}
+	return policy.Canonical(rs), nil
 }
 
 func (m *Module) roleCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.PolicyRoleParams)
-	if err := customRole(p.Name); err != nil {
+	if err := identity.ValidName(p.Name, "role"); err != nil {
 		return nil, err
+	}
+	if policy.BuiltinRole(p.Name) {
+		return nil, fault.New(fault.Invalid, "%s is a built-in role", p.Name)
 	}
 	if err := note(p.Note); err != nil {
 		return nil, err
 	}
-	r := policy.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: m.Env.Now().Unix()}
+	rules, err := m.rules(c.Ctx, p.Rules)
+	if err != nil {
+		return nil, err
+	}
+	now := m.Env.Now().Unix()
+	v := policy.Version{Role: p.Name, Version: 1, Rules: rules, Digest: policy.Digest(rules), Source: policy.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
-		if _, err := tx.Role(p.Name); err == nil {
-			return fault.New(fault.Conflict, "role %s exists", p.Name)
+		if err := tx.CreateRole(policy.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now}, v); err != nil {
+			return err
 		}
-		return tx.PutRole(r)
+		module.Crashpoint("ctl.policy:before-commit")
+		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "role " + p.Name + " created"}, nil
+	module.Crashpoint("ctl.policy:after")
+	return api.PolicyRoleVersionResult{Role: p.Name, Version: 1, Digest: v.Digest}, nil
 }
 
-// roleDelete deletes a custom role and its permissions; a role still
+// publish appends the next version of a role in one transaction, when
+// the version in effect is still expect; next builds it from the role's
+// versions read in the same transaction.
+func (m *Module) publish(c *module.Call, name string, expect int64, next func(tx Repo) (policy.Version, error)) (any, error) {
+	if name == policy.RoleAdmin {
+		return nil, fault.New(fault.Invalid, "admin is locked: it has no rules to change")
+	}
+	if expect <= 0 {
+		return nil, fault.New(fault.Invalid, "expect_version: the version in effect you are changing is required")
+	}
+	var v policy.Version
+	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+		r, err := tx.Role(name)
+		if err != nil {
+			return err
+		}
+		if r.Current != expect {
+			return fault.New(fault.Conflict, "role %s is at version %d, not %d: show it again and retry", name, r.Current, expect)
+		}
+		if v, err = next(tx); err != nil {
+			return err
+		}
+		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, policy.Digest(v.Rules), c.Caller.User, m.Env.Now().Unix()
+		if name == policy.RoleUser {
+			v.FactoryDigest = policy.Digest(policy.UserFactory())
+		}
+		if err := tx.AddVersion(v); err != nil {
+			return err
+		}
+		module.Crashpoint("ctl.policy:before-commit")
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	module.Crashpoint("ctl.policy:after")
+	return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest}, nil
+}
+
+func (m *Module) roleEdit(c *module.Call) (any, error) {
+	p := c.Params.(*api.PolicyRoleEditParams)
+	rules, err := m.rules(c.Ctx, p.Rules)
+	if err != nil {
+		return nil, err
+	}
+	return m.publish(c, p.Name, p.ExpectVersion, func(Repo) (policy.Version, error) {
+		return policy.Version{Rules: rules, Source: policy.SourceEdit}, nil
+	})
+}
+
+func (m *Module) roleReset(c *module.Call) (any, error) {
+	p := c.Params.(*api.PolicyRoleResetParams)
+	if p.Name != policy.RoleUser {
+		return nil, fault.New(fault.Invalid, "only the built-in role user has a factory template")
+	}
+	return m.publish(c, p.Name, p.ExpectVersion, func(Repo) (policy.Version, error) {
+		return policy.Version{Rules: policy.UserFactory(), Source: policy.SourceReset}, nil
+	})
+}
+
+func (m *Module) roleRollback(c *module.Call) (any, error) {
+	p := c.Params.(*api.PolicyRoleRollbackParams)
+	if p.To <= 0 || p.To == p.ExpectVersion {
+		return nil, fault.New(fault.Invalid, "to: an earlier version than the one in effect")
+	}
+	return m.publish(c, p.Name, p.ExpectVersion, func(tx Repo) (policy.Version, error) {
+		old, err := tx.Version(p.Name, p.To)
+		if err != nil {
+			return policy.Version{}, err
+		}
+		return policy.Version{Rules: old.Rules, Source: policy.SourceRollback}, nil
+	})
+}
+
+// roleDelete deletes a custom role and its versions; a role still
 // assigned to an account is refused (take it away first).
 func (m *Module) roleDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
-	if err := customRole(p.Name); err != nil {
-		return nil, err
+	if policy.BuiltinRole(p.Name) {
+		return nil, fault.New(fault.Invalid, "%s is a built-in role", p.Name)
 	}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		holders, err := tx.RoleHolders(p.Name)
@@ -161,64 +281,14 @@ func (m *Module) roleDelete(c *module.Call) (any, error) {
 		if len(holders) > 0 {
 			return fault.New(fault.Conflict, "role %s is assigned to %s: remove it from them first", p.Name, strings.Join(holders, ", "))
 		}
-		return tx.DeleteRole(p.Name)
-	}); err != nil {
-		return nil, err
-	}
-	return api.OpResult{Message: "role " + p.Name + " deleted"}, nil
-}
-
-func (m *Module) grant(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyGrantParams)
-	if err := customRole(p.Role); err != nil {
-		return nil, err
-	}
-	if len(p.Ops) == 0 || len(p.Ops) > 32 {
-		return nil, fault.New(fault.Invalid, "1..32 operations required")
-	}
-	ops := uniqueSorted(p.Ops)
-	classes, err := m.Classes.Classes(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, op := range ops {
-		if err := policy.CheckDelegable(classes, op); err != nil {
-			return nil, fault.New(fault.Invalid, "%v", err)
-		}
-	}
-	for _, n := range p.Services {
-		if err := validate.ServiceName(n); err != nil {
-			return nil, err
-		}
-	}
-	if err := note(p.Note); err != nil {
-		return nil, err
-	}
-	g := policy.Permission{Role: p.Role, Ops: ops, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: m.Env.Now().Unix(),
-		Selector: policy.ServiceSelector{Names: uniqueSorted(p.Services), Kinds: uniqueSorted(p.Kinds), PlainOnly: !p.AllowPrivileged}}
-	var id int64
-	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
-		if _, err := tx.Role(p.Role); errors.Is(err, fault.NotFound) {
-			return fault.New(fault.NotFound, "role %s does not exist", p.Role)
-		} else if err != nil {
+		if err := tx.DeleteRole(p.Name); err != nil {
 			return err
 		}
-		var err error
-		id, err = tx.AddPermission(g)
-		return err
+		module.Crashpoint("ctl.policy:before-commit")
+		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return api.PolicyGrantResult{ID: id}, nil
-}
-
-func (m *Module) revoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyRevokeParams)
-	if p.ID <= 0 {
-		return nil, fault.New(fault.Invalid, "permission id required")
-	}
-	if err := m.Store.Write(c.Ctx, func(tx Repo) error { return tx.DeletePermission(p.ID) }); err != nil {
-		return nil, err
-	}
-	return api.OpResult{Message: "permission revoked"}, nil
+	module.Crashpoint("ctl.policy:after")
+	return api.OpResult{Message: "role " + p.Name + " deleted"}, nil
 }

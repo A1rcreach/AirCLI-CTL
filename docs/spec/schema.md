@@ -92,19 +92,24 @@ CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL D
 CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
   redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
   expires_at INTEGER NOT NULL);
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE policy_permissions(
-  id INTEGER PRIMARY KEY,
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+  note TEXT NOT NULL DEFAULT '', current_version INTEGER,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  CHECK((name = 'admin') = (current_version IS NULL)));
+CREATE TABLE policy_role_versions(
   role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
-  ops TEXT NOT NULL,
-  selector TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_permissions_role ON policy_permissions(role);
+  version INTEGER NOT NULL CHECK(version > 0),
+  rules TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('factory','edit','reset','rollback')),
+  factory_digest TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(role, version));
+CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
+  BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
 CREATE TABLE policy_assignments(
   account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
-  role TEXT NOT NULL,
+  role TEXT NOT NULL REFERENCES policy_roles(name),
   PRIMARY KEY(account, role));
 CREATE INDEX policy_assignments_role ON policy_assignments(role);
 CREATE TABLE services(

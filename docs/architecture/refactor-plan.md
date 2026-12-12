@@ -765,6 +765,16 @@ flowchart TD
 - API 没有单独的 `AIR-AUTH`：登录失败（密码、验证码错或已锁定）一律是 `AIR-DENIED`，所以"提交后返回认证失败再崩溃"结算为 `AIR-DENIED`。
 - 测试：`TestRequestOneWrite`（第二次写 → `AIR-INTERNAL` 且不落库；plan 请求不受限、不打标记；写过的请求不能再 `Plan`）、`TestCommitWithRecordsOutcome`、`TestRequestCommitMark`（ctl.db）；`TestSettleLocalCommit`（machine，含按记下的 kind 补 `AIR-DENIED`）；崩溃套件 `TestCR_CTLAssignmentCrash`（after 断言 ok、`exec_seq=0`）、`TestCR_CTLLoginCrash`（崩溃点 `ctl.login:after`：结算为 `AIR-DENIED`，崩溃前计入的失败次数保留，再错 4 次即锁定）。
 
+### 15.23 角色版本、出厂模板、编辑重置回滚（T-21、T-22） <a id="role-versions"></a>
+
+- 模型（`control/domain/policy`）：角色 `Role{Name, Builtin, Note, Current}`；规则 `Rule{Ops, Selector}`；版本 `Version{Role, Version, Rules, Digest, Source, FactoryDigest}`。`Canonical` 把规则规范化（列表排序去重，规则按 JSON 排序去重），`Digest` 是规范化 JSON 的 sha256。`UserFactory` 是 user 的出厂模板：全部公开读的显式列表，archtest `TestUserFactoryIsThePublicReads` 对照守护进程与 CTL 两张操作表，`TestFactoryTemplateDigestStable` 钉住摘要常量。
+- 类别：`Class.Delegable` = public-read + service-op。`CheckRules`：op 必须存在且可委派；Self 类单独报"never part of a role"；通配符（`service.*`）只选 service-op，至少选中一个；带选择器的规则不能列公开读。违反一律 `AIR-INVALID`。
+- 求值：public-read 由"持有任一角色"收紧为"某个所持角色的生效版本按名字列出该 op"；service-op 按所有角色生效版本的规则并集匹配选择器。决定的规则写 `role:<名字>`<版本>`，取代 `builtin:public-read` 与 `permission:<id>`。`authz` 只在可委派类别、非 admin、有角色时，用一个读事务取所有角色的生效版本。
+- 表：`policy_roles` 加 `builtin`、`current_version`（CHECK：只有 admin 为 NULL），建库插入内置行 admin 与 user（user 第 1 版 source=factory，`created_by=airctl`，`created_at=0`：适配器不读时钟）；新表 `policy_role_versions`（主键 `(role, version)`，外键级联，`source` CHECK，UPDATE 触发器拒绝）；`policy_assignments.role` 外键到 `policy_roles`；`policy_permissions` 删除。旧库不迁移，直接重建。
+- 操作：`policy.role.show/history`（AdminOnly 读）；`policy.role.create`（角色行 + 第 1 版，click）；`policy.role.edit/reset/rollback`（hold，都带 `expect_version`，生效版本不符 `AIR-CONFLICT`，admin `AIR-INVALID`，reset 只对 user，rollback 追加 source=rollback 的副本）；`policy.role.delete` 级联删版本。`policy.grant`、`policy.revoke` 及其参数、结果、CLI 命令删除；`policy.show` 只返回角色与生效版本号。CLI `--rules FILE|-` 读 JSON 规则数组（`-` 需要 `--yes`）。
+- 事务：每个写是一个 ctl.db 事务（读指针、比较、追加版本、移动指针都在里面），崩溃点 `ctl.policy:before-commit`（事务内）与 `ctl.policy:after`（提交后）。策略模块不发业务事件。
+- 测试：`TestCheckRules`、`TestCanonicalDigest`、`TestPublicReadNeedsListing`、`TestFactoryTemplateDigestStable`（domain）；`TestFreshDBHasNoCustomRoles`、`TestVersionsImmutable`（ctl.db）；`TestUserFactoryIsThePublicReads`、`TestSelfOpsNeverInRoles`（archtest）；`TestEditStaleVersionConflict`、`TestResetPublishesFactoryAsNewVersion`、`TestRollbackMovesPointer`、`TestPolicyRuleValidation`（world）；验收 `TestP_PolicyRoles` 与崩溃 `TestCR_CTLPolicyCrash`（create/edit/rollback/reset/delete × 两个崩溃点）。夹具：ops 持有 deployer 与 user，alice 持有 alice 与 user。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

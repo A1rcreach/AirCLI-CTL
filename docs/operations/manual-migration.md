@@ -11,7 +11,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
 | `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as approve` / `sandbox approve`（旧批准绑定的是旧 spec，不能沿用） |
 | `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 无（管理员是持有内置角色 `admin` 的账号） | 为每个管理员 `airctl identity account create NAME --role admin --host 主机账号`（root 本身无需账号） |
-| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_roles`、`policy_permissions`（在 CTL 服务的 ctl.db；不预置自定义角色） | 先 `airctl policy role create R` + `airctl policy grant R --ops …`，再 `airctl identity account create NAME --role R --host 主机账号`；其他组合 `airctl policy role create R` + `airctl policy grant R --ops … [--services …] [--kinds …] --note …`，见 §3.1 |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_roles`、`policy_role_versions`（在 CTL 服务的 ctl.db；只预置内置 `admin` 与 `user`） | 先 `airctl policy role create R --rules FILE`（规则 JSON），再 `airctl identity account create NAME --role R --role user --host 主机账号`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
@@ -51,8 +51,8 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 旧版中任何本地用户都能创建、安装、启停"普通服务"。新版只有一个授权入口：默认只有管理员（root 与持有 `admin` 角色的账号）能操作服务；不预置任何自定义角色。要让运维人员对**普通服务**（托管、以 ops 身份运行、非 system 类、无例外批准）执行 `service.start/stop/restart/backup` 与 `monitor.check`，由管理员建角色并授权。
 
 1. 列出旧版实际在用服务操作的人/组（旧审计 `audit.jsonl` 中 `op` 以 `service.` 开头的记录）。
-2. 为每个需要的组授权，例如：`airctl policy grant devs --ops service.* --kinds server,workspace --note "旧版普通服务操作"`；只给特定服务：`--services a,b`；需要覆盖非普通服务时才加 `--allow-privileged`（慎用）。
-3. 用 `airctl policy explain --as USER OP SERVICE` 逐个核对决定与规则；`airctl policy show` 查看全部授权，`airctl policy revoke ID` 撤销。
+2. 为每个需要的组建角色，规则写在 JSON 文件里，例如 `[{"ops":["service.*"],"selector":{"kinds":["server","workspace"],"plain_only":true}}]`，再 `airctl policy role create devs --rules devs.json --note "旧版普通服务操作"`；只给特定服务在选择器里写 `"names":["a","b"]`；需要覆盖非普通服务时才去掉 `plain_only`（慎用）。公开读由内置角色 `user` 提供，账号同时挂上 `user`。
+3. 用 `airctl policy explain --subject USER OP SERVICE` 逐个核对决定与规则；`airctl policy role show R` 查看生效版本，`airctl policy role edit R --expect-version N --rules FILE` 修改，`airctl policy role rollback R --to M --expect-version N` 回退。
 4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），运维人员通过绑定了主机账号、持有管理员所建自定义角色的账号操作服务；主机用户组不再参与授权。
 
 ### 3.2 komari-agent（专用账号 + 新 token）
@@ -86,7 +86,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 ## 4. 没有命令的登记动作（直接写库）
 
-只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（账号、角色和权限都有命令，不要直接写 `identity_accounts` / `policy_roles` / `policy_permissions` 表。）
+只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（账号、角色和权限都有命令，不要直接写 `identity_accounts` / `policy_roles` / `policy_role_versions` 表。）
 
 1. `systemctl stop airctl.socket airctl.service`
 2. `cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-manual`
@@ -180,7 +180,7 @@ airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收
 4. 删表与旧备份目录：`sqlite3 /aircreach/.system/state/airctl.db "DROP TABLE artifact_originals;"`，`rm -r /aircreach/.system/state/unit-backups`。
 5. `systemctl daemon-reload`，启动新版守护进程，对每个已安装的服务执行 `airctl service install NAME` 重新落地为 drop-in（收编服务需先重新 `airctl service adopt`）。之后 `airctl reconcile plan` 应无 `unit.file` 漂移。
 
-### 7.5 独立账号库与角色：重建 `identity_accounts`，`policy`/`policy_grants` 改为 `policy_roles`/`policy_permissions`
+### 7.5 独立账号库与角色：重建 `identity_accounts`，`policy`/`policy_grants` 改为 `policy_roles`/`policy_role_versions`
 
 账号不再依赖主机账号、`ops` 组或 uid 规则；管理员名单与组授权换成角色。旧表里没有角色信息，按人工决定迁移（root，守护进程停止时）：
 
@@ -199,16 +199,8 @@ CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
 CREATE INDEX identity_accounts_role ON identity_accounts(role);
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE policy_permissions(
-  id INTEGER PRIMARY KEY,
-  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
-  ops TEXT NOT NULL,
-  selector TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_permissions_role ON policy_permissions(role);
+-- policy_roles（含内置行 admin、user）与 policy_role_versions（user 第 1 版为出厂模板）
+-- 由新版 CTL 服务新建 ctl.db 时创建，不在这里手写
 CREATE TABLE policy_assignments(
   account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
   role TEXT NOT NULL,
@@ -222,7 +214,7 @@ DROP TABLE identity_accounts_old;
 DELETE FROM identity_sessions;
 ```
 
-3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account role add NAME admin`；旧 `ops` 组成员先 `airctl policy role create R` + `airctl policy grant R …` 再 `role add NAME R`；其余旧组授权改为 `airctl policy role create R` + `airctl policy grant R …` 再 `role add`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
+3. 启动新版守护进程后以 root 逐个调整：旧管理员 `airctl identity account role add NAME admin`；旧 `ops` 组成员先 `airctl policy role create R --rules FILE` 再 `role add NAME R`；其余旧组授权同样各建一个带规则的角色再 `role add`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
 4. `airctl identity account list` 核对；`airctl policy explain --subject NAME OP 资源` 抽查。
 
 ### 7.6 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）

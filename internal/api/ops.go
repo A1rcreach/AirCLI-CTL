@@ -125,12 +125,15 @@ const (
 	OpAuditAuthzList   Op = "audit.authz.list"
 	OpAuditAuthzVerify Op = "audit.authz.verify"
 
-	OpPolicyShow       Op = "policy.show"
-	OpPolicyRoleCreate Op = "policy.role.create"
-	OpPolicyRoleDelete Op = "policy.role.delete"
-	OpPolicyGrant      Op = "policy.grant"
-	OpPolicyRevoke     Op = "policy.revoke"
-	OpPolicyExplain    Op = "policy.explain"
+	OpPolicyShow         Op = "policy.show"
+	OpPolicyRoleCreate   Op = "policy.role.create"
+	OpPolicyRoleDelete   Op = "policy.role.delete"
+	OpPolicyRoleShow     Op = "policy.role.show"
+	OpPolicyRoleHistory  Op = "policy.role.history"
+	OpPolicyRoleEdit     Op = "policy.role.edit"
+	OpPolicyRoleReset    Op = "policy.role.reset"
+	OpPolicyRoleRollback Op = "policy.role.rollback"
+	OpPolicyExplain      Op = "policy.explain"
 )
 
 // Spec describes an operation on the wire: its params type and framing.
@@ -285,14 +288,17 @@ var Ops = map[Op]Spec{
 	OpAuditExecVerify: {New: p[Empty]()},
 	OpAuditExecFlush:  {New: p[Empty]()},
 
-	OpPolicyShow:       {New: p[Empty]()},
-	OpPolicyRoleCreate: {New: p[PolicyRoleParams]()},
-	OpPolicyRoleDelete: {New: p[NameParams]()},
-	OpPolicyGrant:      {New: p[PolicyGrantParams]()},
-	OpPolicyRevoke:     {New: p[PolicyRevokeParams]()},
-	OpPolicyExplain:    {New: p[PolicyExplainParams]()},
-	OpAuditAuthzList:   {New: p[AuditAuthzListParams]()},
-	OpAuditAuthzVerify: {New: p[Empty]()},
+	OpPolicyShow:         {New: p[Empty]()},
+	OpPolicyRoleCreate:   {New: p[PolicyRoleParams]()},
+	OpPolicyRoleDelete:   {New: p[NameParams]()},
+	OpPolicyRoleShow:     {New: p[NameParams]()},
+	OpPolicyRoleHistory:  {New: p[NameParams]()},
+	OpPolicyRoleEdit:     {New: p[PolicyRoleEditParams]()},
+	OpPolicyRoleReset:    {New: p[PolicyRoleResetParams]()},
+	OpPolicyRoleRollback: {New: p[PolicyRoleRollbackParams]()},
+	OpPolicyExplain:      {New: p[PolicyExplainParams]()},
+	OpAuditAuthzList:     {New: p[AuditAuthzListParams]()},
+	OpAuditAuthzVerify:   {New: p[Empty]()},
 }
 
 // ---- params ----
@@ -530,32 +536,48 @@ type AuditExecListParams struct {
 	Limit int `json:"limit"`
 }
 
-// PolicyRoleParams creates a custom role.
+// PolicyRoleParams creates a custom role; its rules are version 1.
 type PolicyRoleParams struct {
-	Name string `json:"name"`
-	Note string `json:"note"`
+	Name  string     `json:"name"`
+	Note  string     `json:"note"`
+	Rules []RoleRule `json:"rules"`
 }
 
-// ServiceSelector narrows a permission.
+// ServiceSelector narrows a rule to services (empty: every service).
 type ServiceSelector struct {
 	Names     []string `json:"names"`
 	Kinds     []string `json:"kinds"`
 	PlainOnly bool     `json:"plain_only"`
 }
 
-// PolicyGrantParams permits service operations to a custom role. The
-// permission covers only plain services unless AllowPrivileged is set.
-type PolicyGrantParams struct {
-	Role            string   `json:"group"`
-	Ops             []string `json:"ops"`
-	Services        []string `json:"services"`
-	Kinds           []string `json:"kinds"`
-	AllowPrivileged bool     `json:"allow_privileged"`
-	Note            string   `json:"note"`
+// RoleRule permits operations: public reads (no selector) and service
+// operations on the services the selector covers.
+type RoleRule struct {
+	Ops      []string        `json:"ops"`
+	Selector ServiceSelector `json:"selector"`
 }
 
-type PolicyRevokeParams struct {
-	ID int64 `json:"id"`
+// PolicyRoleEditParams replaces a role's rules with a new version, when
+// the version in effect is still ExpectVersion.
+type PolicyRoleEditParams struct {
+	Name          string     `json:"name"`
+	ExpectVersion int64      `json:"expect_version"`
+	Rules         []RoleRule `json:"rules"`
+}
+
+// PolicyRoleResetParams publishes the factory template of the built-in
+// role user as its new version.
+type PolicyRoleResetParams struct {
+	Name          string `json:"name"`
+	ExpectVersion int64  `json:"expect_version"`
+}
+
+// PolicyRoleRollbackParams publishes a copy of version To as the role's
+// new version.
+type PolicyRoleRollbackParams struct {
+	Name          string `json:"name"`
+	To            int64  `json:"to"`
+	ExpectVersion int64  `json:"expect_version"`
 }
 
 // PolicyExplainParams asks how policy decides op for a subject (another
@@ -986,31 +1008,49 @@ type AuditVerifyResult struct {
 }
 
 type PolicyResult struct {
-	Roles       []Role       `json:"roles"`
-	Permissions []Permission `json:"permissions"`
+	Roles []Role `json:"roles"`
 }
 
-// Role is a built-in or custom role.
+// Role is a built-in or custom role; Version is the version in effect
+// (0: admin, which has none).
 type Role struct {
 	Name      string `json:"name"`
 	Builtin   bool   `json:"builtin"`
 	Note      string `json:"note"`
-	CreatedBy string `json:"created_by,omitempty"`
-	CreatedAt int64  `json:"created_at,omitempty"`
+	Version   int64  `json:"version"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt int64  `json:"created_at"`
 }
 
-type Permission struct {
-	ID        int64           `json:"id"`
-	Role      string          `json:"role"`
-	Ops       []string        `json:"ops"`
-	Selector  ServiceSelector `json:"selector"`
-	Note      string          `json:"note"`
-	CreatedBy string          `json:"created_by"`
-	CreatedAt int64           `json:"created_at"`
+// RoleVersion is one immutable version of a role's rules.
+type RoleVersion struct {
+	Role          string     `json:"role"`
+	Version       int64      `json:"version"`
+	Rules         []RoleRule `json:"rules"`
+	Digest        string     `json:"digest"`
+	Source        string     `json:"source"` // factory|edit|reset|rollback
+	FactoryDigest string     `json:"factory_digest"`
+	CreatedBy     string     `json:"created_by"`
+	CreatedAt     int64      `json:"created_at"`
 }
 
-type PolicyGrantResult struct {
-	ID int64 `json:"id"`
+// PolicyRoleResult is a role and its version in effect (none for admin).
+type PolicyRoleResult struct {
+	Role    Role         `json:"role"`
+	Current *RoleVersion `json:"current"`
+}
+
+// PolicyRoleHistoryResult lists a role's versions, oldest first.
+type PolicyRoleHistoryResult struct {
+	Versions []RoleVersion `json:"versions"`
+}
+
+// PolicyRoleVersionResult is the version a create, edit, reset or
+// rollback published.
+type PolicyRoleVersionResult struct {
+	Role    string `json:"role"`
+	Version int64  `json:"version"`
+	Digest  string `json:"digest"`
 }
 
 type PolicyDecision struct {

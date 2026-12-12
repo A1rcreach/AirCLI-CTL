@@ -636,3 +636,90 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 		}
 	})
 }
+
+// CR-POLICY: every write of the policy module (create, edit, reset,
+// rollback, delete) is one ctl.db transaction: a crash before its commit
+// leaves the role and its versions as they were and settles
+// AIR-INTERRUPTED; after the commit the new version and the pointer are
+// both there and the request settles ok without an exec_log seq.
+func TestCR_CTLPolicyCrash(t *testing.T) {
+	const role = "crpolicy"
+	version := func(t *testing.T, name string) int64 {
+		for _, r := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Roles {
+			if r.Name == name {
+				return r.Version
+			}
+		}
+		return -1 // no such role
+	}
+	rules := rulesFile(role, "[{\"ops\":[\"service.stop\"]}]")
+	withCrashCTL(t, func() {
+		defer q("policy", "role", "delete", role)
+		cases := []struct {
+			name string
+			op   api.Op
+			args func(t *testing.T) []string
+			// subject and the version it is at after the change
+			subject string
+			after   func(before int64) int64
+		}{
+			{"create", api.OpPolicyRoleCreate, func(*testing.T) []string { return []string{"policy", "role", "create", role, "--rules", rules} },
+				role, func(int64) int64 { return 1 }},
+			{"edit", api.OpPolicyRoleEdit, func(t *testing.T) []string {
+				return []string{"policy", "role", "edit", role, "--expect-version", fmt.Sprint(version(t, role)), "--rules", rules}
+			}, role, func(b int64) int64 { return b + 1 }},
+			{"rollback", api.OpPolicyRoleRollback, func(t *testing.T) []string {
+				return []string{"policy", "role", "rollback", role, "--to", "1", "--expect-version", fmt.Sprint(version(t, role))}
+			}, role, func(b int64) int64 { return b + 1 }},
+			{"reset", api.OpPolicyRoleReset, func(t *testing.T) []string {
+				return []string{"policy", "role", "reset", "user", "--expect-version", fmt.Sprint(version(t, "user"))}
+			}, "user", func(b int64) int64 { return b + 1 }},
+			{"delete", api.OpPolicyRoleDelete, func(*testing.T) []string { return []string{"policy", "role", "delete", role} },
+				role, func(int64) int64 { return -1 }},
+		}
+		for _, c := range cases {
+			for _, point := range []string{"before-commit", "after"} {
+				t.Run(c.name+"/"+point, func(t *testing.T) {
+					// create and delete need the role absent or present
+					switch c.name {
+					case "create":
+						q("policy", "role", "delete", role)
+					case "delete", "edit", "rollback":
+						if version(t, role) < 0 {
+							q("policy", "role", "create", role, "--rules", rules)
+						}
+					}
+					before := version(t, c.subject)
+					args := c.args(t)
+					head := auditHead(t)
+					if err := os.WriteFile(crashFile, []byte("ctl.policy:"+point), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					r := as("adm1", append(args, "--yes")...)
+					_ = os.Remove(crashFile)
+					if r.Code == 0 {
+						t.Fatalf("%s succeeded although the CTL service died at ctl.policy:%s: %s", c.name, point, r)
+					}
+					ctlRestart(t)
+					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == string(c.op) && d.User == "adm1" })
+					if point == "after" && (res.Outcome != "ok" || res.ExecSeq != 0) || point != "after" && res.Code != string(api.CodeInterrupted) {
+						t.Fatalf("settled as %+v", res)
+					}
+					want := before
+					if point == "after" {
+						want = c.after(before)
+					}
+					if got := version(t, c.subject); got != want {
+						t.Fatalf("%s at version %d, want %d (was %d)", c.subject, got, want, before)
+					}
+					if want > 0 {
+						h := decode[api.PolicyRoleHistoryResult](t, ok(t, "adm1", "policy", "role", "history", c.subject))
+						if n := int64(len(h.Versions)); n != want {
+							t.Fatalf("%s has %d versions at version %d: version and pointer diverged", c.subject, n, want)
+						}
+					}
+				})
+			}
+		}
+	})
+}

@@ -191,7 +191,7 @@ func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 
 func TestHealthAndCrashRecovery(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestHealthAndCrashRecovery(t *testing.T) {
 
 func TestInstallNeverOverwritesForeignUnit(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	_ = w.Files.WriteFile("/etc/systemd/system/foreign.service", []byte("[Service]\nExecStart=/x\n"), 0o644, 0, 0)
 	if err := create(w, "bob", "foreign", nil); Code(err) != api.CodeConflict {
 		t.Fatalf("bob shadowed a foreign unit: %v", err)

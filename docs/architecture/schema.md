@@ -12,16 +12,18 @@
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- instance_id
 
 -- 策略 ------------------------------------------------------------------
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE policy_permissions(
-  id INTEGER PRIMARY KEY,
+CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+  note TEXT NOT NULL DEFAULT '', current_version INTEGER,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  CHECK((name = 'admin') = (current_version IS NULL)));               -- 建库插入 admin、user
+CREATE TABLE policy_role_versions(
   role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
-  ops TEXT NOT NULL,
-  selector TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE INDEX policy_permissions_role ON policy_permissions(role);
+  version INTEGER NOT NULL CHECK(version > 0),
+  rules TEXT NOT NULL, digest TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('factory','edit','reset','rollback')),
+  factory_digest TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(role, version));                                          -- 不可变：UPDATE 触发器拒绝
 
 -- 服务 ------------------------------------------------------------------
 CREATE TABLE services(
@@ -177,7 +179,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_roles`、`policy_permissions`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
+旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_roles`、`policy_role_versions`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
@@ -219,9 +221,8 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
 | audit.exec.list / verify / flush | AdminOnly | | | system |
-| policy.show / role.create / role.delete ★ | AdminOnly（不可下放） | W | | system |
+| policy.show / role.show / role.history / role.create / role.edit / role.reset / role.rollback / role.delete ★ | AdminOnly（不可下放；edit、reset、rollback、delete 为 hold，create 为 click；修改带 expect_version） | W | | system |
 | identity.account.list / create / delete / disable / enable / role.add / role.remove / bind / unbind | AdminOnly（Local；delete、disable、role.add、role.remove、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
-| policy.grant ★ / policy.revoke ★ | AdminOnly（不可下放） | W | | system |
 | identity.whoami | Self | | | 任意 |
 | identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
 | identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |

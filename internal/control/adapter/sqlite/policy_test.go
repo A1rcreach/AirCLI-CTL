@@ -4,8 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -24,18 +27,23 @@ func fresh(t *testing.T) *DB {
 	return s
 }
 
-// A fresh database presets no custom role (no operator seed), no
-// permission and no assignment: administrators create roles themselves.
+// A fresh database presets the built-in roles only (no operator seed):
+// admin without versions, user at version 1, its factory template; no
+// assignment.
 func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	s := fresh(t)
 	if err := s.Read(context.Background(), func(tx port.Tx) error {
 		roles, err := tx.ListRoles()
-		if err != nil || len(roles) != 0 {
-			t.Errorf("roles %v %v", roles, err)
+		if err != nil || len(roles) != 2 || roles[0].Name != policy.RoleAdmin || roles[0].Current != 0 || !roles[0].Builtin ||
+			roles[1].Name != policy.RoleUser || roles[1].Current != 1 || !roles[1].Builtin {
+			t.Errorf("roles %+v %v", roles, err)
 		}
-		perms, err := tx.ListPermissions()
-		if err != nil || len(perms) != 0 {
-			t.Errorf("permissions %v %v", perms, err)
+		v, err := tx.Version(policy.RoleUser, 1)
+		if err != nil || v.Source != policy.SourceFactory || v.Digest != policy.Digest(policy.UserFactory()) || v.FactoryDigest != v.Digest {
+			t.Errorf("user version 1 %+v %v", v, err)
+		}
+		if vs, err := tx.Versions(policy.RoleAdmin); err != nil || len(vs) != 0 {
+			t.Errorf("admin versions %v %v", vs, err)
 		}
 		held, err := tx.Assignments()
 		if err != nil || len(held) != 0 {
@@ -47,6 +55,70 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	}
 }
 
+// A version is written once: the repository has no way to change or
+// delete one, the database refuses an update, and a change appends a
+// version and moves the pointer. Deleting a custom role takes its
+// versions along.
+func TestVersionsImmutable(t *testing.T) {
+	rt := reflect.TypeFor[port.PolicyRepo]()
+	for i := 0; i < rt.NumMethod(); i++ {
+		n := rt.Method(i).Name
+		if strings.Contains(n, "Version") && (strings.HasPrefix(n, "Update") || strings.HasPrefix(n, "Delete") || strings.HasPrefix(n, "Put") || strings.HasPrefix(n, "Set")) {
+			t.Errorf("PolicyRepo.%s changes a version", n)
+		}
+	}
+	s := fresh(t)
+	ctx := context.Background()
+	rules := []policy.Rule{{Ops: []string{"service.stop"}}}
+	if err := s.Write(ctx, func(tx port.Tx) error {
+		if err := tx.CreateRole(policy.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "ops", Version: 1, Rules: rules, Digest: policy.Digest(rules), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
+			return err
+		}
+		if err := tx.CreateRole(policy.Role{Name: "ops"}, policy.Version{Role: "ops", Version: 1, Source: policy.SourceEdit}); fault.KindOf(err) != fault.Conflict {
+			t.Errorf("second create: %v", err)
+		}
+		if err := tx.AddVersion(policy.Version{Role: "ops", Version: 2, Rules: nil, Digest: policy.Digest(nil), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 2}); err != nil {
+			return err
+		}
+		if err := tx.AddVersion(policy.Version{Role: "ops", Version: 2, Source: policy.SourceEdit}); err == nil {
+			t.Error("version 2 written twice")
+		}
+		if err := tx.AddVersion(policy.Version{Role: policy.RoleAdmin, Version: 1, Source: policy.SourceEdit}); err == nil {
+			t.Error("admin got a version")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write(ctx, func(tx port.Tx) error {
+		_, err := tx.(*txn).exec(`UPDATE policy_role_versions SET rules='[]' WHERE role='ops' AND version=1`)
+		return err
+	}); err == nil || !strings.Contains(err.Error(), "immutable") {
+		t.Errorf("update of a version: %v", err)
+	}
+	_ = s.Read(ctx, func(tx port.Tx) error {
+		r, _ := tx.Role("ops")
+		v, _ := tx.Version("ops", 1)
+		cur, _ := tx.Current([]string{"ops", policy.RoleAdmin, policy.RoleUser})
+		if r.Current != 2 || len(v.Rules) != 1 || len(cur) != 2 || cur[0].Version != 2 || cur[1].Role != policy.RoleUser {
+			t.Errorf("role %+v version 1 %+v current %+v", r, v, cur)
+		}
+		return nil
+	})
+	if err := s.Write(ctx, func(tx port.Tx) error { return tx.DeleteRole("ops") }); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Read(ctx, func(tx port.Tx) error {
+		if vs, err := tx.Versions("ops"); err != nil || len(vs) != 0 {
+			t.Errorf("versions outlived the role: %v %v", vs, err)
+		}
+		if err := tx.DeleteRole(policy.RoleUser); fault.KindOf(err) != fault.NotFound {
+			t.Errorf("built-in role deleted: %v", err)
+		}
+		return nil
+	})
+}
+
 // Assignments: unique per account and role, sorted, and deleted with the
 // account.
 func TestAssignments(t *testing.T) {
@@ -55,6 +127,12 @@ func TestAssignments(t *testing.T) {
 	if err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.PutAccount(port.Account{User: "ops", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			return err
+		}
+		if err := tx.CreateRole(policy.Role{Name: "stopper", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "stopper", Version: 1, Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
+			return err
+		}
+		if err := tx.Assign("ops", "nosuchrole"); err == nil {
+			t.Error("assigned a role that does not exist")
 		}
 		for _, r := range []string{"stopper", "user"} {
 			if err := tx.Assign("ops", r); err != nil {

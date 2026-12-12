@@ -1,6 +1,7 @@
 package world
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -34,7 +35,7 @@ func TestPolicyMatrix(t *testing.T) {
 	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
 	// ops operates plain services through a custom role an administrator
 	// created (no role is preset)
-	w.Grant("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
+	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
 	w.Must("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "deployer"}, nil)
 
 	type row struct {
@@ -47,14 +48,14 @@ func TestPolicyMatrix(t *testing.T) {
 	rows := []row{
 		{"alice", api.OpServiceStop, "web", "", "builtin:admin"},
 		{"root", api.OpServiceStop, "web", "", "builtin:admin"},
-		{"ops", api.OpServiceStop, "web", "", "permission:1"},
-		{"ops", api.OpServiceStart, "web", "", "permission:1"},
-		{"ops", api.OpServiceRestart, "web", "", "permission:1"},
+		{"ops", api.OpServiceStop, "web", "", "role:deployer@1"},
+		{"ops", api.OpServiceStart, "web", "", "role:deployer@1"},
+		{"ops", api.OpServiceRestart, "web", "", "role:deployer@1"},
 		{"ops", api.OpServiceUninstall, "web", api.CodeDenied, "default-deny"},
 		{"ops", api.OpServiceDelete, "web", api.CodeDenied, "default-deny"},
 		{"ops", api.OpServiceStop, "priv", api.CodeDenied, "default-deny"},
 		{"bob", api.OpServiceStop, "web", api.CodeDenied, "default-deny"},
-		{"bob", api.OpServiceStatus, "web", "", "builtin:public-read"},
+		{"bob", api.OpServiceStatus, "web", "", "role:user@1"},
 		{"bob", api.OpServiceUnit, "web", api.CodeDenied, "default-deny"},
 	}
 	for _, r := range rows {
@@ -73,46 +74,51 @@ func TestPolicyMatrix(t *testing.T) {
 		}
 	}
 
-	// A plain-only grant never reaches a privileged service; an
-	// allow_privileged grant does.
-	id := w.Grant("bob", "service.stop")
+	// A plain-only rule never reaches a privileged service; a rule
+	// without plain_only does.
+	w.Permit("bob", "service.stop")
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil); err != nil {
 		t.Fatalf("granted stop: %v", err)
 	}
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "priv"}, nil); Code(err) != api.CodeDenied {
-		t.Fatalf("plain-only grant reached privileged service: %v", err)
+		t.Fatalf("plain-only rule reached privileged service: %v", err)
 	}
-	w.Must("alice", api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, nil)
+	// an edit takes effect on the next request
+	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{}}, nil)
 	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
-		t.Fatalf("revoked grant still works: %v", err)
+		t.Fatalf("removed rule still works: %v", err)
 	}
-	var pr api.PolicyGrantResult
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.stop"},
-		Services: []string{"priv"}, AllowPrivileged: true}, &pr)
-	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow {
-		t.Fatalf("allow_privileged grant: %+v", ex)
+	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 2, Rules: []api.RoleRule{
+		{Ops: []string{"service.stop"}, Selector: api.ServiceSelector{Names: []string{"priv"}}}}}, nil)
+	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow || ex.Decision.Rule != "role:bob@3" {
+		t.Fatalf("rule without plain_only: %+v", ex)
 	}
 	if ex := explain(t, w, "alice", "bob", "service.stop", "web"); ex.Decision.Allow {
-		t.Fatalf("name-scoped grant matched another service: %+v", ex)
+		t.Fatalf("name-scoped rule matched another service: %+v", ex)
 	}
 }
 
-func TestPolicyGrantValidation(t *testing.T) {
+func TestPolicyRuleValidation(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "bob"}, nil)
-	for _, ops := range [][]string{{"user.create"}, {"policy.grant"}, {"reconcile.correct"}, {"service.run_as.approve"}, {"*"}} {
-		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: ops}, nil); Code(err) != api.CodeInvalid {
-			t.Errorf("grant %v: %v", ops, err)
+	edit := func(as, role string, rules ...api.RoleRule) error {
+		return w.As(as, api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: role, ExpectVersion: 1, Rules: rules}, nil)
+	}
+	for _, ops := range [][]string{{"user.create"}, {"policy.role.edit"}, {"reconcile.correct"}, {"service.run_as.approve"}, {"*"}, {"user.*"}} {
+		if err := edit("alice", "bob", api.RoleRule{Ops: ops}); Code(err) != api.CodeInvalid {
+			t.Errorf("rule %v: %v", ops, err)
 		}
 	}
-	for _, role := range []string{"nosuchrole", "admin", "user"} {
-		if err := w.As("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: role, Ops: []string{"service.stop"}}, nil); Code(err) == "" {
-			t.Errorf("permission for role %s accepted", role)
-		}
+	// a public read in a rule with a selector
+	if err := edit("alice", "bob", api.RoleRule{Ops: []string{"service.stop", "service.list"}, Selector: api.ServiceSelector{PlainOnly: true}}); Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "public read") {
+		t.Errorf("public read with a selector: %v", err)
 	}
-	if err := w.As("bob", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.stop"}}, nil); Code(err) != api.CodeDenied {
-		t.Errorf("non-admin granted: %v", err)
+	if err := edit("alice", "nosuchrole", api.RoleRule{Ops: []string{"service.stop"}}); Code(err) != api.CodeNotFound {
+		t.Errorf("rules for a missing role: %v", err)
+	}
+	if err := edit("bob", "bob", api.RoleRule{Ops: []string{"service.stop"}}); Code(err) != api.CodeDenied {
+		t.Errorf("non-admin edited: %v", err)
 	}
 	// explaining someone else's decisions requires admin
 	if err := w.As("bob", api.OpPolicyExplain, api.PolicyExplainParams{Subject: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
@@ -125,31 +131,29 @@ func TestPolicyGrantValidation(t *testing.T) {
 	var pol api.PolicyResult
 	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
 	// no custom role is preset: only the built-in ones and bob's own
-	if len(pol.Permissions) != 0 || len(pol.Roles) != 3 {
-		t.Errorf("roles and permissions: %+v %+v", pol.Roles, pol.Permissions)
+	if len(pol.Roles) != 3 || pol.Roles[1].Version != 1 || pol.Roles[2].Name != "bob" || pol.Roles[2].Version != 1 {
+		t.Errorf("roles %+v", pol.Roles)
 	}
 }
 
-// Permissions cover new services by kind and the proposed facts: a
+// Rules cover new services by kind and the proposed facts: a
 // create that would make a service privileged is not covered.
-func TestGrantCoversProposedService(t *testing.T) {
+func TestRuleCoversProposedService(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.create", "service.install")
-	var pol api.PolicyResult
-	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
-	w.Must("alice", api.OpPolicyRevoke, api.PolicyRevokeParams{ID: pol.Permissions[len(pol.Permissions)-1].ID}, nil)
-	w.Must("alice", api.OpPolicyGrant, api.PolicyGrantParams{Role: "bob", Ops: []string{"service.create", "service.install"}, Kinds: []string{"server"}}, nil)
+	w.Permit("bob", "service.create", "service.install")
+	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
+		{Ops: []string{"service.create", "service.install"}, Selector: api.ServiceSelector{Kinds: []string{"server"}, PlainOnly: true}}}}, nil)
 	if err := create(w, "bob", "mine", nil); err != nil {
-		t.Fatalf("granted create: %v", err)
+		t.Fatalf("permitted create: %v", err)
 	}
 	if err := create(w, "bob", "ws", func(s *api.ServiceSpec) {
 		s.Kind = "workspace"
 		s.Exec.Argv = []string{"/aircreach/workspace/ws/run"}
 	}); Code(err) != api.CodeDenied {
-		t.Fatalf("create outside granted kinds: %v", err)
+		t.Fatalf("create outside the permitted kinds: %v", err)
 	}
 	if err := create(w, "bob", "relaxed", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
-		t.Fatalf("create outside granted kinds: %v", err)
+		t.Fatalf("create outside the permitted kinds: %v", err)
 	}
 }
 

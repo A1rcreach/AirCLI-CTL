@@ -67,11 +67,14 @@
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
 | `airctl policy explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
-| `airctl policy grant ROLE --ops OP[,OP...] [flags]` | --allow-privileged --kinds --note --ops --services --yes | permit a custom role service operations (admin) |
-| `airctl policy revoke ID [flags]` | --yes | remove a permission (admin) |
-| `airctl policy role create NAME [flags]` | --note --yes | create a custom role (admin) |
-| `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its permissions; refused while an account holds it (admin) |
-| `airctl policy show [flags]` |  | roles and their permissions (admin) |
+| `airctl policy role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
+| `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its versions; refused while an account holds it (admin) |
+| `airctl policy role edit NAME --expect-version N --rules FILE|- [flags]` | --expect-version --rules --yes | replace a role's rules with a new version (admin) |
+| `airctl policy role history NAME [flags]` |  | every version of a role, oldest first (admin) |
+| `airctl policy role reset user --expect-version N [flags]` | --expect-version --yes | publish the factory template of role user as its new version (admin) |
+| `airctl policy role rollback NAME --to M --expect-version N [flags]` | --expect-version --to --yes | publish a copy of an earlier version as a role's new version (admin) |
+| `airctl policy role show NAME [flags]` |  | a role and the rules of its version in effect (admin) |
+| `airctl policy show [flags]` |  | roles and their versions in effect (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |
 | `airctl reconcile status [NAME...] [flags]` |  | drift found by the convergence loop's last pass (no new observation) |

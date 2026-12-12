@@ -208,7 +208,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 func TestMonitorCheck(t *testing.T) {
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
-	w.Grant("bob", "service.*", "monitor.check")
+	w.Permit("bob", "service.*", "monitor.check")
 	if err := create(w, "bob", "web", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080} }); err != nil {
 		t.Fatal(err)
 	}

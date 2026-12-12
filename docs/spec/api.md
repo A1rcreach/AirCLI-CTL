@@ -129,10 +129,13 @@
 | `notify.read_all` | self-or-admin | 写 | `{}` |
 | `notify.unread` | self-or-admin | 写 | `{ids}` |
 | `policy.explain` | self |  | `{subject, op, resource}` |
-| `policy.grant` | admin-only | 写 | `{group, ops, services, kinds, allow_privileged, note}` |
-| `policy.revoke` | admin-only | 写 | `{id}` |
-| `policy.role.create` | admin-only | 写 | `{name, note}` |
+| `policy.role.create` | admin-only | 写 | `{name, note, rules}` |
 | `policy.role.delete` | admin-only | 写 | `{name}` |
+| `policy.role.edit` | admin-only | 写 | `{name, expect_version, rules}` |
+| `policy.role.history` | admin-only |  | `{name}` |
+| `policy.role.reset` | admin-only | 写 | `{name, expect_version}` |
+| `policy.role.rollback` | admin-only | 写 | `{name, to, expect_version}` |
+| `policy.role.show` | admin-only |  | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
 | `reconcile.apply` | service-op | 写 | `{plan_id}` |
 | `reconcile.plan` | public-read |  | `{services}` |

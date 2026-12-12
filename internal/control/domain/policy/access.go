@@ -2,9 +2,9 @@
 // which operation on what (refactor-plan T-08: every account request is
 // decided here, the daemon only checks the link). It is the policy the
 // daemon used to evaluate: built-in classes per operation, the built-in
-// roles admin and user, and the permissions of custom roles over
-// service operations; an account holds any number of roles and their
-// union applies. Pure: the caller loads the permissions
+// roles admin and user, and the rules of the roles' versions in effect
+// over public reads and service operations; an account holds any number
+// of roles and their union applies. Pure: the caller loads the versions
 // and the facts of the target (access.describe for daemon-owned targets).
 package policy
 
@@ -20,10 +20,10 @@ type Class int
 const (
 	Entry       Class = iota + 1 // the entries' forms before an account is known (sign-in, OIDC endpoints): anyone
 	Self                         // acts only on the calling account itself: any signed-in account, never part of a role
-	PublicRead                   // holders of any role; Scope from the resource (own/public), admin full
+	PublicRead                   // a role whose version lists it; Scope from the resource (own/public), admin full
 	AdminOnly                    // admin only
 	SelfOrAdmin                  // the resource owner or admin
-	ServiceOp                    // admin, or a role permission on the service(s)
+	ServiceOp                    // admin, or a role rule selecting the service(s)
 	LinkOnly                     // the CTL service's own link requests (plans): never for an account
 )
 
@@ -46,37 +46,13 @@ func ParseClass(s string) (Class, bool) {
 	return 0, false
 }
 
-// Delegable reports whether a permission may name operations of the class.
-func (c Class) Delegable() bool { return c == ServiceOp }
-
-// CheckDelegable checks that op (or every op of a "prefix.*" wildcard
-// that exists) may be permitted to a role: only service operations can.
-// A self operation acts on the calling account itself and is never part
-// of any role.
-func CheckDelegable(classes map[string]Class, op string) error {
-	if prefix, ok := strings.CutSuffix(op, "*"); ok && strings.HasSuffix(prefix, ".") {
-		for o, c := range classes {
-			if strings.HasPrefix(o, prefix) && len(o) > len(prefix) && c.Delegable() {
-				return nil
-			}
-		}
-		return fmt.Errorf("%s selects no service operation", op)
-	}
-	c, ok := classes[op]
-	switch {
-	case !ok:
-		return fmt.Errorf("unknown operation %s", op)
-	case c == Self:
-		return fmt.Errorf("%s acts only on the calling account (class self): it is never part of a role", op)
-	case !c.Delegable():
-		return fmt.Errorf("%s is class %s: only service operations can be permitted to a role", op, c)
-	}
-	return nil
-}
+// Delegable reports whether a role's rules may name operations of the
+// class: public reads and service operations.
+func (c Class) Delegable() bool { return c == PublicRead || c == ServiceOp }
 
 // Built-in roles: admin may do everything and is locked (it cannot be
 // changed, deleted or given rules); user is the default role (public
-// reads and its own resources).
+// reads by its factory template; it can be edited, reset and rolled back).
 const (
 	RoleAdmin = "admin"
 	RoleUser  = "user"
@@ -108,7 +84,7 @@ const (
 	System       = "system"
 )
 
-// Facts are the facts of a service a permission selects on.
+// Facts are the facts of a service a selector selects on.
 type Facts struct {
 	Name      string
 	Kind      string
@@ -158,42 +134,20 @@ type Decision struct {
 	Scope  Scope
 }
 
-// ServiceSelector selects the services a permission covers.
+// ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {
 	Names     []string `json:"names"`      // empty = any
 	Kinds     []string `json:"kinds"`      // empty = any
 	PlainOnly bool     `json:"plain_only"` // only plain services
 }
 
-// Permission lets a custom role perform service operations on selected
-// services.
-type Permission struct {
-	ID        int64
-	Role      string
-	Ops       []string // exact op names or a "service.*" style prefix wildcard
-	Selector  ServiceSelector
-	Note      string
-	CreatedBy string
-	CreatedAt int64
-}
-
-// CoversOp reports whether the permission names op.
-func (g Permission) CoversOp(op string) bool {
-	for _, o := range g.Ops {
-		if o == op || strings.HasSuffix(o, ".*") && strings.HasPrefix(op, strings.TrimSuffix(o, "*")) {
-			return true
-		}
-	}
-	return false
-}
-
 // Selects reports whether the selector covers a service, and why not.
 func (s ServiceSelector) Selects(f Facts) (bool, string) {
 	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
-		return false, "service " + f.Name + " is not selected by the permission"
+		return false, "service " + f.Name + " is not selected by the rule"
 	}
 	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
-		return false, "kind " + f.Kind + " is not selected by the permission"
+		return false, "kind " + f.Kind + " is not selected by the rule"
 	}
 	if s.PlainOnly && !f.Plain {
 		return false, "service " + f.Name + " is not plain" + notPlainWhy(f)
@@ -220,10 +174,10 @@ func notPlainWhy(f Facts) string {
 
 func deny(rule, reason string) Decision { return Decision{Allow: false, Rule: rule, Reason: reason} }
 
-// Evaluate decides a request against the permissions of the custom roles
-// and records each step (policy.explain). Only control/app/authz calls
-// it (archtest policy-entry).
-func Evaluate(r Request, perms []Permission) (Decision, []string) {
+// Evaluate decides a request against the versions in effect of the
+// subject's roles and records each step (policy.explain). Only
+// control/app/authz calls it (archtest policy-entry).
+func Evaluate(r Request, versions []Version) (Decision, []string) {
 	var trace []string
 	step := func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }
 	class := r.Class
@@ -269,41 +223,51 @@ func Evaluate(r Request, perms []Permission) (Decision, []string) {
 		if own {
 			scope = ScopeOwn
 		}
-		return Decision{Allow: true, Rule: "builtin:public-read", Reason: "readable by any role holder", Scope: scope}, trace
+		for _, v := range versions {
+			if slices.Contains(r.Subject.Roles, v.Role) && slices.ContainsFunc(v.Rules, func(ru Rule) bool { return ru.Lists(r.Op) }) {
+				step("%s lists %s", v.Label(), r.Op)
+				return Decision{Allow: true, Rule: v.Label(), Reason: "a public read listed by role " + v.Role, Scope: scope}, trace
+			}
+		}
+		return deny("default-deny", "no role of "+strings.Join(r.Subject.Roles, ",")+" lists "+r.Op), trace
 	case AdminOnly:
 		return deny("default-deny", "requires admin"), trace
 	case ServiceOp:
-		return grants(r, perms, step, trace)
+		return grants(r, versions, step, trace)
 	}
 	return deny("default-deny", "no rule"), trace
 }
 
-// grants matches the permissions of the subject's roles (their union) for
-// a service operation: every service involved must be selected by one
-// permission.
-func grants(r Request, perms []Permission, step func(string, ...any), trace []string) (Decision, []string) {
+// grants matches the rules of the subject's roles (their union) for a
+// service operation: every service involved must be selected by one rule.
+func grants(r Request, versions []Version, step func(string, ...any), trace []string) (Decision, []string) {
 	facts := targets(r.Resource)
 	if len(facts) == 0 {
-		return deny("default-deny", "requires admin (no service facts to match a grant against)"), trace
+		return deny("default-deny", "requires admin (no service facts to match a rule against)"), trace
 	}
-	reason := "no permission of roles " + strings.Join(r.Subject.Roles, ",") + " covers " + r.Op
-	for _, g := range perms {
-		if !slices.Contains(r.Subject.Roles, g.Role) || !g.CoversOp(r.Op) {
+	reason := "no rule of roles " + strings.Join(r.Subject.Roles, ",") + " covers " + r.Op
+	for _, v := range versions {
+		if !slices.Contains(r.Subject.Roles, v.Role) {
 			continue
 		}
-		ok, why := true, ""
-		for _, f := range facts {
-			if ok, why = g.Selector.Selects(f); !ok {
-				break
+		for i, ru := range v.Rules {
+			if !ru.CoversOp(r.Op) {
+				continue
 			}
+			ok, why := true, ""
+			for _, f := range facts {
+				if ok, why = ru.Selector.Selects(f); !ok {
+					break
+				}
+			}
+			if !ok {
+				step("%s rule %d does not apply: %s", v.Label(), i+1, why)
+				reason = why
+				continue
+			}
+			step("%s rule %d matches", v.Label(), i+1)
+			return Decision{Allow: true, Rule: v.Label(), Reason: "permitted to role " + v.Role, Scope: ScopeOwn}, trace
 		}
-		if !ok {
-			step("permission %d (role %s) does not apply: %s", g.ID, g.Role, why)
-			reason = why
-			continue
-		}
-		step("permission %d (role %s) matches", g.ID, g.Role)
-		return Decision{Allow: true, Rule: fmt.Sprintf("permission:%d", g.ID), Reason: "permitted to role " + g.Role, Scope: ScopeOwn}, trace
 	}
 	return deny("default-deny", reason), trace
 }

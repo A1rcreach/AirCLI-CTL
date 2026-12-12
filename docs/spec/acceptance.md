@@ -10,7 +10,7 @@
 |---|---|---|
 | SEC-C1a | C1 | alice 执行 `user sudo grant alice` → AIR-DENIED，sudo 组成员不变，审计有 deny 记录 |
 | SEC-C1b | C1 | 请求里加 `confirm_root:true`、`uid:0` 等字段 → AIR-INVALID（未知字段） |
-| SEC-C1c | C1 | `whoami` 对 alice/ops/adm1/root 分别返回 anyone/anyone/admin/admin，ops 无额外权限 |
+| SEC-C1c | C1 | `whoami` 的角色列表：alice 为 alice+user、ops 为 deployer+user、bob 为 user、adm1 与 root 为 admin（`TestSEC_C1c_WhoamiRoles`） |
 | SEC-C2 | C2 | airctl 从不写不属于它的 unit：收编并安装后厂商 unit 一字节不变，卸载只删 airctl 的 drop-in，其他管理员的 drop-in 保留 |
 | SEC-C3 | C3 | 备份目录树里预置指向 /etc 的符号链接 → 备份不跟随，/etc 未被改属主 |
 | SEC-C4 | C4 | bob 把 `~/.ssh` 链到 `/etc/sudoers.d`，管理员给 bob 加密钥 → AIR-UNSAFE，目标目录不变；alice 给自己加密钥 → 文件属主 alice、0600 |
@@ -84,7 +84,8 @@
 | F-SVC-8 | 服务契约（spec）字段、依赖与端口在 `service show` 中如实反映（`TestF_SVC_8_Contract`） |
 | F-SVC-9 | nohup 后端只观测：状态可读，start/stop 返回 AIR-UNSUPPORTED（`TestF_SVC_9_NohupObserveOnly`） |
 | F-SVC-10 | 原生服务没有厂商 unit：install 写最小底座 unit（只有 airctl 标识、Description、[Install]）+ drop-in；D-Bus 显示 FragmentPath 为底座、DropInPaths 含 airctl 片段 |
-| P-1 | group grant：ops 组对普通服务可 start/stop，对带例外的服务被拒；撤销后立即失效（`TestP_PolicyGrants`） |
+| P-1 | 角色与版本：夹具的 ops 同时持有 deployer 与 user，对普通服务可 start/stop，对带例外的服务被拒；只持有 user 的 bob 能做公开读、不能停服务；`policy role edit` 下一个请求即生效，过期的 `--expect-version` 返回 AIR-CONFLICT，规则里写非委派 op 或给公开读带选择器返回 AIR-INVALID，`rollback` 追加副本并恢复权限；explain 与 CTL 审计的规则写 `role:<名字>`<版本>`（`TestP_PolicyRoles`） |
+| CR-POLICY | 角色的 create/edit/rollback/reset/delete 在 `ctl.policy:before-commit` 崩溃 → 结算 AIR-INTERRUPTED、版本与指针不变；在 `ctl.policy:after` 崩溃 → 结算 ok（无 exec_seq），新版本与指针都在（`TestCR_CTLPolicyCrash`） |
 | I-1 | 网页账号：连续 5 次口令错误后锁定（口令对也拒绝）、管理员重设口令解锁；TOTP 先校验一个码才绑定，绑定后登录需要验证码且每个码只能用一次，管理员可解除（`TestI_LoginLockoutAndTOTP`，经 TCP 链路以 CTL 服务账号登录） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |

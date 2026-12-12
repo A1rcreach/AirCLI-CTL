@@ -105,18 +105,31 @@ func setup() {
 	// up through ctl.sock once it runs
 	startCTLService()
 	// Accounts of the own account store, bound to the host users: adm1
-	// is admin; ops holds the test role deployer (start/stop/restart/
-	// backup/check on plain services; no role is preset besides admin
-	// and member); alice operates plain services through her own custom
-	// role; bob is a member.
+	// is admin; ops holds user and the test role deployer (start/stop/
+	// restart/backup/check on plain services; no role is preset besides
+	// admin and user); alice holds user and operates plain services
+	// through her own custom role; bob holds user.
 	a := filepath.Join(binDir, "airctl")
-	fmt.Print(must(a, "policy", "role", "create", "alice", "--yes"))
-	fmt.Print(must(a, "policy", "grant", "alice", "--ops", "service.*", "--note", "acceptance", "--yes"))
-	fmt.Print(must(a, "policy", "role", "create", deployerRole, "--yes"))
-	fmt.Print(must(a, "policy", "grant", deployerRole, "--ops", "service.start,service.stop,service.restart,service.backup,monitor.check", "--note", "acceptance", "--yes"))
-	for _, acc := range [][2]string{{"adm1", "admin"}, {"ops", deployerRole}, {"alice", "alice"}, {"bob", "user"}} {
-		fmt.Print(must(a, "identity", "account", "create", acc[0], "--role", acc[1], "--host", acc[0], "--yes"))
+	fmt.Print(must(a, "policy", "role", "create", "alice", "--note", "acceptance", "--rules",
+		rulesFile("alice", `[{"ops":["service.*"],"selector":{"plain_only":true}}]`), "--yes"))
+	fmt.Print(must(a, "policy", "role", "create", deployerRole, "--note", "acceptance", "--rules",
+		rulesFile(deployerRole, `[{"ops":["service.start","service.stop","service.restart","service.backup","monitor.check"],"selector":{"plain_only":true}}]`), "--yes"))
+	for _, acc := range [][]string{{"adm1", "admin"}, {"ops", deployerRole, "user"}, {"alice", "alice", "user"}, {"bob", "user"}} {
+		args := []string{"identity", "account", "create", acc[0], "--host", acc[0], "--yes"}
+		for _, r := range acc[1:] {
+			args = append(args, "--role", r)
+		}
+		fmt.Print(must(append([]string{a}, args...)...))
 	}
+}
+
+// rulesFile writes a role's rules (JSON) to a file for --rules.
+func rulesFile(name, rules string) string {
+	p := filepath.Join(os.TempDir(), "airctl-rules-"+name+".json")
+	if err := os.WriteFile(p, []byte(rules), 0o644); err != nil {
+		panic(err)
+	}
+	return p
 }
 
 // deployerRole is the test fixture's custom role for the ops account.

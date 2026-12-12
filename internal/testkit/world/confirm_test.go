@@ -19,7 +19,7 @@ var highRisk = []string{
 	"group.delete", "group.remove_member",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
 	"identity.oidc.client.create", "identity.oidc.client.delete", "identity.oidc.key.rotate",
-	"policy.grant", "policy.revoke", "policy.role.delete",
+	"policy.role.delete", "policy.role.edit", "policy.role.reset", "policy.role.rollback",
 	"secret.delete", "secret.prune",
 	"service.delete",
 	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",

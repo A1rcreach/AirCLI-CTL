@@ -265,14 +265,15 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 
 ### 2.1 职责
 
-对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条规则，可见范围是什么"。只在 CTL 服务做（`control/app/authz`），守护进程不认账号。支持按角色扩展（管理员把某些 op 授予自定义角色，可再按服务选择器收窄）。一个账号可以挂任意多个角色（表 `policy_assignments`），权限取它们的并集；没有任何角色的账号只能做 `self` 类操作和本人资源上的 `self-or-admin` 操作。
+对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条规则，可见范围是什么"。只在 CTL 服务做（`control/app/authz`），守护进程不认账号。角色的权限是一串规则，按**不可变版本**保存：每次修改追加一个版本并移动角色的生效指针。一个账号可以挂任意多个角色（表 `policy_assignments`），权限取它们生效版本的并集；没有任何角色的账号只能做 `self` 类操作和本人资源上的 `self-or-admin` 操作。
 
 ### 2.2 层与包
 
-- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Subject`（账号名 + 角色列表 + 绑定主机账号）、`Request`、`Resource`、`Decision`、`Evaluate`（判定并返回逐步记录）、`CheckDelegable`）
-- 求值器：控制面 L4.1 `internal/control/app/authz`（`Authorize`、`Explain`）
+- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Subject`（账号名 + 角色列表 + 绑定主机账号）、`Request`、`Resource`、`Decision`、`Evaluate`（判定并返回逐步记录）；角色模型 `Role`、`Version`、`Rule`、`Canonical`、`Digest`、`UserFactory`、`CheckRules`）
+- 求值器：控制面 L4.1 `internal/control/app/authz`（`Authorize`、`Explain`）：只在类别由角色规则决定（public-read、service-op）、主体不是 admin 且有角色时，在一个读事务里取所有角色的生效版本（`PolicyRepo.Current`）
+- 角色管理：控制面 L4.1 `internal/control/app/policy`（`policy.show`、`policy.role.show/history/create/edit/reset/rollback/delete`）
 - 调用点：控制面 L4.2 `internal/control/app/dispatch`（唯一）
-- 存储：`control/port.PolicyRepo`（ctl.db，表 `policy_roles`、`policy_permissions`）；角色分配 `policy_assignments` 由 `control/port.IdentityRepo` 读写（`RolesOf`、`Assignments`、`Assign`、`Unassign`、`RoleHolders`），解析主体时与账号在同一个读事务里读出
+- 存储：`control/port.PolicyRepo`（ctl.db，表 `policy_roles`、`policy_role_versions`；版本只有插入与读取，没有修改或删除，只随自定义角色的删除级联删除）；角色分配 `policy_assignments` 由 `control/port.IdentityRepo` 读写（`RolesOf`、`Assignments`、`Assign`、`Unassign`、`RoleHolders`），解析主体时与账号在同一个读事务里读出
 - 守护进程：`internal/domain/access` 只留调用方、操作类别和授权证明（`Grant`）的类型；`app/dispatch.Decide` 只认 `local-root` 与 `ctl-link`，账号请求用 CTL 带来的 `acting.grant`（见 daemon-spi 7.4）。
 
 ### 2.3 求值顺序
@@ -282,13 +283,14 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 2. `LinkOnly` → 拒绝（只由 CTL 服务自己或本机 root 经链路发出，从不代账号）。
 3. `Entry` → `builtin:entry`，Scope=public：入口在认出账号之前的表单（`identity.login`、`identity.logout`、`identity.oidc.discovery`/`jwks`/`token`），匿名也可以。
 4. 没有登录的账号（主体账号名为空）→ 拒绝。
-5. `Self` → `builtin:self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.oidc.authorize`、`notify.list`/`count`、`policy.explain`），任何已登录账号都可以，永远不能放进角色（`CheckDelegable` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
+5. `Self` → `builtin:self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.oidc.authorize`、`notify.list`/`count`、`policy.explain`），任何已登录账号都可以，永远不能写进角色规则（`CheckRules` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
 6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin:admin`，Scope=full。角色由 `control/app/identity` 在解析主体时给出，求值器不看主机账号、用户组或 uid。
 7. `SelfOrAdmin`：Owner==User（或绑定的主机账号）→ `builtin:self`；否则拒绝。
 8. 主体没有任何角色 → `no-role` 拒绝。
-9. `PublicRead` → 允许（持有任一角色即可），Scope 按资源取 own/public；`AdminOnly` → 拒绝。
-10. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**自定义角色的权限（并集）；命中 → `permission:<id>`。
-11. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no permission of roles … covers …"）。
+9. `PublicRead`：某个所持角色的生效版本里有一条规则**按名字**列出该 op → 允许，规则写 `role:<名字>`<版本>`，Scope 按资源取 own/public；否则拒绝。通配符从不覆盖公开读。
+10. `AdminOnly` → 拒绝。
+11. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**角色生效版本的规则（并集），规则按名字或 `service.*` 这类前缀通配符命中 op，选择器（名字、kind、`plain_only`）覆盖所有涉及的服务 → `role:<名字>`<版本>`。
+12. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no rule of roles … covers …"、"no role of … lists …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 
@@ -298,12 +300,17 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - 每个 op 的资源载入器在 `module.OpDef.Resource` 注册。
 ### 2.5 数据模型
 
-表 `policy_roles`（自定义角色）、`policy_permissions`（角色权限：op 列表 + 服务选择器）与 `policy_assignments`（账号 × 角色，主键 `(account, role)`，账号删除时级联删除），见 schema 文档。内置角色 `admin`（一切，锁死：不能改、不能删、不能加规则，`AIR-INVALID`）与 `user`（默认角色，公开读与本人资源）不入表、不能挂权限，但可以分配。还有人持有的自定义角色不能删除（`AIR-CONFLICT`，先收回）。不预置任何自定义角色：内置角色只有 `admin` 与 `user`，其余角色由管理员按需创建。ServiceOp 类按主体角色的权限匹配；只有 ServiceOp 类可写进权限。
+- `policy_roles(name, builtin, note, current_version, created_by, created_at)`：建库时插入内置行 `admin`（`current_version` 为 NULL，没有版本）与 `user`（`current_version=1`）；CHECK 约束保证只有 `admin` 没有生效版本。
+- `policy_role_versions(role, version, rules, digest, source, factory_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `policy_roles`（自定义角色删除时级联）；`source` ∈ factory/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`factory_digest` 记下写入时 user 出厂模板的摘要（自定义角色为空）。
+- `policy_assignments(account, role)`：主键 `(account, role)`，账号删除时级联，`role` 外键到 `policy_roles`（还有人持有的角色删不掉）。
+- 规则 `{ops, selector}`：op 只能是 public-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、SelfOrAdmin、LinkOnly 一律 `AIR-INVALID`。
+- 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`user` 的出厂模板 `policy.UserFactory` 是全部公开读的显式列表（archtest `TestUserFactoryIsThePublicReads` 保证与操作表一致，`TestFactoryTemplateDigestStable` 钉住摘要），可以 edit、reset（把出厂模板发布为新版本）、rollback。不预置任何自定义角色。
+- 写操作（一个请求一个 ctl.db 事务）：`create` = 角色行 + 第 1 版（source=edit）；`edit NAME --expect-version N --rules` 整版替换；`reset user --expect-version N`；`rollback NAME --to M --expect-version N` 追加 source=rollback 的新版本（内容复制第 M 版，历史不改写）；生效版本不是 N → `AIR-CONFLICT`，什么都不写。`delete` 只删没人持有的自定义角色（`AIR-CONFLICT`）。每个写在事务内与提交后各有崩溃点 `ctl.policy:before-commit` / `ctl.policy:after`。
 
 ### 2.6 依赖规则
 
 - `control/domain/policy` 只 import 控制面领域与 `fault`；守护进程的 `domain/access` 不含求值规则。
-- `control/app/authz` 只被 `control/app/dispatch` 使用；只通过 `control/port.PolicyRepo` 读角色权限，不写任何东西，不做其它 I/O（数据在分派打开的同一个读事务里读入）。
+- `control/app/authz` 只被 `control/app/dispatch` 使用；只通过 `control/port.PolicyRepo` 读角色的生效版本，不写任何东西，不做其它 I/O（数据在分派打开的同一个读事务里读入）。
 - 授权不依赖请求 JSON：`policy` 只接受 `access.Request`。
 
 ### 2.7 验收标准
@@ -311,7 +318,8 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 1. **权限矩阵测试**：(主体 ∈ {root, admin 角色账号, 自定义角色账号（测试夹具角色，如 deployer）, user 账号, CTL 服务连接, 内部 reconciler}) × (全部 op) × (资源 ∈ {Plain 服务, 有 run_as 批准的服务, registered 服务, 自己的 key, 别人的 key}) 的期望结果写成一张 golden 表，任何变化必须改表。
 2. archtest `policy-entry`：`control/app/authz` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的 CTL 审计恰好一条意图、一条结果，且 `rule` 字段非空（`TestEveryRequestAuditedTwice`，含拒绝、含 handler 出错）。
-4. 组授权不能越权：给组授予 `secret.set` 或 `policy.grant` → `policy.grant` 本身返回 `AIR-INVALID: non-delegable`。
+4. 角色规则不能越界：规则里写 `user.create`、`policy.role.edit`、Self 类 op 或给公开读带选择器 → `policy.role.edit`/`create` 返回 `AIR-INVALID`（`TestPolicyRuleValidation`、`TestSelfOpNeverPermitted`）。
+7. 版本：过期的 `expect_version` → `AIR-CONFLICT`（`TestEditStaleVersionConflict`）；reset 把出厂模板发布为新版本（`TestResetPublishesFactoryAsNewVersion`）；rollback 追加副本并前移指针（`TestRollbackMovesPointer`）；崩溃前后版本与指针全有或全无（`TestCR_CTLPolicyCrash`）。
 5. `selector.plain_only=true` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
 6. create/update 用 Proposed 事实：自定义角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
 7. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。

@@ -21,7 +21,7 @@ func observeService(t *testing.T, w *World, names ...string) (api.StateServiceRe
 // prepared (not installed) service is registered but has no unit yet.
 func TestStateServiceMachineFacts(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	installed(t, w, "web")
 	res, err := observeService(t, w, "web")
 	if err != nil {

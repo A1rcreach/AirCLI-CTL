@@ -48,7 +48,7 @@ func TestWhoami(t *testing.T) {
 
 func TestServiceLifecycle(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestServiceLifecycle(t *testing.T) {
 
 func TestServiceUpdate(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestServiceUpdate(t *testing.T) {
 
 func TestInstallFailureRollsBack(t *testing.T) {
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestInstallFailureRollsBack(t *testing.T) {
 
 func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	w := New(t)
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	w.Accounts.AddUser("svcuser")
 	if err := create(w, "bob", "api", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); Code(err) != api.CodeDenied {
 		t.Fatalf("bob created a privileged service: %v", err)

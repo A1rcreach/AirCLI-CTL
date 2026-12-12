@@ -541,17 +541,6 @@ func crashCases(t *testing.T) []crashCase {
 	}
 }
 
-// lastGrant returns the newest permission id of role.
-func lastGrant(t *testing.T, role string) string {
-	id := int64(0)
-	for _, g := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Permissions {
-		if g.Role == role && g.ID > id {
-			id = g.ID
-		}
-	}
-	return fmt.Sprint(id)
-}
-
 func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
 	waitDaemon(t)
@@ -576,10 +565,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 						stdin = a[1:]
 						continue
 					}
-					switch {
-					case a == "%grant":
-						a = lastGrant(t, "crg")
-					case a == "%n":
+					if a == "%n" {
 						a = fmt.Sprint(3 + i%5 + len(state))
 					}
 					args = append(args, a)

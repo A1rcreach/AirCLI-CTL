@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -421,77 +423,102 @@ func (e *env) auditExecCmd() *cobra.Command {
 }
 
 func (e *env) policyCmd() *cobra.Command {
-	show := &cobra.Command{Use: "show", Short: "roles and their permissions (admin)", Args: cobra.NoArgs,
+	show := &cobra.Command{Use: "show", Short: "roles and their versions in effect (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.PolicyResult
 			return e.call(api.OpPolicyShow, api.Empty{}, &r, func() {
-				var roles [][]string
+				var rows [][]string
 				for _, ro := range r.Roles {
-					kind := "custom"
+					kind, version := "custom", fmt.Sprint(ro.Version)
 					if ro.Builtin {
 						kind = "built-in"
 					}
-					roles = append(roles, []string{ro.Name, kind, ro.Note})
+					if ro.Version == 0 {
+						version = "-"
+					}
+					rows = append(rows, []string{ro.Name, kind, version, ro.Note})
 				}
-				e.table("ROLE\tKIND\tNOTE", roles)
-				var rows [][]string
-				for _, g := range r.Permissions {
-					sel := "plain services"
-					if !g.Selector.PlainOnly {
-						sel = "any service"
-					}
-					if len(g.Selector.Names) > 0 {
-						sel += " named " + strings.Join(g.Selector.Names, ",")
-					}
-					if len(g.Selector.Kinds) > 0 {
-						sel += " of kind " + strings.Join(g.Selector.Kinds, ",")
-					}
-					rows = append(rows, []string{fmt.Sprint(g.ID), g.Role, strings.Join(g.Ops, ","), sel, g.Note})
+				e.table("ROLE\tKIND\tVERSION\tNOTE", rows)
+			})
+		}}
+	roleShow := &cobra.Command{Use: "show NAME", Short: "a role and the rules of its version in effect (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.PolicyRoleResult
+			return e.call(api.OpPolicyRoleShow, api.NameParams{Name: a[0]}, &r, func() {
+				if r.Current == nil {
+					fmt.Fprintf(e.out, "%s: locked, everything (no versions)\n", r.Role.Name)
+					return
 				}
-				if len(rows) > 0 {
-					fmt.Fprintln(e.out)
-					e.table("ID\tROLE\tOPS\tSERVICES\tNOTE", rows)
+				v := r.Current
+				fmt.Fprintf(e.out, "%s version %d (%s by %s), digest %s\n", v.Role, v.Version, v.Source, v.CreatedBy, v.Digest)
+				for i, ru := range v.Rules {
+					fmt.Fprintf(e.out, "  %d. %s on %s\n", i+1, strings.Join(ru.Ops, ","), selector(ru.Selector))
 				}
 			})
 		}}
-	var roleNote string
-	roleCreate := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a custom role (admin)", Args: cobra.ExactArgs(1),
+	roleHistory := &cobra.Command{Use: "history NAME", Short: "every version of a role, oldest first (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote}, fmt.Sprintf("create role %s?", a[0]))
+			var r api.PolicyRoleHistoryResult
+			return e.call(api.OpPolicyRoleHistory, api.NameParams{Name: a[0]}, &r, func() {
+				var rows [][]string
+				for _, v := range r.Versions {
+					rows = append(rows, []string{fmt.Sprint(v.Version), v.Source, v.Digest[:12], v.CreatedBy, fmt.Sprint(len(v.Rules))})
+				}
+				e.table("VERSION\tSOURCE\tDIGEST\tBY\tRULES", rows)
+			})
+		}}
+	var roleNote, rulesFile string
+	var expect, to int64
+	published := func(op api.Op, params any, prompt string) error {
+		if err := e.confirm(prompt); err != nil {
+			return err
+		}
+		var r api.PolicyRoleVersionResult
+		return e.call(op, params, &r, func() { fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest) })
+	}
+	roleCreate := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a custom role; --rules is its version 1 (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			rules := []api.RoleRule{}
+			if rulesFile != "" {
+				var err error
+				if rules, err = e.readRules(rulesFile); err != nil {
+					return err
+				}
+			}
+			return published(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote, Rules: rules}, fmt.Sprintf("create role %s?", a[0]))
 		}})
 	roleCreate.Flags().StringVar(&roleNote, "note", "", "what the role is for")
-	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its permissions; refused while an account holds it (admin)", Args: cobra.ExactArgs(1),
+	roleCreate.Flags().StringVar(&rulesFile, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
+	roleEdit := e.yesFlag(&cobra.Command{Use: "edit NAME --expect-version N --rules FILE|-", Short: "replace a role's rules with a new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpPolicyRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s?", a[0]))
-		}})
-	var p api.PolicyGrantParams
-	var ops, names, kinds string
-	grant := e.yesFlag(&cobra.Command{Use: "grant ROLE --ops OP[,OP...]", Short: "permit a custom role service operations (admin)", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			p.Role, p.Ops, p.Services, p.Kinds = a[0], split(ops), split(names), split(kinds)
-			what := "plain services"
-			if p.AllowPrivileged {
-				what = "ANY service, privileged ones included"
-			}
-			if err := e.confirm(fmt.Sprintf("permit role %s %s on %s?", p.Role, ops, what)); err != nil {
+			rules, err := e.readRules(rulesFile)
+			if err != nil {
 				return err
 			}
-			var r api.PolicyGrantResult
-			return e.call(api.OpPolicyGrant, p, &r, func() { fmt.Fprintf(e.out, "permission %d added\n", r.ID) })
+			return published(api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: a[0], ExpectVersion: expect, Rules: rules},
+				fmt.Sprintf("replace the rules of role %s (version %d) with %d rules?", a[0], expect, len(rules)))
 		}})
-	grant.Flags().StringVar(&ops, "ops", "", "service operations (e.g. service.start,service.stop or service.*)")
-	grant.Flags().StringVar(&names, "services", "", "only these services (default: all)")
-	grant.Flags().StringVar(&kinds, "kinds", "", "only services of these kinds (default: all)")
-	grant.Flags().BoolVar(&p.AllowPrivileged, "allow-privileged", false, "also cover services that are not plain")
-	grant.Flags().StringVar(&p.Note, "note", "", "why the permission exists")
-	_ = grant.MarkFlagRequired("ops")
-	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "remove a permission (admin)", Args: cobra.ExactArgs(1),
+	roleEdit.Flags().StringVar(&rulesFile, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
+	roleReset := e.yesFlag(&cobra.Command{Use: "reset user --expect-version N", Short: "publish the factory template of role user as its new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			id, err := strconv.ParseInt(a[0], 10, 64)
-			if err != nil || id <= 0 {
-				return usagef("permission id must be a positive number")
-			}
-			return e.write(api.OpPolicyRevoke, api.PolicyRevokeParams{ID: id}, fmt.Sprintf("revoke permission %d?", id))
+			return published(api.OpPolicyRoleReset, api.PolicyRoleResetParams{Name: a[0], ExpectVersion: expect},
+				fmt.Sprintf("reset role %s (version %d) to its factory template?", a[0], expect))
+		}})
+	roleRollback := e.yesFlag(&cobra.Command{Use: "rollback NAME --to M --expect-version N", Short: "publish a copy of an earlier version as a role's new version (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return published(api.OpPolicyRoleRollback, api.PolicyRoleRollbackParams{Name: a[0], To: to, ExpectVersion: expect},
+				fmt.Sprintf("roll role %s back from version %d to the rules of version %d?", a[0], expect, to))
+		}})
+	roleRollback.Flags().Int64Var(&to, "to", 0, "the version to copy")
+	for _, c := range []*cobra.Command{roleEdit, roleReset, roleRollback} {
+		c.Flags().Int64Var(&expect, "expect-version", 0, "the version in effect you are changing (policy role show)")
+		_ = c.MarkFlagRequired("expect-version")
+	}
+	_ = roleEdit.MarkFlagRequired("rules")
+	_ = roleRollback.MarkFlagRequired("to")
+	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its versions; refused while an account holds it (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpPolicyRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s?", a[0]))
 		}})
 	var subject string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
@@ -513,7 +540,57 @@ func (e *env) policyCmd() *cobra.Command {
 			})
 		}}
 	explain.Flags().StringVar(&subject, "subject", "", "explain for another account (admin)")
-	return group("policy", "roles and their permissions", show, group("role", "custom roles", roleCreate, roleDelete), grant, revoke, explain)
+	return group("policy", "roles and their rules", show,
+		group("role", "roles and their versions", roleShow, roleHistory, roleCreate, roleEdit, roleReset, roleRollback, roleDelete), explain)
+}
+
+// maxRules bounds a rules file.
+const maxRules = 256 << 10
+
+// readRules reads a JSON array of rules from a file or stdin ("-", which
+// needs --yes: stdin carries the rules, not the answer).
+func (e *env) readRules(path string) ([]api.RoleRule, error) {
+	var r io.Reader
+	if path == "-" {
+		if !e.yes {
+			return nil, usagef("--rules - needs --yes (stdin carries the rules)")
+		}
+		r = e.in
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		r = f
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxRules+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxRules {
+		return nil, usagef("the rules exceed %d bytes", maxRules)
+	}
+	rules := []api.RoleRule{}
+	if err := json.Unmarshal(b, &rules); err != nil {
+		return nil, usagef("rules: want a JSON array of {\"ops\": [...], \"selector\": {...}}: %v", err)
+	}
+	return rules, nil
+}
+
+// selector describes the services a rule covers.
+func selector(s api.ServiceSelector) string {
+	sel := "any service"
+	if s.PlainOnly {
+		sel = "plain services"
+	}
+	if len(s.Names) > 0 {
+		sel += " named " + strings.Join(s.Names, ",")
+	}
+	if len(s.Kinds) > 0 {
+		sel += " of kind " + strings.Join(s.Kinds, ",")
+	}
+	return sel
 }
 
 // accountCmd administers the account store (admin).
@@ -577,13 +654,6 @@ func roles(rs []string) string {
 		return "-"
 	}
 	return strings.Join(rs, ",")
-}
-
-func split(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, ",")
 }
 
 func sortRows(rows [][]string) {

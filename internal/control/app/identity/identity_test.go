@@ -74,7 +74,7 @@ func (s *testSettings) set(k setting.Key, v int64) {
 
 var admin = module.Grant{Decision: policy.Decision{Allow: true, Scope: policy.ScopeFull}}
 
-// newModule has accounts alice (admin, host alice uid 1000), bob (member,
+// newModule has accounts alice (admin, host alice uid 1000), bob (user,
 // host bob uid 1001) and carol (deployer, unbound).
 func newModule(t *testing.T) (*Module, *fakes.Clock) {
 	t.Helper()
@@ -83,7 +83,13 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 		"alice": {Name: "alice", UID: 1000}, "bob": {Name: "bob", UID: 1001}, "dave": {Name: "dave", UID: 1003},
 	}}
 	clk := &fakes.Clock{}
-	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{ctlstore.New(t)}, Hosts: dir, Passwords: plain{},
+	db := ctlstore.New(t)
+	if err := db.Write(context.Background(), func(tx port.Tx) error {
+		return tx.CreateRole(policy.Role{Name: "deployer", CreatedBy: "root"}, policy.Version{Role: "deployer", Version: 1, Source: policy.SourceEdit, CreatedBy: "root"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
 		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}}
 	ctx := context.Background()

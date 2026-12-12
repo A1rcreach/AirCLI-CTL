@@ -312,16 +312,38 @@ func (t *txn) PruneOIDC(now, graceSeconds int64) (int64, error) {
 
 // ---- policy ----
 
+// builtinRoles presets the built-in roles of a fresh database: admin
+// (locked, no version) and user at version 1, its factory template.
+func builtinRoles(t *txn) error {
+	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'everything',NULL,'airctl',0)`, policy.RoleAdmin); err != nil {
+		return err
+	}
+	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: public reads',1,'airctl',0)`, policy.RoleUser); err != nil {
+		return err
+	}
+	rules := policy.UserFactory()
+	d := policy.Digest(rules)
+	return t.insertVersion(policy.Version{Role: policy.RoleUser, Version: 1, Rules: rules, Digest: d, Source: policy.SourceFactory, FactoryDigest: d, CreatedBy: "airctl"})
+}
+
+const roleCols = `name,builtin,note,coalesce(current_version,0),created_by,created_at`
+
+func scanRole(row interface{ Scan(...any) error }) (policy.Role, error) {
+	var r policy.Role
+	err := row.Scan(&r.Name, &r.Builtin, &r.Note, &r.Current, &r.CreatedBy, &r.CreatedAt)
+	return r, err
+}
+
 func (t *txn) ListRoles() ([]policy.Role, error) {
-	rows, err := t.tx.Query(`SELECT name,note,created_by,created_at FROM policy_roles ORDER BY name`)
+	rows, err := t.tx.Query(`SELECT ` + roleCols + ` FROM policy_roles ORDER BY builtin DESC, name`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []policy.Role{}
 	for rows.Next() {
-		var r policy.Role
-		if err := rows.Scan(&r.Name, &r.Note, &r.CreatedBy, &r.CreatedAt); err != nil {
+		r, err := scanRole(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -330,78 +352,108 @@ func (t *txn) ListRoles() ([]policy.Role, error) {
 }
 
 func (t *txn) Role(name string) (policy.Role, error) {
-	r := policy.Role{Name: name}
-	err := t.tx.QueryRow(`SELECT note,created_by,created_at FROM policy_roles WHERE name=?`, name).Scan(&r.Note, &r.CreatedBy, &r.CreatedAt)
+	r, err := scanRole(t.tx.QueryRow(`SELECT `+roleCols+` FROM policy_roles WHERE name=?`, name))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("role %s: %w", name, fault.NotFound)
+		return r, fault.New(fault.NotFound, "role %s does not exist", name)
 	}
 	return r, err
 }
 
-func (t *txn) PutRole(r policy.Role) error {
-	_, err := t.exec(`INSERT INTO policy_roles(name,note,created_by,created_at) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET note=excluded.note`,
-		r.Name, r.Note, r.CreatedBy, r.CreatedAt)
-	return err
-}
-
-func (t *txn) DeleteRole(name string) error {
-	if _, err := t.exec(`DELETE FROM policy_permissions WHERE role=?`, name); err != nil {
-		return err
-	}
-	n, err := t.exec(`DELETE FROM policy_roles WHERE name=?`, name)
+func (t *txn) CreateRole(r policy.Role, v policy.Version) error {
+	n, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,0,?,?,?,?) ON CONFLICT DO NOTHING`,
+		r.Name, r.Note, v.Version, r.CreatedBy, r.CreatedAt)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("role %s: %w", name, fault.NotFound)
+		return fault.New(fault.Conflict, "role %s exists", r.Name)
+	}
+	return t.insertVersion(v)
+}
+
+func (t *txn) DeleteRole(name string) error {
+	n, err := t.exec(`DELETE FROM policy_roles WHERE name=? AND builtin=0`, name)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fault.New(fault.NotFound, "role %s does not exist", name)
 	}
 	return nil
 }
 
-func (t *txn) ListPermissions() ([]policy.Permission, error) {
-	rows, err := t.tx.Query(`SELECT id,role,ops,selector,note,created_by,created_at FROM policy_permissions ORDER BY id`)
+func (t *txn) AddVersion(v policy.Version) error {
+	if err := t.insertVersion(v); err != nil {
+		return err
+	}
+	n, err := t.exec(`UPDATE policy_roles SET current_version=? WHERE name=? AND current_version IS NOT NULL`, v.Version, v.Role)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fault.New(fault.NotFound, "role %s has no versions", v.Role)
+	}
+	return nil
+}
+
+func (t *txn) insertVersion(v policy.Version) error {
+	rules, err := json.Marshal(v.Rules)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`INSERT INTO policy_role_versions(role,version,rules,digest,source,factory_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		v.Role, v.Version, string(rules), v.Digest, v.Source, v.FactoryDigest, v.CreatedBy, v.CreatedAt)
+	return err
+}
+
+const versionCols = `role,version,rules,digest,source,factory_digest,created_by,created_at`
+
+func (t *txn) versions(where string, args ...any) ([]policy.Version, error) {
+	rows, err := t.tx.Query(`SELECT `+versionCols+` FROM policy_role_versions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []policy.Permission{}
+	out := []policy.Version{}
 	for rows.Next() {
-		var g policy.Permission
-		var ops, sel string
-		if err := rows.Scan(&g.ID, &g.Role, &ops, &sel, &g.Note, &g.CreatedBy, &g.CreatedAt); err != nil {
+		var v policy.Version
+		var rules string
+		if err := rows.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.FactoryDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(ops), &g.Ops); err != nil {
-			return nil, err
+		if err := json.Unmarshal([]byte(rules), &v.Rules); err != nil {
+			return nil, fmt.Errorf("role %s version %d: %w", v.Role, v.Version, err)
 		}
-		if err := json.Unmarshal([]byte(sel), &g.Selector); err != nil {
-			return nil, err
-		}
-		out = append(out, g)
+		out = append(out, v)
 	}
 	return out, rows.Err()
 }
 
-func (t *txn) AddPermission(g policy.Permission) (int64, error) {
-	ops, _ := json.Marshal(g.Ops)
-	sel, _ := json.Marshal(g.Selector)
-	res, err := t.tx.Exec(`INSERT INTO policy_permissions(role,ops,selector,note,created_by,created_at) VALUES(?,?,?,?,?,?)`,
-		g.Role, string(ops), string(sel), g.Note, g.CreatedBy, g.CreatedAt)
+func (t *txn) Version(role string, n int64) (policy.Version, error) {
+	vs, err := t.versions(`WHERE role=? AND version=?`, role, n)
 	if err != nil {
-		return 0, err
+		return policy.Version{}, err
 	}
-	return res.LastInsertId()
+	if len(vs) == 0 {
+		return policy.Version{}, fault.New(fault.NotFound, "role %s has no version %d", role, n)
+	}
+	return vs[0], nil
 }
 
-func (t *txn) DeletePermission(id int64) error {
-	n, err := t.exec(`DELETE FROM policy_permissions WHERE id=?`, id)
-	if err != nil {
-		return err
+func (t *txn) Versions(role string) ([]policy.Version, error) {
+	return t.versions(`WHERE role=? ORDER BY version`, role)
+}
+
+func (t *txn) Current(roles []string) ([]policy.Version, error) {
+	out := []policy.Version{}
+	for _, r := range roles {
+		vs, err := t.versions(`WHERE role=? AND version=(SELECT current_version FROM policy_roles WHERE name=?)`, r, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, vs...)
 	}
-	if n == 0 {
-		return fmt.Errorf("permission %d: %w", id, fault.NotFound)
-	}
-	return nil
+	return out, nil
 }
 
 // ---- settings ----

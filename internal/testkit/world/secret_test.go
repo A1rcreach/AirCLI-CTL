@@ -184,7 +184,7 @@ func TestSecretRules(t *testing.T) {
 	if err := w.As("bob", api.OpSecretList, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("non-admin list: %v", err)
 	}
-	w.Grant("bob", "service.*")
+	w.Permit("bob", "service.*")
 	if err := secretSet(w, "alice", "x", nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("empty value: %v", err)
 	}

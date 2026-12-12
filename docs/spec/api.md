@@ -21,6 +21,7 @@
 ```
 
 - CTL 服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和守护进程自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
+- 可预览的写（`policy.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
 - 请求没有协议版本字段；客户端与守护进程是同一个二进制的两端（`/usr/local/bin/airctl`）。
@@ -105,8 +106,8 @@
 | `identity.account.disable` | admin-only | 写 | `{name}` |
 | `identity.account.enable` | admin-only | 写 | `{name}` |
 | `identity.account.list` | admin-only |  | `{}` |
-| `identity.account.role.add` | admin-only | 写 | `{name, role}` |
-| `identity.account.role.remove` | admin-only | 写 | `{name, role}` |
+| `identity.account.role.add` | admin-only | 写 | `{name, role, dry_run}` |
+| `identity.account.role.remove` | admin-only | 写 | `{name, role, dry_run}` |
 | `identity.account.unbind` | admin-only | 写 | `{name}` |
 | `identity.login` | entry | 写 敏感 | `{user, password, totp}` |
 | `identity.logout` | entry | 写 敏感 | `{token}` |
@@ -133,10 +134,10 @@
 | `policy.explain` | self |  | `{subject, op, resource}` |
 | `policy.role.create` | admin-only | 写 | `{name, note, rules}` |
 | `policy.role.delete` | admin-only | 写 | `{name}` |
-| `policy.role.edit` | admin-only | 写 | `{name, expect_version, rules}` |
+| `policy.role.edit` | admin-only | 写 | `{name, expect_version, rules, dry_run}` |
 | `policy.role.history` | admin-only |  | `{name}` |
-| `policy.role.reset` | admin-only | 写 | `{name, expect_version}` |
-| `policy.role.rollback` | admin-only | 写 | `{name, to, expect_version}` |
+| `policy.role.reset` | admin-only | 写 | `{name, expect_version, dry_run}` |
+| `policy.role.rollback` | admin-only | 写 | `{name, to, expect_version, dry_run}` |
 | `policy.role.show` | admin-only |  | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
 | `reconcile.apply` | service-op | 写 | `{plan_id}` |

@@ -36,6 +36,9 @@ import (
 type Repo interface {
 	port.IdentityRepo
 	port.OIDCRepo
+	// Current is the versions in effect of roles (an assignment answers
+	// what it changes).
+	Current(roles []string) ([]policy.Version, error)
 }
 
 // Inbox counts a subject's unread notifications (for whoami).
@@ -43,9 +46,11 @@ type Inbox interface {
 	Unread(ctx context.Context, s module.Caller, admin bool) int64
 }
 
-// Roles checks that a role can be assigned (app/policy).
+// Roles checks that a role can be assigned and says what replacing one
+// set of rules with another changes (app/policy).
 type Roles interface {
 	RoleExists(ctx context.Context, name string) error
+	Change(have, want []policy.Rule, accounts int64) api.RoleChange
 }
 
 // Sessions are the lifetimes of the sessions the entries open: the web

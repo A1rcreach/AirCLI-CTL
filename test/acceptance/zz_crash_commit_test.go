@@ -120,9 +120,14 @@ func settledResult(t *testing.T, head int64, match func(api.DecisionRecord) bool
 	t.Helper()
 	for i := 0; i < 100; i++ {
 		recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
-		req := ""
+		req, dry := "", map[string]bool{}
 		for _, d := range recs {
-			if d.Seq > head && d.Phase == "intent" && match(d) && req == "" {
+			if d.Phase == "result" && d.Outcome == "dry-run" {
+				dry[d.RequestID] = true // the CLI's preview of the request
+			}
+		}
+		for _, d := range recs {
+			if d.Seq > head && d.Phase == "intent" && match(d) && req == "" && !dry[d.RequestID] {
 				req = d.RequestID
 			}
 		}

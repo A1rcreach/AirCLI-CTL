@@ -273,13 +273,22 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	module.Crashpoint("ctl.policy:after")
-	return api.PolicyRoleVersionResult{Role: p.Name, Version: 1, Digest: v.Digest}, nil
+	return api.PolicyRoleVersionResult{Role: p.Name, Version: 1, Digest: v.Digest, Change: m.Change(nil, rules, 0)}, nil
+}
+
+// Change is the API form of what replacing have with want does for
+// accounts holders.
+func (m *Module) Change(have, want []policy.Rule, accounts int64) api.RoleChange {
+	added, removed := policy.Change(have, want)
+	return api.RoleChange{Added: rulesAPI(added), Removed: rulesAPI(removed), Accounts: accounts}
 }
 
 // publish appends the next version of a role in one transaction, when
 // the version in effect is still expect; next builds it from the role's
-// versions read in the same transaction.
-func (m *Module) publish(c *module.Call, name string, expect int64, next func(tx Repo) (policy.Version, error)) (any, error) {
+// versions read in the same transaction. The answer says what changed
+// for how many holders; a dry run computes the same in a read
+// transaction and writes nothing.
+func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, next func(tx Repo) (policy.Version, error)) (any, error) {
 	if name == policy.RoleAdmin {
 		return nil, fault.New(fault.Invalid, "admin is locked: it has no rules to change")
 	}
@@ -287,7 +296,12 @@ func (m *Module) publish(c *module.Call, name string, expect int64, next func(tx
 		return nil, fault.New(fault.Invalid, "expect_version: the version in effect you are changing is required")
 	}
 	var v policy.Version
-	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+	var change api.RoleChange
+	run := m.Store.Write
+	if dry {
+		run = m.Store.Read
+	}
+	if err := run(c.Ctx, func(tx Repo) error {
 		r, err := tx.Role(name)
 		if err != nil {
 			return err
@@ -297,6 +311,25 @@ func (m *Module) publish(c *module.Call, name string, expect int64, next func(tx
 		}
 		if v, err = next(tx); err != nil {
 			return err
+		}
+		cur, err := tx.Version(name, r.Current)
+		if err != nil {
+			return err
+		}
+		holders, err := tx.Assignments()
+		if err != nil {
+			return err
+		}
+		var n int64
+		for _, roles := range holders {
+			if slices.Contains(roles, name) {
+				n++
+			}
+		}
+		change = m.Change(cur.Rules, v.Rules, n)
+		if dry {
+			v.Version = r.Current + 1
+			return nil
 		}
 		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, policy.Digest(v.Rules), c.Caller.User, m.Env.Now().Unix()
 		if name == policy.RoleUser {
@@ -310,8 +343,11 @@ func (m *Module) publish(c *module.Call, name string, expect int64, next func(tx
 	}); err != nil {
 		return nil, err
 	}
+	if dry {
+		return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: policy.Digest(v.Rules), DryRun: true, Change: change}, nil
+	}
 	module.Crashpoint("ctl.policy:after")
-	return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest}, nil
+	return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
 }
 
 func (m *Module) roleEdit(c *module.Call) (any, error) {
@@ -320,7 +356,7 @@ func (m *Module) roleEdit(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, func(Repo) (policy.Version, error) {
+	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(Repo) (policy.Version, error) {
 		return policy.Version{Rules: rules, Source: policy.SourceEdit}, nil
 	})
 }
@@ -330,7 +366,7 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 	if p.Name != policy.RoleUser {
 		return nil, fault.New(fault.Invalid, "only the built-in role user has a factory template")
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, func(Repo) (policy.Version, error) {
+	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(Repo) (policy.Version, error) {
 		return policy.Version{Rules: policy.UserFactory(), Source: policy.SourceReset}, nil
 	})
 }
@@ -340,7 +376,7 @@ func (m *Module) roleRollback(c *module.Call) (any, error) {
 	if p.To <= 0 || p.To == p.ExpectVersion {
 		return nil, fault.New(fault.Invalid, "to: an earlier version than the one in effect")
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, func(tx Repo) (policy.Version, error) {
+	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
 		old, err := tx.Version(p.Name, p.To)
 		if err != nil {
 			return policy.Version{}, err

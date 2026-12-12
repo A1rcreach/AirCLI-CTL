@@ -797,6 +797,15 @@ flowchart TD
 - 选择器按整串精确匹配服务名和 kind：没有前缀、大小写折叠或模式；名字和 kind 里出现 `*?[]` 或空串，写规则时就 `AIR-INVALID`。
 - 测试：`TestAdminOnlyNeverInNonAdminRole`、`TestInternalNeverInAnyRole`（archtest，遍历守护进程与 CTL 的整张操作表，并用伪造版本验证求值）；`TestSelectorExactMatch`（domain）。
 
+### 15.27 变更预览、dry-run 与防提权（T-27） <a id="dry-run"></a>
+
+- 变更内容：`policy.Change(have, want)` 把规则展开成“op × 选择器”，返回新增和移除的部分（同一个 op 换了选择器算一删一增，因为选择器精确匹配），按选择器重新分组。
+- 回复：`policy.role.create/edit/reset/rollback` 的结果带 `change`（新增、移除、持有该角色的账号数；create 的账号数为 0）。`identity.account.role.add/remove` 的结果改为 `AccountRoleResult{account, role, dry_run, change}`：`change` 只列这个账号其余角色还没有给到的部分，账号数为 1；给或收 `admin` 时 `change.admin=true`。
+- dry-run：`edit/reset/rollback` 与 `role.add/remove` 的参数有 `dry_run`。同样的检查（版本冲突、角色是否已持有等）在一个**读事务**里做完，算出变更，不写库、不动 `authz_revision`、不碰崩溃点；审计 result 的 `outcome` 是 `dry-run`。参数实现 `api.DryRunner`，分发器据此写 outcome。
+- CLI：这些命令先发 dry-run，打印变更（`+`/`-` 行与受影响账号数），再确认并真正执行；加 `--dry-run` 只打印不执行。
+- 防提权：能改变任何人权限的操作（角色的建改重置回滚删除、分配增减、账号的创建删除停用启用绑定解绑）全部是 admin-only，而 admin-only 永远进不了角色（15.26）。所以没有 admin 的账号既不能写角色也不能分配角色，拿不到、也给不出自己没有的权限；admin 持有一切，天然满足“操作者必须已持有要放进去的权限”。不另写一套“操作者持有哪些权限”的比较：那段代码在当前类别表下永远走不到，按“不留死代码”不写；若将来开放非 admin 管理角色，再把检查加在 `publish` 与 `assignment` 里。
+- 测试：`TestChangeOpsBySelector`（domain）；`TestDryRunWritesNothing`、`TestDiffImpactCount`、`TestNoEscalation`（world）。没有新的写路径，没有新的崩溃点。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

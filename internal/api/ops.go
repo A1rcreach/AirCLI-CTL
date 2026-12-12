@@ -563,13 +563,25 @@ type PolicyRoleEditParams struct {
 	Name          string     `json:"name"`
 	ExpectVersion int64      `json:"expect_version"`
 	Rules         []RoleRule `json:"rules"`
+	DryRun        bool       `json:"dry_run,omitempty"`
 }
+
+// DryRunner is the params of a write that can be previewed: with
+// dry_run it computes its change, writes nothing and is audited with
+// outcome dry-run.
+type DryRunner interface{ Dry() bool }
+
+func (p *PolicyRoleEditParams) Dry() bool     { return p.DryRun }
+func (p *PolicyRoleResetParams) Dry() bool    { return p.DryRun }
+func (p *PolicyRoleRollbackParams) Dry() bool { return p.DryRun }
+func (p *AccountRoleParams) Dry() bool        { return p.DryRun }
 
 // PolicyRoleResetParams publishes the factory template of the built-in
 // role user as its new version.
 type PolicyRoleResetParams struct {
 	Name          string `json:"name"`
 	ExpectVersion int64  `json:"expect_version"`
+	DryRun        bool   `json:"dry_run,omitempty"`
 }
 
 // PolicyRoleRollbackParams publishes a copy of version To as the role's
@@ -578,6 +590,7 @@ type PolicyRoleRollbackParams struct {
 	Name          string `json:"name"`
 	To            int64  `json:"to"`
 	ExpectVersion int64  `json:"expect_version"`
+	DryRun        bool   `json:"dry_run,omitempty"`
 }
 
 // PolicyExplainParams asks how policy decides op for a subject (another
@@ -1048,9 +1061,30 @@ type PolicyRoleHistoryResult struct {
 // PolicyRoleVersionResult is the version a create, edit, reset or
 // rollback published.
 type PolicyRoleVersionResult struct {
-	Role    string `json:"role"`
-	Version int64  `json:"version"`
-	Digest  string `json:"digest"`
+	Role    string     `json:"role"`
+	Version int64      `json:"version"`
+	Digest  string     `json:"digest"`
+	DryRun  bool       `json:"dry_run,omitempty"`
+	Change  RoleChange `json:"change"`
+}
+
+// RoleChange is what a role version or an assignment changes (or, with
+// dry_run, would change): the operations, each under its selector, that
+// appear and disappear, whether admin is given or taken, and how many
+// accounts it touches.
+type RoleChange struct {
+	Added    []RoleRule `json:"added"`
+	Removed  []RoleRule `json:"removed"`
+	Admin    bool       `json:"admin,omitempty"`
+	Accounts int64      `json:"accounts"`
+}
+
+// AccountRoleResult answers identity.account.role.add/remove.
+type AccountRoleResult struct {
+	Account string     `json:"account"`
+	Role    string     `json:"role"`
+	DryRun  bool       `json:"dry_run,omitempty"`
+	Change  RoleChange `json:"change"`
 }
 
 type PolicyDecision struct {

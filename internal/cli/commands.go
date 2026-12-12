@@ -469,12 +469,17 @@ func (e *env) policyCmd() *cobra.Command {
 		}}
 	var roleNote, rulesFile string
 	var expect, to int64
-	published := func(op api.Op, params any, prompt string) error {
-		if err := e.confirm(prompt); err != nil {
-			return err
-		}
+	var dryRun bool
+	published := func(op api.Op, params api.DryRunner, prompt string) error {
 		var r api.PolicyRoleVersionResult
-		return e.call(op, params, &r, func() { fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest) })
+		return e.previewed(op, params, &dryRun, prompt, func(dry bool) {
+			if dry {
+				fmt.Fprintf(e.out, "role %s would be at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+			} else {
+				fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+			}
+			e.change(r.Change, "accounts holding the role")
+		}, &r)
 	}
 	roleCreate := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a custom role; --rules is its version 1 (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -485,7 +490,14 @@ func (e *env) policyCmd() *cobra.Command {
 					return err
 				}
 			}
-			return published(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote, Rules: rules}, fmt.Sprintf("create role %s?", a[0]))
+			if err := e.confirm(fmt.Sprintf("create role %s?", a[0])); err != nil {
+				return err
+			}
+			var r api.PolicyRoleVersionResult
+			return e.call(api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: a[0], Note: roleNote, Rules: rules}, &r, func() {
+				fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+				e.change(r.Change, "")
+			})
 		}})
 	roleCreate.Flags().StringVar(&roleNote, "note", "", "what the role is for")
 	roleCreate.Flags().StringVar(&rulesFile, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
@@ -495,22 +507,23 @@ func (e *env) policyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return published(api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: a[0], ExpectVersion: expect, Rules: rules},
+			return published(api.OpPolicyRoleEdit, &api.PolicyRoleEditParams{Name: a[0], ExpectVersion: expect, Rules: rules},
 				fmt.Sprintf("replace the rules of role %s (version %d) with %d rules?", a[0], expect, len(rules)))
 		}})
 	roleEdit.Flags().StringVar(&rulesFile, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
 	roleReset := e.yesFlag(&cobra.Command{Use: "reset user --expect-version N", Short: "publish the factory template of role user as its new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return published(api.OpPolicyRoleReset, api.PolicyRoleResetParams{Name: a[0], ExpectVersion: expect},
+			return published(api.OpPolicyRoleReset, &api.PolicyRoleResetParams{Name: a[0], ExpectVersion: expect},
 				fmt.Sprintf("reset role %s (version %d) to its factory template?", a[0], expect))
 		}})
 	roleRollback := e.yesFlag(&cobra.Command{Use: "rollback NAME --to M --expect-version N", Short: "publish a copy of an earlier version as a role's new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return published(api.OpPolicyRoleRollback, api.PolicyRoleRollbackParams{Name: a[0], To: to, ExpectVersion: expect},
+			return published(api.OpPolicyRoleRollback, &api.PolicyRoleRollbackParams{Name: a[0], To: to, ExpectVersion: expect},
 				fmt.Sprintf("roll role %s back from version %d to the rules of version %d?", a[0], expect, to))
 		}})
 	roleRollback.Flags().Int64Var(&to, "to", 0, "the version to copy")
 	for _, c := range []*cobra.Command{roleEdit, roleReset, roleRollback} {
+		c.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would change; write nothing")
 		c.Flags().Int64Var(&expect, "expect-version", 0, "the version in effect you are changing (policy role show)")
 		_ = c.MarkFlagRequired("expect-version")
 	}
@@ -628,14 +641,27 @@ func (e *env) accountCmd() *cobra.Command {
 				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf(prompt, a[0]))
 			}})
 	}
+	var dryRun bool
+	assigned := func(op api.Op, p *api.AccountRoleParams, prompt, done string) error {
+		var r api.AccountRoleResult
+		return e.previewed(op, p, &dryRun, prompt, func(dry bool) {
+			if !dry {
+				fmt.Fprintf(e.out, done+"\n", r.Account, r.Role)
+			}
+			e.change(r.Change, "")
+		}, &r)
+	}
 	roleAdd := e.yesFlag(&cobra.Command{Use: "add NAME ROLE", Short: "assign a role to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]))
+			return assigned(api.OpIdentityAccountRoleAdd, &api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]), "account %s now holds the role %s")
 		}})
 	roleRemove := e.yesFlag(&cobra.Command{Use: "remove NAME ROLE", Short: "take a role from an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("take the role %s from %s?", a[1], a[0]))
+			return assigned(api.OpIdentityAccountRoleRemove, &api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("take the role %s from %s?", a[1], a[0]), "account %s no longer holds the role %s")
 		}})
+	for _, c := range []*cobra.Command{roleAdd, roleRemove} {
+		c.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would change; write nothing")
+	}
 	bind := e.yesFlag(&cobra.Command{Use: "bind NAME HOST", Short: "bind a host account to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpIdentityAccountBind, api.AccountBindParams{Name: a[0], Host: a[1]}, fmt.Sprintf("bind host account %s to %s?", a[1], a[0]))

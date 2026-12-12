@@ -45,8 +45,9 @@ type AccountCreateParams struct {
 
 // AccountRoleParams names an account and one role (role add/remove).
 type AccountRoleParams struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	DryRun bool   `json:"dry_run,omitempty"`
 }
 
 // AccountBindParams binds a host account to an account.

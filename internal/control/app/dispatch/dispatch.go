@@ -172,7 +172,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
 		return
 	}
-	d.result(ctx, intent, 0, decideErr)
+	d.result(ctx, intent, "", 0, decideErr)
 	fail(decideErr)
 }
 
@@ -216,7 +216,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		case err == nil && last.Error != nil:
 			err = last.Error
 		}
-		if aerr := d.result(ctx, intent, 0, err); aerr != nil && err == nil {
+		if aerr := d.result(ctx, intent, "", 0, err); aerr != nil && err == nil {
 			err = aerr
 		}
 		if err != nil {
@@ -243,7 +243,11 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	}
 	call := &module.Call{Ctx: port.WithRequest(ctx, requestID), Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
 	res, err := safe(def.Handler, call)
-	if aerr := d.result(ctx, intent, call.ExecSeq, err); aerr != nil && err == nil {
+	outcome := ""
+	if dr, ok := params.(api.DryRunner); ok && dr.Dry() {
+		outcome = "dry-run"
+	}
+	if aerr := d.result(ctx, intent, outcome, call.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr
 	}
 	if err != nil {
@@ -271,11 +275,15 @@ func safe(h module.Handler, c *module.Call) (res any, err error) {
 	return h(c)
 }
 
-// result writes the audit result of a request; a failure after a
-// successful run is reported to the caller.
-func (d *Dispatcher) result(ctx context.Context, intent audit.Record, execSeq int64, err error) error {
+// result writes the audit result of a request (outcome ok, or the
+// outcome given: dry-run for a preview); a failure after a successful run
+// is reported to the caller.
+func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome string, execSeq int64, err error) error {
+	if outcome == "" {
+		outcome = "ok"
+	}
 	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
-		Request: intent.Request, Outcome: "ok", ExecSeq: execSeq}
+		Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
 	if err != nil {
 		r.Outcome, r.Code = "error", string(module.Code(err))
 	}
@@ -302,7 +310,7 @@ func (d *Dispatcher) Internal(ctx context.Context, who, op, reason string, fn fu
 	}
 	c := &module.Call{Ctx: port.WithRequest(ctx, id), Caller: module.Caller{Via: intent.Via}, RequestID: id}
 	_, err := safe(func(c *module.Call) (any, error) { return nil, fn(c) }, c)
-	if aerr := d.result(ctx, intent, c.ExecSeq, err); aerr != nil && err == nil {
+	if aerr := d.result(ctx, intent, "", c.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr
 	}
 	return err

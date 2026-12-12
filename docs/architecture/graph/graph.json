@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3245
+      "loc": 3280
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4247
+      "loc": 4300
     },
     {
       "level": 2,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15448
+      "loc": 15558
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3393
+      "loc": 3484
     },
     {
       "level": 7,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2476,
+      "loc": 2511,
       "testLoc": 135,
       "files": [
         {
@@ -729,7 +729,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 132
+          "loc": 133
         },
         {
           "name": "link.go",
@@ -741,7 +741,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1271
+          "loc": 1305
         },
         {
           "name": "plan.go",
@@ -1234,7 +1234,7 @@
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
       "loc": 482,
-      "testLoc": 468,
+      "testLoc": 543,
       "files": [
         {
           "name": "archtest.go",
@@ -1281,12 +1281,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2089,
+      "loc": 2180,
       "testLoc": 122,
       "files": [
         {
           "name": "commands.go",
-          "loc": 799
+          "loc": 825
         },
         {
           "name": "monitor.go",
@@ -1310,7 +1310,7 @@
         },
         {
           "name": "root.go",
-          "loc": 230
+          "loc": 295
         },
         {
           "name": "secret.go",
@@ -1595,12 +1595,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 402,
+      "loc": 410,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 317
+          "loc": 325
         },
         {
           "name": "explain.go",
@@ -1687,16 +1687,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1299,
-      "testLoc": 852,
+      "loc": 1365,
+      "testLoc": 856,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 229
+          "loc": 290
         },
         {
           "name": "identity.go",
-          "loc": 508
+          "loc": 513
         },
         {
           "name": "oidc.go",
@@ -1813,12 +1813,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the roles and their immutable versions (policy.show, policy.role.show/history, policy.role.create/ edit/reset/rollback/delete).",
-      "loc": 377,
+      "loc": 413,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 377
+          "loc": 413
         }
       ],
       "imports": 8,
@@ -2183,16 +2183,20 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 472,
-      "testLoc": 216,
+      "loc": 525,
+      "testLoc": 262,
       "files": [
         {
           "name": "access.go",
           "loc": 293
         },
         {
+          "name": "change.go",
+          "loc": 45
+        },
+        {
           "name": "role.go",
-          "loc": 179
+          "loc": 187
         }
       ],
       "imports": 0,
@@ -3255,7 +3259,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 527,
-      "testLoc": 4080,
+      "testLoc": 4215,
       "files": [
         {
           "name": "world.go",
@@ -5241,8 +5245,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 39724,
-    "testLoc": 12549,
+    "loc": 40013,
+    "testLoc": 12809,
     "edges": 479,
     "violations": 0,
     "unassigned": 0

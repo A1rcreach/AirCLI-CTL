@@ -314,3 +314,7 @@ func TestLoginLockout(t *testing.T) {
 		t.Fatalf("new password did not lift the lock: %v", err)
 	}
 }
+
+func (roles) Change(_, _ []policy.Rule, accounts int64) api.RoleChange {
+	return api.RoleChange{Accounts: accounts}
+}

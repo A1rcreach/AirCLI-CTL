@@ -3,7 +3,6 @@ package identity
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -191,23 +190,54 @@ func (m *Module) roleAdd(c *module.Call) (any, error) {
 	if err := m.Roles.RoleExists(c.Ctx, p.Role); err != nil {
 		return nil, err
 	}
-	return m.assignment(c, p, Repo.Assign, "account %s now holds the role %s")
+	return m.assignment(c, p, true)
 }
 
 // roleRemove takes a role from an account. The next request is decided
 // without it: sessions hold no rights.
 func (m *Module) roleRemove(c *module.Call) (any, error) {
-	return m.assignment(c, c.Params.(*api.AccountRoleParams), Repo.Unassign, "account %s no longer holds the role %s")
+	return m.assignment(c, c.Params.(*api.AccountRoleParams), false)
 }
 
-func (m *Module) assignment(c *module.Call, p *api.AccountRoleParams, change func(Repo, string, string) error, done string) (any, error) {
-	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+// assignment gives (add) or takes a role in one transaction and answers
+// what that changes for the account: the operations, each under its
+// selector, that its other roles do not already grant. A dry run
+// computes the same in a read transaction and writes nothing.
+func (m *Module) assignment(c *module.Call, p *api.AccountRoleParams, add bool) (any, error) {
+	res := api.AccountRoleResult{Account: p.Name, Role: p.Role, DryRun: p.DryRun}
+	run := m.Store.Write
+	if p.DryRun {
+		run = m.Store.Read
+	}
+	if err := run(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); errors.Is(err, fault.NotFound) {
 			return fault.New(fault.NotFound, "account %s does not exist", p.Name)
 		} else if err != nil {
 			return err
 		}
-		if err := change(r, p.Name, p.Role); err != nil {
+		held, err := r.RolesOf(p.Name)
+		if err != nil {
+			return err
+		}
+		switch {
+		case add && slices.Contains(held, p.Role):
+			return fault.New(fault.Conflict, "account %s already holds the role %s", p.Name, p.Role)
+		case !add && !slices.Contains(held, p.Role):
+			return fault.New(fault.NotFound, "account %s does not hold the role %s", p.Name, p.Role)
+		}
+		others := slices.DeleteFunc(slices.Clone(held), func(r string) bool { return r == p.Role })
+		if res.Change, err = m.assignmentChange(r, others, p.Role, add); err != nil {
+			return err
+		}
+		if p.DryRun {
+			return nil
+		}
+		if add {
+			err = r.Assign(p.Name, p.Role)
+		} else {
+			err = r.Unassign(p.Name, p.Role)
+		}
+		if err != nil {
 			return err
 		}
 		module.Crashpoint("ctl.assignment:before-commit")
@@ -215,8 +245,39 @@ func (m *Module) assignment(c *module.Call, p *api.AccountRoleParams, change fun
 	}); err != nil {
 		return nil, err
 	}
-	module.Crashpoint("ctl.assignment:after")
-	return api.OpResult{Message: fmt.Sprintf(done, p.Name, p.Role)}, nil
+	if !p.DryRun {
+		module.Crashpoint("ctl.assignment:after")
+	}
+	return res, nil
+}
+
+// assignmentChange is what giving (or taking) role changes for an account
+// that keeps the roles others.
+func (m *Module) assignmentChange(r Repo, others []string, role string, add bool) (api.RoleChange, error) {
+	if role == policy.RoleAdmin {
+		return api.RoleChange{Added: []api.RoleRule{}, Removed: []api.RoleRule{}, Admin: true, Accounts: 1}, nil
+	}
+	rules := func(roles []string) ([]policy.Rule, error) {
+		vs, err := r.Current(roles)
+		var out []policy.Rule
+		for _, v := range vs {
+			out = append(out, v.Rules...)
+		}
+		return out, err
+	}
+	kept, err := rules(others)
+	if err != nil {
+		return api.RoleChange{}, err
+	}
+	own, err := rules([]string{role})
+	if err != nil {
+		return api.RoleChange{}, err
+	}
+	with := append(slices.Clone(kept), own...)
+	if !add {
+		kept, with = with, kept
+	}
+	return m.Roles.Change(kept, with, 1), nil
 }
 
 func (m *Module) bind(c *module.Call) (any, error) {

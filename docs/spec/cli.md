@@ -43,8 +43,8 @@
 | `airctl identity account disable NAME [flags]` | --yes | disable an account and end its sessions (admin) |
 | `airctl identity account enable NAME [flags]` | --yes | enable an account (admin) |
 | `airctl identity account list [flags]` |  | list accounts (admin) |
-| `airctl identity account role add NAME ROLE [flags]` | --yes | assign a role to an account (admin) |
-| `airctl identity account role remove NAME ROLE [flags]` | --yes | take a role from an account (admin) |
+| `airctl identity account role add NAME ROLE [flags]` | --dry-run --yes | assign a role to an account (admin) |
+| `airctl identity account role remove NAME ROLE [flags]` | --dry-run --yes | take a role from an account (admin) |
 | `airctl identity account unbind NAME [flags]` | --yes | remove an account's host binding (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote CTL service (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
@@ -69,10 +69,10 @@
 | `airctl policy explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
 | `airctl policy role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
 | `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its versions; refused while an account holds it (admin) |
-| `airctl policy role edit NAME --expect-version N --rules FILE|- [flags]` | --expect-version --rules --yes | replace a role's rules with a new version (admin) |
+| `airctl policy role edit NAME --expect-version N --rules FILE|- [flags]` | --dry-run --expect-version --rules --yes | replace a role's rules with a new version (admin) |
 | `airctl policy role history NAME [flags]` |  | every version of a role, oldest first (admin) |
-| `airctl policy role reset user --expect-version N [flags]` | --expect-version --yes | publish the factory template of role user as its new version (admin) |
-| `airctl policy role rollback NAME --to M --expect-version N [flags]` | --expect-version --to --yes | publish a copy of an earlier version as a role's new version (admin) |
+| `airctl policy role reset user --expect-version N [flags]` | --dry-run --expect-version --yes | publish the factory template of role user as its new version (admin) |
+| `airctl policy role rollback NAME --to M --expect-version N [flags]` | --dry-run --expect-version --to --yes | publish a copy of an earlier version as a role's new version (admin) |
 | `airctl policy role show NAME [flags]` |  | a role and the rules of its version in effect (admin) |
 | `airctl policy show [flags]` |  | roles and their versions in effect (admin) |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |

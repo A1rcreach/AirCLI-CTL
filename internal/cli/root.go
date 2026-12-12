@@ -202,6 +202,71 @@ func (e *env) write(op api.Op, params any, prompt string) error {
 	})
 }
 
+// previewed runs a write that can be previewed: it asks for the change
+// with dry_run first and shows it, then (unless dryRun) confirms and runs
+// it for real. show prints the result decoded into out.
+func (e *env) previewed(op api.Op, params api.DryRunner, dryRun *bool, prompt string, show func(dry bool), out any) error {
+	setDry(params, true)
+	if err := e.call(op, params, out, func() { show(true) }); err != nil || *dryRun {
+		return err
+	}
+	if err := e.confirm(prompt); err != nil {
+		return err
+	}
+	setDry(params, false)
+	return e.call(op, params, out, func() { show(false) })
+}
+
+// setDry sets the dry_run field of previewable params.
+func setDry(p api.DryRunner, dry bool) {
+	switch p := p.(type) {
+	case *api.PolicyRoleEditParams:
+		p.DryRun = dry
+	case *api.PolicyRoleResetParams:
+		p.DryRun = dry
+	case *api.PolicyRoleRollbackParams:
+		p.DryRun = dry
+	case *api.AccountRoleParams:
+		p.DryRun = dry
+	}
+}
+
+// change prints what a role change does.
+func (e *env) change(c api.RoleChange, accounts string) {
+	if c.Admin {
+		fmt.Fprintln(e.out, "  admin: every operation")
+	}
+	for _, r := range c.Added {
+		fmt.Fprintf(e.out, "  + %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
+	}
+	for _, r := range c.Removed {
+		fmt.Fprintf(e.out, "  - %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
+	}
+	if !c.Admin && len(c.Added)+len(c.Removed) == 0 {
+		fmt.Fprintln(e.out, "  no permission changes")
+	}
+	if accounts != "" {
+		fmt.Fprintf(e.out, "  %s: %d\n", accounts, c.Accounts)
+	}
+}
+
+func selectorText(s api.ServiceSelector) string {
+	var parts []string
+	if len(s.Names) > 0 {
+		parts = append(parts, "names="+strings.Join(s.Names, ","))
+	}
+	if len(s.Kinds) > 0 {
+		parts = append(parts, "kinds="+strings.Join(s.Kinds, ","))
+	}
+	if s.PlainOnly {
+		parts = append(parts, "plain_only")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(parts, " ") + "]"
+}
+
 func (e *env) yesFlag(c *cobra.Command) *cobra.Command {
 	c.Flags().BoolVarP(&e.yes, "yes", "y", false, "do not ask for confirmation")
 	return c

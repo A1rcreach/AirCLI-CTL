@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3276
+      "loc": 3280
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3127
+      "loc": 3143
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4074
+      "loc": 4077
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1252
+      "loc": 1267
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 7094
+      "loc": 7126
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 34,
-      "loc": 14568
+      "loc": 14656
     },
     {
       "level": 5,
@@ -87,7 +87,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 338
+      "loc": 340
     },
     {
       "level": 6,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3300
+      "loc": 3312
     },
     {
       "level": 7,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2358,
+      "loc": 2374,
       "testLoc": 135,
       "files": [
         {
@@ -745,7 +745,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 315
+          "loc": 331
         },
         {
           "name": "plane.go",
@@ -817,12 +817,12 @@
       "sub": 3,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 604,
+      "loc": 609,
       "testLoc": 272,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 432
+          "loc": 437
         },
         {
           "name": "forward.go",
@@ -1109,7 +1109,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 1666,
+      "loc": 1671,
       "testLoc": 0,
       "files": [
         {
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "secrets.go",
-          "loc": 241
+          "loc": 246
         },
         {
           "name": "services.go",
@@ -1452,7 +1452,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1408,
+      "loc": 1440,
       "testLoc": 128,
       "files": [
         {
@@ -1469,7 +1469,7 @@
         },
         {
           "name": "secret.go",
-          "loc": 110
+          "loc": 137
         },
         {
           "name": "service.go",
@@ -1477,7 +1477,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 225
+          "loc": 230
         },
         {
           "name": "sshkey.go",
@@ -1687,7 +1687,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 176,
+      "loc": 182,
       "testLoc": 95,
       "files": [
         {
@@ -1696,7 +1696,7 @@
         },
         {
           "name": "machine.go",
-          "loc": 171
+          "loc": 177
         }
       ],
       "imports": 5,
@@ -1825,12 +1825,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package secret is the CTL service's secret module.",
-      "loc": 490,
+      "loc": 500,
       "testLoc": 0,
       "files": [
         {
           "name": "change.go",
-          "loc": 86
+          "loc": 95
         },
         {
           "name": "module.go",
@@ -1838,7 +1838,7 @@
         },
         {
           "name": "write.go",
-          "loc": 171
+          "loc": 172
         }
       ],
       "imports": 8,
@@ -1855,8 +1855,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1638,
-      "testLoc": 451,
+      "loc": 1685,
+      "testLoc": 471,
       "files": [
         {
           "name": "approval.go",
@@ -1864,11 +1864,11 @@
         },
         {
           "name": "change.go",
-          "loc": 194
+          "loc": 208
         },
         {
           "name": "credentials.go",
-          "loc": 84
+          "loc": 113
         },
         {
           "name": "lifecycle.go",
@@ -1876,7 +1876,7 @@
         },
         {
           "name": "module.go",
-          "loc": 291
+          "loc": 295
         },
         {
           "name": "query.go",
@@ -1945,8 +1945,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package sshkey is the CTL service's SSH key module: the keys of login users.",
-      "loc": 577,
-      "testLoc": 268,
+      "loc": 581,
+      "testLoc": 286,
       "files": [
         {
           "name": "change.go",
@@ -1958,7 +1958,7 @@
         },
         {
           "name": "write.go",
-          "loc": 205
+          "loc": 209
         }
       ],
       "imports": 7,
@@ -1975,12 +1975,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 283,
+      "loc": 294,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 188
+          "loc": 199
         },
         {
           "name": "classes.go",
@@ -2279,7 +2279,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 517,
+      "loc": 532,
       "testLoc": 0,
       "files": [
         {
@@ -2320,7 +2320,7 @@
         },
         {
           "name": "secret.go",
-          "loc": 50
+          "loc": 65
         },
         {
           "name": "service.go",
@@ -2349,8 +2349,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1147,
-      "testLoc": 413,
+      "loc": 1159,
+      "testLoc": 437,
       "files": [
         {
           "name": "config.go",
@@ -2358,11 +2358,11 @@
         },
         {
           "name": "daemon.go",
-          "loc": 273
+          "loc": 276
         },
         {
           "name": "link.go",
-          "loc": 94
+          "loc": 103
         },
         {
           "name": "local.go",
@@ -2395,12 +2395,12 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 338,
+      "loc": 340,
       "testLoc": 270,
       "files": [
         {
           "name": "admission.go",
-          "loc": 70
+          "loc": 72
         },
         {
           "name": "server.go",
@@ -2432,12 +2432,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 153,
+      "loc": 156,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 126
+          "loc": 129
         },
         {
           "name": "class.go",
@@ -3186,12 +3186,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 472,
-      "testLoc": 3377,
+      "loc": 476,
+      "testLoc": 3448,
       "files": [
         {
           "name": "world.go",
-          "loc": 472
+          "loc": 476
         }
       ],
       "imports": 29,
@@ -5121,8 +5121,8 @@
   ],
   "stats": {
     "packages": 114,
-    "loc": 37884,
-    "testLoc": 10807,
+    "loc": 38056,
+    "testLoc": 10940,
     "edges": 466,
     "violations": 0,
     "unassigned": 0

@@ -13,6 +13,9 @@ type Peer struct {
 	// unix connection, whose kernel uid is the identity; RemoteCLI for
 	// the remote CLI listener).
 	Link string
+	// TCP marks a connection that arrived over TCP (the shared-secret
+	// link): requests carrying plaintext are refused on it.
+	TCP bool
 }
 
 // Subject is the caller of one request: an account of the own account

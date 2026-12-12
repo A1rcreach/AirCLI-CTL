@@ -662,12 +662,12 @@ flowchart TD
   - 两种来源，载荷二选一：`generate {bytes: 16..64}`，守护进程用 `crypto/rand` 生成并立即封存，明文不出守护进程（`T-42` 主密钥）；`inline {plaintext: base64}`，明文由 CTL 服务放进 plan（`T-82` 私钥、secret 批次的密钥值），字段标为敏感。
   - 路径由守护进程按布局推出：`target` 只给 `<owner>/<name>`，文件为 `<state>/creds/<owner>/<name>.cred`，不接受任意路径；登记为 owned `cred-file`。
   - 持久化前脱敏：inline 明文在写 `operations`、`exec_log`、CTL 待提交记录、审计哈希之前替换掉；不记明文摘要（低熵明文可被猜出）。
-  - 只记密文摘要：owned 摘要、步骤结果、`expect` 比较都用密文的 sha256。
+  - 只记密文摘要：owned 摘要、步骤结果、`expect` 比较都用密文的 sha256（secret 版本文件已按此登记为 owned `cred-file`，见 15.15）。
   - 恢复不需要明文：撤销步骤是删除新密文或恢复旧密文文件，回滚和崩溃恢复都不用明文。
   - inline 结果不明（链路断开、CTL 服务在发出 plan 后重启）：不重发；CTL 服务用 `plan.query` 查键，未提交或查不到就把业务请求结算为 `interrupted`，由调用方重试；CTL 服务内存里不保留明文（请求结束即丢弃）。
-  - 链路要求：本机 unix socket + peercred（`ctl-link`）；跨网络只在双向 TLS 下接受 inline，否则以 `AIR-UNSAFE` 拒绝带 inline 明文的 plan。
+  - 链路要求（已执行，见 15.15）：带明文的 plan 只走本机 unix socket + peercred（`ctl-link`）；TCP + shared_secret 一律以 `AIR-UNSAFE` 拒绝——CTL 服务发送前拒绝（`Link.Private`），守护进程收到时再拒绝（`Peer.TCP`）。双向 TLS 还没实现，cert 模块实现后再加进放行条件。
   - 测试：明文扫描测试——在 planned/prepared/applied 各崩溃点跑一次 inline 封存，扫描 `airctl.db`、`ctl.db`、journal、日志与审计，找不到明文字节；generate 来源同样扫描主密钥明文。
-  - 归属：generate → `T-42`；inline → `T-82` 与 secret 批次中先到的使用方。
+  - 归属：generate → `T-42`；inline 由 secret 批次以 `secret.version.seal` 先实现（15.15），`T-82` 的私钥封存沿用同一套约束。
 
 ### 15.13 account 批次：主机账号迁入 CTL <a id="t-account"></a>
 
@@ -696,12 +696,13 @@ flowchart TD
 - CTL `control/app/secret`：secret.* 操作、类别与确认不变；每个写操作渲染成 secret.version.* 步骤，经 pending 变更在 plan 提交后写记录、发事件。待提交记录不含 value。
 - 机器侧：`app/plan` 新增 Secrets 执行器（`secret.version.seal`、`secret.version.remove`，底线与载荷见 daemon-spi 7.2）。用专门意图而不是通用 `cred.seal`：路径规则是 secretref 的版本路径；`cred.seal` 的 generate 来源仍随 T-42。`plan.apply` 标为 Sensitive，`Plan.Redacted` 在 journal 与审计前去掉 value。
 - service lifecycle 改用 CTL 自己的数据：渲染时读 ctl.db 的当前版本推出路径，并把每个凭据投递的版本记进绑定（`Record.Delivered`）；install 记当前版本，uninstall 清空，重投递记新版本。
-- “版本仍在使用”两层判断：CTL 层 prune 只删没有任何绑定还在用的 retiring 版本，只剩在用版本时 `AIR-CONFLICT`；守护进程底线拒绝删除被任何 drop-in 引用的文件。rotate 提交后直接触发重投递（不再经守护进程事件 feed）；重投递失败不算 rotate 失败，旧版本保持投递、prune 保留它，reconcile 报 drop-in 过期。测试：`TestSecretPruneKeepsVersionStillDelivered`（CTL 层）、`TestSecretRemoveRefusedWhileReferenced`（守护进程层）。
+- “版本仍在使用”两层判断：CTL 层 prune 只删没有任何绑定还在用的 retiring 版本，只剩在用版本时 `AIR-CONFLICT`；守护进程底线拒绝删除被任何 drop-in 引用的文件。rotate 在提交的同一个 ctl.db 事务里给每个绑定服务写一条持久的待重投递记录（`secret_redeliveries`），提交后立即投递；每个服务的投递在记录新版本的同一事务里删掉它那条，没事可做的（已在当前版本、不再引用、审批不再覆盖）直接删掉。CTL 启动和每次 Settle 补发剩下的记录（幂等）。重投递失败不算 rotate 失败，旧版本保持投递、prune 保留它，下次 Settle 再投。测试：`TestSecretPruneKeepsVersionStillDelivered`（CTL 层）、`TestSecretRemoveRefusedWhileReferenced`（守护进程层）。
 - 孤儿：seal 的撤销在写文件之前登记，回滚删掉新文件，所以启动清扫和 `secret.orphan_removed` 删除。
-- 偏离 15.12 的 inline 约束：跨网络（TCP 链路）没有按“只在双向 TLS 下接受 inline”拒绝，也没有登记 owned 密文摘要；留给 `cred.seal`（T-42/T-82）一起处理。
+- 15.12 的 inline 约束已执行：带明文的 plan（`Plan.CarriesPlaintext`，即含 secret.version.seal）只在 unix 链路上接受。CTL 服务在 TCP + shared_secret 链路上发送前以 `AIR-UNSAFE` 拒绝（`TestPlaintextNotSentOverTCP`）；守护进程把经 shared_secret 准入的连接标为 `Peer.TCP`，在分派处以 `AIR-UNSAFE` 拒绝并审计（`TestPlaintextRefusedOverTCPLink`，文件和记录都不留）。双向 TLS 随 cert 模块再加进放行条件。harness 的 CTL 服务改走 api.sock（unix）；守护进程仍开 TCP 链路，链路密钥用例照旧直接拨 TCP，不在上面发明文。
+- owned 密文摘要：seal 把版本文件登记为 owned `cred-file`，只记密文 sha256（不存内容），remove 让它出账（`TestSecretVersionOwnedDigest`）。
 - 崩溃覆盖：守护进程崩溃表两个 secret.version.* 意图各 planned/prepared/applied（直接对 crs），seal 用例在每个阶段扫描 airctl.db、ctl.db 与 journald 找不到明文；原四个 secret.* 守护进程用例移除（已不是守护进程操作），其中 secret.prune、secret.delete 原来的四个跳过随之消失——它们是只改库的守护进程操作，没有 prepared/applied 点；CTL 侧 `TestCR_CTLSecretCrash`（secret.set、secret.rotate）ctl.plan before/after/commit。
 - world `forward_test` 改用 `apt.install`（仍留在守护进程、需要转发授权）。
-- 崩溃点可按变更类别限定（`ctl.plan:before:service`，只在 crashtest 构建里）：rotate 自己的 seal plan 现在先经过 ctl.plan，`TestCR_CTLRedeliverCrash` 只让重投递（service 类别）的 plan 崩溃。重投递的 plan 之前崩溃时不会自动重试（原来靠守护进程事件 feed 重放），服务显示 stale，由管理员重新 install 投递当前版本，测试按此改写。`TestCR_CTLKeyCrash` 的两次 generate 之间等 1 秒：生成的文件名按秒唯一，同一秒内的第二次是冲突（原来靠运气通过）。
+- 崩溃点可按变更类别限定（`ctl.plan:before:service`，只在 crashtest 构建里）：rotate 自己的 seal plan 现在先经过 ctl.plan，`TestCR_CTLRedeliverCrash` 只让重投递（service 类别）的 plan 崩溃。重投递的 plan 之前崩溃时，重启后的 Settle 从待重投递记录续上，`TestCR_CTLRedeliverCrash` 断言崩溃后自动投递当前版本。生成密钥的文件名改为 `<名字前 32 字节>-<UTC 秒>-<8 位随机十六进制>`，同一秒生成两次不再冲突（`TestGenerateTwiceInOneSecond`），崩溃测试不再等待。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

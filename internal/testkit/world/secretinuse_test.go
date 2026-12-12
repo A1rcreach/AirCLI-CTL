@@ -1,11 +1,14 @@
 package world
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // agentWithSecret sets agent/token, installs and starts a service that
@@ -27,8 +30,9 @@ func agentWithSecret(t *testing.T, w *World) {
 const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"
 
 // CTL layer: when re-delivering a rotated secret fails, the binding still
-// records version 1 as delivered and prune refuses to remove it; once the
-// current version is delivered, prune removes it.
+// records version 1 as delivered and prune refuses to remove it; the
+// re-delivery stays queued, the next Settle delivers the current version
+// and prune then removes the old one.
 func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 	w := New(t)
 	agentWithSecret(t, w)
@@ -52,7 +56,21 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 		t.Fatalf("after refused prune %+v", info)
 	}
 	w.Units.FailOn["agent.service"] = false
-	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
+	if _, err := w.CTL.Settle(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	unit, _, _ = w.UnitFiles.Read("agent.service")
+	if !strings.Contains(string(unit), "secrets/agent/token/2.cred") {
+		t.Fatalf("settle did not resume the re-delivery:\n%s", unit)
+	}
+	var queued int
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
+		rs, err := tx.ListRedeliveries()
+		queued = len(rs)
+		return err
+	}); err != nil || queued != 0 {
+		t.Fatalf("re-delivery still queued: %d %v", queued, err)
+	}
 	w.Must("alice", api.OpSecretPrune, api.NameParams{Name: "agent/token"}, nil)
 	if w.Files.M[firstCred] != nil {
 		t.Fatal("pruned version file kept")
@@ -83,5 +101,27 @@ func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
 	}
 	if w.Files.M[firstCred] != nil {
 		t.Fatal("unreferenced version file kept")
+	}
+}
+
+// A sealed version is an owned cred-file: the ledger keeps the sha256 of
+// its ciphertext (never the content) and forgets it once removed.
+func TestSecretVersionOwnedDigest(t *testing.T) {
+	w := New(t)
+	if err := secretSet(w, "alice", "x", []byte("owned-value")); err != nil {
+		t.Fatal(err)
+	}
+	f := "/aircreach/.system/state/secrets/x/1.cred"
+	cipher, _, err := w.Files.ReadFile(f, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, ok := ownedOf(t, w, f)
+	if !ok || it.Kind != string(machine.KindCredFile) || it.Digest != machine.Digest(cipher) {
+		t.Fatalf("owned %+v %v", it, ok)
+	}
+	w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "x"}, nil)
+	if _, ok := ownedOf(t, w, f); ok {
+		t.Fatal("removed version still owned")
 	}
 }

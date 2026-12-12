@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -17,12 +18,15 @@ import (
 // put (compare-and-swap on Expect; Expect 0 inserts) or the service to
 // delete, and the event to publish once it is committed.
 type change struct {
-	Record  *svc.Record `json:"record,omitempty"`
-	Expect  int64       `json:"expect"`
-	Delete  string      `json:"delete,omitempty"`
-	Event   string      `json:"event"`
-	Subject string      `json:"subject"`
-	Data    string      `json:"data"`
+	Record *svc.Record `json:"record,omitempty"`
+	Expect int64       `json:"expect"`
+	Delete string      `json:"delete,omitempty"`
+	// Redelivered is the queued re-delivery the change completes: it is
+	// deleted in the same transaction as the record is put.
+	Redelivered *port.Redelivery `json:"redelivered,omitempty"`
+	Event       string           `json:"event"`
+	Subject     string           `json:"subject"`
+	Data        string           `json:"data"`
 }
 
 // Finish commits a pending change after its plan committed, and deletes
@@ -51,6 +55,11 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		if err != nil {
 			return err
 		}
+		if r := ch.Redelivered; r != nil {
+			if err := tx.DeleteRedelivery(r.Secret, r.Service); err != nil {
+				return err
+			}
+		}
 		applied = true
 		return tx.DeletePending(requestID)
 	})
@@ -77,6 +86,11 @@ func (m *Module) commit(c *module.Call, ch change, ev event, subject string, rev
 // put commits rec (stored at revision expect) through steps; the daemon's
 // registration of the service follows the record in the same plan.
 func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, before, after []api.Step) (api.PlanStatus, error) {
+	return m.putDone(c, rec, expect, nil, ev, before, after)
+}
+
+// putDone is put that also completes the queued re-delivery done.
+func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *port.Redelivery, ev event, before, after []api.Step) (api.PlanStatus, error) {
 	rec.Revision = expect + 1
 	rec.UpdatedAt = m.Env.Clock.Now().Unix()
 	if expect == 0 {
@@ -89,7 +103,7 @@ func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, bef
 	stored := rec
 	stored.Revision = expect // PutService sets expect+1
 	steps := append(append(append([]api.Step{}, before...), reg), after...)
-	return m.commit(c, change{Record: &stored, Expect: expect}, ev, rec.Name(), rec.Revision, steps...)
+	return m.commit(c, change{Record: &stored, Expect: expect, Redelivered: done}, ev, rec.Name(), rec.Revision, steps...)
 }
 
 // keep runs steps that change nothing in the record (it is re-registered

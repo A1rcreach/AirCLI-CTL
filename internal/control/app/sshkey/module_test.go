@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 )
 
 const (
@@ -154,7 +155,7 @@ func setup() (*Module, *trace, *planner, *machine, *repo) {
 	st := &repo{log: log, keys: map[string]port.SSHKey{}, pending: map[string]port.Pending{}}
 	ma := &machine{}
 	pl := &planner{store: st, log: log, ma: ma}
-	return &Module{Env: module.Env{Clock: clock{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}, log, pl, ma, st
+	return &Module{Env: module.Env{Clock: clock{}, IDs: &fakes.IDs{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}, log, pl, ma, st
 }
 
 func call(m *Module, op api.Op, params any) (any, error) {
@@ -264,5 +265,22 @@ func TestGenerateRecordsReportedKey(t *testing.T) {
 	r := res.(api.SSHKeyGenerateResult)
 	if r.Fingerprint != fp(keyB) || r.PrivatePath != "/keys/bob/"+g.File || st.keys["bob/"+fp(keyB)].Name != "deploy" {
 		t.Fatalf("result %+v records %+v", r, st.keys)
+	}
+}
+
+// Two generations in the same second (the test clock never moves) get
+// distinct file names: both succeed.
+func TestGenerateTwiceInOneSecond(t *testing.T) {
+	m, _, pl, _, _ := setup()
+	for i := 0; i < 2; i++ {
+		if _, err := call(m, api.OpSSHKeyGenerate, &api.SSHKeyGenerateParams{User: "bob", Name: "deploy"}); err != nil {
+			t.Fatalf("generation %d: %v", i+1, err)
+		}
+	}
+	var a, b api.SSHKeysGenerate
+	_ = json.Unmarshal(pl.plans[0][0].Payload, &a)
+	_ = json.Unmarshal(pl.plans[1][0].Payload, &b)
+	if a.File == b.File || !strings.HasPrefix(b.File, "deploy-20270115T080000-") {
+		t.Fatalf("file names %q %q", a.File, b.File)
 	}
 }

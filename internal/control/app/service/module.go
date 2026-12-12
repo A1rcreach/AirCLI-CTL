@@ -30,6 +30,10 @@ type Repo interface {
 	// GetSecret reads the current version of a credential's secret
 	// (control/app/secret owns the table).
 	GetSecret(name string) (port.SecretMeta, error)
+	// ListRedeliveries and DeleteRedelivery work the re-delivery queue a
+	// rotation fills (port.Redelivery).
+	ListRedeliveries() ([]port.Redelivery, error)
+	DeleteRedelivery(secret, service string) error
 }
 
 // Machine reads what the daemon reports.

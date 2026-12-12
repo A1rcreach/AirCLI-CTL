@@ -617,7 +617,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 ### 4.4 触发与节奏
 
 - **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.apply`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired/installed/uninstalled/registered/adopted/start/stop/restart/enable/disable/backup/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.4 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
-- **密钥轮换的重投递**：secret 模块在 rotate 提交后直接调用服务模块的 `Redeliver`（同在 CTL 服务，不经事件 feed）：对引用该密钥、已安装的服务各发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
+- **密钥轮换的重投递**：rotate 在提交事务里写待重投递记录，提交后调用服务模块的 `Redeliver`，CTL 启动与 Settle 时 `Resume` 补发（同在 CTL 服务，不经事件 feed）：对引用该密钥、已安装的服务各发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
 ### 4.5 一次核对
@@ -756,7 +756,7 @@ type SecretSetParams struct {
 
 **`env:`/`arg:` 交付**：渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>`，明文只在被启动进程的内存里。
 
-**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；提交后服务模块对引用它、已安装的服务各发一个重投递计划。重投递失败不算轮换失败：旧版本保持投递，prune 保留它，reconcile 报 drop-in 过期，直到重新 install。
+**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；同一事务里给每个绑定服务写一条待重投递记录（`secret_redeliveries`），提交后服务模块逐条投递，投递成功在记录新版本的同一事务里删掉那条；CTL 启动和每次 Settle 补发剩下的（幂等）。重投递失败不算轮换失败：旧版本保持投递，prune 保留它，下次 Settle 再投。
 
 **清理（`secret.prune`）**：只删没有任何绑定还记录为已投递的 retiring 版本；只剩在用版本时 `AIR-CONFLICT`。守护进程底线：被任何 unit drop-in 引用的版本文件拒绝删除（冲突）。删除前密文存进 journal 备份，可回滚。
 

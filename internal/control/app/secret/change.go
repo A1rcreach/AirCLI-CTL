@@ -20,9 +20,13 @@ type change struct {
 	Expect   int64                `json:"expect"`
 	Delete   string               `json:"delete,omitempty"`
 	Versions []port.SecretVersion `json:"versions,omitempty"`
-	Event    string               `json:"event"`
-	Subject  string               `json:"subject"`
-	Data     string               `json:"data"`
+	// Redeliver are the bound services the rotation queues a re-delivery
+	// for (port.Redelivery), in the same transaction.
+	Redeliver []string `json:"redeliver,omitempty"`
+	At        int64    `json:"at,omitempty"`
+	Event     string   `json:"event"`
+	Subject   string   `json:"subject"`
+	Data      string   `json:"data"`
 }
 
 // Finish commits a pending change after its plan committed, and deletes
@@ -47,6 +51,11 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 		}
 		for _, v := range ch.Versions {
 			if err := tx.PutVersion(v); err != nil {
+				return err
+			}
+		}
+		for _, s := range ch.Redeliver {
+			if err := tx.PutRedelivery(port.Redelivery{Secret: ch.Subject, Service: s, CreatedAt: ch.At}); err != nil {
 				return err
 			}
 		}

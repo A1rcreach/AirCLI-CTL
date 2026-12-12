@@ -93,13 +93,16 @@ func (s *Secrets) Run(ctx context.Context, op *journal.Op, st api.Step) ([]machi
 			return nil, fmt.Errorf("secret.version.seal: payload is malformed")
 		}
 		defer clear(p.Value)
-		return nil, s.seal(ctx, op, st.Target, p)
+		return s.seal(ctx, op, st.Target, p)
 	}
 	var p api.SecretRemove
 	if err := decodeStrict(st.Payload, &p); err != nil {
 		return nil, err
 	}
-	return nil, s.remove(ctx, op, st.Target, p.Version)
+	if err := s.remove(ctx, op, st.Target, p.Version); err != nil {
+		return nil, err
+	}
+	return []machine.Owned{machine.Removed(machine.KindCredFile, s.file(st.Target, p.Version))}, nil
 }
 
 // dirs is the directory chain of a secret, shallowest first.
@@ -112,19 +115,21 @@ func (s *Secrets) dirs(name string) []string {
 	return chain
 }
 
-func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.SecretSeal) error {
+// seal writes the version file; the ledger keeps only the ciphertext's
+// sha256 (a cred-file is a secret kind).
+func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.SecretSeal) ([]machine.Owned, error) {
 	f := s.file(name, p.Version)
 	if ok, err := s.Files.Exists(f); err != nil || ok {
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return fault.New(fault.Conflict, "version %d of secret %s already exists", p.Version, name)
+		return nil, fault.New(fault.Conflict, "version %d of secret %s already exists", p.Version, name)
 	}
 	var created []string
 	for _, d := range s.dirs(name) {
 		ok, err := s.Files.Exists(d)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ok {
 			created = append([]string{d}, created...) // deepest first
@@ -132,28 +137,28 @@ func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.S
 	}
 	if len(created) > 0 {
 		if err := op.Undo(ctx, journal.RemoveDirs(created)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, d := range s.dirs(name) {
 		if err := s.Files.EnsureDir(d, 0o700, 0, 0); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	cipher, err := s.Creds.Encrypt(ctx, p.Value)
 	if err != nil {
-		return fmt.Errorf("encrypt secret %s: %w", name, err)
+		return nil, fmt.Errorf("encrypt secret %s: %w", name, err)
 	}
 	if err := op.Undo(ctx, journal.RemoveFile(f)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.Files.CreateExcl(f, cipher, 0o600, 0, 0); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.Creds.Check(ctx, cipher); err != nil {
-		return fmt.Errorf("secret %s version %d does not decrypt: %w", name, p.Version, err)
+		return nil, fmt.Errorf("secret %s version %d does not decrypt: %w", name, p.Version, err)
 	}
-	return nil
+	return []machine.Owned{machine.Wrote(machine.KindCredFile, f, "", cipher)}, nil
 }
 
 func (s *Secrets) remove(ctx context.Context, op *journal.Op, name string, v int) error {

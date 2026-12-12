@@ -76,13 +76,14 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 		}
 	}
 	ch.Versions = append(ch.Versions, port.SecretVersion{Name: p.Name, Version: next, State: port.SecretActive, CreatedAt: now})
+	services := boundServices(binds)
+	ch.Redeliver, ch.At = services, now
 	step := seal(p.Name, next, p.Value)
 	defer clear(step.Payload)
 	st, err := m.commit(c, ch, p.Name, step)
 	if err != nil {
 		return nil, err
 	}
-	services := boundServices(binds)
 	if m.Notifier != nil {
 		_ = m.Notifier.Notify(c.Ctx, dn.Draft{Topic: "secret.rotated", Severity: dn.Info, Subject: p.Name,
 			Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + or(strings.Join(services, ", "), "(none)"),
@@ -90,7 +91,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	}
 	msg := fmt.Sprintf("secret %s rotated to version %d; %s re-delivered; prune the old version with secret prune", p.Name, next, plural(len(services), "bound service"))
 	if err := m.Redeliver.Redeliver(c.Ctx, p.Name); err != nil {
-		msg = fmt.Sprintf("secret %s rotated to version %d, but re-delivering it failed (%v): the services keep the old version, which prune keeps until they run on the new one", p.Name, next, err)
+		msg = fmt.Sprintf("secret %s rotated to version %d, but re-delivering it failed (%v): the services keep the old version, which prune keeps until they run on the new one; the re-delivery is retried at every settle", p.Name, next, err)
 	}
 	return api.OpResult{OpID: st.OpID, Message: msg}, nil
 }

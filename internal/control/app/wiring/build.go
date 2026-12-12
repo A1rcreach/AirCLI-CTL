@@ -78,7 +78,9 @@ type App struct {
 	Planner *machine.Planner
 	link    machine.Link
 	finish  map[string]module.Finisher // the Finisher of each pending change kind
-	log     *slog.Logger
+	// services resumes the re-deliveries rotations queued (Settle)
+	services *service.Module
+	log      *slog.Logger
 }
 
 // Head is the newest seq of the audit chain (0 when empty).
@@ -111,9 +113,18 @@ func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 
 // Settle writes the missing audit results of the requests a previous run
 // of the CTL service left open (intent at or below upTo, the chain head
-// when this run started); it returns how many are still open.
+// when this run started); it returns how many are still open. Then it
+// resumes the queued re-deliveries of rotated secrets (a failure stays
+// queued for the next Settle and is only logged).
 func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
-	return machine.Settle(ctx, a.Audit, a.link, a.Planner.Pending, a.finish, upTo)
+	open, err := machine.Settle(ctx, a.Audit, a.link, a.Planner.Pending, a.finish, upTo)
+	if err != nil {
+		return open, err
+	}
+	if rerr := a.services.Resume(ctx); rerr != nil && a.log != nil {
+		a.log.Warn("queued re-deliveries not done yet", "err", rerr)
+	}
+	return open, nil
 }
 
 // Build assembles the control plane (the composition root of its use
@@ -156,7 +167,7 @@ func Build(d Deps) (*App, error) {
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

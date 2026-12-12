@@ -57,8 +57,11 @@ func sealMasterKey() {
 func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
-		"listen":       map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
-		"daemon":       map[string]any{"mode": "tcp", "addr": linkAddr, "trust": "shared_secret", "key_file": linkKey},
+		"listen": map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
+		// the CTL service reaches the daemon on api.sock: plans carrying
+		// secret plaintext travel only on the unix link. The daemon still
+		// serves the TCP link (link key tests dial it directly).
+		"daemon":       map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
 		"local_socket": ctlSock, "database": ctlDB,
 		"session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
 		"remote_cli": map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}}

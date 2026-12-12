@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ type repo struct {
 	services map[string]svc.Record
 	apps     map[string]svc.Approvals
 	pending  map[string]port.Pending
+	queue    map[port.Redelivery]bool // CreatedAt 0
 }
 
 func (r *repo) GetService(name string) (svc.Record, error) {
@@ -93,6 +95,18 @@ func (r *repo) DeletePending(id string) error {
 // GetSecret: every secret exists at version 1.
 func (r *repo) GetSecret(name string) (port.SecretMeta, error) {
 	return port.SecretMeta{Name: name, Current: 1}, nil
+}
+func (r *repo) ListRedeliveries() ([]port.Redelivery, error) {
+	var out []port.Redelivery
+	for q := range r.queue {
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Service < out[j].Service })
+	return out, nil
+}
+func (r *repo) DeleteRedelivery(secret, service string) error {
+	delete(r.queue, port.Redelivery{Secret: secret, Service: service})
+	return nil
 }
 func (r *repo) Read(_ context.Context, fn func(Repo) error) error  { return fn(r) }
 func (r *repo) Write(_ context.Context, fn func(Repo) error) error { return fn(r) }
@@ -419,8 +433,10 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 	expectSteps(t, "adopted, stopped", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
 }
 
-// A rotated secret is re-delivered to the installed services that use it,
-// once: a service already on the current version is skipped.
+// A rotated secret is re-delivered to the installed services its rotation
+// queued, once: the queue entry goes with the record of the new version,
+// and an entry with nothing to do (the service does not use the secret)
+// is dropped.
 func TestRedeliverRotatedSecret(t *testing.T) {
 	w := newWorld(t)
 	w.m.Internal = internal{}
@@ -429,6 +445,7 @@ func TestRedeliverRotatedSecret(t *testing.T) {
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "old"})
 	w.put(svc.Record{Spec: spec("other"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "x"})
 	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "old"}
+	w.store.queue = map[port.Redelivery]bool{{Secret: "tok", Service: "web"}: true, {Secret: "tok", Service: "other"}: true, {Secret: "else", Service: "web"}: true}
 	if err := w.m.Redeliver(context.Background(), "tok"); err != nil {
 		t.Fatal(err)
 	}
@@ -438,6 +455,9 @@ func TestRedeliverRotatedSecret(t *testing.T) {
 	expectSteps(t, "redeliver", w.plans.last(), string(api.IntentServiceRegister), string(api.IntentUnitDropinApply), string(api.IntentUnitRestart))
 	if p := w.plans.plans[0]; p[1].Expect != "old" {
 		t.Fatalf("drop-in apply does not expect the installed digest: %+v", p[1])
+	}
+	if len(w.store.queue) != 1 || !w.store.queue[port.Redelivery{Secret: "else", Service: "web"}] {
+		t.Fatalf("queue after re-delivery %v", w.store.queue)
 	}
 	if err := w.m.Redeliver(context.Background(), "tok"); err != nil || len(w.plans.plans) != 1 {
 		t.Fatalf("repeat re-delivered again: %v, %d plans", err, len(w.plans.plans))

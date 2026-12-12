@@ -19,6 +19,9 @@ import (
 // certificate module.
 type Link interface {
 	Dial() (*apiclient.Client, error)
+	// Private reports whether the link may carry secret plaintext (the
+	// unix socket; TCP with the shared secret may not).
+	Private() bool
 }
 
 // UnixLink dials api.sock: the kernel vouches for the CTL service
@@ -28,6 +31,9 @@ type UnixLink struct{ Socket string }
 // Dial connects to the socket.
 func (l UnixLink) Dial() (*apiclient.Client, error) { return apiclient.Dial(l.Socket) }
 
+// Private is true: the kernel vouches for both ends.
+func (UnixLink) Private() bool { return true }
+
 // SharedSecretLink dials the daemon's loopback TCP link and presents the
 // current version of the hot-reloaded link key in the first frame. A
 // rotation takes effect for the next dial; open connections stay up.
@@ -35,6 +41,9 @@ type SharedSecretLink struct {
 	Addr string
 	Keys *keyring.Ring
 }
+
+// Private is false: plaintext does not travel over TCP.
+func (SharedSecretLink) Private() bool { return false }
 
 // Dial connects and sends api.LinkHello.
 func (l SharedSecretLink) Dial() (*apiclient.Client, error) {

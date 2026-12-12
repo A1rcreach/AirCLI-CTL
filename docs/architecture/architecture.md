@@ -160,7 +160,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 
 要点：
 - reconcile 不再调用分派器：`Pass` 返回 `[]Correction`，由 `wiring.Scheduler.Pass` 以内部主体 `internal:reconciler` 经 `Dispatcher.Internal` 发出 `reconcile.correct`（照样授权、审计）。
-- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。secret 的业务数据也在 CTL 服务（`control/app/secret`，ctl.db secrets、secret_versions、secret_bindings），守护进程只执行 secret.version.seal/remove 意图，路径由两边按 secretref 版本路径规则推出；prune 按绑定记录的已投递版本判断，守护进程拒绝删除被 drop-in 引用的文件。
+- 主机账号在 CTL 服务（`control/app/account`），守护进程只执行 host.* 意图；SSH 密钥也在 CTL 服务（`control/app/sshkey`，记录在 ctl.db），守护进程只执行 ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。secret 的业务数据也在 CTL 服务（`control/app/secret`，ctl.db secrets、secret_versions、secret_bindings），守护进程只执行 secret.version.seal/remove 意图，路径由两边按 secretref 版本路径规则推出；prune 按绑定记录的已投递版本判断，守护进程拒绝删除被 drop-in 引用的文件；rotate 在同一事务里写待重投递记录，启动和 Settle 时补发；带明文的 plan 只走 unix 链路（TCP 链路 AIR-UNSAFE）。
 - service 的删除通过 `approval.Forget(name)` 返回的 `journal.Change` 在同一事务里删除审批（新建同名服务不会继承旧审批，有测试）。
 
 ### 2.5 一个请求的完整路径

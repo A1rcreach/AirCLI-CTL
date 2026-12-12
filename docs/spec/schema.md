@@ -149,6 +149,11 @@ CREATE TABLE secret_bindings(
   credential TEXT NOT NULL,
   delivered INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(service, credential));
+CREATE TABLE secret_redeliveries(
+  secret TEXT NOT NULL,
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(secret, service));
 CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,

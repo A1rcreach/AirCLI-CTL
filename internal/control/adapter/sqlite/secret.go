@@ -108,3 +108,30 @@ func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
 	}
 	return out, rows.Err()
 }
+
+func (t *txn) PutRedelivery(r port.Redelivery) error {
+	_, err := t.tx.Exec(`INSERT INTO secret_redeliveries(secret,service,created_at) VALUES(?,?,?) ON CONFLICT(secret,service) DO NOTHING`, r.Secret, r.Service, r.CreatedAt)
+	return err
+}
+
+func (t *txn) DeleteRedelivery(secret, service string) error {
+	_, err := t.tx.Exec(`DELETE FROM secret_redeliveries WHERE secret=? AND service=?`, secret, service)
+	return err
+}
+
+func (t *txn) ListRedeliveries() ([]port.Redelivery, error) {
+	rows, err := t.tx.Query(`SELECT secret,service,created_at FROM secret_redeliveries ORDER BY created_at,secret,service`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.Redelivery
+	for rows.Next() {
+		var r port.Redelivery
+		if err := rows.Scan(&r.Secret, &r.Service, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

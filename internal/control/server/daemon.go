@@ -98,6 +98,9 @@ func unavailable(err error) error {
 // Apply sends a plan as the CTL service itself (plan.apply is
 // link-only: no acting account).
 func (d *Daemon) Apply(_ context.Context, p api.Plan) (api.PlanStatus, error) {
+	if p.CarriesPlaintext() && !d.Link.Private() {
+		return api.PlanStatus{}, api.Errorf(api.CodeUnsafe, "the plan carries secret plaintext: it is sent only on the unix link, not over TCP")
+	}
 	return d.self(api.OpPlanApply, p)
 }
 

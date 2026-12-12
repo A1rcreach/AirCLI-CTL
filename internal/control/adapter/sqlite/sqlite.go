@@ -89,6 +89,11 @@ CREATE TABLE secret_bindings(
   credential TEXT NOT NULL,
   delivered INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(service, credential));
+CREATE TABLE secret_redeliveries(
+  secret TEXT NOT NULL,
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(secret, service));
 CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
 CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
@@ -150,7 +155,7 @@ CREATE TABLE reconcile_drift(
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "policy_roles", "policy_permissions", "services", "approvals",
-	"secrets", "secret_versions", "secret_bindings", "host_users", "host_groups", "sshkeys", "gateway_sites",
+	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites",
 	"monitor_findings", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "audit", "event_cursor", "event_stream", "plan_pending", "reconcile_drift"}
 
 // DB is the CTL service's database.

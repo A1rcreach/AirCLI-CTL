@@ -115,6 +115,10 @@ type Options struct {
 	MaxPerUID int
 	// Channels are the CTL service's notification channels beyond the inbox.
 	Channels []ctlport.NotifyChannel
+	// TCPLink admits the CTL service's link connections as the TCP
+	// shared-secret link (Peer.TCP), while the CTL side still dials the
+	// link socket: it shows the daemon's own refusal of plaintext.
+	TCPLink bool
 }
 
 // The world's gateway: Caddy's admin API is fakecaddy on a socket in the
@@ -231,7 +235,7 @@ func (w *World) start() {
 	done := make(chan struct{}, 2)
 	go func() { _ = srv.Serve(ctx, l, adm); done <- struct{}{} }()
 	go func() {
-		_ = srv.Serve(ctx, ll, fixedPeer{access.Peer{UID: w.ctlUID, GID: w.ctl.GID}})
+		_ = srv.Serve(ctx, ll, fixedPeer{access.Peer{UID: w.ctlUID, GID: w.ctl.GID, TCP: w.Opts.TCPLink}})
 		done <- struct{}{}
 	}()
 	w.stop = func() { cancel(); <-done; <-done; db.Close() }

@@ -66,5 +66,7 @@ func (a SharedSecretAdmission) Admit(c net.Conn) (access.Peer, error) {
 	if api.DecodeStrict(raw, &h) != nil || !a.Keys.Verify(h.Version, h.Proof) {
 		return access.Peer{}, ErrLinkProof
 	}
-	return a.Peer, nil
+	p := a.Peer
+	p.TCP = true
+	return p, nil
 }

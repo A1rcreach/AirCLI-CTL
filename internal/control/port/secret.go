@@ -47,4 +47,19 @@ type SecretRepo interface {
 	PutVersion(v SecretVersion) error
 	ListVersions(name string) ([]SecretVersion, error)
 	Bindings(name string) ([]SecretBinding, error)
+	// PutRedelivery queues the re-delivery of a rotated secret to one
+	// service (idempotent); DeleteRedelivery drops it once delivered.
+	PutRedelivery(r Redelivery) error
+	DeleteRedelivery(secret, service string) error
+	ListRedeliveries() ([]Redelivery, error)
+}
+
+// Redelivery is a re-delivery a rotation queued and not yet done: written
+// in the rotation's transaction, deleted in the transaction recording the
+// service on the current version, so a crash in between is resumed at
+// start and at every Settle.
+type Redelivery struct {
+	Secret    string
+	Service   string
+	CreatedAt int64
 }

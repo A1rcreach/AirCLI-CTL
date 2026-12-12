@@ -154,7 +154,11 @@ func (m *Module) generate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	now := m.Env.Now()
-	file := label + "-" + now.UTC().Format("20060102T150405")
+	// unique even for two generations in one second: the UTC second for
+	// the reader plus 32 random bits (the label is cut so the name stays
+	// a valid label)
+	tok := m.Env.IDs.Token()
+	file := fmt.Sprintf("%.32s-%s-%s", label, now.UTC().Format("20060102T150405"), tok[len(tok)-8:])
 	for _, g := range l.Generated {
 		if path.Base(g.Path) == file {
 			return nil, fault.New(fault.Conflict, "a key %s already exists", g.Path)

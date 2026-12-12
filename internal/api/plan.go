@@ -87,6 +87,22 @@ type Plan struct {
 	Steps     []Step `json:"steps"`
 }
 
+// CarriesPlaintext reports whether the plan holds secret plaintext (the
+// value of a secret.version.seal step): it may travel only on the unix
+// link, whose peer the kernel vouches for (mutual TLS joins with the
+// certificate module); TCP with the shared secret is refused.
+func (p *Plan) CarriesPlaintext() bool {
+	for _, s := range p.Steps {
+		if s.Intent == IntentSecretSeal {
+			return true
+		}
+	}
+	return false
+}
+
+// Plaintext is a request whose params may hold secret plaintext.
+type Plaintext interface{ CarriesPlaintext() bool }
+
 // Redacted is the form of a plan that is persisted and hashed into the
 // audit log: the value of every secret.version.seal step is gone (no
 // digest of it either: a low-entropy value could be guessed from one).

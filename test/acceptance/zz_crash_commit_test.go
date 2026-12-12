@@ -199,10 +199,10 @@ func TestCR_CTLInstallCrash(t *testing.T) {
 // A secret rotation is re-delivered by the CTL service (one plan per bound
 // service, run as its own audited request). The CTL service dies before,
 // after or at commit of that plan: the request is settled (interrupted, or
-// ok with exec_seq). A re-delivery that did not run (died before its
-// plan) is not retried by itself: the service shows stale and the admin's
-// reinstall delivers the current version. Then the record, the drop-in on
-// disk and the running unit all carry the current secret version.
+// ok with exec_seq), and once the queued re-delivery resumed where it had
+// not committed (the restarted service settles and resumes it), the
+// record, the drop-in on disk and the running unit all carry the current
+// secret version.
 func TestCR_CTLRedeliverCrash(t *testing.T) {
 	ctx := context.Background()
 	m := units(t)
@@ -247,12 +247,6 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
 					return d.Op == "service.redeliver"
 				}), point != "before")
-				if point == "before" {
-					if sh := showService(t, "crrot"); !sh.Stale {
-						t.Fatal("a re-delivery that did not run is not shown as stale")
-					}
-					q("service", "install", "crrot")
-				}
 				var sh api.ServiceShowResult
 				for j := 0; j < 100; j++ {
 					sh = showService(t, "crrot")
@@ -350,8 +344,7 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 					q("sshkey", "revoke", name, fp)
 				}
 			}, []string{"sshkey", "add", name, "--key", keyA, "--name", "a"}},
-			// generated file names are unique per second: the runs must not share one
-			{api.OpSSHKeyGenerate, "g", func(t *testing.T) { time.Sleep(1100 * time.Millisecond) }, []string{"sshkey", "generate", name, "--name", "g"}},
+			{api.OpSSHKeyGenerate, "g", nil, []string{"sshkey", "generate", name, "--name", "g"}},
 		} {
 			for _, point := range []string{"before", "after", "commit"} {
 				t.Run(string(c.op)+"/"+point, func(t *testing.T) {

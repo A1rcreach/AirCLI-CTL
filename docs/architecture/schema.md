@@ -159,7 +159,7 @@ CREATE INDEX identity_sessions_user ON identity_sessions(user);
 CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
   sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
                                    -- sealed：PKCS #8 私钥经 systemd-creds 加密；public：PKIX 公钥
-                                   -- retired_at=0 为该算法的当前密钥；换下后继续验证到 retired_at + oidc.key_grace_seconds（读取时计算，不落库），之后由清扫删除
+                                   -- retired_at=0 为该算法的当前密钥；换下后继续验证到 retired_at + identity.oidc.rotation_grace_seconds（读取时计算，不落库），之后由清扫删除
 CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
   secret_sha256 TEXT NOT NULL DEFAULT '',
   redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',

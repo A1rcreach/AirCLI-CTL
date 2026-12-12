@@ -86,7 +86,7 @@ type SettingReader interface {
 
 // keyGrace is how long a rotated-out key keeps verifying, as of now.
 func (m *Module) keyGrace(ctx context.Context) (int64, error) {
-	return m.Settings.Int(ctx, setting.OIDCKeyGrace)
+	return m.Settings.Int(ctx, setting.OIDCRotationGrace)
 }
 
 // live reports whether a key verifies at now: the current key of its

@@ -22,7 +22,7 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	g := Of(OIDCKeyGrace)
+	g := Of(OIDCRotationGrace)
 	if g.Default != 600 || g.Min != 60 {
 		t.Fatalf("grace %+v", g)
 	}

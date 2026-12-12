@@ -121,3 +121,11 @@ func TestWatchPicksUpRotation(t *testing.T) {
 		t.Fatalf("peek %d", v)
 	}
 }
+
+// TestLinkGraceFixed30s: the link key's grace is fixed at 30 seconds (not
+// a setting: both ends must agree without a round trip).
+func TestLinkGraceFixed30s(t *testing.T) {
+	if Grace != 30*time.Second {
+		t.Fatalf("link key grace %v", Grace)
+	}
+}

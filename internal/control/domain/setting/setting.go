@@ -11,9 +11,9 @@ type Key string
 
 // The settings.
 const (
-	// OIDCKeyGrace is how long a rotated-out OIDC signing key keeps
+	// OIDCRotationGrace is how long a rotated-out OIDC signing key keeps
 	// verifying the tokens it signed (and stays in the JWK set).
-	OIDCKeyGrace Key = "oidc.key_grace_seconds"
+	OIDCRotationGrace Key = "identity.oidc.rotation_grace_seconds"
 	// ReconcileFallback is the period of the CTL service's fallback
 	// reconcile pass; daemon events trigger passes in between.
 	ReconcileFallback Key = "reconcile.fallback_seconds"
@@ -32,7 +32,7 @@ type Def struct {
 // a minute would cut off tokens still in flight, one longer than a day
 // keeps retired keys exposed for no use (access tokens live 5 minutes).
 var defs = []Def{
-	{OIDCKeyGrace, 600, 60, 86400, "seconds a rotated-out OIDC signing key keeps verifying its tokens"},
+	{OIDCRotationGrace, 600, 60, 86400, "seconds a rotated-out OIDC signing key keeps verifying its tokens"},
 	// events (unit state, owned drift, service changes) give immediacy; the
 	// fallback only catches what no event announced: under a minute would
 	// poll the daemon for nothing, over a day leaves silent drift too long

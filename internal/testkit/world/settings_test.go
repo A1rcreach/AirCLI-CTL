@@ -48,7 +48,7 @@ func setting(t *testing.T, w *World, key string) api.SettingInfo {
 // admin only, validated, audited, in force at once.
 func TestRuntimeSettings(t *testing.T) {
 	w := New(t)
-	const key = "oidc.key_grace_seconds"
+	const key = "identity.oidc.rotation_grace_seconds"
 	e := setting(t, w, key)
 	if e.Current != 600 || e.Default != 600 || e.Min != 60 || e.Max != 86400 || e.UpdatedBy != "" {
 		t.Fatalf("initial setting %+v", e)

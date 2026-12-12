@@ -82,7 +82,7 @@ type Passwords interface {
 // private key (PKCS #8) sealed with systemd-creds (never stored in the
 // clear), its public key (PKIX), and when it stopped being the current
 // key of its algorithm (0 = it is current). How long it keeps verifying
-// after that is the oidc.key_grace_seconds setting at the time of the
+// after that is the identity.oidc.rotation_grace_seconds setting at the time of the
 // question, not a stored date.
 type OIDCKey struct {
 	ID        string

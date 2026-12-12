@@ -21,7 +21,7 @@ const (
 	OpIdentityOIDCKeyList      Op = "identity.oidc.key.list"
 	// OpIdentityOIDCKeyRotate makes a new signing key of one algorithm
 	// current; the old one keeps verifying for the grace period
-	// (oidc.key_grace_seconds).
+	// (identity.oidc.rotation_grace_seconds).
 	OpIdentityOIDCKeyRotate Op = "identity.oidc.key.rotate"
 )
 
@@ -125,7 +125,7 @@ type OIDCKeyRotateParams struct {
 
 // OIDCKeyInfo is a signing key as listed (never its private half).
 // RetireAt is when a rotated-out key stops verifying: the time it was
-// rotated out plus the current oidc.key_grace_seconds.
+// rotated out plus the current identity.oidc.rotation_grace_seconds.
 type OIDCKeyInfo struct {
 	ID        string `json:"id"`
 	Alg       string `json:"alg"`

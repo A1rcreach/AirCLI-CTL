@@ -54,12 +54,12 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	if r := as("root", "identity", "oidc", "key", "rotate", "--yes"); r.Code == 0 {
 		t.Fatal("rotate without --alg was accepted")
 	}
-	deny(t, api.CodeInvalid, "root", "system", "settings", "set", "oidc.key_grace_seconds", "59", "--yes")
-	ok(t, "root", "system", "settings", "set", "oidc.key_grace_seconds", "60", "--yes")
+	deny(t, api.CodeInvalid, "root", "system", "settings", "set", "identity.oidc.rotation_grace_seconds", "59", "--yes")
+	ok(t, "root", "system", "settings", "set", "identity.oidc.rotation_grace_seconds", "60", "--yes")
 	if left := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list", "--alg", "EdDSA")); len(left) != 2 || left[0].RetireAt-time.Now().Unix() > 60 {
 		t.Fatalf("EdDSA keys after the grace was set to 60s: %+v", left)
 	}
-	ok(t, "root", "system", "settings", "set", "oidc.key_grace_seconds", "600", "--yes")
+	ok(t, "root", "system", "settings", "set", "identity.oidc.rotation_grace_seconds", "600", "--yes")
 	var set oidc.JWKSet
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) != 4 {
 		t.Fatalf("jwks after rotate %d: %d keys", status, len(set.Keys))

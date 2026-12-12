@@ -131,7 +131,7 @@ func header(t *testing.T, token string) (alg, kid string) {
 
 // The JWK set lists the live keys of all three algorithms, each with the
 // right key type, curve, alg, use and kid; discovery names the three.
-func TestOIDCJWKSAndDiscovery(t *testing.T) {
+func TestJWKSListsAllAlgs(t *testing.T) {
 	p := newProvider(t)
 	want := map[string][2]string{"EdDSA": {"OKP", "Ed25519"}, "ES256": {"EC", "P-256"}, "RS256": {"RSA", ""}}
 	set := p.jwks()
@@ -171,32 +171,83 @@ func TestOIDCJWKSAndDiscovery(t *testing.T) {
 	}
 }
 
-// Both flows sign with the algorithm of the client; the token names its
-// algorithm and a key of the JWK set, and acts as its account.
-func TestOIDCFlowsPerAlgorithm(t *testing.T) {
-	p := newProvider(t)
-	inSet := map[string]string{}
+// tokenSet is the kid -> alg of the provider's JWK set.
+func (p *provider) tokenSet() map[string]string {
+	in := map[string]string{}
 	for _, k := range p.jwks().Keys {
-		inSet[k.Kid] = k.Alg
+		in[k.Kid] = k.Alg
 	}
+	return in
+}
+
+// onlySub: a token names its account by sub and carries no roles,
+// groups or permissions (each request is decided on the account's roles
+// as they are then); the other claims are the JWT's own.
+func onlySub(t *testing.T, what, token string) {
+	t.Helper()
+	b, err := oidcB64(strings.Split(token, ".")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{"iss": true, "sub": true, "aud": true, "exp": true, "iat": true, "client_id": true, "scope": true, "nonce": true}
+	for c := range m {
+		if !allowed[c] {
+			t.Errorf("%s carries claim %q", what, c)
+		}
+	}
+	if m["sub"] == "" || m["sub"] == nil {
+		t.Errorf("%s has no sub", what)
+	}
+}
+
+// TestAuthCodeEachAlg: the authorization code flow with PKCE signs the
+// access and ID tokens with the client's algorithm, under a key of the JWK
+// set; the access token acts as the consenting account and carries only
+// its sub.
+func TestAuthCodeEachAlg(t *testing.T) {
+	p := newProvider(t)
+	inSet := p.tokenSet()
 	for _, alg := range oidc.Algs {
 		code := p.codeTokens(alg)
-		for name, tok := range map[string]string{"code": code.AccessToken, "id token": code.IDToken, "client credentials": p.clientToken(alg)} {
+		for name, tok := range map[string]string{"access": code.AccessToken, "id": code.IDToken} {
 			a, kid := header(t, tok)
 			if a != string(alg) || inSet[kid] != string(alg) {
 				t.Errorf("%s %s token: header alg %s kid %s (set says %q)", alg, name, a, kid, inSet[kid])
 			}
+			onlySub(t, string(alg)+" "+name+" token", tok)
 		}
 		if s, err := p.m.Bearer(p.ctx, code.AccessToken, did.CTLService, "oidc"); err != nil || s.User != "bob" {
 			t.Errorf("%s: code token represents %+v %v", alg, s, err)
 		}
-		if s, err := p.m.Bearer(p.ctx, p.clientToken(alg), did.CTLService, "oidc"); err != nil || s.User != "carol" {
+	}
+}
+
+// TestClientCredentialsEachAlg: client credentials tokens are signed with
+// the client's algorithm (EdDSA when none was named) and act as the
+// account the client was registered for; an algorithm the provider does
+// not sign with is refused at registration.
+func TestClientCredentialsEachAlg(t *testing.T) {
+	p := newProvider(t)
+	inSet := p.tokenSet()
+	for _, alg := range oidc.Algs {
+		tok := p.clientToken(alg)
+		a, kid := header(t, tok)
+		if a != string(alg) || inSet[kid] != string(alg) {
+			t.Errorf("%s client token: header alg %s kid %s (set says %q)", alg, a, kid, inSet[kid])
+		}
+		onlySub(t, string(alg)+" client token", tok)
+		if s, err := p.m.Bearer(p.ctx, tok, did.CTLService, "oidc"); err != nil || s.User != "carol" {
 			t.Errorf("%s: client credentials token represents %+v %v", alg, s, err)
 		}
 	}
-	// a client names an algorithm the provider does not sign with: refused
-	if _, err := p.m.oidcClientCreate(call(p.ctx, p.root, &api.OIDCClientCreateParams{ID: "bad", Public: true, RedirectURIs: []string{"https://a.example/cb"}, SignAlg: "HS256"})); err == nil {
-		t.Error("HS256 client accepted")
+	for _, bad := range []string{"HS256", "none", "ES384"} {
+		if _, err := p.m.oidcClientCreate(call(p.ctx, p.root, &api.OIDCClientCreateParams{ID: "bad", Public: true, RedirectURIs: []string{"https://a.example/cb"}, SignAlg: bad})); err == nil {
+			t.Errorf("%s client accepted", bad)
+		}
 	}
 	infos, _ := p.m.oidcClientList(call(p.ctx, p.root, &api.Empty{}))
 	for _, c := range infos.([]api.OIDCClientInfo) {
@@ -212,7 +263,7 @@ func TestOIDCFlowsPerAlgorithm(t *testing.T) {
 
 // Rotation is per algorithm: the other algorithms' keys stay as they are,
 // the rotated-out key verifies during the grace period and not after it.
-func TestOIDCRotationPerAlgorithm(t *testing.T) {
+func TestRotateOneAlgOnly(t *testing.T) {
 	p := newProvider(t)
 	cur := map[string]string{}
 	for _, a := range oidc.Algs {
@@ -271,10 +322,10 @@ func TestOIDCRotationPerAlgorithm(t *testing.T) {
 	}
 }
 
-// The grace period is the oidc.key_grace_seconds setting read at the
+// The grace period is the identity.oidc.rotation_grace_seconds setting read at the
 // moment of the question: shortening it ends the grace of keys already
 // rotated out, lengthening it brings back those the sweep has not deleted.
-func TestOIDCKeyGraceFollowsTheSetting(t *testing.T) {
+func TestOIDCRotationGraceFollowsTheSetting(t *testing.T) {
 	p := newProvider(t)
 	verifies := func(kid string) bool {
 		keys, _, err := p.m.publicKeys(p.ctx)
@@ -292,7 +343,7 @@ func TestOIDCKeyGraceFollowsTheSetting(t *testing.T) {
 			t.Fatalf("%s: rotated-out key gone after 200s of a 600s grace", alg)
 		}
 		// shorten: 200s have passed, so a grace of 120s is already over
-		p.set.set(setting.OIDCKeyGrace, 120)
+		p.set.set(setting.OIDCRotationGrace, 120)
 		if verifies(old) {
 			t.Fatalf("%s: shortening the grace to 120s did not end it at once", alg)
 		}
@@ -302,7 +353,7 @@ func TestOIDCKeyGraceFollowsTheSetting(t *testing.T) {
 			}
 		}
 		// lengthen: the row is still there (no sweep ran), so it verifies again
-		p.set.set(setting.OIDCKeyGrace, 3600)
+		p.set.set(setting.OIDCRotationGrace, 3600)
 		if !verifies(old) {
 			t.Fatalf("%s: lengthening the grace did not bring the key back", alg)
 		}
@@ -310,15 +361,15 @@ func TestOIDCKeyGraceFollowsTheSetting(t *testing.T) {
 			t.Fatalf("%s: listed retire_at %+v", alg, ks)
 		}
 		// once the sweep deleted it (grace over under the setting then), it stays gone
-		p.set.set(setting.OIDCKeyGrace, 60)
+		p.set.set(setting.OIDCRotationGrace, 60)
 		if err := p.m.Sweep(p.ctx); err != nil {
 			t.Fatal(err)
 		}
-		p.set.set(setting.OIDCKeyGrace, 3600)
+		p.set.set(setting.OIDCRotationGrace, 3600)
 		if verifies(old) {
 			t.Fatalf("%s: a key the sweep deleted came back", alg)
 		}
-		p.set.set(setting.OIDCKeyGrace, 600)
+		p.set.set(setting.OIDCRotationGrace, 600)
 	}
 }
 

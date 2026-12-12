@@ -244,13 +244,14 @@
 - JWKS（`/oidc/jwks`）列出三种算法当前在用的密钥和仍在宽限期内的旧密钥，每把带 `kid`、`alg`、`use=sig`。发现文档的 `id_token_signing_alg_values_supported` 列出三种。
 - 每个 OIDC 客户端登记时选签名算法（`sign_alg`，默认 EdDSA）；授权码流程和客户端凭据流程都按客户端的算法签名，验签按令牌头的 `kid` 找密钥并核对 `alg` 一致（拒绝 `none` 和算法不符）。
 - **每种算法的密钥独立管理**：`identity_oidc_keys` 带 `alg`；`airctl identity oidc key rotate --alg ES256` 只轮换这一种。
-- 主工作目录里进行中的提交已经按这个设计在守护进程里实现（表 `identity_oidc_keys.alg`、`identity_oidc_clients.sign_alg`）；本计划的执行任务是把它迁入 CTL 服务并改用 CTL 服务主密钥加密（4.3）。
+- 令牌只带 `sub` 和 JWT 自身的声明，不带角色或权限：每个请求按账号当时的角色重新判断（3.3）。
+- 实现在 CTL 服务：表 `identity_oidc_keys.alg`、`identity_oidc_clients.sign_alg` 在 ctl.db，私钥用 CTL 服务主密钥加密（4.3）。
 
 ### 4.2 轮换宽限期可配 <a id="d4-2"></a>
 
 **D-5　旧签名密钥的验证宽限期可配。**（第 12 章决定 8；任务 `T-41`。）
 
-- 系统设置 `identity.oidc.rotation_grace_seconds`：默认 600（10 分钟），最小 60（1 分钟），最大 86400。
+- 系统设置 `identity.oidc.rotation_grace_seconds`：默认 600（10 分钟），最小 60（1 分钟），最大 86400。宽限期不落库：旧密钥按“换下时刻 + 当前设置值”判断是否仍可验证。
 - 存在 CTL 服务的 `settings` 表，与 `airctl system settings` 同一套；改动即时生效，不重启：清扫与 JWKS 每次都读当前设置（读事务内），不在启动时缓存。
 - 链路密钥热加载的 30 秒宽限期**保持固定**（设计决定，见第 17 章 R-9）。
 
@@ -572,7 +573,7 @@ flowchart TD
 
 ### 15.3 OIDC 三算法迁入控制面（排期 ③）
 
-主工作目录里进行中的三算法与可配宽限期会在数据拆分之前先提交（在守护进程里）；本步把它迁入 CTL 服务并按新结构落地。
+三算法与可配宽限期已随数据拆分落在 CTL 服务（`control/domain/oidc`、`control/app/identity`、`control/server`），守护进程里没有 OIDC 代码和表；本步按下表的验收编号补齐测试、核对设计（15.29），并实现主密钥（T-42）。
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
@@ -813,6 +814,13 @@ flowchart TD
 - `policy.explain` 的 `decision` 增加 `reason_code`、`roles`、`authz_revision`；`reason` 仍是给人看的句子。trace 列出每条没有生效的规则（公开读“没有列出”、服务操作“没有覆盖”或选择器不符），顺带修正了服务操作的 trace 之前没有带回的问题。
 - CTL 审计表 `audit` 增加 `reason_code`、`roles`（JSON 数组）、`authz_revision` 三列，都进入哈希链；`reason` 列保留文字（result 记录的结算说明、内部动作的原因都写在这里，不是固定词），固定词单独放在 `reason_code`。`audit.authz.list` 的记录带这三个字段。
 - 测试：`TestExplainReasons`（domain：每个固定词各一例，trace 含每条未生效规则）、`TestExplainAccountReasons`、`TestEvaluateSingleSnapshot`（authz）、`TestAuditRecordsRoleVersions`（world：intent 的固定词、角色版本、版本号，explain 同样三项）。
+
+### 15.29 OIDC 核对与验收编号（T-40、T-41） <a id="oidc-check"></a>
+
+- 核对结果：三算法、按客户端算法签名、JWKS 与发现文档、按 `kid` 找密钥并核对 `alg`、按算法独立轮换、宽限期读取时计算，都已符合 4.1、4.2。改动的不符合处：设置键由 `oidc.key_grace_seconds` 改名为设计里的 `identity.oidc.rotation_grace_seconds`（不保留旧键）。
+- 令牌只带 `sub`：声明限于 `iss`、`sub`、`aud`、`exp`、`iat`、`client_id`、`scope`、`nonce`，测试逐个检查声明名。
+- 链路密钥的 30 秒宽限期固定为常量 `keyring.Grace`（`TestLinkGraceFixed30s`），不是设置项。
+- 测试：`TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRotateOneAlgOnly`、`TestGraceHotReload`（app/identity）；`TestRejectAlgMismatchAndNone`（domain：`none`、HS256、缺 `alg`、头里换成另两种算法都拒绝）；`TestGraceDefault600Min60`（domain/setting）；harness `TestI_OIDCEachAlg`（三种算法各签发一次，头里的 `kid` 在 JWKS 中且算法一致，CTL 服务接受令牌）。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

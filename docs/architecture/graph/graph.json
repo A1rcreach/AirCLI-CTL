@@ -1688,7 +1688,7 @@
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
       "loc": 1365,
-      "testLoc": 856,
+      "testLoc": 907,
       "files": [
         {
           "name": "accounts.go",
@@ -2158,7 +2158,7 @@
       "module": "control/domain",
       "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
       "loc": 389,
-      "testLoc": 227,
+      "testLoc": 280,
       "files": [
         {
           "name": "keys.go",
@@ -2979,7 +2979,7 @@
       "module": "primitive",
       "doc": "Package keyring holds a versioned shared link key that is hot-reloaded from its key file.",
       "loc": 276,
-      "testLoc": 123,
+      "testLoc": 131,
       "files": [
         {
           "name": "keyring.go",
@@ -5246,7 +5246,7 @@
   "stats": {
     "packages": 116,
     "loc": 40102,
-    "testLoc": 12940,
+    "testLoc": 13052,
     "edges": 479,
     "violations": 0,
     "unassigned": 0

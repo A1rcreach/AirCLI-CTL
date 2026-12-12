@@ -122,7 +122,7 @@ func TestOIDCProvider(t *testing.T) {
 	if _, err := m.Bearer(ctx, cct, did.CTLService, "oidc"); err != nil {
 		t.Fatalf("token of the rotated-out key: %v", err)
 	}
-	clk.Advance(time.Duration(setting.Of(setting.OIDCKeyGrace).Default) * time.Second)
+	clk.Advance(time.Duration(setting.Of(setting.OIDCRotationGrace).Default) * time.Second)
 	if err := m.Sweep(ctx); err != nil {
 		t.Fatal(err)
 	}

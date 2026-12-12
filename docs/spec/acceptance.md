@@ -87,6 +87,8 @@
 | P-1 | 角色与版本：夹具的 ops 同时持有 deployer 与 user，对普通服务可 start/stop，对带例外的服务被拒；只持有 user 的 bob 能做公开读、不能停服务；`policy role edit` 下一个请求即生效，过期的 `--expect-version` 返回 AIR-CONFLICT，规则里写非委派 op 或给公开读带选择器返回 AIR-INVALID，`rollback` 追加副本并恢复权限；explain 与 CTL 审计的规则写 `role:<名字>`<版本>`（`TestP_PolicyRoles`） |
 | CR-POLICY | 角色的 create/edit/rollback/reset/delete 在 `ctl.policy:before-commit` 崩溃 → 结算 AIR-INTERRUPTED、版本与指针不变；在 `ctl.policy:after` 崩溃 → 结算 ok（无 exec_seq），新版本与指针都在（`TestCR_CTLPolicyCrash`） |
 | I-1 | 网页账号：连续 5 次口令错误后锁定（口令对也拒绝）、管理员重设口令解锁；TOTP 先校验一个码才绑定，绑定后登录需要验证码且每个码只能用一次，管理员可解除（`TestI_LoginLockoutAndTOTP`，经 TCP 链路以 CTL 服务账号登录） |
+| I-OIDC | OIDC 客户端凭据：令牌经 CTL 服务签发并代表登记的账号，三把当前密钥，按算法轮换（不带 `--alg` 拒绝），宽限期设置 59 拒绝、60 生效，删除客户端后令牌被拒（`TestI_OIDCClientCredentials`） |
+| I-OIDC-ALGS | EdDSA、ES256、RS256 各签发一次：令牌头的算法是客户端的算法，`kid` 在 JWKS 中且算法一致，CTL 服务接受令牌（`TestI_OIDCEachAlg`） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |
 | N-1 | 监控发现通知进 adm1 收件箱、bob 看不到；`whoami` 显示未读数；`notify read --all` 后为 0（`TestN_1_InboxCLI`） |

@@ -248,7 +248,7 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 ```
 
-表是空的就全部用默认值。当前只有 `oidc.key_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set oidc.key_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
+表是空的就全部用默认值。当前只有 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set identity.oidc.rotation_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
 
 ### 7.6.2 `operations` 增加幂等键 `idem_key`
 

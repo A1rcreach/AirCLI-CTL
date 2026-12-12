@@ -4,7 +4,7 @@
 
 ## 守护进程库 `airctl.db`
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账（T-06）：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。
+位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账（T-06）：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
 
 <!-- schema:daemon:begin -->
 ```sql

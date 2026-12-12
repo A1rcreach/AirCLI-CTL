@@ -53,9 +53,19 @@ func Digest(content []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// Wrote is the owned record of content written to path.
+// Secret reports whether objects of kind carry secret material (sealed
+// credentials, private keys): the ledger keeps only their digest, never
+// their content — neither plaintext nor ciphertext.
+func (k Kind) Secret() bool { return k == KindCredFile || k == KindCertFile }
+
+// Wrote is the owned record of content written to path; the content of a
+// secret kind is not kept (only its digest).
 func Wrote(kind Kind, path, service string, content []byte) Owned {
-	return Owned{Kind: kind, Path: path, Service: service, Digest: Digest(content), Content: content}
+	o := Owned{Kind: kind, Path: path, Service: service, Digest: Digest(content), Content: content}
+	if kind.Secret() {
+		o.Content = nil
+	}
+	return o
 }
 
 // Removed is the owned record of an object the daemon removed.

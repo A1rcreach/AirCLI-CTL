@@ -172,7 +172,7 @@ func (d *Daemon) Events(_ context.Context, since int64, limit int) ([]api.Event,
 		return nil, unavailable(err)
 	}
 	defer cl.Close()
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit}, &out); err != nil {
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpEventsFetch, api.EventsFetchParams{Since: since, Limit: limit}, &out); err != nil {
 		return nil, unavailable(err)
 	}
 	return out, nil

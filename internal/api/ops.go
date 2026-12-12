@@ -90,6 +90,9 @@ const (
 	// OpStateOwned reads the daemon's owned ledger and its drift for the
 	// CTL service (link-only).
 	OpStateOwned Op = "state.owned"
+	// OpEventsFetch reads the daemon's outbox after the CTL service's
+	// cursor, waiting up to wait_ms for a first event (link-only).
+	OpEventsFetch Op = "events.fetch"
 
 	OpAptInstall Op = "apt.install"
 
@@ -225,10 +228,11 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams]()},
 	OpSSHKeyCleanup:  {New: p[UserParams]()},
 
-	OpSshdShow:   {New: p[Empty]()},
-	OpSshdSet:    {New: p[SshdSetParams]()},
-	OpStateSshd:  {New: p[Empty]()},
-	OpStateOwned: {New: p[Empty]()},
+	OpSshdShow:    {New: p[Empty]()},
+	OpSshdSet:     {New: p[SshdSetParams]()},
+	OpStateSshd:   {New: p[Empty]()},
+	OpStateOwned:  {New: p[Empty]()},
+	OpEventsFetch: {New: p[EventsFetchParams]()},
 
 	OpGatewaySiteList:   {New: p[Empty]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams]()},
@@ -274,6 +278,14 @@ type NameParams struct {
 
 type UserParams struct {
 	User string `json:"user"`
+}
+
+// EventsFetchParams: events after Since (at most Limit, default 500);
+// WaitMs > 0 waits up to that long (at most 25 s) for a first event.
+type EventsFetchParams struct {
+	Since  int64 `json:"since"`
+	Limit  int   `json:"limit"`
+	WaitMs int   `json:"wait_ms"`
 }
 
 type EventsParams struct {

@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/reconcile"
@@ -190,6 +191,9 @@ func Build(d Deps) (*App, error) {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
 				Services: need[monitor.Services](r, "service.catalog"), Drift: need[monitor.Drift](r, "reconcile.drift"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+		}},
+		{outbox.Contract, func(r *registry) any {
+			return &outbox.Module{Log: need[outbox.Log](r, "event.log")}
 		}},
 		{owned.Contract, func(r *registry) any {
 			return &owned.Module{Env: env(owned.Contract, r), Store: scope(d.Store, func(tx port.Tx) port.OwnedRepo { return tx }),

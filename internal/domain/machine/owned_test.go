@@ -17,3 +17,18 @@ func TestJudge(t *testing.T) {
 		t.Fatalf("removed: %+v", r)
 	}
 }
+
+// Secret kinds keep only the digest: no content at all.
+func TestWroteKeepsNoSecretContent(t *testing.T) {
+	for _, k := range []Kind{KindCredFile, KindCertFile} {
+		o := Wrote(k, "/x", "a", []byte("sealed"))
+		if o.Content != nil || o.Digest != Digest([]byte("sealed")) {
+			t.Errorf("%s: %+v", k, o)
+		}
+	}
+	for _, k := range []Kind{KindDropIn, KindSshdFragment, KindFile} {
+		if k.Secret() || Wrote(k, "/x", "", []byte("c")).Content == nil {
+			t.Errorf("%s lost its content", k)
+		}
+	}
+}

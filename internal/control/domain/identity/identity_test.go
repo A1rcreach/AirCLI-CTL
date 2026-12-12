@@ -48,14 +48,15 @@ func TestVerifySkewAndReplay(t *testing.T) {
 
 func TestLockout(t *testing.T) {
 	now := time.Unix(1000, 0)
+	l := Lockout{MaxFailures: 4, LockFor: 7 * time.Minute}
 	var a Attempts
-	for i := 1; i < MaxFailures; i++ {
-		if a = a.Fail(now); a.Locked(now) {
+	for i := 1; i < l.MaxFailures; i++ {
+		if a = a.Fail(now, l); a.Locked(now) {
 			t.Fatalf("locked after %d failures", i)
 		}
 	}
-	a = a.Fail(now)
-	if !a.Locked(now) || !a.Locked(now.Add(LockFor-time.Second)) || a.Locked(now.Add(LockFor)) {
+	a = a.Fail(now, l)
+	if !a.Locked(now) || !a.Locked(now.Add(l.LockFor-time.Second)) || a.Locked(now.Add(l.LockFor)) {
 		t.Fatalf("lock %+v", a)
 	}
 }

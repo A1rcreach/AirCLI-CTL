@@ -20,7 +20,7 @@ type Session struct {
 // uid; owner of host resources), whether it is disabled, the argon2id
 // password hash ("" = none yet), the TOTP second factor (secret, a pending secret while binding,
 // the last accepted time step) and the failed-login state. TOTP secrets
-// live only in the root-only database (0600, its directory 0700).
+// are stored sealed under the CTL master key, never in the clear.
 type Account struct {
 	User         string
 	HostUser     string // "" = not bound
@@ -28,8 +28,8 @@ type Account struct {
 	Disabled     bool
 	Note         string
 	Hash         string
-	TOTPSecret   []byte // nil = no second factor
-	TOTPPending  []byte // secret being bound, until its first code is verified
+	TOTPSecret   []byte // sealed (port.Sealer, (identity_accounts, user, totp)); nil = no second factor
+	TOTPPending  []byte // sealed like TOTPSecret: the secret being bound, until its first code is verified
 	TOTPLastStep uint64
 	Failures     int
 	LockedUntil  int64

@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"testing"
@@ -91,7 +92,7 @@ func newModule(t *testing.T) (*Module, *fakes.Clock) {
 	}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
-		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}}
+		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}, Sealer: &fakes.Sealer{}}
 	ctx := context.Background()
 	root := RootCaller()
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
@@ -286,9 +287,10 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 	}
 }
 
-// Five failures in a row lock the account for 15 minutes, even against
-// the right password; a new password lifts the lock.
-func TestLoginLockout(t *testing.T) {
+// TestLockoutDefaults: by default five failures in a row lock the
+// account for 15 minutes, even against the right password; a new
+// password lifts the lock.
+func TestLockoutDefaults(t *testing.T) {
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
@@ -296,17 +298,21 @@ func TestLoginLockout(t *testing.T) {
 	alice, _ := m.ResolveUID(ctx, 1000)
 	pw := "long enough password"
 	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
-	for i := 0; i < did.MaxFailures; i++ {
+	for i := 0; i < 5; i++ {
 		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
 	}
 	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("locked account signed in: %v", err)
 	}
-	clk.Advance(did.LockFor)
+	clk.Advance(15*time.Minute - time.Second)
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("lock shorter than 15 minutes: %v", err)
+	}
+	clk.Advance(time.Second)
 	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
 		t.Fatalf("lock did not expire: %v", err)
 	}
-	for i := 0; i < did.MaxFailures; i++ {
+	for i := 0; i < 5; i++ {
 		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
 	}
 	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
@@ -317,4 +323,91 @@ func TestLoginLockout(t *testing.T) {
 
 func (roles) Change(_, _ []policy.Rule, accounts int64) api.RoleChange {
 	return api.RoleChange{Accounts: accounts}
+}
+
+// TestLockoutHotReload: a changed lockout setting applies to the next
+// failure, with no restart.
+func TestLockoutHotReload(t *testing.T) {
+	m, clk := newModule(t)
+	clk.Set(time.Unix(1_700_000_000, 0))
+	ctx := context.Background()
+	ctl := module.Caller{Via: ViaWeb}
+	alice, _ := m.ResolveUID(ctx, 1000)
+	pw := "long enough password"
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	set := m.Settings.(*testSettings)
+	set.set(setting.LoginMaxFailures, 3)
+	set.set(setting.LoginLockSeconds, 60)
+	for i := 0; i < 2; i++ {
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("locked before the third failure: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("three failures did not lock: %v", err)
+	}
+	clk.Advance(time.Minute)
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("a 60 s lock did not expire: %v", err)
+	}
+}
+
+// TestLockoutConfigurableBounds: the lockout settings default to 5 and
+// 900 s and refuse values outside 3..20 and 60..86400.
+func TestLockoutConfigurableBounds(t *testing.T) {
+	for _, c := range []struct {
+		k             setting.Key
+		def, min, max int64
+	}{{setting.LoginMaxFailures, 5, 3, 20}, {setting.LoginLockSeconds, 900, 60, 86400}} {
+		d := setting.Of(c.k)
+		if d.Default != c.def || d.Check(c.min) != nil || d.Check(c.max) != nil || d.Check(c.min-1) == nil || d.Check(c.max+1) == nil {
+			t.Errorf("%s: %+v", c.k, d)
+		}
+	}
+}
+
+// TestTOTPSecretEncryptedAtRest: the pending and the bound secret are
+// stored sealed to (identity_accounts, account, totp): the stored value
+// never holds the secret and opens under no other account or purpose.
+func TestTOTPSecretEncryptedAtRest(t *testing.T) {
+	m, clk := newModule(t)
+	clk.Set(time.Unix(1_700_000_000, 0))
+	ctx := context.Background()
+	alice, _ := m.ResolveUID(ctx, 1000)
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: "long enough password"}))
+	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := did.DecodeSecret(res.(api.TOTPBeginResult).Secret)
+	stored := func() port.Account {
+		a, err := m.ownAccount(call(ctx, alice, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	check := func(what string, sealed []byte) {
+		t.Helper()
+		if sealed == nil || bytes.Contains(sealed, secret) || bytes.Contains(sealed, []byte(did.EncodeSecret(secret))) {
+			t.Fatalf("%s stored in the clear or missing", what)
+		}
+		if got, err := m.Sealer.Open(port.Binding{Table: "identity_accounts", Row: "alice", Purpose: "totp"}, sealed); err != nil || !bytes.Equal(got, secret) {
+			t.Fatalf("%s does not open under its binding: %v", what, err)
+		}
+		for _, b := range []port.Binding{{Table: "identity_accounts", Row: "bob", Purpose: "totp"}, {Table: "identity_accounts", Row: "alice", Purpose: "EdDSA"}} {
+			if _, err := m.Sealer.Open(b, sealed); err == nil {
+				t.Fatalf("%s opens under %+v", what, b)
+			}
+		}
+	}
+	check("pending secret", stored().TOTPPending)
+	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: did.Code(secret, did.Step(clk.Now()))})); err != nil {
+		t.Fatal(err)
+	}
+	check("bound secret", stored().TOTPSecret)
 }

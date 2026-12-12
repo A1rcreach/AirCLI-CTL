@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
 
 // The CTL service dies at ctl.plan:commit: the plan of a service write is
@@ -631,7 +631,7 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 			t.Fatalf("settled as %+v", res)
 		}
 		// the crashed failure counted: MaxFailures-1 more lock the account
-		for i := 1; i < did.MaxFailures; i++ {
+		for i := int64(1); i < setting.Of(setting.LoginMaxFailures).Default; i++ {
 			if r := login("wrong password"); r.Code == 0 {
 				t.Fatal("login with a wrong password")
 			}

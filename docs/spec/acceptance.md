@@ -86,7 +86,7 @@
 | F-SVC-10 | 原生服务没有厂商 unit：install 写最小底座 unit（只有 airctl 标识、Description、[Install]）+ drop-in；D-Bus 显示 FragmentPath 为底座、DropInPaths 含 airctl 片段 |
 | P-1 | 角色与版本：夹具的 ops 同时持有 deployer 与 user，对普通服务可 start/stop，对带例外的服务被拒；只持有 user 的 bob 能做公开读、不能停服务；`policy role edit` 下一个请求即生效，过期的 `--expect-version` 返回 AIR-CONFLICT，规则里写非委派 op 或给公开读带选择器返回 AIR-INVALID，`rollback` 追加副本并恢复权限；explain 与 CTL 审计的规则写 `role:<名字>`<版本>`（`TestP_PolicyRoles`） |
 | CR-POLICY | 角色的 create/edit/rollback/reset/delete 在 `ctl.policy:before-commit` 崩溃 → 结算 AIR-INTERRUPTED、版本与指针不变；在 `ctl.policy:after` 崩溃 → 结算 ok（无 exec_seq），新版本与指针都在（`TestCR_CTLPolicyCrash`） |
-| I-1 | 网页账号：连续 5 次口令错误后锁定（口令对也拒绝）、管理员重设口令解锁；TOTP 先校验一个码才绑定，绑定后登录需要验证码且每个码只能用一次，管理员可解除（`TestI_LoginLockoutAndTOTP`，经 TCP 链路以 CTL 服务账号登录） |
+| I-1 | 网页账号：连续 `identity.login.max_failures` 次（默认 5）口令错误后锁定（口令对也拒绝）、管理员重设口令解锁；TOTP 先校验一个码才绑定，绑定后登录需要验证码且每个码只能用一次，管理员可解除；绑定后 TOTP 密钥的原始字节与 base32 在 ctl.db、日志、journal、审计和临时文件里都找不到（`TestI_LoginLockoutAndTOTP`，经 TCP 链路以 CTL 服务账号登录） |
 | I-OIDC | OIDC 客户端凭据：令牌经 CTL 服务签发并代表登记的账号，三把当前密钥，按算法轮换（不带 `--alg` 拒绝），宽限期设置 59 拒绝、60 生效，删除客户端后令牌被拒（`TestI_OIDCClientCredentials`） |
 | I-OIDC-ALGS | EdDSA、ES256、RS256 各签发一次：令牌头的算法是客户端的算法，`kid` 在 JWKS 中且算法一致，CTL 服务接受令牌（`TestI_OIDCEachAlg`） |
 | CTL-MK | 主密钥由 `admin install` 经守护进程 `cred.seal` 生成并封存（root 0600、owned cred-file），CTL unit 的 drop-in 用 `LoadCredentialEncrypted` 交付；拿掉 drop-in 后 CTL 服务拒绝启动，放回后恢复（`TestCTLServiceMasterKeyFromInstall`） |

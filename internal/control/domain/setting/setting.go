@@ -14,6 +14,10 @@ const (
 	// OIDCRotationGrace is how long a rotated-out OIDC signing key keeps
 	// verifying the tokens it signed (and stays in the JWK set).
 	OIDCRotationGrace Key = "identity.oidc.rotation_grace_seconds"
+	// LoginMaxFailures is how many failed logins in a row lock an account.
+	LoginMaxFailures Key = "identity.login.max_failures"
+	// LoginLockSeconds is how long such a lock lasts.
+	LoginLockSeconds Key = "identity.login.lock_seconds"
 	// ReconcileFallback is the period of the CTL service's fallback
 	// reconcile pass; daemon events trigger passes in between.
 	ReconcileFallback Key = "reconcile.fallback_seconds"
@@ -33,6 +37,11 @@ type Def struct {
 // keeps retired keys exposed for no use (access tokens live 5 minutes).
 var defs = []Def{
 	{OIDCRotationGrace, 600, 60, 86400, "seconds a rotated-out OIDC signing key keeps verifying its tokens"},
+	// fewer than 3 failures locks out a mistyping owner, more than 20
+	// leaves guessing too cheap; a lock under a minute does not slow a
+	// guesser, one over a day is a denial of service on the owner
+	{LoginMaxFailures, 5, 3, 20, "failed logins in a row that lock an account"},
+	{LoginLockSeconds, 900, 60, 86400, "seconds an account stays locked after too many failed logins"},
 	// events (unit state, owned drift, service changes) give immediacy; the
 	// fallback only catches what no event announced: under a minute would
 	// poll the daemon for nothing, over a day leaves silent drift too long

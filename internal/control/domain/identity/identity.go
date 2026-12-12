@@ -75,13 +75,14 @@ func URI(issuer, account string, secret []byte) string {
 	return "otpauth://totp/" + url.PathEscape(issuer+":"+account) + "?" + v.Encode()
 }
 
-// Lockout defaults: MaxFailures consecutive failed logins lock the
-// account for LockFor; a successful login, or an administrator setting a
-// new password, clears the count.
-const (
-	MaxFailures = 5
-	LockFor     = 15 * time.Minute
-)
+// Lockout is the lockout rule: MaxFailures consecutive failed logins
+// lock the account for LockFor; a successful login, or an administrator
+// setting a new password, clears the count. Its values are the settings
+// identity.login.max_failures and identity.login.lock_seconds.
+type Lockout struct {
+	MaxFailures int
+	LockFor     time.Duration
+}
 
 // Attempts is an account's failed-login state.
 type Attempts struct {
@@ -92,11 +93,12 @@ type Attempts struct {
 // Locked reports whether the account is locked at now.
 func (a Attempts) Locked(now time.Time) bool { return a.LockedUntil > now.Unix() }
 
-// Fail records a failed login at now; the MaxFailures-th failure locks.
-func (a Attempts) Fail(now time.Time) Attempts {
+// Fail records a failed login at now under rule l; the MaxFailures-th
+// failure locks.
+func (a Attempts) Fail(now time.Time, l Lockout) Attempts {
 	a.Failures++
-	if a.Failures >= MaxFailures {
-		a.LockedUntil = now.Add(LockFor).Unix()
+	if a.Failures >= l.MaxFailures {
+		a.LockedUntil = now.Add(l.LockFor).Unix()
 		a.Failures = 0
 	}
 	return a

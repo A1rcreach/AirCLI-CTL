@@ -46,7 +46,7 @@ func (t *txn) SealedRecords() ([]port.SealedRecord, error) {
 			// the table comes from the registry itself (archtest rule sealed
 			// checks the literal bindings of the code that seals)
 			var r port.SealedRecord
-			r.Binding.Table = c.Table
+			r.Binding.Table, r.Column = c.Table, c.Column
 			if err := rows.Scan(&r.Binding.Row, &r.Binding.Purpose, &r.Sealed); err != nil {
 				rows.Close()
 				return nil, err
@@ -64,7 +64,7 @@ func (t *txn) SealedRecords() ([]port.SealedRecord, error) {
 // PutSealed implements port.SealedRepo.
 func (t *txn) PutSealed(r port.SealedRecord) error {
 	for _, c := range port.SealedColumns {
-		if c.Table != r.Binding.Table {
+		if c.Table != r.Binding.Table || c.Column != r.Column {
 			continue
 		}
 		res, err := t.tx.Exec(fmt.Sprintf("UPDATE %s SET %s=? WHERE %s=?", c.Table, c.Column, c.Key), r.Sealed, r.Binding.Row)
@@ -76,5 +76,5 @@ func (t *txn) PutSealed(r port.SealedRecord) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("table %s holds no sealed column", r.Binding.Table)
+	return fmt.Errorf("%s.%s is not a sealed column", r.Binding.Table, r.Column)
 }

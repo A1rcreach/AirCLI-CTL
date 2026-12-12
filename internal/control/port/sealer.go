@@ -6,8 +6,8 @@ import "encoding/binary"
 // (AES-256-GCM; adapter/masterkey). Every record is bound to where it is
 // stored: the binding is the AEAD's additional data, so a sealed value
 // copied to another row, table or purpose does not open. OIDC signing
-// keys are bound to (identity_oidc_keys, <kid>, <alg>); TOTP secrets will
-// be bound to (identity_accounts, <account>, totp).
+// keys are bound to (identity_oidc_keys, <kid>, <alg>), TOTP secrets
+// (bound and pending) to (identity_accounts, <account>, totp).
 type Sealer interface {
 	Seal(b Binding, plaintext []byte) ([]byte, error)
 	Open(b Binding, sealed []byte) ([]byte, error)
@@ -48,11 +48,15 @@ type SealedColumn struct {
 // use cannot escape the rotation.
 var SealedColumns = []SealedColumn{
 	{Table: "identity_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
+	{Table: "identity_accounts", Key: "user", Column: "totp_secret", Purpose: "totp"},
+	{Table: "identity_accounts", Key: "user", Column: "totp_pending", Purpose: "totp"},
 }
 
-// SealedRecord is one sealed value with its binding.
+// SealedRecord is one sealed value with its binding and the registered
+// column it is stored in.
 type SealedRecord struct {
 	Binding Binding
+	Column  string
 	Sealed  []byte
 }
 

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 8,
-      "loc": 3508
+      "loc": 3509
     },
     {
       "level": 0,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4360
+      "loc": 4371
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1467
+      "loc": 1471
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7644
+      "loc": 7651
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 16047
+      "loc": 16096
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 928
+      "loc": 937
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 783,
+      "loc": 792,
       "testLoc": 107,
       "files": [
         {
@@ -129,7 +129,7 @@
         },
         {
           "name": "control.go",
-          "loc": 144
+          "loc": 148
         },
         {
           "name": "credexec.go",
@@ -137,7 +137,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 114
+          "loc": 119
         },
         {
           "name": "daemon.go",
@@ -1464,8 +1464,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1902,
-      "testLoc": 470,
+      "loc": 1909,
+      "testLoc": 504,
       "files": [
         {
           "name": "account.go",
@@ -1501,7 +1501,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 261
+          "loc": 268
         },
         {
           "name": "sshkey.go",
@@ -1703,8 +1703,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1478,
-      "testLoc": 910,
+      "loc": 1527,
+      "testLoc": 1003,
       "files": [
         {
           "name": "accounts.go",
@@ -1712,7 +1712,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 513
+          "loc": 571
         },
         {
           "name": "oidc.go",
@@ -1720,7 +1720,7 @@
         },
         {
           "name": "rekey.go",
-          "loc": 115
+          "loc": 106
         }
       ],
       "imports": 9,
@@ -2129,12 +2129,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package identity is the pure part of the own account store: TOTP second factors (RFC 6238) and the login lockout rule.",
-      "loc": 128,
-      "testLoc": 61,
+      "loc": 130,
+      "testLoc": 62,
       "files": [
         {
           "name": "identity.go",
-          "loc": 103
+          "loc": 105
         },
         {
           "name": "name.go",
@@ -2311,12 +2311,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
-      "loc": 71,
+      "loc": 80,
       "testLoc": 34,
       "files": [
         {
           "name": "setting.go",
-          "loc": 71
+          "loc": 80
         }
       ],
       "imports": 1,
@@ -2381,7 +2381,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 743,
+      "loc": 747,
       "testLoc": 0,
       "files": [
         {
@@ -2434,7 +2434,7 @@
         },
         {
           "name": "sealer.go",
-          "loc": 67
+          "loc": 71
         },
         {
           "name": "secret.go",
@@ -3137,12 +3137,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package ctlstore opens fresh CTL databases (ctl.db) for tests.",
-      "loc": 33,
+      "loc": 34,
       "testLoc": 0,
       "files": [
         {
           "name": "ctlstore.go",
-          "loc": 33
+          "loc": 34
         }
       ],
       "imports": 1,
@@ -5305,8 +5305,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 41142,
-    "testLoc": 13383,
+    "loc": 41223,
+    "testLoc": 13511,
     "edges": 487,
     "violations": 0,
     "unassigned": 0

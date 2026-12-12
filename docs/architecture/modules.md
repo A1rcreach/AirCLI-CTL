@@ -1507,7 +1507,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 **CTL 服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `/etc/airctl/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到 CTL 服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
 
-- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
+- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时用主密钥解开封存的密钥同时校验验证码；连续失败次数与锁定时长来自系统设置 `identity.login.max_failures`、`identity.login.lock_seconds`，默认 5 次、15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。CTL 服务按令牌逐请求解析主体（`identity.Bearer`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
 - **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。第三档 `upstream` 表示确认已由上游的 CTL 服务在业务操作上完成，只用于类别为 `link-only`（调用方只能是 CTL 服务自己或本机 root，不接受代账号的转发）的写操作，例如 `plan.apply`。装配检查强制：写操作必须有确认档；`upstream` 只能且必须配 `link-only` 写操作。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。

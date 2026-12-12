@@ -26,6 +26,7 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -74,11 +75,13 @@ type Module struct {
 	// ServiceUID is the CTL service's own host uid (never bound).
 	ServiceUID uint32
 	OIDC       OIDC
-	// Sealer seals the OIDC signing keys under the CTL master key.
+	// Sealer seals the OIDC signing keys and the TOTP secrets under the
+	// CTL master key.
 	Sealer port.Sealer
 	// KeyGen draws the OIDC signing key pairs.
 	KeyGen port.SigningKeys
-	// Settings are the run-time settings (key grace).
+	// Settings are the run-time settings (key grace, lockout rule), read
+	// at every use.
 	Settings SettingReader
 
 	keyMu sync.Mutex
@@ -317,7 +320,8 @@ func (m *Module) whoami(c *module.Call) (any, error) {
 // second factor) and issues a session token. Only the entries (the web
 // console and the remote CLI listener) sign accounts in, before any
 // account is known. Failed attempts count towards the
-// lockout (domain/identity: MaxFailures in a row lock for LockFor); a
+// lockout (the settings identity.login.max_failures and
+// identity.login.lock_seconds, read at each failure); a
 // locked account is refused even with the right password, and the
 // answer never says which factor was wrong.
 func (m *Module) login(c *module.Call) (any, error) {
@@ -341,13 +345,22 @@ func (m *Module) login(c *module.Call) (any, error) {
 	ok := m.Passwords.Verify(a.Hash, p.Password)
 	step := a.TOTPLastStep
 	if ok && a.TOTPSecret != nil {
-		step, ok = did.Verify(a.TOTPSecret, p.TOTP, now, a.TOTPLastStep)
+		secret, err := m.openTOTP(a.User, a.TOTPSecret)
+		if err != nil {
+			return nil, err
+		}
+		step, ok = did.Verify(secret, p.TOTP, now, a.TOTPLastStep)
+		clear(secret)
 	}
 	if !ok {
-		at = at.Fail(now)
+		rule, err := m.lockout(c.Ctx)
+		if err != nil {
+			return nil, err
+		}
+		at = at.Fail(now, rule)
 		a.Failures, a.LockedUntil = at.Failures, at.LockedUntil
 		// the failure counts even though the request fails
-		err := m.Store.Write(c.Ctx, func(r Repo) error {
+		err = m.Store.Write(c.Ctx, func(r Repo) error {
 			if err := r.PutAccount(a); err != nil {
 				return err
 			}
@@ -380,6 +393,34 @@ func (m *Module) login(c *module.Call) (any, error) {
 // TOTPIssuer names airctl in authenticator apps.
 const TOTPIssuer = "airctl"
 
+// totpBinding is where an account's TOTP secrets are sealed: the bound
+// and the pending one alike (port.SealedColumns).
+func totpBinding(user string) port.Binding {
+	return port.Binding{Table: "identity_accounts", Row: user, Purpose: "totp"}
+}
+
+// openTOTP opens a sealed TOTP secret of the account.
+func (m *Module) openTOTP(user string, sealed []byte) ([]byte, error) {
+	secret, err := m.Sealer.Open(totpBinding(user), sealed)
+	if err != nil {
+		return nil, fmt.Errorf("open the TOTP secret of %s: %w", user, err)
+	}
+	return secret, nil
+}
+
+// lockout is the lockout rule as the settings say now.
+func (m *Module) lockout(ctx context.Context) (did.Lockout, error) {
+	n, err := m.Settings.Int(ctx, setting.LoginMaxFailures)
+	if err != nil {
+		return did.Lockout{}, err
+	}
+	s, err := m.Settings.Int(ctx, setting.LoginLockSeconds)
+	if err != nil {
+		return did.Lockout{}, err
+	}
+	return did.Lockout{MaxFailures: int(n), LockFor: time.Duration(s) * time.Second}, nil
+}
+
 // ownAccount loads the caller's own account (a password must be set first).
 func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	var a port.Account
@@ -390,9 +431,9 @@ func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	return a, err
 }
 
-// totpBegin draws a new secret and keeps it pending until a first code
-// proves the authenticator has it; an active second factor stays in force
-// until then.
+// totpBegin draws a new secret and keeps it pending (sealed) until a
+// first code proves the authenticator has it; an active second factor
+// stays in force until then. The plain secret leaves only in this answer.
 func (m *Module) totpBegin(c *module.Call) (any, error) {
 	a, err := m.ownAccount(c)
 	if err != nil {
@@ -405,12 +446,16 @@ func (m *Module) totpBegin(c *module.Call) (any, error) {
 	if err != nil || len(raw) < did.SecretBytes {
 		return nil, fmt.Errorf("token source: want at least %d random bytes", did.SecretBytes)
 	}
-	a.TOTPPending = raw[:did.SecretBytes]
+	secret := raw[:did.SecretBytes]
+	defer clear(raw)
+	if a.TOTPPending, err = m.Sealer.Seal(totpBinding(a.User), secret); err != nil {
+		return nil, err
+	}
 	a.UpdatedAt = m.Env.Now().Unix()
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
 		return nil, err
 	}
-	return api.TOTPBeginResult{User: a.User, Secret: did.EncodeSecret(a.TOTPPending), URI: did.URI(TOTPIssuer, a.User, a.TOTPPending)}, nil
+	return api.TOTPBeginResult{User: a.User, Secret: did.EncodeSecret(secret), URI: did.URI(TOTPIssuer, a.User, secret)}, nil
 }
 
 // totpConfirm binds the pending secret after verifying one code with it.
@@ -423,10 +468,17 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 	if a.TOTPPending == nil {
 		return nil, fault.New(fault.Conflict, "no second factor is being bound (identity totp begin first)")
 	}
-	step, ok := did.Verify(a.TOTPPending, p.Code, m.Env.Now(), 0)
+	secret, err := m.openTOTP(a.User, a.TOTPPending)
+	if err != nil {
+		return nil, err
+	}
+	step, ok := did.Verify(secret, p.Code, m.Env.Now(), 0)
+	clear(secret)
 	if !ok {
 		return nil, fault.New(fault.Invalid, "the code does not match the new secret")
 	}
+	// the same binding holds the bound and the pending secret: the sealed
+	// value moves as is
 	a.TOTPSecret, a.TOTPPending, a.TOTPLastStep = a.TOTPPending, nil, step
 	a.UpdatedAt = m.Env.Now().Unix()
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
@@ -451,7 +503,13 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Conflict, "%s has no second factor", p.User)
 	}
 	if !c.Grant.Full() && a.TOTPSecret != nil {
-		if _, ok := did.Verify(a.TOTPSecret, p.Code, m.Env.Now(), a.TOTPLastStep); !ok {
+		secret, err := m.openTOTP(a.User, a.TOTPSecret)
+		if err != nil {
+			return nil, err
+		}
+		_, ok := did.Verify(secret, p.Code, m.Env.Now(), a.TOTPLastStep)
+		clear(secret)
+		if !ok {
 			return nil, fault.New(fault.Invalid, "a current code is required to remove your second factor")
 		}
 	}

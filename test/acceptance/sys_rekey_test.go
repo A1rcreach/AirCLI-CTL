@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
@@ -22,8 +23,9 @@ const (
 	ctlKeyDrop  = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-master-key.conf"
 )
 
-// ctlSealed reads ctl.db's master key ID and sealed OIDC keys (kid ->
-// ciphertext) without going through the service (read only).
+// ctlSealed reads ctl.db's master key ID and sealed values (OIDC keys
+// by kid, bound TOTP secrets by "totp:<account>") without going through
+// the service (read only).
 func ctlSealed(t *testing.T) (string, map[string][]byte) {
 	t.Helper()
 	d, err := sql.Open("sqlite", "file:"+ctlDB+"?mode=ro&_pragma=busy_timeout(5000)")
@@ -35,7 +37,7 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 	if err := d.QueryRow("SELECT value FROM meta WHERE key='master_key_id'").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := d.Query("SELECT id, sealed FROM identity_oidc_keys")
+	rows, err := d.Query("SELECT id, sealed FROM identity_oidc_keys UNION ALL SELECT 'totp:' || user, totp_secret FROM identity_accounts WHERE totp_secret IS NOT NULL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,12 +58,25 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 // restarts on both keys, reseals every sealed row under the next key
 // (audit intent and result in its chain) and has it made current; then
 // one key is loaded again, every row changed, the recorded key ID
-// changed, a user logs in and OIDC signs a token.
+// changed, a user logs in with the TOTP second factor bound before the
+// rotation and OIDC signs a token.
 func TestSYS_CTLRekey(t *testing.T) {
+	const pw = "a long rekey password"
+	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
+		t.Fatalf("passwd: %s", r.Err)
+	}
+	b := decode[api.TOTPBeginResult](t, ok(t, "bob", "identity", "totp", "begin", "--yes"))
+	secret, err := did.DecodeSecret(b.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(secret)
+	ok(t, "bob", "identity", "totp", "confirm", did.Code(secret, did.Step(time.Now())), "--yes")
+	defer ok(t, "root", "identity", "totp", "disable", "bob", "--yes")
 	idBefore, before := ctlSealed(t)
 	keyBefore, err := os.ReadFile(ctlKeyFile)
-	if err != nil || len(before) == 0 {
-		t.Fatalf("before: %d rows %v", len(before), err)
+	if err != nil || len(before) == 0 || before["totp:bob"] == nil {
+		t.Fatalf("before: %d rows (bob's TOTP secret sealed: %v) %v", len(before), before["totp:bob"] != nil, err)
 	}
 	deny(t, api.CodeDenied, "bob", "system", "ctl", "rekey", "--yes")
 	ok(t, "root", "system", "ctl", "rekey", "--yes")
@@ -95,6 +110,9 @@ func TestSYS_CTLRekey(t *testing.T) {
 			t.Errorf("row %s still holds its old ciphertext (the old key would open it)", kid)
 		}
 	}
+	if after["totp:bob"] == nil {
+		t.Fatal("bob's TOTP secret was lost in the rotation")
+	}
 	d, err := sql.Open("sqlite", "file:"+ctlDB+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
@@ -117,15 +135,15 @@ func TestSYS_CTLRekey(t *testing.T) {
 	if h := decode[api.HealthResult](t, ok(t, "root", "health")); h.Unfinished != 0 || h.AuditChain != "ok" {
 		t.Fatalf("health %+v", h)
 	}
-	// a user logs in after the rotation
-	const pw = "a long rekey password"
-	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
-		t.Fatalf("passwd: %s", r.Err)
+	// a user logs in after the rotation: the TOTP secret bound before it
+	// opens under the new key (the confirming step is spent: a later one)
+	if err := ctlLogin(t, "bob", pw, ""); err == nil {
+		t.Fatal("login without the code after the rotation")
 	}
-	if r := asIn("root", pw+"\n", remote("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
-		t.Fatalf("login after the rotation: %s", r)
+	time.Sleep(time.Until(time.Unix(int64(did.Step(time.Now())+1)*did.TOTPStep, 0)) + time.Second)
+	if err := ctlLogin(t, "bob", pw, did.Code(secret, did.Step(time.Now()))); err != nil {
+		t.Fatalf("login with the code after the rotation: %v", err)
 	}
-	ok(t, "root", remote("identity", "logout")...)
 	// OIDC signs with keys resealed under the new key
 	ok(t, "root", "identity", "account", "create", "rekey-svc", "--role", "user", "--yes")
 	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "rekey-cli",

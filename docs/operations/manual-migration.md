@@ -206,9 +206,11 @@ CREATE TABLE policy_assignments(
   role TEXT NOT NULL,
   PRIMARY KEY(account, role));
 CREATE INDEX policy_assignments_role ON policy_assignments(role);
--- 保留已有口令与 TOTP：账号名沿用旧用户名，角色先给 user，暂不绑定主机账号
-INSERT INTO identity_accounts(user,hash,totp_secret,totp_pending,totp_last_step,created_at,updated_at)
-  SELECT user,hash,totp_secret,totp_pending,totp_last_step,updated_at,updated_at FROM identity_accounts_old;
+-- 保留已有口令，不带旧的明文 TOTP 密钥（新库只存主密钥封存的密文，
+-- 明文值会被拒绝）：已绑定 TOTP 的账号迁移后用 identity totp begin/confirm 重新绑定。
+-- 账号名沿用旧用户名，角色先给 user，暂不绑定主机账号
+INSERT INTO identity_accounts(user,hash,created_at,updated_at)
+  SELECT user,hash,updated_at,updated_at FROM identity_accounts_old;
 INSERT INTO policy_assignments(account,role) SELECT user,'user' FROM identity_accounts_old;
 DROP TABLE identity_accounts_old;
 DELETE FROM identity_sessions;
@@ -248,7 +250,7 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 ```
 
-表是空的就全部用默认值。当前只有 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set identity.oidc.rotation_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
+表是空的就全部用默认值。例如 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）、`identity.login.max_failures`（默认 5，范围 3..20）、`identity.login.lock_seconds`（默认 900，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set identity.oidc.rotation_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
 
 ### 7.6.2 `operations` 增加幂等键 `idem_key`
 

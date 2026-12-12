@@ -9,6 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
 
 // linkLogin signs a user in the way the browser does: on the CTL
@@ -31,7 +32,7 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	if err := linkLogin(t, user, pw, ""); err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	for i := 0; i < did.MaxFailures; i++ {
+	for i := int64(0); i < setting.Of(setting.LoginMaxFailures).Default; i++ {
 		_ = linkLogin(t, user, "wrong password", "")
 	}
 	if err := linkLogin(t, user, pw, ""); err == nil || !strings.Contains(err.Error(), "locked") {
@@ -62,6 +63,12 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	}
 	if err := linkLogin(t, user, pw, code); err == nil {
 		t.Fatal("a code was accepted twice")
+	}
+	// the secret left only in the begin answer: neither the raw bytes nor
+	// their base32 form are in ctl.db, logs, the journal, audit or
+	// temporary files
+	if found := append(scanBytes(t, secret, nil), scanBytes(t, []byte(b.Secret), nil)...); len(found) > 0 {
+		t.Fatalf("the TOTP secret was found in %v", found)
 	}
 	deny(t, api.CodeInvalid, user, "identity", "totp", "disable", "--yes")
 	ok(t, "root", "identity", "totp", "disable", user, "--yes")

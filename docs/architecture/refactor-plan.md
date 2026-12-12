@@ -277,6 +277,7 @@
 - 系统设置 `identity.login.max_failures`（默认 5，范围 3～20）、`identity.login.lock_seconds`（默认 900，范围 60～86400），即时生效。
 - 失败回答不区分口令错还是验证码错；锁定期间的提示只说“已锁定，到某时解锁”，不说是哪一项触发的。
 - 旧的明文 TOTP 密钥不迁移：部署时让已绑定 TOTP 的账号重新绑定（manual-migration.md 写操作步骤，仅作参考说明）。
+- 已实现（T-50、T-51）：两列登记在 `port.SealedColumns`（绑定 `(identity_accounts, 账号, totp)`，rekey 自动覆盖）；`totp begin` 封存后入库、明文只在回答里出现一次，confirm、login、disable 解开校验后清零；`domain/identity.Lockout` 取代 `MaxFailures`、`LockFor` 两个常量，规则在每次失败时从设置现读。表结构不变（列本来就是 BLOB），没有迁移代码。测试：`TestTOTPSecretEncryptedAtRest`、`TestLockoutDefaults`、`TestLockoutConfigurableBounds`、`TestLockoutHotReload`、harness `TestI_LoginLockoutAndTOTP`（明文扫描）与 `TestSYS_CTLRekey`（轮换前绑定的 TOTP 轮换后仍能登录）。
 
 ---
 

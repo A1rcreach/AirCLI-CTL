@@ -50,6 +50,28 @@ func (c *Client) Call(op api.Op, params any, out any) error {
 
 // Stream performs a request and calls fn for each response.
 func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
+	return c.StreamAs(Envelope{}, op, params, fn)
+}
+
+// Envelope is what a delegated request adds to the frame: the
+// represented user, the channel and the confirmation of a sensitive op.
+// Only the configured delegate account's connections may set As.
+type Envelope struct {
+	As, Via, Confirm string
+}
+
+// CallAs sends one request with an envelope and decodes its final result.
+func (c *Client) CallAs(env Envelope, op api.Op, params any, out any) error {
+	return c.StreamAs(env, op, params, func(raw json.RawMessage, more bool) error {
+		if more || out == nil {
+			return nil
+		}
+		return json.Unmarshal(raw, out)
+	})
+}
+
+// StreamAs is Stream with an envelope.
+func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
 	if params == nil {
 		params = api.Empty{}
 	}
@@ -58,7 +80,7 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 		return err
 	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
-	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb}); err != nil {
+	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, As: env.As, Via: env.Via, Confirm: env.Confirm}); err != nil {
 		return &UnavailableError{err}
 	}
 	for {

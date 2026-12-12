@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/peercred"
 	"golang.org/x/sys/unix"
 )
 
@@ -56,21 +57,8 @@ func Listen(path string, mode os.FileMode) (*net.UnixListener, error) {
 
 // PeerCred reads SO_PEERCRED from a unix connection.
 func PeerCred(c *net.UnixConn) (access.Peer, error) {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return access.Peer{}, err
-	}
-	var cred *unix.Ucred
-	var serr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, serr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); err != nil {
-		return access.Peer{}, err
-	}
-	if serr != nil {
-		return access.Peer{}, serr
-	}
-	return access.Peer{UID: cred.Uid, GID: cred.Gid, PID: cred.Pid}, nil
+	p, err := peercred.Of(c)
+	return access.Peer{UID: p.UID, GID: p.GID, PID: p.PID}, err
 }
 
 // Notify sends a state string to systemd's notify socket, if any.

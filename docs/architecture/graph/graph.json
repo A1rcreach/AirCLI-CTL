@@ -53,8 +53,8 @@
         "L3b 适配器"
       ],
       "z": 270,
-      "packages": 29,
-      "loc": 5530
+      "packages": 30,
+      "loc": 5568
     },
     {
       "level": 4,
@@ -78,7 +78,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 275
+      "loc": 263
     },
     {
       "level": 6,
@@ -87,8 +87,8 @@
         "L6 客户端"
       ],
       "z": 540,
-      "packages": 3,
-      "loc": 1754
+      "packages": 4,
+      "loc": 2316
     },
     {
       "level": 7,
@@ -98,7 +98,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 578
+      "loc": 631
     }
   ],
   "nodes": [
@@ -110,7 +110,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 433,
+      "loc": 486,
       "testLoc": 18,
       "files": [
         {
@@ -136,12 +136,16 @@
         {
           "name": "ui.go",
           "loc": 43
+        },
+        {
+          "name": "web.go",
+          "loc": 53
         }
       ],
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 37,
+      "imports": 38,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -685,7 +689,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 22,
+      "importedBy": 23,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -698,16 +702,16 @@
       "group": "apiclient",
       "module": "apiclient",
       "doc": "Package apiclient connects to airctld and performs API calls.",
-      "loc": 107,
+      "loc": 129,
       "testLoc": 0,
       "files": [
         {
           "name": "client.go",
-          "loc": 107
+          "loc": 129
         }
       ],
       "imports": 1,
-      "importedBy": 4,
+      "importedBy": 5,
       "x": 0,
       "y": 0,
       "z": 540
@@ -846,7 +850,7 @@
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\": it resolves kernel peer credentials (SO_PEERCRED) and user names into subjects, and turns a delegated request (the web bridge acting for a logged-in user) into the represented user's subject.",
       "loc": 142,
-      "testLoc": 81,
+      "testLoc": 83,
       "files": [
         {
           "name": "identity.go",
@@ -1363,8 +1367,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 35,
-      "y": 14.8,
+      "x": 51.6,
+      "y": 21.8,
       "z": 552
     },
     {
@@ -1375,7 +1379,7 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 275,
+      "loc": 263,
       "testLoc": 164,
       "files": [
         {
@@ -1384,7 +1388,7 @@
         },
         {
           "name": "transport.go",
-          "loc": 92
+          "loc": 80
         },
         {
           "name": "watchdog.go",
@@ -1394,7 +1398,7 @@
       "external": [
         "golang.org/x/sys/unix"
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1845,7 +1849,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 38,
+      "x": 42,
       "y": 0,
       "z": 270
     },
@@ -1870,7 +1874,7 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 23.7,
+      "x": 29.7,
       "y": 29.7,
       "z": 270
     },
@@ -1892,8 +1896,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -8.5,
-      "y": 37,
+      "x": 0,
+      "y": 42,
       "z": 270
     },
     {
@@ -1921,8 +1925,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": -34.2,
-      "y": 16.5,
+      "x": -29.7,
+      "y": 29.7,
       "z": 270
     },
     {
@@ -1946,8 +1950,33 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -34.2,
-      "y": -16.5,
+      "x": -42,
+      "y": 0,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/peercred",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package peercred reads the kernel credentials of the process at the other end of a unix socket (SO_PEERCRED).",
+      "loc": 38,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "peercred.go",
+          "loc": 38
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": -29.7,
+      "y": -29.7,
       "z": 270
     },
     {
@@ -1968,8 +1997,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": -8.5,
-      "y": -37,
+      "x": -0,
+      "y": -42,
       "z": 270
     },
     {
@@ -1990,7 +2019,7 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 23.7,
+      "x": 29.7,
       "y": -29.7,
       "z": 270
     },
@@ -2100,7 +2129,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete daemon in-process — real store, real journal and wire protocol, every module — on top of the in-memory fakes.",
       "loc": 261,
-      "testLoc": 1795,
+      "testLoc": 1837,
       "files": [
         {
           "name": "world.go",
@@ -2131,8 +2160,38 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -35,
-      "y": -14.8,
+      "x": -33.6,
+      "y": -21.8,
+      "z": 552
+    },
+    {
+      "id": "internal/webui/bridge",
+      "layer": "L6 客户端",
+      "level": 6,
+      "sub": 1,
+      "group": "webui",
+      "module": "webui",
+      "doc": "Package bridge is the gateway-mode web bridge (airctl web): it sits behind Caddy + Authelia, checks that each request really comes from the gateway (the transport), maps Remote-User to the host account the daemon represents, and forwards the operation to the daemon over api.sock as the delegate account.",
+      "loc": 540,
+      "testLoc": 265,
+      "files": [
+        {
+          "name": "config.go",
+          "loc": 187
+        },
+        {
+          "name": "server.go",
+          "loc": 153
+        },
+        {
+          "name": "transport.go",
+          "loc": 200
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": -69.6,
+      "y": -21.8,
       "z": 552
     },
     {
@@ -2310,6 +2369,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/webui"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/webui/bridge"
     },
     {
       "from": "cmd/airctl/credexec",
@@ -3304,6 +3367,10 @@
       "to": "internal/port"
     },
     {
+      "from": "internal/daemon",
+      "to": "internal/primitive/peercred"
+    },
+    {
       "from": "internal/domain/access",
       "to": "internal/domain/service"
     },
@@ -3520,15 +3587,27 @@
       "to": "internal/i18n"
     },
     {
+      "from": "internal/webui/bridge",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/webui/bridge",
+      "to": "internal/apiclient"
+    },
+    {
+      "from": "internal/webui/bridge",
+      "to": "internal/primitive/peercred"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
-    "packages": 78,
-    "loc": 25720,
-    "testLoc": 5587,
-    "edges": 340,
+    "packages": 80,
+    "loc": 26361,
+    "testLoc": 5896,
+    "edges": 345,
     "violations": 0,
     "unassigned": 0
   }

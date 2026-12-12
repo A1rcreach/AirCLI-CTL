@@ -290,7 +290,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 9. `PublicRead`：某个所持角色的生效版本里有一条规则**按名字**列出该 op → 允许，规则写 `role:<名字>`<版本>`，Scope 按资源取 own/public；否则拒绝。通配符从不覆盖公开读。
 10. `AdminOnly` → 拒绝。
 11. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**角色生效版本的规则（并集），规则按名字或 `service.*` 这类前缀通配符命中 op，选择器（名字、kind、`plain_only`）覆盖所有涉及的服务 → `role:<名字>`<版本>`。
-12. 其余 → 拒绝，Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no rule of roles … covers …"、"no role of … lists …"）。
+12. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`，见 refactor-plan 15.28），Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no rule of roles … covers …"、"no role of … lists …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 

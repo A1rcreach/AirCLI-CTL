@@ -71,20 +71,28 @@ func (p *Policy) Explain(ctx context.Context, c module.Caller, op api.Op, class 
 				return err
 			}
 		}
-		if class.Delegable() && !s.Admin() && len(s.Roles) > 0 {
+		if len(s.Roles) > 0 {
+			// read for every class: the decision records the versions held
 			versions, err = r.Current(s.Roles)
 		}
 		return err
 	})
 	switch {
 	case errors.Is(err, errDisabled), errors.Is(err, errGone):
-		why := "account " + s.User + " " + err.Error()
-		return policy.Decision{Rule: "default-deny", Reason: why, Revision: rev}, []string{why}, nil
+		why, code := "account "+s.User+" "+err.Error(), policy.ReasonAccountDisabled
+		if errors.Is(err, errGone) {
+			code = policy.ReasonAccountGone
+		}
+		return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: code, Revision: rev}, []string{why}, nil
 	case err != nil:
-		return policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable"}, []string{"authorization data unreadable: " + err.Error()}, nil
+		return policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable", ReasonCode: policy.ReasonUnreadable},
+			[]string{"authorization data unreadable: " + err.Error()}, nil
 	}
 	d, trace := policy.Evaluate(policy.Request{Subject: s, Op: string(op), Class: class, Resource: res}, versions)
-	d.Revision = rev
+	d.Revision, d.Roles = rev, []string{}
+	for _, v := range versions {
+		d.Roles = append(d.Roles, v.Label())
+	}
 	return d, trace, nil
 }
 

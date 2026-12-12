@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3280
+      "loc": 3293
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4300
+      "loc": 4351
     },
     {
       "level": 2,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7435
+      "loc": 7450
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15558
+      "loc": 15568
     },
     {
       "level": 5,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2511,
+      "loc": 2524,
       "testLoc": 135,
       "files": [
         {
@@ -741,7 +741,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1305
+          "loc": 1318
         },
         {
           "name": "plan.go",
@@ -1452,7 +1452,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1807,
+      "loc": 1822,
       "testLoc": 470,
       "files": [
         {
@@ -1485,7 +1485,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 260
+          "loc": 261
         },
         {
           "name": "sshkey.go",
@@ -1493,7 +1493,7 @@
         },
         {
           "name": "store.go",
-          "loc": 260
+          "loc": 274
         }
       ],
       "external": [
@@ -1573,12 +1573,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the versions in effect of the roles the caller holds (their union).",
-      "loc": 94,
-      "testLoc": 63,
+      "loc": 102,
+      "testLoc": 86,
       "files": [
         {
           "name": "authz.go",
-          "loc": 94
+          "loc": 102
         }
       ],
       "imports": 6,
@@ -1595,16 +1595,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 410,
+      "loc": 412,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 325
+          "loc": 326
         },
         {
           "name": "explain.go",
-          "loc": 85
+          "loc": 86
         }
       ],
       "imports": 6,
@@ -2065,12 +2065,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package audit is the CTL service's audit chain: every request gets an intent record before anything happens and a result record after; each record chains the hash of the one before it.",
-      "loc": 63,
+      "loc": 72,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 63
+          "loc": 72
         }
       ],
       "imports": 0,
@@ -2183,12 +2183,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 525,
-      "testLoc": 262,
+      "loc": 567,
+      "testLoc": 327,
       "files": [
         {
           "name": "access.go",
-          "loc": 293
+          "loc": 335
         },
         {
           "name": "change.go",
@@ -3259,7 +3259,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 527,
-      "testLoc": 4215,
+      "testLoc": 4258,
       "files": [
         {
           "name": "world.go",
@@ -5245,8 +5245,8 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 40013,
-    "testLoc": 12809,
+    "loc": 40102,
+    "testLoc": 12940,
     "edges": 479,
     "violations": 0,
     "unassigned": 0

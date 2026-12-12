@@ -214,6 +214,7 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
+  reason_code TEXT NOT NULL, roles TEXT NOT NULL, authz_revision INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);

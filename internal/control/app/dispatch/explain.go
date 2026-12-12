@@ -80,6 +80,7 @@ func (m *ExplainModule) explain(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.PolicyExplainResult{Subject: subj.User, Op: p.Op, Resource: p.Resource,
-		Decision: api.PolicyDecision{Allow: dec.Allow, Rule: dec.Rule, Reason: dec.Reason, Scope: string(dec.Scope)},
-		Trace:    trace}, nil
+		Decision: api.PolicyDecision{Allow: dec.Allow, Rule: dec.Rule, Reason: dec.Reason, ReasonCode: dec.ReasonCode, Scope: string(dec.Scope),
+			Roles: dec.Roles, AuthzRevision: dec.Revision},
+		Trace: trace}, nil
 }

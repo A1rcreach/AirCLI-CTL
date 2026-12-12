@@ -806,6 +806,14 @@ flowchart TD
 - 防提权：能改变任何人权限的操作（角色的建改重置回滚删除、分配增减、账号的创建删除停用启用绑定解绑）全部是 admin-only，而 admin-only 永远进不了角色（15.26）。所以没有 admin 的账号既不能写角色也不能分配角色，拿不到、也给不出自己没有的权限；admin 持有一切，天然满足“操作者必须已持有要放进去的权限”。不另写一套“操作者持有哪些权限”的比较：那段代码在当前类别表下永远走不到，按“不留死代码”不写；若将来开放非 admin 管理角色，再把检查加在 `publish` 与 `assignment` 里。
 - 测试：`TestChangeOpsBySelector`（domain）；`TestDryRunWritesNothing`、`TestDiffImpactCount`、`TestNoEscalation`（world）。没有新的写路径，没有新的崩溃点。
 
+### 15.28 explain 与审计字段（T-28） <a id="explain-audit"></a>
+
+- `policy.Decision` 增加 `ReasonCode`（固定词）与 `Roles`（判断所依据的所持角色版本，`role:<名字>`<版本>`），连同 T-26 的 `Revision`。固定词：允许 `entry`、`self`、`admin`、`owner`、`role`；拒绝 `unknown-op`、`class-link-only`、`no-account`、`not-owner`、`no-role`、`not-listed`、`class-admin-only`、`no-service-facts`、`selector-mismatch`、`no-rule`，以及授权器快照给出的 `account-disabled`、`account-gone`、`unreadable`（`policy.ReasonCodes` 是完整列表）。
+- 授权器对任何类别都读出所持角色的生效版本，审计因此总能复现“当时持有哪几版”。
+- `policy.explain` 的 `decision` 增加 `reason_code`、`roles`、`authz_revision`；`reason` 仍是给人看的句子。trace 列出每条没有生效的规则（公开读“没有列出”、服务操作“没有覆盖”或选择器不符），顺带修正了服务操作的 trace 之前没有带回的问题。
+- CTL 审计表 `audit` 增加 `reason_code`、`roles`（JSON 数组）、`authz_revision` 三列，都进入哈希链；`reason` 列保留文字（result 记录的结算说明、内部动作的原因都写在这里，不是固定词），固定词单独放在 `reason_code`。`audit.authz.list` 的记录带这三个字段。
+- 测试：`TestExplainReasons`（domain：每个固定词各一例，trace 含每条未生效规则）、`TestExplainAccountReasons`、`TestEvaluateSingleSnapshot`（authz）、`TestAuditRecordsRoleVersions`（world：intent 的固定词、角色版本、版本号，explain 同样三项）。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

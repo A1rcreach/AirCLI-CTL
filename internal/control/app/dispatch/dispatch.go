@@ -139,6 +139,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			break
 		}
 		intent.Rule, intent.Reason = dec.Rule, dec.Reason
+		intent.ReasonCode, intent.Roles, intent.AuthzRevision = dec.ReasonCode, dec.Roles, dec.Revision
 		intent.Decision = "allow"
 		switch {
 		case !dec.Allow:

@@ -514,22 +514,25 @@ type AuditAuthzListParams struct {
 // the result that follows it (outcome, code and, for a change the
 // daemon executed through plan.apply, the seq of its exec_log entry).
 type DecisionRecord struct {
-	Seq       int64  `json:"seq"`
-	TS        int64  `json:"ts"`
-	Phase     string `json:"phase"`
-	RequestID string `json:"request_id"`
-	User      string `json:"user"`
-	Via       string `json:"via"`
-	Op        string `json:"op"`
-	Request   string `json:"request_sha256"`
-	Decision  string `json:"decision"`
-	Rule      string `json:"rule"`
-	Reason    string `json:"reason"`
-	Outcome   string `json:"outcome"`
-	Code      string `json:"code"`
-	ExecSeq   int64  `json:"exec_seq"`
-	PrevHash  string `json:"prev_hash"`
-	Hash      string `json:"hash"`
+	Seq           int64    `json:"seq"`
+	TS            int64    `json:"ts"`
+	Phase         string   `json:"phase"`
+	RequestID     string   `json:"request_id"`
+	User          string   `json:"user"`
+	Via           string   `json:"via"`
+	Op            string   `json:"op"`
+	Request       string   `json:"request_sha256"`
+	Decision      string   `json:"decision"`
+	Rule          string   `json:"rule"`
+	Reason        string   `json:"reason"`
+	ReasonCode    string   `json:"reason_code"`
+	Roles         []string `json:"roles"`
+	AuthzRevision int64    `json:"authz_revision"`
+	Outcome       string   `json:"outcome"`
+	Code          string   `json:"code"`
+	ExecSeq       int64    `json:"exec_seq"`
+	PrevHash      string   `json:"prev_hash"`
+	Hash          string   `json:"hash"`
 }
 
 type AuditExecListParams struct {
@@ -1091,7 +1094,17 @@ type PolicyDecision struct {
 	Allow  bool   `json:"allow"`
 	Rule   string `json:"rule"`
 	Reason string `json:"reason"`
-	Scope  string `json:"scope"`
+	// ReasonCode is the reason as a fixed word: entry, self, admin,
+	// owner, role (allowed); unknown-op, class-link-only, no-account,
+	// not-owner, no-role, not-listed, class-admin-only, no-service-facts,
+	// selector-mismatch, no-rule, account-disabled, account-gone,
+	// unreadable (denied).
+	ReasonCode string `json:"reason_code"`
+	Scope      string `json:"scope"`
+	// Roles are the role versions held (role:<name>`<version>) and
+	// AuthzRevision the authorization revision the decision was made on.
+	Roles         []string `json:"roles"`
+	AuthzRevision int64    `json:"authz_revision"`
 }
 
 type PolicyExplainResult struct {

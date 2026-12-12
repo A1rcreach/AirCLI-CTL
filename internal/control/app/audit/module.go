@@ -46,7 +46,7 @@ func (l *Log) Recent(ctx context.Context, limit int) ([]audit.Record, error) {
 
 func decisionRecord(r audit.Record) api.DecisionRecord {
 	return api.DecisionRecord{Seq: r.Seq, TS: r.TS, Phase: r.Phase, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op,
-		Request: r.Request, Decision: r.Decision, Rule: r.Rule, Reason: r.Reason, Outcome: r.Outcome, Code: r.Code,
+		Request: r.Request, Decision: r.Decision, Rule: r.Rule, Reason: r.Reason, ReasonCode: r.ReasonCode, Roles: r.Roles, AuthzRevision: r.AuthzRevision, Outcome: r.Outcome, Code: r.Code,
 		ExecSeq: r.ExecSeq, PrevHash: r.PrevHash, Hash: r.Hash}
 }
 

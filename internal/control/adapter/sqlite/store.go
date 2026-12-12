@@ -116,12 +116,16 @@ func (t *txn) ListEvents(since int64, limit int) ([]port.Event, error) {
 	return out, rows.Err()
 }
 
-const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,prev_hash,hash`
+const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
 	var r audit.Record
+	var roles string
 	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.User, &r.Via, &r.Op, &r.Request, &r.Decision, &r.Rule, &r.Reason,
-		&r.Outcome, &r.Code, &r.ExecSeq, &r.PrevHash, &r.Hash)
+		&r.Outcome, &r.Code, &r.ExecSeq, &r.ReasonCode, &roles, &r.AuthzRevision, &r.PrevHash, &r.Hash)
+	if err == nil {
+		err = json.Unmarshal([]byte(roles), &r.Roles)
+	}
 	return r, err
 }
 
@@ -134,8 +138,9 @@ func (t *txn) LastAudit() (audit.Record, error) {
 }
 
 func (t *txn) InsertAudit(r audit.Record) error {
-	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.Seq, r.TS, r.Phase, r.RequestID, r.User, r.Via, r.Op, r.Request, r.Decision, r.Rule, r.Reason, r.Outcome, r.Code, r.ExecSeq, r.PrevHash, r.Hash)
+	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.Seq, r.TS, r.Phase, r.RequestID, r.User, r.Via, r.Op, r.Request, r.Decision, r.Rule, r.Reason, r.Outcome, r.Code, r.ExecSeq,
+		r.ReasonCode, rolesJSON(r.Roles), r.AuthzRevision, r.PrevHash, r.Hash)
 	if err != nil || r.Phase != audit.Result {
 		return err
 	}
@@ -257,4 +262,13 @@ func (t *txn) GetPending(requestID string) (port.Pending, error) {
 func (t *txn) DeletePending(requestID string) error {
 	_, err := t.exec(`DELETE FROM plan_pending WHERE request_id=?`, requestID)
 	return err
+}
+
+// rolesJSON is the JSON array of an audit record's role versions ([] for none).
+func rolesJSON(roles []string) string {
+	if roles == nil {
+		roles = []string{}
+	}
+	b, _ := json.Marshal(roles)
+	return string(b)
 }

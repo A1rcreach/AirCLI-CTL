@@ -10,11 +10,14 @@ package policy
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -36,6 +39,86 @@ type Module struct {
 	// asked over the link, and the control plane's own): a rule may name
 	// public reads and service operations only.
 	Classes Classes
+	// Notifier tells the administrators that the factory template of
+	// user changed (CheckFactory).
+	Notifier Notifier
+}
+
+// Notifier stores a notification once per event key
+// (control/app/notify).
+type Notifier interface {
+	Notify(ctx context.Context, d dn.Draft, eventKey string) error
+}
+
+// CheckFactory runs at startup: when the factory template of user differs
+// from the one the database noted, it notifies the administrators once
+// (event and dedupe key policy.factory.user:<digest>, the ops a reset
+// would add and drop) and notes the new digest. It never changes user's
+// version in effect: adopting the template is an administrator's reset.
+// The notice is stored before the digest is noted, so a crash in between
+// repeats it next start and the event key keeps it single.
+func (m *Module) CheckFactory(ctx context.Context) error {
+	rules := policy.UserFactory()
+	d := policy.Digest(rules)
+	var noted string
+	var cur policy.Version
+	if err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		if noted, err = tx.FactoryNoted(); err != nil || noted == d {
+			return err
+		}
+		r, err := tx.Role(policy.RoleUser)
+		if err != nil {
+			return err
+		}
+		cur, err = tx.Version(policy.RoleUser, r.Current)
+		return err
+	}); err != nil || noted == d {
+		return err
+	}
+	added, dropped := diffOps(cur.Rules, rules)
+	key := "policy.factory.user:" + d
+	body := fmt.Sprintf("Version %d of role user is still in effect. A reset to the new template adds: %s; drops: %s.\nReview with: airctl policy role show user\nAdopt with: airctl policy role reset user --expect-version %d",
+		cur.Version, list(added), list(dropped), cur.Version)
+	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: "policy.factory", Severity: dn.Info, Subject: policy.RoleUser,
+		Title: "The factory template of role user changed", Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key); err != nil {
+		return err
+	}
+	return m.Store.Write(ctx, func(tx Repo) error { return tx.NoteFactory(d) })
+}
+
+// diffOps is what replacing the rules have with want adds and drops.
+func diffOps(have, want []policy.Rule) (added, dropped []string) {
+	ops := func(rs []policy.Rule) map[string]bool {
+		set := map[string]bool{}
+		for _, r := range rs {
+			for _, o := range r.Ops {
+				set[o] = true
+			}
+		}
+		return set
+	}
+	h, w := ops(have), ops(want)
+	for o := range w {
+		if !h[o] {
+			added = append(added, o)
+		}
+	}
+	for o := range h {
+		if !w[o] {
+			dropped = append(dropped, o)
+		}
+	}
+	slices.Sort(added)
+	slices.Sort(dropped)
+	return added, dropped
+}
+
+func list(ops []string) string {
+	if len(ops) == 0 {
+		return "nothing"
+	}
+	return strings.Join(ops, ", ")
 }
 
 // Classes lists the operations' policy classes.

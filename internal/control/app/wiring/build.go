@@ -79,9 +79,11 @@ type Deps struct {
 type App struct {
 	Dispatcher *dispatch.Dispatcher
 	Identity   *identity.Module
-	Notify     *notify.Module
-	Feed       *feed.Reader
-	Reconcile  *reconcile.Module
+	// Policy checks the factory template of user at startup.
+	Policy    *policy.Module
+	Notify    *notify.Module
+	Feed      *feed.Reader
+	Reconcile *reconcile.Module
 	// Audit is the control plane's audit chain.
 	Audit *audit.Log
 	// Planner sends the business operations' plans.
@@ -150,6 +152,7 @@ func Build(d Deps) (*App, error) {
 		Hosts: d.Hosts, Passwords: d.Passwords, Inbox: inbox, Roles: pol, Settings: set,
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
+	pol.Notifier = note
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
@@ -179,7 +182,7 @@ func Build(d Deps) (*App, error) {
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

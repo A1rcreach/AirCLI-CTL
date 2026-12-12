@@ -775,6 +775,13 @@ flowchart TD
 - 事务：每个写是一个 ctl.db 事务（读指针、比较、追加版本、移动指针都在里面），崩溃点 `ctl.policy:before-commit`（事务内）与 `ctl.policy:after`（提交后）。策略模块不发业务事件。
 - 测试：`TestCheckRules`、`TestCanonicalDigest`、`TestPublicReadNeedsListing`、`TestFactoryTemplateDigestStable`（domain）；`TestFreshDBHasNoCustomRoles`、`TestVersionsImmutable`（ctl.db）；`TestUserFactoryIsThePublicReads`、`TestSelfOpsNeverInRoles`（archtest）；`TestEditStaleVersionConflict`、`TestResetPublishesFactoryAsNewVersion`、`TestRollbackMovesPointer`、`TestPolicyRuleValidation`（world）；验收 `TestP_PolicyRoles` 与崩溃 `TestCR_CTLPolicyCrash`（create/edit/rollback/reset/delete × 两个崩溃点）。夹具：ops 持有 deployer 与 user，alice 持有 alice 与 user。
 
+### 15.24 出厂默认变化只提示（T-23） <a id="factory-notice"></a>
+
+- 建库时 `meta` 记下 user 出厂模板的摘要（键 `factory_digest.user`，与内置行同一个事务）。
+- CTL 服务启动时（账号清扫之后、开始服务之前）`policy.Module.CheckFactory` 比较 `policy.UserFactory` 的摘要与记下的摘要：相同什么都不做；不同则给管理员发一条通知（主题 `policy.factory`，事件键与去重键都是 `policy.factory.user:<新摘要>`，正文列出重置到新模板会增加和去掉的 op、当前生效版本号和 `reset --expect-version` 命令），再记下新摘要。user 的生效版本从不自动改变，采纳新模板是管理员的 `policy role reset`。
+- 先存通知后记摘要：两步之间崩溃，下次启动会再检查一次，事件键保证通知只有一条。两步都不在请求里，不受"一个请求一个写事务"约束。
+- 测试：`TestFactoryChangeNotifiesOnly`（world：模板未变不提示；模拟升级后只通知管理员一次、重复检查不重复、user 仍是管理员编辑的版本；记下后再次启动无新通知）。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

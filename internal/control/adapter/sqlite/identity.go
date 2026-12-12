@@ -323,6 +323,9 @@ func builtinRoles(t *txn) error {
 	}
 	rules := policy.UserFactory()
 	d := policy.Digest(rules)
+	if err := t.NoteFactory(d); err != nil {
+		return err
+	}
 	return t.insertVersion(policy.Version{Role: policy.RoleUser, Version: 1, Rules: rules, Digest: d, Source: policy.SourceFactory, FactoryDigest: d, CreatedBy: "airctl"})
 }
 
@@ -442,6 +445,23 @@ func (t *txn) Version(role string, n int64) (policy.Version, error) {
 
 func (t *txn) Versions(role string) ([]policy.Version, error) {
 	return t.versions(`WHERE role=? ORDER BY version`, role)
+}
+
+// factoryKey is the meta key of the noted user factory digest.
+const factoryKey = "factory_digest.user"
+
+func (t *txn) FactoryNoted() (string, error) {
+	var d string
+	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key=?`, factoryKey).Scan(&d)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return d, err
+}
+
+func (t *txn) NoteFactory(digest string) error {
+	_, err := t.exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, factoryKey, digest)
+	return err
 }
 
 func (t *txn) Current(roles []string) ([]policy.Version, error) {

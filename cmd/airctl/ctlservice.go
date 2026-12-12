@@ -56,6 +56,10 @@ func ctlServiceCmd() *cobra.Command {
 			if err := ctl.Identity.Sweep(ctx); err != nil {
 				return err
 			}
+			// a changed factory template of user is only announced
+			if err := ctl.Policy.CheckFactory(ctx); err != nil {
+				return err
+			}
 			// requests a previous run left between its audit intent and
 			// result are settled through plan.query (before anything new is
 			// served, the head bounds what is settled)

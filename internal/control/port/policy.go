@@ -24,4 +24,9 @@ type PolicyRepo interface {
 	// Current returns the version in effect of each named role that has
 	// one (admin has none).
 	Current(roles []string) ([]policy.Version, error)
+	// FactoryNoted is the digest of the user factory template the
+	// database last noted (meta factory_digest.user); NoteFactory notes
+	// one.
+	FactoryNoted() (string, error)
+	NoteFactory(digest string) error
 }

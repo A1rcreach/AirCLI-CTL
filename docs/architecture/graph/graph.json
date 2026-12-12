@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1392
+      "loc": 1397
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7393
+      "loc": 7413
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15274
+      "loc": 15360
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3400
+      "loc": 3393
     },
     {
       "level": 7,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 869
+      "loc": 873
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 724,
+      "loc": 728,
       "testLoc": 97,
       "files": [
         {
@@ -137,7 +137,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 99
+          "loc": 103
         },
         {
           "name": "daemon.go",
@@ -1281,12 +1281,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2096,
+      "loc": 2089,
       "testLoc": 122,
       "files": [
         {
           "name": "commands.go",
-          "loc": 806
+          "loc": 799
         },
         {
           "name": "monitor.go",
@@ -1452,7 +1452,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1765,
+      "loc": 1785,
       "testLoc": 410,
       "files": [
         {
@@ -1465,7 +1465,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 483
+          "loc": 503
         },
         {
           "name": "monitor.go",
@@ -1813,15 +1813,15 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the roles and their immutable versions (policy.show, policy.role.show/history, policy.role.create/ edit/reset/rollback/delete).",
-      "loc": 294,
+      "loc": 377,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 294
+          "loc": 377
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 90.8,
       "y": -81.2,
@@ -2031,12 +2031,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 306,
+      "loc": 309,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 211
+          "loc": 214
         },
         {
           "name": "classes.go",
@@ -2144,7 +2144,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 8,
+      "importedBy": 9,
       "x": 81.1,
       "y": 92.3,
       "z": 102
@@ -2357,7 +2357,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 671,
+      "loc": 676,
       "testLoc": 0,
       "files": [
         {
@@ -2398,7 +2398,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 27
+          "loc": 32
         },
         {
           "name": "port.go",
@@ -3255,7 +3255,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 491,
-      "testLoc": 3896,
+      "testLoc": 3969,
       "files": [
         {
           "name": "world.go",
@@ -4588,6 +4588,10 @@
     },
     {
       "from": "internal/control/app/policy",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/app/policy",
       "to": "internal/control/domain/policy"
     },
     {
@@ -5229,9 +5233,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 39457,
-    "testLoc": 12242,
-    "edges": 476,
+    "loc": 39565,
+    "testLoc": 12315,
+    "edges": 477,
     "violations": 0,
     "unassigned": 0
   }

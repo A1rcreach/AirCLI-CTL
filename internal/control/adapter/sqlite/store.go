@@ -29,6 +29,8 @@ func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
 }
 
 // Write runs fn in one write transaction, committed when fn returns nil.
+// Under a request (port.WithRequest) the transaction also marks that the
+// request committed (request_commits), until its result is audited.
 func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -37,6 +39,11 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 	defer tx.Rollback()
 	if err := fn(&txn{tx}); err != nil {
 		return err
+	}
+	if id := port.RequestOf(ctx); id != "" {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO request_commits(request_id) VALUES(?)`, id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -107,7 +114,17 @@ func (t *txn) LastAudit() (audit.Record, error) {
 func (t *txn) InsertAudit(r audit.Record) error {
 	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.Seq, r.TS, r.Phase, r.RequestID, r.User, r.Via, r.Op, r.Request, r.Decision, r.Rule, r.Reason, r.Outcome, r.Code, r.ExecSeq, r.PrevHash, r.Hash)
+	if err != nil || r.Phase != audit.Result {
+		return err
+	}
+	_, err = t.tx.Exec(`DELETE FROM request_commits WHERE request_id=?`, r.RequestID)
 	return err
+}
+
+func (t *txn) Committed(requestID string) (bool, error) {
+	var n int
+	err := t.tx.QueryRow(`SELECT COUNT(*) FROM request_commits WHERE request_id=?`, requestID).Scan(&n)
+	return n > 0, err
 }
 
 func (t *txn) ListAudit(after int64, limit int) ([]audit.Record, error) {

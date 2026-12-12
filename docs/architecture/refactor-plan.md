@@ -755,6 +755,14 @@ flowchart TD
 - `admin` 锁死：以它为名的创建、删除、加规则一律 `AIR-INVALID`，root 也一样（`TestAdminImmutable`）。`user` 的可改、可重置、版本表在 T-21/T-22。
 - `rg -n '"member"' internal` 为空；CLI、i18n、测试夹具、文档同步改名；`policy role delete` 的帮助改成"仍有账号持有时拒绝"（随 T-20 的语义）。手工迁移文档的 SQL 同步到无 `role` 列 + `policy_assignments`。
 
+### 15.22 CTL 本地写崩溃后的结算 <a id="local-commit-settle"></a>
+
+- 问题：不发 plan 的单事务本地写（如 `identity.account.role.add/remove`）在提交后、写结果前崩溃，Settle 只问守护进程，查不到 plan 就补成 `AIR-INTERRUPTED`，与实际已提交不符。
+- 做法：分派器给每个本地处理函数（含 `Dispatcher.Internal`）的 context 打上请求号（`port.WithRequest`）；ctl.db 适配器的 `Write` 在提交同一个事务里 `INSERT OR IGNORE INTO request_commits(request_id)`；写入该请求的审计结果记录时在同一事务里删除标记，所以表里只留"已提交、未结算"的请求。审计 intent/result 本身用的 context 不带请求号，不产生标记。
+- Settle：守护进程有 plan → 按 plan 状态；没有 plan → 有标记且没有 `plan_pending` 行 → ok（无 exec_seq），否则 `AIR-INTERRUPTED`（并丢弃 pending）。对所有本地写路径统一生效，不按 op 列举。
+- 已知边界：一个处理函数分多个事务写、在中间崩溃，会结算为 ok（已提交部分各自一致）；提交后才返回业务错误的处理函数（如登录失败计数）崩溃时也会结算为 ok。
+- 测试：`TestSettleLocalCommit`（machine）、`TestRequestCommitMark`（ctl.db）；`TestCR_CTLAssignmentCrash` 的 after 用例断言结算为 ok、`exec_seq=0`。其余 CTL 崩溃用例都是发 plan 的路径或 feed 处理（`ctl.plan:*`、`ctl.monitor:*`），按 plan 状态结算，不受影响。
+
 ## 16. 实施顺序与验收（执行层总排期）
 
 ```mermaid

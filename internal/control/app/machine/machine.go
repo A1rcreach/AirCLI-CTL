@@ -95,6 +95,7 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 type Ledger interface {
 	OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, error)
 	Append(ctx context.Context, r audit.Record) (int64, error)
+	Committed(ctx context.Context, requestID string) (bool, error)
 }
 
 // Settle writes the missing audit results of requests whose intent is at
@@ -103,7 +104,10 @@ type Ledger interface {
 // tells what became of it. A committed plan is an ok result with its
 // exec_log seq; a rolled-back plan, or none at all (the service stopped
 // before sending one, or the request sent no plan), an error result
-// AIR-INTERRUPTED. A plan the daemon has not finished
+// AIR-INTERRUPTED, unless the request is a local write that committed
+// in ctl.db (its mark in request_commits, written in the same
+// transaction) and left no pending change: that is an ok result
+// without an exec_log seq. A plan the daemon has not finished
 // recovering is left for the next pass. It returns how many requests
 // are still open.
 //
@@ -127,7 +131,15 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 			open++ // the daemon is still recovering the plan
 			continue
 		case api.AsError(qerr).Code == api.CodeNotFound:
-			res.Outcome, res.Code, res.Reason = "error", string(api.CodeInterrupted), "interrupted: no plan reached the daemon"
+			local, err := localCommit(ctx, l, pend, r.RequestID)
+			if err != nil {
+				return open + 1, err
+			}
+			if local {
+				res.Outcome, res.Reason = "ok", "settled: committed in the CTL database before the service stopped"
+			} else {
+				res.Outcome, res.Code, res.Reason = "error", string(api.CodeInterrupted), "interrupted: no plan reached the daemon"
+			}
 		default:
 			return open + 1, qerr
 		}
@@ -139,6 +151,21 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 		}
 	}
 	return open, nil
+}
+
+// localCommit reports whether a request with no plan at the daemon
+// committed its ctl.db write: marked, and no pending change waits for a
+// plan that never arrived.
+func localCommit(ctx context.Context, l Ledger, pend Pendings, requestID string) (bool, error) {
+	marked, err := l.Committed(ctx, requestID)
+	if err != nil || !marked {
+		return false, err
+	}
+	err = pend.Read(ctx, func(tx port.PendingRepo) error { _, err := tx.GetPending(requestID); return err })
+	if errors.Is(err, fault.NotFound) {
+		return true, nil
+	}
+	return false, err
 }
 
 // settlePending applies (committed) or drops the pending change a

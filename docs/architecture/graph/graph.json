@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1317
+      "loc": 1340
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 7289
+      "loc": 7307
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 35,
-      "loc": 15084
+      "loc": 15124
     },
     {
       "level": 5,
@@ -1452,8 +1452,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1661,
-      "testLoc": 219,
+      "loc": 1679,
+      "testLoc": 259,
       "files": [
         {
           "name": "account.go",
@@ -1485,7 +1485,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 234
+          "loc": 235
         },
         {
           "name": "sshkey.go",
@@ -1493,7 +1493,7 @@
         },
         {
           "name": "store.go",
-          "loc": 218
+          "loc": 235
         }
       ],
       "external": [
@@ -1547,12 +1547,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package audit writes and reads the CTL service's audit chain.",
-      "loc": 149,
+      "loc": 161,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 72
+          "loc": 84
         },
         {
           "name": "module.go",
@@ -1595,19 +1595,19 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 380,
+      "loc": 381,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 295
+          "loc": 296
         },
         {
           "name": "explain.go",
           "loc": 85
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": 216.5,
       "y": 44.5,
@@ -1717,12 +1717,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 173,
-      "testLoc": 110,
+      "loc": 200,
+      "testLoc": 150,
       "files": [
         {
           "name": "machine.go",
-          "loc": 173
+          "loc": 200
         }
       ],
       "imports": 5,
@@ -2353,7 +2353,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 596,
+      "loc": 619,
       "testLoc": 0,
       "files": [
         {
@@ -2398,7 +2398,11 @@
         },
         {
           "name": "port.go",
-          "loc": 101
+          "loc": 105
+        },
+        {
+          "name": "request.go",
+          "loc": 19
         },
         {
           "name": "secret.go",
@@ -2418,7 +2422,7 @@
         }
       ],
       "imports": 7,
-      "importedBy": 26,
+      "importedBy": 27,
       "x": 30,
       "y": 0,
       "z": 180
@@ -4396,6 +4400,10 @@
     },
     {
       "from": "internal/control/app/dispatch",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/dispatch",
       "to": "internal/fault"
     },
     {
@@ -5213,9 +5221,9 @@
   ],
   "stats": {
     "packages": 116,
-    "loc": 38834,
-    "testLoc": 11785,
-    "edges": 474,
+    "loc": 38915,
+    "testLoc": 11865,
+    "edges": 475,
     "violations": 0,
     "unassigned": 0
   }

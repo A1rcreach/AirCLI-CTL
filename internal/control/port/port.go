@@ -90,6 +90,10 @@ type AuditRepo interface {
 	// OpenIntents returns the intents at or below seq upTo that have no
 	// result (index (request_id, phase)), oldest first.
 	OpenIntents(upTo int64) ([]audit.Record, error)
+	// Committed reports whether a write transaction of the request
+	// committed while its result was not yet recorded (request_commits;
+	// inserting a result record deletes the mark).
+	Committed(requestID string) (bool, error)
 }
 
 // DriftRepo keeps the drift the last reconcile pass found per service

@@ -536,8 +536,9 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 // TestCR_CTLAssignmentCrash: the CTL service dies around identity
 // account role add and remove, inside the transaction before it commits
 // (ctl.assignment:before-commit) or right after (ctl.assignment:after).
-// Restarted, the request is settled and the assignment is all or
-// nothing: unchanged before the commit, changed after it.
+// Restarted, the request is settled by what committed in ctl.db: before
+// the commit AIR-INTERRUPTED and the assignment unchanged, after it ok
+// and the assignment changed.
 func TestCR_CTLAssignmentCrash(t *testing.T) {
 	const role = "crassign"
 	holds := func(t *testing.T) bool {
@@ -576,7 +577,9 @@ func TestCR_CTLAssignmentCrash(t *testing.T) {
 						op = string(api.OpIdentityAccountRoleRemove)
 					}
 					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == op && d.User == "adm1" })
-					if res.Code != string(api.CodeInterrupted) {
+					// committed in ctl.db: ok without an exec_log seq; not
+					// committed: interrupted
+					if point == "after" && (res.Outcome != "ok" || res.ExecSeq != 0) || point != "after" && res.Code != string(api.CodeInterrupted) {
 						t.Fatalf("settled as %+v", res)
 					}
 					want := was

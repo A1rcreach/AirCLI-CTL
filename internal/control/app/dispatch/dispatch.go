@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -211,7 +212,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		}
 		return nil
 	}
-	call := &module.Call{Ctx: ctx, Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
+	call := &module.Call{Ctx: port.WithRequest(ctx, requestID), Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
 	res, err := safe(def.Handler, call)
 	if aerr := d.result(ctx, intent, call.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr
@@ -261,7 +262,7 @@ func (d *Dispatcher) Internal(ctx context.Context, who, op, reason string, fn fu
 	if _, err := d.Audit.Append(ctx, intent); err != nil {
 		return api.Errorf(api.CodeInternal, "audit unavailable: %s refused", op)
 	}
-	c := &module.Call{Ctx: ctx, Caller: module.Caller{Via: intent.Via}, RequestID: id}
+	c := &module.Call{Ctx: port.WithRequest(ctx, id), Caller: module.Caller{Via: intent.Via}, RequestID: id}
 	_, err := safe(func(c *module.Call) (any, error) { return nil, fn(c) }, c)
 	if aerr := d.result(ctx, intent, c.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr

@@ -114,13 +114,16 @@ func p[T any]() func() any { return func() any { return new(T) } }
 
 // Ops is the complete operation table. Anything not listed is rejected.
 var Ops = map[Op]Spec{
-	OpIdentityWhoami: {New: p[Empty]()},
-	OpIdentityLogin:  {New: p[LoginParams](), Sensitive: true},
-	OpIdentityLogout: {New: p[LogoutParams](), Sensitive: true},
-	OpIdentityPasswd: {New: p[PasswdParams](), Sensitive: true},
-	OpSystemHealth:   {New: p[Empty]()},
-	OpSystemStatus:   {New: p[Empty]()},
-	OpSystemEvents:   {New: p[EventsParams](), Stream: true},
+	OpIdentityWhoami:      {New: p[Empty]()},
+	OpIdentityLogin:       {New: p[LoginParams](), Sensitive: true},
+	OpIdentityTOTPBegin:   {New: p[Empty]()},
+	OpIdentityTOTPConfirm: {New: p[TOTPCodeParams](), Sensitive: true},
+	OpIdentityTOTPDisable: {New: p[TOTPDisableParams](), Sensitive: true},
+	OpIdentityLogout:      {New: p[LogoutParams](), Sensitive: true},
+	OpIdentityPasswd:      {New: p[PasswdParams](), Sensitive: true},
+	OpSystemHealth:        {New: p[Empty]()},
+	OpSystemStatus:        {New: p[Empty]()},
+	OpSystemEvents:        {New: p[EventsParams](), Stream: true},
 
 	OpServiceCreate:         {New: p[ServiceCreateParams]()},
 	OpServiceUpdate:         {New: p[ServiceUpdateParams]()},

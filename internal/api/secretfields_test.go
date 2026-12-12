@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+// resultSecrets are the results that hand a secret to its own owner by
+// design: the TOTP secret being bound must reach the user's authenticator
+// once (identity.totp.begin answers only on the caller's own account).
+var resultSecrets = map[string]bool{"TOTPBeginResult": true}
+
 // No result type can carry a secret value back out: only request params
 // (SecretSetParams hands a secret in) may have a value field.
 func TestNoValueFieldsOutsideSecretParams(t *testing.T) {
@@ -35,7 +40,7 @@ func TestNoValueFieldsOutsideSecretParams(t *testing.T) {
 				for _, name := range fld.Names {
 					switch strings.ToLower(name.Name) {
 					case "value", "plaintext", "secret":
-						if !strings.HasSuffix(ts.Name.Name, "Params") {
+						if !strings.HasSuffix(ts.Name.Name, "Params") && !resultSecrets[ts.Name.Name] {
 							t.Errorf("%s.%s: result types must not carry secret values", ts.Name.Name, name.Name)
 						}
 					}

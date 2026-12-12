@@ -98,7 +98,7 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
-		group("identity", "who is asking", e.whoami(), e.passwd()), e.status(), e.health(), e.events(),
+		group("identity", "who is asking", e.whoami(), e.passwd(), e.totpCmd()), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.systemCmd(),
 		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(),
 	)

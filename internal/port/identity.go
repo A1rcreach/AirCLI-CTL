@@ -9,13 +9,28 @@ type Session struct {
 	ExpiresAt   int64
 }
 
-// IdentityRepo stores the own account store: web passwords (argon2id
-// hashes) and delegation sessions. Owned by app/identity.
+// Account is one entry of the own account store: the argon2id password
+// hash, the TOTP second factor (secret, a pending secret while binding,
+// the last accepted time step) and the failed-login state. TOTP secrets
+// live only in the root-only database (0600, its directory 0700).
+type Account struct {
+	User         string
+	Hash         string
+	TOTPSecret   []byte // nil = no second factor
+	TOTPPending  []byte // secret being bound, until its first code is verified
+	TOTPLastStep uint64
+	Failures     int
+	LockedUntil  int64
+	UpdatedAt    int64
+}
+
+// IdentityRepo stores the own account store and the delegation sessions.
+// Owned by app/identity.
 type IdentityRepo interface {
-	SetPassword(user, hash string, at int64) error
-	// Password returns the hash (ErrNotFound if none).
-	Password(user string) (string, error)
-	DeletePassword(user string) error
+	// Account returns an account (ErrNotFound if none).
+	Account(user string) (Account, error)
+	PutAccount(a Account) error
+	DeleteAccount(user string) error
 	AddSession(s Session) error
 	// Session returns a session by token hash (ErrNotFound if none).
 	Session(tokenSHA256 string) (Session, error)

@@ -31,7 +31,9 @@ import (
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
@@ -928,23 +930,27 @@ func (s *DB) Exec(q string, a ...any) error {
 
 // ---- identity ----
 
-func (t *txn) SetPassword(user, hash string, at int64) error {
-	_, err := t.exec(`INSERT INTO identity_passwords(user,hash,updated_at) VALUES(?,?,?)
-		ON CONFLICT(user) DO UPDATE SET hash=excluded.hash, updated_at=excluded.updated_at`, user, hash, at)
+func (t *txn) Account(user string) (port.Account, error) {
+	a := port.Account{User: user}
+	err := t.tx.QueryRow(`SELECT hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,updated_at
+		FROM identity_accounts WHERE user=?`, user).Scan(&a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep, &a.Failures, &a.LockedUntil, &a.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, fmt.Errorf("account %s: %w", user, fault.NotFound)
+	}
+	return a, err
+}
+
+func (t *txn) PutAccount(a port.Account) error {
+	_, err := t.exec(`INSERT INTO identity_accounts(user,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,updated_at)
+		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user) DO UPDATE SET hash=excluded.hash, totp_secret=excluded.totp_secret,
+		totp_pending=excluded.totp_pending, totp_last_step=excluded.totp_last_step, failures=excluded.failures,
+		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
+		a.User, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.UpdatedAt)
 	return err
 }
 
-func (t *txn) Password(user string) (string, error) {
-	var h string
-	err := t.tx.QueryRow(`SELECT hash FROM identity_passwords WHERE user=?`, user).Scan(&h)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("password of %s: %w", user, fault.NotFound)
-	}
-	return h, err
-}
-
-func (t *txn) DeletePassword(user string) error {
-	_, err := t.exec(`DELETE FROM identity_passwords WHERE user=?`, user)
+func (t *txn) DeleteAccount(user string) error {
+	_, err := t.exec(`DELETE FROM identity_accounts WHERE user=?`, user)
 	return err
 }
 

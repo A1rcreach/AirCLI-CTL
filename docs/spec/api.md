@@ -56,9 +56,12 @@
 | `group.delete` | admin-only | 写（journal） | `{name}` |
 | `group.list` | public-read |  | `{}` |
 | `group.remove_member` | admin-only | 写（journal） | `{group, user}` |
-| `identity.login` | public-read | 本地写 敏感 | `{user, password}` |
+| `identity.login` | public-read | 本地写 敏感 | `{user, password, totp}` |
 | `identity.logout` | public-read | 本地写 敏感 | `{token}` |
 | `identity.passwd` | self-or-admin | 本地写 敏感 | `{user, password}` |
+| `identity.totp.begin` | public-read | 本地写 | `{}` |
+| `identity.totp.confirm` | public-read | 本地写 敏感 | `{code}` |
+| `identity.totp.disable` | self-or-admin | 本地写 敏感 | `{user, code}` |
 | `identity.whoami` | public-read |  | `{}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.findings` | admin-only |  | `{open}` |

@@ -134,7 +134,9 @@ CREATE INDEX audit_request ON audit(request_id);
 
 ```sql
 -- 身份（app/identity）------------------------------------------------------
-CREATE TABLE identity_passwords(user TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
                                    -- hash：argon2id PHC 串；user 必须是主机账号
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
@@ -172,3 +174,15 @@ airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收
 3. 对 airctl 原生服务，旧版的整份 unit `/etc/systemd/system/<服务名>.service` 首行是 `# Managed by airctl`；删除它即可，新版下一次 `service install` 会写底座 unit 与 `<服务名>.service.d/50-airctl.conf`。
 4. 删表与旧备份目录：`sqlite3 /aircreach/.system/state/airctl.db "DROP TABLE artifact_originals;"`，`rm -r /aircreach/.system/state/unit-backups`。
 5. `systemctl daemon-reload`，启动新版守护进程，对每个已安装的服务执行 `airctl service install NAME` 重新落地为 drop-in（收编服务需先重新 `airctl service adopt`）。之后 `airctl reconcile plan` 应无 `unit.file` 漂移。
+
+### 7.5 表 `identity_passwords` 改为 `identity_accounts`
+
+口令表并入账号表（加 TOTP 与登录锁定字段）。守护进程停止时手工迁移，已有口令保留：
+
+```sql
+CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, hash TEXT NOT NULL,
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+INSERT INTO identity_accounts(user,hash,updated_at) SELECT user,hash,updated_at FROM identity_passwords;
+DROP TABLE identity_passwords;
+```

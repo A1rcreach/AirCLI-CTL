@@ -978,7 +978,7 @@ type Spec struct {
 
 ### 7.2 身份 `internal/app/identity`（L4.2）
 
-- 契约：拥有 `IdentityRepo`（表 `identity_passwords`、`identity_sessions`）；需要 `notify.inbox`；提供 `identity.resolver`；订阅 `user` 事件。
+- 契约：拥有 `IdentityRepo`（表 `identity_accounts`、`identity_sessions`）；纯逻辑在 `domain/identity`（TOTP、锁定规则）；操作 `identity.totp.begin/confirm/disable`；需要 `notify.inbox`；提供 `identity.resolver`；订阅 `user` 事件。
 - 职责：`Resolve(peer)`（SO_PEERCRED → 主体）、`Lookup(name)`；自建口令（argon2id，经 `port.Passwords`，实现是 `adapter/argon2id`）；委托令牌的签发（`identity.login`，只接受 CTL 服务账号）、解析（`Represent(conn, token, via)`：令牌 sha256 查库、校验过期与可委托性）与吊销（`identity.logout`、改口令、账号删除/停用事件）；`identity.whoami`（主体、policy 判定出的角色描述、未读通知数）。不判定授权，授权在 `app/policy`。
 - 可委托：运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不。会话有效期来自配置 `web.session_ttl_seconds`；过期会话由调度器清扫。
 - 验收：非 CTL 服务连接登录/带令牌、伪造与过期令牌、运维组外或系统账号都被拒；`user.deleted`、`user.disable` 之后会话立即失效。
@@ -1704,7 +1704,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 **CTL 服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `/etc/airctl/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到 CTL 服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
 
-- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_passwords` 里的口令，签发随机令牌（库里只存 sha256，绑定用户名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
+- **登录**：`POST /api/login` → CTL 服务以无令牌请求调用 `identity.login`；守护进程只接受 CTL 服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时同时校验验证码；连续失败 5 次锁定 15 分钟），签发随机令牌（库里只存 sha256，绑定用户名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：CTL 服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。守护进程按令牌逐请求解析主体（`identity.Represent`）：令牌存在、未过期、被代表的账号仍可委托（运维组成员、uid ≥ 1000、有登录 shell；root 与系统账号永不），否则 `AIR-DENIED`。授权按被代表用户本人求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `hold` 档确认。
 - **确认档**：`OpDef.Confirm` 为 `hold`（按住确认，高风险）或 `click`（点击加确认气泡）；网页请求的 `confirm` 必须等于 `"<档>:<op>"`。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该用户全部会话失效；身份模块订阅 `user.deleted`、`user.disable` 事件，立即删除该账号的全部会话。

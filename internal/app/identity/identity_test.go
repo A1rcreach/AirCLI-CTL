@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	acct "github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
@@ -134,5 +135,89 @@ func TestAccountEventsRevokeSessions(t *testing.T) {
 		if _, err := m.Represent(ctx, ctl, res.(api.LoginResult).Token, "web"); fault.KindOf(err) != fault.Denied {
 			t.Errorf("%s: session survived: %v", kind, err)
 		}
+	}
+}
+
+// A second factor is bound only after a first valid code; login then
+// needs a fresh code (each code works once); removing it needs a code on
+// one's own account, an administrator needs none.
+func TestTOTPBindLoginAndRemove(t *testing.T) {
+	m, clk := newModule(t)
+	clk.Set(time.Unix(1_700_000_000, 0))
+	ctx := context.Background()
+	ctl, _ := m.Resolve(ctx, access.Peer{UID: 900})
+	alice, _ := m.Resolve(ctx, access.Peer{UID: 1000})
+	pw := "long enough password"
+	if _, err := m.totpBegin(call(ctx, alice, &api.Empty{})); fault.KindOf(err) != fault.Conflict {
+		t.Fatalf("begin without a password: %v", err)
+	}
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := did.DecodeSecret(res.(api.TOTPBeginResult).Secret)
+	code := func() string { return did.Code(secret, did.Step(clk.Now())) }
+	// pending: login still works without a code
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("pending factor enforced: %v", err)
+	}
+	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: "000000"})); fault.KindOf(err) != fault.Invalid && code() != "000000" {
+		t.Fatalf("wrong code bound: %v", err)
+	}
+	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: code()})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("login without code: %v", err)
+	}
+	clk.Advance(30 * time.Second)
+	c := code()
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw, TOTP: c})); err != nil {
+		t.Fatalf("login with code: %v", err)
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw, TOTP: c})); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("code replayed: %v", err)
+	}
+	self := &module.Call{Ctx: ctx, Subject: alice, Params: &api.TOTPDisableParams{User: "alice"}}
+	if _, err := m.totpDisable(self); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("removed without code: %v", err)
+	}
+	admin := &module.Call{Ctx: ctx, Subject: alice, Params: &api.TOTPDisableParams{User: "alice"},
+		Grant: access.Grant{Decision: access.Decision{Allow: true, Scope: access.ScopeFull}}}
+	if _, err := m.totpDisable(admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("login after removal: %v", err)
+	}
+}
+
+// Five failures in a row lock the account for 15 minutes, even against
+// the right password; a new password lifts the lock.
+func TestLoginLockout(t *testing.T) {
+	m, clk := newModule(t)
+	clk.Set(time.Unix(1_700_000_000, 0))
+	ctx := context.Background()
+	ctl, _ := m.Resolve(ctx, access.Peer{UID: 900})
+	alice, _ := m.Resolve(ctx, access.Peer{UID: 1000})
+	pw := "long enough password"
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	for i := 0; i < did.MaxFailures; i++ {
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+	}
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("locked account signed in: %v", err)
+	}
+	clk.Advance(did.LockFor)
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("lock did not expire: %v", err)
+	}
+	for i := 0; i < did.MaxFailures; i++ {
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+	}
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+		t.Fatalf("new password did not lift the lock: %v", err)
 	}
 }

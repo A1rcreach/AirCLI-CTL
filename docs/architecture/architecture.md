@@ -528,7 +528,7 @@ graph LR
 | 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `port.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
 | CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/ctlservice`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
-| 身份模块 `app/identity` | 主体解析、自建口令库（argon2id）、委托令牌签发与吊销 | 表 `identity_passwords`、`identity_sessions` |
+| 身份模块 `app/identity` | 主体解析、自建账号库（argon2id 口令、TOTP 第二因素、登录锁定）、委托令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |
 | 凭据模块 `app/secret` | `secret://` 引用的存与取（systemd-creds 加密、`LoadCredentialEncrypted` 交付） | 只存取，不做签名、出示或验证 |
 | `__credexec` | 组合根的隐藏角色：服务启动时读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 规则注入后 `execve` 目标程序 | 只是凭据模块交付链的最后一步（把文件形态的凭据变成环境变量或参数），不参与认证，也不是链路凭证 |
 
@@ -536,7 +536,9 @@ graph LR
 
 **拍板结果（本项按此实现）**：
 
-1. **自建认证**：密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`），存在身份模块自己的用户库 `identity_passwords`。用户名单仍是主机账号：只有存在的主机账号才能设密码和登录。不依赖任何外部认证程序。设密码：`airctl identity passwd [USER]`（本人或管理员；至少 12 个字符；设完后该用户所有会话立即失效）。
+1. **自建认证**：密码用 argon2id（`adapter/argon2id`，64 MiB、t=3、p=2，PHC 串，盐取自 `port.IDs`），存在身份模块自己的账号库 `identity_accounts`。用户名单仍是主机账号：只有存在的主机账号才能设密码和登录。不依赖任何外部认证程序。设密码：`airctl identity passwd [USER]`（本人或管理员；至少 12 个字符；设完后该用户所有会话立即失效）。
+   - **第二因素（TOTP，RFC 6238）**：默认关闭，用户自助绑定与解除。`airctl identity totp begin` 生成 160 位密钥（`port.IDs` 随机源），作为"待绑定"存入账号并只显示这一次（base32 与 `otpauth://` URI）；`identity totp confirm CODE` 用这把新密钥校验通过一个验证码后才生效，生效前登录不受影响。参数：HMAC-SHA1、30 秒步长、6 位、前后各容忍 1 步；每个验证码只能用一次（记录最后一次接受的步数）。登录时口令和验证码一起校验，失败的回答不区分是哪一项错。解除：本人须给出当前验证码（`identity totp disable --code`），管理员可直接解除任何人的（设备丢失）。**密钥保护**：只存在守护进程独占的数据库里（库文件 root 0600、所在目录 0700），不出现在审计、日志、journal 计划里（参数标记为敏感、审计前脱敏）；没有另行加密——能读这个库的只有 root，而 root 本来就能改库。
+   - **登录限速与锁定**：同一账号连续失败 5 次（`domain/identity.MaxFailures`）锁定 15 分钟（`LockFor`），锁定期间口令正确也拒绝，并告知锁到何时；登录成功清零计数；管理员用 `identity passwd` 重设口令会同时解除锁定。
 2. **委托令牌**：`identity.login` 只接受 CTL 服务账号（`web.delegate_user`）的连接；校验口令后签发随机令牌，绑定用户名与过期时间（`web.session_ttl_seconds`，300～604800）。只有运维组（`ops_group`）里、uid ≥ 1000、有登录 shell 的账号可被委托；root 与系统账号永远不能经网页登录。每个请求带令牌，守护进程按令牌逐请求解析主体。委托连接总数上限 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限。
 3. **会话吊销**：身份模块订阅账户事件（事件总线上的观察者），`user.deleted` 与 `user.disable` 立即删除该账户所有会话；删账户同时删口令。过期会话由调度器定时清扫。
 4. **CTL 服务 → 守护进程这一跳的互信**：同一个抽象两种实现。守护进程侧是 `daemon.Admission`（`PeerCredAdmission`、`SharedSecretAdmission`），CTL 服务侧是 `ctlservice.Link`（`UnixLink`、`SharedSecretLink`，由 `NewLink` 按配置构造）。

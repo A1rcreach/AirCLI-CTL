@@ -524,3 +524,38 @@ func (e *env) systemCmd() *cobra.Command {
 		}})
 	return group("system", "airctl itself: link key", group("link", "the TCP links' shared key", status, rotate))
 }
+
+// totpCmd binds and removes the TOTP second factor of a web account.
+func (e *env) totpCmd() *cobra.Command {
+	begin := &cobra.Command{Use: "begin", Short: "start binding a TOTP second factor to your own web account (shows the secret once)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.TOTPBeginResult
+			if err := e.confirm("start binding a second factor? The secret is shown once."); err != nil {
+				return err
+			}
+			return e.call(api.OpIdentityTOTPBegin, api.Empty{}, &r, func() {
+				fmt.Fprintf(e.out, "secret %s\n%s\nconfirm with: airctl identity totp confirm CODE\n", r.Secret, r.URI)
+			})
+		}}
+	confirm := &cobra.Command{Use: "confirm CODE", Short: "finish binding with the first code from your authenticator", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityTOTPConfirm, api.TOTPCodeParams{Code: a[0]}, "bind the second factor?")
+		}}
+	var code string
+	disable := &cobra.Command{Use: "disable [USER]", Short: "remove a second factor (your own with --code; an administrator for anyone)", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			user := ""
+			if len(a) == 1 {
+				user = a[0]
+			} else {
+				var who api.WhoamiResult
+				if err := e.call(api.OpIdentityWhoami, api.Empty{}, &who, func() {}); err != nil {
+					return err
+				}
+				user = who.User
+			}
+			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{User: user, Code: code}, fmt.Sprintf("remove the second factor of %s?", user))
+		}}
+	disable.Flags().StringVar(&code, "code", "", "a current code (required for your own account unless you are an administrator)")
+	return group("totp", "TOTP second factor of web accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
+}

@@ -22,7 +22,7 @@
       ],
       "z": 0,
       "packages": 3,
-      "loc": 1406
+      "loc": 1445
     },
     {
       "level": 1,
@@ -32,8 +32,8 @@
         "L1 领域底座"
       ],
       "z": 90,
-      "packages": 14,
-      "loc": 3040
+      "packages": 15,
+      "loc": 3143
     },
     {
       "level": 2,
@@ -43,7 +43,7 @@
       ],
       "z": 180,
       "packages": 1,
-      "loc": 936
+      "loc": 951
     },
     {
       "level": 3,
@@ -54,7 +54,7 @@
       ],
       "z": 270,
       "packages": 34,
-      "loc": 6337
+      "loc": 6343
     },
     {
       "level": 4,
@@ -68,7 +68,7 @@
       ],
       "z": 360,
       "packages": 21,
-      "loc": 10216
+      "loc": 10342
     },
     {
       "level": 5,
@@ -88,7 +88,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 2311
+      "loc": 2350
     },
     {
       "level": 7,
@@ -558,7 +558,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 1362,
+      "loc": 1368,
       "testLoc": 229,
       "files": [
         {
@@ -571,7 +571,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 1032
+          "loc": 1038
         }
       ],
       "external": [
@@ -745,8 +745,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 1190,
-      "testLoc": 79,
+      "loc": 1229,
+      "testLoc": 84,
       "files": [
         {
           "name": "gateway.go",
@@ -754,7 +754,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 47
+          "loc": 83
         },
         {
           "name": "link.go",
@@ -762,7 +762,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 898
+          "loc": 901
         },
         {
           "name": "wire.go",
@@ -952,15 +952,15 @@
       "group": "app",
       "module": "app/identity",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 294,
-      "testLoc": 138,
+      "loc": 420,
+      "testLoc": 223,
       "files": [
         {
           "name": "identity.go",
-          "loc": 294
+          "loc": 420
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 3,
       "x": -71.9,
       "y": 110.7,
@@ -1432,12 +1432,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 1535,
+      "loc": 1574,
       "testLoc": 119,
       "files": [
         {
           "name": "commands.go",
-          "loc": 526
+          "loc": 561
         },
         {
           "name": "monitor.go",
@@ -1461,7 +1461,7 @@
         },
         {
           "name": "service.go",
-          "loc": 328
+          "loc": 332
         }
       ],
       "external": [
@@ -1563,8 +1563,8 @@
       ],
       "imports": 1,
       "importedBy": 23,
-      "x": 87.7,
-      "y": 37.1,
+      "x": 94.4,
+      "y": 39.9,
       "z": 102
     },
     {
@@ -1585,8 +1585,8 @@
       ],
       "imports": 2,
       "importedBy": 11,
-      "x": 60.4,
-      "y": 73.6,
+      "x": 67.7,
+      "y": 76.9,
       "z": 102
     },
     {
@@ -1607,8 +1607,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 19.3,
-      "y": 93.2,
+      "x": 27.7,
+      "y": 98.7,
       "z": 102
     },
     {
@@ -1629,8 +1629,30 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -26.2,
-      "y": 91.5,
+      "x": -17.9,
+      "y": 100.9,
+      "z": 102
+    },
+    {
+      "id": "internal/domain/identity",
+      "layer": "L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "domain",
+      "module": "domain/identity",
+      "doc": "Package identity is the pure part of the own account store: TOTP second factors (RFC 6238) and the login lockout rule.",
+      "loc": 103,
+      "testLoc": 61,
+      "files": [
+        {
+          "name": "identity.go",
+          "loc": 103
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": -59.9,
+      "y": 83.2,
       "z": 102
     },
     {
@@ -1651,8 +1673,8 @@
       ],
       "imports": 0,
       "importedBy": 9,
-      "x": -65.7,
-      "y": 68.8,
+      "x": -90.1,
+      "y": 48.9,
       "z": 102
     },
     {
@@ -1677,8 +1699,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -90.2,
-      "y": 30.4,
+      "x": -102.4,
+      "y": 5,
       "z": 102
     },
     {
@@ -1699,8 +1721,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": -94,
-      "y": -15,
+      "x": -94.4,
+      "y": -39.9,
       "z": 102
     },
     {
@@ -1721,8 +1743,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -76.2,
-      "y": -57,
+      "x": -67.7,
+      "y": -76.9,
       "z": 102
     },
     {
@@ -1743,8 +1765,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -41,
-      "y": -85.9,
+      "x": -27.7,
+      "y": -98.7,
       "z": 102
     },
     {
@@ -1777,8 +1799,8 @@
       ],
       "imports": 2,
       "importedBy": 21,
-      "x": 3.6,
-      "y": -95.1,
+      "x": 17.9,
+      "y": -100.9,
       "z": 102
     },
     {
@@ -1799,8 +1821,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 47.4,
-      "y": -82.6,
+      "x": 59.9,
+      "y": -83.2,
       "z": 102
     },
     {
@@ -1821,8 +1843,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 80.3,
-      "y": -51.1,
+      "x": 90.1,
+      "y": -48.9,
       "z": 102
     },
     {
@@ -1843,8 +1865,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 94.8,
-      "y": -7.9,
+      "x": 102.4,
+      "y": -5,
       "z": 102
     },
     {
@@ -1921,7 +1943,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 936,
+      "loc": 951,
       "testLoc": 0,
       "files": [
         {
@@ -1962,7 +1984,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 33
+          "loc": 48
         },
         {
           "name": "ids.go",
@@ -3069,6 +3091,10 @@
     },
     {
       "from": "internal/app/identity",
+      "to": "internal/domain/identity"
+    },
+    {
+      "from": "internal/app/identity",
       "to": "internal/domain/validate"
     },
     {
@@ -3921,10 +3947,10 @@
     }
   ],
   "stats": {
-    "packages": 87,
-    "loc": 28308,
-    "testLoc": 6412,
-    "edges": 378,
+    "packages": 88,
+    "loc": 28636,
+    "testLoc": 6563,
+    "edges": 379,
     "violations": 0,
     "unassigned": 0
   }

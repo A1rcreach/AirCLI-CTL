@@ -87,10 +87,10 @@ func (e *env) secretCmd() *cobra.Command {
 	var fromStdin bool
 	var note string
 	value := func(name string, op api.Op, prompt string) error {
-		if fromStdin && op == api.OpSecretRotate && !e.yes {
+		if fromStdin && !e.yes {
 			return usagef("--from-stdin needs --yes (stdin carries the value)")
 		}
-		if op == api.OpSecretRotate && !fromStdin {
+		if !fromStdin {
 			if err := e.confirm(prompt); err != nil {
 				return err
 			}
@@ -106,7 +106,9 @@ func (e *env) secretCmd() *cobra.Command {
 		return e.write(op, api.SecretSetParams{Name: name, Value: v, Note: note}, "")
 	}
 	set := e.yesFlag(&cobra.Command{Use: "set NAME", Short: "store a new secret (value from the terminal or --from-stdin, never an argument)", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error { return value(a[0], api.OpSecretSet, "") }})
+		RunE: func(_ *cobra.Command, a []string) error {
+			return value(a[0], api.OpSecretSet, fmt.Sprintf("store the new secret %s?", a[0]))
+		}})
 	rotate := e.yesFlag(&cobra.Command{Use: "rotate NAME", Short: "store a new version and restart every installed service using it", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return value(a[0], api.OpSecretRotate, fmt.Sprintf("rotate %s and restart the services using it?", a[0]))

@@ -614,7 +614,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-70` 卸载勾选是否重启 | 条目 12；7.1 | `internal/control/app/service/lifecycle.go`（`service.uninstall {name, restart}`）；`internal/cli/service.go`（`--restart`/`--no-restart` 与终端提问）；i18n `cli.cmd.airctl.service.uninstall`、`cli.service.uninstall.*` | “收编单元卸载总是重启”的代码与文案 | `TestUninstallRestartChoice`（CTL 单元）、world `TestUninstallAdoptedRestartChoice`（MainPID 变或不变、缺选择时 `AIR-INVALID`）；harness `TestF_SVC_5_AdoptOverridesWithDropIn`（非终端缺参数退出码 2，`--restart` 后 MainPID 变）、`TestSEC_C2_VendorUnitNeverWritten`（`--no-restart` 后 MainPID 不变） | 已完成 |
-| `T-71` CLI 统一 Y/N（验证与保留） | 条目 6；7.2 | `internal/cli/commands.go`、`remote.go` | 任何“输入操作名”的确认 | `internal/cli/ops_test.go` 新增 `TestEveryWriteOpPromptsYN`（本地与远程） |
+| `T-71` CLI 统一 Y/N | 条目 6；7.2 | `internal/cli/commands.go`、`secret.go`；本地与 `--remote` 共用同一套命令与 `e.confirm` | 任何“输入操作名”的确认；`secret set` 不经确认直接写入 | `cmd/airctl/confirm_test.go` `TestEveryWriteOpPromptsYN`：控制面每个写操作的命令（本地与 `--remote`）在发送前问 `[y/N]`，回答非 y 时什么都不发；先读后问的（预览 dry_run、读当前状态）停在第一次读取；不提问的只有会话登录/登出、标记自己的通知已读/未读，以及必须显式 `--yes` 的 `sshkey generate`；`--from-stdin` 时 stdin 承载值，确认只能用 `--yes` | 已完成 |
 | `T-72` 网页两档与只读（验证与保留，迁到控制面） | 条目 6；7.2 | `internal/app/module/op.go`（`Confirm`）、`internal/app/dispatch/dispatch.go` 的校验 → 控制面；契约导出确认档 | 守护进程分派器中的确认档与只读检查 | `TestConfirmTable`（`internal/testkit/world/confirm_test.go`）迁到控制面后通过；新增 `TestReadOnlyWebOnly`；契约里每个写操作都有确认档 |
 
 ### 15.7 证书模块（排期 ⑤ 之后、⑥ 之前，记为 ⑤′）

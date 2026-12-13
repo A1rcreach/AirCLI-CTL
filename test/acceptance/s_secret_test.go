@@ -123,7 +123,7 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 		}
 		outs = append(outs, r.Out, r.Err)
 	}
-	run(first+"\n", "secret", "set", "sec/token", "--from-stdin", "--note", "acceptance")
+	run(first+"\n", "secret", "set", "sec/token", "--from-stdin", "--note", "acceptance", "--yes")
 	cred := root + "/.system/state/secrets/sec/token/1.cred"
 	if m, o := stat(t, cred); m != 0o600 || o != "root:root" {
 		t.Fatalf("version file %o %s", m, o)

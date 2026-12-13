@@ -1,15 +1,15 @@
-# 守护进程 SPI 层设计
+# 守护进程 SPI 层
 
-> 日期：2026-12-12　分支：`security/privileged-broker`（本地，未推送）　状态：**设计，未实施**。起点是提交 `7e6c72a` 的代码。
+本文描述当前代码：守护进程（airctld）怎样经 SPI 碰机器、SPI 的边界由什么保证、默认实现 `host` 有哪些包，以及 CTL 服务与守护进程之间的请求格式。
 
-## 0. 结论先行
+## 0. 结论
 
-- **守护进程（airctld，root）只管机器。** 账号、会话、OIDC、角色权限、完整服务 spec、审批、凭据元数据、SSH 公钥元数据、网关站点、监控结论、通知和审计都归 CTL 服务。守护进程只留 8 张表：`meta`、`operations`、`owned`、`services`（瘦身）、`exec_log`、`events`、`fs_items`、`fs_scans`。
-- **SPI（服务提供者接口）是守护进程碰机器的唯一一层。** 它只有机器名词：文件、目录、unit、进程、端口、主机用户和组、凭据密文、反向代理配置、文件系统事件。SPI 的类型和名字里不出现任何业务概念。
-- **默认实现叫 `host`**，包在 `internal/host/*`，按封装的技术分子包，例如 `host/systemd`、`host/fs`。
-- **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的协调层写，SPI 实现不碰数据库。所以换掉一个实现，记账照样发生，不需要实现方配合。
-- **渲染在 CTL 服务。** CTL 服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。守护进程不懂业务 spec，但会用一条固定的“机器安全底线”检查渲染结果（`7.3）。
-- **只接两种调用方**：经链路准入的 CTL 服务，以及本机 root（应急通道）。授权只在 CTL 服务判断。链路 CA 和准入判断留在守护进程。
+- **守护进程（airctld，root）只管机器。** 账号、会话、OIDC、角色权限、完整服务 spec、审批、凭据元数据、SSH 公钥元数据、网关站点、监控结论、通知和审计都归 CTL 服务。守护进程只有 8 张表：`meta`、`operations`、`owned`、`services`、`exec_log`、`events`、`fs_items`、`fs_scans`。
+- **SPI（服务提供者接口，`internal/spi`）是守护进程碰机器的唯一一层。** 它只有机器名词：文件、目录、unit、进程、端口、主机用户和组、凭据密文、反向代理的管理接口、文件系统事件。SPI 只依赖 `fault` 和 `primitive/*`，它的类型都是自己的。
+- **默认实现是 `host`**，包在 `internal/host/*`，按封装的技术分子包（`host/systemd`、`host/files` 等，见第 4 节）；测试替身是 `testkit/hostfake`，和 `host` 跑同一套契约测试 `spi/spitest`。
+- **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的模块写，SPI 实现不碰数据库。换掉一个实现，记账照样发生。
+- **渲染在 CTL 服务。** CTL 服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。守护进程不懂业务 spec，但用一条固定的机器安全底线检查渲染结果（7.3）。
+- **只接两种调用方**：经链路准入的 CTL 服务（`ctl-link`），以及本机 root（`local-root`，应急通道）。授权只在 CTL 服务判断。链路 CA 和准入判断在守护进程。
 - **unit 名**：守护进程是 `airctld.socket`（socket 激活）与 `airctld.service`；CTL 服务是 `airctl.service`（守护进程配置 `web.ctl_unit` 的默认值）；内置网关是 `gateway-caddy.service`（`gateway.unit` 的默认值）。
 
 ---
@@ -23,9 +23,9 @@ flowchart TD
     CTL["CTL 服务<br/>（授权、业务数据、渲染）"] -->|链路：unix socket / TCP + 链路密钥 / 双向 TLS| ADM
     USER["本机非 root 用户<br/>airctl …"] -->|ctl.sock，SO_PEERCRED 识别账号| CTL
     ROOT["本机 root<br/>airctl …（机器侧请求、应急）"] -->|api.sock（0660 root:CTL 服务主组），SO_PEERCRED uid 0| ADM
-    ADM["L5 链路准入<br/>daemon.Admission"] --> DSP["L4.2 分派<br/>解码 · 机器安全底线 · 幂等键"]
-    DSP --> EL["exec_log<br/>先写后执行，哈希链；写不进就拒绝"]
-    EL --> OP["L4.1 意图处理 + 协调<br/>operations（撤销步骤、崩溃恢复）<br/>owned（期望摘要、渲染内容、偏差）<br/>events（发件箱）"]
+    ADM["L5 链路准入<br/>internal/daemon"] --> DSP["L4.2 分派 app/dispatch<br/>解码 · 机器安全底线 · 幂等键"]
+    DSP --> EL["exec_log（app/audit）<br/>先写后执行，哈希链；写不进就拒绝"]
+    EL --> OP["L4.1 模块<br/>app/plan（plan 执行器）· app/journal（operations）<br/>app/owned · app/event + app/outbox（events）<br/>app/monitor（fs_items、fs_scans）"]
     OP --> SPI["L2 SPI 接口<br/>internal/spi"]
     SPI --> HOST["L3b 默认实现 host/*<br/>（或测试替身 testkit/hostfake）"]
     HOST --> PRIM["L3a 原语<br/>execx · fsx · dbusx · inotify · procfs …"]
@@ -34,18 +34,21 @@ flowchart TD
 
 | 层 | 包 | 职责 | 可以 import |
 |---|---|---|---|
-| L0 | `internal/api`、`internal/fault` | 链路线协议：机器意图、结果、错误码；错误种类 | 只有标准库 |
-| L1 | `internal/domain/machine` | 纯规则：owned 对象模型、摘要、偏差判定、机器安全底线（drop-in 指令白名单、sshd 选项白名单、路径规则） | `fault` |
-| L2 | `internal/spi` | **SPI**：机器原语的接口和数据类型 | `fault` |
-| L2 | `internal/port` | 只剩 8 张表的仓库接口、`Store`、`Clock`、`IDs` | `domain/machine`、`fault` |
-| L3a | `internal/primitive/*` | 内核和总线的最薄封装（不变） | `fault` |
-| L3b | `internal/host/*` | SPI 的默认实现 | `spi`、`primitive/*`、`fault` |
-| L3b | `internal/adapter/sqlite` | 8 张表 | `port`、`domain/machine`、`fault` |
-| L4.1 | `internal/app/*` | 意图处理器和协调：`app/execlog`、`app/oplog`（原 journal）、`app/owned`、`app/outbox`、`app/fswatch`、`app/linkca`，以及按意图分的处理器（`app/unit`、`app/file`、`app/hostuser`、`app/cred`、`app/proxy`、`app/sshd`、`app/process`） | `api`、`domain/machine`、`port`、`spi`、`fault` |
-| L4.2 | `internal/app/dispatch` | 解码 → 底线检查 → exec_log 意图 → 处理器 → exec_log 结果 | 同上 + `app/execlog` |
-| L4.3 | `internal/app/wiring` | 组装、启动恢复、后台循环 | `app/*` |
+| L0 | `internal/api`、`internal/fault`、`internal/validate` 等 | 链路线协议（意图、结果、错误码）、错误种类、输入规则 | 标准库（`validate` 还有 `fault`） |
+| L1 | `internal/domain/*` | 纯规则：`domain/machine`（owned 对象、摘要、机器安全底线）、`domain/layout`（路径与模式）、`domain/access`（调用方）等 | L0 |
+| L2 | `internal/spi` | **SPI**：机器原语的接口和数据类型 | `fault`、`primitive/*` |
+| L2 | `internal/port` | 8 张表的仓库接口与 `Store` | `domain/*`、L0 |
+| L3a | `internal/primitive/*` | 内核和总线的最薄封装；`primitive/clock`、`primitive/ids` 是时钟和随机源 | `fault` |
+| L3b | `internal/host/*` | SPI 的默认实现 | `spi`、`primitive/*`、`fault`、`validate` |
+| L3b | `internal/adapter/sqlite`、`internal/adapter/snapshot` | 8 张表；本地安装与回滚用的快照 | `port`、`domain/*`、`primitive/*`、`fault` |
+| L4.0 | `app/module`、`app/journal`、`app/event` | 模块共享的调用约定、operations 状态机、事件流 | `port`、`spi`、`primitive/*`、`fault` |
+| L4.1 | `app/plan`、`app/owned`、`app/audit`、`app/outbox`、`app/monitor`、`app/observe`、`app/registry`、`app/sshd`、`app/system`、`app/linkca`、`app/install` | 意图执行、记账、只读请求、后台循环 | `api`、`domain/*`、`port`、`spi`、`primitive/clock`、`primitive/ids`、`fault` |
+| L4.2 | `app/dispatch` | 解码 → 底线检查 → exec_log 意图 → 模块 → exec_log 结果 | 同上 + L4.1 |
+| L4.3 | `app/wiring` | 组装、启动恢复、后台循环 | `app/*` |
 | L5 | `internal/daemon` | 监听、链路准入、帧 | `api`、`app/dispatch`、`app/wiring`、准入用到的原语 |
 | — | `cmd/airctl` | 组合根：选定每个 SPI 槽位的实现 | 全部 |
+
+层表在 `internal/archtest/layers.go`，`TestLayerTable` 和 `TestRepositoryFollowsArchitecture` 检查。
 
 ---
 
@@ -60,401 +63,61 @@ flowchart TD
 - 业务概念：账号、角色、权限、会话、令牌、OIDC、审计、通知、审批、策略、租户、站点（网关意义上的）。
 - 调用方身份：SPI 方法不收调用方，也不知道请求来自 CTL 服务还是本机 root。
 - 记账：SPI 不写 `exec_log`、`operations`、`owned`、`events`，也不 import 存储。
-- 渲染：SPI 收到的永远是渲染好的字节，例如 drop-in 的全文、Caddy 配置全文，不收业务 spec。
+- 领域规则：SPI 不 import `domain/*`。实现需要的领域规则由组合根注入（第 4 节），例如 `host/systemd` 的底座 unit 渲染与识别、`host/caddy` 的证书标记、`host/sshd` 的 drop-in 文件名。
+- 渲染：SPI 收到的永远是渲染好的字节，例如 drop-in 全文、Caddy 站点块，不收业务 spec。
 
 ### 2.3 用什么机制保证
 
-1. **archtest 规则 `spi-imports`**：`internal/spi` 只能 import 标准库和 `internal/fault`；`internal/host/**` 只能 import 标准库、`internal/spi`、`internal/primitive/**`、`internal/fault` 和层表里列出的第三方包。禁止 import `internal/api`、`internal/domain/**`、`internal/port`、`internal/app/**`、`database/sql` 和任何 SQLite 驱动。
-2. **archtest 规则 `spi-neutral`**：扫描 `internal/spi` 与 `internal/host/**` 的导出标识符、结构体字段名、字符串字面量和注释，出现这些词就报错（不分大小写，按单词边界匹配）：`account`、`role`、`permission`、`session`、`token`、`oidc`、`audit`、`notif`、`approv`、`policy`、`tenant`、`site`。规则在 `archtest/testdata` 里各带一个正例和一个反例。
-3. **archtest 规则 `spi-callers`**：只有 `internal/app/**` 里的意图处理器和协调包可以 import `internal/spi`；`internal/daemon`、`internal/cli`、`internal/control/server` 不行。这保证每次调用 SPI 都在分派和记账之后。
-4. **签名约束**：SPI 方法的参数和返回值只用 SPI 自己的类型和标准库类型，不出现 `any`。这样业务结构体塞不进来。
-5. **评审口径**：要往 SPI 加原语时，先回答 `2.1` 的判断标准；答不上来就放到 CTL 服务。
+archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例、在 `testdata/good` 有正例（`TestCheckerCatchesViolations`、`TestCheckerAllowsPermitted`）：
 
-### 2.4 公共类型与错误语义
+1. **`spi-imports`**：`internal/spi` 只 import `internal/fault` 和 `internal/primitive/*`；层表另外限定 `internal/host/*` 只 import `spi`、`primitive/*`、`fault` 和 `validate`。
+2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Approval`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`。
+3. **`spi-callers`**：只有组合根 `cmd`、测试世界 `internal/testkit/world`、验收测试 `test` 和 `host` 包自己的测试能 import `internal/host/*`；其余代码只经 `internal/spi` 的接口用机器。
+4. **`creds-open`**：`Creds.Open` 只能在链路 CA（`app/linkca`）、证书落位（`app/plan/placement.go`）、`host/creds` 与 `testkit/hostfake` 里调用。
+5. **评审口径**：要往 SPI 加原语时，先回答 2.1 的判断标准；答不上来就放到 CTL 服务。
 
-```go
-package spi
+### 2.4 错误语义
 
-// Owner is a numeric owner; names are resolved by Accounts beforehand.
-type Owner struct{ UID, GID uint32 }
+错误统一用 `fault` 种类，SPI 不定义自己的错误码；分派把种类映射成 `AIR-*` 码（`internal/api/wire.go`）：
 
-// Digest is the sha256 of content, hex.
-type Digest string
-```
-
-错误统一用 `fault` 种类，SPI 不定义自己的错误码：
-
-| 种类 | 含义 |
-|---|---|
-| `Invalid` | 参数不合法（相对路径、非法 unit 名、空 argv） |
-| `Unsafe` | 路径不在允许的根下、路径上有符号链接、属主或模式比规则宽 |
-| `NotFound` | 对象不存在（读、删除时；删除不存在的对象在幂等方法里不算错） |
-| `Conflict` | 前置条件不满足：现有内容的摘要与期望不符，或者对象已存在且不归 AirCreach 管 |
-| `Unit` | systemd 作业失败或超时 |
-| `Exec` | 外部程序非零退出或超时 |
-| `Unsupported` | 这个实现不提供该原语（例如 nohup 后端不能启停） |
-| 不带种类 | 内部错误，映射为 `AIR-INTERNAL` |
+| 种类 | 含义 | 错误码 |
+|---|---|---|
+| `Invalid` | 参数不合法（相对路径、非法 unit 名） | `AIR-INVALID` |
+| `Unsafe` | 路径不在允许的根下、路径上有符号链接、属主或模式比规则宽 | `AIR-UNSAFE` |
+| `NotFound` | 对象不存在 | `AIR-NOTFOUND` |
+| `Conflict` | 前置条件不满足：现有内容与期望不符，或对象已存在且不归 AirCreach 管 | `AIR-CONFLICT` |
+| `Unit` | systemd 作业失败或超时 | `AIR-UNIT` |
+| `Exec` | 外部程序非零退出或超时 | `AIR-EXEC` |
+| `Unsupported` | 这个实现不提供该原语（例如 nohup 后端不能启停） | `AIR-UNSUPPORTED` |
+| `NotInstalled` | 依赖的组件没装 | `AIR-NOT-INSTALLED` |
+| 不带种类 | 内部错误 | `AIR-INTERNAL` |
 
 ---
 
 ## 3. SPI 原语清单
 
-下表的“记账”一列说明协调层为这个原语写哪些表。SPI 实现本身一律不碰数据库。
+SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这个原语写哪些表。外部程序由实现经 `primitive/execx` 按固定 argv 执行（`os/exec` 只在 `execx` 里，archtest `exec` 规则），SPI 里没有通用的执行接口。
 
-| 接口 | 一句话 | 幂等 | 进 operations | 进 owned |
-|---|---|---|---|---|
-| `Exec` | 按固定 argv 执行一个程序，不经 shell | 否（看程序本身） | 只在作为某个改动的一步时 | 否 |
-| `Files` | 原子写、读、删文件和目录，带属主和模式，不跟随符号链接 | 写入和删除是幂等的 | 写和删：是（先备份旧内容作撤销步骤） | 写：是 |
-| `AsUser` | 以目标用户身份读写其家目录下的文件（authorized_keys 标记段） | 是 | 是 | 是（只记标记段） |
-| `Units` | 经 D-Bus 启停、重启、查状态、列出、监视 unit，daemon-reload，临时单元 | 启停和 reload 是；临时单元否 | 启停、重启：是 | 否 |
-| `UnitFiles` | 写和删某个 unit 的 drop-in 与底座 unit，校验 | 是 | 是 | 是 |
-| `Processes` | 按可执行文件找进程、读进程信息（nohup 后端的观测） | 是（只读） | 否 | 否 |
-| `Ports` | 列出监听中的端口及其进程 | 是（只读） | 否 | 否 |
-| `Accounts` | 查 passwd 和 group，建删主机用户和组，增减组成员，写 sudoers drop-in | 是 | 是 | 是（AirCreach 建的用户、组、sudoers 文件） |
-| `Creds` | systemd-creds 加密、校验、解密 | 加密否（每次密文不同），校验和解密是 | 否（写密文文件走 `Files`） | 否 |
-| `Sshd` | 校验 sshd 配置（含片段），重新加载 sshd | 是 | 重新加载：是 | 否（片段文件经 `Files` 记） |
-| `Proxy` | 经反向代理的管理接口校验和加载一份配置 | 是 | 加载：是 | 否（配置文件经 `Files` 记） |
-| `TreeWatch` | 监视一棵目录树浅层的变化（inotify） | 是（只读） | 否 | 否 |
-| `TreeScan` | 有界地遍历一棵目录树，返回条目快照 | 是（只读） | 否 | 否 |
-| `Containers` | 读运行中容器的挂载点（扫描时把容器内路径归到容器） | 是（只读） | 否 | 否 |
-| `Packages` | 查询已装的包、经临时单元安装包 | 查询是；安装否 | 安装：是 | 否 |
-| `Anchor` | 把 exec_log 的链头写进系统日志（journald） | 否 | 否 | 否 |
+| 接口（`internal/spi`） | 方法 | 默认实现 | 记账 |
+|---|---|---|---|
+| `Files` | `ReadFile`、`Stat`、`WriteFile`、`CreateExcl`、`OpenCreate`、`Rename`、`SetOwnerMode`、`Remove`、`RemoveEmptyDir`、`RemoveTree`、`EnsureDir`、`Exists`、`List`、`Symlink`、`Lstat`、`AssertSealedChain`、`AssertSealedTree`：原子写，带属主和模式，路径上不跟随符号链接，只改允许的根 | `host/files` | 写和删前模块先记撤销步骤（operations），提交时更新 owned |
+| `Dropped` | `ReadKeys`、`WriteKeys`、`Tar`：降权到目标用户读写 authorized_keys、打包服务目录 | `host/useras` | `ssh.keys.*` 记撤销步骤；`service.backup` 只读 |
+| `Units` = `UnitControl` + `UnitObserver` + `TransientRunner` | 经 D-Bus 启停、重启、启用、禁用、`DaemonReload`、查状态、列出、监视；`RunTransient` 跑临时单元 | `host/systemd` | 启停、重启记撤销步骤 |
+| `UnitFiles` | `Dir`、`DropInPath`、`Read`、`Write`、`Remove`、`Verify`、`Logs`：airctl 的 drop-in 与底座 unit | `host/systemd` | 撤销步骤 + owned |
+| `Backends` / `Backend` | `For(kind)`；`Kind`、`Observe(Target)`、`Logs`：服务后端的观测；集合是 `spi.BackendSet` | `host/systemd`（`systemd`）、`host/nohup`（`nohup`） | 只读 |
+| `Processes`、`Ports` | `Process`、`Listeners`、`All`、`Paths`；`Listening` | `host/proc` | 只读 |
+| `Accounts` = `Directory` + `UserAdmin` + `GroupAdmin` + `Sudoers` | 查 passwd 和 group，建删主机用户和组，改 shell，增减组成员，写删 sudoers drop-in | `host/passwd` | 撤销步骤 + owned |
+| `Creds` | `Encrypt`、`Check`、`Open`、`KeyMode`：systemd-creds，明文只走 stdin 和 stdout | `host/creds` | 密文文件经 `Files` 记 |
+| `Sshd` | `DropInPath`、`Test`、`Effective`：sshd 片段位置、`sshd -t`、生效配置 | `host/sshd` | 片段经 `Files` 记；重新加载经 `Units` |
+| `KeyGen` | `Generate`：生成密钥对，私钥不出 root 目录 | `host/sshkeygen` | `ssh.keys.generate` 记撤销步骤 |
+| `Proxy` | `Startup`、`Compose`、`Validate`（`/adapt`）、`Load`（`/load`）、`ConfigPath`、`Install`：反向代理的管理接口 | `host/caddy` | 配置文件经撤销步骤记 |
+| `TreeWatcher`、`TreeScanner` | `Watch`；`Items`、`Walk`、`Lstat`：监视和有界遍历目录树 | `host/fswatch` | `fs_items`、`fs_scans`（`app/monitor`） |
+| `Containers`、`ContainerMounts` | `Running`；`Mounts` | `host/docker` | 只读 |
+| `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
+| `Anchor` | `Write(AnchorRecord)`：把 exec_log 链头写进 journald | `host/journald` | — |
+| `LinkKeys` | `Status`、`FileVersion`、`Rotate`：链路密钥与链路证书文件 | `host/linkfiles` | `app/linkca` 用 |
 
-下面逐个给签名草案。
-
-### 3.1 Exec：执行命令
-
-```go
-// Command is a fixed argv run without a shell.
-type Command struct {
-	Path    string        // absolute path of the program
-	Args    []string      // argv[1:]
-	Env     []string      // KEY=VALUE, the whole environment (nothing inherited)
-	Stdin   []byte        // optional; never logged
-	Timeout time.Duration // 0 = 30s; the process group is killed on expiry
-	As      *Owner        // nil = root; otherwise setuid/setgid before exec (uid/gid 0 refused)
-}
-
-type Output struct {
-	Code   int
-	Stdout []byte // capped at 1 MiB
-	Stderr []byte // capped at 64 KiB
-}
-
-type Exec interface {
-	Run(ctx context.Context, c Command) (Output, error)
-}
-```
-
-- 输入：绝对路径的程序、完整 argv、完整环境。没有 shell，没有 `-c`，也没有命令字符串拼接。
-- 输出：退出码和截断后的输出。非零退出码返回 `Exec` 错误，`Output` 照样填好。
-- 实现只能是 `host/exec`，它是 `primitive/execx` 的薄壳。`os/exec` 只在 `execx` 里（现有的 `exec` 规则不变）。
-- 记账：协调层在 `exec_log` 记程序路径、argv 的 sha256 和退出码，不记 stdin 和环境的值。
-
-### 3.2 Files：文件和目录
-
-```go
-type FileInfo struct {
-	Owner
-	Mode  uint32 // permission bits incl. setuid/setgid/sticky
-	IsDir bool
-	Size  int64
-}
-
-type Write struct {
-	Path   string
-	Data   []byte
-	Mode   uint32
-	Owner  Owner
-	Expect Digest // "" = any current content; otherwise the current content must match (CAS)
-}
-
-type Files interface {
-	// Write replaces Path atomically (temp file in the same directory, fsync, rename).
-	Write(ctx context.Context, w Write) (Digest, error)
-	Read(ctx context.Context, path string, max int64) ([]byte, FileInfo, error)
-	Stat(ctx context.Context, path string) (FileInfo, error)
-	// Remove deletes a file; a missing file is not an error.
-	Remove(ctx context.Context, path string, expect Digest) error
-	// EnsureDir creates or tightens a directory; the parent must exist.
-	EnsureDir(ctx context.Context, path string, mode uint32, o Owner) error
-	RemoveEmptyDir(ctx context.Context, path string) error
-	List(ctx context.Context, dir string) ([]string, error)
-	Symlink(ctx context.Context, target, link string) error
-}
-```
-
-- 每条路径都在允许的根下（`/aircreach`、unit 目录、sshd 片段目录、`/etc/sudoers.d`、代理配置目录、链路凭据目录、证书目录），逐段用 openat2 `RESOLVE_NO_SYMLINKS` 打开，不跟随符号链接，否则返回 `Unsafe`。
-- `Expect` 让协调层做比较并交换：只覆盖它上次写过的那份内容。外面有人改过，就返回 `Conflict`，并把偏差记到 owned 的偏差状态里。
-- 幂等：同样的内容、属主和模式再写一次，结果不变。返回的摘要用来更新 owned。
-- 记账：写和删之前，协调层先把旧内容备份成 operations 的撤销步骤，成功后在同一事务里更新 owned。
-
-### 3.3 AsUser：以用户身份读写
-
-```go
-type AsUser interface {
-	// ReadSegment returns the lines between the begin and end markers of
-	// file under the user's home ("" and false when there is no segment).
-	ReadSegment(ctx context.Context, u Owner, home, file, marker string) (string, bool, error)
-	// WriteSegment replaces only that segment; lines outside it are kept byte for byte.
-	WriteSegment(ctx context.Context, u Owner, home, file, marker, content string) error
-}
-```
-
-- 实现：`host/useras`（原 `host/useras`）。重新执行自身，setuid 到目标用户再动文件，拒绝 uid/gid 0，路径不跟随符号链接。
-- authorized_keys 里只有标记圈出的那一段归 AirCreach，段外的行一个字节都不改。owned 记的是这一段的摘要和内容。
-
-### 3.4 Units 与 UnitFiles：进程和服务
-
-```go
-type JobResult string // "done", "failed", "timeout", "canceled", "dependency", "skipped"
-
-type UnitStatus struct {
-	Name, Load, Active, Sub string
-	MainPID                 uint32
-	Restarts                uint32
-	FragmentPath            string
-	DropIns                 []string
-}
-
-type UnitEvent struct{ Unit, Active, Sub string }
-
-type Units interface {
-	DaemonReload(ctx context.Context) error
-	Start(ctx context.Context, unit string) (JobResult, error)
-	Stop(ctx context.Context, unit string) (JobResult, error)
-	Restart(ctx context.Context, unit string) (JobResult, error)
-	Enable(ctx context.Context, unit string) error
-	Disable(ctx context.Context, unit string) error
-	Status(ctx context.Context, unit string) (UnitStatus, error)
-	List(ctx context.Context, pattern string) ([]UnitStatus, error)
-	Watch(ctx context.Context, units []string) (<-chan UnitEvent, error)
-	RunTransient(ctx context.Context, name string, c Command) (JobResult, int, error)
-}
-
-type UnitFiles interface {
-	// WriteDropIn writes <dir>/<unit>.d/50-airctl.conf; with base it also
-	// writes a minimal base unit when the unit has no fragment of its own.
-	WriteDropIn(ctx context.Context, unit string, content []byte, base bool) (Digest, error)
-	ReadDropIn(ctx context.Context, unit string) ([]byte, error)
-	// Remove deletes the drop-in (and the base unit if it is airctl's); vendor units are never touched.
-	Remove(ctx context.Context, unit string) error
-	// Verify checks the fragment with the drop-in applied (systemd-analyze verify through Exec).
-	Verify(ctx context.Context, unit string, content []byte) error
-}
-```
-
-- 只走 D-Bus（`org.freedesktop.systemd1`），不解析 systemctl 的文本输出。
-- 启停、重启、`DaemonReload` 是幂等的：已经在跑的 unit 再 `Start` 返回 `done`。
-- 后端（服务怎么跑）是一个可选的槽位：`systemd` 后端用 `Units` + `UnitFiles`；`nohup` 后端只观测，`Start`、`Stop` 返回 `Unsupported`，用 `Processes` 按可执行文件找进程。
-- 记账：启停和重启进 operations（失败时恢复成原来的状态）；drop-in 和底座 unit 进 owned，类型分别是 `dropin`、`base-unit`。
-
-### 3.5 Processes 与 Ports：读运行状态
-
-```go
-type Process struct {
-	PID, PPID uint32
-	Owner
-	Exe     string
-	Cmdline []string // values of arguments are not logged
-	Unit    string   // the systemd unit of its cgroup, "" if none
-}
-
-type Listener struct {
-	Proto string // "tcp", "udp"
-	Addr  string // address:port
-	PID   uint32
-}
-
-type Processes interface {
-	ByExe(ctx context.Context, exe string) ([]Process, error)
-	Get(ctx context.Context, pid uint32) (Process, error)
-}
-
-type Ports interface {
-	Listening(ctx context.Context) ([]Listener, error)
-	// Probe reports whether something accepts connections on addr (loopback only).
-	Probe(ctx context.Context, addr string, timeout time.Duration) (bool, error)
-}
-```
-
-只读，幂等，不记 operations 和 owned。实现是 `host/proc`（`/proc` 解析，原 `host/proc`）。
-
-### 3.6 Accounts：主机用户和组
-
-```go
-type User struct {
-	Name  string
-	UID   uint32
-	GID   uint32
-	Home  string
-	Shell string
-}
-
-type Group struct {
-	Name    string
-	GID     uint32
-	Members []string
-}
-
-type NewUser struct {
-	Name, Group, Home, Shell string
-	System                   bool // nologin system account
-}
-
-type Accounts interface {
-	LookupUser(ctx context.Context, name string) (User, error)
-	LookupUID(ctx context.Context, uid uint32) (User, error)
-	LookupGroup(ctx context.Context, name string) (Group, error)
-	CreateUser(ctx context.Context, u NewUser) (User, error) // Conflict if it exists
-	DeleteUser(ctx context.Context, name string) error         // missing = not an error
-	CreateGroup(ctx context.Context, name string) (Group, error)
-	DeleteGroup(ctx context.Context, name string) error
-	SetMember(ctx context.Context, group, user string, member bool) error
-	// WriteSudoers writes /etc/sudoers.d/airctl-<user> after visudo -c; empty content removes it.
-	WriteSudoers(ctx context.Context, user string, content []byte) error
-}
-```
-
-- 实现：`host/passwd`（原 `host/passwd`，经 `Exec` 调 useradd、groupadd 等，读 `/etc/passwd` 和 `/etc/group`）。
-- `CreateUser` 对已存在的用户返回 `Conflict`，协调层再看 owned：是 AirCreach 自己建的就当成功，不是就拒绝，不会把外人的账号认领过来。
-- 记账：建删用户、组和 sudoers 文件都进 operations 和 owned（类型 `host-user`、`host-group`、`sudoers`）。
-
-### 3.7 Creds：凭据加密
-
-```go
-type Creds interface {
-	// Seal encrypts plaintext for systemd (bound to the host key); name is
-	// the credential name LoadCredentialEncrypted will use.
-	Seal(ctx context.Context, name string, plaintext []byte) ([]byte, error)
-	// Check proves ciphertext decrypts on this host without returning the value.
-	Check(ctx context.Context, name string, ciphertext []byte) error
-	// Open decrypts. Only the daemon's own material uses it (the link CA key).
-	Open(ctx context.Context, name string, ciphertext []byte) ([]byte, error)
-}
-```
-
-- 实现：`host/creds`（原 `host/creds`，经 `Exec` 调 `systemd-creds`，明文只走 stdin 和 stdout）。
-- 密文写到哪里是另一个动作：协调层拿到密文后用 `Files.Write` 写到 `state/creds/<服务>/<名字>.cred`（root 0600），这一步进 owned（类型 `cred-file`）。证书私钥同样处理（类型 `cert-file`）。
-- CTL 服务的主密钥也经 `Seal` 封存：意图 `cred.seal`（target `airctl/ctl-master`，轮换时 `airctl/ctl-master-next`，`Generate` 让守护进程生成随机字节、明文不出守护进程）写到 `<state>/creds/airctl/ctl-master.cred`，CTL unit 的 drop-in 用 `LoadCredentialEncrypted=ctl-master:<密文路径>` 交付，CTL 服务从 `$CREDENTIALS_DIRECTORY` 读到明文。守护进程从不解开它。
-- `Open` 只给守护进程自己的链路 CA 私钥用。archtest 规则 `creds-open` 只允许 `app/linkca` 调用它。
-
-### 3.8 Sshd：sshd 配置
-
-```go
-type Sshd interface {
-	// Check runs sshd -t over the main configuration with its fragments.
-	Check(ctx context.Context) error
-	Reload(ctx context.Context) error // ReloadOrRestart of the ssh unit over D-Bus
-}
-```
-
-片段文件本身经 `Files.Write` 写进 sshd 片段目录（owned 类型 `sshd-fragment`）。处理器按“写片段 → `Check` → 失败就用撤销步骤恢复 → `Reload`”的顺序走，这些步骤都进 operations。
-
-### 3.9 Proxy：反向代理管理接口
-
-```go
-type Proxy interface {
-	// Validate asks the proxy to parse conf without loading it.
-	Validate(ctx context.Context, conf []byte) error
-	// Load makes conf live without restarting the proxy.
-	Load(ctx context.Context, conf []byte) error
-}
-```
-
-- 默认实现：`host/caddy`，只剩管理接口客户端（admin unix socket 上的 `POST /adapt` 和 `POST /load`）。把站点渲染成配置的代码搬到 CTL 服务。
-- 配置文件经 `Files.Write` 落盘（owned 类型 `proxy-config`）。`Load` 进 operations：加载失败时恢复旧文件，再把旧配置加载回去。
-- 接口名用中性的 `Proxy`，以后换别的反向代理只是换实现。
-
-### 3.10 TreeWatch、TreeScan、Containers：文件系统监控
-
-```go
-type TreeEvent struct {
-	Path string
-	Op   string // "create", "remove", "write", "rename", "attrib", "overflow"
-}
-
-type TreeWatch interface {
-	// Watch follows root and its first two levels until ctx ends.
-	Watch(ctx context.Context, root string, depth int) (<-chan TreeEvent, error)
-}
-
-type ScanLimits struct {
-	MaxDepth   int
-	MaxEntries int
-	Timeout    time.Duration
-}
-
-type Entry struct {
-	Path string
-	FileInfo
-	MTime int64
-}
-
-type TreeScan interface {
-	Scan(ctx context.Context, root string, lim ScanLimits) ([]Entry, bool, error) // bool = truncated
-}
-
-type Containers interface {
-	// Mounts maps host paths to the running containers that mount them.
-	Mounts(ctx context.Context) (map[string][]string, error)
-}
-```
-
-- 实现：`host/fswatch`（合并原 `host/fswatch` 和 `host/fswatch`，用 `primitive/inotify` 与 `primitive/dirwalk`），`host/docker`（原 `host/docker`）。
-- 结果由协调层 `app/fswatch` 写进 `fs_items`、`fs_scans`，变化以事件发到 `events`。哪些条目算“未登记”、要不要提醒，由 CTL 服务判断。
-
-### 3.11 Packages 与 Anchor
-
-```go
-type Packages interface {
-	Installed(ctx context.Context, name string) (version string, ok bool, err error)
-	// Install runs the package manager as a transient unit (Units.RunTransient).
-	Install(ctx context.Context, names []string) (JobResult, int, error)
-}
-
-type Anchor interface {
-	// Write records the chain head in the system log.
-	Write(ctx context.Context, seq int64, head Digest) error
-}
-```
-
-实现：`host/packages`（合并原 `host/packages` 与 `apt.install` 的临时单元调用），`host/journald`（原 `host/journald`）。`Anchor` 只给 `app/execlog` 用。
-
-### 3.12 SPI 集合
-
-```go
-// Set is every SPI slot the daemon uses; the composition root fills it.
-type Set struct {
-	Exec       Exec
-	Files      Files
-	AsUser     AsUser
-	Units      Units
-	UnitFiles  UnitFiles
-	Backends   map[string]Backend // "systemd", "nohup"
-	Processes  Processes
-	Ports      Ports
-	Accounts   Accounts
-	Creds      Creds
-	Sshd       Sshd
-	Proxy      Proxy // nil = no proxy configured
-	TreeWatch  TreeWatch
-	TreeScan   TreeScan
-	Containers Containers
-	Packages   Packages
-	Anchor     Anchor
-}
-
-// Backend is how a service runs: started and observed through units, or
-// observed only (nohup).
-type Backend interface {
-	Name() string
-	Start(ctx context.Context, unit string) (JobResult, error)
-	Stop(ctx context.Context, unit string) (JobResult, error)
-	Restart(ctx context.Context, unit string) (JobResult, error)
-	Observe(ctx context.Context, target string) (UnitStatus, error)
-}
-```
+接口的完整签名和注释在 `internal/spi` 的源码里（`go doc ./internal/spi`）。
 
 ---
 
@@ -462,40 +125,29 @@ type Backend interface {
 
 ### 4.1 为什么叫 host
 
-它就是“这台机器本身”。名字不带产品名，也不带 systemd、Caddy 这些技术名，技术名只出现在子包上（例如 `host/systemd`）。测试替身叫 `testkit/hostfake`，和它对称。
+它就是“这台机器本身”。名字不带产品名，也不带 systemd、Caddy 这些技术名，技术名只出现在子包上（例如 `host/systemd`）。
 
-### 4.2 现有包怎么变
+### 4.2 包一览
 
-| 现在 | 以后 | 说明 |
+| 包 | 实现 | 说明 |
 |---|---|---|
-| `primitive/*` | 不变 | `execx`、`fsx`、`dbusx`、`inotify`、`procfs`、`dirwalk`、`keyring`、`peercred`、`retry` |
-| `adapter/file` | `host/fs` | 实现 `Files`；允许的根列表改由组合根按配置给 |
-| `adapter/privdrop` | `host/useras` | 实现 `AsUser`；`__privdrop` 子进程入口不变 |
-| `adapter/systemdbus` + `adapter/unitfile` | `host/systemd` | 合并成一个包，同时实现 `Units` 和 `UnitFiles` |
-| `adapter/backend/systemd`、`adapter/backend/nohup`、`adapter/backend`（注册表） | `host/systemd`（systemd 后端）、`host/nohup` | 注册表删掉，由 `spi.Set.Backends` 代替 |
-| `adapter/proc` | `host/proc` | 实现 `Processes`、`Ports`；`Ports.Probe` 是新加的 |
-| `adapter/passwd` | `host/passwd` | 实现 `Accounts` |
-| `adapter/systemdcreds` | `host/creds` | 实现 `Creds` |
-| `adapter/sshd` | `host/sshd` | 实现 `Sshd` |
-| `adapter/caddy` | `host/caddy` | 只留管理接口客户端；`Render` 搬到 CTL 服务 |
-| `adapter/treewatch` + `adapter/treescan` | `host/fswatch` | 合并 |
-| `adapter/docker` | `host/docker` | 实现 `Containers` |
-| `adapter/dpkg` | `host/packages` | 加上安装 |
-| `adapter/journald` | `host/journald` | 实现 `Anchor`，锚的是 `exec_log` |
-| `adapter/clock`、`adapter/ids` | 不变 | 时钟和随机源不是机器操作，留在 `port` |
-| `adapter/sqlite` | 不变，只剩 8 张表 | 其余 20 张表的代码删掉 |
-| `adapter/snapshot` | 不变 | 只给 `admin install/rollback` 这种本地用例用，不经分派 |
-| `adapter/argon2id`、`adapter/channel/email` | 删除，搬到 CTL 服务 | 口令哈希和通知外发是业务 |
-| `adapter/sshkeygen` | 保留（`ssh.keys.generate` 执行器用） | 公钥解析与 authorized_keys 语法在 L0 `internal/authkeys`，两面共用；密钥对仍由守护进程生成，私钥不出 root 目录（若在 CTL 生成就得经链路内联传私钥，见 refactor-plan 15.14） |
-| `adapter/linkkey` | `app/linkca` 旁的 `host/linkfiles` | 链路密钥文件和链路证书文件的写入与热加载 |
-| `port`（全部端口） | `spi`（机器原语）+ `port`（只剩 8 张表的仓库、`Store`、`Clock`、`IDs`） | `spi.Creds`、`spi.Files`、`spi.Units` 等移进 `spi` |
-| `app/identity`、`app/policy`、`app/authz`、`app/notify`、`app/audit`、`app/secret`、`app/service/approval`、`app/gateway`、`app/monitor`、`app/account`、`app/sshkey` | 删除，业务部分搬到 CTL 服务 | 守护进程这边只留机器意图处理器（`1` 的表） |
-| `app/journal` | `app/oplog` | 改名对应表 `operations`；状态机和恢复不变 |
-| `app/reconcile` | `app/owned` | 只比较 owned 的期望摘要和机器上的实际内容，标偏差、按意图恢复；“该不该纠正”由 CTL 服务决定 |
-| `app/event` | `app/outbox` | 改成写 `events` 的发件箱，带 CTL 取件游标 |
-| `domain/access` | 缩成 `domain/machine` 里的 `Caller`（`ctl-link` 或 `local-root`） | 角色、类别、授权规则搬到 CTL 服务 |
-| `domain/{account, identity, oidc, notify, secretref, service, gateway, monitor, audit}`（`domain/sshkey` 已拆：语法到 L0 `internal/authkeys`，记录到 `control/spi.SSHKey`） | 搬到 CTL 服务 | `domain/unit` 的渲染一起搬走，守护进程只留 drop-in 白名单检查 |
-| `internal/webui`（`airctl ui`） | 删除 | 网页由 CTL 服务提供 |
+| `host/files` | `Files` | 允许修改的根由组合根按配置给 |
+| `host/useras` | `Dropped` | `__privdrop` 子进程入口 |
+| `host/systemd` | `Units`、`UnitFiles`、systemd 后端 | D-Bus 客户端、unit 文件与 drop-in、`systemd-analyze verify`；底座 unit 的渲染和识别由组合根注入 |
+| `host/nohup` | nohup 后端 | |
+| `host/proc` | `Processes`、`Ports` | |
+| `host/passwd` | `Accounts` | |
+| `host/creds` | `Creds` | |
+| `host/sshd` | `Sshd` | drop-in 文件名由组合根注入 |
+| `host/caddy` | `Proxy` | 只有管理接口客户端；证书标记由组合根注入 |
+| `host/fswatch` | `TreeWatch`、`TreeScan` | |
+| `host/docker` | `Containers` | |
+| `host/packages` | `Packages` | |
+| `host/journald` | `Anchor` | 锚的是 `exec_log` |
+| `host/linkfiles` | 链路密钥与链路证书文件 | 写入与热加载，由 `app/linkca` 使用 |
+| `host/sshkeygen` | 密钥对生成 | `ssh.keys.generate` 执行器用；私钥不出 root 目录 |
+
+`host` 只依赖 `spi`、`primitive/*`、`fault` 和 L0 `validate`；服务后端的集合是 `spi.BackendSet`。时钟和随机源（`primitive/clock`、`primitive/ids`）不是机器操作，不在 SPI 里。测试替身是 `testkit/hostfake`，和 `host` 跑同一套 `spi/spitest`。
 
 ---
 
@@ -503,16 +155,16 @@ type Backend interface {
 
 ### 5.1 替换发生在哪里
 
-1. **编译时组装**：`cmd/airctl` 是唯一构造 `spi.Set` 的地方。要换一个实现，就是在组合根里换一个构造函数再编译。这是唯一的“代码级”替换方式。
-2. **按配置选择已注册的实现**：只适用于有多个内置实现的槽位，目前只有服务后端（`systemd` / `nohup`），以后可能有反向代理。配置写的是名字，只能从编译进二进制的实现里选，选不存在的名字守护进程拒绝启动。
+1. **编译时组装**：`cmd/airctl` 是唯一构造 SPI 实现并填进 `app/wiring.Deps` 的地方。要换一个实现，就是在组合根里换一个构造函数再编译。
+2. **服务后端按登记选择**：每个登记服务记着后端名（`systemd` 或 `nohup`），`spi.Backends.For` 只从编译进二进制的 `spi.BackendSet` 里取，名字不存在就报错。
 3. **不支持运行时加载**：不读插件目录，不用 Go plugin，不 dlopen。
 
 ### 5.2 硬约束
 
-- **CTL 服务不能把代码送进守护进程。** 链路上只有数据：机器意图和渲染好的内容。没有任何意图能让守护进程装、加载或执行 CTL 服务送来的程序。即使渲染好的 unit 里写了 ExecStart，那也只是 systemd 用服务自己的身份去跑的程序，受机器安全底线约束（`7.3），不是在 root 守护进程里执行。
-- **换掉的实现也要记账。** `exec_log`、`operations`、`owned` 由 SPI 之上的分派层和协调层写（`6`），实现方接触不到也绕不过去：`spi-callers` 规则保证 SPI 只能从意图处理器调用，而意图处理器只能被分派器调用。
-- **原子写和权限检查是同一套。** 路径根、不跟随符号链接、属主和模式的规则写在 `domain/machine` 里，由协调层在调用 `Files`、`UnitFiles`、`AsUser` 之前先查一次；实现内部还得用 `primitive/fsx` 再保证一次（openat2、临时文件加 rename）。替换的实现必须通过同一套契约测试 `spi/spitest`，其中包括符号链接攻击、写到一半崩溃、模式过宽这些用例。
-- **测试替身也是一种实现。** `testkit/hostfake` 实现完整的 `spi.Set`，跑同一套 `spitest`，保证替身不说谎。真机实现里需要 root 或 systemd 的用例标 `[harness]`，在 harness 里跑。
+- **CTL 服务不能把代码送进守护进程。** 链路上只有数据：机器意图和渲染好的内容。没有任何意图能让守护进程装、加载或执行 CTL 服务送来的程序。渲染好的 unit 里写的 ExecStart 也要过机器安全底线（7.3）。
+- **换掉的实现也要记账。** `exec_log`、`operations`、`owned` 由 SPI 之上的分派和模块写，实现方接触不到也绕不过去；`spi-callers` 保证只有组合根和测试能选实现。
+- **原子写和权限检查是同一套。** 路径根、不跟随符号链接、属主和模式的规则在 `domain/machine` 与 `domain/layout`，模块调用 `Files`、`UnitFiles`、`Dropped` 之前先查；实现内部再用 `primitive/fsx` 保证。
+- **测试替身也是一种实现。** `testkit/hostfake` 和 `host` 跑同一套 `spi/spitest`（`Files`、`UnitFiles`、`TreeScanner`）；`host/systemd` 写 root 所有的文件，它的契约测试带 `harness` 构建标签，在 harness 里以 root 跑。
 
 ---
 
@@ -523,28 +175,26 @@ type Backend interface {
 | 表 | 写它的 | SPI 碰不碰 |
 |---|---|---|
 | `meta` | `app/wiring`（库结构标识、机器 ID、链路 CA 的公开证书指纹） | 不碰 |
-| `operations` | `app/oplog`：每个改动先写计划，每个副作用之前先写撤销步骤，最后提交或回滚；启动时恢复没完成的 | 不碰 |
+| `operations` | `app/journal`：每个改动先写计划，每个副作用之前先写撤销步骤，最后提交或回滚；启动时恢复没完成的 | 不碰 |
 | `owned` | `app/owned`，和 `operations` 的提交在同一个事务里；后台比较实际内容，写偏差状态 | 不碰 |
-| `services` | 服务意图处理器：名字、后端、unit 名或进程文件、收编还是自管、当前生效的版本号（CTL 服务给的版本号） | 不碰 |
-| `exec_log` | `app/dispatch` 调 `app/execlog`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
-| `events` | `app/outbox`：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；CTL 服务带游标来取，确认后游标前移 | 不碰 |
-| `fs_items`、`fs_scans` | `app/fswatch`，数据来自 `TreeWatch`、`TreeScan`、`Containers` | 不碰 |
+| `services` | `app/plan` 的 `service.register`、`service.forget`：名字、后端、unit 名或程序、收编还是自管、生效的版本号；`app/registry` 读 | 不碰 |
+| `exec_log` | `app/dispatch` 调 `app/audit`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
+| `events` | `app/event` 记录、`app/outbox` 交给 CTL 服务：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；CTL 服务带游标来取，确认后游标前移 | 不碰 |
+| `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Containers` | 不碰 |
 
 ### 6.2 每个原语对应的表
 
-| 原语 | exec_log | operations | owned | events | 其它 |
-|---|---|---|---|---|---|
-| `Exec.Run` | 是（程序和 argv 摘要） | 作为改动的一步时是 | 否 | 否 | — |
-| `Files.Write/Remove` | 是（属于哪个意图） | 是（备份旧内容） | 是 | 提交后发 `owned.changed` | — |
-| `AsUser.WriteSegment` | 是 | 是 | 是（标记段） | 是 | — |
-| `Units` 启停、重启 | 是 | 是 | 否 | 状态变化 | `services`（读） |
-| `UnitFiles.WriteDropIn/Remove` | 是 | 是 | 是 | 是 | `services`（生效的版本号） |
-| `Accounts` 写方法 | 是 | 是 | 是 | 是 | — |
-| `Creds.Seal` | 是（不记明文） | 否 | 否（密文文件经 `Files` 进 owned） | 否 | — |
-| `Sshd.Reload` | 是 | 是 | 否 | 是 | — |
-| `Proxy.Load` | 是 | 是 | 否（配置文件经 `Files`） | 是 | — |
-| `TreeWatch/TreeScan/Containers` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） | `fs_items`、`fs_scans` |
-| 只读原语（`Status`、`Lookup*`、`Processes`、`Ports`） | 是（先记意图；写不进就拒绝，回 `AIR-INTERNAL` “exec_log unavailable”） | 否 | 否 | 否 | — |
+| 原语 | exec_log | operations | owned | events |
+|---|---|---|---|---|
+| `Files` 写、删 | 是（属于哪个意图） | 是（备份旧内容） | 是 | 提交后 `plan.apply` |
+| `Dropped.WriteKeys` | 是 | 是 | 否 | 提交后 `plan.apply` |
+| `Units` 启停、重启 | 是 | 是 | 否 | unit 状态变化（`unit.state`、`unit.job`） |
+| `UnitFiles.Write`、`UnitFiles.Remove` | 是 | 是 | 是 | 提交后 `plan.apply` |
+| `Accounts` 写方法 | 是 | 是 | 是 | 提交后 `plan.apply` |
+| `Creds.Encrypt` | 是（不记明文） | 否（密文文件经 `Files`） | 否 | 否 |
+| `Proxy.Load` | 是 | 是 | 否 | 提交后 `plan.apply` |
+| `TreeWatcher`、`TreeScanner`、`Containers` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） |
+| 只读原语（`Status`、`Directory`、`Processes`、`Ports`） | 是（先记意图；写不进就拒绝，回 `AIR-INTERNAL`） | 否 | 否 | 否 |
 
 ### 6.3 一个请求的完整路径
 
@@ -566,7 +216,7 @@ sequenceDiagram
     H->>O: Begin（同一事务里查幂等键：已有就直接返回那次的结果）
     loop 每个意图
         H->>O: 撤销步骤（先记下，例如备份旧 drop-in）
-        H->>S: UnitFiles.WriteDropIn、Units.Restart …
+        H->>S: UnitFiles.Write、Units.Restart …
     end
     H->>O: Commit + 更新 owned、services（同一事务）
     H-->>D: 结果
@@ -578,7 +228,7 @@ sequenceDiagram
 崩溃时：
 - 守护进程中途停止：`operations` 里没完成的 plan 在启动时按撤销步骤整组回滚（或由恢复器确认已经完成后提交）；`exec_log` 里只有意图、没有结果的记录在恢复之后补一条“守护进程在结果写入前停止”的结果；CTL 服务从 `events` 里看到恢复事件。
 - CTL 服务在发出 plan 之后、提交自己的数据之前停止：它的审计里留着只有 intent 的记录。重启后它对每条这样的记录用幂等键调 `plan.query`：已提交就补提交业务数据并写 result；已回滚或从未到达守护进程（`AIR-NOTFOUND`）就写失败的 result，业务数据不动。
-  - 补提交靠 ctl.db 的 `plan_pending`：同时改业务数据的请求，先把要提交的业务变更（按模块自己的编码）写成一行 pending（键是请求 ID），再发 plan（`machine.Planner.Change`）；plan 提交后，模块的 Finisher 在一个事务里提交业务变更并删掉这一行；plan 回滚就删掉这一行；链路出错、不知道 plan 是否执行时保留，交给重启后的 Settle。
+  - 补提交靠 ctl.db 的 `plan_pending`：同时改业务数据的请求，先把要提交的业务变更（按模块自己的编码）写成一行 pending（键是请求 ID），再发 plan（CTL 的 `control/app/machine` 里的 `Planner.Change`）；plan 提交后，模块的 Finisher 在一个事务里提交业务变更并删掉这一行；plan 回滚就删掉这一行；链路出错、不知道 plan 是否执行时保留，交给重启后的 Settle。
   - Settle 对每个悬空请求：plan 已提交且有 pending，调该模块的 Finisher 补提交，审计 result 为 ok 并带 `exec_seq`；已回滚或没到达，删掉 pending，result 为 `AIR-INTERRUPTED`。补提交幂等：Finisher 在同一事务里删 pending，result 写过的请求不再处理，Settle 执行多少次结果都一样（`TestSettlePendingIdempotent`）。
   - CTL 的崩溃点有三个：`ctl.plan:before`（pending 已写、plan 未发）、`ctl.plan:after`（plan 已提交、Finisher 未调）、`ctl.plan:commit`（plan 已提交、业务数据未写）。harness 对 `sshd.set`、`reconcile.apply`、`reconcile.correct`、`service.set_desired`、`service.install`（多步 plan）和密钥轮换重投递（CTL 内部请求 `service.redeliver`）验证：重启后 before 为 `AIR-INTERRUPTED`、业务数据和机器都没变；after/commit 为 ok 带 `exec_seq`、业务数据被补写一次、机器状态与之一致（`TestCR_CTLSettlesInterrupted`、`TestCR_CTLFinishesPendingAtCommit`、`TestCR_CTLInstallCrash`、`TestCR_CTLRedeliverCrash`）。
 - 守护进程的崩溃覆盖按意图：plan 执行器登记的每种意图在 `TestCR_CrashRecoveryEveryWriteOp` 里都有 planned/prepared/applied 三阶段用例，完整性检查读 `wiring.App.Intents`，缺一种即失败；`unit.start`/`unit.restart` 之后 unit 没在运行时整组回滚（含之前写的 drop-in）由 `TestCR_PlanStartCheckRollsBack` 覆盖。
@@ -598,7 +248,6 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
   "subject": "web-api",
   "revision": 42,
   "steps": [
-    {"intent": "file.put", "target": "/aircreach/web-api/config.toml", "expect": "<上次写入的摘要>", "payload": {"content": "…", "mode": 416}},
     {"intent": "unit.dropin.apply", "target": "web-api.service", "expect": "", "payload": {"content": "[Service]\nUser=web\n…"}},
     {"intent": "unit.restart", "target": "web-api.service"}
   ]
@@ -614,9 +263,9 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 - **敏感载荷**：明文只有两种来源。inline 已实现为 `secret.version.seal` 与 `cert.key.import`（站点私钥）：CTL 服务把值放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏（`plan.apply` Sensitive + `Plan.Redacted`），版本文件登记为 owned `cred-file`、只记密文 sha256。带明文的 plan 只在 unix 链路上接受：TCP + shared_secret 时 CTL 服务发送前、守护进程分派时都以 `AIR-UNSAFE` 拒绝；双向 TLS 随 cert 模块再加进放行条件。结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试。generate（`cred.seal`，计划中，随 T-42）由守护进程用 `crypto/rand` 生成，明文不出守护进程。
 - **读不进 plan。** `state.*` 读意图、`events.fetch`/`events.ack`、`link.*` 是单独的链路操作，不进 plan。
 
-### 7.2 意图清单（第一批，plan 的步骤与单独的链路操作）
+### 7.2 意图清单（plan 的步骤与单独的链路操作）
 
-标“计划中”的意图还没有执行器，`api.Intents` 里没有它们（守护进程按未知意图拒绝），随第一个使用方一起加入；`api.Intents` 与 plan 执行器登记的意图一致由 `TestPlanExecutesEveryIntent` 检查。
+plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一致由 `TestPlanExecutesEveryIntent` 检查，未知意图一律拒绝。
 
 | 意图 | 作用 |
 |---|---|
@@ -624,11 +273,10 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
 | `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
 | `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*` 与 `proxy.apply`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
-| `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
-| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `spi.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
+| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `ids.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
 | `cert.key.import` | 手工导入站点私钥（D-13）。target 是证书名（`[a-z][a-z0-9-]{0,26}`），文件由守护进程按布局推出：`<state>/certs/<name>/`（root，目录 0700、文件 0600）。载荷 {key: PEM}（PKCS#8、SEC 1 或 PKCS#1；ECDSA P-256/P-384、RSA ≥2048、Ed25519），带明文：`Plan.CarriesPlaintext`，只在 unix 链路上接受，持久化与审计哈希前由 `Plan.Redacted` 去掉；经 `systemd-creds encrypt` 封存为 `next.cred`（写后 `Check`）与 `next.pub`。先登记撤销（删新建目录、该目录每个文件的 journal 备份）；登记 owned `cred-file`，只记密文摘要 |
-| `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOT-FOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
-| `cert.remove` | 删除证书目录（不存在为 `AIR-NOT-FOUND`）；撤销恢复全部文件。网关已应用的站点（守护进程存的 `gateway-sites.caddy`）仍引用该证书时 `AIR-CONFLICT`，谁发的 plan 都一样，是 CTL `cert.delete` 检查之下的底线 |
+| `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOTFOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
+| `cert.remove` | 删除证书目录（不存在为 `AIR-NOTFOUND`）；撤销恢复全部文件。网关已应用的站点（守护进程存的 `gateway-sites.caddy`）仍引用该证书时 `AIR-CONFLICT`，谁发的 plan 都一样，是 CTL `cert.delete` 检查之下的底线 |
 | `secret.version.seal`、`secret.version.remove` | CTL 的 secret 版本文件。target 是 secret 名（secretref 规则），路径由守护进程按 `secretref.VersionPath(<state>, name, version)` 推出，不接受任意路径；不带 expect。seal 载荷 {version ≥1, value（1..64 KiB）}：文件已存在即冲突；先登记撤销（删文件、删新建的目录）再 `systemd-creds encrypt` 写 0600 密文并解密核对；value 在写 `operations`、审计之前由 `Plan.Redacted` 去掉（`plan.apply` 标为 Sensitive），错误信息不含 value；只在 unix 链路上接受（TCP 链路 `AIR-UNSAFE`）；版本文件登记为 owned `cred-file`，只记密文 sha256，remove 让它出账。remove 载荷 {version}：文件不在是空操作；底线检查扫描 unit 目录下所有 `*.d/*.conf`，被任何 drop-in 引用的文件以 `AIR-CONFLICT` 拒绝；删除前把密文存进 journal 备份，撤销按原路径写回，所以可回滚、不需要 Finality |
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由守护进程按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
 | `ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup` | 用户的 SSH 密钥，以该用户身份读写 authorized_keys，旧内容存备份作撤销。apply 载荷 {add（公钥行）, enable, disable, remove（指纹）}，expect 是读到的 authorized_keys 摘要（空文件为空串），不一致即冲突；改后的有效密钥集合必须恰好等于声明的增删（C5）。generate 载荷 {file, comment}：守护进程生成密钥对，私钥留在 root 的 `state/generated-keys/<user>/<file>`（不经链路传私钥），公钥加进 authorized_keys；撤销删掉这对文件并还原 authorized_keys。cleanup 删掉该用户生成的私钥目录，不可撤销（独占一个 plan，崩溃恢复时目录已不在就前滚）。底线：合法用户名、非保留用户；执行时再核对 uid≠0、uid≥1000 或运维用户、家目录为绝对路径；generate 的 comment 必须是 `<target>@airctl-<name>`。链路只读 `state.authkeys`{user} 返回摘要、条目（指纹、类型、注释、是否停用）与已生成密钥的公钥 |
@@ -644,6 +292,10 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `state.*`（只读） | unit 状态、进程、端口、passwd、group、owned 列表与偏差、`fs_items` |
 | `events.fetch`、`events.ack` | 取发件箱，确认游标 |
 | `link.*` | 链路密钥轮换、链路证书签发与吊销（只有 `local-root` 能签发 CTL 服务自己的证书） |
+
+#### 7.2.1 规划（未实现）：文件意图
+
+`file.put`、`file.remove`：写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置）。还没有执行器，`api.Intents` 里没有它们，随第一个使用方一起加入。
 
 ### 7.3 渲染放哪边
 
@@ -664,7 +316,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 
 这样，即使 CTL 服务被攻破，最坏也只能在底线以内改服务，拿不到 root。
 
-已落地的底线：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则守护进程拒绝启动（`install.LoadConfig`）。
+底线的实现：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则守护进程拒绝启动（`install.LoadConfig`）。
 
 ---
 

@@ -178,13 +178,12 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
   subject TEXT NOT NULL, data TEXT NOT NULL);
 ```
 
-旧库 → 现库对照（只给手动迁移参考，没有代码）：`unit_backups` 删除（unit 改为 drop-in，不再保存原文）；`services.unit/state/unit_digest` → spec 内 `unit.name` + `installed` + `artifact_digest`；`approvals.user/grp` 删除（身份就在 spec 里，批准绑定 spec 摘要）；新增 `policy_roles`、`policy_role_versions`、`drift_state`、`secrets*`、`monitor_*`、`notification*`；`audit` 新增 `rule`；`operations` 新增 `staging`、`principal`。
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
 ### 1.x CTL 服务自有库 `ctl.db`
 
-CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications`、`notification_reads`、`notification_deliveries`、`settings`、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 以 `internal/control/adapter/sqlite/sqlite.go` 为准。
+CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications`、`notification_reads`、`notification_deliveries`、`settings`、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 ## 2. API op 表
 
@@ -192,7 +191,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 
 | op | 类别 | W | S | 资源 |
 |---|---|---|---|---|
-| system.whoami / system.health / system.status / system.events | PublicRead | | | none |
+| identity.whoami / system.health / system.status / system.events | PublicRead | | | none |
 | service.create ★语义变更 | ServiceOp | W | | service（Proposed） |
 | service.update ★ | ServiceOp | W | | service（现有 + Proposed） |
 | service.delete / install / uninstall / start / stop / restart / enable ★ / disable | ServiceOp | W | | service |
@@ -200,7 +199,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
 | service.adopt / register | AdminOnly（不可下放） | W | | service |
-| service.run_as.approve / run_as.revoke / sandbox.approve / sandbox.revoke（`app/service/approval`） | AdminOnly（不可下放） | W | | service |
+| service.run_as.approve / run_as.revoke / sandbox.approve / sandbox.revoke（`control/app/service`） | AdminOnly（不可下放） | W | | service |
 | service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
 | reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
@@ -255,11 +254,11 @@ airctl user create NAME --kind human|bot|system
 
 退出码：0 成功；1 业务失败/warn（`monitor check` 的 warn）；2 拒绝或 fail（`monitor check` 的 fail）；3 连接/协议错误。
 
-## 4. 规划中的变更（尚未实现）
+## 4. 规划（未实现）：变更
 
 ### 4.1 表改名：`ssh_keys` → `sshkeys`
 
-术语表（`architecture.md` §10）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
+术语表（`architecture.md` §8）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
 
 ### 4.2 `audit` 表（详见 `modules.md` §9.6）
 
@@ -284,7 +283,7 @@ airctl user create NAME --kind human|bot|system
 | `backup.show` ★、`backup.verify` ★ | AdminOnly | | backup | |
 | `backup.prune` ★ | AdminOnly | 本地写 | system | `dry_run` 只列出 |
 | `metrics.show` ★ | AdminOnly | | system | 指标族 JSON；`text=true` 返回文本 |
-| `system.status` / `system.whoami` | PublicRead | | none | 结果增加 `environment`、`release` |
+| `system.status` / `identity.whoami` | PublicRead | | none | 结果增加 `environment`、`release` |
 
 资源种类新增 `backup`。写 op 全部走 §9 的"先意图后结果"。
 

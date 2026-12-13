@@ -265,7 +265,7 @@
 - 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
 - 主密钥轮换 `airctl system ctl rekey`（管理员）分三步，每步可单独崩溃恢复：
   1. 守护进程操作 `system.ctl.rekey`：`cred.seal` generate 封存 `ctl-master-next`，drop-in 增加 `LoadCredentialEncrypted=ctl-master-next:<路径>`，D-Bus 重载；提交后先回执再重启 CTL 服务。崩溃回滚删除新密文、恢复 drop-in 并重载。
-  2. CTL 服务启动时同时载入两把钥：`meta.master_key_id` 等于当前钥的 ID 时，先写审计意图（写不进就拒绝启动），再在一个写事务里按 `spi.SealedColumns` 登记的全部封存列，用当前钥解开、用 next 钥重新封存，并把 ID 改为 next 钥的 ID，最后写审计结果（意图与结果都进哈希链）；ID 已等于 next 钥时跳过重新封存；随后经链路请求转正，转正前服务用 next 钥运行。
+  2. CTL 服务启动时同时载入两把钥：`meta.master_key_id` 等于当前钥的 ID 时，先写审计意图（写不进就拒绝启动），再在一个写事务里按 `port.SealedColumns` 登记的全部封存列，用当前钥解开、用 next 钥重新封存，并把 ID 改为 next 钥的 ID，最后写审计结果（意图与结果都进哈希链）；ID 已等于 next 钥时跳过重新封存；随后经链路请求转正，转正前服务用 next 钥运行。
   3. 守护进程操作 `system.ctl.rekey.promote`（链路）：next 密文替换正式密文、删除 next 文件、drop-in 回到一行、重载，提交后先回执再重启 CTL 服务；next 已不存在时直接回成功（幂等），由 CTL 服务在启动时核对已载入的钥 ID 与 meta 一致，不一致拒绝启动。
 - 钥 ID 是 `HKDF-SHA256(主密钥, 无盐, "airctl ctl master key id")` 的 16 字节，不是密钥哈希的前缀，也不是密钥本身。建库时在建 schema 的同一个事务里写入 `meta.master_key_id`（当前钥的 ID），启动时没有任何额外的写事务；记录的 ID 与载入的钥都对不上时拒绝启动。
 
@@ -277,13 +277,13 @@
 - 系统设置 `identity.login.max_failures`（默认 5，范围 3～20）、`identity.login.lock_seconds`（默认 900，范围 60～86400），即时生效。
 - 失败回答不分原因：口令错、验证码错、账号不存在（含停用、未设口令）、已锁定都回同一个 `AIR-DENIED` 和同一句话（"sign-in refused: wrong user name, password or code, or the account is locked for now"），不给解锁时间；每种失败都做恰好一次口令哈希校验（没有账号时对一个诱饵哈希校验；诱饵哈希在 CTL 服务启动时由组合根生成，任何一次登录都不再额外做哈希），响应时间不泄露原因。真实原因只写进审计结果的 `reason_code`（`login-bad-password`、`login-bad-code`、`login-no-account`、`login-locked`，经 `fault.WithReason` 带给分发器）。已实现（T-52）：`TestLoginFailureIndistinguishable`、`TestLoginFailureAuditedWithReason`，harness `TestI_LoginLockoutAndTOTP` 核对锁定与不存在账号的回答一致、审计原因不同。
 - 旧的明文 TOTP 密钥不迁移：部署时让已绑定 TOTP 的账号重新绑定（manual-migration.md 写操作步骤，仅作参考说明）。
-- 已实现（T-50、T-51）：两列登记在 `spi.SealedColumns`（绑定 `(identity_accounts, 账号, totp)`，rekey 自动覆盖）；`totp begin` 封存后入库、明文只在回答里出现一次，confirm、login、disable 解开校验后清零；`domain/identity.Lockout` 取代 `MaxFailures`、`LockFor` 两个常量，规则在每次失败时从设置现读。表结构不变（列本来就是 BLOB），没有迁移代码。测试：`TestTOTPSecretEncryptedAtRest`、`TestLockoutDefaults`、`TestLockoutConfigurableBounds`、`TestLockoutHotReload`、harness `TestI_LoginLockoutAndTOTP`（明文扫描）与 `TestSYS_CTLRekey`（轮换前绑定的 TOTP 轮换后仍能登录）。
+- 已实现（T-50、T-51）：两列登记在 `port.SealedColumns`（绑定 `(identity_accounts, 账号, totp)`，rekey 自动覆盖）；`totp begin` 封存后入库、明文只在回答里出现一次，confirm、login、disable 解开校验后清零；`domain/identity.Lockout` 取代 `MaxFailures`、`LockFor` 两个常量，规则在每次失败时从设置现读。表结构不变（列本来就是 BLOB），没有迁移代码。测试：`TestTOTPSecretEncryptedAtRest`、`TestLockoutDefaults`、`TestLockoutConfigurableBounds`、`TestLockoutHotReload`、harness `TestI_LoginLockoutAndTOTP`（明文扫描）与 `TestSYS_CTLRekey`（轮换前绑定的 TOTP 轮换后仍能登录）。
 
 ---
 
 ## 5. SPI 层与新架构 <a id="d5"></a>
 
-**D-8　守护进程碰机器只经 SPI；默认实现名为中性的 `host`。** 设计全文见 `docs/architecture/daemon-spi.md`（接口 `Exec`、`Files`、`AsUser`、`Units`、`UnitFiles`、`Backend`、`Processes`、`Ports`、`Accounts`、`Creds`、`Sshd`、`Proxy`、`TreeWatch`/`TreeScan`、`Containers`、`Packages`、`Anchor`，集合 `spi.Set`；默认实现 `internal/host/*`；测试替身 `testkit/hostfake`；契约测试 `spi/spitest`；archtest 规则 `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open`；只允许编译期组装或按配置在已编译实现中选择）。
+**D-8　守护进程碰机器只经 SPI；默认实现名为中性的 `host`。** 设计全文见 `docs/architecture/daemon-spi.md`（接口 `Exec`、`Files`、`AsUser`、`Units`、`UnitFiles`、`Backend`、`Processes`、`Ports`、`Accounts`、`Creds`、`Sshd`、`Proxy`、`TreeWatch`/`TreeScan`、`Containers`、`Packages`、`Anchor`，集合 `port.Set`；默认实现 `internal/host/*`；测试替身 `testkit/hostfake`；契约测试 `spi/spitest`；archtest 规则 `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open`；只允许编译期组装或按配置在已编译实现中选择）。
 
 和新架构的关系：
 - SPI 是数据面最底下的一层：CTL 服务 → 链路 → 准入 → 分派 → `exec_log` → 意图处理器与协调（`operations`、`owned`、`events`）→ SPI → `host/*` → 原语 → 机器。
@@ -319,11 +319,11 @@
 
 | 角色 | 默认 unit | 配置项 | 说明 |
 |---|---|---|---|
-| 守护进程 | `airctld.socket`、`airctld.service` | 无（由 `admin install` 写入，固定名） | 由 `airctl.socket`/`airctl.service` 改名；与 README、代码注释里已经在用的进程名 `airctld` 一致 |
+| 守护进程 | `airctld.socket`、`airctld.service` | 无（由 `admin install` 写入，固定名） | 由 `airctld.socket`/`airctl.service` 改名；与 README、代码注释里已经在用的进程名 `airctld` 一致 |
 | CTL 服务 | `airctl.service` | `web.ctl_unit`（默认 `airctl.service`） | 改名后不再与守护进程重名 |
 | 网关 | `gateway-caddy.service` | `gateway.unit`（默认 `gateway-caddy.service`） | 按三统一：系统里没有这个名字的厂商原件，所以 airctl 写底座 unit（运行发行版的 caddy 程序，配置文件路径来自 `gateway.config`）再加 drop-in；发行版自带的 `caddy.service` 部署时手工停用 |
 
-- 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctl.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若 CTL 服务默认也叫 `airctl.service` 而守护进程不改名，两者冲突。按用户口径解读并已确认：守护进程改名为 `airctld`。
+- 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctld.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若 CTL 服务默认也叫 `airctl.service` 而守护进程不改名，两者冲突。按用户口径解读并已确认：守护进程改名为 `airctld`。
 - `web.ctl_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
 - 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultCTLUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.ctl_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.10 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
 - 已实现（T-63）：网关是守护进程托管的固定组件，不是登记服务。配置项 `gateway.program`（默认 `/usr/bin/caddy`）与 `gateway.user`（默认 `caddy`）；底座 unit 由守护进程按本地配置渲染，ExecStart 在底座里；网关 drop-in 走 `machine.CheckGatewayDropIn`（只许加固项），通用 `CheckDropIn` 不变；程序可信性 `machine.CheckTrustedProgram`（整条目录链 root 所有、组和其他人不可写，符号链接解析后同样检查），守护进程启动时和每次写底座前检查。`gateway.install` 一个计划三步（`gateway.register`、`gateway.base`、`gateway.dropin`）；`gateway apply` 网关未安装时返回 `AIR-NOT-INSTALLED`，第一次 apply 启动网关；`gateway restart` 是 `gateway.restart` 计划，守护进程沿用 `SelfRestart` 先回执再重启，回执格式同 `system ctl restart`。fakecaddy 是独立程序 `airctl-fakecaddy`，harness 把 `gateway.program` 指向它，由底座 unit 运行；测试经 Caddy 管理接口读当前配置。卸载留到第⑥步。
@@ -366,7 +366,7 @@
 | 站点私钥的生成与封存、证书链落盘、运行时明文落位、Caddy 配置加载 | 守护进程（只读请求 `system.cert.keygen`，意图 `cert.key.import`、`cert.install`、`cert.remove`、`proxy.apply`） | 都是机器动作；私钥的唯一可信来源在守护进程 |
 
 - 站点私钥的唯一可信来源是守护进程用 systemd-creds（主机密钥）封存的文件 `<state>/certs/<name>/key.cred`；`ctl.db`、审计、日志、plan 记录里都没有私钥。网关站点只按名字引用证书。
-- ACME：私钥由守护进程生成（只读请求 `system.cert.keygen`，私钥只留在守护进程内存里，以一次性 handle 暂存，有 TTL 与条数上限，签发后由 `cert.install {handle}` 取出封存落盘），只把 CSR 返给 CTL 服务；CTL 服务用 `x/crypto/acme` 的 CSR 下单完成网络交互，拿到证书链后经 `cert.install` 交给守护进程。ACME 账号私钥在 `ctl.db`，用 `spi.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。
+- ACME：私钥由守护进程生成（只读请求 `system.cert.keygen`，私钥只留在守护进程内存里，以一次性 handle 暂存，有 TTL 与条数上限，签发后由 `cert.install {handle}` 取出封存落盘），只把 CSR 返给 CTL 服务；CTL 服务用 `x/crypto/acme` 的 CSR 下单完成网络交互，拿到证书链后经 `cert.install` 交给守护进程。ACME 账号私钥在 `ctl.db`，用 `port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。
 - 手工导入：私钥只在 CTL 服务内存里短暂经过，经 unix 链路以 `cert.key.import` 交给守护进程封存；该意图带明文，沿用 15.12 的全部约束（字段敏感、持久化前脱敏、只记密文 sha256、只走 unix 链路、明文扫描测试 `TestCertPrivateKeyNeverStored`）。站点私钥不走 `cred.seal` 的 inline 来源，也不走 `LoadCredentialEncrypted`。
 - 落位（`T-82`）：明文只在网关运行期间存在于网关 unit 的 RuntimeDirectory（tmpfs，网关账号所有）下的 `certs/`（目录 0700，文件 0600），从不落到持久盘；Caddy 配置只引用这些路径，经管理接口热加载，不重启。顺序见 modules.md“站点证书”。不用 `load_pem`：私钥会进 Caddy 配置，经管理接口 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘，还会进 `proxy.apply` 载荷。
 - 远程 CLI 与跨网络链路在双向 TLS 落地之后才允许监听非回环地址（第 12 章决定 9）。
@@ -392,7 +392,7 @@
 | 适配器 | `host/*` 对 SPI；`host/caddy` 对 `Proxy`（Caddy 只是一个适配器）；CTL 服务的 `control/adapter/sqlite` 对仓库端口 | 隔离第三方技术：换反向代理、换存储只换一个包 |
 | SPI | 守护进程与机器之间（第 5 章） | 让“替换实现也必须记账”由结构保证，而不是靠自觉 |
 | 事件发件箱 | 守护进程 `events` + CTL 服务的取件游标（`event_cursor`） | 状态变化与事件写在同一个事务里，不会出现“改了但没通知”；CTL 服务宕机后按游标补取，不丢事件 |
-| 工作单元（`UnitOfWork`） | 两个库的应用层都只拿到作用域化的工作单元（`spi.UnitOfWork[R]`），看不到整库 | 模块只能改自己拥有的表；跨表原子提交在一个事务里 |
+| 工作单元（`UnitOfWork`） | 两个库的应用层都只拿到作用域化的工作单元（`port.UnitOfWork[R]`），看不到整库 | 模块只能改自己拥有的表；跨表原子提交在一个事务里 |
 | 日志与恢复（`operations` + `Recoverer`） | 守护进程的每个机器改动：先写计划，副作用之前先写撤销步骤 | kill -9 后启动即可恢复到一致状态；崩溃测试按操作 × 状态点覆盖 |
 | 先回执再动作（`SelfRestart`、`plan.Deferred`） | `system.ctl.restart`、`gateway.restart`、`gateway.uninstall`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
 | 命令对象（`journal.Change`，改名后在 `app/oplog`） | 跨对象的原子改动（删服务连带删审批对应的 drop-in） | 一次提交、一次恢复 |
@@ -605,7 +605,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-60` 三统一 | 条目 11；6.1 | `internal/adapter/unitfile`、`systemdbus`（后续 `host/systemd`）、`internal/domain/unit` 的渲染 → 控制面 | 任何写整份厂商 unit 的代码（若残留） | `TestVendorUnitUntouched`、`TestBaseUnitMarkerAndInstall`、`TestDropInOnlyPath`、`TestNoExecReloadInDropIn`；harness：systemd 257 上底座 + drop-in 能加载 |
-| `T-61` 守护进程改名 `airctld` | 条目 13；6.2 | `internal/app/install/units.go`（`SocketUnit`、`ServiceUnit`）、`internal/daemon/transport.go`、`test/acceptance/{a_release_test.go,functional_test.go,security_test.go,zz_crash_test.go}`、README、`docs/spec/*` | `airctl.socket`/`airctl.service` 作为守护进程名的一切出现 | `rg -n 'airctl\.socket'` 为空；harness：`admin install` 后 `airctld.service` active |
+| `T-61` 守护进程改名 `airctld` | 条目 13；6.2 | `internal/app/install/units.go`（`SocketUnit`、`ServiceUnit`）、`internal/daemon/transport.go`、`test/acceptance/{a_release_test.go,functional_test.go,security_test.go,zz_crash_test.go}`、README、`docs/spec/*` | `airctld.socket`/`airctl.service` 作为守护进程名的一切出现 | `rg -n 'airctl\.socket'` 为空；harness：`admin install` 后 `airctld.service` active |
 | `T-62` 内置 unit 默认值 | 条目 13 | `internal/app/install/config.go`（`WebConfig.CTLUnit`、`GatewayConfig.Unit`）→ 新配置位置；`internal/app/service/builtin.go` | “缺了拒绝启动”的校验 | `TestWebSection`、`TestGatewaySection` 改为断言默认 `airctl.service`、`gateway-caddy.service` |
 | `T-63` 网关底座 unit | 6.2 | `internal/app/gateway/unit.go` → 控制面渲染 + 意图 `unit.dropin.apply`（带底座） | — | `TestGatewayBaseUnitRender`；harness：`gateway.restart` 先回执再重启 |
 
@@ -625,7 +625,7 @@ flowchart TD
 |---|---|---|---|---|
 | `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` | 已完成（见 modules.md“链路 CA”） |
 | `T-80b` 远程 CLI 双向 TLS | D-13、条目 9 | `control/app/cert`（`cert.remote.*`）、意图 `linkca.issue`/`linkca.revoke`、守护进程 `system.remote.certs`/`system.remote.verify`、`server.TLSAdmission`、CLI `--link-cert` 与 `cert remote request` | 远程 CLI “只能回环”的校验（mutual_tls 下） | `TestCertRemoteIssueRevoke`、`TestRemoteEntryMutualTLS`；harness：CTL 链路与远程 CLI 全走双向 TLS，崩溃帧覆盖两个新意图 | 已完成 |
-| `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs`（只存公开信息）与 `acme_accounts`（账号私钥 `spi.Sealer` 封存、`SealedColumns`、rekey）、`control/adapter/acme`（唯一可引入 `x/crypto/acme`）、守护进程只读请求 `system.cert.keygen` 与意图 `cert.key.import`/`cert.install`/`cert.remove`；测试用自写的假 ACME 服务器，不连外网 | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒；崩溃帧覆盖三个新意图 | 分批：守护进程意图已完成（`TestSiteCertIntents`，崩溃帧 `cert-*` 与导入私钥的明文扫描）；手工导入、列表、删除已完成（`TestCertImportListDelete`、harness `TestCERT_ImportListDelete`）；ACME 已完成（`TestCertACMEIssue`、`TestACMEChallengeRoute`、`TestIssueAgainstFakeServer`）；到期提醒与自动续期已完成（`TestExpiryNotice`、`TestCertAutoRenew`、`TestCertRenewBackoff`、`TestRenewPrincipalOnlyRenews`，harness `TestCR_CTLCertCrash`）|
+| `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs`（只存公开信息）与 `acme_accounts`（账号私钥 `port.Sealer` 封存、`SealedColumns`、rekey）、`control/adapter/acme`（唯一可引入 `x/crypto/acme`）、守护进程只读请求 `system.cert.keygen` 与意图 `cert.key.import`/`cert.install`/`cert.remove`；测试用自写的假 ACME 服务器，不连外网 | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒；崩溃帧覆盖三个新意图 | 分批：守护进程意图已完成（`TestSiteCertIntents`，崩溃帧 `cert-*` 与导入私钥的明文扫描）；手工导入、列表、删除已完成（`TestCertImportListDelete`、harness `TestCERT_ImportListDelete`）；ACME 已完成（`TestCertACMEIssue`、`TestACMEChallengeRoute`、`TestIssueAgainstFakeServer`）；到期提醒与自动续期已完成（`TestExpiryNotice`、`TestCertAutoRenew`、`TestCertRenewBackoff`、`TestRenewPrincipalOnlyRenews`，harness `TestCR_CTLCertCrash`）|
 | `T-82` 证书落位与 Caddy 重载 | D-13、条目 9 | 守护进程把被引用证书的私钥解到网关 RuntimeDirectory（tmpfs）的 `certs/`，再经管理接口 `/load`；站点配置里证书只写标记 `tls airctl-cert <name>`，守护进程只认这种标记；网关启动的配置文件只有管理端点（`persist_config off`、`auto_https off`），站点配置存守护进程 state；守护进程启动、网关 unit 变为 active（D-Bus，按 MainPID 判重）、`proxy.apply`、被引用证书的 `cert.install` 时统一落位并加载，防抖 1 秒、同一时间只跑一次、失败退避；失败发 `gateway.placement_failed` 并通知管理员，恢复发 `gateway.placement_recovered`；守护进程 `cert.remove` 按网关实际站点检查引用 | 网关渲染里的 `$CREDENTIALS_DIRECTORY` 证书路径（已删：网关渲染与守护进程的网关代码里不再有 `$CREDENTIALS_DIRECTORY` 或 `LoadCredentialEncrypted` 证书路径） | `TestCheckGatewaySites` 反例；world `TestGatewayPlaces*`、`TestPlacement*`、`TestCertRemoveRefusedWhileGatewayReferences`；harness `TestG_GatewayServesImportedCertificate`（导入自签名证书、apply 后网关用落位文件提供 TLS，核对证书指纹）、`TestSYS_BuiltinServices`（重启后站点自动重新加载） | 已完成 |
 
 ### 15.8 34 个结构性跳过核对与 fixup（排期 ⑦） <a id="t-skip"></a>
@@ -686,7 +686,7 @@ flowchart TD
 
 ### 15.13 account 批次：主机账号迁入 CTL <a id="t-account"></a>
 
-- 业务数据：ctl.db `host_users`、`host_groups`（airctl 建的用户及种类、建的组）；守护进程 `users`、`groups` 表、`app/account`、`spi.AccountRepo` 删除。
+- 业务数据：ctl.db `host_users`、`host_groups`（airctl 建的用户及种类、建的组）；守护进程 `users`、`groups` 表、`app/account`、`port.AccountRepo` 删除。
 - CTL `control/app/account`：user.*、group.* 的写操作各渲染成一个 host.* plan，经 pending 变更在 plan 提交后写记录、发事件（Settle 同路径）；机器事实来自新链路只读 `state.accounts`（passwd、group）。
 - 守护进程 `app/plan` 新增 Hosts 执行器（六个 host.* 意图），底线在 `domain/machine/host.go`；删除用户和删除组不可撤销，plan 模块新增 `Finality`：这类步骤独占一个 plan，崩溃恢复时账号已不在就前滚提交，否则回滚。
 - 名字规则（保留用户、特权组、shell、bots/sudo 组、用户种类）移到 L0 `internal/validate`，两面共用一份。
@@ -697,8 +697,8 @@ flowchart TD
 
 ### 15.14 sshkey 批次：SSH 密钥迁入 CTL <a id="t-sshkey"></a>
 
-- 业务数据：ctl.db `sshkeys`（经 airctl 加的密钥：名字、状态、来源）；守护进程 `sshkeys` 表、`spi.SSHKeyRepo`、`app/sshkey`（含启动清扫 `Sweep` 与 `sshkey.orphan_removed` 事件）删除；过渡只读 `state.sshkeys` 删除。
-- 语法共用：`domain/sshkey` 拆开——公钥解析、authorized_keys 编辑、C5 增删核对、内容摘要移到 L0 `internal/authkeys`（两面共用）；记录类型与状态移到 `control/spi.SSHKey`。
+- 业务数据：ctl.db `sshkeys`（经 airctl 加的密钥：名字、状态、来源）；守护进程 `sshkeys` 表、`port.SSHKeyRepo`、`app/sshkey`（含启动清扫 `Sweep` 与 `sshkey.orphan_removed` 事件）删除；过渡只读 `state.sshkeys` 删除。
+- 语法共用：`domain/sshkey` 拆开——公钥解析、authorized_keys 编辑、C5 增删核对、内容摘要移到 L0 `internal/authkeys`（两面共用）；记录类型与状态移到 `control/port.SSHKey`。
 - CTL `control/app/sshkey`：sshkey.* 操作、类别与确认不变；业务规则（外部密钥只读、不停用/吊销最后一把有效密钥、系统账号不管）在 CTL 判断；每个写操作渲染成一个 ssh.keys.* 步骤，经 pending 变更在 plan 提交后写记录、发事件（api 常量 `sshkey.add/disable/enable/revoke/rotate/generate`）。已不在 authorized_keys 里的密钥吊销只改记录，不发 plan。user.show 的密钥改由 account 模块调用 sshkey 模块的 Describe。
 - 机器侧：`app/plan` 新增 Keys 执行器（`ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup`，底线与载荷见 daemon-spi 7.2）；新链路只读 `state.authkeys`（`app/observe`）。
 - 偏离 daemon-spi 原定“密钥生成搬到 CTL”：在 CTL 生成就要经链路内联传私钥（同 cred.seal inline 的全部约束），而私钥只需留在 root 目录供管理员取走，所以生成留在守护进程执行器里；generate 的 Finisher 从 `state.authkeys` 读回该文件的公钥补全记录（Settle 同路径）。原来“先生成后登记”的孤儿问题随之消失：生成在 journal 步骤里，撤销登记在生成之前，回滚删掉这对文件，`sshkey.generate:staged` 崩溃点与 `TestCR_KeygenOrphan` 删除。
@@ -707,7 +707,7 @@ flowchart TD
 
 ### 15.15 secret 批次：密钥业务数据迁入 CTL <a id="t-secret"></a>
 
-- 业务数据：ctl.db `secrets`、`secret_versions`（name、version、state、created_at）、`secret_bindings`（service、credential、secret、delivered）；不存路径和密文摘要——没有读者，路径由 CTL 按 secretref 版本路径规则推出（state 目录来自 `state.host`）。守护进程 `app/secret`、`spi.SecretRepo`、secret 三张表、注册表里的 credentials、启动清扫 `Sweeps` 与过渡只读 `state.secrets` 删除。
+- 业务数据：ctl.db `secrets`、`secret_versions`（name、version、state、created_at）、`secret_bindings`（service、credential、secret、delivered）；不存路径和密文摘要——没有读者，路径由 CTL 按 secretref 版本路径规则推出（state 目录来自 `state.host`）。守护进程 `app/secret`、`port.SecretRepo`、secret 三张表、注册表里的 credentials、启动清扫 `Sweeps` 与过渡只读 `state.secrets` 删除。
 - CTL `control/app/secret`：secret.* 操作、类别与确认不变；每个写操作渲染成 secret.version.* 步骤，经 pending 变更在 plan 提交后写记录、发事件。待提交记录不含 value。
 - 机器侧：`app/plan` 新增 Secrets 执行器（`secret.version.seal`、`secret.version.remove`，底线与载荷见 daemon-spi 7.2）。用专门意图而不是通用 `cred.seal`：路径规则是 secretref 的版本路径；`cred.seal` 的 generate 来源仍随 T-42。`plan.apply` 标为 Sensitive，`Plan.Redacted` 在 journal 与审计前去掉 value。
 - service lifecycle 改用 CTL 自己的数据：渲染时读 ctl.db 的当前版本推出路径，并把每个凭据投递的版本记进绑定（`Record.Delivered`）；install 记当前版本，uninstall 清空，重投递记新版本。
@@ -721,7 +721,7 @@ flowchart TD
 
 ### 15.16 gateway 批次：网关业务迁入 CTL <a id="t-gateway"></a>
 
-- 业务数据：ctl.db `gateway_sites`，由 CTL `control/app/gateway` 读写；纯模型 `domain/gateway` 移到 `control/domain/gateway`。守护进程 `app/gateway`、`spi.GatewayRepo`、`gateway_sites` 表与 `gateway.*` 操作全部删除（`gateway.` 归入控制面模块前缀）。
+- 业务数据：ctl.db `gateway_sites`，由 CTL `control/app/gateway` 读写；纯模型 `domain/gateway` 移到 `control/domain/gateway`。守护进程 `app/gateway`、`port.GatewayRepo`、`gateway_sites` 表与 `gateway.*` 操作全部删除（`gateway.` 归入控制面模块前缀）。
 - 渲染在 CTL：`control/adapter/caddy` 的 `Renderer` 只渲染站点块（普通反向代理，不含 admin、全局块和任何凭据），由组装处注入（`Deps.Renderer`）。控制台路由的上游来自 CTL 自己的监听配置（`listen`：unix → socket，tcp → 地址），作为渲染输入；守护进程配置 `gateway` 段去掉 `console_socket` / `console_addr`，只剩 `admin_socket`、`config`、`unit`。
 - `gateway.apply`：渲染 → `Planner.Apply` 发一个 `proxy.apply` 步骤（daemon-spi 7.2）。安全底线在守护进程 `plan.Proxy` 执行器：target 固定、路径来自自己的配置、拒绝全局块与 admin 指令、大小上限、固定 admin 头（`caddy.Runtime.Compose`）、先 `/adapt` 校验再替换、撤销恢复旧文件并重新加载、owned `proxy-config` 摘要。测试：`TestProxyApplyFloor`、`TestComposeFixesTheAdminEndpoint`、`TestRenderIsPlainProxyWithoutCredentials`。
 - `gateway.restart`：CTL 发 `unit.restart` 计划（已有 `plan.Units` 执行器，D-Bus，无撤销），unit 名来自 `state.host` 的 `Units["gateway"]`；回复 `OpResult`，unit 已以新进程运行后才回复。“先回执后重启”只留给 CTL 服务重启自己（`system.ctl.restart`）；`gateway.restart_failed` 通知随之删除，失败直接作为请求错误（`AIR-UNIT`）返回。`gateway.status` 去掉重启次数，unit 状态经 `state.units` 读取。
@@ -732,7 +732,7 @@ flowchart TD
 
 - 守护进程表现为 `meta`、`services`、`fs_items`、`fs_scans`、`operations`、`audit`、`owned`、`events`，共 8 张（`TestDaemonSchemaTables`）。`audit` 改为 `exec_log` 并改成失败即拒绝随 T-12 做：那是同一张表的语义变化，单独改名只会留下一个名不副实的中间态。
 - `monitor_items` / `monitor_scans` 改名 `fs_items` / `fs_scans`。
-- `monitor_findings` 上移到 ctl.db，由新的 `control/app/monitor` 持有；守护进程的 `PutFinding`、`ResolveFindings`、`ListFindings`、`spi.StoredFinding`、`monitor.findings` 操作删除。
+- `monitor_findings` 上移到 ctl.db，由新的 `control/app/monitor` 持有；守护进程的 `PutFinding`、`ResolveFindings`、`ListFindings`、`port.StoredFinding`、`monitor.findings` 操作删除。
 - 交接方式：守护进程每次扫描后发发件箱事件 `fs.scanned`（全部去重后的 finding + `resolve_before`），CTL 的 feed 处理器写库、解决、通知。选事件而不是新的链路读操作：feed 已有游标、至少一次投递和重放检查（`TestFeedHandlersIdempotent` 加了 fs.scanned 夹具），扫描顺序就是事件顺序，不需要新的轮询或新的状态接口。没有新意图：扫描只写守护进程自己的表，不改机器。
 - 新 finding 的通知先于写库，按“事件键 + finding 键”去重；写库用扫描自己的时间。所以任一点崩溃后重放都恰好一条通知、同样的记录。`monitor.scan` 的结果去掉 `new`（守护进程已不知道哪些是新的）；`monitor.finding` 事件改由 CTL 发。
 - 崩溃覆盖：CTL 侧 `TestCR_CTLMonitorCrash`（ctl.monitor before/after）。CTL 崩溃点抽到 `control/app/module.Crashpoint`，plan 与 monitor 共用。
@@ -742,7 +742,7 @@ flowchart TD
 
 - 守护进程 `audit` 表改为 `exec_log`：按请求记，先写意图（Journaled 操作带去掉敏感字段的请求）后执行，再写结果（带 plan 各步骤的结果，`api.PlanStatus.Steps`），索引 `(request_id, phase)`。意图写不进即拒绝，读写都一样；"审计写失败只记日志"的分支删除，结果写不进报给调用者。
 - 启动补结算：journal 恢复后用 `OpenIntents` 找有意图没结果的请求，plan 按 journal 状态补 ok 或 `AIR-INTERRUPTED`，其它补 `AIR-INTERRUPTED`。
-- journald：从持久化位置逐条同步（启动、每 10 秒、关闭时），至少送达一次，失败只告警；原来"每小时写一次链头"的锚点删除，`spi.Anchor` 改名 `spi.ExecSink`（`Write` 写一条记录），原 `audit.exec.anchor` 改名 `audit.exec.flush`（CLI `audit exec flush`），表示立即同步。
+- journald：从持久化位置逐条同步（启动、每 10 秒、关闭时），至少送达一次，失败只告警；原来"每小时写一次链头"的锚点删除，`spi.Anchor` 改名 `port.ExecSink`（`Write` 写一条记录），原 `audit.exec.anchor` 改名 `audit.exec.flush`（CLI `audit exec flush`），表示立即同步。
 - CTL：`AuditRepo.OpenIntents(upTo)` 专门查询（索引 `(request_id, phase)`），`machine.Settle` 不再扫整条链；分派层 `TestCTLAuditFailureRefuses` 之外新增端到端 `TestCTLStoreAuditFailureRefuses`，`TestWriteOpsAudited` 在控制面（每个请求恰好一条意图一条结果）。
 - 崩溃覆盖：没有新意图；崩溃套件每个 plan.apply 用例恢复后检查补结算结果与 journal 状态一致、没有悬空的 plan 意图。守护进程表仍是 8 张（`exec_log` 取代 `audit`，`TestDaemonSchemaTables`）。
 - 文档：modules §9 按两层重写。
@@ -753,7 +753,7 @@ flowchart TD
 - `privileged_services`：守护进程配置列出服务名（合法、不重复）；`/etc/airctl/config.json` 必须 root:root、组和他人无权限，否则拒绝启动（`TestLoadConfigRootOnly`；安装器与 harness 写 0600）。
 - 是否特权以注册表为准：`service.register` 只对列出的服务登记 root:root 时豁免 `CheckRunAs`；`unit.dropin.apply` 的 `Run` 先取该 unit 的注册，再按注册服务名调用 `machine.CheckDropIn(content, root, privileged)`，`Check` 没有注册表，按 unit 名预检。特权只放开 `User=root`/`Group=root`，白名单、加固项、ExecStart 位置、程序链封存与服务目录权限不变（`TestCheckDropInPrivileged`、`TestPrivilegedServiceRunsAsRoot`、`TestUnprivilegedServiceNotRoot`）。
 - 崩溃覆盖：没有新意图，也没有新的 journal 步骤（特权走的是 `service.register` 与 `unit.dropin.apply` 原有执行路径，两者三阶段崩溃用例已在 `TestCR_CrashRecoveryEveryWriteOp`）。
-- 改名：`audit.exec.anchor` → `audit.exec.flush`（CLI `audit exec flush`），`spi.Anchor` → `spi.ExecSink`。
+- 改名：`audit.exec.anchor` → `audit.exec.flush`（CLI `audit exec flush`），`spi.Anchor` → `port.ExecSink`。
 
 ### 15.20 T-20/T-24：多角色并集、Self 类与无种子角色 <a id="t-20-24"></a>
 
@@ -773,11 +773,11 @@ flowchart TD
 ### 15.22 CTL 本地写崩溃后的结算 <a id="local-commit-settle"></a>
 
 - 问题：不发 plan 的本地写（如 `identity.account.role.add/remove`）在提交后、写结果前崩溃，Settle 只问守护进程，查不到 plan 就补成 `AIR-INTERRUPTED`，与实际已提交不符；多事务处理函数中途崩溃、提交后返回业务错误的处理函数崩溃，也都不能按实际结果结算。
-- 一个请求一个写事务：分派器给每个处理函数（CTL 服务内部主体的请求同样经 `Dispatch`）的 context 放一个 `spi.Request`（`spi.WithRequest`，请求级的值，不是全局状态）。ctl.db 适配器的 `Write` 第一次调用时占用它（`Claim`），同一请求再次 `Write` 直接返回 `AIR-INTERNAL`（"a local write runs in one transaction"）、什么都不写。要分步而且要碰机器的处理函数走 plan 路径：`Planner` 在第一次写之前调用 `Plan()`（已经写过 ctl.db 再发 plan 也是 `AIR-INTERNAL`），之后的 pending 与收尾写由 plan 状态结算，不受单事务限制、不打标记。审计 intent/result 用的 context 不带请求号。
+- 一个请求一个写事务：分派器给每个处理函数（CTL 服务内部主体的请求同样经 `Dispatch`）的 context 放一个 `port.Request`（`port.WithRequest`，请求级的值，不是全局状态）。ctl.db 适配器的 `Write` 第一次调用时占用它（`Claim`），同一请求再次 `Write` 直接返回 `AIR-INTERNAL`（"a local write runs in one transaction"）、什么都不写。要分步而且要碰机器的处理函数走 plan 路径：`Planner` 在第一次写之前调用 `Plan()`（已经写过 ctl.db 再发 plan 也是 `AIR-INTERNAL`），之后的 pending 与收尾写由 plan 状态结算，不受单事务限制、不打标记。审计 intent/result 用的 context 不带请求号。
 - 盘点结果：本地写处理函数里多事务的只有"提交后在另一个事务里追加业务事件"这一类（`gateway.site.set/delete`、`service.approve.run_as/sandbox`、`service.approval.revoke.*`）。改为在同一个事务里 `events.Log.Append`，提交后 `Published` 唤醒 follower 与订阅者；`Publish`（自带事务）只留给 plan 路径与后台循环。secret rotate、service 安装等多步写本来就在 `Plan()` 之后。
-- 标记与结果码：`Write` 在提交的同一个事务里写一行 `request_commits(request_id, kind, reason)`。处理函数要"提交后返回业务错误"时，在回调里返回 `spi.CommitWith(err)`：事务照常提交，错误的 fault 种类与消息写进同一行，`Write` 提交后返回该错误（如登录失败计数：写回失败次数，返回 `AIR-DENIED`）。写入该请求的审计结果时同一事务删掉标记，表里只留"已提交、未结算"的请求。
+- 标记与结果码：`Write` 在提交的同一个事务里写一行 `request_commits(request_id, kind, reason)`。处理函数要"提交后返回业务错误"时，在回调里返回 `port.CommitWith(err)`：事务照常提交，错误的 fault 种类与消息写进同一行，`Write` 提交后返回该错误（如登录失败计数：写回失败次数，返回 `AIR-DENIED`）。写入该请求的审计结果时同一事务删掉标记，表里只留"已提交、未结算"的请求。
 - Settle：守护进程有 plan → 按 plan 状态；没有 plan → 有标记且没有 `plan_pending` 行：kind 为空补 ok（无 exec_seq），kind 非空补 error，错误码按 kind 映射（`module.Code`，与分派器同一张表），原因为记下的消息；没有标记补 `AIR-INTERRUPTED`（并丢弃 pending）。对所有本地写路径统一生效，不按 op 列举。没有已知的误判边界。
-- API 没有单独的 `AIR-AUTH`：登录失败（密码、验证码错或已锁定）一律是 `AIR-DENIED`，所以"提交后返回认证失败再崩溃"结算为 `AIR-DENIED`。
+- API 没有单独的 `AIR-DENIED`：登录失败（密码、验证码错或已锁定）一律是 `AIR-DENIED`，所以"提交后返回认证失败再崩溃"结算为 `AIR-DENIED`。
 - 测试：`TestRequestOneWrite`（第二次写 → `AIR-INTERNAL` 且不落库；plan 请求不受限、不打标记；写过的请求不能再 `Plan`）、`TestCommitWithRecordsOutcome`、`TestRequestCommitMark`（ctl.db）；`TestSettleLocalCommit`（machine，含按记下的 kind 补 `AIR-DENIED`）；崩溃套件 `TestCR_CTLAssignmentCrash`（after 断言 ok、`exec_seq=0`）、`TestCR_CTLLoginCrash`（崩溃点 `ctl.login:after`：结算为 `AIR-DENIED`，崩溃前计入的失败次数保留，再错 4 次即锁定）。
 
 ### 15.23 角色版本、出厂模板、编辑重置回滚（T-21、T-22） <a id="role-versions"></a>
@@ -838,12 +838,12 @@ flowchart TD
 
 ### 15.30 主密钥接口（T-42）
 
-- 端口 `control/spi.Sealer`：`Seal(Binding, 明文)`、`Open(Binding, 密文)`；`Binding{Table, Row, Purpose}` 按“长度 + 内容”逐段编成 AEAD 附加数据，三段之间不会混淆。OIDC 签名私钥绑定 `(identity_oidc_keys, kid, alg)`；第④步 TOTP 密钥绑定 `(identity_accounts, 账号, totp)`，同一接口、同一把主密钥。
-- 实现 `control/adapter/masterkey`：标准库 AES-256-GCM，随机数来自 `spi.IDs`；主密钥由 `fsx.ReadCredential` 从 `$CREDENTIALS_DIRECTORY/ctl-master` 读出（不跟随符号链接、必须恰好 32 字节），缺失或长度不对拒绝启动。
-- 守护进程侧的 `Unseal`（原 `spi.Unsealer`）已删除，`Creds` 只剩封存与校验。
-- 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<state>/creds/<owner>/<name>.cred`，随机值经 `spi.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
+- 端口 `control/port.Sealer`：`Seal(Binding, 明文)`、`Open(Binding, 密文)`；`Binding{Table, Row, Purpose}` 按“长度 + 内容”逐段编成 AEAD 附加数据，三段之间不会混淆。OIDC 签名私钥绑定 `(identity_oidc_keys, kid, alg)`；第④步 TOTP 密钥绑定 `(identity_accounts, 账号, totp)`，同一接口、同一把主密钥。
+- 实现 `control/adapter/masterkey`：标准库 AES-256-GCM，随机数来自 `port.IDs`；主密钥由 `fsx.ReadCredential` 从 `$CREDENTIALS_DIRECTORY/ctl-master` 读出（不跟随符号链接、必须恰好 32 字节），缺失或长度不对拒绝启动。
+- 守护进程侧的 `Unseal`（原 `port.Unsealer`）已删除，`Creds` 只剩封存与校验。
+- 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<state>/creds/<owner>/<name>.cred`，随机值经 `port.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
 - 安装：`airctl admin install` 在有 web 段时写 CTL 服务 unit 的 drop-in `<unit_dir>/<web.ctl_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.system/state/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；守护进程起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由守护进程生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
-- 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`spi.SealedColumns` 登记表与 `SealedRepo`、守护进程 `system.ctl.rekey` 与 `system.ctl.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.ctl.rekey` 与 `system.ctl.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
+- 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`port.SealedColumns` 登记表与 `SealedRepo`、守护进程 `system.ctl.rekey` 与 `system.ctl.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.ctl.rekey` 与 `system.ctl.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
 - 测试与 harness：`TestCredSealGenerate`（world：新建、无 expect 覆盖被拒、按摘要替换、失败 plan 回滚删除新文件与目录、非法 target 与字节数被拒）；崩溃套件新增 `cred-seal`（planned/prepared/applied 三点，提交与否和文件是否存在一致）；harness `TestCTLServiceMasterKeyFromInstall`（主密钥由安装经守护进程封存、root 0600、owned 登记；drop-in 内容正确；拿掉 drop-in 后 CTL 服务拒绝启动并在 journal 写明原因，放回后恢复）；`TestS_CredSealLeavesNoPlaintext`（以 root 解开探针凭据，值不在 `airctl.db`、`ctl.db`、journal 备份、临时目录、journald 和回复里）。harness 不再生成主密钥，所有外部进程（含后台进程）都经 `execx`（新增 `execx.Start`），archtest 规则 exec 对测试与测试支撑同样适用。
 - 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。
 

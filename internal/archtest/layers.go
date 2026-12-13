@@ -54,6 +54,9 @@ var Layers = []Layer{
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
 	{"internal/primitive/keyring", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/inotify"}},
 	{"internal/primitive/ids", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/clock"}},
+	// host implements the SPI on the machine: it sees the SPI, the
+	// primitives, fault and validate (L0 input rules); domain rules reach
+	// it as values the composition root injects.
 	{"internal/host", 3, 1, "L3b SPI 默认实现", []string{"internal/spi", "internal/primitive", "internal/fault", "internal/validate"}},
 	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
@@ -95,6 +98,7 @@ var Layers = []Layer{
 	{"internal/testkit", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"internal/archtest", SupportLevel, 0, "测试与工具", nil},
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
+	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},
 }
 

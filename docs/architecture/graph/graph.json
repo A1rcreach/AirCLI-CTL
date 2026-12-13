@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 11,
-      "loc": 4615
+      "packages": 12,
+      "loc": 4624
     },
     {
       "level": 0,
@@ -843,7 +843,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 735,
+      "loc": 739,
       "testLoc": 564,
       "files": [
         {
@@ -852,7 +852,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 124
+          "loc": 128
         },
         {
           "name": "sealed.go",
@@ -3310,8 +3310,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 21,
-      "y": 64.7,
+      "x": 34,
+      "y": 58.9,
       "z": -90
     },
     {
@@ -3332,8 +3332,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -17,
-      "y": 40,
+      "x": 4,
+      "y": 58.9,
       "z": -90
     },
     {
@@ -3354,8 +3354,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -31.3,
-      "y": 69.7,
+      "x": -10.3,
+      "y": 88.6,
       "z": -90
     },
     {
@@ -3376,8 +3376,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -63.5,
-      "y": 77,
+      "x": -42.5,
+      "y": 95.9,
       "z": -90
     },
     {
@@ -3398,8 +3398,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -55,
-      "y": -40,
+      "x": -68,
+      "y": 0,
       "z": -90
     },
     {
@@ -3423,8 +3423,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -89.2,
-      "y": 56.5,
+      "x": -68.2,
+      "y": 75.4,
       "z": -90
     },
     {
@@ -3481,8 +3481,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -89.2,
-      "y": 23.5,
+      "x": -68.2,
+      "y": 42.4,
       "z": -90
     },
     {
@@ -3503,8 +3503,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -63.5,
-      "y": 2.9,
+      "x": -42.5,
+      "y": 21.8,
       "z": -90
     },
     {
@@ -3525,8 +3525,8 @@
       ],
       "imports": 33,
       "importedBy": 0,
-      "x": -31.3,
-      "y": 10.3,
+      "x": -10.3,
+      "y": 29.2,
       "z": -90
     },
     {
@@ -3577,8 +3577,30 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 21,
-      "y": -64.7,
+      "x": -34,
+      "y": -58.9,
+      "z": -90
+    },
+    {
+      "id": "tools/doccheck",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "tools",
+      "module": "tools/doccheck",
+      "doc": "Package doccheck checks the documentation against the code: every error code, operation, event, configuration key, airctl unit and package path the documents under docs/ (docs/archive excepted) name must exist.",
+      "loc": 5,
+      "testLoc": 373,
+      "files": [
+        {
+          "name": "doc.go",
+          "loc": 5
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 34,
+      "y": -58.9,
       "z": -90
     }
   ],
@@ -5741,9 +5763,9 @@
     }
   ],
   "stats": {
-    "packages": 122,
-    "loc": 48156,
-    "testLoc": 16608,
+    "packages": 123,
+    "loc": 48165,
+    "testLoc": 16981,
     "edges": 539,
     "violations": 0,
     "unassigned": 0

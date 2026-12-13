@@ -36,14 +36,23 @@ import (
 // ServerName is the name in the daemon's server certificate.
 const ServerName = api.LinkServerName
 
-// Lifetimes: the CA, an issued client certificate, the daemon's server
-// certificate (made in memory, renewed before it expires).
+// Lifetimes: the CA, an issued client certificate, the daemon's own
+// server certificate (made in memory, its key never leaves the daemon;
+// renewed Renew before it expires) and the remote CLI entry's server
+// certificate. No client checks a server certificate's revocation, so
+// the entry's, whose key sits in a file the CTL service reads, is
+// short-lived instead: EntryLifetime, renewed by the hourly check once
+// fewer than EntryRenew remain (and at once by a rotation). A leaked
+// entry key impersonates the entry for at most EntryLifetime.
 const (
 	caLifetime     = 10 * 365 * 24 * time.Hour
 	clientLifetime = 90 * 24 * time.Hour
 	serverLifetime = 30 * 24 * time.Hour
 	// Renew is how long before expiry a certificate is renewed.
 	Renew = 7 * 24 * time.Hour
+	// EntryLifetime and EntryRenew are the remote CLI entry's.
+	EntryLifetime = 24 * time.Hour
+	EntryRenew    = 12 * time.Hour
 )
 
 // Files under the CA directory.
@@ -266,7 +275,7 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 	life := clientLifetime
 	if server {
 		tmpl = &x509.Certificate{Subject: pkix.Name{CommonName: serverName}, DNSNames: []string{serverName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-		life = serverLifetime
+		life = EntryLifetime
 	}
 	rec, der, err := c.sign(link, tmpl, &k.PublicKey, life)
 	if err != nil {

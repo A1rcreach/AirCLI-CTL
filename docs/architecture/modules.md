@@ -1551,7 +1551,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 | shared_secret | `{"trust":"shared_secret","key_file":"/etc/airctl/remote.key"}` | `{"listen":"127.0.0.1:7445","trust":"shared_secret","key_file":"/etc/airctl/remote.key",...}`，只能回环（经 SSH 隧道） | `--link-key` 指向自己那份密钥（0600） |
 | mutual_tls | `{"trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem"}` | `{"listen":"0.0.0.0:7445","trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem",...}`，任意地址 | `--link-key` 自己的私钥（0600）+ `--link-cert` 链路 CA 签的证书 |
 
-- mutual_tls 下，守护进程的链路 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<CTL 组> 0640，30 天，到期前 7 天换新；`system.link.rotate remote` 立即换新）。CTL 服务每次握手重读这个包。
+- mutual_tls 下，守护进程的链路 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<CTL 组> 0640）。客户端不查服务端证书的吊销，所以入口证书是短证书：有效期 24 小时，守护进程每小时检查一次，剩不到 12 小时就换新；`system.link.rotate remote` 立即换新。换新不吊销旧证书，**入口私钥泄露后的暴露窗口最长 24 小时**（到旧证书自然过期为止）；怀疑泄露时立即轮换。CTL 服务每次握手重读这个包。
 - 远端主机：`airctl cert remote request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
 - 管理员：`airctl cert remote issue NAME --csr FILE [--out FILE]`（op `cert.remote.issue`，仅管理员，点击确认）由 CTL 的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），守护进程签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote revoke NAME`（`cert.remote.revoke`，按住确认，意图 `linkca.revoke`）；`cert remote list`（`cert.remote.list`）。签发记录只在守护进程的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
 - 准入：TLS 1.3，客户端证书须由链路 CA 签发；CTL 服务对每个连接经链路问守护进程 `system.remote.verify`（仅链路），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个连接起生效；守护进程不可达时拒绝。

@@ -44,10 +44,14 @@ func (l *Link) Rotate() (int, error) {
 }
 
 // Ensure issues a certificate when the link has none or the current one
-// is within Renew of expiring.
+// is within Renew (a server's: EntryRenew) of expiring.
 func (l *Link) Ensure() error {
 	cur, ok := l.CA.Current(l.Name)
-	if ok && time.Unix(cur.NotAfter, 0).Sub(l.CA.Clock.Now()) > Renew {
+	renew := Renew
+	if l.Server {
+		renew = EntryRenew
+	}
+	if ok && time.Unix(cur.NotAfter, 0).Sub(l.CA.Clock.Now()) > renew {
 		return nil
 	}
 	_, err := l.Rotate()

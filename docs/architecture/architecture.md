@@ -260,7 +260,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 - **依赖强制**：`depends_on` 只存储、校验格式、展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
 - **告警**：不做阈值、不做升级、不做外发；通知模块只是收件箱。
 - **email**：`control/adapter/channel/email` 只有通道槽，在 CTL 配置里启用即拒绝启动。
-- 继续不做：HTTP 特权服务端（守护进程只有 unix socket；§10 的指标端口只读、只听回环，不是特权服务端）、分布式（多机只做接口预留）、OTel、自建 vault、GitOps。Prometheus 文本指标在规划里（§10、`modules.md` §11）。
+- 继续不做：HTTP 特权服务端（守护进程只有 unix socket；§10 的指标端口只读、只听回环，不是特权服务端）、分布式（不做）、OTel、自建 vault、GitOps。Prometheus 文本指标在规划里（§10、`modules.md` §11）。
 
 ---
 
@@ -368,7 +368,7 @@ tools/doccheck/             文档与代码的自动核对
 internal/
   domain/{backup,metric,config}/        L1：备份元数据与保留策略、指标模型与文本编码、配置与环境规则
   primitive/seal/                       L3a：流式 AES-256-GCM
-  adapter/{backupsink/{local,sftp},environ}/   L3b：备份目标（sftp 只是槽位）、环境变量读取
+  adapter/{backupsink/local,environ}/   L3b：本地备份目标、环境变量读取
   app/{backup,metrics,plugin}/          L4.1：备份模块、指标模块、插件注册模块
   webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
@@ -400,7 +400,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 | `port.Auditor` | L2 | 分派器的审计出口：`Intent`、`Result`；取代 `dispatch.Recorder` |
 | `port.IDs` | L2 | 统一 ID 生成（请求 ID、操作 ID、备份 ID 共用），由基础框架任务提供实现，本规划只依赖接口 |
 | `port.StoreSnapshot` | L2 | 数据库一致快照；`adapter/sqlite` 的 `*DB` 已有 `Snapshot(dst)` |
-| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete`；本地实现，sftp 是槽位 |
+| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete`；只有本地实现 |
 | `port.Environ` | L2 | 读环境变量 |
 | `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
 | `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供备份与指标使用 |
@@ -464,21 +464,19 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ---
 
-## 12. 规划（未实现）：四个后续事项
+## 12. 规划（未实现）：三个后续事项
 
-> 状态：**设计，未实现**。细节在 `modules.md` §14–§17，表与 op 变化在 `schema.md` §4.8。
+> 状态：**设计，未实现**。细节在 `modules.md` §14–§16，表与 op 变化在 `schema.md` §4.8。
 
-| 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 现在做什么 | 预留到正式发布后 |
-|---|---|---|---|---|---|
-| 前后端接口契约（modules.md §14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；`control/server` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** | 独立发版与旧前端降级：已发布契约存档 + 逐 op 的 `same/compatible/broken` 状态 |
-| 升级通道（modules.md §15） | L4.1 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`spi.Files`、`spi.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 | 配置迁移、数据库迁移（schema 内容指纹，不用序号） |
-| 多机预留（modules.md §16） | L1 `domain/config`（`host` 段、主机覆盖）；L2 `port.Peers`（只有接口） | `spi.Files`、`port.Environ` | 无；`meta.host`；审计表将来增 `host` 列 | 设计主机 × 环境配置分层与 `host.id` 绑定 | `Peers` 适配器、请求信封的 `host`、CLI `--host`；认证走 SSH 转发 socket + 委托用户 |
-| 文档站（modules.md §17） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 | — |
+| 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 做什么 |
+|---|---|---|---|---|
+| 前后端接口契约（modules.md §14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；`control/server` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** |
+| 升级通道（modules.md §15） | L4.1 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`spi.Files`、`spi.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 |
+| 文档站（modules.md §16） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 |
 
 ### 12.1 与"开发阶段不留兼容"的关系
 
-- 开发阶段，前后端同一个二进制，契约不一致就是构建错误；升级是"重启 + 健康检查 + 回滚"，没有数据迁移；多机只是配置字段与接口。
-- 所有"兼容/迁移/降级"都做成**预留设计**：写清楚机制，但代码里没有任何旧格式的处理分支；启用它们需要一个明确的"已正式发布"开关，开发阶段打开会被配置校验拒绝。
+- 前后端同一个二进制，契约不一致就是构建错误；升级是"重启 + 健康检查 + 回滚"，没有数据迁移，代码里没有任何旧格式的处理分支。
 - 所有"版本"都用**内容指纹**表达（契约指纹、schema 指纹）：只有"一样/不一样"，没有"新/旧"，所以也不需要版本比较代码。
 
 ---

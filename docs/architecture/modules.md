@@ -21,8 +21,7 @@
 13. 网页前端（webui，规划）
 14. 前后端接口契约（规划）
 15. airctl 自身的升级通道（规划）
-16. 多机部署预留（规划）
-17. 文档站（规划）
+16. 文档站（规划）
 
 ---
 
@@ -873,7 +872,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 
 ### 10.1 职责
 
-- 守护进程在空闲时定期给 SQLite 做一份**单文件快照**，加密后存本地目录；可选再拷贝到远程目标；按保留策略清理。
+- 守护进程在空闲时定期给 SQLite 做一份**单文件快照**，加密后存本地目录；按保留策略清理。
 - 手动触发（`backup.create`）；恢复（`admin restore`）只在守护进程停止时进行。
 - 与现有 `service.backup` 无关：`service.backup` 是"把某个服务目录打包"，属于服务模块；本节的备份只针对 airctl 自己的控制面状态（数据库与加密凭据文件）。`architecture.md` §5 原来的"不做自动/定时备份"据此更新。
 
@@ -887,7 +886,6 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | L2 | `port` | `StoreSnapshot`（`Snapshot(ctx, dst string) error`，`adapter/sqlite` 的 `*DB` 实现）；`BackupSink`（`Put/Get/List/Delete`）；复用 `Creds`、`Clock`、`Files`；新增 `IDs` |
 | L3a | `primitive/seal` | 流式 AES-256-GCM 分块加密/解密（只用标准库 `crypto`；分块带序号与结束标记，防截断与重排） |
 | L3b | `adapter/backupsink/local` | 本地目录 `<state>/db-backups/`（root 0700）；先写 `.partial`、`fsync` 再 `rename` |
-| L3b | `adapter/backupsink/sftp` | **只是槽位**：配置启用即拒绝启动（与 `channel/email` 同样处理）；将来用 `execx` 调 `sftp`/`scp`（固定 argv），密钥用 `sshkey generate` 生成的专用密钥 |
 | L4.0 | `app/journal` | 新增提供 `journal.gate`：`Hold(ctx) (release func(), error)`——新的 `Begin` 等待，在途操作结束后返回 |
 | L4.1 | `app/backup` | 模块与本地用例 `Restore` |
 | L4.3 | `app/wiring` | Scheduler 增加备份循环 |
@@ -903,8 +901,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 4. 打包为一个 `tar` 流（标准库）：`airctl.db`、`secrets/<name>/<N>.cred`（全部凭据密文，否则恢复后 `secret_versions` 会指向不存在的文件）、`manifest.json`（每项的 sha256）；用 `seal` 加密写入 sink 的 `.partial`，成功后重命名为 `<id>.airbak`，同时写不含秘密的 `<id>.meta.json`。
 5. 回读校验（解开文件头、核对 sha256）；删除 scratch 文件。
 6. 保留策略 `Select`：保留最近 `keep_last`（默认 7）份，以及 `keep_days`（默认 30）天内每天最新的一份；永不删除最新一份。
-7. 远程目标（若启用）：把同一个 `.airbak` 复制过去；失败不影响本地成功，下一轮重试；远程另有 `remote.keep_last`。
-8. 发 `backup.completed` 事件；失败连续 1 次发 `warn`、连续 3 次发 `error` 通知给管理员。
+7. 发 `backup.completed` 事件；失败连续 1 次发 `warn`、连续 3 次发 `error` 通知给管理员。
 
 文件格式要点（不带任何版本号）：魔数 `AIRBAK`；头部是 JSON（`algo`、`chunk_bytes`、`wrapped_key`、`created_at`、`env`、`instance_id`）；之后是分块密文。
 
@@ -968,7 +965,6 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
   "keep_last": 7,
   "keep_days": 30,
   "gate_timeout_seconds": 10,
-  "remote": {"enabled": false, "kind": "sftp", "target": "", "keep_last": 14},
   "recovery_recipient": ""
 }
 ```
@@ -983,7 +979,6 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
   4. 保留策略 `Select` 的表驱动测试（含"永不删最新一份""刚好边界"）。
   5. 守护进程在运行时 `admin restore` 拒绝；`--force` 缺失时环境/instance 不一致拒绝；恢复后启动能追加审计与通知。
   6. 备份文件里搜不到数据库明文片段（扫描测试，与 secret 的"秘密不出现"扫描同类）。
-  7. 远程槽位配置启用时守护进程拒绝启动并说明未实现。
 
 ---
 
@@ -1145,7 +1140,6 @@ airctl metrics [--text]
 3. 环境配置文件 `config.<env>.json`；
 4. 内置默认值（按环境不同，见 §12.4）。
 
-（预留：多机部署时在第 3 条与第 4 条之间插入可选的主机覆盖文件，见 §16.1。）
 
 严格规则：文件里有未知字段、`AIRCTL_*` 变量不对应任何字段（`AIRCTL_ENV` 与 `AIRCTL_CONFIG_DIR` 除外）、值类型或范围不对、环境变量试图覆盖 `dev` 段而环境不是 `dev`，都**拒绝启动**并在错误里写明来源（"文件 /etc/airctl/config.prod.json 的字段 x"、"环境变量 AIRCTL_X"）。
 
@@ -1509,16 +1503,6 @@ CREATE TABLE plugins(
 
 不变量：生成物（`contract.json`、`contract.ts`）提交在前端仓库的 `src/contract/`；它们不手改；`go run ./tools/apigen` 之后 `git diff` 为空是后端侧的一个检查（`scripts/check.sh` 增加"生成物与代码一致"一项，仿 `tools/archgraph`）。
 
-### 14.2 预留设计：正式发布后的独立发版与降级（现在不实现）
-
-只在**正式发布之后**启用，配置开关 `contract.degrade`（默认 false；开发阶段打开它会被 `Validate` 拒绝）。原则：不引入版本号，用"已发布契约的存档"表达兼容范围。
-
-- **存档**：每次正式发布，把当时的 `contract.json` 以指纹为文件名存入仓库 `contract/released/<指纹>.json`，并在 `contract/accepted.txt` 里列出后端仍然支持的指纹（不支持的就从列表删除）。
-- **旧前端连新后端**：桥收到的前端指纹若在 `accepted.txt` 里，就取存档与当前契约逐个 op 比较，得到每个 op 的状态：`same`（一致）、`compatible`（只多了可选字段或多了 op）、`broken`（删除、改名、类型变化、新增必填字段）。`same`/`compatible` 的请求照常通过；`broken` 的返回 `409 AIR-CONFLICT`（`message: contract: op broken`）；`GET /api/session` 附带每个 op 的状态，旧前端据此把依赖 `broken` op 的功能灰掉，并显示"页面较旧，部分功能不可用，请刷新"。指纹不在列表里 → 与开发阶段一样整体拒绝。
-- **新前端连旧后端**：一律拒绝（指纹对不上），提示先升级后端。因此发版顺序固定为**先后端、后前端**。
-- **兼容责任**：契约变更在一个发布周期内只许增加（新 op、新可选字段）；要删除或改名，先把旧指纹从 `accepted.txt` 删除，再发版。这样兼容代码（接受但忽略旧字段之类）不会进入代码库。
-- **重要局限**：这套机制不判断字段的**语义**是否变化（同名字段含义变了，指纹会变，但 `compatible` 判断不出）；语义变化必须按 `broken` 处理（改名）。
-
 ---
 
 ## 15. 规划（未实现）：airctl 自身的升级通道
@@ -1552,63 +1536,19 @@ CREATE TABLE plugins(
 
 systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutStopSec=30`；`WatchdogSec=30s` 已由基础框架任务启用（守护进程按 `WATCHDOG_USEC` 的一半发送 `WATCHDOG=1`）。
 
-### 15.3 配置迁移与数据库迁移：预留，正式发布后才启用
+### 15.3 配置与数据库不做迁移
 
-- 开发阶段：配置文件解析是严格的，新二进制遇到旧配置里已删除或改名的字段会拒绝启动（有错误来源）；数据库没有迁移机制，换 schema 就手动迁移（`docs/operations/manual-migration.md`）。升级预检因此会在影子运行里发现问题并中止，而不是带着旧配置硬上。
-- 正式发布后的预留设计（不实现）：
-  - **数据库**：`meta` 表记录 schema 的**内容指纹**（DDL 的哈希，不是序号）；启动时与二进制内置的指纹比较，不一致 → 拒绝启动并提示运行 `airctl admin migrate`。迁移步骤是发布时随二进制附带的**一次性、只增不删的**脚本（"先加后删"两步走，使上一个 release 仍能读新库，从而保证升级失败时能回滚）。
-  - **配置**：`airctl admin config migrate` 按一张"旧键 → 新键"的表改写配置文件（先备份原文件，写完后用严格解析再验一遍）；表随发布附带，用过一次后的下个发布周期删除。
-  - 两者都只在 `contract.degrade` 同一个"已正式发布"开关之后可用，开发阶段这些命令不存在。
+- 配置文件解析是严格的，新二进制遇到旧配置里已删除或改名的字段会拒绝启动（有错误来源）；数据库没有迁移机制，换 schema 就手动迁移（`docs/operations/manual-migration.md`）。升级预检因此会在影子运行里发现问题并中止，而不是带着旧配置硬上。
 
 ---
 
-## 16. 规划（未实现）：多机部署预留
+## 16. 规划（未实现）：文档站
 
-本次只做**设计与接口预留**，不实现节点间通信。
-
-### 16.1 身份与配置：主机 × 环境
-
-- 新增配置段 `host`：`id`（小写短名，如 `tokyo-1`；prod/staging 必填，dev 默认 `dev`）。`id` 写进数据库 `meta.host`，与 `meta.environment` 一起在每次启动时核对（不一致拒绝启动，防止把一台机器的库拷到另一台）。
-- 配置分层（在 §12.3 的优先级里插入一层）：命令行 → 环境变量 → **主机覆盖文件** `host.<env>.json`（可选）→ 环境文件 `config.<env>.json` → 内置默认。
-  - 主机覆盖只允许改"本来就因机器而异"的键：`root`、`socket`、`ops_user`、`ops_group`、各路径、`metrics.listen`、`web.listen`、`backup.remote.target`、`host.*`；其它键出现在主机覆盖里 → 拒绝启动。
-  - **合并之后**再按环境规则校验（§12.4）：主机覆盖无法绕过 prod 的限制。
-- 仓库里的模板：`deploy/config/<env>.json`（环境级）与 `deploy/hosts/<host-id>/<env>.json`（主机级，可选）；安装时按所选环境与主机复制到 `/etc/airctl/`。**清单（哪台机器属于哪个环境）不在 airctl 里**，由外部部署工具决定；airctl 只知道自己是谁。
-- 指标与审计：`airctl_build_info` 已带 `host` 标签；多机启用时审计表增加 `host` 列（现在不建），指标其余序列不加 `host`（采集端按实例区分）。
-
-### 16.2 节点间通信：只定义接口
-
-```go
-// port/peers.go（L2）。预留，没有任何适配器；未配置对端时 wiring 注入空实现。
-type Peer struct{ Host, Environment string }
-
-type Peers interface {
-	List(ctx context.Context) ([]Peer, error)
-	// Call 把一个已编码的请求帧发给对端，返回对端的响应帧。L2 不 import api，所以是不透明字节。
-	Call(ctx context.Context, host string, frame []byte) ([]byte, error)
-}
-```
-
-规则：
-- **只能在同一环境内通信**：`Call` 的实现必须拒绝 `Environment` 与本机不同的对端（prod 永远不与 staging 对话）；
-- 配置里的 `peers`（`[{id, address, environment}]`）预留：现在非空就拒绝启动（与 `channel/email` 同样的处理），等实现后再放开；
-- **认证方案（预留，二选一，倾向第一种）**：（a）经 SSH 转发对端的 unix socket——不新开监听端口，复用已有的 sshd 与 airctl 管理的专用密钥；对端看到的 SO_PEERCRED 是专用账号 `airctl-peer`，把它登记成与 §13.7 相同的**委托用户**，请求带 `as`（原用户）与 `via=peer:<host>`，授权仍按用户本人求值；（b）mTLS 的新监听端口——被否决，因为 root 守护进程不应新增网络监听面；
-- 请求信封预留可选字段 `host`（目标主机，缺省为本机）与 CLI 的 `--host`；每台机器有自己的数据库，**不做数据库复制**；跨机视图由调用方并发 `Peers.Call` 汇总；
-- 备份、审计链、journal 都是每台机器自己的。
-
-### 16.3 启用顺序
-
-1. 与环境隔离一起做（轻，且是纯收益）：`host.id`、`meta.host` 核对、主机覆盖文件；
-2. 之后才考虑 `Peers` 适配器与 `host` 信封字段，且必须先过"委托用户"（§13.7）那一关的确认。
-
----
-
-## 17. 规划（未实现）：文档站
-
-### 17.1 目标
+### 16.1 目标
 
 把 `docs/architecture/` 渲染成可浏览的静态站点：层级导航、代码高亮、内嵌 `docs/architecture/graph/index.html` 的 3D 分层视图；纯静态输出，**部署方式待定**。
 
-### 17.2 候选比较
+### 16.2 候选比较
 
 | | mdBook | VitePress | Hugo | Zola |
 |---|---|---|---|---|
@@ -1623,7 +1563,7 @@ type Peers interface {
 
 没有列入的：MkDocs Material（Python 依赖，较重）、Docusaurus（React 全家桶，对纯文档过重）。
 
-### 17.3 推荐：mdBook
+### 16.3 推荐：mdBook
 
 理由：单个二进制，**airctl 仓库继续不需要 Node**（Node 只存在于前端仓库，与 §13.11 的原则一致）；现有 Markdown 一个字不用改，只加一个 `SUMMARY.md`；高亮与静态文件复制开箱即用，3D 视图就是一个 `<iframe src="graph/index.html">`；品牌样式用附加 CSS 覆盖变量即可。
 
@@ -1631,12 +1571,12 @@ type Peers interface {
 - 页内标题不进侧栏、`modules.md` 很长：先用页内目录插件（如 `mdbook-pagetoc`，实装时核对），不急着拆文件——代码注释里有多处"`modules.md` §x.y"的引用，拆文件会让它们失效，真要拆时同步改这些引用；
 - 中文全文搜索弱：靠导航与页内目录，可接受；若成为痛点，再换 VitePress（备选，文档不用改）。
 
-### 17.4 结构草案（实现时才建）
+### 16.4 结构草案（实现时才建）
 
 ```
 docs/architecture/
   book.toml            title = "AirCreach airctl 架构"，language = "zh-CN"，src = "."，build-dir 指向仓库外的临时目录
-  SUMMARY.md           总纲 → 模块设计（按 §1…§17 分组）→ 表结构 → 审查 → 3D 分层视图
+  SUMMARY.md           总纲 → 模块设计（按 §1…§16 分组）→ 表结构 → 审查 → 3D 分层视图
   graph.md             一个全宽 <iframe src="graph/index.html">，外加"单独打开"的链接
   theme/aircreach.css  附加样式：暗色默认，沿用前端仓库的品牌变量名
 ```
@@ -1645,7 +1585,7 @@ docs/architecture/
 - 3D 视图由 `go run ./tools/archgraph` 生成、测试保证与代码一致；文档站只是引用它，不拷贝。
 - 版本标记规则同样适用于这些文档。
 
-### 17.5 部署（待定，列出选项，不做决定）
+### 16.5 部署（待定，列出选项，不做决定）
 
 | 选项 | 优点 | 代价 |
 |---|---|---|

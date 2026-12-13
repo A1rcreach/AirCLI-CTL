@@ -336,11 +336,9 @@ airctl web [--env ENV]                     # 网关模式：由 airctl-web.servi
 
 - 配置新增 `web` 段：`enabled`、`listen`（回环地址或 `unix:/path`）、`allowed_hosts`、`delegate_user`；开发开关 `dev.web_assets_dir`。
 
-### 4.8 接口契约、升级、多机带来的变化（详见 `modules.md` §14–§16）
+### 4.8 接口契约、升级带来的变化（详见 `modules.md` §14–§15）
 
 - `api.Spec` 增加 `Result func() any`（结果类型的零值指针），契约生成器据此输出结果类型；`system.status` 结果增加 `contract`（契约指纹）。
-- `meta` 表在 `environment` 之外再记一行 `host`（`host.id`），启动时与配置核对。
-- 预留（现在不建）：审计表增加 `host` 列；`meta` 增加 `schema_fingerprint`（DDL 内容哈希，用于正式发布后的数据库迁移判断）。
 - 新增 CLI：
 
 ```
@@ -348,5 +346,4 @@ airctl admin upgrade [--allow-socket-restart] [--prune]     # 由新版本的二
 airctl daemon --check                                        # 隐藏：影子运行预检
 ```
 
-- 配置新增：`host.id`；`contract.degrade`（预留，开发阶段不允许开启）；`peers`（预留，非空拒绝启动）。
 

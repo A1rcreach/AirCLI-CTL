@@ -53,6 +53,7 @@ func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
 // the gateway with a new main process.
 func TestSYS_BuiltinServices(t *testing.T) {
 	units := units(t)
+	_ = units.ResetFailed(context.Background(), gwUnit) // repeated runs (-test.count) hit StartLimitBurst
 	if st, _ := units.Status(context.Background(), gwUnit); st.ActiveState != "active" {
 		ok(t, "adm1", "gateway", "apply", "--yes")
 	}

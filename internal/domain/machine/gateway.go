@@ -35,10 +35,14 @@ func (g Gateway) StateDir() string { return strings.TrimSuffix(g.Unit, ".service
 // Base is the gateway's base unit: the program, the account and the
 // directories, all from the daemon's configuration; the hardening lives
 // in the drop-in (CheckGatewayDropIn).
+// Type=notify: caddy run reports READY=1 once its admin endpoint
+// listens and the configuration is loaded, so "active" means the gateway
+// serves (with Type=simple a restart is active before the admin socket
+// exists).
 func (g Gateway) Base() []byte {
 	return []byte(BaseMarker + " of the gateway: rendered by the daemon from its configuration (gateway.*); hardening lives in " + g.Unit + ".d/. Do not edit.\n" +
 		"[Unit]\nDescription=airctl gateway (" + g.Program + ")\nAfter=network.target\n\n" +
-		"[Service]\nType=simple\nUser=" + g.User + "\n" +
+		"[Service]\nType=notify\nNotifyAccess=main\nUser=" + g.User + "\n" +
 		"ExecStart=" + g.Program + " run --config " + g.Config + " --adapter caddyfile\n" +
 		"Restart=on-failure\nRestartSec=3s\n" +
 		"RuntimeDirectory=" + g.RuntimeDir() + "\nRuntimeDirectoryMode=0750\n" +

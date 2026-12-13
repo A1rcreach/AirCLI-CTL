@@ -94,7 +94,27 @@ func Run(config string) error {
 	if err != nil {
 		return err
 	}
+	if err := notifyReady(); err != nil {
+		return err
+	}
 	return <-a.done
+}
+
+// notifyReady tells systemd the admin endpoint listens with the
+// configuration loaded (sd_notify READY=1, as caddy run does under
+// Type=notify); without NOTIFY_SOCKET it does nothing.
+func notifyReady() error {
+	addr := os.Getenv("NOTIFY_SOCKET")
+	if addr == "" {
+		return nil
+	}
+	c, err := net.Dial("unixgram", addr)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, err = c.Write([]byte("READY=1"))
+	return err
 }
 
 // client talks HTTP to the admin API on socket.

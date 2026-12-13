@@ -27,13 +27,13 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 			Imports: []string{"fmt", mod + "/internal/api"}}, // forbidden: domain must not see api
 		{ImportPath: mod + "/internal/primitive/fsx", Dir: dir, GoFiles: []string{"a.go"}, Imports: []string{"golang.org/x/sys/unix"}},
 		{ImportPath: mod + "/internal/host/files", Dir: dir, GoFiles: []string{"a.go"},
-			Imports: []string{mod + "/internal/primitive/fsx", mod + "/internal/domain/service"}},
+			Imports: []string{mod + "/internal/primitive/fsx", mod + "/internal/domain/service"}}, // forbidden: host sees spi and primitive only
 		{ImportPath: mod + "/internal/mystery", Dir: dir, GoFiles: []string{"a.go"}},
 		{ImportPath: mod + "/test/acceptance", Dir: dir}, // test-only package: skipped
 		{ImportPath: "example.com/other", Dir: dir, GoFiles: []string{"a.go"}},
 	}
 	g := Build(mod, pkgs)
-	if g.Stats.Packages != 5 || g.Stats.Unassigned != 1 || g.Stats.Edges != 3 || g.Stats.Violations != 1 {
+	if g.Stats.Packages != 5 || g.Stats.Unassigned != 1 || g.Stats.Edges != 3 || g.Stats.Violations != 2 {
 		t.Fatalf("stats = %+v", g.Stats)
 	}
 	n := map[string]*Node{}
@@ -56,7 +56,7 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 		t.Error("unknown package not marked")
 	}
 	for _, e := range g.Edges {
-		if want := e.From == "internal/domain/service" && e.To == "internal/api"; e.Violation != want {
+		if want := e.To == "internal/api" || e.To == "internal/domain/service"; e.Violation != want {
 			t.Errorf("edge %+v: violation should be %v", e, want)
 		}
 	}

@@ -33,7 +33,7 @@ import (
 // the files no longer referenced go. One placement runs at a time.
 type Placement struct {
 	Spec      *machine.Gateway
-	Runtime   spi.GatewayRuntime
+	Runtime   spi.Proxy
 	Files     spi.Files
 	Creds     spi.Creds
 	Layout    layout.Layout

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -25,11 +28,11 @@ func (m *Module) services(ctx context.Context) ([]machine.Service, error) {
 
 // classified lists and classifies the root's items.
 func (m *Module) classified(ctx context.Context, recs []machine.Service) ([]dm.Item, error) {
-	raw, err := m.Scanner.Items(ctx, m.Env.Layout.Root)
+	raw, err := m.Scanner.Items(ctx, m.Env.Layout.Root, slices.Sorted(maps.Keys(machine.ServiceKinds)))
 	if err != nil {
 		return nil, err
 	}
-	return dm.Classify(raw, recs, m.Env.Layout.Root), nil
+	return dm.Classify(items(raw), recs, m.Env.Layout.Root), nil
 }
 
 // Incremental relists the items (cheap: two directory levels) and
@@ -78,9 +81,9 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 			info.Complete = false
 			break
 		}
-		complete, err := m.Scanner.Walk(ctx, it.Path, left, nil, func(e dm.Entry) error {
+		complete, err := m.Scanner.Walk(ctx, it.Path, left, nil, func(e spi.Entry) error {
 			info.Entries++
-			fs = append(fs, dm.EntryFindings(it, e)...)
+			fs = append(fs, dm.EntryFindings(it, entry(e))...)
 			return nil
 		})
 		if err != nil {
@@ -173,10 +176,11 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 			m.log().Warn("monitor: processes", "err", err)
 		}
 		for _, p := range procs {
-			paths, err := m.Procs.Paths(p.PID)
+			raw, err := m.Procs.Paths(p.PID)
 			if err != nil {
 				continue
 			}
+			paths := procPaths(raw)
 			var it dm.Item
 			found := false
 			if svc, ok := unitOf[p.Unit]; ok {
@@ -300,4 +304,26 @@ func (m *Module) overflow(ctx context.Context) {
 	m.Env.Notify(ctx, notify.Draft{Topic: "monitor.overflow", Severity: notify.Warn, Subject: m.Env.Layout.Root,
 		Title: "monitor lost file events; rescanning", Audience: notify.Audience{Kind: notify.Admins}, DedupeKey: "monitor.overflow"})
 	m.full(ctx)
+}
+
+// items, entry and procPaths read the scanner's and /proc's machine facts
+// as the monitor's model.
+func items(ts []spi.TreeItem) []dm.Item {
+	out := make([]dm.Item, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, dm.Item{Path: t.Path, Kind: t.Parent, Name: t.Name, UID: t.UID, GID: t.GID, Mode: t.Mode, IsDir: t.IsDir})
+	}
+	return out
+}
+
+func entry(e spi.Entry) dm.Entry {
+	return dm.Entry{Path: e.Path, Type: dm.EntryType(e.Type), UID: e.UID, GID: e.GID, Mode: e.Mode, LinkTarget: e.LinkTarget}
+}
+
+func procPaths(ps []spi.ProcessPath) []dm.ObservedPath {
+	out := make([]dm.ObservedPath, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, dm.ObservedPath{Path: p.Path, Source: dm.DepSource(p.Source), Detail: p.Detail})
+	}
+	return out
 }

@@ -9,10 +9,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
+
+// DropIn is the file name of airctl's drop-in inside <unit>.d/ (the
+// name host/systemd writes).
+const DropIn = "50-airctl.conf"
 
 // Units is an in-memory systemd.
 type Units struct {
@@ -350,7 +354,7 @@ func (uf *UnitFiles) Dir() string { return uf.UnitDir }
 
 // DropInPath is airctl's drop-in of unit.
 func (uf *UnitFiles) DropInPath(unit string) string {
-	return path.Join(uf.UnitDir, unit+".d", systemd.DropIn)
+	return path.Join(uf.UnitDir, unit+".d", DropIn)
 }
 
 // Fragment reads the unit file systemd loads: the one in UnitDir (an
@@ -400,7 +404,7 @@ func (uf *UnitFiles) Read(unit string) ([]byte, uint32, error) {
 func (uf *UnitFiles) Write(unit string, dropIn []byte, base bool) error {
 	if base {
 		if _, err := uf.own(unit); err != nil {
-			if err := uf.FS.WriteFile(path.Join(uf.UnitDir, unit), systemd.Base(unit), 0o644, 0, 0); err != nil {
+			if err := uf.FS.WriteFile(path.Join(uf.UnitDir, unit), machine.BaseUnit(unit, DropIn), 0o644, 0, 0); err != nil {
 				return err
 			}
 		}
@@ -415,7 +419,7 @@ func (uf *UnitFiles) Write(unit string, dropIn []byte, base bool) error {
 func (uf *UnitFiles) Remove(unit string) error {
 	_ = uf.FS.Remove(uf.DropInPath(unit))
 	_ = uf.FS.Remove(path.Join(uf.UnitDir, unit+".d"))
-	if b, err := uf.own(unit); err == nil && systemd.IsBase(b) {
+	if b, err := uf.own(unit); err == nil && machine.IsBaseUnit(b) {
 		return uf.FS.Remove(path.Join(uf.UnitDir, unit))
 	}
 	return nil

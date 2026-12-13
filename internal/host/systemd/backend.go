@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -23,33 +22,24 @@ var _ spi.Backend = (*Backend)(nil)
 
 func (b *Backend) Kind() string { return "systemd" }
 
-// Current returns airctl's drop-in of unit (nil: none).
-func (b *Backend) Current(_ context.Context, unit string) ([]byte, error) {
-	text, _, err := b.UnitFiles.Read(unit)
-	if errors.Is(err, fault.NotFound) {
-		return nil, nil
-	}
-	return text, err
-}
-
 // Observe reads the unit's D-Bus properties and the digest of airctl's
 // drop-in; DropIns lists the other drop-ins (airctl's own is not drift).
-func (b *Backend) Observe(ctx context.Context, s machine.Service) (spi.Observation, error) {
-	if s.Unit == "" {
+func (b *Backend) Observe(ctx context.Context, t spi.Target) (spi.Observation, error) {
+	if t.Unit == "" {
 		return spi.Observation{}, nil
 	}
-	st, err := b.Units.Status(ctx, s.Unit)
+	st, err := b.Units.Status(ctx, t.Unit)
 	if err != nil && !errors.Is(err, fault.NotFound) {
 		return spi.Observation{}, err
 	}
 	o := spi.Observation{
 		Present:   err == nil && st.LoadState != "" && st.LoadState != "not-found",
 		LoadState: st.LoadState, ActiveState: st.ActiveState, SubState: st.SubState, UnitFileState: st.UnitFileState,
-		FragmentPath: st.FragmentPath, DropIns: b.foreign(s.Unit, st.DropInPaths), ExecStart: st.ExecStart, User: st.User, Group: st.Group,
+		FragmentPath: st.FragmentPath, DropIns: b.foreign(t.Unit, st.DropInPaths), ExecStart: st.ExecStart, User: st.User, Group: st.Group,
 		WorkingDir: st.WorkingDir, MainPID: st.MainPID, NRestarts: st.NRestarts, ExecMainStatus: st.ExecMainStatus,
 	}
-	if text, _, err := b.UnitFiles.Read(s.Unit); err == nil {
-		o.ArtifactDigest = machine.Digest(text)
+	if text, _, err := b.UnitFiles.Read(t.Unit); err == nil {
+		o.Artifact = text
 	} else if !errors.Is(err, fault.NotFound) {
 		return o, err
 	}

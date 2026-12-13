@@ -53,7 +53,7 @@ import (
 //     places them again from the sealed files).
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
-	Runtime   spi.GatewayRuntime
+	Runtime   spi.Proxy
 	Placement *Placement
 	Files     spi.Files
 	UnitFiles spi.UnitFiles
@@ -342,7 +342,7 @@ func (g *Gateway) account(ctx context.Context) error {
 
 // program holds the gateway program to its trust rule.
 func (g *Gateway) program() error {
-	if err := machine.CheckTrustedProgram(g.Spec.Program, g.Files.Lstat); err != nil {
+	if err := machine.CheckTrustedProgram(g.Spec.Program, module.Lstat(g.Files)); err != nil {
 		return fault.New(fault.Unsafe, "gateway.program: %v", err)
 	}
 	return nil

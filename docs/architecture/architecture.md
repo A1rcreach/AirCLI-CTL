@@ -418,7 +418,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 统一审计 | L1 `domain/audit`；L2 `spi.Auditor`、`AuditRepo`；L4.1 `app/audit`；L4.2 `app/dispatch` | `spi.Clock`、`spi.IDs`、`spi.ExecSink` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
+| 统一审计 | L1 `domain/audit`；L2 `spi.Auditor`、`AuditRepo`；L4.1 `app/audit`；L4.2 `app/dispatch` | `clock.Clock`、`ids.IDs`、`spi.Anchor` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
 | 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`spi.Creds`、`spi.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
 | 可观测性 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`reconcile.drift`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `spi.Environ`；L3b `adapter/environ`；组合根解析 | `spi.Files`、`spi.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
@@ -550,7 +550,7 @@ graph LR
 
 | 角色 | 是什么 | 持有什么 |
 |---|---|---|
-| 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `spi.GatewayRuntime`；Caddy 只是它的一个适配器 `host/caddy` | 不持有任何凭证；站点只按名字引用证书 |
+| 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `spi.Proxy`；Caddy 只是它的一个适配器 `host/caddy` | 不持有任何凭证；站点只按名字引用证书 |
 | CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/control/server`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；本机 CLI 经它的本地 socket `/run/airctl-ctl/ctl.sock`（0666，按 SO_PEERCRED 的 uid 找绑定的账号，root 固定映射为 `admin`，未绑定或停用的 uid 拒绝；配置 `local_socket`）；它自己的库是 `/var/lib/airctl/ctl.db`（配置 `database`），请求经控制面分派（审计 intent 写不进即拒绝）；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
 | 身份模块 `app/identity` | 主体解析（本机 uid 绑定账号、root 固定 admin、令牌换账号）、独立账号库（角色、主机账号绑定、停用、argon2id 口令、TOTP 第二因素、登录锁定）、会话令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |
@@ -577,7 +577,7 @@ graph LR
 7. **网关模块与 Caddy**：网关模型渲染出的配置里，控制台路由是到 CTL 服务（unix socket 默认，或回环地址）的普通反向代理，不含 forward_auth、证明头或客户端证书。Caddy 的启停与 reload 走 `spi.Backend`（D-Bus）。
 8. **审计**：审计表与 `audit.Entry` 有 `delegate`、`via` 两列；`access.Subject` 有 `Delegate`、`Via`。
 
-**已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`spi.GatewayRuntime` 与 Caddy 适配器。
+**已完成**：身份模块（口令、令牌、观察者吊销、两档确认、只读开关）、守护进程准入策略、CTL 服务（HTTP 端点 `/api/login`、`/api/logout`、`/api/session`、`/api/op/{op}`；会话 cookie 为 HttpOnly + Secure + SameSite=Strict；写请求要 `X-AirCreach-Request: 1` 与 JSON 内容类型；内部错误只回请求 ID）、网关领域模型、`spi.Proxy` 与 Caddy 适配器。
 
 **网关用例模块 `app/gateway`**（L4.1，拥有 `GatewayRepo` / 表 `gateway_sites`）：`gateway.site.list`（公开只读）、`gateway.site.set`（管理员，click）、`gateway.site.delete` 与 `gateway.apply`（管理员，hold）；CLI `airctl gateway site list|set|delete`、`airctl gateway apply`。Caddy 内置：apply 渲染全部站点 → 经 Caddy 管理接口（unix socket 上的 admin 端点）`POST /adapt` 校验 → 入日志并备份旧配置 → 写入网关账户拥有的目录（Caddy 启动时读的文件）→ `POST /load` 热加载，不重启；加载失败或崩溃时恢复旧文件，并把旧配置重新加载回 Caddy。渲染出的配置固定 `admin unix/<admin_socket>`，加载后管理端点不会移位。不执行 caddy 程序，也不经 systemd。
 

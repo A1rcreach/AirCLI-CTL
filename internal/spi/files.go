@@ -3,8 +3,6 @@ package spi
 import (
 	"context"
 	"io"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // Cred identifies a process identity for privilege drop.
@@ -51,7 +49,16 @@ type Files interface {
 	Symlink(target, link string) error
 	// Lstat reports one path as it is (a symlink is not followed); it
 	// reads anywhere (the gateway program's chain, CheckTrustedProgram).
-	Lstat(abs string) (machine.PathEntry, error)
+	Lstat(abs string) (PathEntry, error)
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
+}
+
+// PathEntry is one path as lstat sees it (a symlink is not followed).
+type PathEntry struct {
+	UID     uint32
+	Mode    uint32 // permission bits
+	Dir     bool
+	Regular bool
+	Link    string // a symlink's target, "" otherwise
 }

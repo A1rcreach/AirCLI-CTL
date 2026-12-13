@@ -124,7 +124,7 @@ type Record struct {
 	Origin         Origin
 	Revision       int64  // CAS；不是版本号
 	Installed      bool
-	ArtifactDigest string // 后端产物（unit 文本）的 sha256
+	Artifact       []byte // 后端产物（unit 文本）；sha256 由 observe 计算
 	Note           string
 	CreatedAt, UpdatedAt int64
 }
@@ -236,7 +236,7 @@ type Backend interface {
   - **底座**：systemd 不加载"只有 drop-in、没有主 unit"的单元（真机 harness，systemd 257 实测：`LoadState=not-found`，`start` 报 Unit not found；放上最小底座后 `loaded` 并能启动）。所以 airctl 原生服务（没有厂商 unit）由 `host/systemd` 在 `/etc/systemd/system/<unit>` 写一个最小底座：首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`（`systemctl enable` 只从主 unit 读 `[Install]`），覆盖字段仍全部在 drop-in 里。已经有 unit 文件（厂商或管理员）时从不写底座。
   - Install：drop-in（和需要时的底座）原子写，root 0644 → 经 D-Bus `DaemonReload` → 核对 `LoadState=loaded`。Verify 在私有目录里把主 unit（厂商文件、已有的管理员文件或底座）和 drop-in 按同样布局放好后跑 `systemd-analyze verify`。
   - 卸载与清理：删 airctl 的片段文件，目录空了连目录一起删；底座只在首行是 airctl 标识时删；然后经 D-Bus `DaemonReload`。其他管理员的 drop-in 不动。
-  - Observe 的 `DropIns` 不含 airctl 自己的片段（它不是漂移）；`ArtifactDigest` 是 drop-in 的 sha256。
+  - Observe 的 `DropIns` 不含 airctl 自己的片段（它不是漂移）；`Artifact` 是 drop-in 原文，observe 记录它的 sha256。
 Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
 - `host/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
 - `spi.BackendSet`：`func (s BackendSet) For(k string) (Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
@@ -942,7 +942,7 @@ func (j *Journal) Counts(ctx) (spi.OpCounts, error)             // system.health
 - 契约：拥有 ctl.db 表 `gateway_sites`（`control/spi.GatewayRepo`）；渲染端口 `control/spi.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）；重启结果 `gateway.restarted`、`gateway.restart_failed` 和卸载结果 `gateway.uninstalled`、`gateway.uninstall_failed` 由守护进程发出。
 - 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务自己的监听：unix socket 或回环地址，来自 CTL 配置 `listen`）。模型和渲染结果都不含任何凭证，也没有 admin 或全局块。
 - op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）、`gateway.install`（AdminOnly，hold）。站点增删改只改 ctl.db；`install` 发一个三步计划（`gateway.register`、`gateway.base`、`gateway.dropin`，CTL 只提供加固 drop-in `control/domain/unit.GatewayDropIn`）；`apply` 渲染全部站点并发一个 `proxy.apply` 计划，网关没安装时守护进程返回 `AIR-NOT-INSTALLED`，第一次 apply 启动网关。
-- 机器侧（守护进程）：`app/plan.Gateway` 执行 `gateway.*` 与 `proxy.apply`（底线见 daemon-spi 7.2），规格 `domain/machine.Gateway` 来自守护进程配置；经 `spi.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`，实现 `host/caddy.Runtime`）驱动管理接口，网关程序由底座 unit 经 systemd 运行，守护进程从不直接执行它。
+- 机器侧（守护进程）：`app/plan.Gateway` 执行 `gateway.*` 与 `proxy.apply`（底线见 daemon-spi 7.2），规格 `domain/machine.Gateway` 来自守护进程配置；经 `spi.Proxy`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`，实现 `host/caddy.Runtime`）驱动管理接口，网关程序由底座 unit 经 systemd 运行，守护进程从不直接执行它。
 - 底座 unit 是 `Type=notify`（`NotifyAccess=main`）：`caddy run` 在管理端点监听、配置加载后才报 `READY=1`，所以 unit 为 active 就表示网关已能服务、管理接口可用（`Type=simple` 时重启后 unit 已 active 而管理 socket 还不存在，`gateway.restart` 之后立即读配置会失败）。
 - 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 先回执再重启：CTL 授权并审计后发 `gateway.restart` 计划，守护进程提交即回执（`api.Receipt` `{op_id, unit, message}`，与 `system.ctl.restart` 同格式），回复发出后经 D-Bus 重启。应用配置从不需要重启。
 - 回执之后的工作（`gateway.restart`、`gateway.uninstall`、CTL 服务的重启共用一套，`app/module` 的 `Promise`/`Keep`/`Promises`）：回执操作提交前，守护进程先在 journal 开一条 `receipt.after` 操作（记下回执 op id、归属模块 `plan` 或 `system` 和要做的工作：计划的那一步，或 CTL 服务的 unit），工作做完、结果事件发出后再把它提交。回执之后、工作做完之前崩溃（崩溃点 `<回执 op>:deferred`，如 `plan.apply:deferred`、`system.ctl.restart:deferred`，在工作开始前），这条操作就留在未完成状态；启动恢复时等其余未完成操作都处理完，再逐条结算（`journal.Recoverer.Settle`）：回执没提交的（客户端没拿到回执）只回滚；事件表里已有这个回执的结果事件的（崩溃发生在报告之后）只回滚；否则由归属模块补报：网关重启补发 `gateway.restart_failed`，CTL 服务的重启（`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`）补发 `ctl.restart_failed`，通知写明“守护进程在执行前停止，未做任何改动”，unit 照旧运行，由管理员手动重启（`airctl gateway restart`、`airctl system ctl restart`）；`system.ctl.rekey` 与 `system.ctl.rekey.promote` 的回执之后崩溃时，通知写明“主密钥轮换未完成，CTL 服务重启后才会完成”（`the master key rotation is not finished, it completes only once <unit> restarts`）并给出 `airctl system ctl restart`，此时再发 `system.ctl.rekey` 回 `AIR-CONFLICT`，消息同样指向这条命令；重启后 CTL 服务重新封存记录、请求晋升，轮换完成；卸载按执行计划（键 `receipt-work:<op id>`）的状态补发——没开始是 `gateway.uninstall_failed`“守护进程在执行前停止，未做任何改动”，已被恢复回滚是 `gateway.uninstall_failed`“执行中停止，已回滚，未做任何改动”，已提交只是结果丢了则补发 `gateway.uninstalled`；失败都按同名主题通知管理员，事件数据是回执 op id。补报先于回滚，两者之间再崩溃时下次启动会在事件表里找到这次补报（恢复先于服务，CTL 还没取走事件），所以每个回执只补报一次，启动多少次都不重复（`TestCR_CrashAfterReceipt` 覆盖网关卸载、网关重启、CTL 服务重启）。
@@ -1019,10 +1019,10 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | `host/fswatch`、`host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
 | `host/proc` | `spi.Processes`、`spi.Ports` |
 | `host/docker` | `spi.Containers`、`spi.ContainerMounts` |
-| `host/journald` | `spi.ExecSink`（exec_log 记录逐条写入 journald） |
+| `host/journald` | `spi.Anchor`（exec_log 记录逐条写入 journald） |
 | `host/sshd`、`host/sshkeygen`、`host/packages`、`host/systemd` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages`、`spi.UnitFiles` |
 | `adapter/snapshot` | `spi.Snapshots`（安装/回滚用，不是备份） |
-| `host/caddy` | `spi.GatewayRuntime`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
+| `host/caddy` | `spi.Proxy`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
 | `control/adapter/caddy` | `control/spi.GatewayRenderer`（CTL 网关模块的站点块渲染） |
 | `adapter/argon2id` | `spi.Passwords`（网页口令哈希） |
 | `adapter/channel/email` | `spi.NotifyChannel`（未实现的空壳） |
@@ -1470,7 +1470,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 | `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
 | `monitor` | `monitor.items/findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
 | `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
-| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §15.2） | 网关的数据模型（站点、路由、上游）在守护进程的 `domain/gateway` 与 `app/gateway` 里，守护进程只写库并渲染配置；Caddy 是独立登记的服务，只负责执行（`spi.GatewayRuntime` + `host/caddy`，启停与 reload 走 `spi.Backend`）。站点只引用证书名（证书模块，`architecture.md` §15.3） |
+| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §15.2） | 网关的数据模型（站点、路由、上游）在守护进程的 `domain/gateway` 与 `app/gateway` 里，守护进程只写库并渲染配置；Caddy 是独立登记的服务，只负责执行（`spi.Proxy` + `host/caddy`，启停与 reload 走 `spi.Backend`）。站点只引用证书名（证书模块，`architecture.md` §15.3） |
 | `auth` | `system.whoami`、`policy.show/explain`、`user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
 
 ### 13.3 技术栈

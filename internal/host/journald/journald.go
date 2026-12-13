@@ -8,20 +8,20 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Socket is the journald native protocol socket.
 const Socket = "/run/systemd/journal/socket"
 
-// Sink implements port.ExecSink: one journald record per exec_log record.
+// Sink implements spi.Anchor: one journald record per exec_log record.
 type Sink struct {
 	Socket string
 }
 
 // Write sends one exec_log record as MESSAGE_ID=airctl-exec-log with its
 // seq and hash (the chain can be checked against the journal).
-func (a *Sink) Write(e audit.Entry) error {
+func (a *Sink) Write(e spi.AnchorRecord) error {
 	sock := a.Socket
 	if sock == "" {
 		sock = Socket

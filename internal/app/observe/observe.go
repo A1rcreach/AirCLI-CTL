@@ -45,6 +45,8 @@ type Host struct {
 }
 
 type Module struct {
+	// Root is the managed root: a service's directory lies below it.
+	Root       string
 	Registry   Registry
 	Backends   spi.Backends
 	Units      spi.UnitObserver
@@ -124,26 +126,24 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 		o.Error = err.Error()
 		return o
 	}
-	ob, err := b.Observe(ctx, s)
+	ob, err := b.Observe(ctx, spi.Target{Unit: s.Unit, Program: s.Program, Dirs: append([]string{s.Dir(m.Root)}, s.Monitor.Paths...)})
 	if err != nil {
 		o.Error = err.Error()
 		return o
 	}
 	o.Present, o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.Present, ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
-	o.ArtifactDigest, o.DropIns, o.ExecStart = ob.ArtifactDigest, ob.DropIns, ob.ExecStart
+	o.DropIns, o.ExecStart = ob.DropIns, ob.ExecStart
+	if ob.Artifact != nil {
+		o.ArtifactDigest = machine.Digest(ob.Artifact)
+	}
 	o.User, o.Group, o.MainPID, o.NRestarts = ob.User, ob.Group, ob.MainPID, ob.NRestarts
 	if ob.MainPID > 0 && m.Procs != nil {
 		if pi, err := m.Procs.Process(ob.MainPID); err == nil {
 			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
 		}
 	}
-	if artifact && s.Unit != "" && ob.ArtifactDigest != "" {
-		text, err := b.Current(ctx, s.Unit)
-		if err != nil {
-			o.Error = err.Error()
-		} else {
-			o.Artifact = string(text)
-		}
+	if artifact && s.Unit != "" && ob.Artifact != nil {
+		o.Artifact = string(ob.Artifact)
 	}
 	return o
 }

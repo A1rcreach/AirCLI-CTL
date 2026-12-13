@@ -9,7 +9,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -179,10 +178,10 @@ func TestMonitorExternalDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Procs.Extra = []spi.ProcessInfo{{PID: 900, UID: 1001}}
-	w.Procs.Links = map[uint32][]dm.ObservedPath{900: {
-		{Path: Root + "/server/a", Source: dm.FromCwd, Detail: "cwd"},
-		{Path: "/usr/bin/python3", Source: dm.FromExe, Detail: "exe"},
-		{Path: "/srv/data/x", Source: dm.FromFD, Detail: "fd 7"},
+	w.Procs.Links = map[uint32][]spi.ProcessPath{900: {
+		{Path: Root + "/server/a", Source: spi.PathCwd, Detail: "cwd"},
+		{Path: "/usr/bin/python3", Source: spi.PathExe, Detail: "exe"},
+		{Path: "/srv/data/x", Source: spi.PathFD, Detail: "fd 7"},
 	}}
 	scan(t, w)
 	f := finding(findings(t, w, true), "external_dep", Root+"/server/a")
@@ -228,7 +227,7 @@ func TestMonitorCheck(t *testing.T) {
 		t.Fatalf("healthy service: %+v", r)
 	}
 	st, _ := w.Units.Status(context.Background(), "web.service")
-	w.Procs.Links = map[uint32][]dm.ObservedPath{st.MainPID: {{Path: "/srv/data/x", Source: dm.FromFD, Detail: "fd 3"}}}
+	w.Procs.Links = map[uint32][]spi.ProcessPath{st.MainPID: {{Path: "/srv/data/x", Source: spi.PathFD, Detail: "fd 3"}}}
 	if r := check(); r.Status != "warn" {
 		t.Fatalf("undeclared dependency must warn: %+v", r)
 	}

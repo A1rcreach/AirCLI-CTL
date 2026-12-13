@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
@@ -102,8 +102,8 @@ func TestInstallSocketGroup(t *testing.T) {
 	}
 	t.Run("actual primary group", func(t *testing.T) {
 		in, acc, fs := setup(t)
-		acc.Groups_["ctlsvc"] = &account.Group{Name: "ctlsvc", GID: 1500}
-		acc.Users_["airctl-ctl"] = account.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
+		acc.Groups_["ctlsvc"] = &spi.Group{Name: "ctlsvc", GID: 1500}
+		acc.Users_["airctl-ctl"] = spi.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
 		if _, err := in.Install(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestInstallSocketGroup(t *testing.T) {
 	})
 	t.Run("no primary group", func(t *testing.T) {
 		in, acc, _ := setup(t)
-		acc.Users_["airctl-ctl"] = account.User{Name: "airctl-ctl", UID: 1500, GID: 4242}
+		acc.Users_["airctl-ctl"] = spi.User{Name: "airctl-ctl", UID: 1500, GID: 4242}
 		if _, err := in.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "gid 4242") {
 			t.Fatalf("install with a dangling primary gid: %v", err)
 		}

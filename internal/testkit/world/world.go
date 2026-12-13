@@ -51,7 +51,6 @@ import (
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
@@ -114,8 +113,8 @@ type World struct {
 	sock    string
 	link    string // the daemon socket the CTL service's link dials
 	ctlSock string
-	call    sync.Mutex   // serializes As so the principal is unambiguous
-	ctl     account.User // the CTL service's host account
+	call    sync.Mutex // serializes As so the principal is unambiguous
+	ctl     spi.User   // the CTL service's host account
 	// ctlUID is the uid the daemon takes for the CTL service: its host
 	// account's, or the test process's own with RealPeer (transport tests
 	// then speak as the CTL service).
@@ -184,8 +183,8 @@ func NewWith(t *testing.T, o Options) *World {
 	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
 	_ = w.Files.EnsureDir("/run/caddy", 0o750, GatewayUID, GatewayUID)
 	w.Accounts = hostfake.NewAccounts(w.Files)
-	w.Accounts.Users_[GatewayUser] = account.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
-	w.Accounts.Groups_[GatewayUser] = &account.Group{Name: GatewayUser, GID: GatewayUID}
+	w.Accounts.Users_[GatewayUser] = spi.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
+	w.Accounts.Groups_[GatewayUser] = &spi.Group{Name: GatewayUser, GID: GatewayUID}
 	_ = w.Files.WriteFile(GatewayProgram, []byte("caddy"), 0o755, 0, 0)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
@@ -251,13 +250,13 @@ func (w *World) start() {
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
-			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
+			&nohup.Backend{Proc: procfs.Proc{Root: w.ProcRoot}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
-		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
+		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files, CertMarker: machine.GatewayCertMarker},
 		Gateway:            &machine.Gateway{Unit: GatewayUnit, Program: GatewayProgram, Config: GatewayConfig, AdminSocket: "/run/caddy/admin.sock", User: GatewayUser},
 		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA,
 	})

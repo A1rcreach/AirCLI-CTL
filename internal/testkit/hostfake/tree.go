@@ -3,12 +3,11 @@ package hostfake
 import (
 	"context"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -34,21 +33,21 @@ func (t *Tree) Link(p, target string) {
 	t.Links[p] = target
 }
 
-func (t *Tree) entry(p string) (monitor.Entry, bool) {
+func (t *Tree) entry(p string) (spi.Entry, bool) {
 	if tg, ok := t.Links[p]; ok {
-		return monitor.Entry{Path: p, Type: monitor.TypeLink, Mode: 0o777, LinkTarget: tg}, true
+		return spi.Entry{Path: p, Type: spi.EntryLink, Mode: 0o777, LinkTarget: tg}, true
 	}
 	t.FS.mu.Lock()
 	e, ok := t.FS.M[p]
 	t.FS.mu.Unlock()
 	if !ok {
-		return monitor.Entry{}, false
+		return spi.Entry{}, false
 	}
-	typ := monitor.TypeFile
+	typ := spi.EntryFile
 	if e.info.IsDir {
-		typ = monitor.TypeDir
+		typ = spi.EntryDir
 	}
-	return monitor.Entry{Path: p, Type: typ, UID: e.info.UID, GID: e.info.GID, Mode: e.info.Mode & 0o7777}, true
+	return spi.Entry{Path: p, Type: typ, UID: e.info.UID, GID: e.info.GID, Mode: e.info.Mode & 0o7777}, true
 }
 
 func (t *Tree) children(dir string) []string {
@@ -73,20 +72,20 @@ func (t *Tree) children(dir string) []string {
 	return out
 }
 
-func item(e monitor.Entry, kind string) monitor.Item {
-	return monitor.Item{Path: e.Path, Kind: kind, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == monitor.TypeDir}
+func item(e spi.Entry, parent string) spi.TreeItem {
+	return spi.TreeItem{Path: e.Path, Parent: parent, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == spi.EntryDir}
 }
 
-// Items lists the root and its kind directories' children.
-func (t *Tree) Items(_ context.Context, root string) ([]monitor.Item, error) {
+// Items lists the root and the children of its directories in expand.
+func (t *Tree) Items(_ context.Context, root string, expand []string) ([]spi.TreeItem, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var out []monitor.Item
+	var out []spi.TreeItem
 	for _, p := range t.children(root) {
 		e, _ := t.entry(p)
 		t.Visited[p]++
 		out = append(out, item(e, ""))
-		if e.Type == monitor.TypeDir && machine.ServiceKinds[path.Base(p)] {
+		if e.Type == spi.EntryDir && slices.Contains(expand, path.Base(p)) {
 			for _, k := range t.children(p) {
 				ke, _ := t.entry(k)
 				t.Visited[k]++
@@ -98,7 +97,7 @@ func (t *Tree) Items(_ context.Context, root string) ([]monitor.Item, error) {
 }
 
 // Walk visits entries below dir within MaxDepth/MaxEntries.
-func (t *Tree) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
+func (t *Tree) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(spi.Entry) error) (bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n, complete := 0, true
@@ -119,7 +118,7 @@ func (t *Tree) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude [
 			for _, x := range exclude {
 				skip = skip || p == x || strings.HasPrefix(p, x+"/")
 			}
-			if e.Type != monitor.TypeDir || skip {
+			if e.Type != spi.EntryDir || skip {
 				continue
 			}
 			if l.MaxDepth > 0 && depth >= l.MaxDepth {
@@ -137,7 +136,7 @@ func (t *Tree) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude [
 }
 
 // Lstat describes one path.
-func (t *Tree) Lstat(p string) (monitor.Entry, error) {
+func (t *Tree) Lstat(p string) (spi.Entry, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.Visited[p]++

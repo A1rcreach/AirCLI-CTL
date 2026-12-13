@@ -11,36 +11,36 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Accounts is an in-memory passwd/group.
 type Accounts struct {
 	mu      sync.Mutex
-	Users_  map[string]account.User
-	Groups_ map[string]*account.Group
+	Users_  map[string]spi.User
+	Groups_ map[string]*spi.Group
 	FS      *Files // sudoers drop-ins live here
 	nextUID uint32
 }
 
 // NewAccounts creates root, ops (uid 1000) and a sudo group.
 func NewAccounts(fs *Files) *Accounts {
-	a := &Accounts{Users_: map[string]account.User{}, Groups_: map[string]*account.Group{}, FS: fs, nextUID: 1001}
-	a.Users_["root"] = account.User{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash"}
-	a.Groups_["root"] = &account.Group{Name: "root", GID: 0}
-	a.Users_["ops"] = account.User{Name: "ops", UID: 1000, GID: 1000, Home: "/home/ops", Shell: "/usr/sbin/nologin"}
-	a.Groups_["ops"] = &account.Group{Name: "ops", GID: 1000}
-	a.Groups_["sudo"] = &account.Group{Name: "sudo", GID: 27}
-	a.Groups_["docker"] = &account.Group{Name: "docker", GID: 998}
+	a := &Accounts{Users_: map[string]spi.User{}, Groups_: map[string]*spi.Group{}, FS: fs, nextUID: 1001}
+	a.Users_["root"] = spi.User{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash"}
+	a.Groups_["root"] = &spi.Group{Name: "root", GID: 0}
+	a.Users_["ops"] = spi.User{Name: "ops", UID: 1000, GID: 1000, Home: "/home/ops", Shell: "/usr/sbin/nologin"}
+	a.Groups_["ops"] = &spi.Group{Name: "ops", GID: 1000}
+	a.Groups_["sudo"] = &spi.Group{Name: "sudo", GID: 27}
+	a.Groups_["docker"] = &spi.Group{Name: "docker", GID: 998}
 	return a
 }
 
 func nf(what string) error { return fmt.Errorf("%s: %w", what, fault.NotFound) }
 
 // User looks up a user.
-func (a *Accounts) User(name string) (account.User, error) {
+func (a *Accounts) User(name string) (spi.User, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	u, ok := a.Users_[name]
@@ -51,7 +51,7 @@ func (a *Accounts) User(name string) (account.User, error) {
 }
 
 // UserByUID looks up by uid.
-func (a *Accounts) UserByUID(uid uint32) (account.User, error) {
+func (a *Accounts) UserByUID(uid uint32) (spi.User, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, u := range a.Users_ {
@@ -59,14 +59,14 @@ func (a *Accounts) UserByUID(uid uint32) (account.User, error) {
 			return u, nil
 		}
 	}
-	return account.User{}, nf("uid")
+	return spi.User{}, nf("uid")
 }
 
 // Users lists users.
-func (a *Accounts) Users() ([]account.User, error) {
+func (a *Accounts) Users() ([]spi.User, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var out []account.User
+	var out []spi.User
 	for _, u := range a.Users_ {
 		out = append(out, u)
 	}
@@ -75,18 +75,18 @@ func (a *Accounts) Users() ([]account.User, error) {
 }
 
 // Group looks up a group.
-func (a *Accounts) Group(name string) (account.Group, error) {
+func (a *Accounts) Group(name string) (spi.Group, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	g, ok := a.Groups_[name]
 	if !ok {
-		return account.Group{}, nf(name)
+		return spi.Group{}, nf(name)
 	}
-	return account.Group{Name: g.Name, GID: g.GID, Members: append([]string(nil), g.Members...)}, nil
+	return spi.Group{Name: g.Name, GID: g.GID, Members: append([]string(nil), g.Members...)}, nil
 }
 
 // Groups lists groups.
-func (a *Accounts) Groups() ([]account.Group, error) {
+func (a *Accounts) Groups() ([]spi.Group, error) {
 	a.mu.Lock()
 	var names []string
 	for n := range a.Groups_ {
@@ -94,7 +94,7 @@ func (a *Accounts) Groups() ([]account.Group, error) {
 	}
 	a.mu.Unlock()
 	sort.Strings(names)
-	var out []account.Group
+	var out []spi.Group
 	for _, n := range names {
 		g, _ := a.Group(n)
 		out = append(out, g)
@@ -125,13 +125,13 @@ func (a *Accounts) GroupsOf(user string) ([]string, error) {
 }
 
 // AddUser adds a user directly (test setup).
-func (a *Accounts) AddUser(name string, groups ...string) account.User {
+func (a *Accounts) AddUser(name string, groups ...string) spi.User {
 	a.mu.Lock()
 	uid := a.nextUID
 	a.nextUID++
-	u := account.User{Name: name, UID: uid, GID: uid, Home: "/home/" + name, Shell: validate.LoginShell}
+	u := spi.User{Name: name, UID: uid, GID: uid, Home: "/home/" + name, Shell: validate.LoginShell}
 	a.Users_[name] = u
-	a.Groups_[name] = &account.Group{Name: name, GID: uid}
+	a.Groups_[name] = &spi.Group{Name: name, GID: uid}
 	a.mu.Unlock()
 	for _, g := range groups {
 		_ = a.AddMember(context.Background(), g, name)
@@ -156,8 +156,8 @@ func (a *Accounts) CreateSystemUser(ctx context.Context, name string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uid := uint32(900 + len(a.Users_))
-	a.Users_[name] = account.User{Name: name, UID: uid, GID: uid, Home: "/nonexistent", Shell: validate.NoLoginShell}
-	a.Groups_[name] = &account.Group{Name: name, GID: uid}
+	a.Users_[name] = spi.User{Name: name, UID: uid, GID: uid, Home: "/nonexistent", Shell: validate.NoLoginShell}
+	a.Groups_[name] = &spi.Group{Name: name, GID: uid}
 	return nil
 }
 
@@ -203,7 +203,7 @@ func (a *Accounts) CreateGroup(ctx context.Context, name string) error {
 	if _, ok := a.Groups_[name]; ok {
 		return errors.New("exists")
 	}
-	a.Groups_[name] = &account.Group{Name: name, GID: 2000 + uint32(len(a.Groups_))}
+	a.Groups_[name] = &spi.Group{Name: name, GID: 2000 + uint32(len(a.Groups_))}
 	return nil
 }
 

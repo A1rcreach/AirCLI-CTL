@@ -15,6 +15,19 @@ func TestRepositoryFollowsArchitecture(t *testing.T) {
 	}
 }
 
+// The checker allows what the rules permit (positive test): the
+// composition root picks a host implementation, the SPI imports fault and
+// names machine things, the link CA opens its key.
+func TestCheckerAllowsPermitted(t *testing.T) {
+	v, err := Check("testdata/good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range v {
+		t.Errorf("permitted code flagged: %s", x)
+	}
+}
+
 // The checker must catch deliberate violations (negative test).
 func TestCheckerCatchesViolations(t *testing.T) {
 	v, err := Check("testdata/bad")
@@ -37,7 +50,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"cmd/tool/bad.go:shell":                                    false,
 		"internal/api/bad.go:version":                              false, // V2 identifier and comment
 		"docs/architecture/x.md:version":                           false,
-		"internal/app/service/bad.go:backend":                      false, // units instead of port.Backend
+		"internal/app/service/bad.go:backend":                      false, // units instead of spi.Backend
 		"tools/x/bad.go:layer":                                     false, // a dev tool imports an adapter
 		"cmd/usetool/bad.go:layer":                                 false, // the binary imports a dev tool
 		"internal/adapter/foo/code.go:error-code":                  false, // AIR-* outside api
@@ -50,6 +63,9 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/app/svc4/bad.go:daemon-imports":                  false, // the daemon reaches into the control plane
 		"internal/control/app/x/seal.go:sealed":                    false, // a sealed table the rekey does not know
 		"internal/app/svc5/creds.go:creds-open":                    false, // a credential opened outside the link CA
+		"internal/spi/bad.go:spi-imports":                          false, // the SPI borrows a domain type
+		"internal/spi/bad.go:spi-neutral":                          false, // the SPI names a business thing
+		"internal/app/svc6/bad.go:spi-callers":                     false, // a module picks an SPI implementation
 		"internal/control/server/internal.go:internal-caller":      false, // an entry making an internal principal
 		"internal/control/app/reconcile/borrow.go:internal-caller": false, // reconcile makes the renewal's principal
 		"internal/control/app/service/dynamic.go:internal-caller":  false, // a principal that is no constant

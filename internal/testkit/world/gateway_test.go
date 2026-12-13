@@ -93,7 +93,7 @@ func TestGatewayApply(t *testing.T) {
 // composed is what the daemon loads for sites with certs placed.
 func (w *World) composed(t *testing.T, sites []byte, certs map[string]string) []byte {
 	t.Helper()
-	conf, err := (&caddy.Runtime{Admin: w.Caddy.Socket}).Compose(sites, certs)
+	conf, err := (&caddy.Runtime{Admin: w.Caddy.Socket, CertMarker: machine.GatewayCertMarker}).Compose(sites, certs)
 	if err != nil {
 		t.Fatal(err)
 	}

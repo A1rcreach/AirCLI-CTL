@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -66,7 +65,7 @@ func (p *Procs) All() ([]spi.ProcessInfo, error) {
 }
 
 // Paths reports exe, cwd and fd targets of pid.
-func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) {
+func (p *Procs) Paths(pid uint32) ([]spi.ProcessPath, error) {
 	ls, err := p.p.Links(pid)
 	if errors.Is(err, procfs.ErrNoProcess) {
 		return nil, fmt.Errorf("process %d: %w", pid, fault.NotFound)
@@ -74,18 +73,18 @@ func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]monitor.ObservedPath, 0, len(ls))
+	out := make([]spi.ProcessPath, 0, len(ls))
 	for _, l := range ls {
-		src := monitor.FromFD
+		src := spi.PathFD
 		switch {
 		case l.Name == "exe":
-			src = monitor.FromExe
+			src = spi.PathExe
 		case l.Name == "cwd":
-			src = monitor.FromCwd
+			src = spi.PathCwd
 		case !strings.HasPrefix(l.Target, "/"):
 			continue // sockets, pipes, anon inodes
 		}
-		out = append(out, monitor.ObservedPath{Path: l.Target, Source: src, Detail: l.Name})
+		out = append(out, spi.ProcessPath{Path: l.Target, Source: src, Detail: l.Name})
 	}
 	return out, nil
 }

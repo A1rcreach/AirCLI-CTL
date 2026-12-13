@@ -5,9 +5,6 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -35,7 +32,7 @@ type Procs struct {
 	// Extra are processes outside fake units; Links their (and units')
 	// exe/cwd/fd paths.
 	Extra []spi.ProcessInfo
-	Links map[uint32][]monitor.ObservedPath
+	Links map[uint32][]spi.ProcessPath
 }
 
 // All returns unit main processes and Extra.
@@ -52,7 +49,7 @@ func (p *Procs) All() ([]spi.ProcessInfo, error) {
 }
 
 // Paths returns Links[pid].
-func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) { return p.Links[pid], nil }
+func (p *Procs) Paths(pid uint32) ([]spi.ProcessPath, error) { return p.Links[pid], nil }
 
 // Process returns the fake main process pid.
 func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
@@ -94,7 +91,7 @@ type ExecSink struct {
 }
 
 // Write records the head.
-func (a *ExecSink) Write(e audit.Entry) error {
+func (a *ExecSink) Write(e spi.AnchorRecord) error {
 	if a.Fail {
 		return errors.New("journald unavailable")
 	}
@@ -135,6 +132,6 @@ var (
 	_ spi.Containers = (*Containers)(nil)
 	_ spi.Processes  = (*Procs)(nil)
 	_ spi.Packages   = (*Packages)(nil)
-	_ port.ExecSink  = (*ExecSink)(nil)
+	_ spi.Anchor     = (*ExecSink)(nil)
 	_ spi.Sshd       = (*Sshd)(nil)
 )

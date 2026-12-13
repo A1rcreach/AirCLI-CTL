@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -180,7 +181,7 @@ func (h *Hosts) ensureUser(ctx context.Context, op *journal.Op, name string, p a
 		if err != nil {
 			return err
 		}
-		if err := machine.CheckCreatedUser(u, p.Kind, groups); err != nil {
+		if err := machine.CheckCreatedUser(account.User(u), p.Kind, groups); err != nil {
 			return err
 		}
 	case err != nil:
@@ -189,7 +190,7 @@ func (h *Hosts) ensureUser(ctx context.Context, op *journal.Op, name string, p a
 	if p.Shell == "" || u.Shell == p.Shell {
 		return nil
 	}
-	if !machine.LoginUser(u) {
+	if !machine.LoginUser(account.User(u)) {
 		return fault.New(fault.Unsafe, "user %s (uid %d) is not a login account", name, u.UID)
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoHostUserShell, hostShell{name, u.Shell})); err != nil {
@@ -207,7 +208,7 @@ func (h *Hosts) removeUser(ctx context.Context, name string) error {
 		return err
 	}
 	primary, _ := h.Directory.Group(name)
-	if err := machine.RemovableUser(u, primary); err != nil {
+	if err := machine.RemovableUser(account.User(u), account.Group(primary)); err != nil {
 		return err
 	}
 	if h.isMember(validate.SudoGroup, name) {
@@ -262,7 +263,7 @@ func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.
 	if err != nil {
 		return fault.New(fault.NotFound, "user %s does not exist", p.User)
 	}
-	if !machine.LoginUser(u) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
+	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
 		return fault.New(fault.Unsafe, "user %s (uid %d) is not a login account", p.User, u.UID)
 	}
 	if group == validate.SudoGroup && p.Present && u.Shell != validate.LoginShell {
@@ -290,7 +291,7 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 		if err != nil {
 			return fault.New(fault.NotFound, "user %s does not exist", name)
 		}
-		if !machine.LoginUser(u) || u.Shell != validate.LoginShell {
+		if !machine.LoginUser(account.User(u)) || u.Shell != validate.LoginShell {
 			return fault.New(fault.Unsafe, "user %s is not a login account; no sudo", name)
 		}
 	}

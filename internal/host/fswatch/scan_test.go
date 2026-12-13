@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -31,7 +30,7 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 	must(os.Chmod(filepath.Join(root, "server", "a", "data", "w"), 0o666))
 
 	s := Scanner{}
-	items, err := s.Items(context.Background(), root)
+	items, err := s.Items(context.Background(), root, []string{"server"})
 	must(err)
 	got := map[string]bool{}
 	for _, it := range items {
@@ -40,8 +39,8 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 	if !got[filepath.Join(root, "server", "a")] || !got[filepath.Join(root, "stray.txt")] || !got[filepath.Join(root, "server")] {
 		t.Fatalf("items %+v", items)
 	}
-	seen := map[string]monitor.Entry{}
-	complete, err := s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e monitor.Entry) error {
+	seen := map[string]spi.Entry{}
+	complete, err := s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e spi.Entry) error {
 		seen[e.Path] = e
 		return nil
 	})
@@ -50,7 +49,7 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 		t.Fatal("incomplete")
 	}
 	l := seen[filepath.Join(root, "server", "a", "dirlink")]
-	if l.Type != monitor.TypeLink || l.LinkTarget != filepath.Join(outside, "dir") {
+	if l.Type != spi.EntryLink || l.LinkTarget != filepath.Join(outside, "dir") {
 		t.Fatalf("dirlink %+v", l)
 	}
 	for p := range seen {
@@ -62,7 +61,7 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 		t.Fatal("mode")
 	}
 	n := 0
-	complete, _ = s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 1}, nil, func(monitor.Entry) error { n++; return nil })
+	complete, _ = s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 1}, nil, func(spi.Entry) error { n++; return nil })
 	if complete {
 		t.Fatal("depth limit not reported")
 	}

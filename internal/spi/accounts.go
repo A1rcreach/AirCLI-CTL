@@ -1,21 +1,33 @@
 package spi
 
-import (
-	"context"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
-)
+import "context"
 
 // The host account ports are split by consumer: most modules only read
 // the directory; only app/account and app/install change it.
 
+// User is a host account as the account database holds it.
+type User struct {
+	Name  string
+	UID   uint32
+	GID   uint32
+	Home  string
+	Shell string
+}
+
+// Group is a host group.
+type Group struct {
+	Name    string
+	GID     uint32
+	Members []string
+}
+
 // Directory reads local users and groups.
 type Directory interface {
-	User(name string) (account.User, error)
-	UserByUID(uid uint32) (account.User, error)
-	Users() ([]account.User, error)
-	Group(name string) (account.Group, error)
-	Groups() ([]account.Group, error)
+	User(name string) (User, error)
+	UserByUID(uid uint32) (User, error)
+	Users() ([]User, error)
+	Group(name string) (Group, error)
+	Groups() ([]Group, error)
 	GroupsOf(user string) ([]string, error)
 }
 

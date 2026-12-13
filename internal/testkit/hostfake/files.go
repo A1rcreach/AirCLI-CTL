@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -234,17 +233,17 @@ func (f *Files) AssertSealedChain(abs string) error {
 }
 
 // Lstat reports an entry; a symlink is the file Symlink wrote.
-func (f *Files) Lstat(abs string) (machine.PathEntry, error) {
+func (f *Files) Lstat(abs string) (spi.PathEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.M[abs]
 	if !ok {
-		return machine.PathEntry{}, notExist(abs)
+		return spi.PathEntry{}, notExist(abs)
 	}
 	if t, ok := strings.CutPrefix(string(e.data), "symlink:"); ok && !e.info.IsDir {
-		return machine.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Link: t}, nil
+		return spi.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Link: t}, nil
 	}
-	return machine.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Dir: e.info.IsDir, Regular: !e.info.IsDir}, nil
+	return spi.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Dir: e.info.IsDir, Regular: !e.info.IsDir}, nil
 }
 
 // AssertSealedTree fails for paths in Unsealed.

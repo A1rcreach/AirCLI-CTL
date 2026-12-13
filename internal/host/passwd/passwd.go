@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
@@ -58,25 +57,25 @@ func readLines(p string) ([][]string, error) {
 	return out, sc.Err()
 }
 
-func parseUser(f []string) (account.User, bool) {
+func parseUser(f []string) (spi.User, bool) {
 	if len(f) < 7 {
-		return account.User{}, false
+		return spi.User{}, false
 	}
 	uid, err1 := strconv.ParseUint(f[2], 10, 32)
 	gid, err2 := strconv.ParseUint(f[3], 10, 32)
 	if err1 != nil || err2 != nil {
-		return account.User{}, false
+		return spi.User{}, false
 	}
-	return account.User{Name: f[0], UID: uint32(uid), GID: uint32(gid), Home: f[5], Shell: f[6]}, true
+	return spi.User{Name: f[0], UID: uint32(uid), GID: uint32(gid), Home: f[5], Shell: f[6]}, true
 }
 
 // Users lists all accounts.
-func (s *System) Users() ([]account.User, error) {
+func (s *System) Users() ([]spi.User, error) {
 	rows, err := readLines(path.Join(s.etc(), "passwd"))
 	if err != nil {
 		return nil, err
 	}
-	var out []account.User
+	var out []spi.User
 	for _, r := range rows {
 		if u, ok := parseUser(r); ok {
 			out = append(out, u)
@@ -86,40 +85,40 @@ func (s *System) Users() ([]account.User, error) {
 }
 
 // User looks up by name.
-func (s *System) User(name string) (account.User, error) {
+func (s *System) User(name string) (spi.User, error) {
 	us, err := s.Users()
 	if err != nil {
-		return account.User{}, err
+		return spi.User{}, err
 	}
 	for _, u := range us {
 		if u.Name == name {
 			return u, nil
 		}
 	}
-	return account.User{}, fmt.Errorf("user %s: %w", name, fault.NotFound)
+	return spi.User{}, fmt.Errorf("user %s: %w", name, fault.NotFound)
 }
 
 // UserByUID looks up by uid.
-func (s *System) UserByUID(uid uint32) (account.User, error) {
+func (s *System) UserByUID(uid uint32) (spi.User, error) {
 	us, err := s.Users()
 	if err != nil {
-		return account.User{}, err
+		return spi.User{}, err
 	}
 	for _, u := range us {
 		if u.UID == uid {
 			return u, nil
 		}
 	}
-	return account.User{}, fmt.Errorf("uid %d: %w", uid, fault.NotFound)
+	return spi.User{}, fmt.Errorf("uid %d: %w", uid, fault.NotFound)
 }
 
 // Groups lists all groups.
-func (s *System) Groups() ([]account.Group, error) {
+func (s *System) Groups() ([]spi.Group, error) {
 	rows, err := readLines(path.Join(s.etc(), "group"))
 	if err != nil {
 		return nil, err
 	}
-	var out []account.Group
+	var out []spi.Group
 	for _, r := range rows {
 		if len(r) < 4 {
 			continue
@@ -128,7 +127,7 @@ func (s *System) Groups() ([]account.Group, error) {
 		if err != nil {
 			continue
 		}
-		g := account.Group{Name: r[0], GID: uint32(gid)}
+		g := spi.Group{Name: r[0], GID: uint32(gid)}
 		for _, m := range strings.Split(r[3], ",") {
 			if m != "" {
 				g.Members = append(g.Members, m)
@@ -140,17 +139,17 @@ func (s *System) Groups() ([]account.Group, error) {
 }
 
 // Group looks up by name.
-func (s *System) Group(name string) (account.Group, error) {
+func (s *System) Group(name string) (spi.Group, error) {
 	gs, err := s.Groups()
 	if err != nil {
-		return account.Group{}, err
+		return spi.Group{}, err
 	}
 	for _, g := range gs {
 		if g.Name == name {
 			return g, nil
 		}
 	}
-	return account.Group{}, fmt.Errorf("group %s: %w", name, fault.NotFound)
+	return spi.Group{}, fmt.Errorf("group %s: %w", name, fault.NotFound)
 }
 
 // GroupsOf returns the primary and supplementary group names of user.

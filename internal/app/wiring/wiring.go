@@ -61,7 +61,7 @@ type Deps struct {
 	Watcher    spi.TreeWatcher
 	Scanner    spi.TreeScanner
 	Packages   spi.Packages
-	Sink       port.ExecSink
+	Sink       spi.Anchor
 	// PrivilegedServices may run as root (registration and drop-in).
 	PrivilegedServices []string
 	Sshd               spi.Sshd
@@ -96,7 +96,7 @@ type Deps struct {
 	// gateway as the daemon runs it, from its configuration (both nil:
 	// the gateway is not configured and its intents are refused). Its unit
 	// is the daemon's own kind: generic plans may not touch it.
-	GatewayRuntime spi.GatewayRuntime
+	GatewayRuntime spi.Proxy
 	Gateway        *machine.Gateway
 }
 
@@ -161,7 +161,7 @@ func Build(d Deps) (*App, error) {
 				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
-			return &observe.Module{Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
+			return &observe.Module{Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": gatewayUnit(d.Gateway)}}}

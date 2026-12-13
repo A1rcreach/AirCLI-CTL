@@ -276,6 +276,12 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if isTest && (under(target, []string{"internal/testkit"})) {
 			continue
 		}
+		if pkg == "internal/spi" && target != "internal/fault" && !strings.HasPrefix(target, "internal/primitive/") {
+			add("spi-imports", "internal/spi imports only fault and primitive (its types are its own), not "+target)
+		}
+		if strings.HasPrefix(target, "internal/host/") && !hostCaller(pkg, isTest) {
+			add("spi-callers", pkg+" must not import "+target+": only the composition root (cmd), the test world and the acceptance tests pick an SPI implementation; the rest uses internal/spi")
+		}
 		if rule := planeRule(pkg, target); rule != "" {
 			add(rule, fmt.Sprintf("%s must not import %s: the control plane and the daemon share only api, fault and primitive", pkg, target))
 		} else if known && !under(target, list) {
@@ -289,6 +295,13 @@ func checkFile(rel string, f *ast.File) []Violation {
 		for _, c := range cg.List {
 			if HasVersionMarker(c.Text) {
 				add("version", "version marker in comment: "+c.Text)
+			}
+		}
+	}
+	if pkg == "internal/spi" && !isTest {
+		for _, name := range declaredNames(f) {
+			if w := businessWord(name); w != "" {
+				add("spi-neutral", "the SPI names machine things only: "+name+" carries the business word "+w)
 			}
 		}
 	}
@@ -418,4 +431,70 @@ func principalArg(c *ast.CallExpr) string {
 		}
 	}
 	return ""
+}
+
+// hostCaller tells the packages that pick SPI implementations: the
+// composition root, the test world and the acceptance tests (and a host
+// package's own tests).
+func hostCaller(pkg string, isTest bool) bool {
+	return under(pkg, []string{"cmd", "test", "internal/testkit/world"}) || isTest && strings.HasPrefix(pkg, "internal/host/")
+}
+
+// spiBusiness are words of the business model the SPI must not name: it
+// knows files, units, processes, ports, host accounts and ciphertext,
+// not what airctl makes of them.
+var spiBusiness = []string{"Service", "Gateway", "Secret", "Policy", "Role", "Approval", "Site", "Cert", "Notif", "Audit",
+	"Monitor", "Finding", "Spec", "Revision", "Session", "Identity", "Tenant", "Airctl", "Business"}
+
+func businessWord(name string) string {
+	if name == "" {
+		return ""
+	}
+	n := strings.ToUpper(name[:1]) + name[1:]
+	for _, w := range spiBusiness {
+		if strings.Contains(n, w) {
+			return w
+		}
+	}
+	return ""
+}
+
+// declaredNames lists a file's declared identifiers: types, their fields
+// and methods, functions, constants and variables.
+func declaredNames(f *ast.File) []string {
+	var out []string
+	fields := func(fl *ast.FieldList) {
+		if fl == nil {
+			return
+		}
+		for _, fd := range fl.List {
+			for _, n := range fd.Names {
+				out = append(out, n.Name)
+			}
+		}
+	}
+	for _, d := range f.Decls {
+		switch x := d.(type) {
+		case *ast.FuncDecl:
+			out = append(out, x.Name.Name)
+		case *ast.GenDecl:
+			for _, sp := range x.Specs {
+				switch s := sp.(type) {
+				case *ast.TypeSpec:
+					out = append(out, s.Name.Name)
+					switch t := s.Type.(type) {
+					case *ast.StructType:
+						fields(t.Fields)
+					case *ast.InterfaceType:
+						fields(t.Methods)
+					}
+				case *ast.ValueSpec:
+					for _, n := range s.Names {
+						out = append(out, n.Name)
+					}
+				}
+			}
+		}
+	}
+	return out
 }

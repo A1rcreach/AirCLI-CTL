@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -385,7 +386,7 @@ func topLevelKeys(b []byte) (map[string]bool, error) {
 // CheckGatewayProgram holds the gateway program to its trust rule
 // (machine.CheckTrustedProgram): the base unit runs it as ExecStart.
 func CheckGatewayProgram(fs spi.Files, program string) error {
-	if err := machine.CheckTrustedProgram(program, fs.Lstat); err != nil {
+	if err := machine.CheckTrustedProgram(program, module.Lstat(fs)); err != nil {
 		return fault.New(fault.Unsafe, "gateway.program: %v", err)
 	}
 	return nil

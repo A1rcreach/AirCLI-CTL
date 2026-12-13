@@ -10,7 +10,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -103,7 +102,7 @@ func (k *Keys) Check(s api.Step) error {
 }
 
 // user resolves a user whose keys airctl may manage.
-func (k *Keys) user(name string) (account.User, error) {
+func (k *Keys) user(name string) (spi.User, error) {
 	u, err := k.Directory.User(name)
 	if err != nil {
 		return u, fault.New(fault.NotFound, "user %s does not exist", name)
@@ -170,7 +169,7 @@ func (k *Keys) generate(ctx context.Context, op *journal.Op, user string, g api.
 
 // apply changes u's authorized_keys by exactly p, if it still has the
 // content the CTL service read (expect).
-func (k *Keys) apply(ctx context.Context, op *journal.Op, u account.User, expect string, p api.SSHKeysDelta) error {
+func (k *Keys) apply(ctx context.Context, op *journal.Op, u spi.User, expect string, p api.SSHKeysDelta) error {
 	cred := spi.Cred{UID: u.UID, GID: u.GID}
 	content, _, err := k.Dropped.ReadKeys(ctx, cred, u.Home)
 	if err != nil {

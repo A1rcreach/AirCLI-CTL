@@ -1,16 +1,14 @@
 package spi
 
-import (
-	"context"
-)
+import "context"
 
-// GatewayRuntime is the gateway program as the daemon sees it
-// (adapter/caddy is the one implementation): the file it starts from
+// Proxy is the reverse proxy program as the daemon sees it (host/caddy
+// is the one implementation): the file it starts from
 // holds only the fixed management endpoint (Startup, Install); the site
 // blocks the CTL service rendered are composed behind it with the paths
 // of the placed certificates (Compose) and loaded through the program's
 // management interface. It holds no credential.
-type GatewayRuntime interface {
+type Proxy interface {
 	// Startup is the configuration the program starts from: the fixed
 	// global part only, no site.
 	Startup() []byte

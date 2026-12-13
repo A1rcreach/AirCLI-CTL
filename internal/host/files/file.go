@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -196,9 +195,9 @@ func (r *Root) List(abs string) ([]string, error) {
 func (r *Root) AssertSealedChain(abs string) error { return fsx.AssertSealedChain(abs) }
 
 // Lstat reports one path without following it.
-func (r *Root) Lstat(abs string) (machine.PathEntry, error) {
+func (r *Root) Lstat(abs string) (spi.PathEntry, error) {
 	e, err := fsx.Lstat(abs)
-	return machine.PathEntry{UID: e.UID, Mode: e.Mode, Dir: e.Dir, Regular: e.Regular, Link: e.Link}, err
+	return spi.PathEntry{UID: e.UID, Mode: e.Mode, Dir: e.Dir, Regular: e.Regular, Link: e.Link}, err
 }
 
 // AssertSealedTree verifies a whole tree is root-controlled.

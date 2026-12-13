@@ -1,4 +1,4 @@
-// Package treescan implements spi.TreeScanner on the dirwalk primitive:
+// Package fswatch implements spi.TreeScanner on the dirwalk primitive:
 // lstat/readlink only, no symlink following, no mount crossing, no file
 // content.
 package fswatch
@@ -7,10 +7,9 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dirwalk"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -22,33 +21,34 @@ type Scanner struct{}
 
 var _ spi.TreeScanner = Scanner{}
 
-func entry(e dirwalk.Entry) monitor.Entry {
-	t := monitor.TypeOther
+func entry(e dirwalk.Entry) spi.Entry {
+	t := spi.EntryOther
 	switch e.Type {
 	case dirwalk.Dir:
-		t = monitor.TypeDir
+		t = spi.EntryDir
 	case dirwalk.File:
-		t = monitor.TypeFile
+		t = spi.EntryFile
 	case dirwalk.Link:
-		t = monitor.TypeLink
+		t = spi.EntryLink
 	}
-	return monitor.Entry{Path: e.Path, Type: t, UID: e.UID, GID: e.GID, Mode: e.Mode, LinkTarget: e.Target}
+	return spi.Entry{Path: e.Path, Type: t, UID: e.UID, GID: e.GID, Mode: e.Mode, LinkTarget: e.Target}
 }
 
-func item(e dirwalk.Entry, kind string) monitor.Item {
-	return monitor.Item{Path: e.Path, Kind: kind, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == dirwalk.Dir}
+func item(e dirwalk.Entry, parent string) spi.TreeItem {
+	return spi.TreeItem{Path: e.Path, Parent: parent, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == dirwalk.Dir}
 }
 
-// Items lists the root's entries and the children of its kind directories.
-func (Scanner) Items(_ context.Context, root string) ([]monitor.Item, error) {
+// Items lists the root's entries and the children of its directories
+// named in expand.
+func (Scanner) Items(_ context.Context, root string, expand []string) ([]spi.TreeItem, error) {
 	top, err := dirwalk.List(root)
 	if err != nil {
 		return nil, err
 	}
-	var out []monitor.Item
+	var out []spi.TreeItem
 	for _, e := range top {
 		out = append(out, item(e, ""))
-		if e.Type != dirwalk.Dir || !machine.ServiceKinds[path.Base(e.Path)] {
+		if e.Type != dirwalk.Dir || !slices.Contains(expand, path.Base(e.Path)) {
 			continue
 		}
 		kids, err := dirwalk.List(e.Path)
@@ -63,7 +63,7 @@ func (Scanner) Items(_ context.Context, root string) ([]monitor.Item, error) {
 }
 
 // Walk visits entries below dir within the limits.
-func (Scanner) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
+func (Scanner) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(spi.Entry) error) (bool, error) {
 	lim := dirwalk.Limits{MaxDepth: l.MaxDepth, MaxEntries: l.MaxEntries}
 	if l.Budget > 0 {
 		t := time.NewTimer(l.Budget)
@@ -82,13 +82,13 @@ func (Scanner) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude [
 }
 
 // Lstat describes one path.
-func (Scanner) Lstat(p string) (monitor.Entry, error) {
+func (Scanner) Lstat(p string) (spi.Entry, error) {
 	e, err := dirwalk.Lstat(p)
 	if errors.Is(err, dirwalk.ErrNotExist) {
-		return monitor.Entry{}, fault.NotFound
+		return spi.Entry{}, fault.NotFound
 	}
 	if err != nil {
-		return monitor.Entry{}, err
+		return spi.Entry{}, err
 	}
 	return entry(e), nil
 }

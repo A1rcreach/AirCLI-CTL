@@ -1,4 +1,4 @@
-// Package caddy is the daemon's adapter for Caddy (spi.GatewayRuntime):
+// Package caddy is the daemon's adapter for Caddy (spi.Proxy):
 // the file Caddy starts from holds only the fixed global block (admin
 // socket, no autosave, no automatic HTTPS); the site blocks the CTL
 // service rendered are composed behind it, their certificate markers
@@ -20,13 +20,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Runtime is the Caddy executor.
 type Runtime struct {
+	// CertMarker is the word of a site's "tls <marker> <name>" line that
+	// Compose turns into the placed certificate files.
+	CertMarker string
 	// Admin is Caddy's admin unix socket. The rendered configuration
 	// keeps the admin endpoint there, so a load never moves it.
 	Admin string
@@ -37,7 +39,7 @@ type Runtime struct {
 	Timeout time.Duration
 }
 
-var _ spi.GatewayRuntime = (*Runtime)(nil)
+var _ spi.Proxy = (*Runtime)(nil)
 
 // head is the fixed global block: the management endpoint on the
 // configured admin socket (a load never moves it), automatic HTTPS off,
@@ -59,7 +61,7 @@ func (r *Runtime) Compose(sites []byte, certs map[string]string) ([]byte, error)
 	lines := strings.Split(string(sites), "\n")
 	for i, l := range lines {
 		f := strings.Fields(l)
-		if len(f) == 3 && f[0] == "tls" && f[1] == machine.GatewayCertMarker {
+		if len(f) == 3 && f[0] == "tls" && f[1] == r.CertMarker {
 			base, ok := certs[f[2]]
 			if !ok {
 				return nil, fault.New(fault.NotFound, "certificate %s is not placed for the gateway", f[2])

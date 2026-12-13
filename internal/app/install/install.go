@@ -269,7 +269,8 @@ func (in *Installer) ensureOps(ctx context.Context) (account.Group, error) {
 			return account.Group{}, err
 		}
 	}
-	return in.Directory.Group(in.Config.OpsGroup)
+	g, err := in.Directory.Group(in.Config.OpsGroup)
+	return account.Group(g), err
 }
 
 func (in *Installer) ensureDir(p string, mode uint32, gid int) error {

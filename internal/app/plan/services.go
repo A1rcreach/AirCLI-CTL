@@ -11,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -29,7 +30,7 @@ type Services struct {
 	Store     port.UnitOfWork[port.RegistryRepo]
 	Files     spi.Files
 	Dropped   spi.Dropped
-	Directory account.Directory
+	Directory spi.Directory
 	Layout    layout.Layout
 	OpsUser   string
 	OpsGroup  string
@@ -145,7 +146,7 @@ func (m *Services) privilegedRoot(r machine.Service) bool {
 
 func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Service) error {
 	if r.HasDir() && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
-		if err := account.CheckRunAs(m.Directory, r.RunUser, r.RunGroup); err != nil {
+		if err := account.CheckRunAs(module.Accounts(m.Directory), r.RunUser, r.RunGroup); err != nil {
 			return err
 		}
 	}

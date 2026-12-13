@@ -1,4 +1,4 @@
-// Package treewatch implements spi.TreeWatcher over inotify: a shallow
+// Package fswatch also implements spi.TreeWatcher over inotify: a shallow
 // watch set (the root and directories up to a depth), re-armed as
 // directories appear, are renamed or vanish.
 package fswatch

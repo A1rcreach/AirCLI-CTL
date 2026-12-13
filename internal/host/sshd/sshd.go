@@ -7,7 +7,6 @@ import (
 	"path"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -16,12 +15,13 @@ import (
 type Sshd struct {
 	Binary    string // /usr/sbin/sshd
 	ConfigDir string // /etc/ssh/sshd_config.d
+	DropIn    string // airctl's drop-in file name in ConfigDir
 }
 
 var _ spi.Sshd = (*Sshd)(nil)
 
 // DropInPath is airctl's drop-in.
-func (s *Sshd) DropInPath() string { return path.Join(s.ConfigDir, sshd.DropInName) }
+func (s *Sshd) DropInPath() string { return path.Join(s.ConfigDir, s.DropIn) }
 
 // Test runs sshd -t.
 func (s *Sshd) Test(ctx context.Context) error {

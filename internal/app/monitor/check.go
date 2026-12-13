@@ -89,7 +89,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 	var obs []dm.ObservedPath
 	for pid := range pids {
 		if ps, err := m.Procs.Paths(pid); err == nil {
-			obs = append(obs, ps...)
+			obs = append(obs, procPaths(ps)...)
 		}
 	}
 	for _, d := range dm.ExternalDeps(item, obs, &rec) {

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
@@ -28,28 +27,16 @@ import (
 // DropIn is the file name of airctl's drop-in inside <unit>.d/.
 const DropIn = "50-airctl.conf"
 
-// baseMarker opens every base unit airctl writes; Remove deletes a unit
-// file only when it starts with it.
-const baseMarker = machine.BaseMarker
-
-// Base is the minimal base unit of a unit without a fragment of its own:
-// systemd does not load a unit that has drop-ins only (verified on the
-// harness, systemd 257: LoadState=not-found), so the base gives it a
-// fragment; every setting still lives in the drop-in. [Install] is here
-// because systemctl enable reads it from the fragment.
-func Base(unit string) []byte {
-	return []byte(baseMarker + "; settings live in " + unit + ".d/" + DropIn + ". Do not edit.\n" +
-		"[Unit]\nDescription=airctl managed service " + unit + "\n\n[Install]\nWantedBy=multi-user.target\n")
-}
-
-// IsBase reports whether a unit file is an airctl base unit.
-func IsBase(text []byte) bool { return bytes.HasPrefix(text, []byte(baseMarker)) }
-
 // Store implements spi.UnitFiles.
 type Store struct {
 	UnitDir    string  // /etc/systemd/system
 	ScratchDir string  // root-only dir for verification copies
 	IDs        ids.IDs // names the verification copies
+	// Base renders the base unit of a unit without a fragment; IsBase
+	// tells a base unit Remove may delete (the composition root passes
+	// the daemon's rules).
+	Base   func(unit string) []byte
+	IsBase func(text []byte) bool
 }
 
 var _ spi.UnitFiles = (*Store)(nil)
@@ -99,7 +86,7 @@ func (s *Store) Write(unit string, dropIn []byte, base bool) error {
 			return err
 		}
 		if !ok {
-			if err := d.WriteFile(unit, Base(unit), 0o644, 0, 0); err != nil {
+			if err := d.WriteFile(unit, s.Base(unit), 0o644, 0, 0); err != nil {
 				return err
 			}
 		}
@@ -146,7 +133,7 @@ func (s *Store) Remove(unit string) error {
 	if err != nil {
 		return err
 	}
-	if IsBase(text) {
+	if s.IsBase(text) {
 		return d.Remove(unit)
 	}
 	return nil
@@ -167,7 +154,7 @@ func (s *Store) Verify(ctx context.Context, unit, fragment string, dropIn []byte
 	default:
 		text, _, err = fsx.ReadFileAt(frag, 1<<20)
 		if fsx.IsNotExist(err) {
-			text, err = Base(unit), nil
+			text, err = s.Base(unit), nil
 		}
 	}
 	if err != nil {

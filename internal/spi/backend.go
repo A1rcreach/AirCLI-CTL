@@ -3,9 +3,16 @@ package spi
 import (
 	"context"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
+
+// Target is what a backend observes: a unit, or for a runtime without
+// units the program and the directories its process runs from.
+type Target struct {
+	Unit    string
+	Program string   // the absolute program ("" = any)
+	Dirs    []string // absolute directories
+}
 
 // Observation is backend-neutral live state.
 type Observation struct {
@@ -15,7 +22,7 @@ type Observation struct {
 	SubState       string
 	UnitFileState  string
 	FragmentPath   string
-	ArtifactDigest string // sha256 of the artifact on disk ("" = none)
+	Artifact       []byte // airctl's artifact on disk (nil = none)
 	DropIns        []string
 	ExecStart      []string
 	User, Group    string
@@ -35,9 +42,7 @@ func (o Observation) Active() bool {
 type Backend interface {
 	Kind() string
 	// Observe reports the live state of a registered service.
-	Observe(ctx context.Context, s machine.Service) (Observation, error)
-	// Current returns airctl's artifact of unit as installed (nil: none).
-	Current(ctx context.Context, unit string) ([]byte, error)
+	Observe(ctx context.Context, t Target) (Observation, error)
 	// Logs returns the last lines of the unit's log.
 	Logs(ctx context.Context, unit string, lines int) ([]string, error)
 }

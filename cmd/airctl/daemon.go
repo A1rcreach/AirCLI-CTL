@@ -10,6 +10,9 @@ import (
 	"os/signal"
 	"path"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
+
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -104,10 +107,11 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	}
 	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
-	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}
+	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen,
+		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles},
-		&nohup.Backend{Root: cfg.Root},
+		&nohup.Backend{},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
@@ -124,7 +128,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Scanner:    fswatch.Scanner{},
 		Packages:   &packages.Query{Binary: "/usr/bin/dpkg-query"},
 		Sink:       &journald.Sink{},
-		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
+		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds: creds, CTLUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
@@ -157,7 +161,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 			db.Close()
 			return nil, err
 		}
-		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
+		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs, CertMarker: machine.GatewayCertMarker}
 		spec := g.Spec()
 		deps.Gateway = &spec
 	}

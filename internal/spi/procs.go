@@ -2,8 +2,6 @@ package spi
 
 import (
 	"context"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 )
 
 // Ports lists listening TCP ports.
@@ -37,10 +35,26 @@ type Processes interface {
 	All() ([]ProcessInfo, error)
 	// Paths reports a process's exe, cwd and fd targets (readlink only;
 	// nothing is opened).
-	Paths(pid uint32) ([]monitor.ObservedPath, error)
+	Paths(pid uint32) ([]ProcessPath, error)
 }
 
 // Containers reports docker container states.
 type Containers interface {
 	Running(ctx context.Context) (map[string]bool, error)
+}
+
+// PathSource is where a process path was read.
+type PathSource string
+
+const (
+	PathExe PathSource = "process.exe"
+	PathCwd PathSource = "process.cwd"
+	PathFD  PathSource = "process.fd"
+)
+
+// ProcessPath is a path a process uses.
+type ProcessPath struct {
+	Path   string
+	Source PathSource
+	Detail string // "fd 7"; never content
 }

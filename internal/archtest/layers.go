@@ -45,7 +45,8 @@ var Layers = []Layer{
 
 	// L2 ports (interfaces + data types only)
 	{"internal/port", 2, 0, "L2 端口", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
-	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/spi/spitest", SupportLevel, 0, "测试与工具", []string{"internal/spi", "internal/fault"}},
+	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/fault"}},
 
 	// L3a primitives; L3b: host/* implements the SPI, adapter/* the ports
 	// (store, clock, ids, snapshots); neither imports another of its kind
@@ -53,7 +54,7 @@ var Layers = []Layer{
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
 	{"internal/primitive/keyring", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/inotify"}},
 	{"internal/primitive/ids", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/clock"}},
-	{"internal/host", 3, 1, "L3b SPI 默认实现", []string{"internal/spi", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/host", 3, 1, "L3b SPI 默认实现", []string{"internal/spi", "internal/primitive", "internal/fault", "internal/validate"}},
 	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L4 application. L4.0 is the base every module stands on; modules see

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Contract declares the module to the composition root.
@@ -41,7 +42,7 @@ const SyncEvery = 10 * time.Second
 // Module is the audit use-case module.
 type Module struct {
 	Store port.UnitOfWork[Repo]
-	Sink  port.ExecSink
+	Sink  spi.Anchor
 	Log   *slog.Logger
 }
 
@@ -205,7 +206,7 @@ func (m *Module) Sync(ctx context.Context) (int, error) {
 		last := from
 		var werr error
 		for _, e := range es {
-			if werr = m.Sink.Write(e); werr != nil {
+			if werr = m.Sink.Write(spi.AnchorRecord{Seq: e.Seq, Phase: e.Phase, Op: e.Op, RequestID: e.RequestID, Outcome: e.Outcome, Code: e.Code, Hash: e.Hash}); werr != nil {
 				break
 			}
 			last = e.Seq

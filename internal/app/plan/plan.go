@@ -54,10 +54,39 @@ type Finality interface {
 
 // Deferred is implemented by an Executor with an intent that acts after
 // the reply: the receipt-first restart of a unit that carries the reply
-// (module.SelfRestart). Its plan holds it alone; the operation commits as
-// the receipt and the returned function runs once the reply is out.
+// (module.SelfRestart), the gateway's uninstall. Its plan holds it alone;
+// the operation commits as the receipt and the returned function runs
+// once the reply is out, its outcome an event (Outcomes) whose data is the
+// receipt's operation id.
 type Deferred interface {
 	After(s api.Step, opID string) (func(ctx context.Context), bool)
+	// Outcomes are the event kinds that report the step's outcome.
+	Outcomes(s api.Step) []string
+	// Interrupted reports the outcome of work a crash stopped after its
+	// receipt; work is the state of the plan it ran as (WorkKey; "" when
+	// it never started, otherwise decided by recovery).
+	Interrupted(ctx context.Context, s api.Step, opID, work string)
+}
+
+// AfterType is the journal type of the work a receipt promised: opened
+// with the receipt's operation (key "after:<receipt id>"), closed once
+// the work reported its outcome. One a crash left open is settled at
+// recovery: unless its outcome was already reported, the executor reports
+// it (Interrupted), exactly once however often the daemon starts.
+const AfterType = "plan.after"
+
+// AfterReceipt is the crash point after a receipt is out and before the
+// work it promised runs (crash-test binaries only).
+const AfterReceipt = "deferred"
+
+// WorkKey is the idempotency key of the plan the work of receipt opID
+// runs as (Execute), if it is one.
+func WorkKey(opID string) string { return "receipt-work:" + opID }
+
+// after is the plan of an AfterType operation.
+type after struct {
+	Receipt string   `json:"receipt"`
+	Step    api.Step `json:"step"`
 }
 
 func deferred(e Executor, s api.Step, opID string) (func(ctx context.Context), bool) {
@@ -69,7 +98,11 @@ func deferred(e Executor, s api.Step, opID string) (func(ctx context.Context), b
 
 // Module is the plan executor.
 type Module struct {
-	Env       module.Env
+	Env module.Env
+	// Log reads the recorded events (settle looks for outcomes).
+	Log interface {
+		Since(ctx context.Context, seq int64, limit int) ([]port.Event, error)
+	}
 	Journal   journal.Scope[struct{}]
 	Executors []Executor
 	Owned     Ledger
@@ -151,16 +184,78 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return st, nil
 	}
 	c.OpID = op.ID()
+	s := p.Steps[0]
+	work, isDeferred := deferred(by[s.Intent], s, op.ID())
+	var follow *journal.Op
+	if isDeferred {
+		if follow, err = m.Journal.Begin(c.Ctx, AfterType, p.Subject, c.Subject.UID, after{Receipt: op.ID(), Step: s}, nil); err != nil {
+			return nil, op.Abort(c.Ctx, err)
+		}
+	}
 	steps, err := m.run(c.Ctx, op, by, p)
 	if err != nil {
+		if follow != nil {
+			_ = follow.Abort(c.Ctx, err)
+		}
 		return nil, err
 	}
 	st := Status(op.Record())
 	st.Steps = steps
-	if then, ok := deferred(by[p.Steps[0].Intent], p.Steps[0], op.ID()); ok {
-		return module.Receipt{Result: st, Then: then}, nil
+	if isDeferred {
+		return module.Receipt{Result: st, Then: func(ctx context.Context) {
+			journal.Crashpoint(string(api.OpPlanApply), AfterReceipt)
+			work(ctx)
+			// the outcome is reported; a failed commit leaves the work to
+			// recovery, which finds the report and only closes it
+			_ = follow.Commit(ctx)
+		}}, nil
 	}
 	return st, nil
+}
+
+// AfterRecoverer settles the work receipts promised (AfterType).
+func (m *Module) AfterRecoverer() journal.Recoverer { return journal.Recoverer{Settle: m.settle} }
+
+// settle reports work a crash stopped after its receipt: nothing when the
+// receipt never committed (no reply promised anything) or the outcome was
+// reported before the crash.
+func (m *Module) settle(ctx context.Context, op port.Operation) {
+	var a after
+	if err := json.Unmarshal([]byte(op.Plan), &a); err != nil {
+		return
+	}
+	receipt, err := m.Journal.Get(ctx, a.Receipt)
+	if err != nil || receipt.State != journal.Committed {
+		return
+	}
+	d, ok := m.executors()[a.Step.Intent].(Deferred)
+	if !ok || m.reported(ctx, a.Receipt, d.Outcomes(a.Step)) {
+		return
+	}
+	work := ""
+	if w, err := m.Journal.ByKey(ctx, WorkKey(a.Receipt)); err == nil {
+		work = w.State
+	}
+	d.Interrupted(ctx, a.Step, a.Receipt, work)
+}
+
+// reported tells whether an outcome event of receipt opID is recorded.
+// Recovery runs before the daemon serves, so the CTL service has not yet
+// fetched (and pruned) an event reported before the crash.
+func (m *Module) reported(ctx context.Context, opID string, kinds []string) bool {
+	var seq int64
+	for {
+		es, err := m.Log.Since(ctx, seq, 1000)
+		if err != nil || len(es) == 0 {
+			return false
+		}
+		for _, e := range es {
+			if e.Data == opID && slices.Contains(kinds, e.Kind) {
+				return true
+			}
+			seq = e.Seq
+		}
+	}
 }
 
 // Execute runs an internal plan, the work a receipt promised (the

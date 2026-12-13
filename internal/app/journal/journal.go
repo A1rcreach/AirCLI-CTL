@@ -99,6 +99,11 @@ type Change struct{ apply func(port.Tx) error }
 // state change). A nil Verify means "always roll back".
 type Recoverer struct {
 	Verify func(ctx context.Context, op port.Operation) (done bool, commit Change, err error)
+	// Settle reports an operation of this type a crash left open, once
+	// every other unfinished operation is decided (it may look at their
+	// outcome) and before this one is rolled back: a crash between the
+	// two settles it again, so Settle must notice its own earlier report.
+	Settle func(ctx context.Context, op port.Operation)
 }
 
 // Scope is a module's view of the journal: Begin's check and the changes
@@ -231,6 +236,22 @@ func (j *Journal) beginKeyed(ctx context.Context, key, typ, subject string, uid 
 	}
 	crashpoint(typ, Planned)
 	return o, nil, nil
+}
+
+// Get returns the operation id.
+func (s Scope[R]) Get(ctx context.Context, id string) (port.Operation, error) {
+	var op port.Operation
+	err := s.j.store.Read(ctx, func(tx port.Tx) error {
+		var err error
+		op, err = tx.GetOp(id)
+		return err
+	})
+	return op, err
+}
+
+// ByKey returns the operation an idempotency key started.
+func (s Scope[R]) ByKey(ctx context.Context, key string) (port.Operation, error) {
+	return s.j.ByKey(ctx, key)
 }
 
 // ByKey returns the operation an idempotency key started.
@@ -383,7 +404,12 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	}); err != nil {
 		return rep, err
 	}
+	var settle []port.Operation
 	for _, rec := range ops {
+		if j.recoverers[rec.Type].Settle != nil {
+			settle = append(settle, rec)
+			continue
+		}
 		o := &Op{j: j, rec: rec}
 		if err := json.Unmarshal([]byte(rec.Undo), &o.undo); err != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
@@ -401,6 +427,15 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 				continue
 			}
 		}
+		if uerr, serr := o.rollback(ctx, errors.New("recovered after crash")); uerr != nil || serr != nil {
+			rep.Failed = append(rep.Failed, rec.ID)
+			continue
+		}
+		rep.RolledBack = append(rep.RolledBack, rec.ID)
+	}
+	for _, rec := range settle {
+		j.recoverers[rec.Type].Settle(ctx, rec)
+		o := &Op{j: j, rec: rec}
 		if uerr, serr := o.rollback(ctx, errors.New("recovered after crash")); uerr != nil || serr != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue

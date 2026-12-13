@@ -734,8 +734,8 @@ func crashCases(t *testing.T) []crashCase {
 		}},
 		// the receipt plan of an uninstall changes nothing: the gateway
 		// stays whole either way (the uninstall follows the reply, which
-		// a crash never sent; TestCR_GatewayUninstallAfterReceipt covers
-		// the crash after it)
+		// a crash never sent; TestCR_CrashAfterReceipt covers the crash
+		// after it)
 		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-uninstall"}, func(t *testing.T, c bool) {
 			gatewayWhole(t)
 		}},
@@ -779,34 +779,83 @@ func gatewayWhole(t *testing.T) {
 	}
 }
 
-// TestCR_GatewayUninstallAfterReceipt: the daemon dies after the receipt
-// of a gateway uninstall is out and before the uninstall runs. Recovery
-// finds the receipt committed and no uninstall plan started: nothing
-// changed, the gateway is whole, nothing is left unfinished.
-func TestCR_GatewayUninstallAfterReceipt(t *testing.T) {
+// TestCR_CrashAfterReceipt: the daemon dies after the receipt of a
+// gateway uninstall or restart is out and before the work runs. Recovery
+// settles the open work: the gateway is whole (the restart left the main
+// process alone), the failure event names the receipt's operation and the
+// administrators get one notification saying the daemon stopped before
+// carrying it out; another daemon start reports nothing again.
+func TestCR_CrashAfterReceipt(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
 	waitDaemon(t)
-	gatewayRunning(t)
-	if err := os.WriteFile(crashFile, []byte(string(api.OpPlanApply)+":"+plan.AfterReceipt), 0o644); err != nil {
-		t.Fatal(err)
+	for _, c := range []struct{ cmd, failed string }{
+		{"uninstall", api.EventGatewayUninstallFailed},
+		{"restart", "gateway.restart_failed"},
+	} {
+		t.Run(c.cmd, func(t *testing.T) {
+			gatewayRunning(t)
+			before := mainPID(t, gwUnit)
+			if err := os.WriteFile(crashFile, []byte(string(api.OpPlanApply)+":"+plan.AfterReceipt), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := decode[api.Receipt](t, ok(t, "adm1", "gateway", c.cmd, "--yes"))
+			for i := 0; exists(crashFile); i++ {
+				if i == 100 {
+					_ = os.Remove(crashFile)
+					t.Fatal("the daemon did not reach the crash point after the receipt")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			waitDaemon(t)
+			reported := func() (events, notices int) {
+				for _, e := range allEvents(t) {
+					if e.Data == r.OpID {
+						if e.Kind != c.failed {
+							t.Fatalf("outcome %+v", e)
+						}
+						events++
+					}
+				}
+				for _, n := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", c.failed)).Notifications {
+					if strings.Contains(n.Body, r.OpID) {
+						if !strings.Contains(n.Body, "stopped before carrying it out; nothing was changed") {
+							t.Fatalf("notification %+v", n)
+						}
+						notices += n.Count
+					}
+				}
+				return
+			}
+			for i := 0; ; i++ {
+				if e, n := reported(); e == 1 && n == 1 {
+					break
+				} else if i == 100 || e > 1 || n > 1 {
+					t.Fatalf("%d failure events, %d notifications", e, n)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if h := decode[api.HealthResult](t, ok(t, "adm1", "health")); h.Unfinished != 0 || h.AuditChain != "ok" {
+				t.Fatalf("%+v", h)
+			}
+			var n int
+			if err := db(t).QueryRow("SELECT count(*) FROM operations WHERE idem_key=?", plan.WorkKey(r.OpID)).Scan(&n); err != nil || n != 0 {
+				t.Fatalf("work plans after the crash: %d %v", n, err)
+			}
+			gatewayWhole(t)
+			if pid := mainPID(t, gwUnit); pid != before {
+				t.Errorf("gateway main pid %d, was %d", pid, before)
+			}
+			// another start settles nothing again
+			if _, err := units(t).Restart(context.Background(), "airctld.service"); err != nil {
+				t.Fatal(err)
+			}
+			waitDaemon(t)
+			time.Sleep(time.Second)
+			if e, n := reported(); e != 1 || n != 1 {
+				t.Fatalf("after another start: %d failure events, %d notifications", e, n)
+			}
+		})
 	}
-	r := decode[api.Receipt](t, ok(t, "adm1", "gateway", "uninstall", "--yes"))
-	for i := 0; exists(crashFile); i++ {
-		if i == 100 {
-			_ = os.Remove(crashFile)
-			t.Fatal("the daemon did not reach the crash point after the receipt")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	waitDaemon(t)
-	var n int
-	if err := db(t).QueryRow("SELECT count(*) FROM operations WHERE idem_key=?", "gateway-uninstall:"+r.OpID).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("uninstall plans after the crash: %d %v", n, err)
-	}
-	if h := decode[api.HealthResult](t, ok(t, "adm1", "health")); h.Unfinished != 0 || h.AuditChain != "ok" {
-		t.Fatalf("%+v", h)
-	}
-	gatewayWhole(t)
 }
 
 func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {

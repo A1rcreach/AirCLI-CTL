@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -261,19 +262,45 @@ func (g *Gateway) After(s api.Step, opID string) (func(ctx context.Context), boo
 	return nil, false
 }
 
-// AfterReceipt is the crash point after a receipt is out and before the
-// work it promised runs (crash-test binaries only).
-const AfterReceipt = "deferred"
+// Outcomes are the events reporting a restart or an uninstall.
+func (g *Gateway) Outcomes(s api.Step) []string {
+	if s.Intent == api.IntentGatewayUninstall {
+		return []string{api.EventGatewayUninstalled, api.EventGatewayUninstallFailed}
+	}
+	return []string{"gateway.restarted", "gateway.restart_failed"}
+}
+
+// Interrupted reports a restart or an uninstall a crash stopped after
+// its receipt: a restart never ran; an uninstall never started (work ""),
+// or recovery rolled it back, or it committed and only its report was
+// lost. A failure notifies the administrators like any other.
+func (g *Gateway) Interrupted(ctx context.Context, s api.Step, opID, work string) {
+	unit := g.Spec.Unit
+	failed, title, what := "gateway.restart_failed", "gateway restart failed", "restart"
+	if s.Intent == api.IntentGatewayUninstall {
+		if work == journal.Committed {
+			g.Env.Events.Publish(ctx, api.EventGatewayUninstalled, unit, opID)
+			return
+		}
+		failed, title, what = api.EventGatewayUninstallFailed, "gateway uninstall failed", "uninstall"
+	}
+	why := "the daemon stopped before carrying it out; nothing was changed"
+	if work != "" {
+		why = "the daemon stopped while carrying it out; it was rolled back, nothing was changed"
+	}
+	g.Env.Events.Publish(ctx, event.Kind(failed), unit, opID)
+	g.Env.Notify(ctx, notify.Draft{Topic: failed, Severity: notify.Error, Subject: unit, Title: title,
+		Audience: notify.Audience{Kind: notify.Admins}, Body: what + " of " + unit + " (operation " + opID + "): " + why})
+}
 
 // uninstall runs the uninstall a receipt promised as one plan keyed by
 // the receipt's operation (a second run finds the key and does nothing);
 // a failure was rolled back whole: the event and a notification say so.
 func (g *Gateway) uninstall(ctx context.Context, opID string) {
 	unit := g.Spec.Unit
-	p := api.Plan{RequestID: opID, Key: "gateway-uninstall:" + opID, Subject: GatewayTarget, Steps: []api.Step{
+	p := api.Plan{RequestID: opID, Key: WorkKey(opID), Subject: GatewayTarget, Steps: []api.Step{
 		{Intent: api.IntentGatewaySitesRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayStop, Target: GatewayTarget},
 		{Intent: api.IntentGatewayDropinRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayBaseRemove, Target: GatewayTarget}}}
-	journal.Crashpoint(string(api.OpPlanApply), AfterReceipt)
 	err := g.Plans.Execute(ctx, p)
 	if err == nil {
 		g.Env.Events.Publish(ctx, api.EventGatewayUninstalled, unit, opID)

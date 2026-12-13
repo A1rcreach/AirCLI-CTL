@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19579
+      "loc": 19738
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 4073
+      "loc": 4075
     },
     {
       "level": 7,
@@ -121,7 +121,7 @@
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
       "loc": 900,
-      "testLoc": 454,
+      "testLoc": 597,
       "files": [
         {
           "name": "admin.go",
@@ -915,7 +915,7 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 540,
+      "loc": 575,
       "testLoc": 171,
       "files": [
         {
@@ -932,7 +932,7 @@
         },
         {
           "name": "journal.go",
-          "loc": 422
+          "loc": 457
         }
       ],
       "imports": 2,
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3563,
+      "loc": 3685,
       "testLoc": 96,
       "files": [
         {
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 528
+          "loc": 555
         },
         {
           "name": "hosts.go",
@@ -1154,7 +1154,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 259
+          "loc": 354
         },
         {
           "name": "secrets.go",
@@ -1261,7 +1261,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 628,
+      "loc": 630,
       "testLoc": 258,
       "files": [
         {
@@ -1274,7 +1274,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 417
+          "loc": 419
         }
       ],
       "imports": 20,
@@ -1343,7 +1343,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2542,
+      "loc": 2544,
       "testLoc": 142,
       "files": [
         {
@@ -1380,7 +1380,7 @@
         },
         {
           "name": "secret.go",
-          "loc": 143
+          "loc": 145
         },
         {
           "name": "service.go",
@@ -5712,8 +5712,8 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 47434,
-    "testLoc": 16315,
+    "loc": 47595,
+    "testLoc": 16458,
     "edges": 525,
     "violations": 0,
     "unassigned": 0

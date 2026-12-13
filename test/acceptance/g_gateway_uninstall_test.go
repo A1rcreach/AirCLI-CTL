@@ -29,7 +29,7 @@ func TestG_GatewayUninstall(t *testing.T) {
 		t.Fatalf("receipt %+v", r)
 	}
 	uninstalled := func() bool {
-		for _, e := range decode[[]api.Event](t, ok(t, "adm1", "events", "-n", "1000")) {
+		for _, e := range allEvents(t) {
 			if e.Kind == api.EventGatewayUninstallFailed && e.Data == r.OpID {
 				t.Fatalf("uninstall failed: %+v", e)
 			}

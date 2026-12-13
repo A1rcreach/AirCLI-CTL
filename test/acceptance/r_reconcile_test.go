@@ -69,6 +69,21 @@ func stays(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// allEvents lists every recorded event, page by page.
+func allEvents(t *testing.T) []api.Event {
+	t.Helper()
+	var all []api.Event
+	var since int64
+	for {
+		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--since", fmt.Sprint(since), "-n", "1000"))
+		if len(evs) == 0 {
+			return all
+		}
+		all = append(all, evs...)
+		since = evs[len(evs)-1].Seq
+	}
+}
+
 func eventSeen(t *testing.T, kind, subject string) bool {
 	var since int64
 	for {

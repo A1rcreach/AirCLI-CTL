@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
@@ -16,6 +14,8 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 func freshKey(t *testing.T) *masterkey.Key {

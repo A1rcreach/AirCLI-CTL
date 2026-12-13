@@ -30,7 +30,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -84,9 +85,9 @@ const RemotePrefix = "remote/"
 type CA struct {
 	Creds spi.Creds
 	Files spi.Files
-	Clock port.Clock
-	IDs   port.IDs // the randomness of serials and signatures
-	Dir   string   // root 0700: ca.pem, ca.key.cred, issued.json
+	Clock clock.Clock
+	IDs   ids.IDs // the randomness of serials and signatures
+	Dir   string  // root 0700: ca.pem, ca.key.cred, issued.json
 
 	mu     sync.Mutex
 	cert   *x509.Certificate
@@ -208,8 +209,8 @@ func (c *CA) serial() *big.Int {
 	return n.Add(n, big.NewInt(1))
 }
 
-// random reads port.IDs (x509 signing entropy).
-type random struct{ ids port.IDs }
+// random reads ids.IDs (x509 signing entropy).
+type random struct{ ids ids.IDs }
 
 func (r random) Read(p []byte) (int, error) { return copy(p, r.ids.Secret(len(p))), nil }
 

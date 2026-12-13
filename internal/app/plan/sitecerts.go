@@ -22,7 +22,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -59,8 +60,8 @@ type SiteCerts struct {
 		References(name string) (bool, error)
 		Installed(name string)
 	}
-	Clock port.Clock
-	IDs   port.IDs
+	Clock clock.Clock
+	IDs   ids.IDs
 
 	mu     sync.Mutex
 	staged map[string]*stagedKey // Keygen's keys by one-time handle, until installed

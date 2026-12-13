@@ -215,13 +215,13 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 ## 4. 横切约定
 
 - **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
-- **时间**一律注入 `spi.Clock`；只有 `adapter/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
-- **ID** 一律来自 `spi.IDs`（`New()` 时间有序的 ID，`Token()` 256 位令牌）；只有 `adapter/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。webui 经组合根注入令牌源。
+- **时间**一律注入 `spi.Clock`；只有 `primitive/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
+- **ID** 一律来自 `spi.IDs`（`New()` 时间有序的 ID，`Token()` 256 位令牌）；只有 `primitive/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。webui 经组合根注入令牌源。
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `spi.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
 - **配置**：`/etc/airctl/config.json` 必须是单个 JSON 对象；空文件、未知字段、重复字段、尾随数据、缺少必填字段（`root`、`ops_user`、`ops_group`、`unit_dir`、`sshd_config_dir`、`sshd`、`ssh_unit`、`apt_get`、`socket`）、类型或取值错误一律拒绝启动，错误一次列出全部问题并写明字段（`app/install.ParseConfig`）；文件必须是 root:root、组和他人无权限（0600 或 0400），否则拒绝启动（`LoadConfig`），因为它决定哪些服务能以 root 运行（`privileged_services`，见 daemon-spi 7.3）。环境分文件（§12）尚未实现。
 - **通用小工具**：不建 `common`/`utils` 包。切片与映射操作一律用标准库 `slices`、`maps`（原先 4 份手写 `contains`、去重排序、取有序键都已换掉）；"路径是否在目录之下"只有 `domain/validate.Within` 一个实现（`monitor.Under` 已删除），领域、用例与适配器共用；文件系统路径操作在 `primitive/fsx`。
 - **国际化**：L0 `internal/i18n` 是唯一的消息目录（嵌入 `catalog/en.json`、`catalog/zh-CN.json`，扁平键值，`{name}` 命名占位符，只用标准库）。键空间：`err.*`（每个 `api.Code` 一条，`Code.MessageKey()`）、`cli.*`（命令帮助按命令路径 `cli.cmd.airctl.<路径>`、确认提示、通知计数）、`notify.<topic>`（通知标题，占位符 `{subject}`）、`web.*`。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为"本地化标题（AIR-码）：守护进程的详情"。本地页面经 `GET /api/i18n/{lang}` 取同一目录渲染通知标题。测试保证每个键在每种语言都有、占位符一致、每个命令与每个错误码都有文案。
-- **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`adapter/systemdbus` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
+- **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`host/systemd` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
 - **后台循环**由 `wiring.Scheduler` 启动：exec_log 同步到 journald（每 10 秒）、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
 
@@ -236,7 +236,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | **P-1** | reconcile 首版在旧布局上完成并提交 | 已完成（82a2801、a94580b、af75db4） |
 | **P1 骨架搬迁** | 包改名/分层：`app/ports`→`port`（拆聚合仓库）、`store`→`adapter/sqlite`、`platform/*`→`adapter/*`、`fsx/execx`→`adapter/sys/*`、D-Bus 低层抽到 `adapter/sys/dbusx`；新 allow-map 与新 archtest 规则 | `go vet`、全部单测、archtest（含全部反例）通过；行为不变 |
 | **P2 单一策略入口** | 新建 `domain/access`、`app/policy`、`app/core.Dispatcher`；删 `internal/authz`、`service.privileged/authorize`、daemon 内授权与审计；`policy_grants` 表与 `policy.grant/revoke/explain` | 每个 op 都有内置规则与资源载入器（启动自检）；AST 规则 `policy-entry` 通过；权限矩阵测试（§modules 3.6）全绿 |
-| **P3 spec 契约 + 后端** | `domain/service` 契约、`domain/unit`、`spi.Backend`、`adapter/backend/systemd`、`adapter/backend/nohup`（只观测）、新 schema 的 `services` | 渲染 golden 测试；真实 systemd harness 跑 install/start/stop/uninstall；nohup 后端对写能力返回 `AIR-UNSUPPORTED` |
+| **P3 spec 契约 + 后端** | `domain/service` 契约、`domain/unit`、`spi.Backend`、`host/systemd`、`host/nohup`（只观测）、新 schema 的 `services` | 渲染 golden 测试；真实 systemd harness 跑 install/start/stop/uninstall；nohup 后端对写能力返回 `AIR-UNSUPPORTED` |
 | **P4 reconcile 对接 spec 契约** | `reconcile.Target` 由 spec 契约构造；`drift_state` 表；漂移→通知 | reconcile 首版的验收全部在新结构上复跑通过 |
 | **P5 secret** | `internal/secretref`、`adapter/creds`、`app/secret`、`__credexec`、审计脱敏、staging 清扫 | §modules 6 的"秘密不出现"扫描测试通过；轮换崩溃套件通过 |
 | **P6 monitor** | inotify 浅层监视 + 定时全量扫描、外部依赖发现、`monitor.check` | §modules 4 验收 |
@@ -260,7 +260,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | `internal/app/ports`（单个 40+ 方法的 `Tx`） | **重写为 L2 `internal/port`** | 消除"适配器 import 上层子包"的向上依赖；按聚合拆分接口 |
 | `internal/store` | **重写为 `adapter/sqlite`，新 schema** | 与其它适配器同层同规则；新表（secrets、notifications、monitor_*、policy_grants、drift_state）；`services.spec` 不再可能含秘密 |
 | `internal/platform/*` | **搬迁为 `adapter/*`** | 命名与层号一致；`systemd` 拆成 `sys/dbusx`（总线细节）+ `adapter/systemd`（`spi.Units`） |
-| `platform/unitfiles` 与 `app/service/lifecycle.go` 中的 unit 写入/启停编排 | **重写进 `adapter/backend/systemd`** | 后端适配器统一"spec → 产物 → 落地 → 观测"，service 用例不再知道 unit 文件 |
+| `platform/unitfiles` 与 `app/service/lifecycle.go` 中的 unit 写入/启停编排 | **重写进 `host/systemd`** | 后端适配器统一"spec → 产物 → 落地 → 观测"，service 用例不再知道 unit 文件 |
 | `domain/service.Spec`（扁平字段 + Registration-only 字段混在一起） | **重写** | 改为契约：`Run`、`Exec`、`Unit`、`Credentials`、`Monitor`、`Desired`、`DependsOn` 分组；`Origin` 决定哪些组必填 |
 | `domain/service.RenderUnit` | **搬到 `domain/unit`** | 渲染是 systemd 后端的翻译规则，不是服务模型本身 |
 | `domain/service.HasSecret`、`SecretValues`、按正则把 unit 写成 0600 | **删除** | 秘密不再进 spec/unit；改为校验时**拒绝**疑似秘密的明文环境变量与参数，强制走 `Credentials` |
@@ -270,7 +270,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | `app/system/events.go` 的事件发布 | **保留，接口移到 `kit.Publisher`** | 事件流仍需要；与通知明确分开 |
 | `api` 旧的 `ServiceInfo.Privileged`、`ServiceRegisterParams`（paths/ports/containers 平铺） | **重写** | 改为 `ServiceInfo.Facts` 与 spec 的 `Monitor` 组 |
 | `cli` 命令树 | **重写** | 跟随新 API；新增 `monitor`、`secret`、`notify`、`policy role` |
-| `testkit/fakes`（一个大假 Tx） | **重写** | 跟随端口拆分，每个仓库一个内存实现 |
+| `testkit/hostfake`（一个大假 Tx） | **重写** | 跟随端口拆分，每个仓库一个内存实现 |
 | `docs/spec/*.md` | **P8 重写** | 与代码同步 |
 | reconcile 首版 `app/reconcile/loop.go` 中 `allowAuto()` | **删除** | 第三处授权判断；改由内部主体经 `reconcile.correct` 走唯一策略入口 |
 | reconcile 首版新增的 `platform/procfs`、`domain/reconcile`、`domain/service/desired.go`、`app/reconcile`（plan/apply/observe） | **保留并搬迁**（`adapter/sys/procfs` + `adapter/procs`；`domain/reconcile`；`Desired` 并入 spec 契约） | 设计与本文一致，只改包位置与输入类型 |
@@ -328,7 +328,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.Class`、`authz.Policy` | `policy.explain` | `airctl policy explain` | — |
 | 主机账号（用户 + 组） | `domain/account`、`control/app/account`（CTL）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`spi.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
 | SSH 密钥 | `internal/authkeys`、`control/app/sshkey`（CTL）、`app/plan` ssh.keys.* 执行器 | `authkeys.Key`、`control/spi.SSHKeyRepo`、`api.SSHKeyInfo`、`policy.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
-| sshd 配置 | `domain/sshd`、`app/sshd`、`adapter/sshd` | `spi.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
+| sshd 配置 | `domain/sshd`、`app/sshd`、`host/sshd` | `spi.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
 | 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`spi.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
 | 授权审计（CTL） | `control/domain/audit`、`control/app/audit` | `audit.Record`、`spi.AuditRepo`（控制面） | `audit.authz.*` | `airctl audit authz` | — |
 | 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status/health/events/whoami`、`airctl apt` | `apt` |
@@ -342,7 +342,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 主机（规划） | `domain/config`、`spi.Peers`（预留） | `config.Host`、`spi.Peer` | — | `--host`（预留） | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
-| 后端（运行时策略） | `port`、`adapter/backend/{systemd,nohup}` | `spi.Backend`、`backend.Registry` | — | — | — |
+| 后端（运行时策略） | `port`、`host/systemd`、`host/nohup` | `spi.Backend`、`spi.BackendSet` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
 说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
@@ -393,7 +393,7 @@ internal/
   app/{backup,metrics,plugin}/          L4.1：备份模块、指标模块、插件注册模块
   domain/cert/                          L1：证书元数据（§15）
   app/{cert,identity}/                  L4.1：证书模块、身份解析（从 app/policy 拆出，§15）
-  adapter/caddy/                        L3b：proxy.apply 的 Caddy 适配器（固定 admin 头、/adapt、/load）
+  host/caddy/                        L3b：proxy.apply 的 Caddy 适配器（固定 admin 头、/adapt、/load）
   control/domain/gateway/               网关路由/上游/站点模型（CTL，refactor-plan 15.16）
   control/app/gateway/                  CTL 网关模块：gateway_sites、渲染、gateway.install / proxy.apply / gateway.restart 计划
   control/adapter/caddy/                CTL 网关模块的站点块渲染（不含 admin、凭据）
@@ -550,7 +550,7 @@ graph LR
 
 | 角色 | 是什么 | 持有什么 |
 |---|---|---|
-| 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `spi.GatewayRuntime`；Caddy 只是它的一个适配器 `adapter/caddy` | 不持有任何凭证；站点只按名字引用证书 |
+| 网关模块 | `domain/gateway`（站点、路由、上游、控制台路由的纯模型）与 `spi.GatewayRuntime`；Caddy 只是它的一个适配器 `host/caddy` | 不持有任何凭证；站点只按名字引用证书 |
 | CTL 服务 | 网页控制台的 HTTP 服务进程（`internal/control/server`，`airctl ctl-service`，systemd 以专用账号运行）。浏览器经网关访问它；本机 CLI 经它的本地 socket `/run/airctl-ctl/ctl.sock`（0666，按 SO_PEERCRED 的 uid 找绑定的账号，root 固定映射为 `admin`，未绑定或停用的 uid 拒绝；配置 `local_socket`）；它自己的库是 `/var/lib/airctl/ctl.db`（配置 `database`），请求经控制面分派（审计 intent 写不进即拒绝）；它把 HTTP 请求翻译成 op 发给守护进程 | 不存会话：令牌只在浏览器 cookie 和守护进程库里（库里只有 sha256）；TCP 链路时读取并热加载链路密钥文件（带版本，inotify 监听），负责**出示** |
 | 守护进程 | 唯一执行者 | **验证**链路（`daemon.Admission`）与令牌（`app/identity`） |
 | 身份模块 `app/identity` | 主体解析（本机 uid 绑定账号、root 固定 admin、令牌换账号）、独立账号库（角色、主机账号绑定、停用、argon2id 口令、TOTP 第二因素、登录锁定）、会话令牌签发与吊销 | 表 `identity_accounts`、`identity_sessions` |

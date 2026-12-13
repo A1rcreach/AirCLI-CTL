@@ -4,14 +4,10 @@ package port
 
 import (
 	"context"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 )
-
-// Clock reads the time.
-type Clock interface{ Now() time.Time }
 
 // Store runs transactions on the CTL service's database. Write runs fn in
 // one write transaction (committed when fn returns nil).

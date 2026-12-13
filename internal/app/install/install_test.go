@@ -11,7 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 type snaps struct {
@@ -39,13 +39,13 @@ func (s *snaps) List() ([]string, error) { return []string{"s1"}, nil }
 func TestInstallLayoutAndRollback(t *testing.T) {
 	cfg := DefaultConfig()
 	unitDir := cfg.UnitDir
-	fs := fakes.NewFiles(path.Dir(cfg.Root), unitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
-	units := fakes.NewUnits(fakes.NewUnitFiles(fs, unitDir))
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), unitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, unitDir))
 	sn := &snaps{}
 	var out bytes.Buffer
-	acc := fakes.NewAccounts(fs)
+	acc := hostfake.NewAccounts(fs)
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &fakes.Clock{}}
+		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	ctx := context.Background()
 	if _, err := in.Install(ctx); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
@@ -91,14 +91,14 @@ func contains(xs []string, x string) bool {
 // api.sock belongs to the CTL account's actual primary group (looked up
 // by gid, not assumed from the account name); no account, no install.
 func TestInstallSocketGroup(t *testing.T) {
-	setup := func(t *testing.T) (*Installer, *fakes.Accounts, *fakes.Files) {
+	setup := func(t *testing.T) (*Installer, *hostfake.Accounts, *hostfake.Files) {
 		cfg := DefaultConfig()
 		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: DefaultCTLUnit, Link: LinkConfig{Mode: LinkUnix}}
-		fs := fakes.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
-		acc := fakes.NewAccounts(fs)
+		fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+		acc := hostfake.NewAccounts(fs)
 		var out bytes.Buffer
-		return &Installer{Units: fakes.NewUnits(fakes.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc, Files: fs,
-			Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &fakes.Clock{}}, acc, fs
+		return &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc, Files: fs,
+			Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}, acc, fs
 	}
 	t.Run("actual primary group", func(t *testing.T) {
 		in, acc, fs := setup(t)

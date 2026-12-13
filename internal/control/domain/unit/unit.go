@@ -1,7 +1,7 @@
 // Package unit translates a service contract into the systemd settings
 // airctl overrides for it. It is the only source of those settings and is
 // pure and deterministic: the same input yields the same fields in the
-// same order. It says nothing about files: adapter/backend/systemd renders
+// same order. It says nothing about files: host/systemd renders
 // the fields as a drop-in (<unit>.d/50-airctl.conf) and leaves the vendor
 // unit alone. Secrets cannot appear in the output: the contract only
 // carries secret:// references, and credentials are loaded by systemd from

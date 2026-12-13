@@ -13,19 +13,20 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
-// Hasher holds the cost parameters and the salt source (port.IDs: the
+// Hasher holds the cost parameters and the salt source (ids.IDs: the
 // only producer of random values).
 type Hasher struct {
 	Memory  uint32 // KiB
 	Time    uint32
 	Threads uint8
-	IDs     port.IDs
+	IDs     ids.IDs
 }
 
 // New follows the RFC 9106 second recommendation (64 MiB, t=3).
-func New(ids port.IDs) Hasher { return Hasher{Memory: 64 << 10, Time: 3, Threads: 2, IDs: ids} }
+func New(ids ids.IDs) Hasher { return Hasher{Memory: 64 << 10, Time: 3, Threads: 2, IDs: ids} }
 
 var _ port.Passwords = Hasher{}
 

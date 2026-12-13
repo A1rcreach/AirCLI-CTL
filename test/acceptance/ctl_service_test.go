@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 )
 
 // The CTL service as the harness deploys it: its own unit running as the
@@ -54,7 +54,7 @@ func startCTLService() {
 	if err := os.WriteFile("/etc/systemd/system/"+ctlServiceUnit, []byte(unit), 0o644); err != nil {
 		panic(err)
 	}
-	units, err := systemdbus.Dial("")
+	units, err := systemd.Dial("")
 	if err != nil {
 		panic(err)
 	}

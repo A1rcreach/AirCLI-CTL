@@ -32,7 +32,7 @@
 
 - `domain/service`：定义**服务契约**——一个服务"是谁、以谁的身份跑、怎么跑、airctl 盯它哪些东西、期望它处于什么状态"；做纯校验与分类。
 - `domain/unit`：把契约翻译成 systemd unit 文本（纯函数），供 systemd 后端使用。
-- `spi.Backend`：后端抽象。`adapter/backend/systemd`、`adapter/backend/nohup` 是两个实现。
+- `spi.Backend`：后端抽象。`host/systemd`、`host/nohup` 是两个实现。
 - `app/service`：服务用例（create/update/install/start/stop/…/adopt/register），只和契约与 `spi.Backend` 打交道，不知道 unit 文件。
 
 定位"登记 + 监管"：
@@ -48,7 +48,7 @@
 | `internal/domain/service` | L1 |
 | `internal/domain/unit` | L1 |
 | `internal/port`（`backend.go`） | L2 |
-| `internal/adapter/backend/systemd`、`internal/adapter/backend/nohup` | L3b |
+| `internal/host/systemd`、`internal/host/nohup` | L3b |
 | `internal/app/service`、`internal/app/service/approval` | L4.1 |
 
 ### 1.3 契约（L1 `domain/service`）
@@ -213,7 +213,7 @@ type Observation struct {
 }
 
 // Backend translates a service contract and drives one runtime.
-// Owned by app/service; implemented in adapter/backend/*.
+// Owned by app/service; implemented in host/systemd and host/nohup.
 type Backend interface {
 	Kind() service.BackendKind
 	Caps() BackendCaps
@@ -230,16 +230,16 @@ type Backend interface {
 // 不具备的能力返回 spi.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
 ```
 
-- `adapter/backend/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/DaemonReload，JobRemoved 关联）、`spi.UnitFiles`（`adapter/unitfile`，`primitive/fsx` 原子写）、`domain/unit.Overrides`。**systemd unit 一律用 drop-in**：
+- `host/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/DaemonReload，JobRemoved 关联）、`spi.UnitFiles`（`host/systemd`，`primitive/fsx` 原子写）、`domain/unit.Overrides`。**systemd unit 一律用 drop-in**：
   - `domain/unit.Overrides` 是唯一数据源，只产出"要覆盖哪些字段"（`[]Field{Section, Key, Values, Reset}`），不碰文件；列表型字段（`ExecStart`、`Environment`、`LoadCredentialEncrypted`、`ReadWritePaths`、`SupplementaryGroups`、`CapabilityBoundingSet`）带 `Reset`。只渲染服务契约里本来就有的字段，没有 `ExecReload`，也没有 `[Install]`。
   - 适配层把字段渲染成 `/etc/systemd/system/<unit>.d/50-airctl.conf`：按节输出，`Reset` 字段先写一行空赋值（如 `ExecStart=`）清空厂商的值再写新值，符合 systemd 的列表语义。厂商 unit 一字节不动。
-  - **底座**：systemd 不加载"只有 drop-in、没有主 unit"的单元（真机 harness，systemd 257 实测：`LoadState=not-found`，`start` 报 Unit not found；放上最小底座后 `loaded` 并能启动）。所以 airctl 原生服务（没有厂商 unit）由 `adapter/unitfile` 在 `/etc/systemd/system/<unit>` 写一个最小底座：首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`（`systemctl enable` 只从主 unit 读 `[Install]`），覆盖字段仍全部在 drop-in 里。已经有 unit 文件（厂商或管理员）时从不写底座。
+  - **底座**：systemd 不加载"只有 drop-in、没有主 unit"的单元（真机 harness，systemd 257 实测：`LoadState=not-found`，`start` 报 Unit not found；放上最小底座后 `loaded` 并能启动）。所以 airctl 原生服务（没有厂商 unit）由 `host/systemd` 在 `/etc/systemd/system/<unit>` 写一个最小底座：首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`（`systemctl enable` 只从主 unit 读 `[Install]`），覆盖字段仍全部在 drop-in 里。已经有 unit 文件（厂商或管理员）时从不写底座。
   - Install：drop-in（和需要时的底座）原子写，root 0644 → 经 D-Bus `DaemonReload` → 核对 `LoadState=loaded`。Verify 在私有目录里把主 unit（厂商文件、已有的管理员文件或底座）和 drop-in 按同样布局放好后跑 `systemd-analyze verify`。
   - 卸载与清理：删 airctl 的片段文件，目录空了连目录一起删；底座只在首行是 airctl 标识时删；然后经 D-Bus `DaemonReload`。其他管理员的 drop-in 不动。
   - Observe 的 `DropIns` 不含 airctl 自己的片段（它不是漂移）；`ArtifactDigest` 是 drop-in 的 sha256。
 Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
-- `adapter/backend/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
-- `adapter/backend.Registry`：`func (r *Registry) For(k service.BackendKind) (spi.Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
+- `host/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
+- `spi.BackendSet`：`func (s BackendSet) For(k string) (Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
 
 ### 1.6 依赖规则
 
@@ -942,7 +942,7 @@ func (j *Journal) Counts(ctx) (spi.OpCounts, error)             // system.health
 - 契约：拥有 ctl.db 表 `gateway_sites`（`control/spi.GatewayRepo`）；渲染端口 `control/spi.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）；重启结果 `gateway.restarted`、`gateway.restart_failed` 和卸载结果 `gateway.uninstalled`、`gateway.uninstall_failed` 由守护进程发出。
 - 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务自己的监听：unix socket 或回环地址，来自 CTL 配置 `listen`）。模型和渲染结果都不含任何凭证，也没有 admin 或全局块。
 - op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）、`gateway.install`（AdminOnly，hold）。站点增删改只改 ctl.db；`install` 发一个三步计划（`gateway.register`、`gateway.base`、`gateway.dropin`，CTL 只提供加固 drop-in `control/domain/unit.GatewayDropIn`）；`apply` 渲染全部站点并发一个 `proxy.apply` 计划，网关没安装时守护进程返回 `AIR-NOT-INSTALLED`，第一次 apply 启动网关。
-- 机器侧（守护进程）：`app/plan.Gateway` 执行 `gateway.*` 与 `proxy.apply`（底线见 daemon-spi 7.2），规格 `domain/machine.Gateway` 来自守护进程配置；经 `spi.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`，实现 `adapter/caddy.Runtime`）驱动管理接口，网关程序由底座 unit 经 systemd 运行，守护进程从不直接执行它。
+- 机器侧（守护进程）：`app/plan.Gateway` 执行 `gateway.*` 与 `proxy.apply`（底线见 daemon-spi 7.2），规格 `domain/machine.Gateway` 来自守护进程配置；经 `spi.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`，实现 `host/caddy.Runtime`）驱动管理接口，网关程序由底座 unit 经 systemd 运行，守护进程从不直接执行它。
 - 底座 unit 是 `Type=notify`（`NotifyAccess=main`）：`caddy run` 在管理端点监听、配置加载后才报 `READY=1`，所以 unit 为 active 就表示网关已能服务、管理接口可用（`Type=simple` 时重启后 unit 已 active 而管理 socket 还不存在，`gateway.restart` 之后立即读配置会失败）。
 - 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 先回执再重启：CTL 授权并审计后发 `gateway.restart` 计划，守护进程提交即回执（`api.Receipt` `{op_id, unit, message}`，与 `system.ctl.restart` 同格式），回复发出后经 D-Bus 重启。应用配置从不需要重启。
 - 回执之后的工作（`gateway.restart`、`gateway.uninstall`、CTL 服务的重启共用一套，`app/module` 的 `Promise`/`Keep`/`Promises`）：回执操作提交前，守护进程先在 journal 开一条 `receipt.after` 操作（记下回执 op id、归属模块 `plan` 或 `system` 和要做的工作：计划的那一步，或 CTL 服务的 unit），工作做完、结果事件发出后再把它提交。回执之后、工作做完之前崩溃（崩溃点 `<回执 op>:deferred`，如 `plan.apply:deferred`、`system.ctl.restart:deferred`，在工作开始前），这条操作就留在未完成状态；启动恢复时等其余未完成操作都处理完，再逐条结算（`journal.Recoverer.Settle`）：回执没提交的（客户端没拿到回执）只回滚；事件表里已有这个回执的结果事件的（崩溃发生在报告之后）只回滚；否则由归属模块补报：网关重启补发 `gateway.restart_failed`，CTL 服务的重启（`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`）补发 `ctl.restart_failed`，通知写明“守护进程在执行前停止，未做任何改动”，unit 照旧运行，由管理员手动重启（`airctl gateway restart`、`airctl system ctl restart`）；`system.ctl.rekey` 与 `system.ctl.rekey.promote` 的回执之后崩溃时，通知写明“主密钥轮换未完成，CTL 服务重启后才会完成”（`the master key rotation is not finished, it completes only once <unit> restarts`）并给出 `airctl system ctl restart`，此时再发 `system.ctl.rekey` 回 `AIR-CONFLICT`，消息同样指向这条命令；重启后 CTL 服务重新封存记录、请求晋升，轮换完成；卸载按执行计划（键 `receipt-work:<op id>`）的状态补发——没开始是 `gateway.uninstall_failed`“守护进程在执行前停止，未做任何改动”，已被恢复回滚是 `gateway.uninstall_failed`“执行中停止，已回滚，未做任何改动”，已提交只是结果丢了则补发 `gateway.uninstalled`；失败都按同名主题通知管理员，事件数据是回执 op id。补报先于回滚，两者之间再崩溃时下次启动会在事件表里找到这次补报（恢复先于服务，CTL 还没取走事件），所以每个回执只补报一次，启动多少次都不重复（`TestCR_CrashAfterReceipt` 覆盖网关卸载、网关重启、CTL 服务重启）。
@@ -1009,20 +1009,20 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 | `primitive/dbusx` | （原语）systemd1 总线连接、订阅、JobRemoved 关联、信号分发 |
 | `primitive/procfs`、`inotify`、`dirwalk` | （原语）/proc 解析、inotify、目录遍历 |
 | `adapter/sqlite` | 全部 `*Repo`、`spi.Store`；`Snapshot(dst)`（`VACUUM INTO`） |
-| `adapter/systemdbus` | `spi.Units`（观测、列 unit、临时单元、监视） |
-| `adapter/backend/{systemd,nohup}` | `spi.Backend`（nohup 只观测） |
-| `adapter/systemdcreds` | `spi.Creds` |
+| `host/systemd` | `spi.Units`（观测、列 unit、临时单元、监视） |
+| `host/systemd`、`host/nohup` | `spi.Backend`（nohup 只观测） |
+| `host/creds` | `spi.Creds` |
 | `adapter/signkey` | `spi.SigningKeys`（Ed25519、ECDSA P-256、RSA 3072 位密钥对） |
-| `adapter/file` | `spi.Files` |
-| `adapter/passwd` | `spi.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
-| `adapter/privdrop` | `spi.Dropped` |
-| `adapter/treewatch`、`adapter/treescan` | `spi.TreeWatcher`、`spi.TreeScanner` |
-| `adapter/proc` | `spi.Processes`、`spi.Ports` |
-| `adapter/docker` | `spi.Containers`、`spi.ContainerMounts` |
-| `adapter/journald` | `spi.ExecSink`（exec_log 记录逐条写入 journald） |
-| `adapter/sshd`、`adapter/sshkeygen`、`adapter/dpkg`、`adapter/unitfile` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages`、`spi.UnitFiles` |
+| `host/files` | `spi.Files` |
+| `host/passwd` | `spi.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
+| `host/useras` | `spi.Dropped` |
+| `host/fswatch`、`host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
+| `host/proc` | `spi.Processes`、`spi.Ports` |
+| `host/docker` | `spi.Containers`、`spi.ContainerMounts` |
+| `host/journald` | `spi.ExecSink`（exec_log 记录逐条写入 journald） |
+| `host/sshd`、`host/sshkeygen`、`host/packages`、`host/systemd` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages`、`spi.UnitFiles` |
 | `adapter/snapshot` | `spi.Snapshots`（安装/回滚用，不是备份） |
-| `adapter/caddy` | `spi.GatewayRuntime`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
+| `host/caddy` | `spi.GatewayRuntime`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
 | `control/adapter/caddy` | `control/spi.GatewayRenderer`（CTL 网关模块的站点块渲染） |
 | `adapter/argon2id` | `spi.Passwords`（网页口令哈希） |
 | `adapter/channel/email` | `spi.NotifyChannel`（未实现的空壳） |
@@ -1332,7 +1332,7 @@ airctl metrics [--text]
 | L1 | `domain/config` | `Environment`（`Dev`/`Staging`/`Prod`）、`Config` 与各段、默认值（按环境）、`Overlay`（把 `map[string]string` 形式的环境变量按固定映射覆盖到配置上）、`Validate`（通用规则 + 按环境的规则 + dev 开关规则）；全部纯函数，不读文件、不读环境 |
 | L2 | `port` | 复用 `Files`；新增 `Environ`（`Lookup(key) (string, bool)`、`All() []string`，由 `os` 实现） |
 | L3b | `adapter/environ` | `spi.Environ` 的 `os.Environ` 实现 |
-| 根 | `cmd/airctl` | 解析 `--env`，读文件（`adapter/file`）与环境变量（`adapter/environ`），调用 `config.Resolve`；`airctl admin config show` |
+| 根 | `cmd/airctl` | 解析 `--env`，读文件（`host/files`）与环境变量（`adapter/environ`），调用 `config.Resolve`；`airctl admin config show` |
 | L4.1 | `app/install` | 安装时写入 `/etc/airctl/config.<env>.json` 与带 `--env` 的 unit；`Config` 类型迁到 `domain/config`（`install` 改为使用它，不留旧位置） |
 | 测试 | `archtest` | 规则 `env-config`（§12.6） |
 
@@ -1470,7 +1470,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 | `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
 | `monitor` | `monitor.items/findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
 | `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
-| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §15.2） | 网关的数据模型（站点、路由、上游）在守护进程的 `domain/gateway` 与 `app/gateway` 里，守护进程只写库并渲染配置；Caddy 是独立登记的服务，只负责执行（`spi.GatewayRuntime` + `adapter/caddy`，启停与 reload 走 `spi.Backend`）。站点只引用证书名（证书模块，`architecture.md` §15.3） |
+| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §15.2） | 网关的数据模型（站点、路由、上游）在守护进程的 `domain/gateway` 与 `app/gateway` 里，守护进程只写库并渲染配置；Caddy 是独立登记的服务，只负责执行（`spi.GatewayRuntime` + `host/caddy`，启停与 reload 走 `spi.Backend`）。站点只引用证书名（证书模块，`architecture.md` §15.3） |
 | `auth` | `system.whoami`、`policy.show/explain`、`user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
 
 ### 13.3 技术栈
@@ -1577,7 +1577,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 - **写入**：一律原子写——同目录临时文件，先设好属主与模式，fsync，再 rename 覆盖。
 - **热加载**：两端都用 inotify 监听密钥文件所在目录（`IN_CLOSE_WRITE`、`IN_MOVED_TO`、`IN_CREATE`、`IN_ATTRIB`，按文件名过滤），文件出现更高版本即切换；同版本忽略，更低版本拒绝并记录。
 - **宽限期**：切换后旧版本再有效 30 秒（`keyring.Grace`），期间新连接出示新旧任一版本都放行；30 秒后旧版本失效。准入只在连接建立时做一次，已建立的连接不受轮换影响——零重启、零断连。CTL 服务每次拨号出示自己当前持有的版本。
-- **轮换**：`airctl system link rotate LINK`（op `system.link.rotate`，参数 `link` 为 `ctl` 或 `remote`，仅管理员，按住确认，记日志）在守护进程里生成该链路密钥的下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。两条链路是同一套实现：系统模块按名字持有 `spi.LinkKeys`（`ctl` = `web.link.key_file`，root:CTL 服务账号主组、不宽于 0640；`remote` = `remote_cli.key_file`，root:root、不宽于 0600），守护进程用同一个 `openKeys` 打开、同一个 `adapter/linkkey.Keys` 写入，远程 CLI 的准入直接用这个热加载的 ring。轮换不可撤销：日志主题为 `<link>:v<起始版本>`，崩溃恢复时该链路文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status LINK`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。链路未配置时两者都返回 `AIR-UNSUPPORTED`，未知链路名返回参数错误。
+- **轮换**：`airctl system link rotate LINK`（op `system.link.rotate`，参数 `link` 为 `ctl` 或 `remote`，仅管理员，按住确认，记日志）在守护进程里生成该链路密钥的下一版本并原子写入；"通知两端"就是这次原子写——守护进程与 CTL 服务都经 inotify 收到。两条链路是同一套实现：系统模块按名字持有 `spi.LinkKeys`（`ctl` = `web.link.key_file`，root:CTL 服务账号主组、不宽于 0640；`remote` = `remote_cli.key_file`，root:root、不宽于 0600），守护进程用同一个 `openKeys` 打开、同一个 `host/linkfiles.Keys` 写入，远程 CLI 的准入直接用这个热加载的 ring。轮换不可撤销：日志主题为 `<link>:v<起始版本>`，崩溃恢复时该链路文件版本已高于起始版本即提交，否则回滚（无可撤销的步骤）。`airctl system link status LINK`（op `system.link.status`，仅管理员）显示当前版本、宽限期内的旧版本及截止时间、最近 32 条热加载记录（时间、版本、拒绝原因）。链路未配置时两者都返回 `AIR-UNSUPPORTED`，未知链路名返回参数错误。
 
 **系统分区**：守护进程与 CTL 服务自身的设置归在 system 组：`airctl system settings show`（op `system.settings.show`，仅管理员）按分区列出守护进程（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、CTL 服务（unit、委托账号、会话期、只读开关、链路方式与监听、OIDC issuer）和各已配置链路的密钥版本；不含任何密钥材料；同一个结果还列出全部运行时设置（键、当前值、默认值、允许范围）。同组还有 `system link status|rotate` 与 `system ctl restart`。上述守护进程与 CTL 服务的设置来自配置文件（组装层生成后注入），改它们仍是改配置文件并重启守护进程；运行时设置由 `airctl system settings set KEY VALUE`（op `system.settings.set`，仅管理员、网页上按住确认）修改，当前只有 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥的验证宽限期，默认 600 秒，范围 60..86400）。
 **远程 CLI**（另一台机器上的 airctl）：入口在 CTL 服务。CTL 配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个回环 TCP 监听（`control/server.Remote`），第一帧 `LinkHello` 证明链路密钥（同一套 `keyring` 文件格式、热加载与宽限期，常量时间比较、不记日志）。密钥文件 `root:<CTL 服务主组>`、模式不宽于 `0640`（守护进程以 root 轮换，CTL 服务只读；客户端保存一份属于自己、模式 `0600` 的副本）；守护进程配置的 `remote_cli` 段只剩 `key_file`（轮换与版本查询用，要求有 `web` 段）。准入后每个请求必须 `via=cli-remote`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，守护进程操作照常经链路转发。会话有效期取 CTL 的 `remote_cli.session_ttl_seconds`。监听只能是回环地址，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`，令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。轮换：`airctl system link rotate remote`（守护进程写新版本，守护进程与 CTL 服务都经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。

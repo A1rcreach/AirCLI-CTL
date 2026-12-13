@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -32,7 +33,7 @@ type Services struct {
 	Layout    layout.Layout
 	OpsUser   string
 	OpsGroup  string
-	Clock     port.Clock
+	Clock     clock.Clock
 	// Privileged names the services that may be registered to run as
 	// root:root (the daemon configuration's privileged_services).
 	Privileged []string

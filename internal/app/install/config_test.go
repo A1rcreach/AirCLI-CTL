@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 func TestConfigValidate(t *testing.T) {
@@ -156,7 +156,7 @@ func TestLoadConfigRootOnly(t *testing.T) {
 		"other owner":     {0o600, 1000, 0, false},
 		"other group":     {0o600, 0, 1000, false},
 	} {
-		fs := fakes.NewFiles("/etc/airctl")
+		fs := hostfake.NewFiles("/etc/airctl")
 		if err := fs.WriteFile(ConfigPath, []byte(validConfig), tc.mode, tc.uid, tc.gid); err != nil {
 			t.Fatal(err)
 		}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // Size is the key length (AES-256).
@@ -27,7 +28,7 @@ const Size = 32
 // Key seals and opens records under the master key.
 type Key struct {
 	aead cipher.AEAD
-	ids  port.IDs
+	ids  ids.IDs
 	id   string
 }
 
@@ -39,7 +40,7 @@ var _ port.Sealer = (*Key)(nil)
 // Load reads the master key, the credential name, from dir (the unit's
 // $CREDENTIALS_DIRECTORY); nonces come from ids (the one source of
 // randomness).
-func Load(dir, name string, ids port.IDs) (*Key, error) {
+func Load(dir, name string, ids ids.IDs) (*Key, error) {
 	if dir == "" {
 		return nil, errors.New("master key: CREDENTIALS_DIRECTORY is not set (the unit needs LoadCredentialEncrypted=" + name + ":...)")
 	}
@@ -52,7 +53,7 @@ func Load(dir, name string, ids port.IDs) (*Key, error) {
 }
 
 // New builds a key from its raw bytes (the caller clears them).
-func New(raw []byte, ids port.IDs) (*Key, error) {
+func New(raw []byte, ids ids.IDs) (*Key, error) {
 	if len(raw) != Size {
 		return nil, fmt.Errorf("master key: %d bytes, want %d", len(raw), Size)
 	}
@@ -79,7 +80,7 @@ func (k *Key) ID() string { return k.id }
 
 // LoadNext reads the next key of a rotation, name, from dir: nil when
 // the unit does not load one.
-func LoadNext(dir, name string, ids port.IDs) (*Key, error) {
+func LoadNext(dir, name string, ids ids.IDs) (*Key, error) {
 	if dir == "" {
 		return nil, nil
 	}

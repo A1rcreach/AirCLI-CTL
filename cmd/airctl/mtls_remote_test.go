@@ -18,7 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // The remote CLI entry with mutual TLS: it listens on any address,
@@ -27,7 +27,7 @@ import (
 // it is revoked; no certificate, or the shared-secret strategy on a
 // non-loopback address, is refused.
 func TestRemoteEntryMutualTLS(t *testing.T) {
-	fs := fakes.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/etc/airctl")
 	ca := newCA(t, fs, "/state/linkca")
 	entry := &linkca.Link{CA: ca, Name: api.LinkRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
 	if err := entry.Ensure(); err != nil {

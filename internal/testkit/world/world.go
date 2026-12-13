@@ -42,12 +42,6 @@ import (
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
-	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
@@ -60,10 +54,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/nohup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -85,24 +83,24 @@ type World struct {
 	DBPath   string
 	ProcRoot string // the /proc the nohup backend reads
 	Caddy    *fakecaddy.Admin
-	Creds    *fakes.Creds
+	Creds    *hostfake.Creds
 	// MasterKey is the CTL service's master key (random per world).
 	MasterKey *masterkey.Key
-	Files     *fakes.Files
+	Files     *hostfake.Files
 	// LinkCA is the daemon's link CA (Options.LinkCA; nil otherwise).
 	LinkCA     *linkca.CA
-	Accounts   *fakes.Accounts
-	UnitFiles  *fakes.UnitFiles
-	Units      *fakes.Units
-	Dropped    *fakes.Dropped
-	Ports      *fakes.Ports
-	Procs      *fakes.Procs
-	Containers *fakes.Containers
-	Tree       *fakes.Tree
-	Watcher    *fakes.Watcher
-	Mounts     *fakes.Mounts
-	Packages   *fakes.Packages
-	Sshd       *fakes.Sshd
+	Accounts   *hostfake.Accounts
+	UnitFiles  *hostfake.UnitFiles
+	Units      *hostfake.Units
+	Dropped    *hostfake.Dropped
+	Ports      *hostfake.Ports
+	Procs      *hostfake.Procs
+	Containers *hostfake.Containers
+	Tree       *hostfake.Tree
+	Watcher    *hostfake.Watcher
+	Mounts     *hostfake.Mounts
+	Packages   *hostfake.Packages
+	Sshd       *hostfake.Sshd
 	App        *wiring.App
 	// ACME is the fake ACME server (Options.ACME).
 	ACME *fakeacme.Server
@@ -143,7 +141,7 @@ type Options struct {
 	PrivilegedServices []string
 	// Clock is the CTL service's clock (default the system's): a test
 	// moves it to reach certificate expiry and renewal times.
-	Clock *fakes.Clock
+	Clock *hostfake.Clock
 	// ACME starts a fake ACME server (World.ACME) the CTL service orders
 	// from; its HTTP-01 validation asks the CTL service's HTTP handler.
 	ACME bool
@@ -174,7 +172,7 @@ func NewWith(t *testing.T, o Options) *World {
 		o.MaxPerUID = 64
 	}
 	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
-	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.Keys(), w.Layout.Scratch(),
+	w.Files = hostfake.NewFiles(Root, w.Layout.OpBackups(), w.Layout.Keys(), w.Layout.Scratch(),
 		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
 		"/home/ops", "/home/alice", "/home/bob", "/usr/bin")
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
@@ -185,7 +183,7 @@ func NewWith(t *testing.T, o Options) *World {
 	// (RuntimeDirectory=): the daemon places the certificates in certs/
 	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
 	_ = w.Files.EnsureDir("/run/caddy", 0o750, GatewayUID, GatewayUID)
-	w.Accounts = fakes.NewAccounts(w.Files)
+	w.Accounts = hostfake.NewAccounts(w.Files)
 	w.Accounts.Users_[GatewayUser] = account.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
 	w.Accounts.Groups_[GatewayUser] = &account.Group{Name: GatewayUser, GID: GatewayUID}
 	_ = w.Files.WriteFile(GatewayProgram, []byte("caddy"), 0o755, 0, 0)
@@ -196,8 +194,8 @@ func NewWith(t *testing.T, o Options) *World {
 	if o.RealPeer {
 		w.ctlUID = uint32(os.Getuid())
 	}
-	w.UnitFiles = fakes.NewUnitFiles(w.Files, "/etc/systemd/system")
-	w.Units = fakes.NewUnits(w.UnitFiles)
+	w.UnitFiles = hostfake.NewUnitFiles(w.Files, "/etc/systemd/system")
+	w.Units = hostfake.NewUnits(w.UnitFiles)
 	w.Units.Identity = func(user, group string) (uint32, uint32) {
 		var uid, gid uint32
 		if u, err := w.Accounts.User(user); err == nil {
@@ -208,18 +206,18 @@ func NewWith(t *testing.T, o Options) *World {
 		}
 		return uid, gid
 	}
-	w.Procs = &fakes.Procs{Units: w.Units}
-	w.Dropped = fakes.NewDropped()
-	w.Ports = &fakes.Ports{}
-	w.Containers = &fakes.Containers{Up: map[string]bool{}}
-	w.Tree = fakes.NewTree(w.Files)
-	w.Watcher = &fakes.Watcher{C: make(chan spi.TreeEvent, 16)}
-	w.Mounts = &fakes.Mounts{M: map[string][]string{}}
-	w.Packages = &fakes.Packages{Installed_: map[string]bool{}}
-	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
+	w.Procs = &hostfake.Procs{Units: w.Units}
+	w.Dropped = hostfake.NewDropped()
+	w.Ports = &hostfake.Ports{}
+	w.Containers = &hostfake.Containers{Up: map[string]bool{}}
+	w.Tree = hostfake.NewTree(w.Files)
+	w.Watcher = &hostfake.Watcher{C: make(chan spi.TreeEvent, 16)}
+	w.Mounts = &hostfake.Mounts{M: map[string][]string{}}
+	w.Packages = &hostfake.Packages{Installed_: map[string]bool{}}
+	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
 	w.ProcRoot = t.TempDir() // an empty /proc: no nohup process runs
-	w.Creds = &fakes.Creds{}
+	w.Creds = &hostfake.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
 	w.link = filepath.Join(dir, "link.sock")
@@ -252,11 +250,11 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: backend.NewRegistry(&systemdbackend.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
+		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
 			&nohup.Backend{Root: w.Layout.Root, Proc: procfs.Proc{Root: w.ProcRoot}}),
-		Dropped: w.Dropped, KeyGen: &fakes.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
+		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
-		Packages: w.Packages, Sink: &fakes.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
+		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
@@ -311,12 +309,12 @@ func (w *World) startCTL() {
 		t.Cleanup(w.ACME.Close)
 		acme, acmeDir = acmeclient.Client{}, w.ACME.Directory()
 	}
-	var ctlClock port.Clock = clock.System{}
+	var ctlClock clock.Clock = clock.System{}
 	if w.Opts.Clock != nil {
 		ctlClock = w.Opts.Clock
 	}
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: ctlClock, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
-		Sealer: w.MasterKey, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
+		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
@@ -351,7 +349,7 @@ const OIDCIssuer = "https://ctl.test"
 // administrator would create it.
 func (w *World) Account(name, role, host string) {
 	w.T.Helper()
-	a := ctlport.Account{User: name, CreatedAt: fakes.Start.Unix(), UpdatedAt: fakes.Start.Unix()}
+	a := ctlport.Account{User: name, CreatedAt: hostfake.Start.Unix(), UpdatedAt: hostfake.Start.Unix()}
 	if host != "" {
 		u, err := w.Accounts.User(host)
 		if err != nil {
@@ -386,7 +384,7 @@ func (plainPasswords) Hash(p string) (string, error) { return "plain:" + p, nil 
 func (plainPasswords) Verify(h, p string) bool       { return h == "plain:"+p }
 
 // hosts looks host users up in the fake account database.
-type hosts struct{ a *fakes.Accounts }
+type hosts struct{ a *hostfake.Accounts }
 
 func (h hosts) User(name string) (ctlport.HostUser, error) {
 	u, err := h.a.User(name)

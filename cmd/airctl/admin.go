@@ -11,15 +11,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/snapshot"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 )
 
@@ -59,13 +59,13 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 		return errors.New("airctl admin must run as root")
 	}
 	cfg := install.DefaultConfig()
-	reader := &file.Root{}
+	reader := &files.Root{}
 	if c, err := install.LoadConfig(reader, config); err == nil {
 		cfg = c
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	units, err := systemdbus.Dial(cfg.Bus)
+	units, err := systemd.Dial(cfg.Bus)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 	}
 	acc := &passwd.System{}
 	in := &install.Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Config: cfg, ConfigPath: config,
-		Files: &file.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
+		Files: &files.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
 		Release: version, Binary: self, Out: cmd.OutOrStdout(), Clock: clock.System{}}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 	defer cancel()

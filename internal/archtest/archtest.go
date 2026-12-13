@@ -77,7 +77,7 @@ var internalCallers = map[string]string{
 // key), the gateway's certificate placement (one file of app/plan: the
 // site keys, written only to the gateway's tmpfs), the adapter and the
 // fake that implement it. A key names a package or one file of one.
-var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/plan/placement.go": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
+var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/plan/placement.go": true, "internal/host/creds": true, "internal/testkit/hostfake": true}
 
 // credsValue reports whether e names a spi.Creds value (creds, c.Creds).
 func credsValue(e ast.Expr) bool {
@@ -90,7 +90,7 @@ func credsValue(e ast.Expr) bool {
 	return false
 }
 
-// randomPkgs build random values; identifiers come from port.IDs.
+// randomPkgs build random values; identifiers come from ids.IDs.
 var randomPkgs = map[string]bool{"crypto/rand": true, "math/rand": true, "math/rand/v2": true}
 
 // clockReads are the time functions that read the wall clock.
@@ -255,8 +255,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
 		}
-		if randomPkgs[ip] && production && pkg != "internal/adapter/ids" {
-			add("ids", ip+" may only be imported by internal/adapter/ids; inject port.IDs")
+		if randomPkgs[ip] && production && pkg != "internal/primitive/ids" {
+			add("ids", ip+" may only be imported by internal/primitive/ids; inject ids.IDs")
 		}
 		if pkg == "internal/api" && isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 			add("thirdparty", "the API contract imports the standard library only, not "+ip)
@@ -304,10 +304,10 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 		case *ast.SelectorExpr:
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
-				add("pure", "L1/L2 must not read the clock (time.Now); inject port.Clock")
+				add("pure", "L1/L2 must not read the clock (time.Now); inject clock.Clock")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/adapter/clock" {
-				add("clock", "time."+x.Sel.Name+" reads the clock; inject port.Clock (only internal/adapter/clock calls time.Now)")
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
+				add("clock", "time."+x.Sel.Name+" reads the clock; inject clock.Clock (only internal/primitive/clock calls time.Now)")
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
 				add("backend", pkg+" drives services only through spi.Backend, not spi."+x.Sel.Name)

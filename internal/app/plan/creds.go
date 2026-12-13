@@ -12,12 +12,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Credentials is the machine module of sealed credentials: cred.seal
-// draws a random value (port.IDs.Secret: crypto/rand), seals it with systemd-creds at once
+// draws a random value (ids.IDs.Secret: crypto/rand), seals it with systemd-creds at once
 // and writes the ciphertext to the file the layout derives from the
 // target (<state>/creds/<owner>/<name>.cred). The value exists only in
 // the daemon's memory between the draw and the seal; the ledger, the
@@ -26,7 +26,7 @@ type Credentials struct {
 	Creds  spi.Creds
 	Files  spi.Files
 	Layout layout.Layout
-	IDs    port.IDs
+	IDs    ids.IDs
 }
 
 // credPart is one part of a cred.seal target.

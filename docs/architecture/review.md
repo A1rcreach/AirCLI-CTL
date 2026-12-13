@@ -21,7 +21,7 @@
 **H1 仓库端口拆分只是名义上的。** `spi.Tx` 由 13 个仓库接口组合而成，共 66 个方法。文档说"用例模块只声明自己用到的仓库接口"，但实际上除 `app/policy`（用 `spi.PolicyRepo`）以外，每个模块持有的都是 `spi.Store`，回调拿到的是完整 `spi.Tx`，`app` 里有 32 个文件直接写 `spi.Tx`。后果：
 
 - 任何模块都能读写任何表。`app/monitor` 号称只读，archtest 的 read-only 规则也只能查端口名，查不到 Tx 里的方法。
-- 假实现必须实现全部 66 个方法，所以 `testkit/fakes` 有 1227 行。
+- 假实现必须实现全部 66 个方法，所以 `testkit/hostfake` 有 1227 行。
 
 修复：每个模块在自己包里声明 `type store interface{ Read(ctx, func(repo) error) error; ... }`，其中 `repo` 只嵌入它用到的那几个 `port.*Repo`。适配器的 Tx 天然满足这个接口，不用改适配器。archtest 再加一条规则：除 `core` 和 `journal` 外，禁止引用 `spi.Tx`。
 
@@ -50,7 +50,7 @@
 
 **M6 `app/service` 过厚。** 它有 1838 行、48 个方法，是最大的用例包，同时负责契约增删改、生命周期、接管、运行身份和沙箱例外的批准（`exceptions.go` 362 行）、查询和备份。它自己的单元测试只有 62 行（端到端测试覆盖了 68% 的语句）。修复：把"例外批准"拆成 `app/approval`，把查询拆成读模型。
 
-**M7 进程入口混在适配器层。** `adapter/credexec`（`Main`，以 `airctl __credexec` 身份跑在服务进程里）根本不实现任何端口，连 `port` 都不 import。`adapter/privdrop` 里也有子进程的 `Main`。它们是进程入口，不是适配器。修复：移到入口层（如 `internal/entry/credexec`、`internal/entry/privdrop`），适配器只保留"启动子进程"的那一半。
+**M7 进程入口混在适配器层。** `adapter/credexec`（`Main`，以 `airctl __credexec` 身份跑在服务进程里）根本不实现任何端口，连 `port` 都不 import。`host/useras` 里也有子进程的 `Main`。它们是进程入口，不是适配器。修复：移到入口层（如 `internal/entry/credexec`、`internal/entry/privdrop`），适配器只保留"启动子进程"的那一半。
 
 ### 低
 
@@ -85,7 +85,7 @@ H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2�
 | M5 宽端口 | 已解决 | `Accounts` → `Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`；`Units` → `UnitControl`/`UnitObserver`/`TransientRunner`；组合接口只给适配器和组合根。`Files`、`Backend` 不拆（理由见下） | 3108bad |
 | M6 service 过厚 | 已解决 | 审批拆为子包 `app/service/approval`（独立模块，拥有 approvals 表）；记录读模型 `service.Catalog`；`Approvals`、`CheckRunAs` 下沉到领域 | 2a07d35 |
 | M7 进程入口在适配器层 | 已解决 | credexec → `cmd/airctl/credexec`。privdrop 保留在适配器：父进程一侧（`Dropper`）和子进程入口（`Main`）共享同一份子命令协议（动作名、参数、标准输入输出格式），拆到两个包会让协议分成两份 | 82bda5c |
-| L2 backendsel | 已解决 | → `adapter/backend.Registry`（策略注册表） | 82bda5c |
+| L2 backendsel | 已解决 | → `spi.BackendSet`（策略注册表） | 82bda5c |
 | L4 port 单包 | 保留 | 按消费方拆分后，单包 + 小接口已足够；再拆子包只增加 import 路径 | — |
 
 不拆的两个宽端口：`spi.Files` 的每个使用者都既读又写，而且真正的边界是适配器里的封闭路径检查（`AssertSealed*`、允许列表），按方法拆接口不增加安全性；`spi.Backend` 是策略接口，service 和 reconcile 都用到完整生命周期，拆开会破坏"一个后端 = 一个实现"。
@@ -100,7 +100,7 @@ H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2�
 | 目录 | `app/core` | `app/dispatch`（分派）+ `app/wiring`（装配） |
 | 目录 | `app/keys` | `app/sshkey` |
 | 目录 | `app/auditlog` | `app/audit` |
-| 目录 | `app/backendsel` | `adapter/backend.Registry` |
+| 目录 | `app/backendsel` | `spi.BackendSet` |
 | 目录 | `app/identity` | `app/policy` |
 | 目录 | `app/policy`（求值器） | `app/authz` |
 | 目录 | `adapter/credexec` | `cmd/airctl/credexec` |

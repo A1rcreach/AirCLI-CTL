@@ -18,7 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // provider is an OIDC module with the provider on and a client per
@@ -27,8 +27,8 @@ import (
 type provider struct {
 	t       *testing.T
 	m       *Module
-	clk     *fakes.Clock
-	sealer  *fakes.Sealer
+	clk     *hostfake.Clock
+	sealer  *hostfake.Sealer
 	set     *testSettings
 	ctx     context.Context
 	root    module.Caller
@@ -40,7 +40,7 @@ func clientOf(a oidc.Alg) string { return "c-" + strings.ToLower(string(a)) }
 
 func newProvider(t *testing.T) *provider {
 	m, clk := newModule(t)
-	p := &provider{t: t, m: m, clk: clk, sealer: &fakes.Sealer{}, set: m.Settings.(*testSettings), ctx: context.Background(),
+	p := &provider{t: t, m: m, clk: clk, sealer: &hostfake.Sealer{}, set: m.Settings.(*testSettings), ctx: context.Background(),
 		root: RootCaller(), ctl: module.Caller{Via: ViaWeb}, secrets: map[oidc.Alg]string{}}
 	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, p.sealer
 	for _, a := range oidc.Algs {

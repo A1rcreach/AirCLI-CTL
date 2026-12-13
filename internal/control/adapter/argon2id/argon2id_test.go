@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 func TestHashVerify(t *testing.T) {
-	h := Hasher{Memory: 8 << 10, Time: 1, Threads: 1, IDs: &fakes.IDs{}}
+	h := Hasher{Memory: 8 << 10, Time: 1, Threads: 1, IDs: &hostfake.IDs{}}
 	s, err := h.Hash("correct horse")
 	if err != nil || !strings.HasPrefix(s, "$argon2id$v=19$m=8192,t=1,p=1$") {
 		t.Fatalf("%s %v", s, err)

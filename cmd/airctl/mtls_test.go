@@ -7,25 +7,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
-func newCA(t *testing.T, fs *fakes.Files, dir string) *linkca.CA {
+func newCA(t *testing.T, fs *hostfake.Files, dir string) *linkca.CA {
 	t.Helper()
-	ca := &linkca.CA{Creds: &fakes.Creds{}, Files: fs, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Dir: dir}
+	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Dir: dir}
 	if err := ca.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	return ca
 }
 
-func bundleConfig(t *testing.T, fs *fakes.Files, file string) *tls.Config {
+func bundleConfig(t *testing.T, fs *hostfake.Files, file string) *tls.Config {
 	t.Helper()
 	b, _, err := fs.ReadFile(file, 1<<16)
 	if err != nil {
@@ -43,7 +43,7 @@ func bundleConfig(t *testing.T, fs *fakes.Files, file string) *tls.Config {
 // one, one of another CA or of another link is refused; the CA survives
 // a reopen (its key sealed, opened only by linkca).
 func TestMutualTLSAdmission(t *testing.T) {
-	fs := fakes.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/etc/airctl")
 	ca := newCA(t, fs, "/state/linkca")
 	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/etc/airctl/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {

@@ -13,7 +13,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // Call is one authorized invocation. Grant is the only proof of
@@ -81,8 +82,8 @@ type Env struct {
 	Layout   layout.Layout
 	OpsUser  string
 	OpsGroup string
-	Clock    port.Clock
-	IDs      port.IDs
+	Clock    clock.Clock
+	IDs      ids.IDs
 	Events   event.Publisher
 	Notifier Notifier
 	// CredExec is the airctl binary units run as the credential launcher

@@ -24,7 +24,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 	want := map[string]bool{
 		"internal/cli/bad.go:layer":                                false, // cli imports an adapter
 		"internal/domain/x/bad.go:layer":                           false, // domain imports a primitive
-		"internal/app/svc/bad.go:layer":                            false, // app imports an adapter
+		"internal/app/svc/bad.go:layer":                            false, // app imports a host package
 		"internal/app/svc/bad.go:exec":                             false, // os/exec outside execx
 		"internal/adapter/foo/bad.go:layer":                        false, // sibling adapters
 		"internal/adapter/foo/bad.go:systemctl":                    false,
@@ -107,7 +107,7 @@ func TestLayerTable(t *testing.T) {
 	}
 	for pkg, want := range map[string]string{
 		"internal/api": "L0 契约", "internal/validate": "L0 输入规则", "internal/secretref": "L0 秘密引用语法", "internal/domain/account": "L1 领域",
-		"internal/primitive/fsx": "L3a 原语", "internal/fault": "L0 错误种类", "internal/adapter/backend/nohup": "L3b 适配器",
+		"internal/primitive/fsx": "L3a 原语", "internal/fault": "L0 错误种类", "internal/host/nohup": "L3b SPI 默认实现",
 		"internal/app/service": "L4.1 用例模块", "internal/app/dispatch": "L4.2 分派", "internal/app/wiring": "L4.3 装配", "cmd/airctl": "组合根",
 		"tools/archgraph": "测试与工具", "internal/control/app/identity": "控制面 L4.1 用例", "internal/control/adapter/sqlite": "控制面 L3b 适配器",
 	} {
@@ -127,8 +127,8 @@ func TestLayerTable(t *testing.T) {
 		{"internal/app/service", "internal/fault", true},
 		{"internal/app/journal", "internal/domain/service", false},
 		{"internal/app/service", "internal/app/secret", false},
-		{"internal/adapter/file", "internal/primitive/fsx", true},
-		{"internal/adapter/file", "internal/adapter/sqlite", false},
+		{"internal/host/files", "internal/primitive/fsx", true},
+		{"internal/host/files", "internal/adapter/sqlite", false},
 		{"internal/domain/service", "internal/port", false},
 		{"internal/daemon", "internal/app/wiring", true},
 		{"internal/daemon", "internal/app/service", false},

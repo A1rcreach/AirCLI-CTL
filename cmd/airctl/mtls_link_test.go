@@ -8,20 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // The CTL's MutualTLSLink dials the daemon's mutual TLS admission with the
 // bundle file and verifies the daemon by its link name; a missing bundle
 // is the daemon being unavailable.
 func TestMutualTLSLinkDial(t *testing.T) {
-	fs := fakes.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/etc/airctl")
 	ca := newCA(t, fs, "/state/linkca")
 	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/etc/airctl/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {

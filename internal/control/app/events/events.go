@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Sources of the merged stream.
@@ -26,7 +27,7 @@ const (
 // Log is the merged stream.
 type Log struct {
 	Store port.UnitOfWork[port.EventRepo]
-	Clock port.Clock
+	Clock clock.Clock
 	Log   *slog.Logger
 
 	mu   sync.Mutex

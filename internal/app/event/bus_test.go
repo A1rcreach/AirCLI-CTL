@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -22,7 +22,7 @@ func (r repo) Write(ctx context.Context, fn func(port.EventRepo) error) error {
 
 func TestPublishPersistsWakesAndFiltersSubscribers(t *testing.T) {
 	ctx := context.Background()
-	b := NewBus(repo{teststore.New(t)}, &fakes.Clock{}, slog.Default())
+	b := NewBus(repo{teststore.New(t)}, &hostfake.Clock{}, slog.Default())
 	var got []Kind
 	b.Subscribe(Except("reconcile"), func(_ context.Context, e Event) { got = append(got, e.Kind) })
 	w := b.Changed()

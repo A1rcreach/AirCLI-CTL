@@ -16,7 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // hosts is a fixed host account database (only consulted to bind).
@@ -77,22 +77,22 @@ var admin = module.Grant{Decision: policy.Decision{Allow: true, Scope: policy.Sc
 
 // newModule has accounts alice (admin, host alice uid 1000), bob (user,
 // host bob uid 1001) and carol (deployer, unbound).
-func newModule(t *testing.T) (*Module, *fakes.Clock) {
+func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	t.Helper()
 	dir := hosts{users: map[string]port.HostUser{
 		"root": {Name: "root", UID: 0}, "airctl-ctl": {Name: "airctl-ctl", UID: 900},
 		"alice": {Name: "alice", UID: 1000}, "bob": {Name: "bob", UID: 1001}, "dave": {Name: "dave", UID: 1003},
 	}}
-	clk := &fakes.Clock{}
+	clk := &hostfake.Clock{}
 	db := ctlstore.New(t, "test")
 	if err := db.Write(context.Background(), func(tx port.Tx) error {
 		return tx.CreateRole(policy.Role{Name: "deployer", CreatedBy: "root"}, policy.Version{Role: "deployer", Version: 1, Source: policy.SourceEdit, CreatedBy: "root"})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	m := &Module{Env: module.Env{Clock: clk, IDs: &fakes.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
+	m := &Module{Env: module.Env{Clock: clk, IDs: &hostfake.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
-		KeyGen: fakes.SigningKeys{}, Settings: &testSettings{}, Sealer: &fakes.Sealer{}, Decoy: "plain:decoy"}
+		KeyGen: hostfake.SigningKeys{}, Settings: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {

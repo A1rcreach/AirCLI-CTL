@@ -18,6 +18,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -154,15 +156,15 @@ type Journal struct {
 	store        port.Store
 	files        spi.Files
 	backupRoot   string // <state>/backups
-	clock        port.Clock
-	ids          port.IDs
+	clock        clock.Clock
+	ids          ids.IDs
 	recoverers   map[string]Recoverer
 	compensators map[string]Compensator
 }
 
 // New builds a journal over store, keeping backups under backupRoot. It
 // registers the file compensators it owns itself (see files.go).
-func New(store port.Store, files spi.Files, backupRoot string, clock port.Clock, ids port.IDs) *Journal {
+func New(store port.Store, files spi.Files, backupRoot string, clock clock.Clock, ids ids.IDs) *Journal {
 	j := &Journal{store: store, files: files, backupRoot: backupRoot, clock: clock, ids: ids,
 		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}}
 	j.registerFiles()

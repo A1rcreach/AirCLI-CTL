@@ -26,6 +26,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -64,7 +65,7 @@ type Installer struct {
 	Release    string // the release being installed (the running binary's)
 	Binary     []byte // the running binary's content
 	Out        io.Writer
-	Clock      port.Clock
+	Clock      clock.Clock
 }
 
 func (in *Installer) say(format string, a ...any) { fmt.Fprintf(in.Out, format+"\n", a...) }

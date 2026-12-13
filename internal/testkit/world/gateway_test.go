@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 

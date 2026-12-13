@@ -33,6 +33,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -41,8 +43,8 @@ type Deps struct {
 	Layout     layout.Layout
 	OpsUser    string
 	OpsGroup   string
-	Clock      port.Clock
-	IDs        port.IDs
+	Clock      clock.Clock
+	IDs        ids.IDs
 	Log        *slog.Logger
 	Store      port.Store
 	Files      spi.Files

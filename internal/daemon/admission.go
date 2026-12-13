@@ -9,7 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
@@ -45,7 +45,7 @@ func (PeerCredAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 type SharedSecretAdmission struct {
 	Keys  *keyring.Ring
 	Peer  access.Peer
-	Clock port.Clock
+	Clock clock.Clock
 	// Timeout bounds the wait for the hello frame (0 = 5s).
 	Timeout time.Duration
 }
@@ -81,7 +81,7 @@ func (a SharedSecretAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) 
 type MutualTLSAdmission struct {
 	Config *tls.Config
 	Peer   access.Peer
-	Clock  port.Clock
+	Clock  clock.Clock
 	// Timeout bounds the handshake (0 = 5s).
 	Timeout time.Duration
 }

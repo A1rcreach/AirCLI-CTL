@@ -9,12 +9,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Log is the audit chain over the CTL database.
 type Log struct {
 	Store port.UnitOfWork[port.AuditRepo]
-	Clock port.Clock
+	Clock clock.Clock
 }
 
 // Append chains r after the newest record in one transaction and returns

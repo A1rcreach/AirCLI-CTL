@@ -17,12 +17,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
-func renewWorld(t *testing.T) (*World, *fakes.Clock) {
+func renewWorld(t *testing.T) (*World, *hostfake.Clock) {
 	t.Helper()
-	clk := &fakes.Clock{}
+	clk := &hostfake.Clock{}
 	clk.Set(time.Now())
 	w := NewWith(t, Options{ACME: true, Clock: clk})
 	return w, clk

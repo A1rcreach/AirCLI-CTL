@@ -11,7 +11,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // Effect says whether an operation changes state.
@@ -158,8 +159,8 @@ type Module interface {
 
 // Env is what every module gets.
 type Env struct {
-	Clock port.Clock
-	IDs   port.IDs
+	Clock clock.Clock
+	IDs   ids.IDs
 }
 
 // Now is the current time.

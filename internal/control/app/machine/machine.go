@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Link sends plans to the daemon and asks after them.
@@ -40,7 +41,7 @@ type Pendings = port.UnitOfWork[port.PendingRepo]
 type Planner struct {
 	Link    Link
 	Pending Pendings
-	Clock   port.Clock
+	Clock   clock.Clock
 }
 
 // Change sends the plan of a request that also changes business data:

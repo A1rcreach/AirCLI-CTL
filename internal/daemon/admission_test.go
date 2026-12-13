@@ -11,7 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // The TCP link admits only a connection whose first frame carries a
@@ -19,7 +19,7 @@ import (
 // during the grace period. The admitted peer is the configured account.
 func TestSharedSecretAdmission(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef\x00\xff")
-	clk := &fakes.Clock{}
+	clk := &hostfake.Clock{}
 	clk.Set(time.Unix(1<<40, 0)) // deadline far ahead: the pipe never times out here
 	next := []byte("fedcba9876543210fedcba9876543210")
 	path := t.TempDir() + "/link.key"

@@ -13,7 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // MaxDelegate bounds the CTL service account's connections in total.
@@ -25,7 +25,7 @@ const MaxDelegate = 16
 type Server struct {
 	Dispatcher *dispatch.Dispatcher
 	Log        *slog.Logger
-	Clock      port.Clock
+	Clock      clock.Clock
 
 	// IdleTimeout closes idle connections; MaxPerUID bounds connections
 	// per uid. The CTL service's connections (all web users share its

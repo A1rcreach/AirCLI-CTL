@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 func zeroed(b []byte) bool {
@@ -24,9 +24,9 @@ func zeroed(b []byte) bool {
 // a restarted daemon (a new SiteCerts) knows no handle. Every dropped key
 // is zeroed.
 func TestStagedKeys(t *testing.T) {
-	clk := &fakes.Clock{}
+	clk := &hostfake.Clock{}
 	clk.Set(time.Unix(1_800_000_000, 0))
-	s := &SiteCerts{Clock: clk, IDs: &fakes.IDs{}}
+	s := &SiteCerts{Clock: clk, IDs: &hostfake.IDs{}}
 	gen := func(name string) (string, []byte) {
 		t.Helper()
 		k, err := s.Keygen(name, []string{name + ".example.org"})
@@ -89,7 +89,7 @@ func TestStagedKeys(t *testing.T) {
 	}
 	// a restart forgets everything
 	h, _ = gen("f")
-	restarted := &SiteCerts{Clock: clk, IDs: &fakes.IDs{}}
+	restarted := &SiteCerts{Clock: clk, IDs: &hostfake.IDs{}}
 	if _, err := restarted.take("f", h); code(err) != fault.NotFound {
 		t.Fatalf("a handle after a restart: %v", err)
 	}

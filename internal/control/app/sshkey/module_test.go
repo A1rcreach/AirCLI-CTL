@@ -15,7 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 const (
@@ -155,7 +155,7 @@ func setup() (*Module, *trace, *planner, *machine, *repo) {
 	st := &repo{log: log, keys: map[string]port.SSHKey{}, pending: map[string]port.Pending{}}
 	ma := &machine{}
 	pl := &planner{store: st, log: log, ma: ma}
-	return &Module{Env: module.Env{Clock: clock{}, IDs: &fakes.IDs{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}, log, pl, ma, st
+	return &Module{Env: module.Env{Clock: clock{}, IDs: &hostfake.IDs{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}, log, pl, ma, st
 }
 
 func call(m *Module, op api.Op, params any) (any, error) {

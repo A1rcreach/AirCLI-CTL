@@ -26,7 +26,7 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 		{ImportPath: mod + "/internal/domain/service", Dir: dir, GoFiles: []string{"a.go", "noeol.go"},
 			Imports: []string{"fmt", mod + "/internal/api"}}, // forbidden: domain must not see api
 		{ImportPath: mod + "/internal/primitive/fsx", Dir: dir, GoFiles: []string{"a.go"}, Imports: []string{"golang.org/x/sys/unix"}},
-		{ImportPath: mod + "/internal/adapter/file", Dir: dir, GoFiles: []string{"a.go"},
+		{ImportPath: mod + "/internal/host/files", Dir: dir, GoFiles: []string{"a.go"},
 			Imports: []string{mod + "/internal/primitive/fsx", mod + "/internal/domain/service"}},
 		{ImportPath: mod + "/internal/mystery", Dir: dir, GoFiles: []string{"a.go"}},
 		{ImportPath: mod + "/test/acceptance", Dir: dir}, // test-only package: skipped
@@ -60,7 +60,7 @@ func TestBuildAssignsLayersAndFlagsViolations(t *testing.T) {
 			t.Errorf("edge %+v: violation should be %v", e, want)
 		}
 	}
-	if z0, z1, z3 := n["internal/api"].Z, n["internal/domain/service"].Z, n["internal/adapter/file"].Z; !(z0 < z1 && z1 < z3) {
+	if z0, z1, z3 := n["internal/api"].Z, n["internal/domain/service"].Z, n["internal/host/files"].Z; !(z0 < z1 && z1 < z3) {
 		t.Errorf("planes are not stacked: %v %v %v", z0, z1, z3)
 	}
 	again := Build(mod, pkgs)

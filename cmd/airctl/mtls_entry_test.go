@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // leafOf is the first certificate of a bundle file.
-func leafOf(t *testing.T, fs *fakes.Files, file string) *x509.Certificate {
+func leafOf(t *testing.T, fs *hostfake.Files, file string) *x509.Certificate {
 	t.Helper()
 	b, _, err := fs.ReadFile(file, 1<<16)
 	if err != nil {
@@ -34,10 +34,10 @@ func leafOf(t *testing.T, fs *fakes.Files, file string) *x509.Certificate {
 // leaked entry key can impersonate the entry for at most 24 hours. The
 // CTL link's client certificate keeps its own lifetime.
 func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
-	clk := &fakes.Clock{}
+	clk := &hostfake.Clock{}
 	clk.Set(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
-	fs := fakes.NewFiles("/state", "/etc/airctl")
-	ca := &linkca.CA{Creds: &fakes.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/state/linkca"}
+	fs := hostfake.NewFiles("/state", "/etc/airctl")
+	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/state/linkca"}
 	if err := ca.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}

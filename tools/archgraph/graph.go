@@ -116,7 +116,7 @@ func lineCount(path string) int {
 }
 
 // cluster is the module a package is drawn with: nested packages
-// (adapter/sys/*, adapter/backend/*, testkit/*) cluster under their parent;
+// (host/*, testkit/*) cluster under their parent;
 // the direct children of the layer directories stand alone.
 func cluster(rel string) string {
 	short := strings.TrimPrefix(rel, "internal/")

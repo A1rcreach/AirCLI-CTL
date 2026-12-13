@@ -90,8 +90,9 @@ const cred = "ctl-master"
 
 type tokens struct{}
 
-func (tokens) New() string   { return "id" }
-func (tokens) Token() string { return "000102030405060708090a0b0c0d0e0f" }
+func (tokens) New() string         { return "id" }
+func (tokens) Token() string       { return "000102030405060708090a0b0c0d0e0f" }
+func (tokens) Secret(n int) []byte { return make([]byte, n) }
 
 // TestKeyIDDerived: the ID is derived with HKDF and a fixed label: stable
 // for a key, different between keys, and neither the key nor a prefix of

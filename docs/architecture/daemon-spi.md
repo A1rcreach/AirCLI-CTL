@@ -201,7 +201,7 @@ type AsUser interface {
 }
 ```
 
-- 实现：`host/useras`（原 `adapter/privdrop`）。重新执行自身，setuid 到目标用户再动文件，拒绝 uid/gid 0，路径不跟随符号链接。
+- 实现：`host/useras`（原 `host/useras`）。重新执行自身，setuid 到目标用户再动文件，拒绝 uid/gid 0，路径不跟随符号链接。
 - authorized_keys 里只有标记圈出的那一段归 AirCreach，段外的行一个字节都不改。owned 记的是这一段的摘要和内容。
 
 ### 3.4 Units 与 UnitFiles：进程和服务
@@ -278,7 +278,7 @@ type Ports interface {
 }
 ```
 
-只读，幂等，不记 operations 和 owned。实现是 `host/proc`（`/proc` 解析，原 `adapter/proc`）。
+只读，幂等，不记 operations 和 owned。实现是 `host/proc`（`/proc` 解析，原 `host/proc`）。
 
 ### 3.6 Accounts：主机用户和组
 
@@ -316,7 +316,7 @@ type Accounts interface {
 }
 ```
 
-- 实现：`host/passwd`（原 `adapter/passwd`，经 `Exec` 调 useradd、groupadd 等，读 `/etc/passwd` 和 `/etc/group`）。
+- 实现：`host/passwd`（原 `host/passwd`，经 `Exec` 调 useradd、groupadd 等，读 `/etc/passwd` 和 `/etc/group`）。
 - `CreateUser` 对已存在的用户返回 `Conflict`，协调层再看 owned：是 AirCreach 自己建的就当成功，不是就拒绝，不会把外人的账号认领过来。
 - 记账：建删用户、组和 sudoers 文件都进 operations 和 owned（类型 `host-user`、`host-group`、`sudoers`）。
 
@@ -334,7 +334,7 @@ type Creds interface {
 }
 ```
 
-- 实现：`host/creds`（原 `adapter/systemdcreds`，经 `Exec` 调 `systemd-creds`，明文只走 stdin 和 stdout）。
+- 实现：`host/creds`（原 `host/creds`，经 `Exec` 调 `systemd-creds`，明文只走 stdin 和 stdout）。
 - 密文写到哪里是另一个动作：协调层拿到密文后用 `Files.Write` 写到 `state/creds/<服务>/<名字>.cred`（root 0600），这一步进 owned（类型 `cred-file`）。证书私钥同样处理（类型 `cert-file`）。
 - CTL 服务的主密钥也经 `Seal` 封存：意图 `cred.seal`（target `airctl/ctl-master`，轮换时 `airctl/ctl-master-next`，`Generate` 让守护进程生成随机字节、明文不出守护进程）写到 `<state>/creds/airctl/ctl-master.cred`，CTL unit 的 drop-in 用 `LoadCredentialEncrypted=ctl-master:<密文路径>` 交付，CTL 服务从 `$CREDENTIALS_DIRECTORY` 读到明文。守护进程从不解开它。
 - `Open` 只给守护进程自己的链路 CA 私钥用。archtest 规则 `creds-open` 只允许 `app/linkca` 调用它。
@@ -401,7 +401,7 @@ type Containers interface {
 }
 ```
 
-- 实现：`host/fswatch`（合并原 `adapter/treewatch` 和 `adapter/treescan`，用 `primitive/inotify` 与 `primitive/dirwalk`），`host/docker`（原 `adapter/docker`）。
+- 实现：`host/fswatch`（合并原 `host/fswatch` 和 `host/fswatch`，用 `primitive/inotify` 与 `primitive/dirwalk`），`host/docker`（原 `host/docker`）。
 - 结果由协调层 `app/fswatch` 写进 `fs_items`、`fs_scans`，变化以事件发到 `events`。哪些条目算“未登记”、要不要提醒，由 CTL 服务判断。
 
 ### 3.11 Packages 与 Anchor
@@ -419,7 +419,7 @@ type Anchor interface {
 }
 ```
 
-实现：`host/packages`（合并原 `adapter/dpkg` 与 `apt.install` 的临时单元调用），`host/journald`（原 `adapter/journald`）。`Anchor` 只给 `app/execlog` 用。
+实现：`host/packages`（合并原 `host/packages` 与 `apt.install` 的临时单元调用），`host/journald`（原 `host/journald`）。`Anchor` 只给 `app/execlog` 用。
 
 ### 3.12 SPI 集合
 

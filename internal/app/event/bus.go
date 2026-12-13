@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Kind names an event "<source>.<fact>"; the source is the module (or
@@ -60,7 +61,7 @@ type subscriber struct {
 // Bus persists events and fans them out.
 type Bus struct {
 	repo  port.UnitOfWork[port.EventRepo]
-	clock port.Clock
+	clock clock.Clock
 	log   *slog.Logger
 
 	mu   sync.Mutex
@@ -71,7 +72,7 @@ type Bus struct {
 var _ Publisher = (*Bus)(nil)
 
 // NewBus builds a bus over the event repository.
-func NewBus(repo port.UnitOfWork[port.EventRepo], clock port.Clock, log *slog.Logger) *Bus {
+func NewBus(repo port.UnitOfWork[port.EventRepo], clock clock.Clock, log *slog.Logger) *Bus {
 	return &Bus{repo: repo, clock: clock, log: log}
 }
 

@@ -14,28 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/nohup"
-	systemdbackend "github.com/A1rcreach/AirCLI-CTL/internal/adapter/backend/systemd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/docker"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/dpkg"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/file"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/journald"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/linkkey"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/privdrop"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/proc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/sshkeygen"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdbus"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/systemdcreds"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treescan"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/treewatch"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
@@ -45,7 +24,23 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/creds"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/fswatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/journald"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/linkfiles"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/nohup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/packages"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/sshd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/sshkeygen"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/useras"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -64,7 +59,7 @@ func daemonCmd() *cobra.Command {
 type app struct {
 	server *daemon.Server
 	core   *wiring.App
-	units  *systemdbus.Manager
+	units  *systemd.Manager
 	db     *sqlite.DB
 	link   *linkEnd
 	remote *remoteEnd
@@ -87,7 +82,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if r := cfg.RemoteCLI; r != nil && r.CertFile != "" {
 		allowed = append(allowed, r.CertFile)
 	}
-	fs := &file.Root{Allowed: allowed}
+	fs := &files.Root{Allowed: allowed}
 	for _, d := range []string{l.OpBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
 		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
 			return nil, err
@@ -102,32 +97,32 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	units, err := systemdbus.Dial(cfg.Bus)
+	units, err := systemd.Dial(cfg.Bus)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	proc := proc.New("")
 	dock := &docker.CLI{Binary: "/usr/bin/docker"}
-	unitFiles := &unitfile.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}
-	backends := backend.NewRegistry(
-		&systemdbackend.Backend{Units: units, UnitFiles: unitFiles},
+	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen}
+	backends := spi.NewBackendSet(
+		&systemd.Backend{Units: units, UnitFiles: unitFiles},
 		&nohup.Backend{Root: cfg.Root},
 	)
-	creds := &systemdcreds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
+	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, PrivilegedServices: cfg.PrivilegedServices, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends, UnitFiles: unitFiles,
 		Accounts:   &passwd.System{},
-		Dropped:    &privdrop.Dropper{Self: "/proc/self/exe"},
+		Dropped:    &useras.Dropper{Self: "/proc/self/exe"},
 		KeyGen:     &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
 		Ports:      proc,
 		Procs:      proc,
 		Containers: dock,
 		Mounts:     dock,
-		Watcher:    treewatch.Watcher{},
-		Scanner:    treescan.Scanner{},
-		Packages:   &dpkg.Query{Binary: "/usr/bin/dpkg-query"},
+		Watcher:    fswatch.Watcher{},
+		Scanner:    fswatch.Scanner{},
+		Packages:   &packages.Query{Binary: "/usr/bin/dpkg-query"},
 		Sink:       &journald.Sink{},
 		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig},
 		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
@@ -181,7 +176,7 @@ func runDaemon(configPath, listen string) error {
 		return fmt.Errorf("airctl daemon must run as root")
 	}
 	syscall.Umask(0o077)
-	cfg, err := install.LoadConfig(&file.Root{}, configPath)
+	cfg, err := install.LoadConfig(&files.Root{}, configPath)
 	if err != nil {
 		return err
 	}
@@ -191,7 +186,7 @@ func runDaemon(configPath, listen string) error {
 		return err
 	}
 	l := layout.Layout{Root: cfg.Root}
-	if err := system.SelfCheck(&file.Root{}, l, exe, configPath); err != nil {
+	if err := system.SelfCheck(&files.Root{}, l, exe, configPath); err != nil {
 		_ = daemon.Notify("STATUS=self-check failed: " + err.Error())
 		return err
 	}
@@ -245,9 +240,9 @@ func newLogger(c install.LogConfig) *slog.Logger {
 }
 
 func privdropCmd() *cobra.Command {
-	return &cobra.Command{Use: privdrop.Command, Hidden: true, DisableFlagParsing: true,
+	return &cobra.Command{Use: useras.Command, Hidden: true, DisableFlagParsing: true,
 		Run: func(_ *cobra.Command, args []string) {
-			os.Exit(privdrop.Main(args, os.Stdin, os.Stdout, os.Stderr))
+			os.Exit(useras.Main(args, os.Stdin, os.Stdout, os.Stderr))
 		}}
 }
 
@@ -288,7 +283,7 @@ type linkEnd struct {
 // the daemon's link CA (<state>/linkca) issues the CTL service's bundle
 // (root:<CTL group> 0640) when it has none or it nears expiry, and admits
 // by the TLS handshake.
-func linkKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.IDs, log *slog.Logger) (*linkEnd, error) {
+func linkKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids ids.IDs, log *slog.Logger) (*linkEnd, error) {
 	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
 		return nil, nil
 	}
@@ -311,13 +306,13 @@ func linkKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.I
 	if err != nil {
 		return nil, fmt.Errorf("web.link.key_file: %w", err)
 	}
-	return &linkEnd{keys: &linkkey.Keys{Ring: ring, Path: cfg.Web.Link.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids},
+	return &linkEnd{keys: &linkfiles.Keys{Ring: ring, Path: cfg.Web.Link.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids},
 		admit: daemon.SharedSecretAdmission{Keys: ring, Peer: peer, Clock: clock.System{}}, run: func(context.Context) {}}, nil
 }
 
 // openCA opens the daemon's link CA (<state>/linkca) when a link or the
 // remote CLI entry chooses mutual_tls (nil otherwise).
-func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids port.IDs) (*linkca.CA, error) {
+func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids ids.IDs) (*linkca.CA, error) {
 	mtls := cfg.Web != nil && cfg.Web.Link.Mode == install.LinkTCP && cfg.Web.Link.Trust == install.TrustMutualTLS
 	if r := cfg.RemoteCLI; r != nil && r.Trust == install.TrustMutualTLS {
 		mtls = true
@@ -344,7 +339,7 @@ type remoteEnd struct {
 // (shared_secret), or the entry's server bundle the link CA issues and
 // renews (mutual_tls). The daemon keeps it like the CTL link's: the same
 // status and rotation (system.link.* with link "remote").
-func remoteKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.IDs, log *slog.Logger) (*remoteEnd, error) {
+func remoteKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids ids.IDs, log *slog.Logger) (*remoteEnd, error) {
 	if cfg.RemoteCLI == nil {
 		return nil, nil
 	}
@@ -365,7 +360,7 @@ func remoteKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port
 	if err != nil {
 		return nil, fmt.Errorf("remote_cli.key_file: %w", err)
 	}
-	return &remoteEnd{keys: &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids}, run: func(context.Context) {}}, nil
+	return &remoteEnd{keys: &linkfiles.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids}, run: func(context.Context) {}}, nil
 }
 
 // linkKeyMode is the widest mode a link key file (the CTL link's, the

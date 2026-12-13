@@ -18,9 +18,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
@@ -30,6 +27,9 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // hostDirectory looks up host accounts for the identity module (binding

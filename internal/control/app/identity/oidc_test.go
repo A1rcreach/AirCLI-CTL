@@ -17,7 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 func pkce(verifier string) string {
@@ -29,7 +29,7 @@ func pkce(verifier string) string {
 // access tokens, key rotation and revocation by client or account.
 func TestOIDCProvider(t *testing.T) {
 	m, clk := newModule(t)
-	creds := &fakes.Sealer{}
+	creds := &hostfake.Sealer{}
 	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, creds
 	ctx := context.Background()
 	root := RootCaller()

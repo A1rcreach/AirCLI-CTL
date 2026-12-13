@@ -13,7 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -55,7 +55,7 @@ func setup(t *testing.T, uid uint32) *fixture {
 	t.Helper()
 	f := &fixture{store: teststore.New(t)}
 	st := store{f.store, &f.fail}
-	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &fakes.Clock{}, IDs: &fakes.IDs{},
+	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &hostfake.Clock{}, IDs: &hostfake.IDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	pub, r := access.PublicRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{

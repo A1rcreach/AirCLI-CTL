@@ -529,3 +529,5 @@ type ids struct{ n int }
 func (i *ids) New() string { i.n++; return "id-" + strconv.Itoa(i.n) }
 
 func (i *ids) Token() string { return i.New() }
+
+func (i *ids) Secret(n int) []byte { return make([]byte, n) }

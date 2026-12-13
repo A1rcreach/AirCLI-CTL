@@ -16,7 +16,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // Session is an accepted connection: its kernel peer and whether it is
@@ -50,8 +51,8 @@ type Recorder interface {
 type Dispatcher struct {
 	Resolver Resolver
 	Audit    Recorder
-	Clock    port.Clock
-	IDs      port.IDs
+	Clock    clock.Clock
+	IDs      ids.IDs
 	Log      *slog.Logger
 	// MaxPerRepresented bounds the requests in flight for one represented
 	// user across all delegate connections (0 = 4).
@@ -260,7 +261,7 @@ func redacted(op api.Op, params any) []byte {
 	return b
 }
 
-// request gives ctx a fresh request id (port.IDs): logs written with ctx,
+// request gives ctx a fresh request id (ids.IDs): logs written with ctx,
 // the audit record and the response all carry it.
 func (d *Dispatcher) request(ctx context.Context) context.Context {
 	return module.WithRequestID(ctx, d.IDs.New())

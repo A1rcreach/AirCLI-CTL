@@ -7,6 +7,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
 // MasterKey is a loaded master key: it seals and opens, and its ID (a
@@ -25,7 +26,7 @@ type AuditLog interface {
 type MasterKeys struct {
 	Store port.UnitOfWork[port.SealedRepo]
 	Audit AuditLog
-	IDs   port.IDs
+	IDs   ids.IDs
 	// Current is the key of ctl-master, Next that of ctl-master-next
 	// (nil outside a rotation).
 	Current, Next MasterKey

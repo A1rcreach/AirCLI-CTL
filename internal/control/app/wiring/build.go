@@ -13,6 +13,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
@@ -54,8 +56,8 @@ type Daemon interface {
 // Deps are the adapters and settings the control plane runs on.
 type Deps struct {
 	Store     port.Store
-	Clock     port.Clock
-	IDs       port.IDs
+	Clock     clock.Clock
+	IDs       ids.IDs
 	Passwords port.Passwords
 	// LoginDecoy is a password hash made at the start (identity.Module.Decoy).
 	LoginDecoy string

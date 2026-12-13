@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
@@ -27,7 +27,7 @@ func (v view) Write(ctx context.Context, fn func(Repo) error) error {
 // request AIR-INTERRUPTED; a settled log has no open intent.
 func TestSettleOpenIntents(t *testing.T) {
 	s := teststore.New(t)
-	m := &Module{Store: view{s}, Sink: &fakes.ExecSink{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	m := &Module{Store: view{s}, Sink: &hostfake.ExecSink{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx := context.Background()
 	plan := func(key string) string {
 		return `{"op":"plan.apply","params":{"request_id":"r","idempotency_key":"` + key + `","subject":"x","steps":null}}`
@@ -77,7 +77,7 @@ func TestSettleOpenIntents(t *testing.T) {
 // failure keeps the position, and the next sync sends the rest.
 func TestSyncToJournaldAtLeastOnce(t *testing.T) {
 	s := teststore.New(t)
-	j := &fakes.ExecSink{}
+	j := &hostfake.ExecSink{}
 	m := &Module{Store: view{s}, Sink: j, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {

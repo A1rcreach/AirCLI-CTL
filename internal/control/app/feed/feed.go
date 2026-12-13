@@ -23,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Stream is the cursor name of the daemon's event log.
@@ -109,7 +110,7 @@ type Reader struct {
 	Store    port.UnitOfWork[Repo]
 	Follow   Follow
 	Handlers []Handler
-	Clock    port.Clock
+	Clock    clock.Clock
 	Log      *slog.Logger
 }
 

@@ -50,7 +50,8 @@ func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
 // gateway with their managing commands; gateway status shows the real
 // unit (installed by setup, run by the base unit) and gateway restart is
 // receipt-first: the receipt comes back, then the real systemd restarts
-// the gateway with a new main process.
+// the gateway with a new main process, which gets the applied sites back
+// without an apply.
 func TestSYS_BuiltinServices(t *testing.T) {
 	units := units(t)
 	_ = units.ResetFailed(context.Background(), gwUnit) // repeated runs (-test.count) hit StartLimitBurst
@@ -72,7 +73,14 @@ func TestSYS_BuiltinServices(t *testing.T) {
 	}
 	deny(t, api.CodeDenied, "bob", "gateway", "restart", "--yes")
 	restartedAfterReceipt(t, units, gwUnit, before, ok(t, "root", "gateway", "restart", "--yes"))
-	if !caddyRuns(readFile(t, gwConfig)) {
-		t.Fatal("the restarted gateway does not run the installed configuration")
+	// the new process starts from the startup file; the daemon's placement
+	// loop sees the unit active with a new main PID and, after its
+	// debounce, loads the applied sites again
+	want := readFile(t, gwConfig) + readFile(t, gwSites)
+	for i := 0; !caddyRuns(want); i++ {
+		if i == 100 {
+			t.Fatal("the restarted gateway does not run the applied sites")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

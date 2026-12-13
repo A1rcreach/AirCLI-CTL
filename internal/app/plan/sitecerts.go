@@ -53,9 +53,10 @@ type SiteCerts struct {
 	Files  port.Files
 	Layout layout.Layout
 	// Gateway answers whether the applied sites reference a certificate
-	// (nil: no gateway configured).
+	// and places one again once installed (nil: no gateway configured).
 	Gateway interface {
 		References(name string) (bool, error)
+		Installed(name string)
 	}
 	Clock port.Clock
 	IDs   port.IDs
@@ -165,10 +166,20 @@ func (s *SiteCerts) Run(ctx context.Context, op *journal.Op, st api.Step) ([]mac
 		if err := decodeStrict(st.Payload, &p); err != nil {
 			return nil, err
 		}
+		var owned []machine.Owned
+		var err error
 		if p.Handle != "" {
-			return s.installGenerated(ctx, op, name, st.Expect, p.Handle, p.Chain)
+			owned, err = s.installGenerated(ctx, op, name, st.Expect, p.Handle, p.Chain)
+		} else {
+			owned, err = s.install(ctx, op, name, st.Expect, p.Chain)
 		}
-		return s.install(ctx, op, name, st.Expect, p.Chain)
+		if err == nil && s.Gateway != nil {
+			// a referenced certificate is placed again after the debounce
+			// (the plan has committed by then; rolled back, the restored
+			// files are placed)
+			s.Gateway.Installed(name)
+		}
+		return owned, err
 	default:
 		return s.remove(ctx, op, name)
 	}

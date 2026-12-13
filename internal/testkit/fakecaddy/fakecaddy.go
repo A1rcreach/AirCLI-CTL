@@ -55,6 +55,7 @@ type Admin struct {
 	Socket  string
 	mu      sync.Mutex
 	current string
+	loads   int
 	srv     *http.Server
 	done    chan error
 }
@@ -74,6 +75,21 @@ func Serve(socket, initial string) (*Admin, error) {
 	a.srv = &http.Server{Handler: a}
 	go func() { a.done <- a.srv.Serve(l) }()
 	return a, nil
+}
+
+// Loads counts the accepted loads.
+func (a *Admin) Loads() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.loads
+}
+
+// Reset makes conf the running configuration, as a new process started
+// from it would.
+func (a *Admin) Reset(conf string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.current = conf
 }
 
 // Close stops serving.
@@ -187,6 +203,7 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		a.current = string(b)
+		a.loads++
 		a.mu.Unlock()
 	default:
 		http.NotFound(w, r)

@@ -955,7 +955,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.install`、`gateway.status`、`gateway.restart`，后者是先回执再重启的 `gateway.restart` 计划）。
 - 验收：world 与真机 harness（harness 里 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由底座 unit 经真 systemd 运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
-### 7.8.2 站点证书（`T-81`/`T-82`；守护进程四个意图与手工导入已实现，ACME、到期提醒与落位待做）
+### 7.8.2 站点证书（`T-81`/`T-82`；守护进程四个意图、手工导入、落位与加载已实现）
 
 职责划分（refactor-plan D-13）：CTL 服务的 `control/app/cert` 管元数据、ACME 网络交互与到期提醒；守护进程管私钥的生成、封存、证书链落盘与运行时落位。
 
@@ -982,7 +982,8 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - 明文只在网关运行期间存在：守护进程用 `port.Creds` 解封被引用证书的私钥，写到网关底座 RuntimeDirectory（`/run/<dir>/`，tmpfs）下的 `certs/<name>.key`（0600）与 `certs/<name>.crt`，目录 `certs/` 0700，都归网关账号；未被引用的文件删除。网关停止时 systemd 删掉 RuntimeDirectory，明文随之消失；从不落到持久盘。
   - Caddy 配置只引用这些路径。网关启动所用的配置文件（`gateway.config`）只含守护进程固定的管理端点，并关掉 Caddy 的 autosave（`admin.config.persist: false`，Caddyfile 全局选项写作 `persist_config off`），没有站点：守护进程才是唯一可信来源，Caddy 不往持久盘写配置副本；完整站点配置存守护进程状态目录（无秘密），由守护进程先落位私钥、再经管理接口 `/load` 热加载，所以 Caddy 加载站点之前私钥一定已经就位。
   - 触发统一落位并加载的时机：`proxy.apply`、被引用证书的 `cert.install`、守护进程启动、网关 unit 变为 active（D-Bus 单元事件，覆盖开机、systemd 自动重启与管理员手工启动）、`gateway.restart`。网关先于守护进程起来时只提供管理端点，不会带着缺失的私钥加载站点。
-  - 网关 unit 变为 active 触发的落位要防抖（事件后等一小段静默期再跑），且同一时间只有一次“落位加加载”在跑：运行中再来的触发只合并成一次补跑，systemd 连续自动重启时不会互相打架。
+  - 落位循环（`Placement.Run`，由守护进程的 Scheduler 启动；只在配置了网关时）：自己经 `port.UnitObserver.Watch` 订阅网关 unit 的 D-Bus 信号（org.freedesktop.systemd1 PropertiesChanged，不解析 systemctl 输出；连接断了一分钟后重订并补一轮）。守护进程启动时立刻跑一轮；ActiveState 变为 active 的信号和 `Trigger`（被引用证书 `cert.install` 成功后由执行器调用；要等防抖，所以 plan 提交或回滚后才跑，读到的是最终的文件）都只是重置 1 秒防抖计时器，静默期内的多次触发合并成一轮。每轮先查 unit 状态：不是 active 不做；MainPID 与上次成功落位记下的相同则跳过（`Trigger` 除外），所以新进程（开机、自动重启、`gateway.restart`、管理员手工启动）必定重新加载，而 `/load` 不改变 unit 状态、同一进程的 reloading→active 信号也被 MainPID 挡住，落位不会触发自己。`proxy.apply` 仍同步落位，成功后同样记下 MainPID。同一时间只有一次落位（与 `proxy.apply` 共用一把锁）。
+  - 落位失败（缺证书、`/load` 被拒）：存着的站点和已落位的文件都不动，网关继续跑原配置，记错误日志；下一轮的等待从 2 秒起翻倍、封顶 5 分钟（成功后清零），systemd 连续重启或证书一直缺失时也不会形成重试风暴；没有单独的重试定时器，等下一个信号或触发。
   - 不用 `load_pem`：私钥会进 Caddy 配置，经 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘、还会进 `proxy.apply` 载荷与审计。不用 `LoadCredentialEncrypted`：它只在 unit 启动时解密，换证书就得重启网关。
 
 ### 7.9 事件读取与合并事件流（CTL `control/app/feed`、`control/app/events`）

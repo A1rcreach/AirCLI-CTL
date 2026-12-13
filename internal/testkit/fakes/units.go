@@ -26,8 +26,15 @@ type Units struct {
 	// uid/gid of its fake main process (nil = 0:0).
 	Identity func(user, group string) (uint32, uint32)
 	// Procs are the fake main processes of active units.
-	Procs   map[uint32]port.ProcessInfo
-	nextPID uint32
+	Procs    map[uint32]port.ProcessInfo
+	nextPID  uint32
+	watchers []watcher
+}
+
+// watcher is one Watch subscription.
+type watcher struct {
+	units map[string]bool
+	ch    chan port.UnitEvent
 }
 
 // NewUnits creates a systemd backed by the unit files.
@@ -78,10 +85,40 @@ func (u *Units) job(verb, unit string, fn func(s *port.UnitStatus)) (port.JobRes
 	if verb != "stop" && u.FailOn[unit] {
 		s := u.st(unit)
 		s.ActiveState, s.SubState = "failed", "failed"
+		u.signal(unit, s)
 		return "failed", fault.New(fault.Unit, "%s", verb+" "+unit+": job result failed")
 	}
-	fn(u.st(unit))
+	s := u.st(unit)
+	fn(s)
+	if verb != "enable" {
+		u.signal(unit, s)
+	}
 	return "done", nil
+}
+
+// signal tells the watchers of unit its state after a job, like systemd's
+// PropertiesChanged (call with u.mu held).
+func (u *Units) signal(unit string, s *port.UnitStatus) {
+	u.notify(port.UnitEvent{Unit: unit, ActiveState: s.ActiveState, SubState: s.SubState, Kind: port.UnitChanged})
+}
+
+func (u *Units) notify(e port.UnitEvent) {
+	for _, w := range u.watchers {
+		if w.units[e.Unit] {
+			select {
+			case w.ch <- e:
+			default: // a watcher that does not keep up loses signals, as on the bus
+			}
+		}
+	}
+}
+
+// Emit sends a unit signal without a state change (a reload, an
+// admin's systemctl outside airctl).
+func (u *Units) Emit(e port.UnitEvent) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.notify(e)
 }
 
 func running(s *port.UnitStatus) { s.ActiveState, s.SubState = "active", "running" }
@@ -233,11 +270,28 @@ func (u *Units) List(ctx context.Context, pattern string) ([]port.UnitListEntry,
 	return out, nil
 }
 
-// Watch returns a channel closed with ctx.
+// Watch follows the units' signals (jobs and Emit) until ctx ends.
 func (u *Units) Watch(ctx context.Context, units []string) (<-chan port.UnitEvent, error) {
-	ch := make(chan port.UnitEvent)
-	go func() { <-ctx.Done(); close(ch) }()
-	return ch, nil
+	w := watcher{units: map[string]bool{}, ch: make(chan port.UnitEvent, 64)}
+	for _, n := range units {
+		w.units[n] = true
+	}
+	u.mu.Lock()
+	u.watchers = append(u.watchers, w)
+	u.mu.Unlock()
+	go func() {
+		<-ctx.Done()
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		for i := range u.watchers {
+			if u.watchers[i].ch == w.ch {
+				u.watchers = append(u.watchers[:i], u.watchers[i+1:]...)
+				break
+			}
+		}
+		close(w.ch)
+	}()
+	return w.ch, nil
 }
 
 // RunTransient records the call and fails when argv mentions "fail".

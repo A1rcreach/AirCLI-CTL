@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -27,6 +28,9 @@ type Scheduler struct {
 	Owned   *owned.Module
 	Monitor *monitor.Module
 	Notify  module.Notifier
+	// Placement places the gateway's certificates and loads its sites
+	// (nil: no gateway configured).
+	Placement *plan.Placement
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
 }
@@ -66,6 +70,9 @@ func (s *Scheduler) Start(ctx context.Context) {
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
 	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
+	if s.Placement != nil {
+		go s.Placement.Run(ctx)
+	}
 }
 
 // Flush sends the exec_log records journald has not seen (at start and at

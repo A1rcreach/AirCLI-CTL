@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
+	"log/slog"
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -32,8 +34,17 @@ type Placement struct {
 	Creds     port.Creds
 	Layout    layout.Layout
 	Directory port.Directory
+	// Units reports the gateway's state and follows it (the loop, Run).
+	Units port.UnitObserver
+	Log   *slog.Logger
+	// Debounce overrides PlacementDebounce (tests).
+	Debounce time.Duration
 
-	mu sync.Mutex
+	mu        sync.Mutex // one placement at a time; guards the fields below
+	placedPID uint32     // the gateway process the last successful placement loaded
+	backoff   time.Duration
+	once      sync.Once
+	trigger   chan struct{}
 }
 
 // Sites is the site blocks last applied (nil: none yet).
@@ -54,10 +65,23 @@ type placed struct {
 	cipher, cert []byte
 }
 
-// Place places what sites reference and loads them.
+// Place places what sites reference and loads them; on success it notes
+// the gateway process that runs them.
 func (p *Placement) Place(ctx context.Context, sites []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err := p.place(ctx, sites); err != nil {
+		return err
+	}
+	st, err := p.Units.Status(ctx, p.Spec.Unit)
+	if err != nil {
+		return err
+	}
+	p.placedPID = st.MainPID
+	return nil
+}
+
+func (p *Placement) place(ctx context.Context, sites []byte) error {
 	names, err := machine.CheckGatewaySites(string(sites))
 	if err != nil {
 		return fault.New(fault.Invalid, "the gateway's sites: %v", err)
@@ -149,6 +173,14 @@ func (p *Placement) Place(ctx context.Context, sites []byte) error {
 		}
 	}
 	return nil
+}
+
+// Installed is told of an installed certificate: one the applied sites
+// reference is placed again (Trigger).
+func (p *Placement) Installed(name string) {
+	if used, err := p.References(name); err == nil && used {
+		p.Trigger()
+	}
 }
 
 // References reports whether the applied sites reference certificate name.

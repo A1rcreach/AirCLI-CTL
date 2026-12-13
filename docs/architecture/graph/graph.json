@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 10,
-      "loc": 4166
+      "loc": 4237
     },
     {
       "level": 0,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19075
+      "loc": 19266
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1043
+      "loc": 1045
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 898,
+      "loc": 900,
       "testLoc": 454,
       "files": [
         {
@@ -141,7 +141,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 420
+          "loc": 422
         },
         {
           "name": "local.go",
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3117,
+      "loc": 3301,
       "testLoc": 96,
       "files": [
         {
@@ -1146,7 +1146,11 @@
         },
         {
           "name": "placement.go",
-          "loc": 179
+          "loc": 211
+        },
+        {
+          "name": "placement_loop.go",
+          "loc": 141
         },
         {
           "name": "plan.go",
@@ -1162,7 +1166,7 @@
         },
         {
           "name": "sitecerts.go",
-          "loc": 586
+          "loc": 597
         },
         {
           "name": "units.go",
@@ -1257,7 +1261,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 617,
+      "loc": 624,
       "testLoc": 258,
       "files": [
         {
@@ -1266,7 +1270,7 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 78
+          "loc": 85
         },
         {
           "name": "wiring.go",
@@ -3388,12 +3392,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 194,
+      "loc": 211,
       "testLoc": 0,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 194
+          "loc": 211
         }
       ],
       "imports": 0,
@@ -3432,7 +3436,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1457,
+      "loc": 1511,
       "testLoc": 0,
       "files": [
         {
@@ -3473,7 +3477,7 @@
         },
         {
           "name": "units.go",
-          "loc": 382
+          "loc": 436
         }
       ],
       "imports": 10,
@@ -3538,7 +3542,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 591,
-      "testLoc": 5707,
+      "testLoc": 5912,
       "files": [
         {
           "name": "world.go",
@@ -5700,8 +5704,8 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 46625,
-    "testLoc": 15800,
+    "loc": 46889,
+    "testLoc": 16005,
     "edges": 523,
     "violations": 0,
     "unassigned": 0

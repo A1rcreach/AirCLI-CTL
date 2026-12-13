@@ -130,7 +130,7 @@ func Build(d Deps) (*App, error) {
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
 	var placement *plan.Placement
 	if d.Gateway != nil {
-		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts}
+		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log}
 		siteCerts.Gateway = placement
 	}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
@@ -229,7 +229,7 @@ func Build(d Deps) (*App, error) {
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module)}
+		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module), Placement: placement}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 

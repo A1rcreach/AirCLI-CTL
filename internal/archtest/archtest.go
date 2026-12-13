@@ -12,6 +12,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -73,8 +74,10 @@ var internalCallers = map[string]string{
 }
 
 // credsOpeners may call port.Creds.Open: the link CA (the daemon's own
-// key), the adapter and the fake that implement it.
-var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
+// key), the gateway's certificate placement (one file of app/plan: the
+// site keys, written only to the gateway's tmpfs), the adapter and the
+// fake that implement it. A key names a package or one file of one.
+var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/plan/placement.go": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
 
 // credsValue reports whether e names a port.Creds value (creds, c.Creds).
 func credsValue(e ast.Expr) bool {
@@ -324,8 +327,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 					add("internal-caller", "module.InternalCaller("+name+") outside its own package: each internal principal is made only by its purpose's background code (cert renews, reconcile corrects, service re-delivers), never by an entry")
 				}
 			}
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] {
-				add("creds-open", "only internal/app/linkca opens a sealed credential (port.Creds.Open): the link CA key")
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
+				add("creds-open", "only internal/app/linkca (the link CA key) and app/plan/placement.go (the gateway's site keys) open a sealed credential (port.Creds.Open)")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

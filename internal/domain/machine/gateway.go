@@ -28,6 +28,11 @@ type Gateway struct {
 // (the base unit's RuntimeDirectory=).
 func (g Gateway) RuntimeDir() string { return path.Base(path.Dir(g.AdminSocket)) }
 
+// CertDir is where the daemon places the certificates the sites
+// reference while the gateway runs: certs/ in its runtime directory
+// (tmpfs, removed by systemd when the gateway stops).
+func (g Gateway) CertDir() string { return path.Join(path.Dir(g.AdminSocket), "certs") }
+
 // StateDir is the gateway's state directory under /var/lib (certificates,
 // the program's own data).
 func (g Gateway) StateDir() string { return strings.TrimSuffix(g.Unit, ".service") }

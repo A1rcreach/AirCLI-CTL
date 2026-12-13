@@ -180,6 +180,10 @@ func NewWith(t *testing.T, o Options) *World {
 		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
 	}
 	_ = w.Files.EnsureDir("/etc/caddy", 0o750, GatewayUID, GatewayUID)
+	// the gateway's runtime directory, as systemd makes it for the unit
+	// (RuntimeDirectory=): the daemon places the certificates in certs/
+	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
+	_ = w.Files.EnsureDir("/run/caddy", 0o750, GatewayUID, GatewayUID)
 	w.Accounts = fakes.NewAccounts(w.Files)
 	w.Accounts.Users_[GatewayUser] = account.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
 	w.Accounts.Groups_[GatewayUser] = &account.Group{Name: GatewayUser, GID: GatewayUID}

@@ -19,7 +19,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "\nhttps://ctl.example.org {\n" +
-		"\ttls {$CREDENTIALS_DIRECTORY}/cert-ctl.crt {$CREDENTIALS_DIRECTORY}/cert-ctl.key\n" +
+		"\ttls airctl-cert ctl\n" +
 		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
 		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
 		// port 80: the ACME challenge prefix alone reaches the CTL service
@@ -66,7 +66,7 @@ func TestRenderSiteWithoutCertificate(t *testing.T) {
 	}
 	blocks := strings.Split(string(out), "\n\n")
 	for _, bl := range blocks {
-		if strings.HasPrefix(strings.TrimSpace(bl), "https://") != strings.Contains(bl, "\ttls {$CREDENTIALS_DIRECTORY}/cert-") {
+		if strings.HasPrefix(strings.TrimSpace(bl), "https://") != strings.Contains(bl, "\ttls airctl-cert ") {
 			t.Errorf("block without its own certificate files:\n%s", bl)
 		}
 		if h := strings.TrimSpace(bl); h != "" && !strings.HasPrefix(h, "https://") && !strings.HasPrefix(h, "http://") {

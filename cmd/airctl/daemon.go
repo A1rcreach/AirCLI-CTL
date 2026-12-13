@@ -75,7 +75,9 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
 	allowed := []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}
 	if cfg.Gateway != nil {
-		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
+		// the startup file's directory and the certs/ the daemon places in
+		// the gateway's runtime directory (not the rest of it)
+		allowed = append(allowed, path.Dir(cfg.Gateway.Config), cfg.Gateway.Spec().CertDir())
 	}
 	// the bundles the link CA issues: exactly these files under /etc/airctl
 	if w := cfg.Web; w != nil && w.Link.CertFile != "" {

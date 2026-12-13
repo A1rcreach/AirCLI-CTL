@@ -650,13 +650,14 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("version file present=%v, committed=%v", c, c)
 			}
 		}},
-		// proxy.apply: a rolled-back plan leaves no configuration (the file
-		// was absent before); a committed one is the file Caddy runs
-		{api.OpPlanApply, func(t *testing.T) { _ = os.Remove(gwConfig) }, []string{"%raw", "proxy"},
+		// proxy.apply: a rolled-back plan leaves no stored sites (the file
+		// was absent before); a committed one is what Caddy runs behind
+		// the startup block
+		{api.OpPlanApply, func(t *testing.T) { _ = os.Remove(gwSites) }, []string{"%raw", "proxy"},
 			func(t *testing.T, c bool) {
-				cur, _ := os.ReadFile(gwConfig)
-				if strings.Contains(string(cur), crashProxyHost) != c || (c && !caddyRuns(string(cur))) {
-					t.Errorf("gateway configuration %q (caddy runs it: %v), committed=%v", cur, caddyRuns(string(cur)), c)
+				cur, _ := os.ReadFile(gwSites)
+				if strings.Contains(string(cur), crashProxyHost) != c || (c && !caddyRuns(readFile(t, gwConfig)+string(cur))) {
+					t.Errorf("stored sites %q (caddy runs them: %v), committed=%v", cur, caddyRuns(readFile(t, gwConfig)+string(cur)), c)
 				}
 			}},
 		// gateway install's steps: register writes nothing; base and

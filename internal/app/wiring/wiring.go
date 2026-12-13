@@ -128,6 +128,11 @@ func Build(d Deps) (*App, error) {
 		return e
 	}
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
+	var placement *plan.Placement
+	if d.Gateway != nil {
+		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts}
+		siteCerts.Gateway = placement
+	}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
 		// notify hands the modules' notification drafts to the CTL service
@@ -176,7 +181,7 @@ func Build(d Deps) (*App, error) {
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway)), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices},
-					&plan.Gateway{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
+					&plan.Gateway{Spec: d.Gateway, Runtime: d.GatewayRuntime, Placement: placement, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
 						Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), OpsUser: d.OpsUser, Env: env(plan.Contract, r)},
 					sshdMachine}}
 		}},

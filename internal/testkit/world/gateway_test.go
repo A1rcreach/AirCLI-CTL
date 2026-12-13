@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
@@ -43,9 +44,10 @@ func TestGatewaySites(t *testing.T) {
 	}
 }
 
-// apply renders, validates through Caddy's admin API, installs into the
-// gateway's directory and loads the configuration; a failed load puts the
-// previous configuration back.
+// apply stores the rendered sites in the daemon's state and loads them
+// through Caddy's admin API behind the fixed global block; the file the
+// gateway starts from holds that block only (gateway install writes it);
+// a failed load puts the previous sites back.
 func TestGatewayApply(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
@@ -65,24 +67,37 @@ func TestGatewayApply(t *testing.T) {
 	}
 	// a running gateway loads the configuration in place
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	conf, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
+	start, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(conf), "reverse_proxy unix/"+ConsoleSocket) || fi.UID != GatewayUID || fi.Mode != 0o640 {
-		t.Fatalf("installed %o uid %d:\n%s", fi.Mode, fi.UID, conf)
+	if strings.Contains(string(start), "reverse_proxy") || !strings.Contains(string(start), "persist_config off") || fi.UID != GatewayUID || fi.Mode != 0o640 {
+		t.Fatalf("startup file %o uid %d (the global block only):\n%s", fi.Mode, fi.UID, start)
 	}
-	w.caddyRuns(t, conf)
-	// Caddy refuses the load: the file goes back to the previous one.
+	sites, si, err := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
+	if err != nil || !strings.Contains(string(sites), "reverse_proxy unix/"+ConsoleSocket) || si.UID != 0 || si.Mode != 0o600 {
+		t.Fatalf("stored sites %o uid %d %v:\n%s", si.Mode, si.UID, err, sites)
+	}
+	w.caddyRuns(t, w.composed(t, sites, nil))
+	// Caddy refuses the load: the stored sites go back to the previous ones
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org", fakecaddy.LoadRefusedHost}, consoleRoute), nil)
 	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
 		t.Fatalf("apply with a failing load: %v", err)
 	}
-	after, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if string(after) != string(conf) {
-		t.Fatalf("configuration not restored:\n%s", after)
+	if after, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); string(after) != string(sites) {
+		t.Fatalf("sites not restored:\n%s", after)
 	}
-	w.caddyRuns(t, conf)
+	w.caddyRuns(t, w.composed(t, sites, nil))
+}
+
+// composed is what the daemon loads for sites with certs placed.
+func (w *World) composed(t *testing.T, sites []byte, certs map[string]string) []byte {
+	t.Helper()
+	conf, err := (&caddy.Runtime{Admin: w.Caddy.Socket}).Compose(sites, certs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conf
 }
 
 // caddyRuns checks through Caddy's admin API that it runs conf.
@@ -98,9 +113,10 @@ func (w *World) caddyRuns(t *testing.T, conf []byte) {
 	}
 }
 
-// The daemon's floor for proxy.apply: the fixed target only, site blocks
-// only (no global options, no admin endpoint); the installed file is an
-// owned proxy-config recorded with its digest.
+// The daemon's floor for proxy.apply: the fixed target only, the site
+// blocks airctl renders only (machine.CheckGatewaySites: no global
+// options, no admin endpoint, no file or environment read); the stored
+// sites are an owned proxy-config recorded with their digest.
 func TestProxyApplyFloor(t *testing.T) {
 	w := New(t)
 	step := func(target, content string) api.Step {
@@ -111,20 +127,23 @@ func TestProxyApplyFloor(t *testing.T) {
 		step("/etc/passwd", "\nx.example.org {\n}\n"),
 		step("gateway", "{\n\tadmin localhost:2019\n}\n"),
 		step("gateway", "\nx.example.org {\n\tadmin off\n}\n"),
+		step("gateway", "\nhttps://x.example.org {\n\ttls /etc/shadow /etc/shadow\n}\n"),
+		step("gateway", "\nhttps://x.example.org {\n\timport /etc/caddy/*\n}\n"),
+		step("gateway", "\nhttps://x.example.org {\n\trespond {file./etc/shadow} 200\n}\n"),
 	} {
 		key := fmt.Sprintf("ctl:proxy-floor-%d", i)
 		if err := w.Daemon(api.OpPlanApply, api.Plan{RequestID: "req-" + key, Key: key, Subject: "gateway", Steps: []api.Step{s}}, nil); err == nil {
 			t.Fatalf("step %d accepted", i)
 		}
 	}
-	if _, _, err := w.Files.ReadFile(GatewayConfig, 1<<20); err == nil {
-		t.Fatal("a refused step installed a configuration")
+	if _, _, err := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); err == nil {
+		t.Fatal("a refused step stored sites")
 	}
 	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	conf, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if it, ok := ownedOf(t, w, GatewayConfig); !ok || it.Kind != string(machine.KindProxyConfig) || it.Digest != machine.Digest(conf) {
+	conf, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
+	if it, ok := ownedOf(t, w, w.Layout.GatewaySites()); !ok || it.Kind != string(machine.KindProxyConfig) || it.Digest != machine.Digest(conf) {
 		t.Fatalf("owned %+v %v", it, ok)
 	}
 }

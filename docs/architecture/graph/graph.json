@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 10,
-      "loc": 4159
+      "loc": 4166
     },
     {
       "level": 0,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 21,
-      "loc": 4625
+      "loc": 4713
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1542
+      "loc": 1549
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 41,
-      "loc": 8023
+      "loc": 8052
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 18868
+      "loc": 19075
     },
     {
       "level": 5,
@@ -256,16 +256,16 @@
       "sub": 1,
       "group": "adapter",
       "module": "adapter/caddy",
-      "doc": "Package caddy is the daemon's adapter for Caddy: it implements port.GatewayRuntime for the proxy.apply executor — it puts the fixed management endpoint in front of the site blocks the CTL service rendered and drives Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
-      "loc": 110,
-      "testLoc": 74,
+      "doc": "Package caddy is the daemon's adapter for Caddy (port.GatewayRuntime): the file Caddy starts from holds only the fixed global block (admin socket, no autosave, no automatic HTTPS); the site blocks the CTL service rendered are composed behind it, their certificate markers turned into the paths of the files the daemon placed, and loaded through Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
+      "loc": 132,
+      "testLoc": 85,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 110
+          "loc": 132
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 2,
       "x": 145.6,
       "y": 116.1,
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2915,
+      "loc": 3117,
       "testLoc": 96,
       "files": [
         {
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 375
+          "loc": 382
         },
         {
           "name": "hosts.go",
@@ -1143,6 +1143,10 @@
         {
           "name": "linkca.go",
           "loc": 110
+        },
+        {
+          "name": "placement.go",
+          "loc": 179
         },
         {
           "name": "plan.go",
@@ -1158,7 +1162,7 @@
         },
         {
           "name": "sitecerts.go",
-          "loc": 570
+          "loc": 586
         },
         {
           "name": "units.go",
@@ -1253,7 +1257,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 612,
+      "loc": 617,
       "testLoc": 258,
       "files": [
         {
@@ -1266,7 +1270,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 408
+          "loc": 413
         }
       ],
       "imports": 20,
@@ -1283,12 +1287,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 648,
+      "loc": 651,
       "testLoc": 548,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 418
+          "loc": 421
         },
         {
           "name": "layers.go",
@@ -1447,12 +1451,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy renders the gateway model into Caddyfile site blocks for the CTL service's gateway module (port.GatewayRenderer).",
-      "loc": 81,
+      "loc": 88,
       "testLoc": 76,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 81
+          "loc": 88
         }
       ],
       "imports": 2,
@@ -2767,12 +2771,12 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 71,
+      "loc": 76,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 71
+          "loc": 76
         }
       ],
       "imports": 0,
@@ -2789,8 +2793,8 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 599,
-      "testLoc": 275,
+      "loc": 682,
+      "testLoc": 328,
       "files": [
         {
           "name": "dropin.go",
@@ -2798,7 +2802,11 @@
         },
         {
           "name": "gateway.go",
-          "loc": 180
+          "loc": 185
+        },
+        {
+          "name": "gatewaysites.go",
+          "loc": 78
         },
         {
           "name": "host.go",
@@ -2814,7 +2822,7 @@
         }
       ],
       "imports": 3,
-      "importedBy": 19,
+      "importedBy": 20,
       "x": -67.4,
       "y": -62.6,
       "z": 102
@@ -2941,7 +2949,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 732,
+      "loc": 739,
       "testLoc": 0,
       "files": [
         {
@@ -2970,7 +2978,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 25
+          "loc": 32
         },
         {
           "name": "host.go",
@@ -3529,12 +3537,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 587,
-      "testLoc": 5528,
+      "loc": 591,
+      "testLoc": 5707,
       "files": [
         {
           "name": "world.go",
-          "loc": 587
+          "loc": 591
         }
       ],
       "imports": 35,
@@ -3844,6 +3852,10 @@
     {
       "from": "internal/adapter/backend/systemd",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/adapter/caddy",
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/adapter/caddy",
@@ -5688,9 +5700,9 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 46287,
-    "testLoc": 15557,
-    "edges": 522,
+    "loc": 46625,
+    "testLoc": 15800,
+    "edges": 523,
     "violations": 0,
     "unassigned": 0
   }

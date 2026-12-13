@@ -42,7 +42,9 @@ import (
 //     with handle, the key Keygen staged in memory under that one-time
 //     handle (taken and dropped on first use), makes it the current key
 //     (key.cred, key.pub) and writes chain.pem.
-//   - cert.remove deletes the certificate's directory.
+//   - cert.remove deletes the certificate's directory; one the gateway's
+//     applied sites still reference is refused (AIR-CONFLICT), whoever
+//     sends the plan: the floor under the CTL service's own check.
 //
 // Every step backs up the files it changes first, so a failed or crashed
 // plan leaves them as they were; only ciphertext digests are recorded.
@@ -50,8 +52,13 @@ type SiteCerts struct {
 	Creds  port.Creds
 	Files  port.Files
 	Layout layout.Layout
-	Clock  port.Clock
-	IDs    port.IDs
+	// Gateway answers whether the applied sites reference a certificate
+	// (nil: no gateway configured).
+	Gateway interface {
+		References(name string) (bool, error)
+	}
+	Clock port.Clock
+	IDs   port.IDs
 
 	mu     sync.Mutex
 	staged map[string]*stagedKey // Keygen's keys by one-time handle, until installed
@@ -444,6 +451,15 @@ func (s *SiteCerts) remove(ctx context.Context, op *journal.Op, name string) ([]
 	}
 	if !ok {
 		return nil, fault.New(fault.NotFound, "certificate %s has no files", name)
+	}
+	if s.Gateway != nil {
+		used, err := s.Gateway.References(name)
+		if err != nil {
+			return nil, err
+		}
+		if used {
+			return nil, fault.New(fault.Conflict, "certificate %s is referenced by the gateway's applied sites: remove it from them and apply first", name)
+		}
 	}
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err

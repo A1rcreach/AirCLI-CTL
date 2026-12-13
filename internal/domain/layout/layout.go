@@ -37,6 +37,11 @@ func (l Layout) State() string { return path.Join(l.System(), "state") }
 // LinkCA holds the daemon's link CA (app/linkca).
 func (l Layout) LinkCA() string { return path.Join(l.State(), "linkca") }
 
+// GatewaySites is the site blocks of the gateway as the CTL service last
+// applied them (proxy.apply; no secret): the daemon composes and loads
+// them, the file the gateway starts from holds none.
+func (l Layout) GatewaySites() string { return path.Join(l.State(), "gateway-sites.caddy") }
+
 // Certs holds a directory per site certificate (sealed key, chain).
 func (l Layout) Certs() string { return path.Join(l.State(), "certs") }
 

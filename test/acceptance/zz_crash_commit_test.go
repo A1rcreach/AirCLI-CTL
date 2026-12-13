@@ -454,14 +454,14 @@ func TestCR_CTLSecretCrash(t *testing.T) {
 
 // gateway.apply runs in the CTL service: it renders the sites and dies
 // before or after the proxy.apply plan. The request is settled and the
-// installed configuration agrees with it.
+// stored sites agree with it.
 func TestCR_CTLGatewayCrash(t *testing.T) {
 	withCrashCTL(t, func() {
 		defer q("gateway", "site", "delete", "crctlg")
 		for _, point := range []string{"before", "after"} {
 			t.Run("gateway.apply/"+point, func(t *testing.T) {
 				committed := point == "after"
-				_ = os.Remove(gwConfig)
+				_ = os.Remove(gwSites)
 				host := "crctlg-" + point + ".example.org"
 				q("gateway", "site", "set", "crctlg", "--host", host, "--route", "/=console")
 				head := auditHead(t)
@@ -477,8 +477,9 @@ func TestCR_CTLGatewayCrash(t *testing.T) {
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
 					return d.Op == string(api.OpGatewayApply) && d.User == "adm1"
 				}), committed)
-				cur, _ := os.ReadFile(gwConfig)
-				if strings.Contains(string(cur), host) != committed || (committed && !caddyRuns(string(cur))) {
+				cur, _ := os.ReadFile(gwSites)
+				start, _ := os.ReadFile(gwConfig)
+				if strings.Contains(string(cur), host) != committed || (committed && !caddyRuns(string(start)+string(cur))) {
 					t.Fatalf("configuration %q, committed=%v", cur, committed)
 				}
 			})

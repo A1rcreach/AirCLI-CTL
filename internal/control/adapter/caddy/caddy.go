@@ -27,7 +27,9 @@ const ACMEChallengePath = "/.well-known/acme-challenge/"
 // deterministic (sites in the given order, routes longest prefix first).
 // Caddy never obtains a certificate itself (the composed global block
 // turns automatic HTTPS off): a site with a certificate gets an https
-// block whose tls line names the files the daemon places, and its port 80
+// block whose tls line is the daemon's certificate marker ("tls
+// airctl-cert <name>": the daemon places the files and puts their paths
+// in, the output names no file), and its port 80
 // block forwards the ACME challenge prefix to the CTL service and
 // redirects everything else to https; a site without one (not issued
 // yet) gets no https block at all, and its port 80 block forwards the
@@ -49,7 +51,7 @@ func (Renderer) Render(c gateway.Config) ([]byte, error) {
 		rest := "\t\trespond \"no certificate for this site yet\" 503\n"
 		if s.Cert != "" {
 			fmt.Fprintf(&b, "\n%s {\n", hosts("https://"))
-			fmt.Fprintf(&b, "\ttls {$CREDENTIALS_DIRECTORY}/cert-%s.crt {$CREDENTIALS_DIRECTORY}/cert-%s.key\n", s.Cert, s.Cert)
+			fmt.Fprintf(&b, "\ttls %s %s\n", machineCertMarker, s.Cert)
 			for i, rt := range s.Routes {
 				if rt.Path == "/" {
 					b.WriteString("\thandle {\n")
@@ -79,3 +81,8 @@ func target(u string, con gateway.Console) string {
 	}
 	return u
 }
+
+// machineCertMarker is the daemon's certificate marker
+// (domain/machine.GatewayCertMarker; the control plane does not import
+// the daemon's domain, a test holds the two equal).
+const machineCertMarker = "airctl-cert"

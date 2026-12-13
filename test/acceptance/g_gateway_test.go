@@ -27,11 +27,14 @@ const (
 	gwDir    = "/etc/caddy-acc"
 	gwConfig = gwDir + "/airctl.caddyfile"
 	gwAdmin  = "/run/caddy-acc/admin.sock"
+	// gwSites is the site blocks the daemon stores (proxy.apply)
+	gwSites = root + "/.system/state/gateway-sites.caddy"
 	// gwProgram is airctl-fakecaddy installed root-owned (gateway.program)
 	gwProgram = "/usr/local/libexec/airctl-acc/caddy"
 )
 
-// caddyRuns reports whether Caddy runs conf, read through its admin API
+// caddyRuns reports whether Caddy runs conf (the startup block followed
+// by the stored sites, as the daemon composes them without certificates), read through its admin API
 // (GET /config/ against POST /adapt of conf).
 func caddyRuns(conf string) bool {
 	running, err := fakecaddy.Running(gwAdmin)
@@ -53,26 +56,38 @@ func TestG_GatewayApplyLoadsThroughCaddyAdmin(t *testing.T) {
 	deny(t, api.CodeDenied, "alice", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "apply", "--yes")
-	conf := readFile(t, gwConfig)
-	if !strings.Contains(conf, "admin unix/"+gwAdmin) || !strings.Contains(conf, "reverse_proxy "+ctlHTTPAddr) {
-		t.Fatalf("installed configuration:\n%s", conf)
+	// the file the gateway starts from: the global block only (no
+	// autosave); the sites are the daemon's, loaded behind that block
+	start := readFile(t, gwConfig)
+	if !strings.Contains(start, "admin unix/"+gwAdmin) || !strings.Contains(start, "persist_config off") || strings.Contains(start, "reverse_proxy") {
+		t.Fatalf("startup configuration:\n%s", start)
 	}
-	if !caddyRuns(conf) {
-		t.Fatalf("caddy was not loaded with the installed configuration")
+	conf := readFile(t, gwSites)
+	if !strings.Contains(conf, "reverse_proxy "+ctlHTTPAddr) {
+		t.Fatalf("stored sites:\n%s", conf)
 	}
-	fi, err := os.Stat(gwConfig)
-	if err != nil {
-		t.Fatal(err)
+	if !caddyRuns(start + conf) {
+		t.Fatalf("caddy was not loaded with the stored sites")
 	}
-	if fi.Mode().Perm() != 0o640 || fi.Sys().(*syscall.Stat_t).Uid == 0 {
-		t.Fatalf("configuration mode %o owner %d", fi.Mode().Perm(), fi.Sys().(*syscall.Stat_t).Uid)
+	for _, f := range []struct {
+		path string
+		mode os.FileMode
+		root bool
+	}{{gwConfig, 0o640, false}, {gwSites, 0o600, true}} {
+		fi, err := os.Stat(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != f.mode || (fi.Sys().(*syscall.Stat_t).Uid == 0) != f.root {
+			t.Fatalf("%s mode %o owner %d", f.path, fi.Mode().Perm(), fi.Sys().(*syscall.Stat_t).Uid)
+		}
 	}
-	// Caddy refuses the load: apply fails and the previous configuration
-	// is back on disk and in Caddy.
+	// Caddy refuses the load: apply fails and the previous sites are back
+	// on disk and in Caddy.
 	ok(t, "adm1", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--host", fakecaddy.LoadRefusedHost, "--route", "/=console", "--yes")
 	deny(t, api.CodeUnit, "adm1", "gateway", "apply", "--yes")
-	if readFile(t, gwConfig) != conf || !caddyRuns(conf) {
-		t.Fatal("configuration not restored after a failed load")
+	if readFile(t, gwSites) != conf || !caddyRuns(start+conf) {
+		t.Fatal("sites not restored after a failed load")
 	}
 	ok(t, "adm1", "gateway", "site", "delete", "acc", "--yes")
 }

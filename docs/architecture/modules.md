@@ -976,6 +976,9 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - 续期失败：按事件键 `cert-renew-failed:<name>:<not_after>` 给管理员发一条通知（同一个到期时间只发一次），把 `renew_after` 设为 6 小时后（在 certs 表里，重启不丢）；每次失败 `renew_after` 变化，所以下次重试是新的请求号和新的幂等键。
   - 记录统一走 pending change：`cert.import`、`cert.acme`、`cert.renew`、`cert.delete` 都用 `Planner.Change`（kind `cert`），证书记录（和新注册的 ACME 账号）是 plan 的待提交记录，plan 提交后由 Finisher 在一个写事务里落库；CTL 在两者之间死掉时由 Settle 补上。
 - **落位与加载（`T-82`）**：
+  - 只认标记：CTL 渲染的 https 块里证书只写成一行 `tls airctl-cert <name>`，不含任何路径。守护进程检查 `proxy.apply` 的站点（`machine.CheckGatewaySites`）只接受渲染器会写的行：站点地址、handle、路径匹配器、reverse_proxy、到 https 的重定向、respond 和这一种标记（名字符合证书名规则）；文件路径、其它 tls 形式、`load_pem`、`import`、`root`/`file_server`、`{env.*}`/`{file.*}`/`{$VAR}` 等占位符一律拒绝（`TestCheckGatewaySites` 的反例），CTL 不能借配置让网关读任意文件或环境变量。
+  - 站点与启动配置分开：`proxy.apply` 把站点存到守护进程状态目录的 `gateway-sites.caddy`（root 0600，无秘密，owned `proxy-config`），网关启动文件由 `gateway.base` 写成只有全局块（管理端点、`persist_config off`、`auto_https off`）。
+  - 落位（`plan.Placement`，archtest `creds-open` 只放行 `app/plan/placement.go` 这一个文件）：先读齐所有被引用证书的密文和链，缺任何一个就 `AIR-NOT-FOUND`，什么都不写、不发 `/load`，网关继续跑原配置；再把新文件写进 `certs/<name>-<id>.key|.crt`（id 由密文和链决定，换新或续期就是新文件名）；再 `/load` 组合后的配置（标记换成这些路径）；加载成功后才删掉不再引用的旧文件，加载失败删掉这次新写的文件。同一时间只有一次落位。
   - 明文只在网关运行期间存在：守护进程用 `port.Creds` 解封被引用证书的私钥，写到网关底座 RuntimeDirectory（`/run/<dir>/`，tmpfs）下的 `certs/<name>.key`（0600）与 `certs/<name>.crt`，目录 `certs/` 0700，都归网关账号；未被引用的文件删除。网关停止时 systemd 删掉 RuntimeDirectory，明文随之消失；从不落到持久盘。
   - Caddy 配置只引用这些路径。网关启动所用的配置文件（`gateway.config`）只含守护进程固定的管理端点，并关掉 Caddy 的 autosave（`admin.config.persist: false`，Caddyfile 全局选项写作 `persist_config off`），没有站点：守护进程才是唯一可信来源，Caddy 不往持久盘写配置副本；完整站点配置存守护进程状态目录（无秘密），由守护进程先落位私钥、再经管理接口 `/load` 热加载，所以 Caddy 加载站点之前私钥一定已经就位。
   - 触发统一落位并加载的时机：`proxy.apply`、被引用证书的 `cert.install`、守护进程启动、网关 unit 变为 active（D-Bus 单元事件，覆盖开机、systemd 自动重启与管理员手工启动）、`gateway.restart`。网关先于守护进程起来时只提供管理端点，不会带着缺失的私钥加载站点。

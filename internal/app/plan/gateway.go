@@ -30,14 +30,18 @@ import (
 //   - gateway.dropin writes the CTL's drop-in, hardening only
 //     (machine.CheckGatewayDropIn), on top of that base, and enables the
 //     unit.
-//   - proxy.apply validates, installs and loads the configuration; a
-//     gateway that is not running is started from it. A gateway that is
-//     not installed refuses it (AIR-NOT-INSTALLED).
+//   - gateway.base also writes the file the gateway starts from: the
+//     fixed global block only (Runtime.Startup), no site.
+//   - proxy.apply stores the site blocks in the daemon's state (no
+//     secret), places the certificates they reference and loads them
+//     (Placement); a gateway that is not running is started first. A
+//     gateway that is not installed refuses it (AIR-NOT-INSTALLED).
 //   - gateway.restart is receipt-first (Deferred): the plan commits as
 //     the receipt and the restart follows the reply over D-Bus.
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
 	Runtime   port.GatewayRuntime
+	Placement *Placement
 	Files     port.Files
 	UnitFiles port.UnitFiles
 	Units     port.UnitControl
@@ -91,11 +95,8 @@ func (g *Gateway) Check(s api.Step) error {
 		if len(c.Content) > api.ProxyMaxContent {
 			return fmt.Errorf("proxy.apply: the configuration exceeds %d bytes", api.ProxyMaxContent)
 		}
-		for _, l := range strings.Split(c.Content, "\n") {
-			t := strings.TrimSpace(l)
-			if strings.HasPrefix(l, "{") || t == "admin" || strings.HasPrefix(t, "admin ") {
-				return fmt.Errorf("proxy.apply: only site blocks are accepted (no global options, no admin endpoint)")
-			}
+		if _, err := machine.CheckGatewaySites(c.Content); err != nil {
+			return fmt.Errorf("proxy.apply: %v", err)
 		}
 		return nil
 	}
@@ -197,7 +198,18 @@ func (g *Gateway) base(ctx context.Context, op *journal.Op) ([]machine.Owned, er
 	if err := g.Files.WriteFile(file, text, 0o644, 0, 0); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text)}, g.Units.DaemonReload(ctx)
+	startup := g.Runtime.Startup()
+	restoreStartup, err := op.BackupFile(g.Runtime.ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, restoreStartup); err != nil {
+		return nil, err
+	}
+	if err := g.Runtime.Install(startup); err != nil {
+		return nil, err
+	}
+	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text), machine.Wrote(machine.KindProxyConfig, g.Runtime.ConfigPath(), "", startup)}, g.Units.DaemonReload(ctx)
 }
 
 // dropIn writes the hardening drop-in on top of the daemon's base unit,
@@ -286,9 +298,9 @@ func (g *Gateway) active(ctx context.Context) (bool, error) {
 	return st.ActiveState == "active" || st.ActiveState == "reloading", nil
 }
 
-// apply validates first, records the undo, then replaces and loads; a
-// gateway that is not running starts from the new file and validates it
-// once its admin API answers (the undo stops it again).
+// apply records the undo, stores the site blocks and has Placement place
+// their certificates and load them; a gateway that is not running is
+// started from its startup file first (the undo stops it again).
 func (g *Gateway) apply(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	if err := g.installed(); err != nil {
 		return nil, err
@@ -297,46 +309,44 @@ func (g *Gateway) apply(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	if err := decodeStrict(s.Payload, &c); err != nil {
 		return nil, err
 	}
-	conf := g.Runtime.Compose([]byte(c.Content))
 	running, err := g.active(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if running {
-		if err := g.Runtime.Validate(ctx, conf); err != nil {
-			return nil, err
-		}
-	}
-	restore, err := op.BackupFile(g.Runtime.ConfigPath())
+	file := g.Placement.Layout.GatewaySites()
+	restore, err := op.BackupFile(file)
 	if err != nil {
 		return nil, err
 	}
-	// replayed in reverse: the file comes back first, then it is loaded
+	// replayed in reverse: the file comes back first, then it is placed
+	// and loaded again
 	if err := op.Undo(ctx, journal.NewStep(undoProxyReload, ""), restore); err != nil {
 		return nil, err
 	}
-	if err := g.Runtime.Install(conf); err != nil {
+	if err := g.Files.WriteFile(file, []byte(c.Content), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
-	owned := []machine.Owned{machine.Wrote(machine.KindProxyConfig, g.Runtime.ConfigPath(), "", conf)}
-	if running {
-		return owned, g.Runtime.Load(ctx, conf)
+	owned := []machine.Owned{machine.Wrote(machine.KindProxyConfig, file, "", []byte(c.Content))}
+	if !running {
+		if err := op.Undo(ctx, journal.NewStep(undoUnitStop, g.Spec.Unit)); err != nil {
+			return nil, err
+		}
+		if _, err := g.Units.Start(ctx, g.Spec.Unit); err != nil {
+			return nil, err
+		}
+		if err := g.ready(ctx); err != nil {
+			return nil, err
+		}
 	}
-	if err := op.Undo(ctx, journal.NewStep(undoUnitStop, g.Spec.Unit)); err != nil {
-		return nil, err
-	}
-	if _, err := g.Units.Start(ctx, g.Spec.Unit); err != nil {
-		return nil, err
-	}
-	return owned, g.ready(ctx, conf)
+	return owned, g.Placement.Place(ctx, []byte(c.Content))
 }
 
-// ready waits for a started gateway's admin API and has it validate conf.
-func (g *Gateway) ready(ctx context.Context, conf []byte) error {
+// ready waits for a started gateway's admin API.
+func (g *Gateway) ready(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, gatewayReady)
 	defer cancel()
 	for {
-		err := g.Runtime.Validate(ctx, conf)
+		err := g.Runtime.Validate(ctx, g.Runtime.Startup())
 		if err == nil || fault.KindOf(err) != fault.Unit {
 			return err
 		}
@@ -348,8 +358,8 @@ func (g *Gateway) ready(ctx context.Context, conf []byte) error {
 	}
 }
 
-// RegisterCompensators registers the reload of the restored file, when
-// the gateway runs (a stopped one starts from the file).
+// RegisterCompensators registers the placement and load of the restored
+// site blocks, when the gateway runs (a stopped one has nothing loaded).
 func (g *Gateway) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoProxyReload, func(ctx context.Context, _ string) error {
 		if g.Spec == nil {
@@ -358,14 +368,11 @@ func (g *Gateway) RegisterCompensators(j *journal.Journal) {
 		if running, err := g.active(ctx); err != nil || !running {
 			return err
 		}
-		conf, _, err := g.Files.ReadFile(g.Runtime.ConfigPath(), api.ProxyMaxContent+4096)
-		if notExist(err) {
-			return nil
-		}
+		sites, err := g.Placement.Sites()
 		if err != nil {
 			return err
 		}
-		return g.Runtime.Load(ctx, conf)
+		return g.Placement.Place(ctx, sites)
 	})
 }
 

@@ -48,9 +48,10 @@ type SecretRepo interface {
 	ListVersions(name string) ([]SecretVersion, error)
 	Bindings(name string) ([]SecretBinding, error)
 	// PutRedelivery queues the re-delivery of a rotated secret to one
-	// service (idempotent); DeleteRedelivery drops it once delivered.
+	// service (a queued one gets the newer version); DeleteRedelivery drops
+	// it once delivered, only while it still names r's version.
 	PutRedelivery(r Redelivery) error
-	DeleteRedelivery(secret, service string) error
+	DeleteRedelivery(r Redelivery) error
 	ListRedeliveries() ([]Redelivery, error)
 }
 
@@ -59,7 +60,10 @@ type SecretRepo interface {
 // service on the current version, so a crash in between is resumed at
 // start and at every Settle.
 type Redelivery struct {
-	Secret    string
-	Service   string
+	Secret  string
+	Service string
+	// Version is the secret's version to deliver: a later rotation before
+	// the delivery raises it, and the entry goes only with that version.
+	Version   int
 	CreatedAt int64
 }

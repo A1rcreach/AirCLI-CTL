@@ -175,7 +175,7 @@ func Build(d Deps) (*App, error) {
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp}
+	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		Notifier: note, Redeliver: svcs}

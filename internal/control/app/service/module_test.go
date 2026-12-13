@@ -106,8 +106,8 @@ func (r *repo) ListRedeliveries() ([]port.Redelivery, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Service < out[j].Service })
 	return out, nil
 }
-func (r *repo) DeleteRedelivery(secret, service string) error {
-	delete(r.queue, port.Redelivery{Secret: secret, Service: service})
+func (r *repo) DeleteRedelivery(q port.Redelivery) error {
+	delete(r.queue, q)
 	return nil
 }
 func (r *repo) AppendEvent(port.Event) (bool, error)               { return true, nil }

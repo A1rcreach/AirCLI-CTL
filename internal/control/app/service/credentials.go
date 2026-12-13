@@ -3,8 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
+
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -82,14 +85,43 @@ func (m *Module) resume(ctx context.Context, want func(port.Redelivery) bool) er
 		if !want(r) {
 			continue
 		}
-		// a fresh request id: the request decides again from the record and
-		// the rendered drop-in (already on the current version: only the
-		// entry goes), so a rerun after a crash repeats nothing, and a
-		// deterministic id would block the retry of a plan that rolled back
-		errs = append(errs, module.Internal(ctx, m.Requests, module.InternalCaller(module.RotationPrincipal), m.Env.IDs.New(), api.OpServiceRedeliver,
-			api.ServiceRedeliverParams{Service: r.Service, Secret: r.Secret}))
+		err := m.redeliverAs(ctx, r)
+		if err != nil {
+			m.failed(ctx, r, err)
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// redeliverAs runs one queued re-delivery as its own request.
+func (m *Module) redeliverAs(ctx context.Context, r port.Redelivery) error {
+	// a fresh request id: the request decides again from the record and
+	// the rendered drop-in (already on the current version: only the
+	// entry goes), so a rerun after a crash repeats nothing, and a
+	// deterministic id would block the retry of a plan that rolled back
+	return module.Internal(ctx, m.Requests, module.InternalCaller(module.RotationPrincipal), m.Env.IDs.New(), api.OpServiceRedeliver,
+		api.ServiceRedeliverParams{Service: r.Service, Secret: r.Secret})
+}
+
+// redelivery is the event data of a re-delivery: the secret and version.
+func redelivery(r port.Redelivery) string {
+	return fmt.Sprintf("secret %s version %d", r.Secret, r.Version)
+}
+
+// failed reports a failed re-delivery after its request: a
+// service.redeliver_failed event every time, and the admins are notified
+// once per service, secret and version (the entry stays queued).
+func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
+	code := module.APIError(err).Code
+	m.Events.Publish(ctx, api.EventServiceRedeliverFailed, r.Service, redelivery(r)+": "+string(code))
+	if m.Notifier == nil {
+		return
+	}
+	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliverFailed, Severity: dn.Warn, Subject: r.Service,
+		Title:    fmt.Sprintf("re-delivering secret %s version %d to service %s failed", r.Secret, r.Version, r.Service),
+		Body:     fmt.Sprintf("%v; the service keeps the previous version and the re-delivery is retried (every %s at the latest)", err, RedeliverEvery),
+		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version))
 }
 
 // redeliverOne implements service.redeliver (the rotation's principal
@@ -141,7 +173,7 @@ func (m *Module) drop(c *module.Call, r port.Redelivery) (any, error) {
 
 // dequeue drops a re-delivery that has nothing to do.
 func (m *Module) dequeue(ctx context.Context, r port.Redelivery) error {
-	return m.Store.Write(ctx, func(tx Repo) error { return tx.DeleteRedelivery(r.Secret, r.Service) })
+	return m.Store.Write(ctx, func(tx Repo) error { return tx.DeleteRedelivery(r) })
 }
 
 func references(s svc.Spec, secret string) bool {
@@ -178,7 +210,7 @@ func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (a
 		next := rec
 		next.ArtifactDigest = art.Digest
 		next.Delivered = delivered
-		_, err = m.putDone(c, next, rec.Revision, &r, event{api.EventServiceRedelivered, rec.Name(), secret}, nil, after)
+		_, err = m.putDone(c, next, rec.Revision, &r, event{api.EventServiceRedelivered, rec.Name(), redelivery(r)}, nil, after)
 		return err
 	}()
 	if err != nil {

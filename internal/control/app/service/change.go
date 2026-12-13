@@ -56,7 +56,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 			return err
 		}
 		if r := ch.Redelivered; r != nil {
-			if err := tx.DeleteRedelivery(r.Secret, r.Service); err != nil {
+			if err := tx.DeleteRedelivery(*r); err != nil {
 				return err
 			}
 		}

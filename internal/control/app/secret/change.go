@@ -55,7 +55,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 			}
 		}
 		for _, s := range ch.Redeliver {
-			if err := tx.PutRedelivery(port.Redelivery{Secret: ch.Subject, Service: s, CreatedAt: ch.At}); err != nil {
+			if err := tx.PutRedelivery(port.Redelivery{Secret: ch.Subject, Service: s, Version: ch.Put.Current, CreatedAt: ch.At}); err != nil {
 				return err
 			}
 		}

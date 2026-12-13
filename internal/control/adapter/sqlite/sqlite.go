@@ -117,6 +117,7 @@ CREATE TABLE secret_bindings(
 CREATE TABLE secret_redeliveries(
   secret TEXT NOT NULL,
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY(secret, service));
 CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);

@@ -32,7 +32,10 @@ const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"
 // CTL layer: when re-delivering a rotated secret fails, the binding still
 // records version 1 as delivered and prune refuses to remove it; the
 // re-delivery stays queued, the loop's next pass delivers the current
-// version and prune then removes the old one.
+// version and prune then removes the old one. Every failed pass is a
+// service.redeliver_failed event, the admins are notified once per
+// service, secret and version, and the delivery is a service.redelivered
+// event naming the version.
 func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 	w := New(t)
 	agentWithSecret(t, w)
@@ -40,8 +43,20 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 	if err := w.As("alice", api.OpSecretRotate, api.SecretSetParams{Name: "agent/token", Value: []byte("second-value")}, nil); err != nil {
 		t.Fatalf("rotate with a failing re-delivery: %v", err)
 	}
-	if err := w.CTL.Redeliveries.Resume(context.Background()); err == nil {
-		t.Fatal("a failing re-delivery succeeded")
+	for i := 0; i < 2; i++ {
+		// the failed restart left the unit failed: running again, the next
+		// pass restarts it and fails again
+		w.Units.State["agent.service"].ActiveState, w.Units.State["agent.service"].SubState = "active", "running"
+		if err := w.CTL.Redeliveries.Resume(context.Background()); err == nil {
+			t.Fatal("a failing re-delivery succeeded")
+		}
+	}
+	const failed = "SELECT count(*) FROM event_stream WHERE kind='service.redeliver_failed' AND subject='agent' AND data LIKE 'secret agent/token version 2: %'"
+	if n := ctlCount(t, w, failed); n != 2 {
+		t.Fatalf("failure events %d, want one per failed pass", n)
+	}
+	if n := ctlCount(t, w, "SELECT count(*) FROM notifications WHERE topic='service.redeliver_failed' AND subject='agent'"); n != 1 {
+		t.Fatalf("failure notifications %d, want 1", n)
 	}
 	unit, _, _ := w.UnitFiles.Read("agent.service")
 	if !strings.Contains(string(unit), "secrets/agent/token/1.cred") {
@@ -65,6 +80,9 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 	unit, _, _ = w.UnitFiles.Read("agent.service")
 	if !strings.Contains(string(unit), "secrets/agent/token/2.cred") {
 		t.Fatalf("the next pass did not resume the re-delivery:\n%s", unit)
+	}
+	if n := ctlCount(t, w, "SELECT count(*) FROM event_stream WHERE kind='service.redelivered' AND subject='agent' AND data='secret agent/token version 2'"); n != 1 {
+		t.Fatalf("delivered events %d", n)
 	}
 	var queued int
 	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -35,7 +37,7 @@ type Repo interface {
 	// ListRedeliveries and DeleteRedelivery work the re-delivery queue a
 	// rotation fills (port.Redelivery).
 	ListRedeliveries() ([]port.Redelivery, error)
-	DeleteRedelivery(secret, service string) error
+	DeleteRedelivery(r port.Redelivery) error
 }
 
 // Machine reads what the daemon reports.
@@ -81,6 +83,9 @@ type Module struct {
 	Planner Plans
 	Machine Machine
 	Events  Events
+	// Notifier tells the admins of a failed re-delivery, once per
+	// service, secret and version (control/app/notify).
+	Notifier Notifier
 	// Requests runs the module's own re-deliveries (service.redeliver as
 	// the rotation's principal).
 	Requests module.Requests
@@ -302,4 +307,9 @@ func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(n
 // reason names it; the principal's rule needs no facts).
 func redeliverResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	return policy.Resource{Kind: policy.Service, Name: params.(*api.ServiceRedeliverParams).Service}, nil
+}
+
+// Notifier stores a notification once per dedupe key (control/app/notify).
+type Notifier interface {
+	Notify(ctx context.Context, d dn.Draft, eventKey string) error
 }

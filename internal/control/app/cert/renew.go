@@ -2,7 +2,6 @@ package cert
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -79,19 +78,7 @@ func (m *Module) Scan(ctx context.Context) {
 // renew runs cert.renew as the renewal's internal principal: the same
 // dispatch, authorization, audit and plan as any request.
 func (m *Module) renew(ctx context.Context, c dcert.Cert) error {
-	params, err := json.Marshal(api.NameParams{Name: c.Name})
-	if err != nil {
-		return err
-	}
-	var failed error
-	m.Requests.Dispatch(ctx, module.InternalCaller(module.RenewPrincipal), RenewID(c), api.Request{ID: "renew", Op: api.OpCertRenew, Params: params},
-		func(r api.Response) bool {
-			if r.Error != nil {
-				failed = r.Error
-			}
-			return true
-		})
-	return failed
+	return module.Internal(ctx, m.Requests, module.InternalCaller(module.RenewPrincipal), RenewID(c), api.OpCertRenew, api.NameParams{Name: c.Name})
 }
 
 // renewFailed tells the administrators once per expiry date and moves the

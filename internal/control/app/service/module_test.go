@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -206,7 +208,7 @@ func newWorld(t *testing.T) *world {
 	st := &repo{log: log, services: map[string]svc.Record{}, apps: map[string]svc.Approvals{}, pending: map[string]port.Pending{}}
 	pl := &planner{store: st, log: log}
 	ma := &machine{obs: map[string]api.ServiceObservation{}, units: map[string]bool{}}
-	m := &Module{Env: module.Env{Clock: clock{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}
+	m := &Module{Env: module.Env{Clock: clock{}, IDs: &ids{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}
 	return &world{t: t, log: log, store: st, plans: pl, mach: ma, m: m}
 }
 
@@ -441,19 +443,19 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 }
 
 // A rotated secret is re-delivered to the installed services its rotation
-// queued, once: the queue entry goes with the record of the new version,
-// and an entry with nothing to do (the service does not use the secret)
-// is dropped.
+// queued, once, each entry as its own request: the queue entry goes with
+// the record of the new version, and an entry with nothing to do (the
+// service does not use the secret) is dropped.
 func TestRedeliverRotatedSecret(t *testing.T) {
 	w := newWorld(t)
-	w.m.Internal = internal{}
+	w.m.Requests = direct{t, w.m}
 	s := spec("web")
 	s.Credentials = []svc.Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "old"})
 	w.put(svc.Record{Spec: spec("other"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "x"})
 	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "old"}
 	w.store.queue = map[port.Redelivery]bool{{Secret: "tok", Service: "web"}: true, {Secret: "tok", Service: "other"}: true, {Secret: "else", Service: "web"}: true}
-	if err := w.m.Redeliver(context.Background(), "tok"); err != nil {
+	if err := w.m.Resume(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.plans.plans) != 1 {
@@ -463,16 +465,40 @@ func TestRedeliverRotatedSecret(t *testing.T) {
 	if p := w.plans.plans[0]; p[1].Expect != "old" {
 		t.Fatalf("drop-in apply does not expect the installed digest: %+v", p[1])
 	}
-	if len(w.store.queue) != 1 || !w.store.queue[port.Redelivery{Secret: "else", Service: "web"}] {
+	if len(w.store.queue) != 0 {
 		t.Fatalf("queue after re-delivery %v", w.store.queue)
 	}
-	if err := w.m.Redeliver(context.Background(), "tok"); err != nil || len(w.plans.plans) != 1 {
+	if err := w.m.Resume(context.Background()); err != nil || len(w.plans.plans) != 1 {
 		t.Fatalf("repeat re-delivered again: %v, %d plans", err, len(w.plans.plans))
 	}
 }
 
-type internal struct{}
-
-func (internal) Internal(ctx context.Context, _, _, _ string, fn func(c *module.Call) error) error {
-	return fn(&module.Call{Ctx: ctx, RequestID: "internal"})
+// direct runs the module's own service.redeliver requests in place,
+// checking they are made as the rotation's principal.
+type direct struct {
+	t *testing.T
+	m *Module
 }
+
+func (d direct) Dispatch(ctx context.Context, caller module.Caller, id string, req api.Request, send func(api.Response) bool) {
+	if caller.Internal() != module.RotationPrincipal || req.Op != api.OpServiceRedeliver || id == "" {
+		d.t.Fatalf("re-delivery dispatched as %+v op %s id %q", caller, req.Op, id)
+	}
+	var p api.ServiceRedeliverParams
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		d.t.Fatal(err)
+	}
+	_, err := d.m.redeliverOne(&module.Call{Ctx: ctx, Caller: caller, RequestID: id, Params: &p})
+	var e *api.Error
+	if err != nil {
+		e = module.APIError(err)
+	}
+	send(api.Response{Error: e})
+}
+
+// ids numbers the module's own request ids.
+type ids struct{ n int }
+
+func (i *ids) New() string { i.n++; return "id-" + strconv.Itoa(i.n) }
+
+func (i *ids) Token() string { return i.New() }

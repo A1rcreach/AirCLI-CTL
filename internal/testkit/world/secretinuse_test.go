@@ -31,14 +31,17 @@ const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"
 
 // CTL layer: when re-delivering a rotated secret fails, the binding still
 // records version 1 as delivered and prune refuses to remove it; the
-// re-delivery stays queued, the next Settle delivers the current version
-// and prune then removes the old one.
+// re-delivery stays queued, the loop's next pass delivers the current
+// version and prune then removes the old one.
 func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 	w := New(t)
 	agentWithSecret(t, w)
 	w.Units.FailOn["agent.service"] = true
 	if err := w.As("alice", api.OpSecretRotate, api.SecretSetParams{Name: "agent/token", Value: []byte("second-value")}, nil); err != nil {
 		t.Fatalf("rotate with a failing re-delivery: %v", err)
+	}
+	if err := w.CTL.Redeliveries.Resume(context.Background()); err == nil {
+		t.Fatal("a failing re-delivery succeeded")
 	}
 	unit, _, _ := w.UnitFiles.Read("agent.service")
 	if !strings.Contains(string(unit), "secrets/agent/token/1.cred") {
@@ -56,12 +59,12 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 		t.Fatalf("after refused prune %+v", info)
 	}
 	w.Units.FailOn["agent.service"] = false
-	if _, err := w.CTL.Settle(context.Background(), 0); err != nil {
+	if err := w.CTL.Redeliveries.Resume(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	unit, _, _ = w.UnitFiles.Read("agent.service")
 	if !strings.Contains(string(unit), "secrets/agent/token/2.cred") {
-		t.Fatalf("settle did not resume the re-delivery:\n%s", unit)
+		t.Fatalf("the next pass did not resume the re-delivery:\n%s", unit)
 	}
 	var queued int
 	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {

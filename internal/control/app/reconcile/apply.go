@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -134,4 +135,27 @@ func verify(o api.ServiceObservation, action string) bool {
 	default:
 		return o.UnitFileState == "disabled"
 	}
+}
+
+// autoCorrect implements reconcile.correct (the reconciler's principal
+// only): the service is observed again and the corrections must still be
+// exactly what the auto policy permits; then they are the request's plan.
+func (m *Module) autoCorrect(c *module.Call) (any, error) {
+	p := c.Params.(*api.ReconcileCorrectParams)
+	subs, err := m.snapshot(c.Ctx, []string{p.Service})
+	if err != nil {
+		return nil, err
+	}
+	if len(subs) != 1 {
+		return nil, fault.New(fault.NotFound, "service %s is not reconciled", p.Service)
+	}
+	acts := actions(subs[0].drift, dr.PermitAuto)
+	if !slices.Equal(acts, p.Actions) {
+		return nil, fault.New(fault.Conflict, "service %s: the auto policy now permits %v, not %v", p.Service, acts, p.Actions)
+	}
+	if len(acts) == 0 {
+		return nil, fault.New(fault.Invalid, "service %s: no correction to apply", p.Service)
+	}
+	op, err := m.correct(c, "auto policy", fixOf(subs[0], acts))
+	return api.OpResult{OpID: op, Message: "service " + p.Service + " corrected: " + strings.Join(acts, ",")}, err
 }

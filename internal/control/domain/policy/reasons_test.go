@@ -59,7 +59,7 @@ func TestExplainReasons(t *testing.T) {
 	// the account words come from the authorizer's snapshot (authz), the
 	// internal principal's words from the authorizer too
 	for _, w := range ReasonCodes {
-		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountGone && w != ReasonUnreadable && w != ReasonAutoRenew && w != ReasonInternalOp {
+		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountGone && w != ReasonUnreadable && w != ReasonAutoRenew && w != ReasonAutoCorrect && w != ReasonSecretRotated && w != ReasonInternalOp {
 			t.Errorf("reason %s never given", w)
 		}
 	}

@@ -36,12 +36,18 @@ const (
 
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
-	OpSecretSet      Op = "secret.set"
-	OpSecretRotate   Op = "secret.rotate"
-	OpSecretList     Op = "secret.list"
-	OpSecretShow     Op = "secret.show"
-	OpSecretDelete   Op = "secret.delete"
-	OpSecretPrune    Op = "secret.prune"
+	// OpReconcileCorrect applies the automatic corrections of one service
+	// (the reconciler's own request, principal system:reconcile).
+	OpReconcileCorrect Op = "reconcile.correct"
+	// OpServiceRedeliver re-delivers a rotated secret to one service (the
+	// rotation's own request, principal system:secret-rotation).
+	OpServiceRedeliver Op = "service.redeliver"
+	OpSecretSet        Op = "secret.set"
+	OpSecretRotate     Op = "secret.rotate"
+	OpSecretList       Op = "secret.list"
+	OpSecretShow       Op = "secret.show"
+	OpSecretDelete     Op = "secret.delete"
+	OpSecretPrune      Op = "secret.prune"
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
 
@@ -212,9 +218,11 @@ var Ops = map[Op]Spec{
 	OpSecretDelete: {New: p[NameParams]()},
 	OpSecretPrune:  {New: p[NameParams]()},
 
-	OpReconcilePlan:   {New: p[ReconcilePlanParams]()},
-	OpReconcileApply:  {New: p[ReconcileApplyParams]()},
-	OpReconcileStatus: {New: p[ReconcilePlanParams]()},
+	OpReconcilePlan:    {New: p[ReconcilePlanParams]()},
+	OpReconcileApply:   {New: p[ReconcileApplyParams]()},
+	OpReconcileCorrect: {New: p[ReconcileCorrectParams]()},
+	OpServiceRedeliver: {New: p[ServiceRedeliverParams]()},
+	OpReconcileStatus:  {New: p[ReconcilePlanParams]()},
 
 	OpNotifyList:    {New: p[NotifyListParams]()},
 	OpNotifyCount:   {New: p[Empty]()},
@@ -456,6 +464,19 @@ type ReconcilePlanParams struct {
 
 type ReconcileApplyParams struct {
 	PlanID string `json:"plan_id"`
+}
+
+// ReconcileCorrectParams names the service and the corrections the pass
+// chose (they must still be what the auto policy permits).
+type ReconcileCorrectParams struct {
+	Service string   `json:"service"`
+	Actions []string `json:"actions"`
+}
+
+// ServiceRedeliverParams names the queued re-delivery.
+type ServiceRedeliverParams struct {
+	Service string `json:"service"`
+	Secret  string `json:"secret"`
 }
 
 type ApproveRunAsParams struct {

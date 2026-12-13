@@ -92,22 +92,43 @@ var _ port.UnitOfWork[Repo] = (*snapshot)(nil)
 func TestInternalPrincipal(t *testing.T) {
 	s := &snapshot{t: t}
 	p := &Policy{Store: s}
-	in := module.InternalCaller(module.RenewPrincipal)
-	d, _, err := p.Explain(context.Background(), in, api.OpCertRenew, policy.LinkOnly, policy.Resource{})
-	if err != nil || !d.Allow || d.ReasonCode != policy.ReasonAutoRenew || s.reads != 0 {
-		t.Fatalf("renewal: %+v %v reads=%d", d, err, s.reads)
+	own := map[string]struct {
+		op   api.Op
+		code string
+	}{
+		module.RenewPrincipal:     {api.OpCertRenew, policy.ReasonAutoRenew},
+		module.ReconcilePrincipal: {api.OpReconcileCorrect, policy.ReasonAutoCorrect},
+		module.RotationPrincipal:  {api.OpServiceRedeliver, policy.ReasonSecretRotated},
 	}
-	for _, op := range []api.Op{api.OpCertDelete, api.OpCertACME, api.OpCertImport, api.OpUserList, api.OpPolicyShow} {
-		if d, _, err := p.Explain(context.Background(), in, op, policy.AdminOnly, policy.Resource{}); err != nil || d.Allow || d.ReasonCode != policy.ReasonInternalOp {
-			t.Errorf("%s: %+v %v", op, d, err)
+	for principal, want := range own {
+		in := module.InternalCaller(principal)
+		d, _, err := p.Explain(context.Background(), in, want.op, policy.LinkOnly, policy.Resource{})
+		if err != nil || !d.Allow || d.ReasonCode != want.code || d.Rule != "internal:"+principal {
+			t.Fatalf("%s %s: %+v %v", principal, want.op, d, err)
+		}
+		// every other operation, the other principals' included, is denied
+		for op := range api.Ops {
+			if op == want.op {
+				continue
+			}
+			if d, _, err := p.Explain(context.Background(), in, op, policy.AdminOnly, policy.Resource{}); err != nil || d.Allow || d.ReasonCode != policy.ReasonInternalOp {
+				t.Errorf("%s ran %s: %+v %v", principal, op, d, err)
+			}
+		}
+		fake := module.Caller{User: principal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
+		if fake.Internal() != "" {
+			t.Fatal("a caller literal carries an internal principal")
 		}
 	}
-	fake := module.Caller{User: module.RenewPrincipal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
-	if fake.Internal() != "" {
-		t.Fatal("a caller literal carries an internal principal")
+	if s.reads != 0 {
+		t.Fatalf("an internal decision read the store %d times", s.reads)
+	}
+	if d, _, err := p.Explain(context.Background(), module.InternalCaller("system:other"), api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+		t.Fatalf("an unknown principal: %+v %v", d, err)
 	}
 	s.gone = true
-	if d, _, err := p.Explain(context.Background(), fake, api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+	fake := module.Caller{User: module.ReconcilePrincipal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
+	if d, _, err := p.Explain(context.Background(), fake, api.OpReconcileCorrect, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
 		t.Fatalf("a caller named like the principal: %+v %v", d, err)
 	}
 }

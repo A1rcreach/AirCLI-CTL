@@ -155,7 +155,7 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 	recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
 	mine := map[string]bool{}
 	for _, d := range recs {
-		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.Via == "internal:reconciler" && strings.Contains(d.Reason, "service r1:") {
+		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && d.Via == "internal" && d.ReasonCode == "auto-correct" && strings.Contains(d.Reason, "(service r1)") {
 			mine[d.RequestID] = true
 		}
 	}

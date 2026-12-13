@@ -45,7 +45,10 @@ func run(d *dispatch.Dispatcher, ctx context.Context, c module.Caller, id string
 	return last
 }
 
-type probe struct{ runs int }
+type probe struct {
+	runs int
+	nest func(ctx context.Context) // run by the handler for the name "nest"
+}
 
 // The probe borrows two operations of the API table (the dispatcher only
 // knows those): a read and a write taking a name.
@@ -58,6 +61,9 @@ func (p *probe) Name() string { return "probe" }
 func (p *probe) Ops() []module.OpDef {
 	h := func(c *module.Call) (any, error) {
 		p.runs++
+		if c.Params.(*api.NameParams).Name == "nest" && p.nest != nil {
+			p.nest(c.Ctx)
+		}
 		if c.Params.(*api.NameParams).Name == "missing" {
 			return nil, fault.New(fault.NotFound, "no such thing")
 		}
@@ -199,5 +205,40 @@ func openTamper(t *testing.T, log *audit.Log, seq int64) error {
 func TestOpsDuplicate(t *testing.T) {
 	if _, err := wiring.Ops(&probe{}, &probe{}); err == nil {
 		t.Error("an operation defined twice was accepted")
+	}
+}
+
+// A request is never dispatched inside another: a handler's context
+// carries its request, and Dispatch refuses one that does (AIR-INTERNAL)
+// before any audit record or handler (two write transactions, nested
+// audit records and a wait on itself in one request). Work of its own a
+// request queues; a loop dispatches it afterwards.
+func TestNestedDispatchRefused(t *testing.T) {
+	d, p, log := setup(t, openDB(t))
+	var inner *api.Error
+	p.nest = func(ctx context.Context) {
+		inner = run(d, ctx, module.Caller{User: "alice", Via: "cli"}, "inner", req(probeRead, `{"name":"x"}`)).Error
+	}
+	res := run(d, context.Background(), module.Caller{User: "alice", Via: "cli"}, "outer", req(probeWrite, `{"name":"nest"}`))
+	if !res.OK {
+		t.Fatalf("outer request: %+v", res)
+	}
+	if inner == nil || inner.Code != api.CodeInternal {
+		t.Fatalf("nested dispatch: %+v", inner)
+	}
+	if p.runs != 1 {
+		t.Fatalf("handler runs %d, want 1 (only the outer request)", p.runs)
+	}
+	recs, err := log.Recent(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recs {
+		if r.RequestID == "inner" {
+			t.Fatalf("the nested request left an audit record: %+v", r)
+		}
+	}
+	if len(recs) != 2 {
+		t.Fatalf("audit records %d, want the outer intent and result", len(recs))
 	}
 }

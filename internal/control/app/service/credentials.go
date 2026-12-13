@@ -3,31 +3,67 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
-// redeliverOp names a re-delivery in the authorization audit.
-const redeliverOp = "service.redeliver"
+// RedeliverEvery is the fallback period of the re-delivery loop: a queued
+// re-delivery that failed is retried at the latest this long after.
+const RedeliverEvery = 5 * time.Minute
 
-// Redeliver re-delivers a rotated secret: every re-delivery its rotation
-// queued (port.Redelivery) runs, one plan per installed service whose
-// credentials reference it — airctl's drop-in rendered on the current
-// version, and a restart when the service runs. The queue entry goes in
-// the transaction recording the service on the new version, so a
-// re-delivery cut short by a crash is resumed (Resume, at start and at
-// every Settle). A service already on the current version, no longer
-// referencing the secret, or no longer covered by its approval only
-// loses its entry (reconcile reports a stale drop-in of the last).
-func (m *Module) Redeliver(ctx context.Context, secret string) error {
-	return m.resume(ctx, func(r port.Redelivery) bool { return r.Secret == secret })
+// The re-delivery of rotated secrets: a rotation queues one entry per
+// bound service (port.Redelivery) in its own write transaction and wakes
+// the loop (Wake) after it committed; the loop (Run) runs every queued
+// entry as its own request — service.redeliver as system:secret-rotation
+// through the dispatcher — never inside the rotation's request. Each
+// renders airctl's drop-in on the current version, in one plan with a
+// restart when the service runs; the entry goes in the transaction
+// recording the service on the new version, so one cut short by a crash
+// stays queued. A service already on the current version, no longer
+// referencing the secret, or no longer covered by its approval only loses
+// its entry (reconcile reports a stale drop-in of the last).
+
+func (m *Module) wakes() chan struct{} {
+	m.once.Do(func() { m.wake = make(chan struct{}, 1) })
+	return m.wake
 }
 
-// Resume runs every queued re-delivery.
+// Wake asks the loop for a pass soon (a rotation committed, or the
+// settlement of the previous run finished); wakes arriving while one is
+// pending are merged. It never blocks and never runs a request itself.
+func (m *Module) Wake() {
+	select {
+	case m.wakes() <- struct{}{}:
+	default:
+	}
+}
+
+// Run is the re-delivery loop: a pass of every queued re-delivery
+// (Resume) after every wake and when RedeliverEvery passes without one,
+// until ctx ends. Its context is the loop's, carrying no request.
+func (m *Module) Run(ctx context.Context) {
+	for {
+		t := time.NewTimer(RedeliverEvery)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		case <-m.wakes():
+			t.Stop()
+		}
+		_ = m.Resume(ctx) // a failed entry stays queued for the next pass
+	}
+}
+
+// Resume runs every queued re-delivery, each as its own request.
 func (m *Module) Resume(ctx context.Context) error {
 	return m.resume(ctx, func(port.Redelivery) bool { return true })
 }
@@ -38,34 +74,69 @@ func (m *Module) resume(ctx context.Context, want func(port.Redelivery) bool) er
 		var err error
 		rows, err = tx.ListRedeliveries()
 		return err
-	}); err != nil || len(rows) == 0 {
+	}); err != nil {
 		return err
-	}
-	recs, apps, err := m.records(ctx)
-	if err != nil {
-		return err
-	}
-	ops, _, err := m.ops(ctx)
-	if err != nil {
-		return err
-	}
-	byName := map[string]svc.Record{}
-	for _, r := range recs {
-		byName[r.Name()] = r
 	}
 	var errs []error
 	for _, r := range rows {
 		if !want(r) {
 			continue
 		}
-		rec, ok := byName[r.Service]
-		if !ok || !rec.Installed || rec.Origin == svc.OriginRegistered || !references(rec.Spec, r.Secret) || approved(rec, apps[rec.Name()], ops) != nil {
-			errs = append(errs, m.dequeue(ctx, r))
-			continue
-		}
-		errs = append(errs, m.redeliver(ctx, rec, r))
+		// a fresh request id: the request decides again from the record and
+		// the rendered drop-in (already on the current version: only the
+		// entry goes), so a rerun after a crash repeats nothing, and a
+		// deterministic id would block the retry of a plan that rolled back
+		errs = append(errs, module.Internal(ctx, m.Requests, module.InternalCaller(module.RotationPrincipal), m.Env.IDs.New(), api.OpServiceRedeliver,
+			api.ServiceRedeliverParams{Service: r.Service, Secret: r.Secret}))
 	}
 	return errors.Join(errs...)
+}
+
+// redeliverOne implements service.redeliver (the rotation's principal
+// only): the queued entry's service gets the drop-in rendered on the
+// secret's current version in one plan, or, with nothing to do (not
+// installed, registered, no longer referencing the secret, no longer
+// approved, already current), only loses the entry.
+func (m *Module) redeliverOne(c *module.Call) (any, error) {
+	p := c.Params.(*api.ServiceRedeliverParams)
+	var rows []port.Redelivery
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		var err error
+		rows, err = tx.ListRedeliveries()
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(rows, func(r port.Redelivery) bool { return r.Service == p.Service && r.Secret == p.Secret })
+	if i < 0 {
+		return nil, fault.New(fault.NotFound, "no re-delivery of secret %s to service %s is queued", p.Secret, p.Service)
+	}
+	r := rows[i]
+	recs, apps, err := m.records(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	ops, _, err := m.ops(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	ri := slices.IndexFunc(recs, func(x svc.Record) bool { return x.Name() == r.Service })
+	if ri < 0 {
+		return m.drop(c, r)
+	}
+	rec := recs[ri]
+	if !rec.Installed || rec.Origin == svc.OriginRegistered || !references(rec.Spec, r.Secret) || approved(rec, apps[rec.Name()], ops) != nil {
+		return m.drop(c, r)
+	}
+	return m.redeliver(c, rec, r)
+}
+
+// drop answers a re-delivery with nothing to do: its entry goes.
+func (m *Module) drop(c *module.Call, r port.Redelivery) (any, error) {
+	if err := m.dequeue(c.Ctx, r); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "service " + r.Service + ": nothing to re-deliver for secret " + r.Secret}, nil
 }
 
 // dequeue drops a re-delivery that has nothing to do.
@@ -82,16 +153,16 @@ func references(s svc.Spec, secret string) bool {
 	return false
 }
 
-func (m *Module) redeliver(ctx context.Context, rec svc.Record, r port.Redelivery) error {
+func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (any, error) {
 	secret := r.Secret
-	art, delivered, err := m.render(ctx, rec.Spec)
+	art, delivered, err := m.render(c.Ctx, rec.Spec)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if art.Digest == rec.ArtifactDigest {
-		return m.dequeue(ctx, r)
+		return m.drop(c, r)
 	}
-	return m.Internal.Internal(ctx, "secret-rotation", redeliverOp, "secret "+secret+" rotated (service "+rec.Name()+")", func(c *module.Call) error {
+	err = func() error {
 		before, err := m.observe(c.Ctx, rec.Name(), false)
 		if err != nil {
 			return err
@@ -109,5 +180,9 @@ func (m *Module) redeliver(ctx context.Context, rec svc.Record, r port.Redeliver
 		next.Delivered = delivered
 		_, err = m.putDone(c, next, rec.Revision, &r, event{api.EventServiceRedelivered, rec.Name(), secret}, nil, after)
 		return err
-	})
+	}()
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "secret " + secret + " re-delivered to service " + rec.Name()}, nil
 }

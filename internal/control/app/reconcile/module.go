@@ -51,12 +51,6 @@ type Plans interface {
 	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
 }
 
-// Internal runs one of the control plane's own actions with its two audit
-// records (control/app/dispatch.Dispatcher.Internal).
-type Internal interface {
-	Internal(ctx context.Context, who, op, reason string, fn func(c *module.Call) error) error
-}
-
 // Settings reads a run-time setting (control/app/settings).
 type Settings interface {
 	Int(ctx context.Context, key setting.Key) (int64, error)
@@ -79,7 +73,7 @@ type Module struct {
 	Services Services
 	Machine  Machine
 	Planner  Plans
-	Internal Internal
+	Requests module.Requests
 	Notifier Notifier
 	Events   Events
 	Settings Settings
@@ -106,6 +100,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpReconcilePlan, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
 		{Op: api.OpReconcileStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
 		{Op: api.OpReconcileApply, Class: policy.ServiceOp, Effect: module.Write, Confirm: module.ConfirmClick, Resource: m.planResource, Handler: m.apply},
+		{Op: api.OpReconcileCorrect, Class: policy.LinkOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 
@@ -146,4 +141,10 @@ func (m *Module) logErr(msg string, args ...any) {
 	if m.Log != nil {
 		m.Log.Error(msg, args...)
 	}
+}
+
+// correctResource names the service an automatic correction is about (the
+// audit's reason names it; the principal's rule needs no facts).
+func correctResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	return policy.Resource{Kind: policy.Service, Name: params.(*api.ReconcileCorrectParams).Service}, nil
 }

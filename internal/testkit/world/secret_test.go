@@ -106,6 +106,12 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	if err := w.As("alice", api.OpSecretRotate, api.SecretSetParams{Name: "agent/token", Value: append([]byte{}, second...)}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if unit, _, _ := w.UnitFiles.Read("agent.service"); !strings.Contains(string(unit), "secrets/agent/token/1.cred") {
+		t.Fatalf("the rotation request re-delivered itself:\n%s", unit)
+	}
+	if err := w.CTL.Redeliveries.Resume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	unit, _, _ = w.UnitFiles.Read("agent.service")
 	if !strings.Contains(string(unit), "secrets/agent/token/2.cred") {
 		t.Fatalf("rotation did not redeliver:\n%s", unit)

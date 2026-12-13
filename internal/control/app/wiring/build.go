@@ -102,12 +102,12 @@ type App struct {
 	Challenges *cert.Challenges
 	// Cert scans the site certificates hourly (Run): expiry notices and
 	// automatic ACME renewal.
-	Cert   *cert.Module
-	link   machine.Link
-	finish map[string]module.Finisher // the Finisher of each pending change kind
-	// services resumes the re-deliveries rotations queued (Settle)
-	services *service.Module
-	log      *slog.Logger
+	Cert *cert.Module
+	// Redeliveries is the re-delivery loop of rotated secrets (Run).
+	Redeliveries *service.Module
+	link         machine.Link
+	finish       map[string]module.Finisher // the Finisher of each pending change kind
+	log          *slog.Logger
 }
 
 // Head is the newest seq of the audit chain (0 when empty).
@@ -140,18 +140,15 @@ func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 
 // Settle writes the missing audit results of the requests a previous run
 // of the CTL service left open (intent at or below upTo, the chain head
-// when this run started); it returns how many are still open. Then it
-// resumes the queued re-deliveries of rotated secrets (a failure stays
-// queued for the next Settle and is only logged).
+// when this run started); it returns how many are still open. Once none
+// is, it wakes the re-delivery loop, so the entries queued before are
+// resumed on settled records.
 func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
 	open, err := machine.Settle(ctx, a.Audit, a.link, a.Planner.Pending, a.finish, upTo)
-	if err != nil {
-		return open, err
+	if err == nil && open == 0 {
+		a.Redeliveries.Wake()
 	}
-	if rerr := a.services.Resume(ctx); rerr != nil && a.log != nil {
-		a.log.Warn("queued re-deliveries not done yet", "err", rerr)
-	}
-	return open, nil
+	return open, err
 }
 
 // Build assembles the control plane (the composition root of its use
@@ -176,15 +173,15 @@ func Build(d Deps) (*App, error) {
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
-	disp := &dispatch.Dispatcher{Authz: az, Audit: log, IDs: d.IDs,
+	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
-	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Internal: disp}
+	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		Notifier: note, Redeliver: svcs}
 	accts := &account.Module{Env: env, Store: View(d.Store, func(tx port.Tx) account.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Unbind: id, Keys: keys}
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
-		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Internal: disp,
+		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Requests: disp,
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
 	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon,
 		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
@@ -205,7 +202,7 @@ func Build(d Deps) (*App, error) {
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs}, services: svcs, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs}, Redeliveries: svcs, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

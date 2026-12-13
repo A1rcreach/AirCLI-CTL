@@ -108,7 +108,11 @@ var (
 var internalOps = map[string]struct {
 	op   api.Op
 	code string
-}{module.RenewPrincipal: {api.OpCertRenew, policy.ReasonAutoRenew}}
+}{
+	module.RenewPrincipal:     {api.OpCertRenew, policy.ReasonAutoRenew},
+	module.ReconcilePrincipal: {api.OpReconcileCorrect, policy.ReasonAutoCorrect},
+	module.RotationPrincipal:  {api.OpServiceRedeliver, policy.ReasonSecretRotated},
+}
 
 // internal decides a request of an internal principal: its own operation
 // is allowed, everything else denied; no account or role is read.

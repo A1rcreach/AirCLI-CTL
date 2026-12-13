@@ -208,7 +208,7 @@ app/dispatch.Handle（守护进程）
 | `app/metrics`（规划） | `metrics.*` | — |
 | `app/plugin`（规划） | `plugin.*` | plugins |
 
-op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外只有 `notify.read_all`（`notify read --all`）和内部 op `reconcile.correct`。
+op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外见 `internal/cli/ops_test.go` 的 `opNames`：`notify.read_all`（`notify read --all`）、协议端点，以及三个内部主体各自的操作 `cert.renew`、`reconcile.correct`、`service.redeliver`（类别 `LinkOnly`，没有命令）。
 
 ---
 

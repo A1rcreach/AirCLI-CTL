@@ -25,6 +25,10 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpSystemCertKeygen: true,
 	// the CTL service's background renewal (principal system:cert-renew)
 	api.OpCertRenew: true,
+	// the reconciler's automatic correction (principal system:reconcile)
+	api.OpReconcileCorrect: true,
+	// the re-delivery after a secret rotation (principal system:secret-rotation)
+	api.OpServiceRedeliver: true,
 	// the CTL service asks for the promotion after resealing at its start
 	api.OpSystemCTLRekeyPromote: true}
 

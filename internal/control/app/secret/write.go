@@ -89,10 +89,8 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 			Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + or(strings.Join(services, ", "), "(none)"),
 			Audience: dn.Audience{Kind: dn.Admins}}, "")
 	}
-	msg := fmt.Sprintf("secret %s rotated to version %d; %s re-delivered; prune the old version with secret prune", p.Name, next, plural(len(services), "bound service"))
-	if err := m.Redeliver.Redeliver(c.Ctx, p.Name); err != nil {
-		msg = fmt.Sprintf("secret %s rotated to version %d, but re-delivering it failed (%v): the services keep the old version, which prune keeps until they run on the new one; the re-delivery is retried at every settle", p.Name, next, err)
-	}
+	m.Redeliver.Wake()
+	msg := fmt.Sprintf("secret %s rotated to version %d; re-delivery to %s queued (each service keeps the old version until it runs on the new one); prune the old version with secret prune afterwards", p.Name, next, plural(len(services), "bound service"))
 	return api.OpResult{OpID: st.OpID, Message: msg}, nil
 }
 

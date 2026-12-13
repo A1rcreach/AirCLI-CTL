@@ -156,6 +156,7 @@
 | `policy.role.show` | admin-only |  | `{name}` |
 | `policy.show` | admin-only |  | `{}` |
 | `reconcile.apply` | service-op | 写 | `{plan_id}` |
+| `reconcile.correct` | link-only | 写 | `{service, actions}` |
 | `reconcile.plan` | public-read |  | `{services}` |
 | `reconcile.status` | public-read |  | `{services}` |
 | `secret.delete` | admin-only | 写 | `{name}` |
@@ -174,6 +175,7 @@
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | public-read |  | `{all}` |
 | `service.logs` | public-read |  | `{name, lines}` |
+| `service.redeliver` | link-only | 写 | `{service, secret}` |
 | `service.register` | admin-only | 写 | `{name, kind, backend, unit, run, ports, paths, containers, external_deps, note}` |
 | `service.restart` | service-op | 写 | `{name}` |
 | `service.run_as.approve` | admin-only | 写 | `{name, user, group, reason}` |

@@ -62,9 +62,15 @@ var thirdParty = map[string][]string{
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 }
 
-// internalCallers may construct an internal principal
-// (control/app/module.InternalCaller): the automatic certificate renewal.
-var internalCallers = map[string]bool{"internal/control/app/cert": true}
+// internalCallers is the one package that may construct each internal
+// principal (control/app/module.InternalCaller with the principal's
+// constant): its own background code. No entry may make one, and no
+// package another's.
+var internalCallers = map[string]string{
+	"RenewPrincipal":     "internal/control/app/cert",
+	"ReconcilePrincipal": "internal/control/app/reconcile",
+	"RotationPrincipal":  "internal/control/app/service",
+}
 
 // credsOpeners may call port.Creds.Open: the link CA (the daemon's own
 // key), the adapter and the fake that implement it.
@@ -313,8 +319,10 @@ func checkFile(rel string, f *ast.File) []Violation {
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
 				add("policy-entry", "only control/app/authz may call Evaluate (single policy entry)")
 			}
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !internalCallers[pkg] && !isTest {
-				add("internal-caller", "only the background code of control/app/cert makes an internal principal (module.InternalCaller); no entry may")
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !isTest {
+				if name := principalArg(x); internalCallers[name] != pkg {
+					add("internal-caller", "module.InternalCaller("+name+") outside its own package: each internal principal is made only by its purpose's background code (cert renews, reconcile corrects, service re-delivers), never by an entry")
+				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] {
 				add("creds-open", "only internal/app/linkca opens a sealed credential (port.Creds.Open): the link CA key")
@@ -391,4 +399,20 @@ func checkDocs(root string) ([]Violation, error) {
 		}
 	}
 	return out, nil
+}
+
+// principalArg is the principal constant InternalCaller is called with
+// (module.XPrincipal), or "" when it is not one.
+func principalArg(c *ast.CallExpr) string {
+	if len(c.Args) != 1 {
+		return ""
+	}
+	if sel, ok := c.Args[0].(*ast.SelectorExpr); ok {
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == "module" {
+			if _, known := internalCallers[sel.Sel.Name]; known {
+				return sel.Sel.Name
+			}
+		}
+	}
+	return ""
 }

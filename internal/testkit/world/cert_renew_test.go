@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,9 +58,14 @@ func ctlCount(t *testing.T, w *World, q string, args ...any) int {
 // renewAs runs cert.renew as the renewal principal under requestID, as
 // the scan does (a crash rerun uses the same id).
 func renewAs(w *World, requestID string, op api.Op, params any) *api.Error {
+	return internalAs(w, module.RenewPrincipal, requestID, op, params)
+}
+
+// internalAs dispatches op as the internal principal.
+func internalAs(w *World, principal, requestID string, op api.Op, params any) *api.Error {
 	raw, _ := json.Marshal(params)
 	var out *api.Error
-	w.CTL.Dispatcher.Dispatch(context.Background(), module.InternalCaller(module.RenewPrincipal), requestID, api.Request{ID: "t", Op: op, Params: raw},
+	w.CTL.Dispatcher.Dispatch(context.Background(), module.InternalCaller(principal), requestID, api.Request{ID: "t", Op: op, Params: raw},
 		func(r api.Response) bool { out = r.Error; return true })
 	return out
 }
@@ -170,27 +176,41 @@ func TestExpiryNotice(t *testing.T) {
 	}
 }
 
-// The renewal principal runs cert.renew and nothing else; no account,
-// not even an administrator, runs cert.renew.
-func TestRenewPrincipalOnlyRenews(t *testing.T) {
+// Each internal principal runs its one operation and nothing else, the
+// other principals' operations included: through the real dispatcher every
+// other request is denied (audited with internal-op) before its handler;
+// and no account, an administrator included, runs a principal's operation.
+func TestInternalPrincipalsOnlyOwnOp(t *testing.T) {
 	w, _ := renewWorld(t)
 	w.Must("alice", api.OpCertACME, api.CertACMEParams{Name: "web", Domains: []string{"web.example.org"}}, nil)
-	for _, c := range []struct {
+	type req struct {
 		op     api.Op
 		params any
-	}{
-		{api.OpCertDelete, api.NameParams{Name: "web"}},
-		{api.OpCertACME, api.CertACMEParams{Name: "web2", Domains: []string{"web2.example.org"}}},
-		{api.OpUserList, struct{}{}},
-	} {
-		if err := renewAs(w, "renew-misuse-"+string(c.op), c.op, c.params); err == nil || err.Code != api.CodeDenied {
-			t.Errorf("%s as the renewal principal: %v", c.op, err)
+	}
+	renew := req{api.OpCertRenew, api.NameParams{Name: "web"}}
+	correct := req{api.OpReconcileCorrect, api.ReconcileCorrectParams{Service: "web", Actions: []string{"start"}}}
+	redeliver := req{api.OpServiceRedeliver, api.ServiceRedeliverParams{Service: "web", Secret: "tok"}}
+	others := []req{{api.OpCertDelete, api.NameParams{Name: "web"}}, {api.OpUserList, struct{}{}},
+		{api.OpCertACME, api.CertACMEParams{Name: "web2", Domains: []string{"web2.example.org"}}}}
+	own := map[string]req{module.RenewPrincipal: renew, module.ReconcilePrincipal: correct, module.RotationPrincipal: redeliver}
+	for principal, mine := range own {
+		denied := 0
+		for _, c := range append(others, renew, correct, redeliver) {
+			if c.op == mine.op {
+				continue
+			}
+			if err := internalAs(w, principal, "misuse-"+strings.ReplaceAll(principal, ":", "-")+"-"+string(c.op), c.op, c.params); err == nil || err.Code != api.CodeDenied {
+				t.Errorf("%s as %s: %v", c.op, principal, err)
+			}
+			denied++
+		}
+		if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE user=? AND decision='deny' AND reason_code='internal-op'", principal); n != denied {
+			t.Fatalf("%s: denied intents %d, want %d", principal, n, denied)
 		}
 	}
-	if err := w.As("alice", api.OpCertRenew, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
-		t.Fatalf("an administrator ran cert.renew: %v", err)
-	}
-	if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE user=? AND decision='deny' AND reason_code='internal-op'", module.RenewPrincipal); n != 3 {
-		t.Fatalf("denied intents %d", n)
+	for _, c := range []req{renew, correct, redeliver} {
+		if err := w.As("alice", c.op, c.params, nil); Code(err) != api.CodeDenied {
+			t.Fatalf("an administrator ran %s: %v", c.op, err)
+		}
 	}
 }

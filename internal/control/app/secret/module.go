@@ -59,13 +59,13 @@ type Notifier interface {
 	Notify(ctx context.Context, d dn.Draft, eventKey string) error
 }
 
-// Redeliverer re-delivers a rotated secret to the installed services
-// whose credentials reference it (control/app/service): one plan per
-// service, after the rotation committed. A failed re-delivery leaves the
-// service on the old version, which then stays (prune keeps it) and
+// Redeliveries is the re-delivery loop of control/app/service: after a
+// rotation committed its queued entries, Wake has the loop run them, each
+// as its own request (never inside the rotation's). Until one succeeds the
+// service keeps the old version, which then stays (prune keeps it) and
 // reconcile reports the drop-in as stale.
-type Redeliverer interface {
-	Redeliver(ctx context.Context, secret string) error
+type Redeliveries interface {
+	Wake()
 }
 
 // Module is the secret module of the control plane.
@@ -76,7 +76,7 @@ type Module struct {
 	Machine   Machine
 	Events    Events
 	Notifier  Notifier
-	Redeliver Redeliverer
+	Redeliver Redeliveries
 }
 
 // Name is the module name.

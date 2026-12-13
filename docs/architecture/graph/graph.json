@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 10,
-      "loc": 4135
+      "loc": 4159
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3623
+      "loc": 3644
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 21,
-      "loc": 4623
+      "loc": 4625
     },
     {
       "level": 2,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 18725
+      "loc": 18826
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1042
+      "loc": 1043
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 897,
+      "loc": 898,
       "testLoc": 454,
       "files": [
         {
@@ -137,7 +137,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 121
+          "loc": 122
         },
         {
           "name": "daemon.go",
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2829,
+      "loc": 2850,
       "testLoc": 135,
       "files": [
         {
@@ -741,7 +741,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1334
+          "loc": 1355
         },
         {
           "name": "plan.go",
@@ -1283,12 +1283,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 624,
-      "testLoc": 546,
+      "loc": 648,
+      "testLoc": 548,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 394
+          "loc": 418
         },
         {
           "name": "layers.go",
@@ -1336,7 +1336,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 2473,
-      "testLoc": 138,
+      "testLoc": 142,
       "files": [
         {
           "name": "cert.go",
@@ -1668,12 +1668,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the versions in effect of the roles the caller holds (their union).",
-      "loc": 122,
-      "testLoc": 113,
+      "loc": 126,
+      "testLoc": 134,
       "files": [
         {
           "name": "authz.go",
-          "loc": 122
+          "loc": 126
         }
       ],
       "imports": 6,
@@ -1690,7 +1690,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 765,
+      "loc": 747,
       "testLoc": 0,
       "files": [
         {
@@ -1699,11 +1699,11 @@
         },
         {
           "name": "cert.go",
-          "loc": 168
+          "loc": 163
         },
         {
           "name": "renew.go",
-          "loc": 163
+          "loc": 150
         },
         {
           "name": "site.go",
@@ -1724,12 +1724,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 414,
+      "loc": 396,
       "testLoc": 0,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 328
+          "loc": 310
         },
         {
           "name": "explain.go",
@@ -1872,7 +1872,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 197,
+      "loc": 231,
       "testLoc": 0,
       "files": [
         {
@@ -1885,7 +1885,7 @@
         },
         {
           "name": "module.go",
-          "loc": 163
+          "loc": 197
         }
       ],
       "imports": 4,
@@ -1968,20 +1968,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 896,
+      "loc": 920,
       "testLoc": 0,
       "files": [
         {
           "name": "apply.go",
-          "loc": 137
+          "loc": 161
         },
         {
           "name": "loop.go",
-          "loc": 242
+          "loc": 241
         },
         {
           "name": "module.go",
-          "loc": 149
+          "loc": 150
         },
         {
           "name": "observe.go",
@@ -2014,7 +2014,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package secret is the CTL service's secret module.",
-      "loc": 500,
+      "loc": 498,
       "testLoc": 0,
       "files": [
         {
@@ -2027,7 +2027,7 @@
         },
         {
           "name": "write.go",
-          "loc": 172
+          "loc": 170
         }
       ],
       "imports": 8,
@@ -2044,8 +2044,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1700,
-      "testLoc": 478,
+      "loc": 1780,
+      "testLoc": 504,
       "files": [
         {
           "name": "approval.go",
@@ -2057,7 +2057,7 @@
         },
         {
           "name": "credentials.go",
-          "loc": 113
+          "loc": 188
         },
         {
           "name": "lifecycle.go",
@@ -2065,7 +2065,7 @@
         },
         {
           "name": "module.go",
-          "loc": 300
+          "loc": 305
         },
         {
           "name": "query.go",
@@ -2164,12 +2164,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 335,
+      "loc": 332,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 237
+          "loc": 234
         },
         {
           "name": "classes.go",
@@ -2338,12 +2338,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 570,
+      "loc": 572,
       "testLoc": 328,
       "files": [
         {
           "name": "access.go",
-          "loc": 337
+          "loc": 339
         },
         {
           "name": "change.go",
@@ -3530,7 +3530,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 587,
-      "testLoc": 5480,
+      "testLoc": 5510,
       "files": [
         {
           "name": "world.go",
@@ -5684,8 +5684,8 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 46087,
-    "testLoc": 15415,
+    "loc": 46236,
+    "testLoc": 15498,
     "edges": 521,
     "violations": 0,
     "unassigned": 0

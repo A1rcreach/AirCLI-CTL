@@ -532,7 +532,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 ### 4.4 触发与节奏
 
 - **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.apply`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired/installed/uninstalled/registered/adopted/start/stop/restart/enable/disable/backup/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.3 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
-- **密钥轮换的重投递**：rotate 在提交事务里写待重投递记录，提交后调用服务模块的 `Redeliver`，CTL 启动与 Settle 时 `Resume` 补发（同在 CTL 服务，不经事件 feed）：对引用该密钥、已安装的服务各发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
+- **密钥轮换的重投递**：rotate 只在自己的那个写事务里写待重投递记录，提交后唤醒服务模块的重投递循环（`Wake`，不阻塞、不发请求）；循环（`service.Module.Run`，CTL 服务启动的后台 goroutine）在被唤醒、上一次运行留下的请求全部结算完（Settle 结束时唤醒）以及每 5 分钟兜底时逐项处理（同在 CTL 服务，不经事件 feed）。不允许在一个请求里分派另一个请求：`Dispatch` 发现上下文里已有请求就以 AIR-INTERNAL 拒绝，不写审计、不进处理函数（`TestNestedDispatchRefused`）。对每条待重投递记录，内部主体 `system:secret-rotation` 经 `Dispatch` 发一个 `service.redeliver {service, secret}` 请求（`reason_code` `secret-rotated`，请求号每次新取，理由同自动纠正：处理函数从记录和重新渲染的 drop-in 判断，已在当前版本只删记录，重放不会重复投递）。处理函数对引用该密钥、已安装且批准仍有效的服务发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
 
 ### 4.5 一次核对
@@ -545,7 +545,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 ### 4.6 纠正与审计
 
 - 一次请求的所有纠正合成**一个 plan**，在请求自己的幂等键（`ctl:<request id>`）下发出，守护进程整组执行或整组回滚；提交后经 `state.service` 复核，未收敛只报 `reconcile.failed`（plan 已提交，不再回滚），收敛则发 `reconcile.corrected`。
-- 自动纠正不是操作，是 CTL 服务自己的动作：`Dispatcher.Internal` 写授权审计的 intent（`via=internal:reconciler`、规则 `builtin:reconciler`、op 名 `reconcile.correct`、理由含服务与动作）与 result（`exec_seq` = 守护进程审计里该 plan.apply 请求那条记录的 seq）。CTL 服务在两条之间停止时，重启后由 Settle 经 `plan.query` 补写（未发出或回滚 → AIR-INTERRUPTED；已提交 → ok 带 exec_seq）。
+- 自动纠正是一个完整的请求：内部主体 `system:reconcile` 经 `Dispatch` 发 `reconcile.correct {service, actions}`，和普通请求走同一条授权、审计、plan 路径。审计 intent 的 actor 是这个主体、via `internal`、规则 `internal:system:reconcile`、`reason_code` `auto-correct`、理由带 `(service <名>)`；result 的 `exec_seq` 是守护进程审计里该 plan.apply 请求那条记录的 seq。处理函数重新观测这个服务，`actions` 必须仍然等于 auto 策略此刻允许的纠正，否则 AIR-CONFLICT（核对与请求之间状态变了，下一轮再判断）。请求号每次新取：纠正由新的观测决定，已收敛就不再发；固定请求号会让回滚或未收敛的那次纠正永远占着键、不能重试。CTL 服务在两条审计之间停止时，重启后由 Settle 经 `plan.query` 补写（未发出或回滚 → AIR-INTERRUPTED；已提交 → ok 带 exec_seq）。
 - 守护进程侧原来的 `internal-only` 类别、`internal` 确认档、内部主体与 `reconcile.correct` 操作已删除。
 
 ### 4.7 健康视图
@@ -671,7 +671,7 @@ type SecretSetParams struct {
 
 **`env:`/`arg:` 交付**：渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>`，明文只在被启动进程的内存里。
 
-**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；同一事务里给每个绑定服务写一条待重投递记录（`secret_redeliveries`），提交后服务模块逐条投递，投递成功在记录新版本的同一事务里删掉那条；CTL 启动和每次 Settle 补发剩下的（幂等）。重投递失败不算轮换失败：旧版本保持投递，prune 保留它，下次 Settle 再投。
+**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；同一事务里给每个绑定服务写一条待重投递记录（`secret_redeliveries`），提交后由服务模块的重投递循环逐条作为独立请求投递（不在 rotate 请求里），投递成功在记录新版本的同一事务里删掉那条；失败的留在队列，循环下一轮再投（幂等）。重投递失败不算轮换失败：旧版本保持投递，prune 保留它。
 
 **清理（`secret.prune`）**：只删没有任何绑定还记录为已投递的 retiring 版本；只剩在用版本时 `AIR-CONFLICT`。守护进程底线：被任何 unit drop-in 引用的版本文件拒绝删除（冲突）。删除前密文存进 journal 备份，可回滚。
 
@@ -971,7 +971,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - **表 `certs`**（ctl.db，只存公开信息）：名字、域名、来源（`import`/`acme`）、签发者、`not_before`/`not_after`、叶子指纹、证书链、已提醒的 `not_after`。
 - **到期提醒与自动续期**：CTL 服务自己每小时扫一次（`cert.Module.Run`，周期任务用 `internal/primitive/periodic`，和 notify 的每日清理共用），不复用 monitor 的扫描。时间来自 `port.Clock`。
   - 剩余天数低于设置 `cert.notice_days`（默认 21，范围 1..90）时，按事件键 `cert-expiry:<name>:<not_after>` 给管理员发一条通知，并记下 `notified_for`；同一个到期时间只发一次。
-  - ACME 证书在剩余三分之一有效期时自动续期，并且要过了 `renew_after`（certs 表的列）。续期是一个完整的请求：内部主体 `system:cert-renew`（不是账号，名字带冒号，任何账号名都不合法）经 `Dispatcher.Dispatch` 发 `cert.renew {name}`，和普通请求走同一条授权、审计、plan 路径；审计 actor 记这个主体，`reason_code` 为 `auto-renew`。内部主体只能由 `module.InternalCaller` 构造（`Caller` 的未导出字段，archtest 规则 `internal-caller` 只允许 `control/app/cert` 调用），授权对它只放行 `cert.renew`，其余一律 `internal-op` 拒绝；`cert.renew` 的类别是 `LinkOnly`，任何账号（含管理员）都不能调用。
+  - ACME 证书在剩余三分之一有效期时自动续期，并且要过了 `renew_after`（certs 表的列）。续期是一个完整的请求：内部主体 `system:cert-renew`（不是账号，名字带冒号，任何账号名都不合法）经 `Dispatcher.Dispatch` 发 `cert.renew {name}`，和普通请求走同一条授权、审计、plan 路径；审计 actor 记这个主体，`reason_code` 为 `auto-renew`。内部主体只能由 `module.InternalCaller` 构造（`Caller` 的未导出字段）；每个用途一个主体（`system:cert-renew`、`system:reconcile`、`system:secret-rotation`），archtest 规则 `internal-caller` 按主体限定调用包（续期只在 `control/app/cert`、纠正只在 `control/app/reconcile`、重投递只在 `control/app/service`，参数不是这三个常量之一也算违规），任何入口都不能构造；授权对每个主体只放行它自己的那个操作，其余一律 `internal-op` 拒绝；`cert.renew` 的类别是 `LinkOnly`，任何账号（含管理员）都不能调用。
   - 请求号是确定性的 `renew:<name>:<not_after>:<renew_after>`（证书名只含 `[a-z0-9-]`，幂等键 `ctl:renew:…` 只含合法字符，不进任何路径）。崩溃后重跑同一次续期：handler 先按幂等键查 plan，已提交就不再下单（记录由启动时的 Settle 落库），其他状态算失败；没有 plan 才下单。
   - 续期失败：按事件键 `cert-renew-failed:<name>:<not_after>` 给管理员发一条通知（同一个到期时间只发一次），把 `renew_after` 设为 6 小时后（在 certs 表里，重启不丢）；每次失败 `renew_after` 变化，所以下次重试是新的请求号和新的幂等键。
   - 记录统一走 pending change：`cert.import`、`cert.acme`、`cert.renew`、`cert.delete` 都用 `Planner.Change`（kind `cert`），证书记录（和新注册的 ACME 账号）是 plan 的待提交记录，plan 提交后由 Finisher 在一个写事务里落库；CTL 在两者之间死掉时由 Settle 补上。
@@ -1041,7 +1041,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 
 ### 9.2 CTL 服务：audit（`internal/control/app/audit`，ctl.db）
 
-- **每个请求两条记录**：控制面分派在授权判定之后、处理器之前写意图（决定、规则、原因、资源），之后写结果（ok/error、错误码、`exec_seq`）。被拒绝的请求同样一条意图一条结果。意图写不进以 `AIR-INTERNAL` 拒绝，读写都一样，什么也不改（`TestCTLAuditFailureRefuses`）；结果写不进时把失败报给调用者。每个请求恰好一条意图加一条结果（`TestWriteOpsAudited`）。CTL 自己发起的动作（对账自动纠正）经 `Dispatcher.Internal` 写同样的两条记录，via 为 `internal:<who>`。
+- **每个请求两条记录**：控制面分派在授权判定之后、处理器之前写意图（决定、规则、原因、资源），之后写结果（ok/error、错误码、`exec_seq`）。被拒绝的请求同样一条意图一条结果。意图写不进以 `AIR-INTERNAL` 拒绝，读写都一样，什么也不改（`TestCTLAuditFailureRefuses`）；结果写不进时把失败报给调用者。每个请求恰好一条意图加一条结果（`TestWriteOpsAudited`）。CTL 自己发起的动作（证书续期、自动纠正、密钥轮换后的重投递）是内部主体经 `Dispatch` 发的普通请求，写同样的两条记录：actor 为主体名、via 为 `internal`、`reason_code` 写明用途（`auto-renew`、`auto-correct`、`secret-rotated`）。
 - **补结算**：CTL 启动时和之后每轮 Settle，用专门查询 `OpenIntents(upTo)`（索引 `(request_id, phase)`）取出 upTo（启动时的链头）以内没有结果的意图，按 `plan.query` 的状态补写：committed → ok（带 exec_seq），rolled_back → `AIR-INTERRUPTED`，仍在恢复的留到下一轮；守护进程没收到 plan 时看 CTL 自己有没有提交：分派器把请求放进处理函数的 context（`port.WithRequest`）；本地请求只能有一个 ctl.db 写事务（第二次 `Write` → `AIR-INTERNAL`，要分步的走 plan，`Plan()` 必须在任何写之前），这个事务里同时写一行 `request_commits(request_id, kind, reason)`（写入结果记录时同一事务删掉）；处理函数用 `port.CommitWith(err)` 提交并返回业务错误时，kind 与 reason 记下该错误。有标记且没有等待 plan 的 `plan_pending` → 按 kind 补 ok（无 exec_seq）或对应错误码，否则 `AIR-INTERRUPTED`。业务事件在同一事务里 `events.Log.Append`，提交后 `Published`。对所有 CTL 本地写统一生效。不再每次扫描整条审计链。
 - **查询**：`audit.authz.list`、`audit.authz.verify`（AdminOnly），哈希链与守护进程相同的规则。
 

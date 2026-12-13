@@ -997,7 +997,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
 			req := ""
 			for _, d := range recs {
-				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && strings.Contains(d.Reason, "service crauto:") {
+				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && strings.Contains(d.Reason, "(service crauto)") {
 					req = d.RequestID
 					break // the first correction after the round began
 				}

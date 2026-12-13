@@ -2,7 +2,6 @@ package reconcile
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -37,9 +36,6 @@ var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesired, a
 
 // Kinds are the event kinds a pass is triggered by (control/app/feed).
 func (m *Module) Kinds() []string { return TriggerKinds }
-
-// correctOp names an automatic correction in the authorization audit.
-const correctOp = "reconcile.correct"
 
 func (m *Module) triggers() chan struct{} {
 	m.once.Do(func() { m.trigger = make(chan struct{}, 1) })
@@ -163,9 +159,12 @@ func (m *Module) Pass(ctx context.Context) {
 		if len(acts) == 0 || !m.budget(ctx, s.rec.Name) {
 			continue
 		}
-		s := s
-		err := m.Internal.Internal(ctx, "reconciler", correctOp, "auto policy (service "+s.rec.Name+": "+strings.Join(acts, ",")+")",
-			func(c *module.Call) error { _, err := m.correct(c, "auto policy", fixOf(s, acts)); return err })
+		// a fresh request id: the correction is decided again from a fresh
+		// observation every pass (converged: nothing to do), so a rerun after
+		// a crash cannot repeat it, and a deterministic id would block the
+		// retry of a correction that rolled back or did not converge
+		err := module.Internal(ctx, m.Requests, module.InternalCaller(module.ReconcilePrincipal), m.Env.IDs.New(), api.OpReconcileCorrect,
+			api.ReconcileCorrectParams{Service: s.rec.Name, Actions: acts})
 		if err != nil && m.Log != nil {
 			m.Log.Warn("automatic correction", "service", s.rec.Name, "err", err)
 		}

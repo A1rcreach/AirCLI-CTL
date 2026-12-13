@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -73,13 +74,6 @@ var Builtins = []Builtin{
 	{Name: "gateway", Manage: "airctl gateway status|restart"},
 }
 
-// Internal runs one of the control plane's own actions with its two audit
-// records (control/app/dispatch.Dispatcher.Internal): a re-delivery after
-// a secret rotation.
-type Internal interface {
-	Internal(ctx context.Context, who, op, reason string, fn func(c *module.Call) error) error
-}
-
 // Module is the service module of the control plane.
 type Module struct {
 	Env     module.Env
@@ -87,8 +81,12 @@ type Module struct {
 	Planner Plans
 	Machine Machine
 	Events  Events
-	// Internal audits the module's own re-deliveries.
-	Internal Internal
+	// Requests runs the module's own re-deliveries (service.redeliver as
+	// the rotation's principal).
+	Requests module.Requests
+	// wake asks the re-delivery loop (Run) for a pass
+	once sync.Once
+	wake chan struct{}
 }
 
 // Kind is the kind of the module's pending changes.
@@ -105,6 +103,7 @@ func (m *Module) Ops() []module.OpDef {
 	click, hold := module.ConfirmClick, module.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: click, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceRedeliver, Class: policy.LinkOnly, Effect: w, Confirm: click, Resource: redeliverResource, Handler: m.redeliverOne},
 		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: click, Resource: m.updateResource, Handler: m.update},
 		{Op: api.OpServiceSetDesired, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.setDesired},
 		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: hold, Resource: one, Handler: m.delete},
@@ -298,3 +297,9 @@ func (m *Module) publish(ctx context.Context, kind, subject, data string) {
 }
 
 func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(name, "airctl-") }
+
+// redeliverResource names the service a re-delivery is about (the audit's
+// reason names it; the principal's rule needs no facts).
+func redeliverResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	return policy.Resource{Kind: policy.Service, Name: params.(*api.ServiceRedeliverParams).Service}, nil
+}

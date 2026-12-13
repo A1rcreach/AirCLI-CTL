@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -91,7 +92,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &audit)
 	found := false
 	for _, a := range audit {
-		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.Via == "internal:reconciler" {
+		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.User == module.ReconcilePrincipal && a.Via == "internal" {
 			found = true
 		}
 	}

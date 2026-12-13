@@ -127,8 +127,7 @@ CREATE TABLE operations(id TEXT PRIMARY KEY,
   state TEXT NOT NULL, plan TEXT NOT NULL,          -- 敏感 op 只存 Redacted 计划
   undo TEXT NOT NULL DEFAULT '[]',
   staging TEXT NOT NULL DEFAULT '',                 -- state/staging/<id>（Begin 后才创建）
-  principal_uid INTEGER NOT NULL, principal TEXT NOT NULL, -- "user" 或 "internal:reconciler"
-  error TEXT NOT NULL DEFAULT '',
+  principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';  -- 同一个键只建一个操作（plan.query 按它查）

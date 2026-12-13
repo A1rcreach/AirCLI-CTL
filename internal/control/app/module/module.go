@@ -6,6 +6,7 @@ package module
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -69,14 +70,24 @@ type Caller struct {
 	internal string
 }
 
-// RenewPrincipal is the internal principal of the automatic certificate
-// renewal (control/app/cert). It is no account: an account name cannot
-// hold ":", and authorization allows it cert.renew and nothing else.
-const RenewPrincipal = "system:cert-renew"
+// The internal principals: the CTL service's own background requests,
+// one per purpose. None is an account (an account name cannot hold ":");
+// authorization allows each its one operation (control/app/authz), and
+// archtest lets only its own package make it (rule internal-caller).
+const (
+	// RenewPrincipal renews ACME certificates (control/app/cert).
+	RenewPrincipal = "system:cert-renew"
+	// ReconcilePrincipal applies the automatic corrections the auto
+	// policy permits (control/app/reconcile).
+	ReconcilePrincipal = "system:reconcile"
+	// RotationPrincipal re-delivers a rotated secret to the services
+	// using it (control/app/service).
+	RotationPrincipal = "system:secret-rotation"
+)
 
 // InternalCaller is the caller of the CTL service's own background
-// request as principal (RenewPrincipal): its User is the principal, so
-// the audit names it as the actor.
+// request as principal: its User is the principal, so the audit names it
+// as the actor.
 func InternalCaller(principal string) Caller {
 	return Caller{User: principal, Via: "internal", internal: principal}
 }
@@ -160,4 +171,27 @@ func (e Env) Now() time.Time { return e.Clock.Now() }
 // not applied again.
 type Finisher interface {
 	Finish(ctx context.Context, requestID string, data []byte) error
+}
+
+// Requests runs a request (control/app/dispatch.Dispatcher).
+type Requests interface {
+	Dispatch(ctx context.Context, caller Caller, requestID string, req api.Request, send func(api.Response) bool)
+}
+
+// Internal runs op with params as caller (an InternalCaller) under
+// requestID through d: the same authorization, audit and plan path as
+// any request. It returns the request's error.
+func Internal(ctx context.Context, d Requests, caller Caller, requestID string, op api.Op, params any) error {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	var failed error
+	d.Dispatch(ctx, caller, requestID, api.Request{ID: string(op), Op: op, Params: raw}, func(r api.Response) bool {
+		if r.Error != nil {
+			failed = r.Error
+		}
+		return true
+	})
+	return failed
 }

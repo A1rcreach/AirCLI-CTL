@@ -162,13 +162,15 @@ const (
 	ReasonAccountGone      = "account-gone"
 	ReasonUnreadable       = "unreadable"
 	ReasonAutoRenew        = "auto-renew"
+	ReasonAutoCorrect      = "auto-correct"
+	ReasonSecretRotated    = "secret-rotated"
 	ReasonInternalOp       = "internal-op"
 )
 
 // ReasonCodes are all the fixed reason words.
 var ReasonCodes = []string{ReasonEntry, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonClassLinkOnly,
 	ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonNotListed, ReasonClassAdminOnly, ReasonNoFacts, ReasonSelectorMismatch,
-	ReasonNoRule, ReasonAccountDisabled, ReasonAccountGone, ReasonUnreadable, ReasonAutoRenew, ReasonInternalOp}
+	ReasonNoRule, ReasonAccountDisabled, ReasonAccountGone, ReasonUnreadable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
 
 // ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {

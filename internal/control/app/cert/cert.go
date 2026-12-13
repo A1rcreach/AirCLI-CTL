@@ -54,11 +54,6 @@ type Settings interface {
 	Int(ctx context.Context, key setting.Key) (int64, error)
 }
 
-// Requests runs a request of the CTL service's own (control/app/dispatch).
-type Requests interface {
-	Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool)
-}
-
 // Module is the certificate module of the control plane.
 type Module struct {
 	Env     module.Env
@@ -70,7 +65,7 @@ type Module struct {
 	// expiry notices and automatic renewal.
 	Notifier Notifier
 	Settings Settings
-	Requests Requests
+	Requests module.Requests
 	Log      *slog.Logger
 }
 

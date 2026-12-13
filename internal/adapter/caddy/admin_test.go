@@ -9,7 +9,7 @@ import (
 )
 
 func TestAdminValidateAndLoad(t *testing.T) {
-	a, err := fakecaddy.Serve(t.TempDir()+"/admin.sock", "")
+	a, err := fakecaddy.Serve(t.TempDir()+"/admin.sock", "", fakecaddy.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

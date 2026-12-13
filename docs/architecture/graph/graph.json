@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 10,
-      "loc": 4237
+      "loc": 4353
     },
     {
       "level": 0,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19310
+      "loc": 19312
     },
     {
       "level": 5,
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3344,
+      "loc": 3346,
       "testLoc": 96,
       "files": [
         {
@@ -1146,7 +1146,7 @@
         },
         {
           "name": "placement.go",
-          "loc": 223
+          "loc": 225
         },
         {
           "name": "placement_loop.go",
@@ -3392,12 +3392,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 211,
-      "testLoc": 0,
+      "loc": 325,
+      "testLoc": 75,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 211
+          "loc": 325
         }
       ],
       "imports": 0,
@@ -3541,12 +3541,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 591,
+      "loc": 593,
       "testLoc": 5955,
       "files": [
         {
           "name": "world.go",
-          "loc": 591
+          "loc": 593
         }
       ],
       "imports": 35,
@@ -5712,8 +5712,8 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 46940,
-    "testLoc": 16048,
+    "loc": 47058,
+    "testLoc": 16123,
     "edges": 525,
     "violations": 0,
     "unassigned": 0

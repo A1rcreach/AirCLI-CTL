@@ -223,7 +223,9 @@ func NewWith(t *testing.T, o Options) *World {
 	w.sock = filepath.Join(dir, "api.sock")
 	w.link = filepath.Join(dir, "link.sock")
 	w.ctlSock = filepath.Join(dir, "ctl.sock")
-	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"), "")
+	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"), "", fakecaddy.Options{
+		// the placed files are in the world's files
+		ReadFile: func(p string) ([]byte, error) { b, _, err := w.Files.ReadFile(p, 1<<20); return b, err }})
 	if err != nil {
 		t.Fatal(err)
 	}

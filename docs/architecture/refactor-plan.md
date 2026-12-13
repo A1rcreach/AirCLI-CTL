@@ -363,9 +363,12 @@
 |---|---|---|
 | 链路 CA、CTL 服务客户端证书签发与吊销、链路准入（双向 TLS 的服务端验证） | 守护进程（`app/linkca`） | 准入是守护进程的信任根，不能交给被它验证的一方 |
 | 站点证书元数据（名字、域名、签发者、有效期、指纹）、ACME 账号与签发流程、到期提醒 | CTL 服务（`control/app/cert`、表 `certs`） | 业务数据；到期提醒复用通知 |
-| 证书文件与私钥密文落盘、网关 unit 的 drop-in（`LoadCredentialEncrypted`）、Caddy 配置加载 | 守护进程（`file.put`、`cred.seal`、`unit.dropin.apply`、`proxy.apply`） | 都是机器动作 |
+| 站点私钥的生成与封存、证书链落盘、运行时明文落位、Caddy 配置加载 | 守护进程（意图 `cert.key.generate`、`cert.key.import`、`cert.install`、`cert.remove`、`proxy.apply`） | 都是机器动作；私钥的唯一可信来源在守护进程 |
 
-- 私钥只在 CTL 服务内存中短暂存在（ACME 签发时生成），立即经 `cred.seal` 封存；`ctl.db`、审计、日志里都没有私钥。网关站点只按名字引用证书。
+- 站点私钥的唯一可信来源是守护进程用 systemd-creds（主机密钥）封存的文件 `<state>/certs/<name>/key.cred`；`ctl.db`、审计、日志、plan 记录里都没有私钥。网关站点只按名字引用证书。
+- ACME：私钥由守护进程生成并封存（`cert.key.generate`），只把 CSR 返给 CTL 服务；CTL 服务用 `x/crypto/acme` 的 CSR 下单完成网络交互，拿到证书链后经 `cert.install` 交给守护进程。ACME 账号私钥在 `ctl.db`，用 `port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。
+- 手工导入：私钥只在 CTL 服务内存里短暂经过，经 unix 链路以 `cert.key.import` 交给守护进程封存；该意图带明文，沿用 15.12 的全部约束（字段敏感、持久化前脱敏、只记密文 sha256、只走 unix 链路、明文扫描测试 `TestCertPrivateKeyNeverStored`）。站点私钥不走 `cred.seal` 的 inline 来源，也不走 `LoadCredentialEncrypted`。
+- 落位（`T-82`）：明文只在网关运行期间存在于网关 unit 的 RuntimeDirectory（tmpfs，网关账号所有）下的 `certs/`（目录 0700，文件 0600），从不落到持久盘；Caddy 配置只引用这些路径，经管理接口热加载，不重启。顺序见 modules.md“站点证书”。不用 `load_pem`：私钥会进 Caddy 配置，经管理接口 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘，还会进 `proxy.apply` 载荷。
 - 远程 CLI 与跨网络链路在双向 TLS 落地之后才允许监听非回环地址（第 12 章决定 9）。
 
 ### 8.2 审计两层都失败即拒绝
@@ -620,8 +623,8 @@ flowchart TD
 |---|---|---|---|---|
 | `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` | 已完成（见 modules.md“链路 CA”） |
 | `T-80b` 远程 CLI 双向 TLS | D-13、条目 9 | `control/app/cert`（`cert.remote.*`）、意图 `linkca.issue`/`linkca.revoke`、守护进程 `system.remote.certs`/`system.remote.verify`、`server.TLSAdmission`、CLI `--link-cert` 与 `cert remote request` | 远程 CLI “只能回环”的校验（mutual_tls 下） | `TestCertRemoteIssueRevoke`、`TestRemoteEntryMutualTLS`；harness：CTL 链路与远程 CLI 全走双向 TLS，崩溃帧覆盖两个新意图 | 已完成 |
-| `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs` | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒 |
-| `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`（inline 来源，本任务与 secret 批次谁先用谁实现，见 [15.12](#t-credseal)）、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
+| `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs`（只存公开信息）与 `acme_account`（账号私钥 `port.Sealer` 封存、`SealedColumns`、rekey）、`control/adapter/acme`（唯一可引入 `x/crypto/acme`）、守护进程意图 `cert.key.generate`/`cert.key.import`/`cert.install`/`cert.remove`；测试用自写的假 ACME 服务器，不连外网 | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒；崩溃帧覆盖四个新意图 |
+| `T-82` 证书落位与 Caddy 重载 | D-13、条目 9 | 守护进程把被引用证书的私钥解到网关 RuntimeDirectory（tmpfs）再经管理接口 `/load`；网关启动的配置文件只有管理端点，站点配置存守护进程 state，守护进程启动、网关 unit 变为 active、`proxy.apply`、`cert.install` 时统一落位并加载 | 网关渲染里的 `$CREDENTIALS_DIRECTORY` 证书路径 | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
 
 ### 15.8 34 个结构性跳过核对与 fixup（排期 ⑦） <a id="t-skip"></a>
 
@@ -677,7 +680,7 @@ flowchart TD
   - inline 结果不明（链路断开、CTL 服务在发出 plan 后重启）：不重发；CTL 服务用 `plan.query` 查键，未提交或查不到就把业务请求结算为 `interrupted`，由调用方重试；CTL 服务内存里不保留明文（请求结束即丢弃）。
   - 链路要求（已执行，见 15.15）：带明文的 plan 只走本机 unix socket + peercred（`ctl-link`）；TCP + shared_secret 一律以 `AIR-UNSAFE` 拒绝——CTL 服务发送前拒绝（`Link.Private`），守护进程收到时再拒绝（`Peer.TCP`）。双向 TLS 还没实现，cert 模块实现后再加进放行条件。
   - 测试：明文扫描测试——在 planned/prepared/applied 各崩溃点跑一次 inline 封存，扫描 `airctl.db`、`ctl.db`、journal、日志与审计，找不到明文字节；generate 来源同样扫描主密钥明文。
-  - 归属：generate → `T-42`；inline 由 secret 批次以 `secret.version.seal` 先实现（15.15），`T-82` 的私钥封存沿用同一套约束。
+  - 归属：generate → `T-42`；inline 由 secret 批次以 `secret.version.seal` 先实现（15.15）。站点证书私钥不用 inline 来源：手工导入走专门意图 `cert.key.import`，沿用同一套约束（D-13）。
 
 ### 15.13 account 批次：主机账号迁入 CTL <a id="t-account"></a>
 
@@ -867,7 +870,7 @@ graph LR
 | ③ OIDC | `T-40`～`T-42` | ①、②（令牌换账号后走新授权） | 2 次：主密钥；三算法与宽限期迁移 | `check.sh`；harness：三种算法各签发一次并验签 |
 | ④ TOTP | `T-50`～`T-52` | ③（共用主密钥） | 1～2 次 | `check.sh`；harness：绑定、登录、锁定 |
 | ⑤ systemd | `T-60`～`T-63` | ① | 2 次：三统一；改名与默认值 | `check.sh`；harness：`admin install`、三个内置 unit |
-| ⑤′ 证书 | `T-80`～`T-82` | ⑤（网关底座 unit 与 drop-in）、③（主密钥机制）。放在 ⑥ 之前，因为网页写入口要在站点 TLS 与双向 TLS 链路之后才对外开放；放在 ⑤ 之后，因为证书交付依赖 drop-in 与 `LoadCredentialEncrypted` | 3 次 | `check.sh`；harness：链路双向 TLS、站点证书热加载 |
+| ⑤′ 证书 | `T-80`～`T-82` | ⑤（网关底座 unit 与管理接口）、③（主密钥机制）。放在 ⑥ 之前，因为网页写入口要在站点 TLS 与双向 TLS 链路之后才对外开放；放在 ⑤ 之后，因为证书落位依赖网关底座的 RuntimeDirectory 与管理接口 | 3 次 | `check.sh`；harness：链路双向 TLS、站点证书热加载 |
 | 两层审计 | `T-12`、`T-13`（在 ① 内） | — | — | 放在 ①：两张审计表（`exec_log`、CTL `audit`）在 ① 里新建，一次设计到位；且必须早于任何网页写入口 |
 | ⑥ 卸载与确认 | `T-70`～`T-72` | ①、⑤ | 2 次 | `check.sh`；harness：卸载两种选择 |
 | ⑦ 跳过核对 fixup | `T-100`、`T-101` | 无代码依赖（改写的是 `c93f1a7`、`4a0c221`）；若主工作目录已先完成，本步只做核实 | 历史改写，不新增提交 | 被改写的每个提交单独检出通过崩溃覆盖检查与 `go test`；新旧哈希对照 |
@@ -897,7 +900,7 @@ graph LR
 | R-12 | 远程 CLI 监听放哪 | 移到 CTL 服务（由它认证账号），仍只监听回环 | 1 / `T-09` |
 | R-13 | `api.sock` 权限 | 0660，root:CTL 服务主组 | 1 / `T-08` |
 | R-14 | 控制面代码放哪 | `internal/control/*`，两面互不 import，由 archtest 保证 | 14 / `T-01` |
-| R-15 | 证书拆分 | 链路 CA 与准入在守护进程；站点证书元数据、ACME、到期提醒在 CTL 服务；证书文件、网关 drop-in、Caddy 重载在守护进程 | 8.1 / `T-80`～`T-82` |
+| R-15 | 证书拆分 | 链路 CA 与准入在守护进程；站点证书元数据、ACME 网络交互、到期提醒在 CTL 服务；站点私钥生成与封存、证书落位、Caddy 重载在守护进程 | 8.1 / `T-80`～`T-82` |
 | R-16 | fixup 改写历史后本分支怎么办 | 本分支随之 rebase 到改写后的 `1efde62` 对应提交 | 15.8 / `T-101` |
 | R-17 | 事件相关包与名字（收尾时按实际状态定） | 守护进程 `app/event`：机器事件流（带类型的发布、落表、唤醒跟随者；事件名 `<来源>.<事实>`）；`app/outbox`：经链路交出已落表事件（`events.fetch/ack`）；CTL `control/app/feed`：读取器（游标、处理器、确认）；CTL `control/app/events`：合并事件流（`event_stream`，来源 `daemon`/`ctl`）。跨进程订阅的事件名是 `internal/api/events.go` 的常量，archtest 检查订阅名都有发布。守护进程进程内的跨模块订阅只剩 sshkey 订阅 `user`，随 account/sshkey 搬到 CTL 删除，届时 `app/event` 不再有订阅，只是机器事件记录器，名字不变 | 7.9（modules.md） / `T-07` |
 

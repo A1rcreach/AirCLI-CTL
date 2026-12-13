@@ -592,12 +592,12 @@ graph LR
 
 **目标**：补上缺失的证书管理，让网关只按名字引用证书。
 
-**依赖**：第 1 项的网关模型（站点引用证书名）；现有 `app/secret`（`secret://` + systemd-creds + `LoadCredentialEncrypted`）、`app/notify`、`app/monitor`。
+**依赖**：第 1 项的网关模型（站点引用证书名）；守护进程的 systemd-creds 封存（`port.Creds`）、`app/notify`、`app/monitor`。
 
 **预计产出**：
 
 - 新增 `domain/cert`（证书元数据：名字、域名、签发者、有效期、指纹；校验）与 `app/cert`（L4.1，拥有 `CertRepo`，提供 `cert.catalog`）。
-- 私钥只以 `secret://` 引用存在，交付给 Caddy 用 `LoadCredentialEncrypted`；数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时由 `adapter/caddy` 引用凭据路径。
+- 私钥的唯一可信来源是守护进程封存的 `.cred` 文件（ACME 时由守护进程生成，只把 CSR 交给 CTL 服务；手工导入时只在 CTL 服务内存里经过）；网关运行时才解到网关 RuntimeDirectory（tmpfs）里，Caddy 经管理接口热加载。数据库和网关模型里都没有私钥。网关站点只写证书名，渲染时引用运行时路径。详见 refactor-plan D-13 与 modules.md“站点证书”。
 - 到期提醒复用 monitor 的定时扫描和 notify 的收件箱，不另建调度。
 - 证书来源两种都支持：ACME 自动签发与手工导入证书和私钥。op：`cert.import/list/show/delete` 与 ACME 站点登记；CLI `airctl cert …`。
 - CTL 服务 → 守护进程链路的双向 TLS 在本项落地：作为 `daemon.Admission` 与 `server.Link` 的第三种实现，链路 CA 与两端证书由本模块管理。

@@ -69,7 +69,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, keyring, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact` 是 L0 纯原语） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, keyring, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact`、`primitive/hashchain` 是 L0 纯原语，两条审计链共用 hashchain） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -292,9 +292,9 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 | 概念 | 目录 / 包 | 主要类型 | op 前缀 | CLI | 事件来源 |
 |---|---|---|---|---|---|
-| 服务（契约 + 记录） | `domain/service`、`app/service` | `service.Spec`、`service.Record`、`service.Catalog` | `service.*` | `airctl service` | `service` |
+| 服务（契约 + 记录） | `control/domain/service`、`control/app/service`（守护进程只有机器侧注册表 `app/registry`） | `service.Spec`、`service.Record`、`service.Catalog` | `service.*` | `airctl service` | `service` |
 | 例外审批 | `control/app/service` | `service.Approval`、`service.Approvals`、`approval.Module` | `service.run_as.*`、`service.sandbox.*` | `airctl service run-as/sandbox` | `service` |
-| 漂移 / 纠正 | `domain/reconcile`、`control/app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
+| 漂移 / 纠正 | `control/domain/reconcile`、`control/app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
 | 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
 | 秘密 | `internal/secretref`、`control/app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
 | 通知 | `control/domain/notify`、`control/app/notify`（守护进程的草稿经 `api.NotifyDraft`、事件 `notify.draft` 送来） | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
@@ -309,7 +309,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
-| 后端（运行时策略） | `port`、`host/systemd`、`host/nohup` | `spi.Backend`、`spi.BackendSet` | — | — | — |
+| 后端（运行时策略） | `internal/spi`、`host/systemd`、`host/nohup` | `spi.Backend`、`spi.BackendSet` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
 说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
@@ -344,7 +344,7 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    clock/ dbusx/ dirwalk/ execx/ fsx/ ids/ inotify/ keyring/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
+    clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ keyring/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ linkfiles/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/

@@ -1,6 +1,6 @@
 // Package event is the machine event stream: a typed publish/subscribe
 // bus (observer pattern) that persists every event and wakes followers.
-// Modules publish facts ("service.start", "unit.state", …) instead of
+// Modules publish facts ("service.started", "unit.state", …) instead of
 // calling the modules that react to them; reactions subscribe at wiring.
 package event
 

@@ -97,9 +97,9 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		want, ev, word := validate.LoginShell, api.EventUserEnable, "enabled"
+		want, ev, word := validate.LoginShell, api.EventUserEnabled, "enabled"
 		if which == api.OpUserDisable {
-			want, ev, word = validate.NoLoginShell, api.EventUserDisable, "disabled"
+			want, ev, word = validate.NoLoginShell, api.EventUserDisabled, "disabled"
 		}
 		if u.Shell == want {
 			return api.OpResult{Message: "user " + name + " already " + word}, nil
@@ -232,9 +232,9 @@ func (m *Module) member(which api.Op) module.Handler {
 		if f.isMember(p.Group, p.User) == add {
 			return api.OpResult{Message: "no change"}, nil
 		}
-		ev := api.EventGroupAddMember
+		ev := api.EventGroupMemberAdded
 		if !add {
-			ev = api.EventGroupRemoveMember
+			ev = api.EventGroupMemberRemoved
 		}
 		st, err := m.commit(c, change{Event: ev, Subject: p.Group, Data: p.User}, p.Group,
 			step(api.IntentHostGroupMember, p.Group, api.HostMember{User: p.User, Present: add}))

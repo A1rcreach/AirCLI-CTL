@@ -207,11 +207,11 @@ func (m *Module) del(c *module.Call) (any, error) {
 		if err := r.DeleteSite(name); err != nil {
 			return err
 		}
-		return m.Events.Append(r, api.EventGatewaySiteDelete, name, "")
+		return m.Events.Append(r, api.EventGatewaySiteDeleted, name, "")
 	}); err != nil {
 		return nil, err
 	}
-	m.Events.Published(api.EventGatewaySiteDelete)
+	m.Events.Published(api.EventGatewaySiteDeleted)
 	return api.OpResult{Message: "site " + name + " deleted (run gateway apply to make it effective)"}, nil
 }
 

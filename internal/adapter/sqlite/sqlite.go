@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 
 	driver "modernc.org/sqlite"
@@ -243,7 +244,7 @@ func (t *txn) AuditHead() (int64, string, error) {
 	var hash string
 	err := t.tx.QueryRow(`SELECT seq,hash FROM exec_log ORDER BY seq DESC LIMIT 1`).Scan(&seq, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, audit.Genesis, nil
+		return 0, hashchain.Genesis, nil
 	}
 	return seq, hash, err
 }

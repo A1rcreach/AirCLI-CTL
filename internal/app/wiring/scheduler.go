@@ -46,7 +46,7 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if len(rep.Committed)+len(rep.RolledBack)+len(rep.Failed) > 0 {
 		s.Log.Warn("recovered unfinished operations", "committed", rep.Committed, "rolled_back", rep.RolledBack, "failed", rep.Failed)
 		summary := fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed))
-		s.Daemon.Publish(ctx, "daemon.recovered", "journal", summary)
+		s.Daemon.Publish(ctx, api.EventDaemonRecovered, "journal", summary)
 		sev := api.NotifyWarn
 		if len(rep.Failed) > 0 {
 			sev = api.NotifyError

@@ -201,7 +201,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	if err := op.Commit(c.Ctx); err != nil {
 		return fail(err)
 	}
-	m.Env.Events.Publish(c.Ctx, "apt.installed", pkg, unit)
+	m.Env.Events.Publish(c.Ctx, api.EventAptInstalled, pkg, unit)
 	return api.OpResult{OpID: op.ID(), Message: "package " + pkg + " installed (unit " + unit + ")"}, nil
 }
 

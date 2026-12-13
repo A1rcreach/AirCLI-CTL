@@ -4,14 +4,10 @@
 package audit
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"strings"
-)
 
-// Genesis is the prev_hash of the first record.
-var Genesis = strings.Repeat("0", 64)
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+)
 
 // Phases of a request's records.
 const (
@@ -54,19 +50,15 @@ func ComputeHash(r Record) string {
 		r.Roles = nil // no role versions hash alike however they were read
 	}
 	b, _ := json.Marshal(r)
-	sum := sha256.Sum256(append([]byte(r.PrevHash), b...))
-	return hex.EncodeToString(sum[:])
+	return hashchain.Hash(r.PrevHash, b)
 }
 
 // Verify checks a chain in seq order; it returns the first bad seq (0 if
 // the chain holds) and the head hash.
 func Verify(rs []Record) (badSeq int64, head string) {
-	prev := Genesis
-	for i, r := range rs {
-		if r.PrevHash != prev || ComputeHash(r) != r.Hash || (i > 0 && r.Seq != rs[i-1].Seq+1) {
-			return r.Seq, prev
-		}
-		prev = r.Hash
+	links := make([]hashchain.Link, len(rs))
+	for i, x := range rs {
+		links[i] = hashchain.Link{Seq: x.Seq, Prev: x.PrevHash, Hash: x.Hash, Recomputed: ComputeHash(x)}
 	}
-	return 0, prev
+	return hashchain.Verify(links)
 }

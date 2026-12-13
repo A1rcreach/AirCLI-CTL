@@ -37,7 +37,7 @@ func (m *Module) add(c *module.Call) (any, error) {
 	}
 	now := m.Env.Now().Unix()
 	ch := change{Put: []port.SSHKey{{User: p.User, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(), Status: port.KeyActive,
-		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyAdd, Subject: p.User, Data: k.Fingerprint}
+		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyAdded, Subject: p.User, Data: k.Fingerprint}
 	st, err := m.commit(c, ch, p.User, apply(p.User, l, api.SSHKeysDelta{Add: []string{k.Line()}}))
 	if err != nil {
 		return nil, err
@@ -67,7 +67,7 @@ func (m *Module) toggle(which api.Op) module.Handler {
 			if !l.has(fp) || l.isActive(fp) {
 				return nil, fault.New(fault.Conflict, "key %s is not disabled", fp)
 			}
-			d.Enable, status, event = []string{fp}, port.KeyActive, api.EventSSHKeyEnable
+			d.Enable, status, event = []string{fp}, port.KeyActive, api.EventSSHKeyEnabled
 		case api.OpSSHKeyDisable:
 			if !l.isActive(fp) {
 				return nil, fault.New(fault.Conflict, "key %s is not active", fp)
@@ -75,12 +75,12 @@ func (m *Module) toggle(which api.Op) module.Handler {
 			if len(l.active()) == 1 {
 				return nil, fault.New(fault.Conflict, "refusing to disable the last active key of %s", user)
 			}
-			d.Disable, status, event = []string{fp}, port.KeyDisabled, api.EventSSHKeyDisable
+			d.Disable, status, event = []string{fp}, port.KeyDisabled, api.EventSSHKeyDisabled
 		default: // revoke
 			if l.isActive(fp) && len(l.active()) == 1 {
 				return nil, fault.New(fault.Conflict, "refusing to revoke the last active key of %s", user)
 			}
-			status, event = port.KeyRevoked, api.EventSSHKeyRevoke
+			status, event = port.KeyRevoked, api.EventSSHKeyRevoked
 			if l.has(fp) {
 				d.Remove = []string{fp}
 			}
@@ -126,7 +126,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	now := m.Env.Now().Unix()
 	old.Status, old.UpdatedAt = port.KeyRevoked, now
 	ch := change{Put: []port.SSHKey{old, {User: p.User, Fingerprint: k.Fingerprint, Name: old.Name, PublicKey: k.Line(), Status: port.KeyActive,
-		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyRotate, Subject: p.User, Data: joined(old.Fingerprint, k.Fingerprint)}
+		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyRotated, Subject: p.User, Data: joined(old.Fingerprint, k.Fingerprint)}
 	st, err := m.commit(c, ch, p.User, apply(p.User, l, d))
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 		}
 	}
 	payload, _ := json.Marshal(api.SSHKeysGenerate{File: file, Comment: p.User + "@airctl-" + label})
-	ch := change{Generated: &generated{User: p.User, File: file, Name: label, At: now.Unix()}, Event: api.EventSSHKeyGenerate, Subject: p.User}
+	ch := change{Generated: &generated{User: p.User, File: file, Name: label, At: now.Unix()}, Event: api.EventSSHKeyGenerated, Subject: p.User}
 	st, err := m.commit(c, ch, p.User, api.Step{Intent: api.IntentSSHKeysGenerate, Target: p.User, Expect: l.Digest, Payload: payload})
 	if err != nil {
 		return nil, err

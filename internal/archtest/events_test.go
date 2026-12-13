@@ -228,12 +228,12 @@ func TestReconcileTriggersArePublished(t *testing.T) {
 	}
 	// the checker sees the publish forms in use (table, local variable,
 	// event value)
-	for _, k := range []string{"unit.state", "plan.apply"} {
+	for _, k := range []string{"unit.state", "plan.applied"} {
 		if !daemon[k] {
 			t.Errorf("checker missed the daemon's published kind %q", k)
 		}
 	}
-	for _, k := range []string{"service.enable", "service.sandbox_revoked", "service.created", "user.deleted"} {
+	for _, k := range []string{"service.enabled", "service.sandbox_revoked", "service.created", "user.deleted"} {
 		if !ctl[k] {
 			t.Errorf("checker missed the CTL service's published kind %q", k)
 		}

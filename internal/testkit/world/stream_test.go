@@ -49,7 +49,7 @@ func TestCTLBusinessEventAfterCommit(t *testing.T) {
 	}
 	daemon := false
 	for _, e := range stream(t, w) {
-		daemon = daemon || (e.Source == "daemon" && e.Kind == "plan.apply")
+		daemon = daemon || (e.Source == "daemon" && e.Kind == "plan.applied")
 	}
 	if !daemon {
 		t.Fatal("the merged stream lacks the daemon's plan.apply")

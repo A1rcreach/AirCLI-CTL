@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 )
 
 // Log is the audit chain over the CTL database.
@@ -26,7 +27,7 @@ func (l *Log) Append(ctx context.Context, r audit.Record) (int64, error) {
 		if err != nil {
 			return err
 		}
-		r.Seq, r.TS, r.PrevHash = last.Seq+1, l.Clock.Now().Unix(), audit.Genesis
+		r.Seq, r.TS, r.PrevHash = last.Seq+1, l.Clock.Now().Unix(), hashchain.Genesis
 		if last.Seq > 0 {
 			r.PrevHash = last.Hash
 		}

@@ -179,7 +179,7 @@ func TestAddPlanThenRecord(t *testing.T) {
 	if s := pl.plans[0]; len(s) != 1 || s[0].Intent != api.IntentSSHKeysApply || s[0].Target != "bob" || s[0].Expect != "" {
 		t.Fatalf("plan %+v", s)
 	}
-	want := []string{"pending", "committed", "put laptop active", "unpending", "event sshkey.add bob"}
+	want := []string{"pending", "committed", "put laptop active", "unpending", "event sshkey.added bob"}
 	if !slices.Equal(*log, want) {
 		t.Fatalf("order %v, want %v", *log, want)
 	}
@@ -244,7 +244,7 @@ func TestRevokeGoneKeyRecordOnly(t *testing.T) {
 	if _, err := call(m, api.OpSSHKeyRevoke, &api.SSHKeyRefParams{User: "bob", Fingerprint: fp(keyA)}); err != nil {
 		t.Fatal(err)
 	}
-	if len(pl.plans) != 1 || st.keys["bob/"+fp(keyA)].Status != port.KeyRevoked || !slices.Equal(*log, []string{"put  revoked", "event sshkey.revoke bob"}) {
+	if len(pl.plans) != 1 || st.keys["bob/"+fp(keyA)].Status != port.KeyRevoked || !slices.Equal(*log, []string{"put  revoked", "event sshkey.revoked bob"}) {
 		t.Fatalf("plans %d record %+v log %v", len(pl.plans), st.keys, *log)
 	}
 }

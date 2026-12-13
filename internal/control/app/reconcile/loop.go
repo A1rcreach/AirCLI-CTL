@@ -22,15 +22,15 @@ const (
 // TriggerKinds are the daemon events that ask for a pass (through the
 // feed, control/app/feed): unit state and unit file changes, drift of an
 // owned object and a committed plan.
-var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApply}
+var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApplied}
 
 // BusinessKinds are the CTL service's own business events that ask for a
 // pass (subscribed on the merged stream, control/app/events, by the
 // wiring): the service record changes that move the desired state or the
 // expected facts.
-var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesired, api.EventServiceInstalled, api.EventServiceUninstalled,
-	api.EventServiceRegistered, api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStart,
-	api.EventServiceStop, api.EventServiceRestart, api.EventServiceEnable, api.EventServiceDisable,
+var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesiredSet, api.EventServiceInstalled, api.EventServiceUninstalled,
+	api.EventServiceRegistered, api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStarted,
+	api.EventServiceStopped, api.EventServiceRestarted, api.EventServiceEnabled, api.EventServiceDisabled,
 	api.EventServiceRunAsApproved, api.EventServiceRunAsRevoked, api.EventServiceSandboxApproved,
 	api.EventServiceSandboxRevoked, api.EventServiceRedelivered}
 

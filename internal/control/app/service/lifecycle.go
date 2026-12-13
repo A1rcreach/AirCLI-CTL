@@ -175,11 +175,11 @@ var lifecycleIntent = map[api.Op]api.Intent{
 }
 
 var lifecycleEvent = map[api.Op]string{
-	api.OpServiceStart:   api.EventServiceStart,
-	api.OpServiceStop:    api.EventServiceStop,
-	api.OpServiceRestart: api.EventServiceRestart,
-	api.OpServiceEnable:  api.EventServiceEnable,
-	api.OpServiceDisable: api.EventServiceDisable,
+	api.OpServiceStart:   api.EventServiceStarted,
+	api.OpServiceStop:    api.EventServiceStopped,
+	api.OpServiceRestart: api.EventServiceRestarted,
+	api.OpServiceEnable:  api.EventServiceEnabled,
+	api.OpServiceDisable: api.EventServiceDisabled,
 }
 
 func (m *Module) lifecycle(which api.Op) module.Handler {
@@ -328,7 +328,7 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.keep(c, rec, event{api.EventServiceBackup, name, final}, b)
+	st, err := m.keep(c, rec, event{api.EventServiceBackedUp, name, final}, b)
 	if err != nil {
 		return nil, err
 	}

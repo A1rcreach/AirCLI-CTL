@@ -220,7 +220,7 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 	}
 	next := rec
 	next.Spec.Desired = d
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceDesired, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceDesiredSet, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
 	if err != nil {
 		return nil, err
 	}

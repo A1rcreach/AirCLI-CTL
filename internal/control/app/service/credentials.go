@@ -114,11 +114,11 @@ func redelivery(r port.Redelivery) string {
 // once per service, secret and version (the entry stays queued).
 func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 	code := module.APIError(err).Code
-	m.Events.Publish(ctx, api.EventServiceRedeliverFailed, r.Service, redelivery(r)+": "+string(code))
+	m.Events.Publish(ctx, api.EventServiceRedeliveryFailed, r.Service, redelivery(r)+": "+string(code))
 	if m.Notifier == nil {
 		return
 	}
-	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliverFailed, Severity: dn.Warn, Subject: r.Service,
+	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliveryFailed, Severity: dn.Warn, Subject: r.Service,
 		Title:    fmt.Sprintf("re-delivering secret %s version %d to service %s failed", r.Secret, r.Version, r.Service),
 		Body:     fmt.Sprintf("%v; the service keeps the previous version and the re-delivery is retried (every %s at the latest)", err, RedeliverEvery),
 		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version))

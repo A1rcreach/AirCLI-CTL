@@ -77,7 +77,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	}
 	name := dsshd.Allowed[k].Name
 	if m.Events != nil {
-		m.Events.Publish(c.Ctx, "sshd.set", name, v)
+		m.Events.Publish(c.Ctx, api.EventSshdSet, name, v)
 	}
 	return api.OpResult{OpID: st.OpID, Message: name + " " + v + " (sshd -t passed)"}, nil
 }

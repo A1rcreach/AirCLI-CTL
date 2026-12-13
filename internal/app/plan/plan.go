@@ -294,7 +294,7 @@ func (m *Module) run(ctx context.Context, op *journal.Op, by map[api.Intent]Exec
 		return fail(err)
 	}
 	if m.Env.Events != nil {
-		m.Env.Events.Publish(ctx, api.EventPlanApply, p.Subject, p.Key)
+		m.Env.Events.Publish(ctx, api.EventPlanApplied, p.Subject, p.Key)
 	}
 	return steps, nil
 }

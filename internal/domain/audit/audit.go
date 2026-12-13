@@ -2,14 +2,10 @@
 package audit
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"strings"
-)
 
-// Genesis is the prev_hash of the first entry.
-var Genesis = strings.Repeat("0", 64)
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+)
 
 // Entry is one audit record.
 type Entry struct {
@@ -47,20 +43,16 @@ type Entry struct {
 // without its own hash). PrevHash is part of the JSON as well.
 func ComputeHash(e Entry) string {
 	b, _ := json.Marshal(e)
-	sum := sha256.Sum256(append([]byte(e.PrevHash), b...))
-	return hex.EncodeToString(sum[:])
+	return hashchain.Hash(e.PrevHash, b)
 }
 
 // Verify checks a chain in seq order; it returns the first bad seq (0 if ok).
 func Verify(entries []Entry) (badSeq int64, head string) {
-	prev := Genesis
-	for i, e := range entries {
-		if e.PrevHash != prev || ComputeHash(e) != e.Hash || (i > 0 && e.Seq != entries[i-1].Seq+1) {
-			return e.Seq, prev
-		}
-		prev = e.Hash
+	links := make([]hashchain.Link, len(entries))
+	for i, x := range entries {
+		links[i] = hashchain.Link{Seq: x.Seq, Prev: x.PrevHash, Hash: x.Hash, Recomputed: ComputeHash(x)}
 	}
-	return 0, prev
+	return hashchain.Verify(links)
 }
 
 // Phases of a request's two records.

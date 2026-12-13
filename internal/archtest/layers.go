@@ -34,6 +34,7 @@ var Layers = []Layer{
 	{"internal/i18n", 0, 2, "L0 消息目录", nil},
 	// a pure leaf both planes' domains use (secret-looking text)
 	{"internal/primitive/redact", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/hashchain", 0, 3, "L0 纯原语", nil},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
@@ -42,7 +43,7 @@ var Layers = []Layer{
 	{"internal/sshdconf", 0, 7, "L0 sshd 托管项语法", []string{"internal/fault"}},
 
 	// L1 domain (pure).
-	{"internal/domain", 1, 1, "L1 领域", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact"}},
+	{"internal/domain", 1, 1, "L1 领域", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
 
 	// L2 ports (interfaces + data types only)
 	{"internal/port", 2, 0, "L2 端口", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
@@ -79,11 +80,11 @@ var Layers = []Layer{
 	// the machine only through link intents to the daemon. The two planes
 	// share only internal/api, internal/fault and internal/primitive, and
 	// never import each other (rules control-imports and daemon-imports).
-	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact"}},
+	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
 	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
-	{"internal/control/app", 4, 1, "控制面 L4.1 用例", []string{"internal/api", "internal/sshdconf", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/primitive/periodic"}},
+	{"internal/control/app", 4, 1, "控制面 L4.1 用例", []string{"internal/api", "internal/sshdconf", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/primitive/periodic", "internal/primitive/hashchain"}},
 	{"internal/control/app/dispatch", 4, 2, "控制面 L4.2 分派", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
 	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app"}},
 	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},

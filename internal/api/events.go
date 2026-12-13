@@ -1,5 +1,10 @@
 package api
 
+// Event kinds: "<source>.<fact>", the fact a past participle or
+// "<noun>_failed" (service.started, group.member_added,
+// gateway.load_failed); an event never reuses an op's imperative name.
+// Every kind published across the planes is a constant here.
+//
 // Event kinds a module acts on. The publisher (the daemon or the CTL
 // service) and the subscriber use these constants, so a renamed or
 // misspelled kind fails to compile instead of silently never matching;
@@ -11,6 +16,14 @@ const (
 	// (data: the api.NotifyDraft JSON; read by control/app/feed)
 	EventNotifyDraft = "notify.draft"
 
+	// the daemon finished startup recovery (subject "journal", data the
+	// summary; app/wiring Scheduler)
+	EventDaemonRecovered = "daemon.recovered"
+	// a package was installed (app/system apt.install)
+	EventAptInstalled = "apt.installed"
+	// an sshd setting was applied (control/app/sshd)
+	EventSshdSet = "sshd.set"
+
 	// systemd signals for the watched units (app/event WatchUnits)
 	EventUnitState = "unit.state"
 	EventUnitJob   = "unit.job"
@@ -19,55 +32,55 @@ const (
 	// an airctl-owned machine object drifted (app/owned)
 	EventOwnedDrift = "owned.drift"
 	// a plan was committed (app/plan)
-	EventPlanApply = "plan.apply"
+	EventPlanApplied = "plan.applied"
 
 	// service record and lifecycle changes (the CTL service's
 	// control/app/service, after the change committed)
 	EventServiceCreated     = "service.created"
 	EventServiceUpdated     = "service.updated"
 	EventServiceDeleted     = "service.deleted"
-	EventServiceDesired     = "service.desired"
+	EventServiceDesiredSet  = "service.desired_set"
 	EventServiceInstalled   = "service.installed"
 	EventServiceUninstalled = "service.uninstalled"
 	EventServiceRegistered  = "service.registered"
 	EventServiceAdopted     = "service.adopted"
-	EventServiceStart       = "service.start"
-	EventServiceStop        = "service.stop"
-	EventServiceRestart     = "service.restart"
-	EventServiceEnable      = "service.enable"
-	EventServiceDisable     = "service.disable"
-	EventServiceBackup      = "service.backup"
+	EventServiceStarted     = "service.started"
+	EventServiceStopped     = "service.stopped"
+	EventServiceRestarted   = "service.restarted"
+	EventServiceEnabled     = "service.enabled"
+	EventServiceDisabled    = "service.disabled"
+	EventServiceBackedUp    = "service.backed_up"
 	EventServiceRedelivered = "service.redelivered"
-	// EventServiceRedeliverFailed: a queued re-delivery failed; it stays
+	// EventServiceRedeliveryFailed: a queued re-delivery failed; it stays
 	// queued for the loop's next pass (data: the secret, its version and
 	// the error code).
-	EventServiceRedeliverFailed = "service.redeliver_failed"
-	EventServiceRunAsApproved   = "service.run_as_approved"
-	EventServiceRunAsRevoked    = "service.run_as_revoked"
-	EventServiceSandboxApproved = "service.sandbox_approved"
-	EventServiceSandboxRevoked  = "service.sandbox_revoked"
+	EventServiceRedeliveryFailed = "service.redelivery_failed"
+	EventServiceRunAsApproved    = "service.run_as_approved"
+	EventServiceRunAsRevoked     = "service.run_as_revoked"
+	EventServiceSandboxApproved  = "service.sandbox_approved"
+	EventServiceSandboxRevoked   = "service.sandbox_revoked"
 
 	// host user and group changes (the CTL service's control/app/account,
 	// after the change committed)
-	EventUserCreated       = "user.created"
-	EventUserDeleted       = "user.deleted"
-	EventUserDisable       = "user.disable"
-	EventUserEnable        = "user.enable"
-	EventUserSudoGranted   = "user.sudo_granted"
-	EventUserSudoRevoked   = "user.sudo_revoked"
-	EventGroupCreated      = "group.created"
-	EventGroupDeleted      = "group.deleted"
-	EventGroupAddMember    = "group.add_member"
-	EventGroupRemoveMember = "group.remove_member"
+	EventUserCreated        = "user.created"
+	EventUserDeleted        = "user.deleted"
+	EventUserDisabled       = "user.disabled"
+	EventUserEnabled        = "user.enabled"
+	EventUserSudoGranted    = "user.sudo_granted"
+	EventUserSudoRevoked    = "user.sudo_revoked"
+	EventGroupCreated       = "group.created"
+	EventGroupDeleted       = "group.deleted"
+	EventGroupMemberAdded   = "group.member_added"
+	EventGroupMemberRemoved = "group.member_removed"
 
 	// SSH key changes (the CTL service's control/app/sshkey, after the
 	// change committed)
-	EventSSHKeyAdd      = "sshkey.add"
-	EventSSHKeyDisable  = "sshkey.disable"
-	EventSSHKeyEnable   = "sshkey.enable"
-	EventSSHKeyRevoke   = "sshkey.revoke"
-	EventSSHKeyRotate   = "sshkey.rotate"
-	EventSSHKeyGenerate = "sshkey.generate"
+	EventSSHKeyAdded     = "sshkey.added"
+	EventSSHKeyDisabled  = "sshkey.disabled"
+	EventSSHKeyEnabled   = "sshkey.enabled"
+	EventSSHKeyRevoked   = "sshkey.revoked"
+	EventSSHKeyRotated   = "sshkey.rotated"
+	EventSSHKeyGenerated = "sshkey.generated"
 
 	// secret changes (the CTL service's control/app/secret, after the
 	// change committed); after a rotation the bound services are
@@ -81,9 +94,9 @@ const (
 	// a new warning finding (control/app/monitor)
 	EventMonitorFinding = "monitor.finding"
 	// gateway module (control/app/gateway)
-	EventGatewaySiteSet    = "gateway.site.set"
-	EventGatewaySiteDelete = "gateway.site.delete"
-	EventGatewayApplied    = "gateway.applied"
+	EventGatewaySiteSet     = "gateway.site_set"
+	EventGatewaySiteDeleted = "gateway.site_deleted"
+	EventGatewayApplied     = "gateway.applied"
 	// the CTL service's placement loop (control/app/gateway): a pass
 	// places the applied sites' certificates and loads them again when
 	// the gateway runs a new process or a certificate was installed.

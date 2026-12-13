@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/user"
+	"strconv"
 	"time"
 
 	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
@@ -91,7 +93,7 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
-		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		Console: console(cfg.Listen), Gateway: &caddy.Runtime{Admin: cfg.GatewayAdmin(), TLSAddr: cfg.GatewayTLS()}, ServiceUser: serviceUser(), ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
@@ -169,4 +171,14 @@ func console(l ctlserver.ListenConfig) dgw.Console {
 		return dgw.Console{Addr: l.Addr}
 	}
 	return dgw.Console{Socket: l.Path}
+}
+
+// serviceUser is the name of the account this service runs as ("" when
+// the user database does not know it: gateway install then refuses).
+func serviceUser() string {
+	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil {
+		return ""
+	}
+	return u.Username
 }

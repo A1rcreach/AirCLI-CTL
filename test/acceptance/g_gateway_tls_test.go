@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"math/big"
 	"os"
-	"path"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,7 +48,7 @@ func TestG_GatewayServesImportedCertificate(t *testing.T) {
 	_ = os.Remove(keyFile)
 	ok(t, "adm1", "gateway", "site", "set", "tlsh", "--host", host, "--cert", "tlsh", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "apply", "--yes")
-	certs := path.Join(path.Dir(gwAdmin), "certs")
+	certs := gwPlaced
 	if l, _ := os.ReadDir(certs); len(l) != 2 {
 		t.Fatalf("placed %v", l)
 	}

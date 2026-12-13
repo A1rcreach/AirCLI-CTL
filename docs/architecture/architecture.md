@@ -43,8 +43,8 @@ root（机器侧请求）── airctl ─────────────�
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / ctl-link）→ OpDef.Resource 载入资源 → Decide（root 与链路全权；账号请求用 CTL 的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
-                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、proxy、sshd）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
-                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, caddy, fswatch, docker, packages, journald, linkfiles, sshkeygen}
+                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、gateway、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
+                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, linkfiles, sshkeygen}
 ```
 
 不变的既定事实：
@@ -104,6 +104,7 @@ root（机器侧请求）── airctl ─────────────�
 | L4.0 底座 | `app/module` | `Call`、`Handler`、`ResourceLoader`、`OpDef`、`Effect`、`Contract`、`Env`、`Notifier` | api、domain、port、fault、app/event、app/journal |
 | L4.0 底座 | `app/journal` | 操作状态机（状态转换表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、spi、fault、primitive |
 | L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
+| L4.0 底座 | `app/placement` | 证书落位：目标校验、.tmp 写入并 fsync、原子 rename 后对目录 fsync、按 keep 列表清理（`Placer.Place`、`Placer.Prune`） | spi、fault |
 | L4.1 用例模块 | `app/{audit, install, monitor, observe, outbox, owned, plan, registry, sshd, system}` | 机器侧模块：一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派）；`plan` 执行 `plan.apply`，`owned` 是 owned 台账，`outbox` 是发件箱，`registry` 是注册表，`audit` 是 exec_log | api、domain、port、fault、app/module、app/journal、app/event |
 | L4.2 分派 | `app/dispatch` | 解码 → 载入资源 → `Decide` → exec_log 意图 → 处理 → exec_log 结果；账号请求的授权结论来自 CTL（`acting.grant`） | api、domain、port、fault、app/module |
 | L4.3 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、补结算、exec_log 同步、后台循环） | api、domain、port、fault、app/* |
@@ -130,7 +131,8 @@ root（机器侧请求）── airctl ─────────────�
 | `spi-imports` | `internal/spi` 只 import `fault` 和 `primitive/*` |
 | `spi-neutral` | `internal/spi` 声明的名字不含业务词（列表见 `daemon-spi.md` 2.3） |
 | `spi-callers` | 只有 `cmd`、`test`、`testkit/world` 和 `host` 自己的测试 import `internal/host/*` |
-| `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/plan/placement.go`、`host/creds`、`testkit/hostfake` |
+| `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`host/creds`、`testkit/hostfake` |
+| `no-caddy` | 守护进程代码（`internal/app`、`internal/host`、`internal/daemon`、`internal/spi`、`internal/port`、`internal/domain`、`cmd/airctl/daemon.go`）的标识符、导入路径、字符串和注释里不出现网关程序名（不分大小写）；`testkit/fakecaddy` 与验收 harness 不受限 |
 | `control-imports` / `daemon-imports` | 控制面与数据面互不 import（2.1a） |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
 
@@ -345,10 +347,10 @@ internal/
   primitive/                L3a 原语
     clock/ dbusx/ dirwalk/ execx/ fsx/ ids/ inotify/ keyring/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
   host/                     L3b SPI 默认实现（按技术命名）
-    caddy/ creds/ docker/ files/ fswatch/ journald/ linkfiles/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
+    creds/ docker/ files/ fswatch/ journald/ linkfiles/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/
   app/                      L4 守护进程应用（机器侧）
-    module/ journal/ event/                                         L4.0 底座
+    module/ journal/ event/ placement/                              L4.0 底座
     audit/ install/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/     L4.1 用例模块
     dispatch/               L4.2 分派（Decide）
     wiring/                 L4.3 装配 + Scheduler
@@ -483,3 +485,11 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 - 所有"版本"都用**内容指纹**表达（契约指纹、schema 指纹）：只有"一样/不一样"，没有"新/旧"，所以也不需要版本比较代码。
 
 ---
+
+
+## 网关与证书落位：职责与威胁模型
+
+- 职责：CTL 服务驱动网关程序（`control/port.Gateway`，Caddy 实现在 `control/adapter/caddy`）：渲染启动配置与站点配置、经管理套接字 `/adapt`、`/load`、健康检查（SNI 握手比对叶子指纹、`/config/`）、失败回滚与告警、网关重启后的重新落位。守护进程只运行 unit、写启动配置文件、落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
+- 私钥：守护进程封存，落位时自己解封，明文只写到网关运行目录（tmpfs）里的落位根目录（0700，文件 0600，属网关账号），从不经过链路、从不落持久盘。
+- 管理套接字：0660，属网关专用组（守护进程配置 `gateway.group`），运行目录 0750；CTL 服务账号在 `gateway install` 时入组。
+- 威胁模型：被攻破的 CTL 服务本来就掌握网关管理接口，能让网关加载任意配置，包括读取落位根目录下的私钥文件；守护进程不再兜底这一层（不再检查站点配置）。接受这一残余风险，在 CTL 侧收紧：适配器的 `Load` 只加载自己从结构化 `gateway.Config` 渲染的配置，不接受外部配置字节；站点模型没有 `root`、`file_server` 这类能指向任意目录的指令；渲染文本和 `/adapt` 返回的 JSON 里，引用落位根目录的只能是已落位文件的 `tls` 用法，其余一律拒绝。守护进程守住的是：明文私钥不离开本机进程边界、只写到配置的落位根目录下、属主与权限由它自己的配置决定。

@@ -35,7 +35,7 @@ type Files interface {
 	WriteFile(abs string, data []byte, mode uint32, uid, gid int) error
 	CreateExcl(abs string, data []byte, mode uint32, uid, gid int) error
 	OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteCloser, error)
-	Rename(fromAbs, toAbs string) error // same directory only
+	Rename(fromAbs, toAbs string) error // same directory only; the directory is synced after
 	SetOwnerMode(abs string, mode uint32, uid, gid int) error
 	Remove(abs string) error
 	RemoveEmptyDir(abs string) error

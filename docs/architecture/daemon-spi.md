@@ -10,7 +10,7 @@
 - **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的模块写，SPI 实现不碰数据库。换掉一个实现，记账照样发生。
 - **渲染在 CTL 服务。** CTL 服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。守护进程不懂业务 spec，但用一条固定的机器安全底线检查渲染结果（7.3）。
 - **只接两种调用方**：经链路准入的 CTL 服务（`ctl-link`），以及本机 root（`local-root`，应急通道）。授权只在 CTL 服务判断。链路 CA 和准入判断在守护进程。
-- **unit 名**：守护进程是 `airctld.socket`（socket 激活）与 `airctld.service`；CTL 服务是 `airctl.service`（守护进程配置 `web.ctl_unit` 的默认值）；内置网关是 `gateway-caddy.service`（`gateway.unit` 的默认值）。
+- **unit 名**：守护进程是 `airctld.socket`（socket 激活）与 `airctld.service`；CTL 服务是 `airctl.service`（守护进程配置 `web.ctl_unit` 的默认值）；内置网关是 `airctl-gateway.service`（`gateway.unit` 的默认值）。
 
 ---
 
@@ -29,7 +29,7 @@ flowchart TD
     OP --> SPI["L2 SPI 接口<br/>internal/spi"]
     SPI --> HOST["L3b 默认实现 host/*<br/>（或测试替身 testkit/hostfake）"]
     HOST --> PRIM["L3a 原语<br/>execx · fsx · dbusx · inotify · procfs …"]
-    PRIM --> M["机器<br/>systemd · /etc · /aircreach · passwd · Caddy admin socket"]
+    PRIM --> M["机器<br/>systemd · /etc · /aircreach · passwd"]
 ```
 
 | 层 | 包 | 职责 | 可以 import |
@@ -63,8 +63,8 @@ flowchart TD
 - 业务概念：账号、角色、权限、会话、令牌、OIDC、审计、通知、审批、策略、租户、站点（网关意义上的）。
 - 调用方身份：SPI 方法不收调用方，也不知道请求来自 CTL 服务还是本机 root。
 - 记账：SPI 不写 `exec_log`、`operations`、`owned`、`events`，也不 import 存储。
-- 领域规则：SPI 不 import `domain/*`。实现需要的领域规则由组合根注入（第 4 节），例如 `host/systemd` 的底座 unit 渲染与识别、`host/caddy` 的证书标记、`host/sshd` 的 drop-in 文件名。
-- 渲染：SPI 收到的永远是渲染好的字节，例如 drop-in 全文、Caddy 站点块，不收业务 spec。
+- 领域规则：SPI 不 import `domain/*`。实现需要的领域规则由组合根注入（第 4 节），例如 `host/systemd` 的底座 unit 渲染与识别、`host/sshd` 的 drop-in 文件名。
+- 渲染：SPI 收到的永远是渲染好的字节，例如 drop-in 全文、网关启动配置，不收业务 spec。
 
 ### 2.3 用什么机制保证
 
@@ -73,7 +73,7 @@ archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例�
 1. **`spi-imports`**：`internal/spi` 只 import `internal/fault` 和 `internal/primitive/*`；层表另外限定 `internal/host/*` 只 import `spi`、`primitive/*`、`fault` 和 `validate`。
 2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Approval`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`。
 3. **`spi-callers`**：只有组合根 `cmd`、测试世界 `internal/testkit/world`、验收测试 `test` 和 `host` 包自己的测试能 import `internal/host/*`；其余代码只经 `internal/spi` 的接口用机器。
-4. **`creds-open`**：`Creds.Open` 只能在链路 CA（`app/linkca`）、证书落位（`app/plan/placement.go`）、`host/creds` 与 `testkit/hostfake` 里调用。
+4. **`creds-open`**：`Creds.Open` 只能在链路 CA（`app/linkca`）、证书落位（`app/placement`）、`host/creds` 与 `testkit/hostfake` 里调用。
 5. **评审口径**：要往 SPI 加原语时，先回答 2.1 的判断标准；答不上来就放到 CTL 服务。
 
 ### 2.4 错误语义
@@ -110,7 +110,6 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `Creds` | `Encrypt`、`Check`、`Open`、`KeyMode`：systemd-creds，明文只走 stdin 和 stdout | `host/creds` | 密文文件经 `Files` 记 |
 | `Sshd` | `DropInPath`、`Test`、`Effective`：sshd 片段位置、`sshd -t`、生效配置 | `host/sshd` | 片段经 `Files` 记；重新加载经 `Units` |
 | `KeyGen` | `Generate`：生成密钥对，私钥不出 root 目录 | `host/sshkeygen` | `ssh.keys.generate` 记撤销步骤 |
-| `Proxy` | `Startup`、`Compose`、`Validate`（`/adapt`）、`Load`（`/load`）、`ConfigPath`、`Install`：反向代理的管理接口 | `host/caddy` | 配置文件经撤销步骤记 |
 | `TreeWatcher`、`TreeScanner` | `Watch`；`Items`、`Walk`、`Lstat`：监视和有界遍历目录树 | `host/fswatch` | `fs_items`、`fs_scans`（`app/monitor`） |
 | `Containers`、`ContainerMounts` | `Running`；`Mounts` | `host/docker` | 只读 |
 | `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
@@ -125,7 +124,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 
 ### 4.1 为什么叫 host
 
-它就是“这台机器本身”。名字不带产品名，也不带 systemd、Caddy 这些技术名，技术名只出现在子包上（例如 `host/systemd`）。
+它就是“这台机器本身”。名字不带产品名，也不带 systemd 这类技术名，技术名只出现在子包上（例如 `host/systemd`）。
 
 ### 4.2 包一览
 
@@ -139,7 +138,6 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `host/passwd` | `Accounts` | |
 | `host/creds` | `Creds` | |
 | `host/sshd` | `Sshd` | drop-in 文件名由组合根注入 |
-| `host/caddy` | `Proxy` | 只有管理接口客户端；证书标记由组合根注入 |
 | `host/fswatch` | `TreeWatch`、`TreeScan` | |
 | `host/docker` | `Containers` | |
 | `host/packages` | `Packages` | |
@@ -192,7 +190,6 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `UnitFiles.Write`、`UnitFiles.Remove` | 是 | 是 | 是 | 提交后 `plan.apply` |
 | `Accounts` 写方法 | 是 | 是 | 是 | 提交后 `plan.apply` |
 | `Creds.Encrypt` | 是（不记明文） | 否（密文文件经 `Files`） | 否 | 否 |
-| `Proxy.Load` | 是 | 是 | 否 | 提交后 `plan.apply` |
 | `TreeWatcher`、`TreeScanner`、`Containers` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） |
 | 只读原语（`Status`、`Directory`、`Processes`、`Ports`） | 是（先记意图；写不进就拒绝，回 `AIR-INTERNAL`） | 否 | 否 | 否 |
 
@@ -272,20 +269,19 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、后端、unit、运行身份、程序、监控范围、凭据引用、子目录）；登记时补建缺失的目录，已有目录不改 |
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
 | `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
-| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*` 与 `proxy.apply`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
+| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
 | `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `ids.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
 | `cert.key.import` | 手工导入站点私钥（D-13）。target 是证书名（`[a-z][a-z0-9-]{0,26}`），文件由守护进程按布局推出：`<state>/certs/<name>/`（root，目录 0700、文件 0600）。载荷 {key: PEM}（PKCS#8、SEC 1 或 PKCS#1；ECDSA P-256/P-384、RSA ≥2048、Ed25519），带明文：`Plan.CarriesPlaintext`，只在 unix 链路上接受，持久化与审计哈希前由 `Plan.Redacted` 去掉；经 `systemd-creds encrypt` 封存为 `next.cred`（写后 `Check`）与 `next.pub`。先登记撤销（删新建目录、该目录每个文件的 journal 备份）；登记 owned `cred-file`，只记密文摘要 |
 | `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOTFOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
-| `cert.remove` | 删除证书目录（不存在为 `AIR-NOTFOUND`）；撤销恢复全部文件。网关已应用的站点（守护进程存的 `gateway-sites.caddy`）仍引用该证书时 `AIR-CONFLICT`，谁发的 plan 都一样，是 CTL `cert.delete` 检查之下的底线 |
+| `cert.remove` | 删除证书目录（不存在为 `AIR-NOTFOUND`）；撤销恢复全部文件。守护进程不认识网关站点，不做引用检查：CTL `cert.delete` 在记录删除的写事务里检查站点引用，以它为准 |
 | `secret.version.seal`、`secret.version.remove` | CTL 的 secret 版本文件。target 是 secret 名（secretref 规则），路径由守护进程按 `secretref.VersionPath(<state>, name, version)` 推出，不接受任意路径；不带 expect。seal 载荷 {version ≥1, value（1..64 KiB）}：文件已存在即冲突；先登记撤销（删文件、删新建的目录）再 `systemd-creds encrypt` 写 0600 密文并解密核对；value 在写 `operations`、审计之前由 `Plan.Redacted` 去掉（`plan.apply` 标为 Sensitive），错误信息不含 value；只在 unix 链路上接受（TCP 链路 `AIR-UNSAFE`）；版本文件登记为 owned `cred-file`，只记密文 sha256，remove 让它出账。remove 载荷 {version}：文件不在是空操作；底线检查扫描 unit 目录下所有 `*.d/*.conf`，被任何 drop-in 引用的文件以 `AIR-CONFLICT` 拒绝；删除前把密文存进 journal 备份，撤销按原路径写回，所以可回滚、不需要 Finality |
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由守护进程按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
 | `ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup` | 用户的 SSH 密钥，以该用户身份读写 authorized_keys，旧内容存备份作撤销。apply 载荷 {add（公钥行）, enable, disable, remove（指纹）}，expect 是读到的 authorized_keys 摘要（空文件为空串），不一致即冲突；改后的有效密钥集合必须恰好等于声明的增删（C5）。generate 载荷 {file, comment}：守护进程生成密钥对，私钥留在 root 的 `state/generated-keys/<user>/<file>`（不经链路传私钥），公钥加进 authorized_keys；撤销删掉这对文件并还原 authorized_keys。cleanup 删掉该用户生成的私钥目录，不可撤销（独占一个 plan，崩溃恢复时目录已不在就前滚）。底线：合法用户名、非保留用户；执行时再核对 uid≠0、uid≥1000 或运维用户、家目录为绝对路径；generate 的 comment 必须是 `<target>@airctl-<name>`。链路只读 `state.authkeys`{user} 返回摘要、条目（指纹、类型、注释、是否停用）与已生成密钥的公钥 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
-| `proxy.apply` | 网关（Caddy）配置。target 固定为 `gateway`，不带 expect；载荷 {content}，只含 CTL 渲染的站点块（≤1 MiB）。底线：出现全局块（以 `{` 开头的行）或 `admin` 指令即拒绝；文件路径来自守护进程配置 `gateway.config`，不接受任意路径；网关没装好（底座 unit 不是按当前配置渲染的那份，或没有 drop-in）以 `AIR-NOT-INSTALLED` 拒绝。守护进程在站点块前加固定的 `admin unix/<admin_socket>` 头（`Runtime.Compose`）。网关在运行：先经 Caddy 管理接口 `/adapt` 校验，再备份旧文件、登记撤销、安装（0640，属主随网关目录）、`/load`；网关没在运行：备份、安装，再经 D-Bus 启动（撤销先登记 stop），等管理接口应答后 `/adapt` 校验，不通过整组回滚。撤销把旧文件写回，网关在运行时重新加载（旧文件不存在则删除新文件、不加载）；安装的文件登记为 owned `proxy-config`（内容摘要）。Caddy 只是适配器，不持有任何凭据 |
-| `gateway.register`、`gateway.base`、`gateway.dropin` | `gateway install` 的一个计划（三步，一个写事务）。网关是守护进程托管的固定组件，不是登记服务：unit 名、程序（`gateway.program`）、配置文件、管理套接字和运行账号（`gateway.user`）都来自守护进程本地的 root 配置，CTL 的计划里不带，target 固定为 `gateway`。register 不写任何东西，只核对：账号已存在、是非 root 的系统账号（uid 1..999）、不是 ops、不是任何登记服务的运行账号；程序可信（见下）。base 再查一次程序，然后写守护进程按配置渲染的底座 unit（`machine.Gateway.Base`：ExecStart=`<program> run --config <config> --adapter caddyfile`、User=、RuntimeDirectory=（管理套接字所在的 `/run/<dir>`）、StateDirectory=、CAP_NET_BIND_SERVICE），已有的若不是 airctl 底座（管理员自己的 unit 文件）以 `AIR-CONFLICT` 拒绝；登记为 owned `base-unit`。dropin 走单独的底线 `machine.CheckGatewayDropIn`：只许 [Service] 下的加固项且取规定值，ExecStart/ExecStartPre/ExecStartPost/User/Group/Environment/能力等一律拒绝；按底座 verify，daemon-reload 后必须已加载，再 enable（撤销 disable）；登记为 owned `dropin`。程序可信性（`machine.CheckTrustedProgram`，守护进程启动时与每次写底座前）：从 `/` 到程序文件的每一级目录和文件本身都必须 root 所有、组和其他人不可写；路上的符号链接（须 root 所有）解析后对新路径重复同样的检查，最终目标必须是普通文件。sealed 程序链规则只管登记服务的例外运行，不适用于网关；网关的可信性由 root 配置加这条目录链检查保证 |
+| `system.cert.place`、`system.cert.prune` | 不是计划意图，是只接受 CTL 链路的 Journaled 请求（`app/system`，实现 `app/placement.Placer`，契约见 api.md）。place：目标必须在 `placement.root` 下（`<root>/<name>`，名字规则、规范化比较、拒绝 `..` 与符号链接），证书链叶子公钥等于封存私钥引用的指纹，守护进程自己解封私钥，`.tmp` + fsync + 同目录原子 rename + 目录 fsync，属主 `placement.user`，目录 0700、文件 0600；明文私钥不离开守护进程。prune：只删 keep 之外的落位文件与残留 `.tmp`。没有网关、加载的概念；守护进程代码里不出现网关程序名（archtest `no-caddy`） |
+| `gateway.register`、`gateway.base`、`gateway.dropin` | `gateway install` 的一个计划（三步，一个写事务）。网关是守护进程托管的固定组件，不是登记服务：unit 名、程序（`gateway.program`）、配置文件、管理套接字和运行账号（`gateway.user`）都来自守护进程本地的 root 配置，CTL 的计划里不带，target 固定为 `gateway`；启动配置的内容由 CTL 渲染，`gateway.base` 的载荷 `{config}`（1..64 KiB）只被写成文件（0640，属主随配置目录）。register 不写任何东西，只核对：账号已存在、是非 root 的系统账号（uid 1..999）、不是 ops、不是任何登记服务的运行账号；程序可信（见下）。base 再查一次程序，然后写守护进程按配置渲染的底座 unit（`machine.Gateway.Base`：ExecStart=`<program> <args…>`、User=、RuntimeDirectory=`gateway.runtime_dir`（0750，管理套接字与落位根目录在里面）、StateDirectory=、CAP_NET_BIND_SERVICE），已有的若不是 airctl 底座（管理员自己的 unit 文件）以 `AIR-CONFLICT` 拒绝；登记为 owned `base-unit`。dropin 走单独的底线 `machine.CheckGatewayDropIn`：只许 [Service] 下的加固项且取规定值，外加 `Group=` 且必须等于 `gateway.group`（其成员——CTL 服务账号——经 0660 的管理套接字访问网关），ExecStart/ExecStartPre/ExecStartPost/User/Environment/能力等一律拒绝；按底座 verify，daemon-reload 后必须已加载，再 enable 并启动（撤销 stop、disable）；登记为 owned `dropin`。程序可信性（`machine.CheckTrustedProgram`，守护进程启动时与每次写底座前）：从 `/` 到程序文件的每一级目录和文件本身都必须 root 所有、组和其他人不可写；路上的符号链接（须 root 所有）解析后对新路径重复同样的检查，最终目标必须是普通文件。sealed 程序链规则只管登记服务的例外运行，不适用于网关；网关的可信性由 root 配置加这条目录链检查保证 |
 | `gateway.restart` | 先回执再重启：必须独占一个计划（`plan.Deferred`）；执行时只核对网关已安装，操作提交即回执，守护进程把回复发出后再经 D-Bus 重启（`module.SelfRestart`，与 `system.ctl.restart` 同一机制），结果是事件 `gateway.restarted` 或 `gateway.restart_failed`（后者通知管理员）|
-| `gateway.uninstall` | 先回执后卸载：必须独占一个计划（`plan.Deferred`）；执行时只核对网关已安装，操作提交即回执；回复发出后守护进程把 `gateway.sites.remove`、`gateway.stop`、`gateway.dropin.remove`、`gateway.base.remove` 作为一个计划执行（`plan.Module.Execute`，键 `receipt-work:<op id>`），结果是事件 `gateway.uninstalled` 或 `gateway.uninstall_failed`（整体回滚，通知管理员）|
-| `gateway.sites.remove` | 网关卸载第一步：删 `<state>/gateway-sites.caddy`（备份）和网关 RuntimeDirectory `certs/` 下全部落位文件（不备份，撤销经 `plan.proxy.reload` 重新落位）；网关在运行时先加载只有全局块的启动配置 |
+| `gateway.uninstall` | 先回执后卸载：必须独占一个计划（`plan.Deferred`）；执行时只核对网关已安装，操作提交即回执；回复发出后守护进程把 `gateway.stop`、`gateway.dropin.remove`、`gateway.base.remove` 作为一个计划执行（`plan.Module.Execute`，键 `receipt-work:<op id>`），结果是事件 `gateway.uninstalled` 或 `gateway.uninstall_failed`（整体回滚，通知管理员）|
 | `gateway.stop` | 经 D-Bus 停止并禁用网关 unit；撤销按原状态启用、启动 |
 | `gateway.dropin.remove` | 删网关加固 drop-in（备份），目录空了一并删，`DaemonReload` |
 | `gateway.base.remove` | 删网关基础 unit（只删 airctl 标识的，否则 `AIR-CONFLICT`）与启动配置（都备份），`DaemonReload` |

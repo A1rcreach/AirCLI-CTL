@@ -38,6 +38,19 @@ type GatewayStatusResult struct {
 	SubState    string `json:"sub_state"`
 	MainPID     uint32 `json:"main_pid"`
 	Sites       int    `json:"sites"`
+	// Certs are the certificates of the configuration that last passed:
+	// where each is placed and its leaf's sha256, and the placement
+	// before it.
+	Certs []GatewayPlacedCert `json:"certs"`
+}
+
+// GatewayPlacedCert is one certificate's current and previous placement.
+type GatewayPlacedCert struct {
+	Name                string `json:"name"`
+	Target              string `json:"target"`
+	Fingerprint         string `json:"fingerprint"`
+	PreviousTarget      string `json:"previous_target,omitempty"`
+	PreviousFingerprint string `json:"previous_fingerprint,omitempty"`
 }
 
 // GatewayRoute sends a path prefix to an upstream: "console" (the CTL

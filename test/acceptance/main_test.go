@@ -105,7 +105,9 @@ func setup() {
 	cfg := map[string]any{"root": root, "ops_user": "ops", "ops_group": "ops", "unit_dir": "/etc/systemd/system",
 		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": sshUnit,
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
-		"gateway": map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "program": gwProgram, "user": gwUser},
+		"gateway": map[string]any{"unit": gwUnit, "config": gwConfig, "program": gwProgram,
+			"args": []string{"run", "--config", gwConfig, "--adapter", "caddyfile"}, "runtime_dir": gwRuntime, "user": gwUser},
+		"placement": map[string]any{"root": gwPlaced, "user": gwUser},
 		"web": map[string]any{"delegate_user": linkUser,
 			"link": map[string]any{"mode": "tcp", "listen": linkListen, "trust": "mutual_tls", "cert_file": linkBundle}}}
 	cfg["remote_cli"] = map[string]any{"trust": "mutual_tls", "cert_file": remoteBundle}
@@ -137,9 +139,11 @@ func setup() {
 		}
 		fmt.Print(must(append([]string{a}, args...)...))
 	}
-	// the gateway: its base unit runs gateway.program (airctl-fakecaddy);
-	// the first gateway apply starts it
+	// the gateway: its base unit runs gateway.program (airctl-fakecaddy),
+	// install starts it and makes the CTL service's account a member of
+	// its group, which the CTL service holds after its next start
 	fmt.Print(must(a, "gateway", "install", "--yes"))
+	restartCTLService()
 	// the remote user's certificate for the remote CLI entry
 	issueRemoteCert(remoteCertName, remoteClientKey, remoteClientCert)
 }

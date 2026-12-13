@@ -33,6 +33,15 @@ func WithRequest(ctx context.Context, requestID string) context.Context {
 	return context.WithValue(ctx, requestKey{}, &Request{ID: requestID})
 }
 
+// Detached is ctx without its request: writes under it are not the
+// request's one transaction. gateway apply acts on the gateway program,
+// not on ctl.db; what it records there (gateway_applied, gateway_placed,
+// events) is the gateway's state, written as the placement loop writes
+// it, and an interrupted apply settles as interrupted (run it again).
+func Detached(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestKey{}, (*Request)(nil))
+}
+
 // RequestOf is the request ctx is tagged with (nil = none).
 func RequestOf(ctx context.Context) *Request {
 	r, _ := ctx.Value(requestKey{}).(*Request)

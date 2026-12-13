@@ -28,6 +28,10 @@ type Hosts struct {
 	Sudoers   spi.Sudoers
 	OpsUser   string
 	OpsGroup  string
+	// CTLUser may join GatewayGroup although it is a system account: the
+	// CTL service reaches the gateway's admin socket through that group.
+	CTLUser      string
+	GatewayGroup string
 }
 
 // Undo kinds of the host machine module.
@@ -263,7 +267,7 @@ func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.
 	if err != nil {
 		return fault.New(fault.NotFound, "user %s does not exist", p.User)
 	}
-	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
+	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) && !h.gatewayMember(group, p.User) {
 		return fault.New(fault.Unsafe, "user %s (uid %d) is not a login account", p.User, u.UID)
 	}
 	if group == validate.SudoGroup && p.Present && u.Shell != validate.LoginShell {
@@ -343,4 +347,10 @@ func (h *Hosts) RegisterCompensators(j *journal.Journal) {
 		}
 		return h.Groups.AddMember(ctx, ms.Group, ms.User)
 	})
+}
+
+// gatewayMember reports whether user is the CTL service account and group
+// the gateway's group from the daemon configuration.
+func (h *Hosts) gatewayMember(group, user string) bool {
+	return h.GatewayGroup != "" && group == h.GatewayGroup && h.CTLUser != "" && user == h.CTLUser
 }

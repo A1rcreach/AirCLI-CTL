@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
 // The CTL service as the harness deploys it: its own unit running as the
@@ -36,7 +37,8 @@ const (
 func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
-		"listen": map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
+		"listen":  map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
+		"gateway": map[string]any{"admin_socket": gwAdmin, "tls_addr": fakecaddy.TLSAddr},
 		// the CTL service reaches the daemon on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The daemon still
 		// serves the mutual TLS link (the link tests dial it directly).
@@ -68,6 +70,21 @@ func startCTLService() {
 	if !ctlAnswers() {
 		st, _ := units.Status(ctx, ctlServiceUnit)
 		panic("ctl service did not answer on " + ctlSock + ": " + st.ActiveState)
+	}
+}
+
+// restartCTLService restarts the CTL service unit and waits until it
+// answers (it picks up group memberships at start).
+func restartCTLService() {
+	units, err := systemd.Dial("")
+	if err != nil {
+		panic(err)
+	}
+	if _, err := units.Restart(context.Background(), ctlServiceUnit); err != nil {
+		panic(err)
+	}
+	if !ctlAnswers() {
+		panic("ctl service did not answer after its restart")
 	}
 }
 

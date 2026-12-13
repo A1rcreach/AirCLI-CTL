@@ -1,9 +1,10 @@
-// Package caddy renders the gateway model into Caddyfile site blocks for
-// the CTL service's gateway module (port.GatewayRenderer). It is a pure
-// translation: the daemon puts the management endpoint in front of the
-// sites when it installs the configuration (proxy.apply), and the output
+// Package caddy is the CTL service's gateway adapter for Caddy
+// (port.Gateway): it renders the gateway model into a Caddyfile, checks
+// and loads it through Caddy's admin API on its unix socket and checks
+// that Caddy serves the placed certificates. The rendered configuration
 // holds no credential — the console route is a plain reverse proxy to the
-// CTL service, which signs users in itself.
+// CTL service, which signs users in itself, and certificates are named
+// by the paths of the files the daemon placed.
 package caddy
 
 import (
@@ -11,31 +12,24 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
-
-// Renderer is the Caddy renderer.
-type Renderer struct{}
-
-var _ port.GatewayRenderer = Renderer{}
 
 // ACMEChallengePath is the one prefix port 80 forwards to the CTL service
 // (control/server.ACMEChallengePrefix).
 const ACMEChallengePath = "/.well-known/acme-challenge/"
 
-// Render translates the model into site blocks. The output is
+// renderSites translates the model into site blocks. The output is
 // deterministic (sites in the given order, routes longest prefix first).
-// Caddy never obtains a certificate itself (the composed global block
-// turns automatic HTTPS off): a site with a certificate gets an https
-// block whose tls line is the daemon's certificate marker ("tls
-// airctl-cert <name>": the daemon places the files and puts their paths
-// in, the output names no file), and its port 80
+// Caddy never obtains a certificate itself (the global block turns
+// automatic HTTPS off): a site with a certificate gets an https block
+// whose tls line is the certificate marker ("tls airctl-cert <name>",
+// which Runtime turns into the files placed for it), and its port 80
 // block forwards the ACME challenge prefix to the CTL service and
 // redirects everything else to https; a site without one (not issued
 // yet) gets no https block at all, and its port 80 block forwards the
 // challenge prefix and answers everything else 503, so a first ACME order
 // can be validated and nothing is served in clear.
-func (Renderer) Render(c gateway.Config) ([]byte, error) {
+func renderSites(c gateway.Config) ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -51,7 +45,7 @@ func (Renderer) Render(c gateway.Config) ([]byte, error) {
 		rest := "\t\trespond \"no certificate for this site yet\" 503\n"
 		if s.Cert != "" {
 			fmt.Fprintf(&b, "\n%s {\n", hosts("https://"))
-			fmt.Fprintf(&b, "\ttls %s %s\n", machineCertMarker, s.Cert)
+			fmt.Fprintf(&b, "\ttls %s %s\n", certMarker, s.Cert)
 			for i, rt := range s.Routes {
 				if rt.Path == "/" {
 					b.WriteString("\thandle {\n")
@@ -82,7 +76,6 @@ func target(u string, con gateway.Console) string {
 	return u
 }
 
-// machineCertMarker is the daemon's certificate marker
-// (domain/machine.GatewayCertMarker; the control plane does not import
-// the daemon's domain, a test holds the two equal).
-const machineCertMarker = "airctl-cert"
+// certMarker is the tls line renderSites writes for a certificate,
+// replaced by the placed files' paths before anything is loaded.
+const certMarker = "airctl-cert"

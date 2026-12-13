@@ -62,6 +62,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/app/svc4/bad.go:daemon-imports":                  false, // the daemon reaches into the control plane
 		"internal/control/app/x/seal.go:sealed":                    false, // a sealed table the rekey does not know
 		"internal/app/svc5/creds.go:creds-open":                    false, // a credential opened outside the link CA
+		"internal/app/svc7/bad.go:no-caddy":                        false, // daemon code names the gateway program
 		"internal/spi/bad.go:spi-imports":                          false, // the SPI borrows a domain type
 		"internal/spi/bad.go:spi-neutral":                          false, // the SPI names a business thing
 		"internal/app/svc6/bad.go:spi-callers":                     false, // a module picks an SPI implementation

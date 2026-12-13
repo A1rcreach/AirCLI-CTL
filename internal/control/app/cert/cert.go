@@ -37,16 +37,27 @@ type Machine interface {
 // Plans sends the request's plan (control/app/machine.Planner): Apply
 // for the remote CLI certificates (no record in ctl.db), Change for the
 // site certificates (their record is the pending change the plan's
-// commit applies), Query for a renewal run again under its request id.
+// commit applies; Pend and Recorded for a deletion), Query for a renewal run again under its request id.
 type Plans interface {
 	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
 	Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+	// Pend and Recorded split Change for a deletion whose precondition
+	// is checked in the transaction that records its pending row.
+	Begin(c *module.Call) error
+	Pend(c *module.Call, kind string, data []byte) port.Pending
+	Recorded(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
 	Query(ctx context.Context, requestID string) (api.PlanStatus, error)
 }
 
 // Notifier stores a notification once per dedupe key (control/app/notify).
 type Notifier interface {
 	Notify(ctx context.Context, d dn.Draft, eventKey string) error
+}
+
+// Changed hears that a site certificate was installed (control/app/gateway
+// places it again).
+type Changed interface {
+	CertChanged(name string)
 }
 
 // Settings reads a run-time setting (control/app/settings).
@@ -66,7 +77,9 @@ type Module struct {
 	Notifier Notifier
 	Settings Settings
 	Requests module.Requests
-	Log      *slog.Logger
+	// Changed hears every installed site certificate (nil: nobody).
+	Changed Changed
+	Log     *slog.Logger
 }
 
 // Name is the module name.

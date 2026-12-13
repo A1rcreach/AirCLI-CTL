@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 	ctlunit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -136,27 +137,21 @@ var crashFrames = map[string]crashFrame{
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
 		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
 	}},
-	"proxy": {api.IntentProxyApply, func(state string) string {
-		crashProxyHost = "crproxy-" + state + ".example.org"
-		b, _ := json.Marshal(api.ProxyApply{Content: "\n" + crashProxyHost + " {\n\treverse_proxy 127.0.0.1:3000\n}\n"})
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b})
-	}},
 	"linkca-issue":  {api.IntentLinkCAIssue, linkCAIssueFrame},
 	"linkca-revoke": {api.IntentLinkCARevoke, linkCARevokeFrame},
 	"cert-import":   {api.IntentCertKeyImport, siteImportFrame},
 	"cert-install":  {api.IntentCertInstall, siteInstallFrame},
 	"cert-remove":   {api.IntentCertRemove, siteRemoveFrame},
+	"cert-place":    {"", placeFrame},
+	"cert-prune":    {"", pruneFrame},
 	"gateway-register": {api.IntentGatewayRegister, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"})
 	}},
 	"gateway-base": {api.IntentGatewayBase, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayBase, Target: "gateway"})
+		return rawPlan(state, "gateway", gatewayBaseStep())
 	}},
 	"gateway-dropin": {api.IntentGatewayDropin, func(state string) string {
 		return rawPlan(state, "gateway", gatewayDropInStep())
-	}},
-	"gateway-sites-remove": {api.IntentGatewaySitesRemove, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewaySitesRemove, Target: "gateway"})
 	}},
 	"gateway-stop": {api.IntentGatewayStop, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayStop, Target: "gateway"})
@@ -266,7 +261,7 @@ const (
 
 // gatewayDropInStep is the gateway.dropin step of gateway install.
 func gatewayDropInStep() api.Step {
-	b, _ := json.Marshal(api.UnitDropin{Content: ctlunit.GatewayDropIn()})
+	b, _ := json.Marshal(api.UnitDropin{Content: ctlunit.GatewayDropIn(gwGroup)})
 	return api.Step{Intent: api.IntentGatewayDropin, Target: "gateway", Payload: b}
 }
 
@@ -278,13 +273,27 @@ const (
 	crashGwTag = "# crash setup\n"
 )
 
-// gatewayRunning installs the gateway and has it run with stored sites
-// (an empty site configuration).
+// gatewayBaseStep is the gateway.base step of gateway install: the
+// startup configuration the CTL service renders.
+func gatewayBaseStep() api.Step {
+	b, _ := json.Marshal(api.GatewayBase{Config: string((&ctlcaddy.Runtime{Admin: gwAdmin}).Startup())})
+	return api.Step{Intent: api.IntentGatewayBase, Target: "gateway", Payload: b}
+}
+
+// gatewayRunning installs the gateway (gateway.dropin starts it) and
+// waits until it runs.
 func gatewayRunning(t *testing.T) {
 	t.Helper()
 	gatewayReinstall(t, "")
-	b, _ := json.Marshal(api.ProxyApply{Content: "\n"})
-	rawOK(t, rawPlan("setup", "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b}))
+	for i := 0; ; i++ {
+		if st, err := units(t).Status(context.Background(), gwUnit); err == nil && st.ActiveState == "active" && exists(gwAdmin) {
+			return
+		}
+		if i == 100 {
+			t.Fatal("the gateway does not run")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // gatewayReinstall puts the installed gateway back (gateway install's
@@ -292,7 +301,7 @@ func gatewayRunning(t *testing.T) {
 func gatewayReinstall(t *testing.T, file string) {
 	t.Helper()
 	rawOK(t, rawPlan("setup", "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"},
-		api.Step{Intent: api.IntentGatewayBase, Target: "gateway"}, gatewayDropInStep()))
+		gatewayBaseStep(), gatewayDropInStep()))
 	if file == "" {
 		return
 	}
@@ -304,9 +313,6 @@ func gatewayReinstall(t *testing.T, file string) {
 		t.Fatal(err)
 	}
 }
-
-// crashProxyHost is the site the last proxy frame installed.
-var crashProxyHost string
 
 // crashArchive and crashMaxAuth are what the last backup and sshd frames
 // asked for; restartPID is crplan's main process before a restart case.
@@ -675,16 +681,6 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("version file present=%v, committed=%v", c, c)
 			}
 		}},
-		// proxy.apply: a rolled-back plan leaves no stored sites (the file
-		// was absent before); a committed one is what Caddy runs behind
-		// the startup block
-		{api.OpPlanApply, func(t *testing.T) { _ = os.Remove(gwSites) }, []string{"%raw", "proxy"},
-			func(t *testing.T, c bool) {
-				cur, _ := os.ReadFile(gwSites)
-				if strings.Contains(string(cur), crashProxyHost) != c || (c && !caddyRuns(readFile(t, gwConfig)+string(cur))) {
-					t.Errorf("stored sites %q (caddy runs them: %v), committed=%v", cur, caddyRuns(readFile(t, gwConfig)+string(cur)), c)
-				}
-			}},
 		// gateway install's steps: register writes nothing; base and
 		// drop-in replace the marked file exactly when the plan committed
 		// and leave the gateway unit loaded either way; a restart's plan is
@@ -708,15 +704,10 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("%s %+v %v", gwUnit, st, err)
 			}
 		}},
-		// gateway uninstall's steps (the gateway installed and running with
-		// stored sites first): each one's effect is there exactly when the
+		// gateway uninstall's steps (the gateway installed and running
+		// first): each one's effect is there exactly when the
 		// plan committed; a rolled back one leaves the gateway as it was.
 		// The restart case after them installs the gateway again.
-		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-sites-remove"}, func(t *testing.T, c bool) {
-			if exists(gwSites) == c {
-				t.Errorf("stored sites present=%v, committed=%v", exists(gwSites), c)
-			}
-		}},
 		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-stop"}, func(t *testing.T, c bool) {
 			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || (st.ActiveState == "active") == c {
 				t.Errorf("%s %+v %v, committed=%v", gwUnit, st, err, c)
@@ -766,10 +757,10 @@ func crashCases(t *testing.T) []crashCase {
 }
 
 // gatewayWhole checks the gateway is installed and running: base unit,
-// startup file, drop-in and stored sites in place, the unit active.
+// startup file and drop-in in place, the unit active.
 func gatewayWhole(t *testing.T) {
 	t.Helper()
-	for _, f := range []string{gwBase, gwConfig, gwDropIn, gwSites} {
+	for _, f := range []string{gwBase, gwConfig, gwDropIn} {
 		if !exists(f) {
 			t.Errorf("%s missing", f)
 		}
@@ -888,7 +879,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	seen := map[api.Op]bool{}
 	hit := 0
 	covered := map[api.Intent]bool{}
-	for i, c := range append(crashCases(t), siteCrashCases()...) {
+	for i, c := range append(append(crashCases(t), siteCrashCases()...), placeCrashCases()...) {
 		seen[c.op] = true
 		if len(c.run) == 2 && c.run[0] == "%raw" {
 			covered[crashFrames[c.run[1]].intent] = true

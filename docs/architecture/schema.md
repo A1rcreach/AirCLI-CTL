@@ -226,7 +226,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
 | gateway.site.list | PublicRead | | | system |
 | gateway.site.set | AdminOnly（click） | W | | system |
-| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 经 Caddy 管理接口校验并热加载） | W | | system |
+| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 由 CTL 落位、经网关管理接口校验并热加载、健康检查，失败回滚） | W | | system |
 | policy.explain ★ | Self（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。

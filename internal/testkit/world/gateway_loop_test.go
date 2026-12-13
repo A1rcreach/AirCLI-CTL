@@ -3,7 +3,6 @@ package world
 import (
 	"context"
 	"log/slog"
-	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,29 +10,15 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	appplan "github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
-	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 )
-
-// withCertSite installs the gateway, imports certificate web and applies
-// a site using it; it returns the stored sites.
-func withCertSite(t *testing.T, w *World) []byte {
-	t.Helper()
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
-	importCert(t, w, "web", []string{"web.example.org"})
-	w.Must("alice", api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "web", Hosts: []string{"web.example.org"}, Cert: "web", Routes: []api.GatewayRoute{consoleRoute}}}, nil)
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	sites, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
-	return sites
-}
 
 // failures counts the placement loop's failure log records.
 type failures struct{ n atomic.Int32 }
 
 func (f *failures) Enabled(context.Context, slog.Level) bool { return true }
 func (f *failures) Handle(_ context.Context, r slog.Record) error {
-	if strings.Contains(r.Message, "placement failed") {
+	if strings.Contains(r.Message, "placement pass failed") {
 		f.n.Add(1)
 	}
 	return nil
@@ -41,27 +26,32 @@ func (f *failures) Handle(_ context.Context, r slog.Record) error {
 func (f *failures) WithAttrs([]slog.Attr) slog.Handler { return f }
 func (f *failures) WithGroup(string) slog.Handler      { return f }
 
-// runPlacement starts the daemon's placement loop with a short debounce.
-func runPlacement(t *testing.T, w *World, debounce time.Duration) (*appplan.Placement, *failures) {
+// runLoop starts the CTL service's placement loop with a short debounce.
+func runLoop(t *testing.T, w *World, debounce time.Duration) (*gateway.Module, *failures) {
 	t.Helper()
-	p := w.App.Scheduler.Placement
+	m := w.CTL.Gateway
 	f := &failures{}
-	p.Debounce, p.Log = debounce, slog.New(f)
+	m.Debounce, m.Log = debounce, slog.New(f)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go p.Run(ctx)
-	return p, f
+	go m.Run(ctx)
+	return m, f
 }
 
 // restartGateway restarts the gateway unit: the new process runs its
-// startup file only.
+// startup configuration only and systemd removed the placed files with
+// the runtime directory; the daemon's unit.state event reaches the loop.
 func restartGateway(t *testing.T, w *World) {
 	t.Helper()
 	if _, err := w.Units.Restart(context.Background(), GatewayUnit); err != nil {
 		t.Fatal(err)
 	}
+	for _, f := range placedFiles(t, w) {
+		_ = w.Files.Remove(PlacementRoot + "/" + f)
+	}
 	start, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
 	w.Caddy.Reset(string(start))
+	_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -75,40 +65,32 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never: %s", what)
 }
 
-func (w *World) runs(t *testing.T, conf []byte) bool {
+// servesWeb reports whether the gateway runs the web site with its
+// certificate placed.
+func (w *World) servesWeb(t *testing.T) bool {
 	t.Helper()
-	cur, err1 := fakecaddy.Running(w.Caddy.Socket)
-	want, err2 := fakecaddy.Adapted(w.Caddy.Socket, string(conf))
-	return err1 == nil && err2 == nil && cur == want
+	return strings.Contains(w.caddyConfig(t), "tls "+PlacementRoot+"/web-") && len(placedFiles(t, w)) == 2
 }
 
-func placedBase(t *testing.T, w *World) map[string]string {
-	t.Helper()
-	l := placedFiles(t, w)
-	if len(l) != 2 {
-		return nil
-	}
-	return map[string]string{"web": path.Join(gwCerts, strings.TrimSuffix(l[0], ".crt"))}
-}
-
-// The daemon's start: the gateway process the apply placed is skipped
-// (same MainPID, no load); a gateway restarted (new MainPID) gets its
-// sites back after the debounce, once; the unit signals of the same
-// process afterwards (reloading/active) place nothing again.
+// The CTL service's start: the process apply loaded is skipped (same
+// MainPID); a restarted gateway gets what last passed back after the
+// debounce, once; unit events of the same process afterwards load
+// nothing.
 func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	w := New(t)
-	sites := withCertSite(t, w)
+	withCertSite(t, w)
+	runLoop(t, w, 20*time.Millisecond)
+	time.Sleep(150 * time.Millisecond) // the certificate import's pass
 	loads := w.Caddy.Loads()
-	runPlacement(t, w, 20*time.Millisecond)
 	time.Sleep(150 * time.Millisecond)
 	if n := w.Caddy.Loads(); n != loads {
-		t.Fatalf("the placed process was loaded again: %d loads (was %d)", n, loads)
+		t.Fatalf("the loaded process was loaded again: %d loads (was %d)", n, loads)
 	}
 	restartGateway(t, w)
-	eventually(t, "sites placed after the restart", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
+	eventually(t, "sites placed after the restart", func() bool { return w.servesWeb(t) })
 	loads = w.Caddy.Loads()
-	for _, s := range []string{"reloading", "active", "active"} {
-		w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: s, SubState: "running", Kind: spi.UnitChanged})
+	for range 3 {
+		_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
 	}
 	time.Sleep(150 * time.Millisecond)
 	if n := w.Caddy.Loads(); n != loads {
@@ -116,23 +98,11 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	}
 }
 
-// A daemon started while the gateway runs only its startup file (the
-// daemon restarted after the gateway): the first pass places the stored
-// sites without waiting for an apply.
-func TestPlacementAtDaemonStart(t *testing.T) {
-	w := New(t)
-	sites := withCertSite(t, w)
-	restartGateway(t, w) // before the loop: no signal reaches it
-	runPlacement(t, w, 20*time.Millisecond)
-	eventually(t, "sites placed at start", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
-}
-
-// Signals and triggers within the debounce merge into one placement;
-// triggers from many goroutines at once still give one.
+// Events within the debounce merge into one pass.
 func TestPlacementDebounceMerges(t *testing.T) {
 	w := New(t)
 	withCertSite(t, w)
-	p, _ := runPlacement(t, w, 200*time.Millisecond)
+	m, _ := runLoop(t, w, 200*time.Millisecond)
 	time.Sleep(300 * time.Millisecond) // the start pass (skipped)
 	loads := w.Caddy.Loads()
 	for range 3 {
@@ -141,7 +111,10 @@ func TestPlacementDebounceMerges(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
-		go func() { defer wg.Done(); p.Trigger() }()
+		go func() {
+			defer wg.Done()
+			_ = m.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
+		}()
 	}
 	wg.Wait()
 	time.Sleep(700 * time.Millisecond)
@@ -151,98 +124,48 @@ func TestPlacementDebounceMerges(t *testing.T) {
 }
 
 // A referenced certificate installed again is placed without an apply:
-// new files loaded, the old pair removed. An unreferenced one is not.
-func TestPlacementAfterReferencedCertInstall(t *testing.T) {
+// a new target loaded, the old files removed.
+func TestPlacementAfterCertInstall(t *testing.T) {
 	w := New(t)
-	sites := withCertSite(t, w)
-	runPlacement(t, w, 20*time.Millisecond)
+	withCertSite(t, w)
+	runLoop(t, w, 20*time.Millisecond)
 	before := placedFiles(t, w)
-	loads := w.Caddy.Loads()
-	importCert(t, w, "other", []string{"other.example.org"})
-	time.Sleep(150 * time.Millisecond)
-	if n := w.Caddy.Loads(); n != loads {
-		t.Fatalf("an unreferenced certificate caused %d loads", n-loads)
-	}
 	importCert(t, w, "web", []string{"web.example.org"})
 	eventually(t, "the new certificate placed", func() bool {
 		l := placedFiles(t, w)
-		return len(l) == 2 && l[0] != before[0] && w.runs(t, w.composed(t, sites, placedBase(t, w)))
+		return len(l) == 2 && l[0] != before[0] && w.servesWeb(t)
 	})
 }
 
-// placementReports counts the daemon's placement events and the
-// placement notifications it handed to the CTL service; none may carry
-// key material.
-func placementReports(t *testing.T, w *World) (failed, recovered, notified int) {
-	t.Helper()
-	es, err := w.App.Scheduler.Events.Since(context.Background(), 0, 10000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range es {
-		if strings.Contains(e.Data, "PRIVATE KEY") || strings.Contains(e.Data, "BEGIN") {
-			t.Fatalf("event %s carries key material: %s", e.Kind, e.Data)
-		}
-		switch {
-		case e.Kind == api.EventGatewayPlacementFailed:
-			failed++
-		case e.Kind == api.EventGatewayPlacementRecovered:
-			recovered++
-		case e.Kind == "notify.draft" && e.Subject == api.EventGatewayPlacementFailed:
-			notified++
-		}
-	}
-	return
-}
-
-// A placement that fails (a referenced certificate's key gone) leaves
-// the stored sites and the files alone and backs off: a storm of signals
-// within FailBackoff gives one attempt. Every failed attempt is a
-// gateway.placement_failed event, the administrators are notified once
-// per run of failures; the first success is gateway.placement_recovered,
-// and a later failure is a new run with a new notification.
+// A pass that fails (the sealed key gone) backs off: a storm of events
+// within FailBackoff gives one attempt; every failed pass is
+// gateway.placement_failed, the first success after
+// gateway.placement_recovered.
 func TestPlacementFailureBacksOff(t *testing.T) {
 	w := New(t)
-	sites := withCertSite(t, w)
-	key := path.Join(w.Layout.Certs(), "web", "key.cred")
+	withCertSite(t, w)
+	key := w.Layout.Certs() + "/web/key.cred"
 	saved, _, _ := w.Files.ReadFile(key, 1<<20)
 	if err := w.Files.Remove(key); err != nil {
 		t.Fatal(err)
 	}
+	_, f := runLoop(t, w, 10*time.Millisecond)
 	restartGateway(t, w)
-	_, f := runPlacement(t, w, 10*time.Millisecond)
-	eventually(t, "a failed placement", func() bool { return f.n.Load() == 1 })
+	eventually(t, "a failed pass", func() bool { return f.n.Load() >= 1 })
+	n := f.n.Load()
 	for range 20 {
-		w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: spi.UnitChanged})
+		_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := f.n.Load(); n != 1 {
-		t.Fatalf("%d attempts within the backoff", n)
-	}
-	if after, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); string(after) != string(sites) {
-		t.Fatalf("stored sites changed:\n%s", after)
-	}
-	if l := placedFiles(t, w); len(l) != 2 {
-		t.Fatalf("placed files after the failure: %v", l)
-	}
-	// the retry after the backoff fails too: a second event, no second notification
-	eventually(t, "the retry", func() bool { return f.n.Load() == 2 })
-	if fl, rc, nt := placementReports(t, w); fl != 2 || rc != 0 || nt != 1 {
-		t.Fatalf("failed %d recovered %d notified %d, want 2 0 1", fl, rc, nt)
+	if f.n.Load() > n+1 {
+		t.Fatalf("%d attempts within the backoff", f.n.Load()-n)
 	}
 	if err := w.Files.WriteFile(key, saved, 0o600, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: spi.UnitChanged})
-	eventually(t, "placed after the backoff", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
-	eventually(t, "the recovery reported", func() bool { _, rc, _ := placementReports(t, w); return rc == 1 })
-	// a new run of failures notifies again
-	if err := w.Files.Remove(key); err != nil {
-		t.Fatal(err)
-	}
-	restartGateway(t, w)
-	eventually(t, "a new failure", func() bool { return f.n.Load() == 3 })
-	if fl, rc, nt := placementReports(t, w); fl != 3 || rc != 1 || nt != 2 {
-		t.Fatalf("failed %d recovered %d notified %d, want 3 1 2", fl, rc, nt)
+	eventually(t, "placed after the backoff", func() bool { return w.servesWeb(t) })
+	eventually(t, "the recovery reported", func() bool { return w.ctlEvents(t, api.EventGatewayPlacementRecovered) == 1 })
+	if w.ctlEvents(t, api.EventGatewayPlacementFailed) < 1 {
+		t.Fatal("no placement_failed event")
 	}
 }

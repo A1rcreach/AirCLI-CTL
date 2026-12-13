@@ -290,6 +290,20 @@ func (d *Daemon) CertKeygen(_ context.Context, name string, domains []string) (a
 	return out, d.own(api.OpSystemCertKeygen, api.CertKeygenParams{Name: name, Domains: domains}, &out)
 }
 
+// CertPlace has the daemon place a site certificate's chain and its
+// sealed key under its placement root (system.cert.place).
+func (d *Daemon) CertPlace(_ context.Context, p api.CertPlaceParams) (api.CertPlaceResult, error) {
+	var out api.CertPlaceResult
+	return out, d.own(api.OpSystemCertPlace, p, &out)
+}
+
+// CertPrune has the daemon remove every placed file but keep's
+// (system.cert.prune).
+func (d *Daemon) CertPrune(_ context.Context, keep []string) (api.CertPruneResult, error) {
+	var out api.CertPruneResult
+	return out, d.own(api.OpSystemCertPrune, api.CertPruneParams{Keep: keep}, &out)
+}
+
 // RemoteCerts reads the link CA's remote CLI certificates
 // (system.remote.certs).
 func (d *Daemon) RemoteCerts(_ context.Context) (api.RemoteCertsResult, error) {

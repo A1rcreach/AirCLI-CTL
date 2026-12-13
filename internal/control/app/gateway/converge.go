@@ -1,0 +1,234 @@
+package gateway
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
+	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// loadError is a failure of the load or of the health check after it
+// (converge has already reported it: event and notification).
+type loadError struct{ error }
+
+func (e loadError) Unwrap() error { return e.error }
+
+// converge makes sites what the gateway runs: every certificate they
+// name is placed by the daemon (system.cert.place) under a new target,
+// then the gateway loads the configuration rendered from the model and
+// passes the health check. A certificate missing or not installed leaves
+// everything alone (nothing placed, nothing loaded); a placement failure
+// removes what it placed and loads nothing. A load or health check
+// failure rolls back to what last passed (gateway_applied and the
+// current placement of gateway_placed: placed again, loaded again,
+// checked again) and alerts. Success records sites and the placement
+// (the previous one is kept) and only then prunes the files of every
+// other target.
+func (m *Module) converge(ctx context.Context, sites []dgw.Site) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return err
+	}
+	if h.PlacementRoot == "" {
+		return fault.New(fault.Unsupported, "certificate placement is not configured (placement section of the daemon configuration)")
+	}
+	root := h.PlacementRoot
+	var want, placed []port.GatewayPlaced
+	var applied []dgw.Site
+	var hasApplied bool
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		for _, name := range certNames(sites) {
+			c, err := r.GetCert(name)
+			if err != nil {
+				return err
+			}
+			ref, err := refOf(root, c)
+			if err != nil {
+				return err
+			}
+			want = append(want, port.GatewayPlaced{Name: name, Current: ref})
+		}
+		if applied, hasApplied, err = r.Applied(); err != nil {
+			return err
+		}
+		placed, err = r.ListPlaced()
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := m.attempt(ctx, root, sites, want); err != nil {
+		var le loadError
+		if !errors.As(err, &le) {
+			m.prune(ctx, targets(placed))
+			return fmt.Errorf("gateway: nothing loaded: %w", err)
+		}
+		return m.rollback(ctx, err, root, sites, want, applied, hasApplied, placed)
+	}
+	if err := m.Store.Write(ctx, func(r Repo) error { return r.PutApplied(sites, want, m.Env.Now().Unix()) }); err != nil {
+		return err
+	}
+	m.prune(ctx, targets(want))
+	m.loaded(ctx)
+	return nil
+}
+
+// attempt places refs and loads sites with them, then health-checks;
+// a load or health check failure is a loadError.
+func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, refs []port.GatewayPlaced) error {
+	p := port.GatewayPlacement{Root: root, Certs: map[string]port.GatewayCert{}}
+	for _, r := range refs {
+		c := r.Current
+		res, err := m.Machine.CertPlace(ctx, api.CertPlaceParams{Target: c.Target, Chain: c.Chain,
+			Key: api.SealedKeyRef{Cert: r.Name, Fingerprint: c.KeyFingerprint}})
+		if err != nil {
+			return fmt.Errorf("placing certificate %s: %w", r.Name, err)
+		}
+		if res.Fingerprint != c.LeafFingerprint {
+			return fault.New(fault.Internal, "placing certificate %s: the daemon wrote leaf %s, want %s", r.Name, res.Fingerprint, c.LeafFingerprint)
+		}
+		p.Certs[r.Name] = port.GatewayCert{Name: r.Name, Chain: res.Chain, Key: res.Key, Fingerprint: res.Fingerprint}
+	}
+	cfg := dgw.Config{Sites: sites, Console: m.Console}
+	if err := m.Gateway.Load(ctx, cfg, p); err != nil {
+		return loadError{fmt.Errorf("gateway load: %w", err)}
+	}
+	if err := m.Gateway.Verify(ctx, cfg, p); err != nil {
+		return loadError{fmt.Errorf("gateway health check: %w", err)}
+	}
+	return nil
+}
+
+// rollback reports a failed load (event gateway.load_failed) and goes
+// back to what last passed (nothing applied yet: no site at all); the
+// outcome is gateway.rolled_back or gateway.rollback_failed and an
+// administrators' notification either way. Configuration and placement
+// identical to what last passed have nothing to roll back to: the
+// failure is reported as is.
+func (m *Module) rollback(ctx context.Context, cause error, root string, sites []dgw.Site, want []port.GatewayPlaced,
+	applied []dgw.Site, hasApplied bool, placed []port.GatewayPlaced) error {
+	m.publish(ctx, api.EventGatewayLoadFailed, "gateway", kindOf(cause))
+	var prev []port.GatewayPlaced
+	for _, p := range placed {
+		prev = append(prev, port.GatewayPlaced{Name: p.Name, Current: p.Current})
+	}
+	if hasApplied && sameSites(sites, applied) && sameRefs(want, prev) {
+		m.notify(ctx, api.EventGatewayLoadFailed, dn.Error, "gateway load failed",
+			fmt.Sprintf("%v; this is the configuration that last passed, there is nothing older to roll back to. %s", cause, repair(root)))
+		return cause
+	}
+	if err := m.attempt(ctx, root, applied, prev); err != nil {
+		m.publish(ctx, api.EventGatewayRollbackFailed, "gateway", kindOf(err))
+		m.notify(ctx, api.EventGatewayRollbackFailed, dn.Error, "gateway load failed and the rollback failed too",
+			fmt.Sprintf("load: %v; rollback: %v. %s", cause, err, repair(root)))
+		return loadError{fault.New(fault.KindOf(cause), "%v; the rollback to the configuration that last passed failed too: %v", cause, err)}
+	}
+	m.prune(ctx, targets(prev))
+	m.publish(ctx, api.EventGatewayRolledBack, "gateway", kindOf(cause))
+	m.notify(ctx, api.EventGatewayRolledBack, dn.Warn, "gateway load failed; rolled back",
+		fmt.Sprintf("%v; the gateway runs the configuration that last passed again (its health check passed)", cause))
+	return loadError{fault.New(fault.KindOf(cause), "%v; rolled back to the configuration that last passed", cause)}
+}
+
+// repair is the manual repair an administrator runs when the gateway
+// could not be brought back.
+func repair(root string) string {
+	return "Repair by hand: airctl gateway status (the unit), journalctl -u <unit> (the gateway's own log), " +
+		"fix the site or certificate, then airctl gateway restart and airctl gateway apply; the placed files are under " + root
+}
+
+func (m *Module) notify(ctx context.Context, topic string, sev dn.Severity, title, body string) {
+	if m.Notifier == nil {
+		return
+	}
+	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: topic, Severity: sev, Subject: "gateway", Title: title, Body: body,
+		Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: topic}, ""); err != nil {
+		m.logger().Error("gateway notification", "err", err)
+	}
+}
+
+// prune has the daemon remove every placed file but keep's; a failure
+// leaves stale files only (the next success prunes them).
+func (m *Module) prune(ctx context.Context, keep []string) {
+	if _, err := m.Machine.CertPrune(ctx, keep); err != nil {
+		m.logger().Warn("gateway placement prune", "err", err)
+	}
+}
+
+func kindOf(err error) string {
+	if k := fault.KindOf(err); k != "" {
+		return string(k)
+	}
+	return string(fault.Internal)
+}
+
+// certNames are the certificates sites name, sorted, each once.
+func certNames(sites []dgw.Site) []string {
+	var out []string
+	for _, s := range sites {
+		if s.Cert != "" && !slices.Contains(out, s.Cert) {
+			out = append(out, s.Cert)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func targets(ps []port.GatewayPlaced) []string {
+	out := []string{}
+	for _, p := range ps {
+		if p.Current.Target != "" {
+			out = append(out, p.Current.Target)
+		}
+	}
+	return out
+}
+
+// refOf is where certificate c is placed and what it is: the target
+// <root>/<name>-<first 16 hex of the chain's sha256> (a new chain, a new
+// target: the files the gateway runs with are never overwritten), the
+// sha256 of the leaf's public key (the daemon's reference of the sealed
+// key) and of the leaf.
+func refOf(root string, c dcert.Cert) (port.GatewayCertRef, error) {
+	if c.Chain == "" {
+		return port.GatewayCertRef{}, fault.New(fault.NotFound, "certificate %s has no installed chain", c.Name)
+	}
+	b, _ := pem.Decode([]byte(c.Chain))
+	if b == nil || b.Type != "CERTIFICATE" {
+		return port.GatewayCertRef{}, fault.New(fault.Invalid, "certificate %s: the chain does not start with a certificate", c.Name)
+	}
+	leaf, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return port.GatewayCertRef{}, fault.New(fault.Invalid, "certificate %s: %v", c.Name, err)
+	}
+	return port.GatewayCertRef{Target: root + "/" + c.Name + "-" + c.Digest()[:16], Chain: c.Chain,
+		KeyFingerprint: sum(leaf.RawSubjectPublicKeyInfo), LeafFingerprint: sum(leaf.Raw)}, nil
+}
+
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func sameRefs(a, b []port.GatewayPlaced) bool {
+	return slices.EqualFunc(a, b, func(x, y port.GatewayPlaced) bool { return x.Name == y.Name && x.Current == y.Current })
+}
+
+func sameSites(a, b []dgw.Site) bool {
+	return slices.EqualFunc(a, b, func(x, y dgw.Site) bool {
+		return x.Name == y.Name && x.Cert == y.Cert && strings.Join(x.Hosts, ",") == strings.Join(y.Hosts, ",") && slices.Equal(x.Routes, y.Routes)
+	})
+}

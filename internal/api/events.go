@@ -80,13 +80,23 @@ const (
 	EventGatewaySiteSet    = "gateway.site.set"
 	EventGatewaySiteDelete = "gateway.site.delete"
 	EventGatewayApplied    = "gateway.applied"
-	// the daemon's certificate placement loop (app/plan Placement):
+	// the CTL service's placement loop (control/app/gateway): a pass
+	// places the applied sites' certificates and loads them again when
+	// the gateway runs a new process or a certificate was installed.
 	// EventGatewayPlacementFailed at every failed pass (subject the
 	// gateway unit, data the failure's kind), with one notification to
 	// the administrators per run of failures; EventGatewayPlacementRecovered
 	// at the first success after such a run.
 	EventGatewayPlacementFailed    = "gateway.placement_failed"
 	EventGatewayPlacementRecovered = "gateway.placement_recovered"
+	// a load (gateway apply or a placement pass) failed or its health
+	// check did: EventGatewayLoadFailed (data the failure's kind), then
+	// the last effective configuration is placed, loaded and checked
+	// again: EventGatewayRolledBack, or EventGatewayRollbackFailed with a
+	// notification naming the commands to repair it by hand
+	EventGatewayLoadFailed     = "gateway.load_failed"
+	EventGatewayRolledBack     = "gateway.rolled_back"
+	EventGatewayRollbackFailed = "gateway.rollback_failed"
 	// the outcome of a receipt-first gateway uninstall (app/plan Gateway;
 	// subject the unit, data the receipt's operation id); a failure was
 	// rolled back whole and also notifies the administrators

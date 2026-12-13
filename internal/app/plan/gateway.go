@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -20,41 +19,37 @@ import (
 )
 
 // Gateway is the machine module of the gateway, a fixed component of the
-// daemon (not a registered service): its unit, program, configuration
-// file, admin socket and account come from the daemon's configuration
-// (Spec), never from the plan. Every step targets GatewayTarget.
+// daemon (not a registered service): its unit, program, startup file,
+// runtime directory, account and group come from the daemon's
+// configuration (Spec), never from the plan. The daemon neither reads
+// nor loads the gateway's configuration: the CTL service renders it and
+// drives the program's management interface itself. Every step targets
+// GatewayTarget.
 //
 //   - gateway.register checks the definition before anything is written:
 //     the account exists, is a non-root system account, neither ops nor
 //     the account of a registered service; the program's chain is root's.
 //   - gateway.base writes the base unit the daemon renders (Spec.Base),
 //     the program checked again first; an admin unit file is refused.
-//   - gateway.dropin writes the CTL's drop-in, hardening only
-//     (machine.CheckGatewayDropIn), on top of that base, and enables the
-//     unit.
-//   - gateway.base also writes the file the gateway starts from: the
-//     fixed global block only (Proxy.Startup), no site.
-//   - proxy.apply stores the site blocks in the daemon's state (no
-//     secret), places the certificates they reference and loads them
-//     (Placement); a gateway that is not running is started first. A
-//     gateway that is not installed refuses it (AIR-NOT-INSTALLED).
+//   - gateway.base also writes the file the gateway starts from, the
+//     content the CTL service rendered (api.GatewayBase), atomically and
+//     owned like its directory (the gateway account's).
+//   - gateway.dropin writes the CTL's drop-in, hardening and the
+//     configured group only (machine.CheckGatewayDropIn), on top of that
+//     base, enables the unit and starts it.
 //   - gateway.restart is receipt-first (Deferred): the plan commits as
 //     the receipt and the restart follows the reply over D-Bus.
 //   - gateway.uninstall is receipt-first too: its plan commits as the
 //     receipt (the gateway checked installed); after the reply the four
 //     steps below run as one journaled plan (Plans.Execute) keyed by the
 //     receipt, rolled back whole on failure, with the outcome an event.
-//   - uninstall, the reverse of install: gateway.sites.remove deletes the
-//     stored sites and the placed certificates (a running gateway loads
-//     its startup file first); gateway.stop stops and disables the unit;
-//     gateway.dropin.remove and gateway.base.remove delete the drop-in,
-//     then the base unit and the startup file. Every step backs up what
-//     it deletes except the placed keys (never copied to disk: the undo
-//     places them again from the sealed files).
+//   - uninstall, the reverse of install: gateway.stop stops and disables
+//     the unit (systemd removes its runtime directory, the placed
+//     certificates with it); gateway.dropin.remove and
+//     gateway.base.remove delete the drop-in, then the base unit and the
+//     startup file. Every step backs up what it deletes.
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
-	Proxy     spi.Proxy
-	Placement *Placement
 	Files     spi.Files
 	UnitFiles spi.UnitFiles
 	Units     spi.UnitControl
@@ -76,22 +71,18 @@ type Gateway struct {
 const GatewayTarget = "gateway"
 
 const (
-	undoProxyReload = "plan.proxy.reload"
-	// gatewayReady bounds the wait for a started gateway's admin API.
-	gatewayReady = 15 * time.Second
 	// maxSystemUID is the last system account uid (Debian's SYS_UID_MAX).
 	maxSystemUID = 999
 )
 
 // Intents names the intents the module performs.
 func (g *Gateway) Intents() []api.Intent {
-	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentProxyApply, api.IntentGatewayRestart,
-		api.IntentGatewayUninstall, api.IntentGatewaySitesRemove, api.IntentGatewayStop, api.IntentGatewayDropinRemove, api.IntentGatewayBaseRemove}
+	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentGatewayRestart,
+		api.IntentGatewayUninstall, api.IntentGatewayStop, api.IntentGatewayDropinRemove, api.IntentGatewayBaseRemove}
 }
 
 // Check is the floor of a gateway step: the fixed target, no expect; a
-// drop-in of hardening only; a proxy configuration of bounded site blocks
-// only (no global options, no admin endpoint: the daemon fixes it).
+// drop-in of hardening and the group only; a bounded startup file.
 func (g *Gateway) Check(s api.Step) error {
 	if s.Target != GatewayTarget {
 		return fmt.Errorf("%s: the target is %q", s.Intent, GatewayTarget)
@@ -105,19 +96,14 @@ func (g *Gateway) Check(s api.Step) error {
 		if err != nil {
 			return err
 		}
-		return machine.CheckGatewayDropIn(p.Content)
-	case api.IntentProxyApply:
-		var c api.ProxyApply
-		if err := decodeStrict(s.Payload, &c); err != nil {
-			return fmt.Errorf("proxy.apply: %v", err)
+		group := ""
+		if g.Spec != nil {
+			group = g.Spec.Group
 		}
-		if len(c.Content) > api.ProxyMaxContent {
-			return fmt.Errorf("proxy.apply: the configuration exceeds %d bytes", api.ProxyMaxContent)
-		}
-		if _, err := machine.CheckGatewaySites(c.Content); err != nil {
-			return fmt.Errorf("proxy.apply: %v", err)
-		}
-		return nil
+		return machine.CheckGatewayDropIn(p.Content, group)
+	case api.IntentGatewayBase:
+		_, err := baseConfig(s)
+		return err
 	}
 	if len(s.Payload) != 0 {
 		return fmt.Errorf("%s takes no payload", s.Intent)
@@ -137,13 +123,9 @@ func (g *Gateway) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		}
 		return nil, g.program()
 	case api.IntentGatewayBase:
-		return g.base(ctx, op)
+		return g.base(ctx, op, s)
 	case api.IntentGatewayDropin:
 		return g.dropIn(ctx, op, s)
-	case api.IntentProxyApply:
-		return g.apply(ctx, op, s)
-	case api.IntentGatewaySitesRemove:
-		return g.sitesRemove(ctx, op)
 	case api.IntentGatewayStop:
 		return nil, g.stop(ctx, op)
 	case api.IntentGatewayDropinRemove:
@@ -153,23 +135,6 @@ func (g *Gateway) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	default: // gateway.restart, gateway.uninstall: After acts once the reply is out
 		return nil, g.installed()
 	}
-}
-
-// sitesRemove deletes the stored sites and the placed certificates; the
-// undo restores the sites file and places and loads it again.
-func (g *Gateway) sitesRemove(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
-	file := g.Placement.Layout.GatewaySites()
-	restore, err := op.BackupFile(file)
-	if err != nil {
-		return nil, err
-	}
-	if err := op.Undo(ctx, journal.NewStep(undoProxyReload, ""), restore); err != nil {
-		return nil, err
-	}
-	if err := g.Files.Remove(file); err != nil && !notExist(err) {
-		return nil, err
-	}
-	return []machine.Owned{machine.Removed(machine.KindProxyConfig, file)}, g.Placement.Clear(ctx)
 }
 
 // stop stops and disables the gateway unit; the undo enables and starts
@@ -231,19 +196,19 @@ func (g *Gateway) baseRemove(ctx context.Context, op *journal.Op) ([]machine.Own
 	if err != nil {
 		return nil, err
 	}
-	restoreStartup, err := op.BackupFile(g.Proxy.ConfigPath())
+	restoreStartup, err := op.BackupFile(g.Spec.Config)
 	if err != nil {
 		return nil, err
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreStartup); err != nil {
 		return nil, err
 	}
-	for _, f := range []string{file, g.Proxy.ConfigPath()} {
+	for _, f := range []string{file, g.Spec.Config} {
 		if err := g.Files.Remove(f); err != nil && !notExist(err) {
 			return nil, err
 		}
 	}
-	return []machine.Owned{machine.Removed(machine.KindBaseUnit, file), machine.Removed(machine.KindProxyConfig, g.Proxy.ConfigPath())}, g.Units.DaemonReload(ctx)
+	return []machine.Owned{machine.Removed(machine.KindBaseUnit, file), machine.Removed(machine.KindProxyConfig, g.Spec.Config)}, g.Units.DaemonReload(ctx)
 }
 
 // After is the restart of a gateway.restart step, run once the receipt is
@@ -303,7 +268,7 @@ func (g *Gateway) restart() module.SelfRestart {
 func (g *Gateway) uninstall(ctx context.Context, opID string) {
 	unit := g.Spec.Unit
 	p := api.Plan{RequestID: opID, Key: WorkKey(opID), Subject: GatewayTarget, Steps: []api.Step{
-		{Intent: api.IntentGatewaySitesRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayStop, Target: GatewayTarget},
+		{Intent: api.IntentGatewayStop, Target: GatewayTarget},
 		{Intent: api.IntentGatewayDropinRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayBaseRemove, Target: GatewayTarget}}}
 	err := g.Plans.Execute(ctx, p)
 	if err == nil {
@@ -350,9 +315,26 @@ func (g *Gateway) program() error {
 
 func (g *Gateway) basePath() string { return path.Join(g.UnitFiles.Dir(), g.Spec.Unit) }
 
-// base writes the base unit; the undo restores the previous one (none:
-// removed) and reloads.
-func (g *Gateway) base(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
+// baseConfig decodes the startup file of a gateway.base step.
+func baseConfig(s api.Step) (api.GatewayBase, error) {
+	var c api.GatewayBase
+	if err := decodeStrict(s.Payload, &c); err != nil {
+		return c, fmt.Errorf("gateway.base: %v", err)
+	}
+	if c.Config == "" || len(c.Config) > api.GatewayMaxConfig {
+		return c, fmt.Errorf("gateway.base: the startup file must be 1 to %d bytes", api.GatewayMaxConfig)
+	}
+	return c, nil
+}
+
+// base writes the base unit and the startup file the CTL service
+// rendered; the undo restores the previous ones (none: removed) and
+// reloads.
+func (g *Gateway) base(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
+	c, err := baseConfig(s)
+	if err != nil {
+		return nil, err
+	}
 	if err := g.program(); err != nil {
 		return nil, err
 	}
@@ -375,28 +357,43 @@ func (g *Gateway) base(ctx context.Context, op *journal.Op) ([]machine.Owned, er
 	if err := g.Files.WriteFile(file, text, 0o644, 0, 0); err != nil {
 		return nil, err
 	}
-	startup := g.Proxy.Startup()
-	restoreStartup, err := op.BackupFile(g.Proxy.ConfigPath())
+	startup := []byte(c.Config)
+	restoreStartup, err := op.BackupFile(g.Spec.Config)
 	if err != nil {
 		return nil, err
 	}
 	if err := op.Undo(ctx, restoreStartup); err != nil {
 		return nil, err
 	}
-	if err := g.Proxy.Install(startup); err != nil {
+	if err := g.writeStartup(startup); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text), machine.Wrote(machine.KindProxyConfig, g.Proxy.ConfigPath(), "", startup)}, g.Units.DaemonReload(ctx)
+	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text), machine.Wrote(machine.KindProxyConfig, g.Spec.Config, "", startup)}, g.Units.DaemonReload(ctx)
+}
+
+// writeStartup writes the startup file atomically with the owner of its
+// directory, which must belong to the gateway account, not root: airctl
+// only writes where the gateway itself is allowed to read.
+func (g *Gateway) writeStartup(conf []byte) error {
+	dir, err := g.Files.Stat(path.Dir(g.Spec.Config))
+	if err != nil {
+		return err
+	}
+	if !dir.IsDir || dir.UID == 0 {
+		return fault.New(fault.Unsafe, "%s must be a directory owned by the gateway account", path.Dir(g.Spec.Config))
+	}
+	return g.Files.WriteFile(g.Spec.Config, conf, 0o640, int(dir.UID), int(dir.GID))
 }
 
 // dropIn writes the hardening drop-in on top of the daemon's base unit,
-// checks the unit loads and enables it.
+// checks the unit loads, enables it and starts it (from its startup
+// file); the undo stops, disables and restores.
 func (g *Gateway) dropIn(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	p, err := dropIn(s)
 	if err != nil {
 		return nil, err
 	}
-	if err := machine.CheckGatewayDropIn(p.Content); err != nil {
+	if err := machine.CheckGatewayDropIn(p.Content, g.Spec.Group); err != nil {
 		return nil, fault.New(fault.Unsafe, "gateway drop-in: %v", err)
 	}
 	if err := g.baseCurrent(); err != nil {
@@ -432,6 +429,18 @@ func (g *Gateway) dropIn(ctx context.Context, op *journal.Op, s api.Step) ([]mac
 	}
 	if err := g.Units.Enable(ctx, unit); err != nil {
 		return nil, err
+	}
+	running, err := g.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !running {
+		if err := op.Undo(ctx, journal.NewStep(undoUnitStop, unit)); err != nil {
+			return nil, err
+		}
+		if _, err := g.Units.Start(ctx, unit); err != nil {
+			return nil, err
+		}
 	}
 	return []machine.Owned{machine.Wrote(machine.KindDropIn, file, "", []byte(p.Content))}, nil
 }
@@ -475,85 +484,11 @@ func (g *Gateway) active(ctx context.Context) (bool, error) {
 	return st.ActiveState == "active" || st.ActiveState == "reloading", nil
 }
 
-// apply records the undo, stores the site blocks and has Placement place
-// their certificates and load them; a gateway that is not running is
-// started from its startup file first (the undo stops it again).
-func (g *Gateway) apply(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
-	if err := g.installed(); err != nil {
-		return nil, err
-	}
-	var c api.ProxyApply
-	if err := decodeStrict(s.Payload, &c); err != nil {
-		return nil, err
-	}
-	running, err := g.active(ctx)
-	if err != nil {
-		return nil, err
-	}
-	file := g.Placement.Layout.GatewaySites()
-	restore, err := op.BackupFile(file)
-	if err != nil {
-		return nil, err
-	}
-	// replayed in reverse: the file comes back first, then it is placed
-	// and loaded again
-	if err := op.Undo(ctx, journal.NewStep(undoProxyReload, ""), restore); err != nil {
-		return nil, err
-	}
-	if err := g.Files.WriteFile(file, []byte(c.Content), 0o600, 0, 0); err != nil {
-		return nil, err
-	}
-	owned := []machine.Owned{machine.Wrote(machine.KindProxyConfig, file, "", []byte(c.Content))}
-	if !running {
-		if err := op.Undo(ctx, journal.NewStep(undoUnitStop, g.Spec.Unit)); err != nil {
-			return nil, err
-		}
-		if _, err := g.Units.Start(ctx, g.Spec.Unit); err != nil {
-			return nil, err
-		}
-		if err := g.ready(ctx); err != nil {
-			return nil, err
-		}
-	}
-	return owned, g.Placement.Place(ctx, []byte(c.Content))
-}
-
-// ready waits for a started gateway's admin API.
-func (g *Gateway) ready(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, gatewayReady)
-	defer cancel()
-	for {
-		err := g.Proxy.Validate(ctx, g.Proxy.Startup())
-		if err == nil || fault.KindOf(err) != fault.Unit {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return fault.New(fault.Unit, "%s started but its admin API does not answer: %v", g.Spec.Unit, err)
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-}
-
-// RegisterCompensators registers the placement and load of the restored
-// site blocks, when the gateway runs (a stopped one has nothing loaded).
-func (g *Gateway) RegisterCompensators(j *journal.Journal) {
-	journal.Compensate(j, undoProxyReload, func(ctx context.Context, _ string) error {
-		if g.Spec == nil {
-			return nil
-		}
-		if running, err := g.active(ctx); err != nil || !running {
-			return err
-		}
-		sites, err := g.Placement.Sites()
-		if err != nil {
-			return err
-		}
-		return g.Placement.Place(ctx, sites)
-	})
-}
-
 // notExist reports a missing file.
 func notExist(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fault.NotFound)
 }
+
+// RegisterCompensators: the undo uses the journal's file steps and the
+// unit steps of plan.Units only.
+func (g *Gateway) RegisterCompensators(*journal.Journal) {}

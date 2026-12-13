@@ -74,6 +74,54 @@ type CertKeygenResult struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// OpSystemCertPlace writes a site certificate's chain and its private
+// key, which the daemon keeps sealed and opens itself, to a target under
+// the daemon's placement root (placement.root): <target>.crt and
+// <target>.key, each written as .tmp, synced and renamed into place. The
+// owner and the modes are the daemon's (placement.user; 0700 / 0600),
+// never the caller's. Only the CTL service calls it.
+const OpSystemCertPlace Op = "system.cert.place"
+
+// OpSystemCertPrune removes every placed file under the placement root
+// whose target is not kept (and every leftover .tmp). Only the CTL
+// service calls it.
+const OpSystemCertPrune Op = "system.cert.prune"
+
+// CertPlaceParams is a placement: the target (<placement root>/<name>,
+// no extension), the PEM chain (leaf first) and the reference of the
+// sealed key it certifies.
+type CertPlaceParams struct {
+	Target string       `json:"target"`
+	Chain  string       `json:"chain"`
+	Key    SealedKeyRef `json:"key"`
+}
+
+// SealedKeyRef names a sealed site key: its certificate and the sha256
+// (hex) of its PKIX public key. The daemon keeps the current key and the
+// one before it (a renewal's rollback).
+type SealedKeyRef struct {
+	Cert        string `json:"cert"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// CertPlaceResult is what was written: the files and the sha256 (hex) of
+// the leaf certificate.
+type CertPlaceResult struct {
+	Chain       string `json:"chain"`
+	Key         string `json:"key"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// CertPruneParams lists the targets to keep.
+type CertPruneParams struct {
+	Keep []string `json:"keep"`
+}
+
+// CertPruneResult lists the files removed.
+type CertPruneResult struct {
+	Removed []string `json:"removed"`
+}
+
 // Site certificate operations (control/app/cert): metadata in ctl.db
 // (certs), keys only in the daemon (cert.key.*, cert.install).
 const (

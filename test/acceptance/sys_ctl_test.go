@@ -72,12 +72,13 @@ func TestSYS_BuiltinServices(t *testing.T) {
 		t.Fatalf("gateway status %+v", st)
 	}
 	deny(t, api.CodeDenied, "bob", "gateway", "restart", "--yes")
+	want := caddyConf(t)
 	restartedAfterReceipt(t, units, gwUnit, before, ok(t, "root", "gateway", "restart", "--yes"))
-	// the new process starts from the startup file; the daemon's placement
-	// loop sees the unit active with a new main PID and, after its
-	// debounce, loads the applied sites again
-	want := readFile(t, gwConfig) + readFile(t, gwSites)
-	for i := 0; !caddyRuns(want); i++ {
+	// the new process starts from the startup file; the CTL service's
+	// placement loop hears the unit active with a new main PID (the
+	// daemon's unit.state event) and, after its debounce, places and loads
+	// what last passed again
+	for i := 0; caddyConfOK() != want; i++ {
 		if i == 100 {
 			t.Fatal("the restarted gateway does not run the applied sites")
 		}

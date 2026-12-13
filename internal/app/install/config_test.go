@@ -104,21 +104,52 @@ func TestGatewaySection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","gateway":`
-	ok := `{"admin_socket":"/run/caddy/admin.sock","config":"/etc/caddy/airctl.caddyfile","unit":"caddy.service"}`
+	ok := `{"config":"/etc/gw/startup","program":"/usr/bin/gw","args":["run","--config","/etc/gw/startup"],"runtime_dir":"airctl-gateway","user":"gw","unit":"gw.service"}`
 	if _, err := ParseConfig([]byte(full + ok + "}")); err != nil {
 		t.Fatalf("valid gateway section refused: %v", err)
 	}
-	c, err := ParseConfig([]byte(full + strings.Replace(ok, `,"unit":"caddy.service"`, "", 1) + "}"))
-	if err != nil || c.Gateway.Unit != "gateway-caddy.service" {
-		t.Fatalf("gateway unit default: %v %v", c.Gateway, err)
+	c, err := ParseConfig([]byte(full + strings.Replace(ok, `,"unit":"gw.service"`, "", 1) + "}"))
+	if err != nil || c.Gateway.Unit != "airctl-gateway.service" || c.Gateway.Group != "airctl-gateway" {
+		t.Fatalf("gateway defaults: %v %v", c.Gateway, err)
 	}
 	for name, g := range map[string]string{
-		"console socket (the CTL service's)": strings.Replace(ok, "}", `,"console_socket":"/run/airctl-ctl/http.sock"}`, 1),
-		"relative admin":                     strings.Replace(ok, "/run/caddy/admin.sock", "admin.sock", 1),
-		"no admin socket":                    strings.Replace(ok, `"admin_socket":"/run/caddy/admin.sock",`, "", 1),
-		"unknown field":                      strings.Replace(ok, "{", `{"caddy":"/usr/bin/caddy",`, 1),
+		"console socket (the CTL service's)":    strings.Replace(ok, "}", `,"console_socket":"/run/airctl-ctl/http.sock"}`, 1),
+		"management socket (the CTL service's)": strings.Replace(ok, "}", `,"admin_socket":"/run/gw/admin.sock"}`, 1),
+		"no program":                            strings.Replace(ok, `"program":"/usr/bin/gw",`, "", 1),
+		"no user":                               strings.Replace(ok, `"user":"gw",`, "", 1),
+		"no runtime directory":                  strings.Replace(ok, `"runtime_dir":"airctl-gateway",`, "", 1),
+		"runtime directory path":                strings.Replace(ok, `"airctl-gateway"`, `"/run/x"`, 1),
+		"argument with a blank":                 strings.Replace(ok, `"run",`, `"run x",`, 1),
+		"empty argument":                        strings.Replace(ok, `"run",`, `"",`, 1),
+		"group root":                            strings.Replace(ok, "}", `,"group":"root"}`, 1),
+		"group ops":                             strings.Replace(ok, "}", `,"group":"ops"}`, 1),
+		"unknown field":                         strings.Replace(ok, "{", `{"proxy":"/usr/bin/gw",`, 1),
 	} {
 		if _, err := ParseConfig([]byte(full + g + "}")); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// placement.root is one tmpfs directory /run/<dir>/<name>; the placed
+// files belong to placement.user, never root or ops.
+func TestPlacementSection(t *testing.T) {
+	full := strings.TrimSuffix(validConfig, "}") + `,"placement":`
+	ok := `{"root":"/run/airctl-gateway/certs","user":"gw"}`
+	c, err := ParseConfig([]byte(full + ok + "}"))
+	if err != nil || c.Placement.Root != "/run/airctl-gateway/certs" || c.Placement.User != "gw" {
+		t.Fatalf("valid placement section: %+v %v", c.Placement, err)
+	}
+	for name, p := range map[string]string{
+		"outside /run":   strings.Replace(ok, "/run/airctl-gateway/certs", "/etc/certs/x", 1),
+		"too shallow":    strings.Replace(ok, "/run/airctl-gateway/certs", "/run/certs", 1),
+		"too deep":       strings.Replace(ok, "/run/airctl-gateway/certs", "/run/a/b/certs", 1),
+		"not normalized": strings.Replace(ok, "/run/airctl-gateway/certs", "/run/airctl-gateway/../certs", 1),
+		"root user":      strings.Replace(ok, `"gw"`, `"root"`, 1),
+		"ops user":       strings.Replace(ok, `"gw"`, `"ops"`, 1),
+		"owner mode":     strings.Replace(ok, "}", `,"mode":"0644"}`, 1),
+	} {
+		if _, err := ParseConfig([]byte(full + p + "}")); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

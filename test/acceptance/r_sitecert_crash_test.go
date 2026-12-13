@@ -98,6 +98,57 @@ func siteRemoveFrame(state string) string {
 	return rawPlan(state, crt, siteStep(api.IntentCertRemove, "", nil))
 }
 
+// crashPlaced is the target the cert-place and cert-prune frames use.
+const crashPlaced = gwPlaced + "/crt-crash"
+
+// placeSetup installs crt (a staged key and a chain certifying it) with
+// the gateway running (its runtime directory holds the placement root)
+// and nothing placed for it.
+func placeSetup(t *testing.T) {
+	t.Helper()
+	siteReset(t, true)
+	crashSiteChain = siteChainFor(t)
+	rawOK(t, rawPlan("setup", crt, siteStep(api.IntentCertInstall, siteChainDigest(), api.CertInstall{Chain: crashSiteChain})))
+	gatewayRunning(t)
+	rawOK(t, pruneFrame("setup"))
+}
+
+func placeFrame(string) string {
+	der, _ := x509.MarshalPKIXPublicKey(crashStagedKey.Public())
+	sum := sha256.Sum256(der)
+	b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpSystemCertPlace, "params": api.CertPlaceParams{Target: crashPlaced, Chain: crashSiteChain,
+		Key: api.SealedKeyRef{Cert: crt, Fingerprint: hex.EncodeToString(sum[:])}}})
+	return string(b)
+}
+
+func pruneFrame(string) string {
+	b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpSystemCertPrune, "params": api.CertPruneParams{Keep: []string{}}})
+	return string(b)
+}
+
+// placeCrashCases: system.cert.place and system.cert.prune are journaled;
+// a crash at any point leaves the placed files as a whole operation does
+// or did not: after a committed place both files are there (no .tmp
+// left), after a committed prune none.
+func placeCrashCases() []crashCase {
+	placed := func() bool { return exists(crashPlaced+".crt") && exists(crashPlaced+".key") }
+	return []crashCase{
+		{api.OpSystemCertPlace, placeSetup, []string{"%raw", "cert-place"}, func(t *testing.T, c bool) {
+			if c && !placed() {
+				t.Errorf("committed place left %v/%v", exists(crashPlaced+".crt"), exists(crashPlaced+".key"))
+			}
+			if exists(crashPlaced+".crt.tmp") && c {
+				t.Error("a committed place left a .tmp")
+			}
+		}},
+		{api.OpSystemCertPrune, func(t *testing.T) { placeSetup(t); rawOK(t, placeFrame("setup")) }, []string{"%raw", "cert-prune"}, func(t *testing.T, c bool) {
+			if c && (exists(crashPlaced+".crt") || exists(crashPlaced+".key")) {
+				t.Error("a committed prune left the placed files")
+			}
+		}},
+	}
+}
+
 // siteCrashCases: each cert.* intent changes crt's files exactly when its
 // plan committed; an imported key is nowhere in plaintext
 // (TestCertPrivateKeyNeverStored's machine half).

@@ -14,7 +14,7 @@ import (
 // G-UNINSTALL: gateway uninstall is refused while a site is defined
 // (AIR-CONFLICT); with none the receipt comes back first, then the daemon
 // stops the real unit over D-Bus (event gateway.uninstalled) and removes
-// the stored sites, the drop-in, the base unit and the startup file, so
+// the drop-in, the base unit and the startup file, so
 // systemd no longer loads the unit. Install and apply bring it back.
 func TestG_GatewayUninstall(t *testing.T) {
 	ok(t, "adm1", "gateway", "site", "set", "un", "--host", "un.example.org", "--route", "/=console", "--yes")
@@ -45,7 +45,7 @@ func TestG_GatewayUninstall(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, f := range []string{gwSites, gwConfig, gwBase, gwDropIn} {
+	for _, f := range []string{gwConfig, gwBase, gwDropIn} {
 		if exists(f) {
 			t.Errorf("%s left after the uninstall", f)
 		}

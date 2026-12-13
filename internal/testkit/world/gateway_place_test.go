@@ -1,22 +1,20 @@
 package world
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
-
-const gwCerts = "/run/caddy/certs"
 
 // importCert imports a certificate for name with a fresh key; it returns
 // the key.
@@ -28,37 +26,48 @@ func importCert(t *testing.T, w *World, name string, hosts []string) *ecdsa.Priv
 	return k
 }
 
-// placedFiles lists the gateway's certs/ directory.
+// placedFiles lists the placement root.
 func placedFiles(t *testing.T, w *World) []string {
 	t.Helper()
-	l, err := w.Files.List(gwCerts)
+	l, err := w.Files.List(PlacementRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return l
 }
 
-// A site with a certificate: apply places its key and chain in the
-// gateway's runtime directory (certs/ 0700, files 0600, the gateway
-// account's; the key the one imported) and only then loads the sites
-// with the marker turned into those paths. A replaced certificate is a
-// new pair of files, written before the load; the old pair goes after it.
+func webSite() api.GatewaySiteSetParams {
+	return api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "web", Hosts: []string{"web.example.org"}, Cert: "web", Routes: []api.GatewayRoute{consoleRoute}}}
+}
+
+// withCertSite installs the gateway, imports certificate web and applies
+// a site using it.
+func withCertSite(t *testing.T, w *World) {
+	t.Helper()
+	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
+	importCert(t, w, "web", []string{"web.example.org"})
+	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
+	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
+}
+
+// A site with a certificate: apply has the daemon place its chain and
+// key under the placement root (0700, files 0600, the gateway account's;
+// the key the one imported) and only then loads; the configuration names
+// the placed files, the health check saw the placed leaf. A replaced
+// certificate is a new target, written before the load; the old files go
+// after it, and the placement before is recorded as previous.
 func TestGatewayPlacesCertificates(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	k := importCert(t, w, "web", []string{"web.example.org"})
-	w.Must("alice", api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "web", Hosts: []string{"web.example.org"}, Cert: "web", Routes: []api.GatewayRoute{consoleRoute}}}, nil)
+	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	sites, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
-	if !strings.Contains(string(sites), "\ttls airctl-cert web\n") || strings.Contains(string(sites), "/") && strings.Contains(string(sites), ".key") {
-		t.Fatalf("stored sites:\n%s", sites)
-	}
 	files := placedFiles(t, w)
-	if len(files) != 2 || !strings.HasSuffix(files[0], ".crt") || !strings.HasSuffix(files[1], ".key") {
+	if len(files) != 2 || !strings.HasSuffix(files[0], ".crt") || !strings.HasSuffix(files[1], ".key") || !strings.HasPrefix(files[0], "web-") {
 		t.Fatalf("placed %v", files)
 	}
-	base := path.Join(gwCerts, strings.TrimSuffix(files[0], ".crt"))
-	di, _ := w.Files.Stat(gwCerts)
+	base := path.Join(PlacementRoot, strings.TrimSuffix(files[0], ".crt"))
+	di, _ := w.Files.Stat(PlacementRoot)
 	key, ki, _ := w.Files.ReadFile(base+".key", 1<<20)
 	_, ci, _ := w.Files.ReadFile(base+".crt", 1<<20)
 	if di.Mode != 0o700 || di.UID != GatewayUID || ki.Mode != 0o600 || ki.UID != GatewayUID || ci.Mode != 0o600 || ci.UID != GatewayUID {
@@ -69,92 +78,113 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 	if err != nil || !got.(*ecdsa.PrivateKey).Equal(k) {
 		t.Fatalf("placed key is not the imported one: %v", err)
 	}
-	w.caddyRuns(t, w.composed(t, sites, map[string]string{"web": base}))
-	// a replaced certificate: new files, loaded, the old pair removed
+	if conf := w.caddyConfig(t); !strings.Contains(conf, "tls "+base+".crt "+base+".key") {
+		t.Fatalf("caddy runs:\n%s", conf)
+	}
+	refs := w.placedRefs(t)
+	if len(refs) != 1 || refs[0].Current.Target != base || refs[0].Previous.Target != "" {
+		t.Fatalf("placed refs %+v", refs)
+	}
+	var st api.GatewayStatusResult
+	w.Must("bob", api.OpGatewayStatus, api.Empty{}, &st)
+	if len(st.Certs) != 1 || st.Certs[0].Target != base || st.Certs[0].Fingerprint != refs[0].Current.LeafFingerprint {
+		t.Fatalf("status %+v", st)
+	}
+	// a replaced certificate: a new target loaded, the old files removed
 	importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	now := placedFiles(t, w)
 	if len(now) != 2 || now[0] == files[0] {
 		t.Fatalf("after the replacement %v (was %v)", now, files)
 	}
-	w.caddyRuns(t, w.composed(t, sites, map[string]string{"web": path.Join(gwCerts, strings.TrimSuffix(now[0], ".crt"))}))
+	if refs = w.placedRefs(t); len(refs) != 1 || refs[0].Previous.Target != base || refs[0].Current.Target == base {
+		t.Fatalf("placed refs after the replacement %+v", refs)
+	}
 }
 
-// A marker naming a certificate the daemon does not hold: nothing is
-// placed or loaded (AIR-NOT-FOUND), the stored sites and what the gateway
-// runs stay as they were.
-func TestGatewayPlacementNeedsEveryCertificate(t *testing.T) {
+// A site naming a certificate without an installed chain: nothing is
+// placed or loaded (AIR-NOT-FOUND); what the gateway runs and what last
+// passed stay.
+func TestGatewayApplyNeedsEveryCertificate(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	before, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
-	content := "\nhttps://ghost.example.org {\n\ttls airctl-cert ghost\n}\n"
-	b, _ := json.Marshal(api.ProxyApply{Content: content})
-	p := api.Plan{RequestID: "req-ghost", Key: "ctl:ghost-site", Subject: "gateway", Steps: []api.Step{{Intent: api.IntentProxyApply, Target: "gateway", Payload: b}}}
-	if err := w.Daemon(api.OpPlanApply, p, nil); Code(err) != api.CodeNotFound {
-		t.Fatalf("sites referencing a missing certificate: %v", err)
+	before, loads := w.caddyConfig(t), w.Caddy.Loads()
+	importCert(t, w, "web", []string{"web.example.org"})
+	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
+	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error { return tx.DeleteCert("web") }); err != nil {
+		t.Fatal(err)
 	}
-	if after, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); string(after) != string(before) {
-		t.Fatalf("stored sites changed:\n%s", after)
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil {
+		t.Fatal("a site whose certificate is gone applied")
 	}
-	if l := placedFiles(t, w); len(l) != 0 {
-		t.Fatalf("placed %v", l)
+	if l := placedFiles(t, w); len(l) != 0 || w.Caddy.Loads() != loads || w.caddyConfig(t) != before {
+		t.Fatalf("placed %v, %d loads, caddy runs:\n%s", l, w.Caddy.Loads()-loads, w.caddyConfig(t))
 	}
-	w.caddyRuns(t, w.composed(t, before, nil))
 }
 
-// The daemon's floor under cert.delete: a certificate the applied sites
-// reference is not removed even by a plan sent past the CTL service's
-// check (AIR-CONFLICT, files intact); once no applied site references
-// it, it goes.
-func TestCertRemoveRefusedWhileGatewayReferences(t *testing.T) {
+// The program refuses the load: the gateway goes back to what last
+// passed (placed again, loaded again, checked again), the new target's
+// files are removed, gateway.load_failed and gateway.rolled_back say so,
+// and the request fails.
+func TestGatewayLoadFailureRollsBack(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
-	importCert(t, w, "web", []string{"web.example.org"})
-	w.Must("alice", api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "web", Hosts: []string{"web.example.org"}, Cert: "web", Routes: []api.GatewayRoute{consoleRoute}}}, nil)
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	// the CTL service's own check
+	withCertSite(t, w)
+	before, refs := w.caddyConfig(t), w.placedRefs(t)
+	importCert(t, w, "web", []string{"web.example.org", fakecaddy.LoadRefusedHost})
+	s := webSite()
+	s.Site.Hosts = append(s.Site.Hosts, fakecaddy.LoadRefusedHost)
+	w.Must("alice", api.OpGatewaySiteSet, s, nil)
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil || !strings.Contains(err.Error(), "rolled back") {
+		t.Fatalf("apply with a refused load: %v", err)
+	}
+	if got := w.caddyConfig(t); got != before {
+		t.Fatalf("caddy runs after the rollback:\n%s\nwant\n%s", got, before)
+	}
+	if now := w.placedRefs(t); !slices.Equal(now, refs) {
+		t.Fatalf("placed refs changed: %+v", now)
+	}
+	if l := placedFiles(t, w); len(l) != 2 || path.Join(PlacementRoot, strings.TrimSuffix(l[0], ".crt")) != refs[0].Current.Target {
+		t.Fatalf("placed %v", l)
+	}
+	if w.ctlEvents(t, api.EventGatewayLoadFailed) != 1 || w.ctlEvents(t, api.EventGatewayRolledBack) != 1 || w.ctlEvents(t, api.EventGatewayRollbackFailed) != 0 {
+		t.Fatalf("load failure events %d %d %d", w.ctlEvents(t, api.EventGatewayLoadFailed), w.ctlEvents(t, api.EventGatewayRolledBack), w.ctlEvents(t, api.EventGatewayRollbackFailed))
+	}
+}
+
+// The adapter loads only what it renders from the model, and refuses an
+// upstream under the placement root before the program sees it.
+func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
+	w := New(t)
+	withCertSite(t, w)
+	loads := w.Caddy.Loads()
+	leak := webSite()
+	leak.Site.Name, leak.Site.Hosts = "leak", []string{"leak.example.org"}
+	leak.Site.Routes = []api.GatewayRoute{{Path: "/", Upstream: "unix:" + PlacementRoot + "/x.sock"}}
+	w.Must("alice", api.OpGatewaySiteSet, leak, nil)
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil {
+		t.Fatalf("an upstream under the placement root applied: %s", w.caddyConfig(t))
+	}
+	if w.Caddy.Loads() != loads+1 { // the rollback's load only
+		t.Fatalf("%d loads", w.Caddy.Loads()-loads)
+	}
+}
+
+// cert delete is refused while a site references the certificate (the
+// CTL service's check, in the transaction that records the deletion);
+// once no site does, it goes, and the daemon removes it without a check
+// of its own.
+func TestCertDeleteRefusedWhileASiteReferences(t *testing.T) {
+	w := New(t)
+	withCertSite(t, w)
 	if err := w.As("alice", api.OpCertDelete, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("cert delete of a referenced certificate: %v", err)
 	}
-	// past it: the daemon's floor
-	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:bypass-remove", siteStep(api.IntentCertRemove, "web", "", nil)), nil); Code(err) != api.CodeConflict {
-		t.Fatalf("cert.remove past the CTL service: %v", err)
-	}
-	if ok, _ := w.Files.Exists(path.Join(w.Layout.Certs(), "web", "key.cred")); !ok {
-		t.Fatal("the refused remove deleted the key")
-	}
-	var l api.CertListResult
-	w.Must("alice", api.OpCertList, api.Empty{}, &l)
-	if len(l.Certs) != 1 {
-		t.Fatalf("records %+v", l)
-	}
-	// the site drops the certificate and is applied: the remove goes through
 	w.Must("alice", api.OpGatewaySiteSet, site("web", []string{"web.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	if l := placedFiles(t, w); len(l) != 0 {
 		t.Fatalf("an unreferenced certificate stays placed: %v", l)
 	}
 	w.Must("alice", api.OpCertDelete, api.NameParams{Name: "web"}, nil)
-}
-
-// What the CTL service renders passes the daemon's floor and names its
-// certificates; the two sides' marker and name rule are the same.
-func TestRenderedSitesPassTheDaemonFloor(t *testing.T) {
-	c := gateway.Config{Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"}, Sites: []gateway.Site{
-		{Name: "a", Hosts: []string{"a.example.org", "www.example.org"}, Cert: "a", Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}, {Path: "/grafana", Upstream: "127.0.0.1:3000"}}},
-		{Name: "b", Hosts: []string{"b.example.org"}, Routes: []gateway.Route{{Path: "/", Upstream: "unix:/run/b.sock"}}},
-	}}
-	out, err := ctlcaddy.Renderer{}.Render(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certs, err := machine.CheckGatewaySites(string(out))
-	if err != nil || len(certs) != 1 || certs[0] != "a" {
-		t.Fatalf("floor: %v %v\n%s", certs, err, out)
-	}
-	if machine.GatewayCertMarker != "airctl-cert" || !api.SiteCertName.MatchString("a") || api.SiteCertName.String() != `^[a-z][a-z0-9-]{0,26}$` {
-		t.Fatal("the marker or the name rule differ between the two sides")
-	}
 }

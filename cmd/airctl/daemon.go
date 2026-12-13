@@ -27,7 +27,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/creds"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
@@ -74,9 +73,12 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	l := layout.Layout{Root: cfg.Root}
 	allowed := []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}
 	if cfg.Gateway != nil {
-		// the startup file's directory and the certs/ the daemon places in
-		// the gateway's runtime directory (not the rest of it)
-		allowed = append(allowed, path.Dir(cfg.Gateway.Config), cfg.Gateway.Spec().CertDir())
+		// the startup file's directory (not the rest of the gateway's)
+		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
+	}
+	if cfg.Placement != nil {
+		// the placement root only (not the rest of its runtime directory)
+		allowed = append(allowed, cfg.Placement.Root)
 	}
 	// the bundles the link CA issues: exactly these files under /etc/airctl
 	if w := cfg.Web; w != nil && w.Link.CertFile != "" {
@@ -161,9 +163,11 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 			db.Close()
 			return nil, err
 		}
-		deps.Proxy = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs, CertMarker: machine.GatewayCertMarker}
 		spec := g.Spec()
 		deps.Gateway = &spec
+	}
+	if p := cfg.Placement; p != nil {
+		deps.PlacementRoot, deps.PlacementUser = p.Root, p.User
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

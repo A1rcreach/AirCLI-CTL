@@ -393,7 +393,8 @@ func (d *Dir) Rename(from, to string) error {
 	if err := unix.Renameat(d.fd, from, d.fd, to); err != nil {
 		return wrap(d.join(to), err)
 	}
-	return nil
+	// the rename is durable once the directory is synced
+	return unix.Fsync(d.fd)
 }
 
 // OpenParent opens the parent directory of abs and returns it with the base name.

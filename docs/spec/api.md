@@ -72,6 +72,8 @@
 | `state.sshd` | link-only |  | `{}` |
 | `state.units` | link-only |  | `{units, all}` |
 | `system.cert.keygen` | link-only |  | `{name, domains}` |
+| `system.cert.place` | link-only | 写（journal） | `{target, chain, key}` |
+| `system.cert.prune` | link-only | 写（journal） | `{keep}` |
 | `system.ctl.rekey` | admin-only | 写（journal） | `{}` |
 | `system.ctl.rekey.promote` | link-only | 写（journal） | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
@@ -235,3 +237,17 @@
 | `AIR-INTERNAL` | 其他 | 1 |
 
 守护进程不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。
+
+
+## 证书落位：`system.cert.place` / `system.cert.prune`
+
+CTL 服务与守护进程之间唯一的证书落位契约（只接受 CTL 链路，LinkOnly；守护进程 journal 记录，Journaled；没有 CLI 命令）。守护进程侧实现 `internal/app/placement`，CTL 侧调用者 `control/app/gateway`。
+
+- `system.cert.place {target, chain, key: {cert, fingerprint}}` → `{chain, key, fingerprint}`
+  - `target`：`<placement root>/<name>`，不带扩展名；落位根目录来自守护进程配置 `placement.root`（`state.host` 的 `placement_root`），名字 `[a-z0-9][a-z0-9_-]{0,63}`。CTL 用 `<证书名>-<证书链 sha256 前 16 位>`，换证书就换目标。
+  - `chain`：PEM 证书链，叶子在前，至多 64 KiB。
+  - `key`：封存私钥的引用：证书名与叶子公钥（PKIX DER）的 sha256（十六进制）。守护进程在该证书的当前私钥与上一代私钥里按指纹找，自己解封；私钥明文不在请求、回复、日志与审计里。
+  - 写 `<target>.key` 与 `<target>.crt`：各自 `.tmp`（独占创建、fsync）后原子 rename，再 fsync 目录；目录 0700、文件 0600，属 `placement.user`。
+  - 回复：两个文件的路径与叶子证书 DER 的 sha256；CTL 核对它等于自己算的指纹。
+  - 错误：目标不在根下或名字不合规、链与引用不符 `AIR-INVALID`；引用的私钥不存在、根目录的上级（网关运行目录）不存在 `AIR-NOTFOUND`；没有配置 `placement` `AIR-UNSUPPORTED`。
+- `system.cert.prune {keep: [target…]}` → `{removed: [path…]}`：删除落位根目录下目标不在 `keep` 里的 `.crt`/`.key` 和所有残留 `.tmp`；根目录不存在时返回空列表。守护进程不做别的引用检查。

@@ -13,7 +13,8 @@ import (
 
 // gateway uninstall fails closed while sites are defined (AIR-CONFLICT,
 // nothing touched); with none it removes, in one plan, the stored sites
-// and placed certificates, stops and disables the unit and deletes the
+// stops and disables the unit (systemd removes the runtime directory with
+// the placed certificates) and deletes the
 // drop-in, the base unit and the startup file. The certificate stays;
 // gateway apply then says not installed, and install works again.
 func TestGatewayUninstall(t *testing.T) {
@@ -22,7 +23,7 @@ func TestGatewayUninstall(t *testing.T) {
 	if err := w.As("alice", api.OpGatewayUninstall, api.Empty{}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("uninstall with sites: %v", err)
 	}
-	if ok, _ := w.Files.Exists(w.Layout.GatewaySites()); !ok || len(placedFiles(t, w)) != 2 {
+	if len(placedFiles(t, w)) != 2 {
 		t.Fatal("the refused uninstall touched the gateway")
 	}
 	w.Must("alice", api.OpGatewaySiteDelete, api.NameParams{Name: "web"}, nil)
@@ -37,13 +38,10 @@ func TestGatewayUninstall(t *testing.T) {
 	if e := waitOutcome(t, w, r.OpID); e.Kind != api.EventGatewayUninstalled || e.Subject != GatewayUnit {
 		t.Fatalf("outcome %+v", e)
 	}
-	for _, f := range []string{w.Layout.GatewaySites(), GatewayConfig, path.Join("/etc/systemd/system", GatewayUnit), w.UnitFiles.DropInPath(GatewayUnit)} {
+	for _, f := range []string{GatewayConfig, path.Join("/etc/systemd/system", GatewayUnit), w.UnitFiles.DropInPath(GatewayUnit)} {
 		if ok, _ := w.Files.Exists(f); ok {
 			t.Errorf("%s left after the uninstall", f)
 		}
-	}
-	if l := placedFiles(t, w); len(l) != 0 {
-		t.Errorf("placed files left: %v", l)
 	}
 	st, _ := w.Units.Status(context.Background(), GatewayUnit)
 	if st.ActiveState == "active" || st.UnitFileState == "enabled" {
@@ -61,15 +59,13 @@ func TestGatewayUninstall(t *testing.T) {
 }
 
 // A step failing after the receipt (stopping the unit) rolls the whole
-// uninstall back: the stored sites return, the gateway runs again with
-// its sites placed; the event gateway.uninstall_failed and one
+// uninstall back: the gateway runs again; the event gateway.uninstall_failed and one
 // notification of the administrators say so.
 func TestGatewayUninstallRollsBack(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	sites, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
 	w.Must("alice", api.OpGatewaySiteDelete, api.NameParams{Name: "ctl"}, nil)
 	w.Units.FailOnce["stop "+GatewayUnit] = true
 	var r api.Receipt
@@ -87,9 +83,6 @@ func TestGatewayUninstallRollsBack(t *testing.T) {
 	if notified != 1 {
 		t.Fatalf("%d uninstall failure notifications", notified)
 	}
-	if got, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); string(got) != string(sites) {
-		t.Fatalf("stored sites not restored: %q", got)
-	}
 	for _, f := range []string{GatewayConfig, path.Join("/etc/systemd/system", GatewayUnit), w.UnitFiles.DropInPath(GatewayUnit)} {
 		if ok, _ := w.Files.Exists(f); !ok {
 			t.Errorf("%s gone after the rollback", f)
@@ -99,8 +92,6 @@ func TestGatewayUninstallRollsBack(t *testing.T) {
 	if st.ActiveState != "active" || st.UnitFileState != "enabled" {
 		t.Fatalf("gateway unit after the rollback: %+v", st)
 	}
-	start, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	w.caddyRuns(t, append(start, sites...))
 }
 
 // waitOutcome waits for the outcome event of the uninstall receipt opID.

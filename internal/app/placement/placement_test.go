@@ -1,0 +1,162 @@
+package placement
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
+)
+
+const root = "/run/gw/certs"
+
+// directory knows the placement account gw (990:991).
+type directory struct{ spi.Directory }
+
+func (directory) User(name string) (spi.User, error) {
+	if name != "gw" {
+		return spi.User{}, fault.New(fault.NotFound, "no user %s", name)
+	}
+	return spi.User{Name: name, UID: 990, GID: 991}, nil
+}
+
+type keys map[SealedKeyRef][]byte
+
+func (k keys) Sealed(ref SealedKeyRef) ([]byte, error) {
+	if c, ok := k[ref]; ok {
+		return c, nil
+	}
+	return nil, fault.New(fault.NotFound, "no sealed key %s", ref.Fingerprint)
+}
+
+// material makes a key, its sealed form and a self-signed chain.
+func material(t *testing.T, creds *hostfake.Creds) (CertMaterial, []byte) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a.test"},
+		DNSNames: []string{"a.test"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}, &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a.test"}}, k.Public(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := x509.MarshalPKCS8PrivateKey(k)
+	cipher, _ := creds.Encrypt(context.Background(), pk)
+	pub, _ := x509.MarshalPKIXPublicKey(k.Public())
+	return CertMaterial{Chain: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Key: SealedKeyRef{Cert: "site", Fingerprint: sum(pub)}}, cipher
+}
+
+func setup(t *testing.T) (*Placer, *hostfake.Files, CertMaterial) {
+	fs := hostfake.NewFiles("/run/gw")
+	creds := &hostfake.Creds{}
+	m, cipher := material(t, creds)
+	return &Placer{Root: root, User: "gw", Directory: directory{}, Files: fs, Creds: creds, Keys: keys{m.Key: cipher}}, fs, m
+}
+
+func TestPlaceWritesBothFilesAtomically(t *testing.T) {
+	p, fs, m := setup(t)
+	// a .tmp left by a crash is replaced, never appended to
+	if err := fs.EnsureDir(root, 0o700, 990, 991); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.WriteFile(root+"/site-1.key.tmp", []byte("torn"), 0o600, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Place(context.Background(), root+"/site-1", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Chain != root+"/site-1.crt" || got.Key != root+"/site-1.key" || len(got.Fingerprint) != 64 {
+		t.Fatalf("placed %+v", got)
+	}
+	for _, f := range []string{got.Chain, got.Key} {
+		b, st, err := fs.ReadFile(f, 1<<20)
+		if err != nil || st.Mode != 0o600 || st.UID != 990 || st.GID != 991 || len(b) == 0 {
+			t.Fatalf("%s: %v mode %o owner %d:%d", f, err, st.Mode, st.UID, st.GID)
+		}
+	}
+	names, _ := fs.List(root)
+	if !slices.Equal(names, []string{"site-1.crt", "site-1.key"}) {
+		t.Fatalf("root holds %v (no .tmp may remain)", names)
+	}
+	st, _ := fs.Stat(root)
+	if st.Mode != 0o700 || st.UID != 990 {
+		t.Fatalf("root mode %o owner %d", st.Mode, st.UID)
+	}
+}
+
+func TestPlaceRefusesTargetsOutsideTheRoot(t *testing.T) {
+	p, _, m := setup(t)
+	for _, target := range []string{"/etc/shadow", root + "/../x", root + "/a/b", root + "/.hidden", "run/gw/certs/x", root, root + "/x/"} {
+		if _, err := p.Place(context.Background(), target, m); fault.KindOf(err) != fault.Invalid {
+			t.Errorf("%q: %v, want Invalid", target, err)
+		}
+	}
+}
+
+func TestPlaceRefusesAKeyTheChainDoesNotCertify(t *testing.T) {
+	p, fs, m := setup(t)
+	other, _ := material(t, &hostfake.Creds{})
+	m.Key.Fingerprint = other.Key.Fingerprint
+	if _, err := p.Place(context.Background(), root+"/site-1", m); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("%v, want Invalid", err)
+	}
+	if ok, _ := fs.Exists(root); ok {
+		t.Fatal("nothing may be written for refused material")
+	}
+}
+
+func TestPlaceNeedsThePlacementAccount(t *testing.T) {
+	p, fs, m := setup(t)
+	p.User = "nobody-here"
+	if _, err := p.Place(context.Background(), root+"/site-1", m); fault.KindOf(err) != fault.Unsafe {
+		t.Fatalf("%v, want Unsafe", err)
+	}
+	if ok, _ := fs.Exists(root); ok {
+		t.Fatal("nothing may be written without the account")
+	}
+}
+
+func TestPlaceWithoutTheRootsParentFails(t *testing.T) {
+	p, _, m := setup(t)
+	p.Root = "/run/stopped/certs"
+	if _, err := p.Place(context.Background(), "/run/stopped/certs/site-1", m); fault.KindOf(err) != fault.NotFound {
+		t.Fatalf("%v, want NotFound", err)
+	}
+}
+
+func TestPruneKeepsOnlyTheNamedTargets(t *testing.T) {
+	p, fs, m := setup(t)
+	for _, n := range []string{"site-1", "site-2"} {
+		if _, err := p.Place(context.Background(), root+"/"+n, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = fs.WriteFile(root+"/site-1.crt.tmp", []byte("x"), 0o600, 0, 0)
+	_ = fs.WriteFile(root+"/notes.txt", []byte("x"), 0o600, 0, 0)
+	removed, err := p.Prune(context.Background(), []string{root + "/site-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{root + "/site-1.crt.tmp", root + "/site-2.crt", root + "/site-2.key"}) {
+		t.Fatalf("removed %v", removed)
+	}
+	if _, err := p.Prune(context.Background(), []string{"/etc/x"}); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("keep outside the root: %v", err)
+	}
+	p.Root = "/run/stopped/certs"
+	if removed, err := p.Prune(context.Background(), nil); err != nil || len(removed) != 0 {
+		t.Fatalf("prune without a root: %v %v", removed, err)
+	}
+}

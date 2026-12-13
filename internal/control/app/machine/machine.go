@@ -54,12 +54,32 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	if err := planned(c); err != nil {
 		return api.PlanStatus{}, err
 	}
-	ctx := c.Ctx
-	if err := p.Pending.Write(ctx, func(tx port.PendingRepo) error {
-		return tx.PutPending(port.Pending{RequestID: c.RequestID, Kind: kind, Data: data, CreatedAt: p.Clock.Now().Unix()})
+	if err := p.Pending.Write(c.Ctx, func(tx port.PendingRepo) error {
+		return tx.PutPending(p.Pend(c, kind, data))
 	}); err != nil {
 		return api.PlanStatus{}, err
 	}
+	return p.Recorded(c, f, kind, data, subject, revision, steps...)
+}
+
+// Begin makes c's request a plan request before the module writes its
+// pending row itself (Pend, Recorded): that write is then not the
+// request's own local transaction.
+func (p *Planner) Begin(c *module.Call) error { return planned(c) }
+
+// Pend is the pending row of request c's change (Begin, Recorded).
+func (p *Planner) Pend(c *module.Call, kind string, data []byte) port.Pending {
+	return port.Pending{RequestID: c.RequestID, Kind: kind, Data: data, CreatedAt: p.Clock.Now().Unix()}
+}
+
+// Recorded is Change for a change whose pending row (Pend) the module
+// wrote itself, in the transaction that checked its precondition (a
+// certificate no gateway site uses).
+func (p *Planner) Recorded(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
+	if err := planned(c); err != nil {
+		return api.PlanStatus{}, err
+	}
+	ctx := c.Ctx
 	st, err := p.apply(c, kind, subject, revision, steps...)
 	if err != nil {
 		if st.State == "rolled_back" {

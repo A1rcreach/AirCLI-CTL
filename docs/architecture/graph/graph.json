@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4612
+      "loc": 4664
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3741
+      "loc": 3820
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 21,
-      "loc": 4727
+      "loc": 4652
     },
     {
       "level": 2,
@@ -49,7 +49,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1621
+      "loc": 1659
     },
     {
       "level": 3,
@@ -61,8 +61,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 37,
-      "loc": 8022
+      "packages": 36,
+      "loc": 8313
     },
     {
       "level": 4,
@@ -78,8 +78,8 @@
         "控制面 L4.3 装配"
       ],
       "z": 360,
-      "packages": 37,
-      "loc": 19931
+      "packages": 38,
+      "loc": 20439
     },
     {
       "level": 5,
@@ -100,7 +100,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 4079
+      "loc": 4132
     },
     {
       "level": 7,
@@ -110,7 +110,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1045
+      "loc": 1062
     }
   ],
   "nodes": [
@@ -122,7 +122,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 900,
+      "loc": 917,
       "testLoc": 597,
       "files": [
         {
@@ -131,7 +131,7 @@
         },
         {
           "name": "control.go",
-          "loc": 172
+          "loc": 184
         },
         {
           "name": "credexec.go",
@@ -139,11 +139,11 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 122
+          "loc": 123
         },
         {
           "name": "daemon.go",
-          "loc": 422
+          "loc": 426
         },
         {
           "name": "local.go",
@@ -157,7 +157,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 50,
+      "imports": 49,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -203,8 +203,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 156.6,
-      "y": 66.2,
+      "x": 152.9,
+      "y": 64.6,
       "z": 282
     },
     {
@@ -236,8 +236,8 @@
       ],
       "imports": 6,
       "importedBy": 3,
-      "x": -14.6,
-      "y": 169.4,
+      "x": -14.2,
+      "y": 165.4,
       "z": 282
     },
     {
@@ -248,7 +248,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2947,
+      "loc": 3026,
       "testLoc": 135,
       "files": [
         {
@@ -261,7 +261,7 @@
         },
         {
           "name": "events.go",
-          "loc": 95
+          "loc": 105
         },
         {
           "name": "forward.go",
@@ -269,7 +269,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 67
+          "loc": 80
         },
         {
           "name": "identity.go",
@@ -285,11 +285,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1377
+          "loc": 1386
         },
         {
           "name": "plan.go",
-          "loc": 425
+          "loc": 424
         },
         {
           "name": "plane.go",
@@ -305,7 +305,7 @@
         },
         {
           "name": "sitecert.go",
-          "loc": 130
+          "loc": 178
         },
         {
           "name": "wire.go",
@@ -399,8 +399,8 @@
       "group": "app",
       "module": "app/event",
       "doc": "Package event is the machine event stream: a typed publish/subscribe bus (observer pattern) that persists every event and wakes followers.",
-      "loc": 214,
-      "testLoc": 46,
+      "loc": 233,
+      "testLoc": 127,
       "files": [
         {
           "name": "bus.go",
@@ -408,11 +408,11 @@
         },
         {
           "name": "units.go",
-          "loc": 57
+          "loc": 76
         }
       ],
       "imports": 3,
-      "importedBy": 3,
+      "importedBy": 2,
       "x": 38,
       "y": 0,
       "z": 360
@@ -425,12 +425,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 880,
-      "testLoc": 338,
+      "loc": 913,
+      "testLoc": 369,
       "files": [
         {
           "name": "config.go",
-          "loc": 393
+          "loc": 426
         },
         {
           "name": "errors.go",
@@ -481,8 +481,8 @@
       ],
       "imports": 5,
       "importedBy": 6,
-      "x": -19,
-      "y": 32.9,
+      "x": 0,
+      "y": 38,
       "z": 360
     },
     {
@@ -553,8 +553,8 @@
       ],
       "imports": 13,
       "importedBy": 13,
-      "x": -19,
-      "y": -32.9,
+      "x": -38,
+      "y": 0,
       "z": 360
     },
     {
@@ -599,7 +599,7 @@
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what the machine reports for the registered services — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers), state.units (any unit by name: built-in services, a unit name before a create), state.logs (a unit's journal, redacted), state.host (the machine layout) and state.accounts (passwd and group).",
-      "loc": 314,
+      "loc": 318,
       "testLoc": 0,
       "files": [
         {
@@ -608,7 +608,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 256
+          "loc": 260
         }
       ],
       "imports": 9,
@@ -662,6 +662,28 @@
       "z": 372
     },
     {
+      "id": "internal/app/placement",
+      "layer": "L4.0 底座",
+      "level": 4,
+      "sub": 0,
+      "group": "app",
+      "module": "app/placement",
+      "doc": "Package placement is the daemon's certificate placement: it writes a certificate chain and the private key the daemon keeps sealed to a target under one configured root, nothing else.",
+      "loc": 251,
+      "testLoc": 162,
+      "files": [
+        {
+          "name": "placement.go",
+          "loc": 251
+        }
+      ],
+      "imports": 2,
+      "importedBy": 3,
+      "x": -0,
+      "y": -38,
+      "z": 360
+    },
+    {
       "id": "internal/app/plan",
       "layer": "L4.1 用例模块",
       "level": 4,
@@ -669,7 +691,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3661,
+      "loc": 3202,
       "testLoc": 96,
       "files": [
         {
@@ -682,7 +704,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 559
+          "loc": 494
         },
         {
           "name": "hosts.go",
@@ -695,14 +717,6 @@
         {
           "name": "linkca.go",
           "loc": 110
-        },
-        {
-          "name": "placement.go",
-          "loc": 258
-        },
-        {
-          "name": "placement_loop.go",
-          "loc": 172
         },
         {
           "name": "plan.go",
@@ -718,7 +732,7 @@
         },
         {
           "name": "sitecerts.go",
-          "loc": 599
+          "loc": 635
         },
         {
           "name": "units.go",
@@ -783,7 +797,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 595,
+      "loc": 670,
       "testLoc": 0,
       "files": [
         {
@@ -796,10 +810,10 @@
         },
         {
           "name": "system.go",
-          "loc": 357
+          "loc": 432
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 2,
       "x": 135.6,
       "y": -102.5,
@@ -813,7 +827,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 634,
+      "loc": 652,
       "testLoc": 258,
       "files": [
         {
@@ -822,14 +836,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 85
+          "loc": 78
         },
         {
           "name": "wiring.go",
-          "loc": 423
+          "loc": 448
         }
       ],
-      "imports": 23,
+      "imports": 24,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -843,16 +857,16 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 727,
-      "testLoc": 563,
+      "loc": 754,
+      "testLoc": 564,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 488
+          "loc": 514
         },
         {
           "name": "layers.go",
-          "loc": 128
+          "loc": 129
         },
         {
           "name": "sealed.go",
@@ -896,7 +910,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 2548,
-      "testLoc": 142,
+      "testLoc": 144,
       "files": [
         {
           "name": "cert.go",
@@ -970,8 +984,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -131.6,
-      "y": 38.5,
+      "x": -127.7,
+      "y": 37.6,
       "z": 282
     },
     {
@@ -995,8 +1009,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -148.6,
-      "y": 67.9,
+      "x": -144.7,
+      "y": 67,
       "z": 282
     },
     {
@@ -1006,19 +1020,23 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package caddy renders the gateway model into Caddyfile site blocks for the CTL service's gateway module (port.GatewayRenderer).",
-      "loc": 88,
-      "testLoc": 76,
+      "doc": "Package caddy is the CTL service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
+      "loc": 431,
+      "testLoc": 204,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 88
+          "loc": 81
+        },
+        {
+          "name": "runtime.go",
+          "loc": 350
         }
       ],
-      "imports": 2,
+      "imports": 4,
       "importedBy": 2,
-      "x": -182.6,
-      "y": 67.9,
+      "x": -178.7,
+      "y": 67,
       "z": 282
     },
     {
@@ -1039,8 +1057,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -87.8,
-      "y": -145.6,
+      "x": -85.7,
+      "y": -142.2,
       "z": 282
     },
     {
@@ -1061,8 +1079,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -199.6,
-      "y": 38.5,
+      "x": -195.7,
+      "y": 37.6,
       "z": 282
     },
     {
@@ -1083,8 +1101,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -182.6,
-      "y": 9,
+      "x": -178.7,
+      "y": 8.1,
       "z": 282
     },
     {
@@ -1095,8 +1113,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 2020,
-      "testLoc": 545,
+      "loc": 2101,
+      "testLoc": 601,
       "files": [
         {
           "name": "account.go",
@@ -1112,7 +1130,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 66
+          "loc": 144
         },
         {
           "name": "identity.go",
@@ -1140,7 +1158,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 274
+          "loc": 277
         },
         {
           "name": "sshkey.go",
@@ -1156,8 +1174,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -148.6,
-      "y": 9,
+      "x": -144.7,
+      "y": 8.1,
       "z": 282
     },
     {
@@ -1250,7 +1268,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 747,
+      "loc": 780,
       "testLoc": 0,
       "files": [
         {
@@ -1259,7 +1277,7 @@
         },
         {
           "name": "cert.go",
-          "loc": 163
+          "loc": 176
         },
         {
           "name": "renew.go",
@@ -1267,7 +1285,7 @@
         },
         {
           "name": "site.go",
-          "loc": 250
+          "loc": 270
         }
       ],
       "imports": 10,
@@ -1332,12 +1350,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
-      "loc": 260,
+      "loc": 266,
       "testLoc": 30,
       "files": [
         {
           "name": "feed.go",
-          "loc": 260
+          "loc": 266
         }
       ],
       "imports": 4,
@@ -1353,16 +1371,24 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db, renders them with the console route (port.GatewayRenderer; Caddy is the one adapter) and sends the result to the daemon as a plan (proxy.apply), which validates, installs and loads it or rolls the previous configuration back.",
-      "loc": 305,
+      "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
+      "loc": 807,
       "testLoc": 0,
       "files": [
         {
+          "name": "converge.go",
+          "loc": 234
+        },
+        {
           "name": "gateway.go",
-          "loc": 305
+          "loc": 382
+        },
+        {
+          "name": "loop.go",
+          "loc": 191
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
       "x": 121.7,
       "y": 60.4,
@@ -1410,12 +1436,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 228,
+      "loc": 248,
       "testLoc": 158,
       "files": [
         {
           "name": "machine.go",
-          "loc": 228
+          "loc": 248
         }
       ],
       "imports": 6,
@@ -1724,12 +1750,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 334,
+      "loc": 340,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 236
+          "loc": 242
         },
         {
           "name": "classes.go",
@@ -1859,7 +1885,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 11,
+      "importedBy": 12,
       "x": 62.8,
       "y": 93.8,
       "z": 102
@@ -2050,12 +2076,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
-      "loc": 216,
+      "loc": 218,
       "testLoc": 120,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 12
+          "loc": 14
         },
         {
           "name": "render.go",
@@ -2080,7 +2106,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 800,
+      "loc": 868,
       "testLoc": 0,
       "files": [
         {
@@ -2097,7 +2123,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 23
+          "loc": 82
         },
         {
           "name": "hosts.go",
@@ -2133,7 +2159,7 @@
         },
         {
           "name": "request.go",
-          "loc": 52
+          "loc": 61
         },
         {
           "name": "sealer.go",
@@ -2170,16 +2196,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1386,
+      "loc": 1439,
       "testLoc": 517,
       "files": [
         {
           "name": "config.go",
-          "loc": 299
+          "loc": 338
         },
         {
           "name": "daemon.go",
-          "loc": 305
+          "loc": 319
         },
         {
           "name": "link.go",
@@ -2323,12 +2349,12 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 76,
+      "loc": 71,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 76
+          "loc": 71
         }
       ],
       "imports": 0,
@@ -2345,8 +2371,8 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 696,
-      "testLoc": 328,
+      "loc": 624,
+      "testLoc": 280,
       "files": [
         {
           "name": "dropin.go",
@@ -2354,11 +2380,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 199
-        },
-        {
-          "name": "gatewaysites.go",
-          "loc": 78
+          "loc": 205
         },
         {
           "name": "host.go",
@@ -2466,32 +2488,10 @@
         }
       ],
       "imports": 0,
-      "importedBy": 49,
+      "importedBy": 50,
       "x": 38,
       "y": 0,
       "z": 0
-    },
-    {
-      "id": "internal/host/caddy",
-      "layer": "L3b SPI 默认实现",
-      "level": 3,
-      "sub": 1,
-      "group": "host",
-      "module": "host",
-      "doc": "Package caddy is the daemon's adapter for Caddy (spi.Proxy): the file Caddy starts from holds only the fixed global block (admin socket, no autosave, no automatic HTTPS); the site blocks the CTL service rendered are composed behind it, their certificate markers turned into the paths of the files the daemon placed, and loaded through Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
-      "loc": 134,
-      "testLoc": 85,
-      "files": [
-        {
-          "name": "caddy.go",
-          "loc": 134
-        }
-      ],
-      "imports": 2,
-      "importedBy": 2,
-      "x": 181.3,
-      "y": -128.5,
-      "z": 282
     },
     {
       "id": "internal/host/creds",
@@ -2511,8 +2511,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 175.3,
-      "y": -100,
+      "x": 174.7,
+      "y": -125.4,
       "z": 282
     },
     {
@@ -2533,8 +2533,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 158.2,
-      "y": -76.4,
+      "x": 168.2,
+      "y": -96.8,
       "z": 282
     },
     {
@@ -2555,8 +2555,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 133,
-      "y": -61.9,
+      "x": 149.9,
+      "y": -73.8,
       "z": 282
     },
     {
@@ -2581,8 +2581,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 104,
-      "y": -58.8,
+      "x": 123.4,
+      "y": -61.1,
       "z": 282
     },
     {
@@ -2603,8 +2603,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 76.3,
-      "y": -67.8,
+      "x": 94,
+      "y": -61.1,
       "z": 282
     },
     {
@@ -2625,8 +2625,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 54.7,
-      "y": -87.3,
+      "x": 67.6,
+      "y": -73.8,
       "z": 282
     },
     {
@@ -2647,8 +2647,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 42.9,
-      "y": -113.9,
+      "x": 49.3,
+      "y": -96.8,
       "z": 282
     },
     {
@@ -2669,8 +2669,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 42.9,
-      "y": -143,
+      "x": 42.7,
+      "y": -125.4,
       "z": 282
     },
     {
@@ -2691,8 +2691,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 54.7,
-      "y": -169.6,
+      "x": 49.3,
+      "y": -154.1,
       "z": 282
     },
     {
@@ -2713,8 +2713,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 76.3,
-      "y": -189.1,
+      "x": 67.6,
+      "y": -177,
       "z": 282
     },
     {
@@ -2735,8 +2735,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 104,
-      "y": -198.1,
+      "x": 94,
+      "y": -189.8,
       "z": 282
     },
     {
@@ -2757,8 +2757,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 133,
-      "y": -195,
+      "x": 123.4,
+      "y": -189.8,
       "z": 282
     },
     {
@@ -2787,8 +2787,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 158.2,
-      "y": -180.5,
+      "x": 149.9,
+      "y": -177,
       "z": 282
     },
     {
@@ -2809,8 +2809,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 175.3,
-      "y": -156.9,
+      "x": 168.2,
+      "y": -154.1,
       "z": 282
     },
     {
@@ -2975,12 +2975,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 768,
+      "loc": 769,
       "testLoc": 85,
       "files": [
         {
           "name": "fsx.go",
-          "loc": 602
+          "loc": 603
         },
         {
           "name": "lstat.go",
@@ -3234,7 +3234,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 593,
+      "loc": 563,
       "testLoc": 0,
       "files": [
         {
@@ -3272,10 +3272,6 @@
         {
           "name": "procs.go",
           "loc": 60
-        },
-        {
-          "name": "proxy.go",
-          "loc": 30
         },
         {
           "name": "units.go",
@@ -3366,12 +3362,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 325,
+      "loc": 327,
       "testLoc": 75,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 325
+          "loc": 327
         }
       ],
       "imports": 0,
@@ -3515,15 +3511,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 592,
-      "testLoc": 6264,
+      "loc": 615,
+      "testLoc": 6191,
       "files": [
         {
           "name": "world.go",
-          "loc": 592
+          "loc": 615
         }
       ],
-      "imports": 33,
+      "imports": 32,
       "importedBy": 0,
       "x": -10.3,
       "y": 29.2,
@@ -3550,7 +3546,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 24,
+      "importedBy": 25,
       "x": -5.5,
       "y": 189.9,
       "z": 48
@@ -3724,10 +3720,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/domain/sshd"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/host/caddy"
     },
     {
       "from": "cmd/airctl",
@@ -4166,12 +4158,16 @@
       "to": "internal/spi"
     },
     {
-      "from": "internal/app/plan",
-      "to": "internal/api"
+      "from": "internal/app/placement",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/placement",
+      "to": "internal/spi"
     },
     {
       "from": "internal/app/plan",
-      "to": "internal/app/event"
+      "to": "internal/api"
     },
     {
       "from": "internal/app/plan",
@@ -4180,6 +4176,10 @@
     {
       "from": "internal/app/plan",
       "to": "internal/app/module"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/app/placement"
     },
     {
       "from": "internal/app/plan",
@@ -4303,6 +4303,10 @@
     },
     {
       "from": "internal/app/system",
+      "to": "internal/app/placement"
+    },
+    {
+      "from": "internal/app/system",
       "to": "internal/domain/access"
     },
     {
@@ -4372,6 +4376,10 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/app/owned"
+    },
+    {
+      "from": "internal/app/wiring",
+      "to": "internal/app/placement"
     },
     {
       "from": "internal/app/wiring",
@@ -4464,6 +4472,14 @@
     {
       "from": "internal/control/adapter/caddy",
       "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/caddy",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/adapter/caddy",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/adapter/channel/email",
@@ -4728,6 +4744,10 @@
     {
       "from": "internal/control/app/gateway",
       "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/domain/notify"
     },
     {
       "from": "internal/control/app/gateway",
@@ -5358,14 +5378,6 @@
       "to": "internal/primitive/redact"
     },
     {
-      "from": "internal/host/caddy",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/host/caddy",
-      "to": "internal/spi"
-    },
-    {
       "from": "internal/host/creds",
       "to": "internal/primitive/execx"
     },
@@ -5707,10 +5719,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/host/caddy"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/host/nohup"
     },
     {
@@ -5764,9 +5772,9 @@
   ],
   "stats": {
     "packages": 123,
-    "loc": 48153,
-    "testLoc": 17020,
-    "edges": 539,
+    "loc": 49116,
+    "testLoc": 17275,
+    "edges": 542,
     "violations": 0,
     "unassigned": 0
   }

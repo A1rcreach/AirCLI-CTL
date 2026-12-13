@@ -363,12 +363,13 @@
 |---|---|---|
 | 链路 CA、CTL 服务客户端证书签发与吊销、链路准入（双向 TLS 的服务端验证） | 守护进程（`app/linkca`） | 准入是守护进程的信任根，不能交给被它验证的一方 |
 | 站点证书元数据（名字、域名、签发者、有效期、指纹）、ACME 账号与签发流程、到期提醒 | CTL 服务（`control/app/cert`、表 `certs`） | 业务数据；到期提醒复用通知 |
-| 站点私钥的生成与封存、证书链落盘、运行时明文落位、Caddy 配置加载 | 守护进程（只读请求 `system.cert.keygen`，意图 `cert.key.import`、`cert.install`、`cert.remove`、`proxy.apply`） | 都是机器动作；私钥的唯一可信来源在守护进程 |
+| 站点私钥的生成与封存、证书链落盘、运行时明文落位 | 守护进程（只读请求 `system.cert.keygen`，链路请求 `system.cert.place`、`system.cert.prune`，意图 `cert.key.import`、`cert.install`、`cert.remove`） | 都是机器动作；私钥的唯一可信来源在守护进程 |
+| 网关配置的渲染、加载、健康检查与回滚 | CTL 服务（`control/port.Gateway`，Caddy 实现 `control/adapter/caddy`） | 守护进程不认识网关程序 |
 
 - 站点私钥的唯一可信来源是守护进程用 systemd-creds（主机密钥）封存的文件 `<state>/certs/<name>/key.cred`；`ctl.db`、审计、日志、plan 记录里都没有私钥。网关站点只按名字引用证书。
 - ACME：私钥由守护进程生成（只读请求 `system.cert.keygen`，私钥只留在守护进程内存里，以一次性 handle 暂存，有 TTL 与条数上限，签发后由 `cert.install {handle}` 取出封存落盘），只把 CSR 返给 CTL 服务；CTL 服务用 `x/crypto/acme` 的 CSR 下单完成网络交互，拿到证书链后经 `cert.install` 交给守护进程。ACME 账号私钥在 `ctl.db`，用 `port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。
 - 手工导入：私钥只在 CTL 服务内存里短暂经过，经 unix 链路以 `cert.key.import` 交给守护进程封存；该意图带明文，沿用 15.12 的全部约束（字段敏感、持久化前脱敏、只记密文 sha256、只走 unix 链路、明文扫描测试 `TestCertPrivateKeyNeverStored`）。站点私钥不走 `cred.seal` 的 inline 来源，也不走 `LoadCredentialEncrypted`。
-- 落位（`T-82`）：明文只在网关运行期间存在于网关 unit 的 RuntimeDirectory（tmpfs，网关账号所有）下的 `certs/`（目录 0700，文件 0600），从不落到持久盘；Caddy 配置只引用这些路径，经管理接口热加载，不重启。顺序见 modules.md“站点证书”。不用 `load_pem`：私钥会进 Caddy 配置，经管理接口 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘，还会进 `proxy.apply` 载荷。
+- 落位（`T-82`）：明文只在网关运行期间存在于网关 unit 的 RuntimeDirectory（tmpfs，网关账号所有）下的 `certs/`（目录 0700，文件 0600），从不落到持久盘；Caddy 配置只引用这些路径，经管理接口热加载，不重启。顺序见 modules.md“站点证书”。不用 `load_pem`：私钥会进 Caddy 配置，经管理接口 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘。
 - 远程 CLI 与跨网络链路在双向 TLS 落地之后才允许监听非回环地址（第 12 章决定 9）。
 
 ### 8.2 审计两层都失败即拒绝

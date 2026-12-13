@@ -108,7 +108,8 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 	if err := json.Unmarshal(data, &ch); err != nil {
 		return err
 	}
-	return m.Store.Write(ctx, func(r Repo) error {
+	installed := ""
+	if err := m.Store.Write(ctx, func(r Repo) error {
 		if _, err := r.GetPending(requestID); errors.Is(err, fault.NotFound) {
 			return nil
 		} else if err != nil {
@@ -123,6 +124,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 			if err := r.PutCert(*ch.Put, m.Env.Now().Unix()); err != nil {
 				return err
 			}
+			installed = ch.Put.Name
 		}
 		if ch.Delete != "" {
 			if err := r.DeleteCert(ch.Delete); err != nil {
@@ -130,7 +132,13 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 			}
 		}
 		return r.DeletePending(requestID)
-	})
+	}); err != nil {
+		return err
+	}
+	if installed != "" && m.Changed != nil {
+		m.Changed.CertChanged(installed)
+	}
+	return nil
 }
 
 // siteImport hands the key to the daemon (cert.key.import: unix link
@@ -176,27 +184,39 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 	if err := validName(name); err != nil {
 		return nil, err
 	}
-	var users []string
-	err := m.Store.Read(c.Ctx, func(r Repo) error {
+	data, err := json.Marshal(change{Delete: name})
+	if err != nil {
+		return nil, err
+	}
+	// the reference check and the pending deletion are one transaction:
+	// the daemon does not know the sites, this is the only check
+	if err := m.Planner.Begin(c); err != nil {
+		return nil, err
+	}
+	err = m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := r.GetCert(name); err != nil {
 			return err
 		}
 		sites, err := r.ListSites()
+		if err != nil {
+			return err
+		}
+		var users []string
 		for _, s := range sites {
 			if s.Cert == name {
 				users = append(users, s.Name)
 			}
 		}
-		return err
+		if len(users) > 0 {
+			slices.Sort(users)
+			return fault.New(fault.Conflict, "certificate %s is used by gateway site(s) %v", name, users)
+		}
+		return r.PutPending(m.Planner.Pend(c, Kind, data))
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(users) > 0 {
-		slices.Sort(users)
-		return nil, fault.New(fault.Conflict, "certificate %s is used by gateway site(s) %v", name, users)
-	}
-	st, err := m.commit(c, change{Delete: name}, name, api.Step{Intent: api.IntentCertRemove, Target: name})
+	st, err := m.Planner.Recorded(c, m, Kind, data, "cert-"+name, 0, api.Step{Intent: api.IntentCertRemove, Target: name})
 	if err != nil {
 		return nil, err
 	}

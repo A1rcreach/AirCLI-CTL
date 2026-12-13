@@ -14,7 +14,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl",
 		Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}, {Path: "/grafana", Upstream: "127.0.0.1:3000"}},
 	}}}
-	out, err := Renderer{}.Render(cfg)
+	out, err := renderSites(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,11 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		}
 	}
 	cfg.Console = gateway.Console{}
-	if _, err := (Renderer{}).Render(cfg); err == nil {
+	if _, err := renderSites(cfg); err == nil {
 		t.Error("console route without the CTL service accepted")
 	}
 	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
-	if _, err := (Renderer{}).Render(cfg); err == nil {
+	if _, err := renderSites(cfg); err == nil {
 		t.Error("non-loopback CTL service address accepted")
 	}
 }
@@ -52,7 +52,7 @@ func TestRenderSiteWithoutCertificate(t *testing.T) {
 		{Name: "new", Hosts: []string{"new.example.org", "www.example.org"}, Routes: []gateway.Route{{Path: "/", Upstream: "127.0.0.1:3000"}}},
 		{Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl", Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}}},
 	}}
-	out, err := Renderer{}.Render(cfg)
+	out, err := renderSites(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

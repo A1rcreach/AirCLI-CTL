@@ -56,11 +56,13 @@ func Adapt(caddyfile string) json.RawMessage {
 }
 
 // AdminSocket is the unix socket a Caddyfile's admin directive names
-// ("admin unix/<path>"), "" when it names none.
+// ("admin unix/<path>" or "admin unix/<path>|<mode>"), "" when it names
+// none.
 func AdminSocket(caddyfile string) string {
 	for _, l := range strings.Split(caddyfile, "\n") {
 		if p, ok := strings.CutPrefix(strings.TrimSpace(l), "admin unix/"); ok {
-			return strings.TrimSpace(p)
+			p, _, _ = strings.Cut(strings.TrimSpace(p), "|")
+			return p
 		}
 	}
 	return ""
@@ -259,26 +261,6 @@ func Running(socket string) (string, error) {
 		return "", fmt.Errorf("GET /config/: %s", resp.Status)
 	}
 	return string(b), err
-}
-
-// Adapted adapts a Caddyfile through the admin API (POST /adapt) and
-// returns the result, comparable with Running.
-func Adapted(socket, caddyfile string) (string, error) {
-	resp, err := client(socket).Post("http://caddy/adapt", "text/caddyfile", strings.NewReader(caddyfile))
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	var out struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("POST /adapt: %s", resp.Status)
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return "", err
-	}
-	return string(out.Result), nil
 }
 
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {

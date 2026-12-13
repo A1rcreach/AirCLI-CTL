@@ -19,6 +19,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/placement"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -43,10 +44,12 @@ import (
 //     checks that the chain's leaf holds the staged key (next.pub) or,
 //     with handle, the key Keygen staged in memory under that one-time
 //     handle (taken and dropped on first use), makes it the current key
-//     (key.cred, key.pub) and writes chain.pem.
-//   - cert.remove deletes the certificate's directory; one the gateway's
-//     applied sites still reference is refused (AIR-CONFLICT), whoever
-//     sends the plan: the floor under the CTL service's own check.
+//     (key.cred, key.pub) and writes chain.pem; the key it replaces is
+//     kept as the previous one (prev.cred, prev.pub), so a renewal whose
+//     load fails can be placed back (Sealed).
+//   - cert.remove deletes the certificate's directory. Whether a site
+//     still uses it is the CTL service's to check (in the transaction
+//     that deletes its record); the daemon does not know the sites.
 //
 // Every step backs up the files it changes first, so a failed or crashed
 // plan leaves them as they were; only ciphertext digests are recorded.
@@ -54,14 +57,8 @@ type SiteCerts struct {
 	Creds  spi.Creds
 	Files  spi.Files
 	Layout layout.Layout
-	// Gateway answers whether the applied sites reference a certificate
-	// and places one again once installed (nil: no gateway configured).
-	Gateway interface {
-		References(name string) (bool, error)
-		Installed(name string)
-	}
-	Clock clock.Clock
-	IDs   ids.IDs
+	Clock  clock.Clock
+	IDs    ids.IDs
 
 	mu     sync.Mutex
 	staged map[string]*stagedKey // Keygen's keys by one-time handle, until installed
@@ -94,11 +91,13 @@ const (
 	certKey     = "key.cred"
 	certPub     = "key.pub"
 	certChain   = "chain.pem"
+	certPrevKey = "prev.cred"
+	certPrevPub = "prev.pub"
 	// maxCertFile bounds a file read back from a certificate directory.
 	maxCertFile = 1 << 20
 )
 
-var certFiles = []string{certNextKey, certNextPub, certKey, certPub, certChain}
+var certFiles = []string{certNextKey, certNextPub, certKey, certPub, certChain, certPrevKey, certPrevPub}
 
 func (s *SiteCerts) Intents() []api.Intent {
 	return []api.Intent{api.IntentCertKeyImport, api.IntentCertInstall, api.IntentCertRemove}
@@ -168,20 +167,10 @@ func (s *SiteCerts) Run(ctx context.Context, op *journal.Op, st api.Step) ([]mac
 		if err := decodeStrict(st.Payload, &p); err != nil {
 			return nil, err
 		}
-		var owned []machine.Owned
-		var err error
 		if p.Handle != "" {
-			owned, err = s.installGenerated(ctx, op, name, st.Expect, p.Handle, p.Chain)
-		} else {
-			owned, err = s.install(ctx, op, name, st.Expect, p.Chain)
+			return s.installGenerated(ctx, op, name, st.Expect, p.Handle, p.Chain)
 		}
-		if err == nil && s.Gateway != nil {
-			// a referenced certificate is placed again after the debounce
-			// (the plan has committed by then; rolled back, the restored
-			// files are placed)
-			s.Gateway.Installed(name)
-		}
-		return owned, err
+		return s.install(ctx, op, name, st.Expect, p.Chain)
 	default:
 		return s.remove(ctx, op, name)
 	}
@@ -286,6 +275,10 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err
 	}
+	prev, err := s.keepPrevious(d)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range [][2]string{{certNextKey, certKey}, {certNextPub, certPub}} {
 		if err := s.Files.Rename(path.Join(d, f[0]), path.Join(d, f[1])); err != nil {
 			return nil, err
@@ -294,11 +287,11 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 	if err := s.Files.WriteFile(path.Join(d, certChain), []byte(chain), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{
+	return append([]machine.Owned{
 		machine.Removed(machine.KindCredFile, path.Join(d, certNextKey)),
 		machine.Wrote(machine.KindCredFile, path.Join(d, certKey), "", cipher),
 		machine.Wrote(machine.KindCertFile, path.Join(d, certChain), "", []byte(chain)),
-	}, nil
+	}, prev...), nil
 }
 
 // Keygen makes the key of an ACME order for name and returns its PEM
@@ -437,6 +430,10 @@ func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, 
 			return nil, err
 		}
 	}
+	prev, err := s.keepPrevious(d)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.Files.WriteFile(path.Join(d, certKey), cipher, 0o600, 0, 0); err != nil {
 		return nil, err
 	}
@@ -449,10 +446,57 @@ func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, 
 	if err := s.Files.WriteFile(path.Join(d, certChain), []byte(chain), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{
+	return append([]machine.Owned{
 		machine.Wrote(machine.KindCredFile, path.Join(d, certKey), "", cipher),
 		machine.Wrote(machine.KindCertFile, path.Join(d, certChain), "", []byte(chain)),
-	}, nil
+	}, prev...), nil
+}
+
+// keepPrevious makes the current key (key.cred, key.pub) the previous one
+// (prev.cred, prev.pub) before it is replaced; without a current key it
+// changes nothing. The caller has backed the files up.
+func (s *SiteCerts) keepPrevious(d string) ([]machine.Owned, error) {
+	cipher, err := s.read(path.Join(d, certKey))
+	if err != nil || cipher == nil {
+		return nil, err
+	}
+	for _, f := range [][2]string{{certKey, certPrevKey}, {certPub, certPrevPub}} {
+		if err := s.Files.Rename(path.Join(d, f[0]), path.Join(d, f[1])); err != nil {
+			return nil, err
+		}
+	}
+	return []machine.Owned{machine.Wrote(machine.KindCredFile, path.Join(d, certPrevKey), "", cipher)}, nil
+}
+
+// Sealed returns the sealed key ref names: the current key of the
+// certificate or the previous one, whichever public key has the
+// fingerprint (placement.Keys).
+func (s *SiteCerts) Sealed(ref placement.SealedKeyRef) ([]byte, error) {
+	if !api.SiteCertName.MatchString(ref.Cert) {
+		return nil, fault.New(fault.Invalid, "certificate name %q", ref.Cert)
+	}
+	d := s.dir(ref.Cert)
+	for _, f := range [][2]string{{certPub, certKey}, {certPrevPub, certPrevKey}} {
+		pub, err := s.read(path.Join(d, f[0]))
+		if err != nil {
+			return nil, err
+		}
+		b, _ := pem.Decode(pub)
+		if b == nil {
+			continue
+		}
+		if sum := sha256.Sum256(b.Bytes); hex.EncodeToString(sum[:]) != ref.Fingerprint {
+			continue
+		}
+		cipher, err := s.read(path.Join(d, f[1]))
+		if err != nil {
+			return nil, err
+		}
+		if cipher != nil {
+			return cipher, nil
+		}
+	}
+	return nil, fault.New(fault.NotFound, "certificate %s has no sealed key %s (neither current nor previous)", ref.Cert, ref.Fingerprint)
 }
 
 // remove deletes the certificate's files and directory.
@@ -465,15 +509,6 @@ func (s *SiteCerts) remove(ctx context.Context, op *journal.Op, name string) ([]
 	if !ok {
 		return nil, fault.New(fault.NotFound, "certificate %s has no files", name)
 	}
-	if s.Gateway != nil {
-		used, err := s.Gateway.References(name)
-		if err != nil {
-			return nil, err
-		}
-		if used {
-			return nil, fault.New(fault.Conflict, "certificate %s is referenced by the gateway's applied sites: remove it from them and apply first", name)
-		}
-	}
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err
 	}
@@ -485,7 +520,8 @@ func (s *SiteCerts) remove(ctx context.Context, op *journal.Op, name string) ([]
 	if err := s.Files.RemoveEmptyDir(d); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{machine.Removed(machine.KindCredFile, path.Join(d, certKey)), machine.Removed(machine.KindCertFile, path.Join(d, certChain))}, nil
+	return []machine.Owned{machine.Removed(machine.KindCredFile, path.Join(d, certKey)), machine.Removed(machine.KindCredFile, path.Join(d, certPrevKey)),
+		machine.Removed(machine.KindCertFile, path.Join(d, certChain))}, nil
 }
 
 // read returns a file's content, nil when it does not exist.
@@ -534,7 +570,7 @@ func leafKey(chain string) ([]byte, error) {
 
 // parseSiteKey reads a PEM private key (PKCS#8, SEC 1 or PKCS#1) and
 // returns it as PKCS#8: ECDSA P-256/P-384, RSA of at least 2048 bits or
-// Ed25519 (what Caddy serves).
+// Ed25519 (what the gateway serves).
 func parseSiteKey(p []byte) ([]byte, error) {
 	if len(p) > api.CertMaxKey {
 		return nil, fmt.Errorf("the key exceeds %d bytes", api.CertMaxKey)

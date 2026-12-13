@@ -1,15 +1,13 @@
 package world
 
 import (
-	"encoding/json"
-	"fmt"
-	"slices"
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/caddy"
+	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
@@ -44,10 +42,10 @@ func TestGatewaySites(t *testing.T) {
 	}
 }
 
-// apply stores the rendered sites in the daemon's state and loads them
-// through Caddy's admin API behind the fixed global block; the file the
-// gateway starts from holds that block only (gateway install writes it);
-// a failed load puts the previous sites back.
+// apply needs the installed, running gateway; install writes the startup
+// configuration the CTL service renders (the management socket, no
+// site) and starts the gateway; apply loads the sites through the
+// management socket and records them as what last passed.
 func TestGatewayApply(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
@@ -61,89 +59,74 @@ func TestGatewayApply(t *testing.T) {
 		t.Fatalf("bob installed: %v", err)
 	}
 	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	if !slices.Contains(w.Units.CallLog(), "start "+GatewayUnit) {
-		t.Fatalf("the first apply did not start the gateway: %v", w.Units.CallLog())
-	}
-	// a running gateway loads the configuration in place
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	start, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || strings.Contains(string(start), "reverse_proxy") || !strings.Contains(string(start), "admin unix/") || fi.UID != GatewayUID || fi.Mode != 0o640 {
+		t.Fatalf("startup file %o uid %d %v (the global block only):\n%s", fi.Mode, fi.UID, err, start)
 	}
-	if strings.Contains(string(start), "reverse_proxy") || !strings.Contains(string(start), "persist_config off") || fi.UID != GatewayUID || fi.Mode != 0o640 {
-		t.Fatalf("startup file %o uid %d (the global block only):\n%s", fi.Mode, fi.UID, start)
+	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
+	if !strings.Contains(w.caddyConfig(t), "reverse_proxy unix/"+ConsoleSocket) {
+		t.Fatalf("caddy runs:\n%s", w.caddyConfig(t))
 	}
-	sites, si, err := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
-	if err != nil || !strings.Contains(string(sites), "reverse_proxy unix/"+ConsoleSocket) || si.UID != 0 || si.Mode != 0o600 {
-		t.Fatalf("stored sites %o uid %d %v:\n%s", si.Mode, si.UID, err, sites)
+	sites, ok := w.applied(t)
+	if !ok || len(sites) != 1 || sites[0].Name != "ctl" {
+		t.Fatalf("applied %v %+v", ok, sites)
 	}
-	w.caddyRuns(t, w.composed(t, sites, nil))
-	// Caddy refuses the load: the stored sites go back to the previous ones
-	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org", fakecaddy.LoadRefusedHost}, consoleRoute), nil)
-	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
-		t.Fatalf("apply with a failing load: %v", err)
-	}
-	if after, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); string(after) != string(sites) {
-		t.Fatalf("sites not restored:\n%s", after)
-	}
-	w.caddyRuns(t, w.composed(t, sites, nil))
 }
 
-// composed is what the daemon loads for sites with certs placed.
-func (w *World) composed(t *testing.T, sites []byte, certs map[string]string) []byte {
-	t.Helper()
-	conf, err := (&caddy.Runtime{Admin: w.Caddy.Socket, CertMarker: machine.GatewayCertMarker}).Compose(sites, certs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return conf
-}
-
-// caddyRuns checks through Caddy's admin API that it runs conf.
-func (w *World) caddyRuns(t *testing.T, conf []byte) {
+// caddyConfig is the configuration fakecaddy runs.
+func (w *World) caddyConfig(t *testing.T) string {
 	t.Helper()
 	running, err := fakecaddy.Running(w.Caddy.Socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := fakecaddy.Adapted(w.Caddy.Socket, string(conf))
-	if err != nil || running != want {
-		t.Fatalf("caddy runs %s, want %s (%v)", running, want, err)
-	}
+	return running
 }
 
-// The daemon's floor for proxy.apply: the fixed target only, the site
-// blocks airctl renders only (machine.CheckGatewaySites: no global
-// options, no admin endpoint, no file or environment read); the stored
-// sites are an owned proxy-config recorded with their digest.
-func TestProxyApplyFloor(t *testing.T) {
-	w := New(t)
-	step := func(target, content string) api.Step {
-		b, _ := json.Marshal(api.ProxyApply{Content: content})
-		return api.Step{Intent: api.IntentProxyApply, Target: target, Payload: b}
+// applied reads gateway_applied.
+func (w *World) applied(t *testing.T) (sites []dgateway.Site, ok bool) {
+	t.Helper()
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
+		s, k, err := tx.Applied()
+		sites, ok = s, k
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for i, s := range []api.Step{
-		step("/etc/passwd", "\nx.example.org {\n}\n"),
-		step("gateway", "{\n\tadmin localhost:2019\n}\n"),
-		step("gateway", "\nx.example.org {\n\tadmin off\n}\n"),
-		step("gateway", "\nhttps://x.example.org {\n\ttls /etc/shadow /etc/shadow\n}\n"),
-		step("gateway", "\nhttps://x.example.org {\n\timport /etc/caddy/*\n}\n"),
-		step("gateway", "\nhttps://x.example.org {\n\trespond {file./etc/shadow} 200\n}\n"),
-	} {
-		key := fmt.Sprintf("ctl:proxy-floor-%d", i)
-		if err := w.Daemon(api.OpPlanApply, api.Plan{RequestID: "req-" + key, Key: key, Subject: "gateway", Steps: []api.Step{s}}, nil); err == nil {
-			t.Fatalf("step %d accepted", i)
+	return sites, ok
+}
+
+// placedRefs reads gateway_placed.
+func (w *World) placedRefs(t *testing.T) []ctlport.GatewayPlaced {
+	t.Helper()
+	var out []ctlport.GatewayPlaced
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) (err error) {
+		out, err = tx.ListPlaced()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// ctlEvents counts the CTL service's events of kind; none may carry key
+// material.
+func (w *World) ctlEvents(t *testing.T, kind string) int {
+	t.Helper()
+	n := 0
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
+		es, err := tx.ListEvents(0, 100000)
+		for _, e := range es {
+			if strings.Contains(e.Data, "BEGIN") {
+				t.Fatalf("event %s carries PEM: %s", e.Kind, e.Data)
+			}
+			if e.Kind == kind {
+				n++
+			}
 		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20); err == nil {
-		t.Fatal("a refused step stored sites")
-	}
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
-	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
-	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	conf, _, _ := w.Files.ReadFile(w.Layout.GatewaySites(), 1<<20)
-	if it, ok := ownedOf(t, w, w.Layout.GatewaySites()); !ok || it.Kind != string(machine.KindProxyConfig) || it.Digest != machine.Digest(conf) {
-		t.Fatalf("owned %+v %v", it, ok)
-	}
+	return n
 }

@@ -295,6 +295,8 @@ var Ops = map[Op]Spec{
 	OpSystemDaemonSettings:  {New: p[Empty]()},
 	OpSystemRemoteCerts:     {New: p[Empty]()},
 	OpSystemCertKeygen:      {New: p[CertKeygenParams]()},
+	OpSystemCertPlace:       {New: p[CertPlaceParams]()},
+	OpSystemCertPrune:       {New: p[CertPruneParams]()},
 	OpSystemRemoteVerify:    {New: p[RemoteVerifyParams]()},
 
 	OpCertRemoteList:   {New: p[Empty]()},
@@ -979,6 +981,13 @@ type StateHostResult struct {
 	// configured with, by name ("ctl", "gateway"); a missing name is not
 	// configured.
 	Units map[string]string `json:"units"`
+	// GatewayGroup is the group the gateway runs with (its drop-in's
+	// Group=), whose members reach its management socket ("" when the
+	// gateway is not configured).
+	GatewayGroup string `json:"gateway_group,omitempty"`
+	// PlacementRoot is the directory system.cert.place writes under (""
+	// when placement is not configured).
+	PlacementRoot string `json:"placement_root,omitempty"`
 }
 
 // StateServiceResult is what the machine reports: per service, and the

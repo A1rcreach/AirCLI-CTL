@@ -52,7 +52,6 @@ const (
 	IntentSecretRemove     Intent = "secret.version.remove"
 	IntentCredSeal         Intent = "cred.seal"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
-	IntentProxyApply       Intent = "proxy.apply"
 	IntentGatewayRegister  Intent = "gateway.register"
 	IntentGatewayBase      Intent = "gateway.base"
 	IntentGatewayDropin    Intent = "gateway.dropin"
@@ -61,10 +60,10 @@ const (
 	// (alone) commits as the receipt; after the reply the daemon runs the
 	// steps below as one journaled plan, rolled back whole on failure.
 	IntentGatewayUninstall Intent = "gateway.uninstall"
-	// gateway uninstall, in this order (the reverse of install):
-	// stored sites and placed certificates, the unit stopped and
-	// disabled, the drop-in, the base unit and startup file
-	IntentGatewaySitesRemove  Intent = "gateway.sites.remove"
+	// gateway uninstall, in this order (the reverse of install): the
+	// unit stopped and disabled (its runtime directory, with the placed
+	// certificates, goes with it), the drop-in, the base unit and the
+	// startup file
 	IntentGatewayStop         Intent = "gateway.stop"
 	IntentGatewayDropinRemove Intent = "gateway.dropin.remove"
 	IntentGatewayBaseRemove   Intent = "gateway.base.remove"
@@ -80,9 +79,9 @@ const (
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
-	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
+	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
 	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart,
-	IntentGatewayUninstall, IntentGatewaySitesRemove, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
+	IntentGatewayUninstall, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
 	IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.
@@ -306,14 +305,14 @@ type SshdFragment struct {
 	Content string `json:"content"`
 }
 
-// ProxyMaxContent bounds the site blocks of a proxy.apply step.
-const ProxyMaxContent = 1 << 20
+// GatewayMaxConfig bounds the startup configuration of gateway.base.
+const GatewayMaxConfig = 64 << 10
 
-// ProxyApply is the payload of proxy.apply: the gateway configuration's
-// site blocks as the CTL service rendered them (the daemon adds the
-// management endpoint).
-type ProxyApply struct {
-	Content string `json:"content"`
+// GatewayBase is the payload of gateway.base: the file the gateway starts
+// from, as the CTL service rendered it. The daemon writes it to the path
+// of its configuration (gateway.config) and does not read it.
+type GatewayBase struct {
+	Config string `json:"config"`
 }
 
 // HostUser is the payload of host.user.ensure (target: the user): a user

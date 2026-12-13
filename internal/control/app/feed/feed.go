@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -117,20 +118,25 @@ type Reader struct {
 // Key is the idempotency key of a daemon event.
 func Key(seq int64) string { return fmt.Sprintf("%s:%d", Stream, seq) }
 
-// Kinds lists the kinds handlers are registered for.
+// Kinds lists the kinds handlers are registered for, each once.
 func (r *Reader) Kinds() []string {
 	out := make([]string, 0, len(r.Handlers))
 	for _, h := range r.Handlers {
-		out = append(out, h.Kind)
+		if !slices.Contains(out, h.Kind) {
+			out = append(out, h.Kind)
+		}
 	}
 	return out
 }
 
-// Handle runs the handler of e's kind (none: nothing to do).
+// Handle runs every handler of e's kind in order, stopping at the first
+// error (none: nothing to do).
 func (r *Reader) Handle(ctx context.Context, e api.Event) error {
 	for _, h := range r.Handlers {
 		if h.Kind == e.Kind {
-			return h.Apply(ctx, e, Key(e.Seq))
+			if err := h.Apply(ctx, e, Key(e.Seq)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

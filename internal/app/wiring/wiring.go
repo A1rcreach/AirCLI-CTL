@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/observe"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/placement"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	svcregistry "github.com/A1rcreach/AirCLI-CTL/internal/app/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
@@ -92,12 +93,14 @@ type Deps struct {
 	MasterKeyDropIn string
 	// DaemonUnit is the daemon's own unit; plans may not touch it.
 	DaemonUnit string
-	// Proxy is the gateway program's admin API and Gateway the
-	// gateway as the daemon runs it, from its configuration (both nil:
-	// the gateway is not configured and its intents are refused). Its unit
-	// is the daemon's own kind: generic plans may not touch it.
-	Proxy   spi.Proxy
+	// Gateway is the gateway as the daemon runs it, from its
+	// configuration (nil: the gateway is not configured and its intents
+	// are refused). Its unit is the daemon's own kind: generic plans may
+	// not touch it; it is watched like the registered services' units.
 	Gateway *machine.Gateway
+	// PlacementRoot and PlacementUser configure system.cert.place (""
+	// root: not configured).
+	PlacementRoot, PlacementUser string
 }
 
 // App is the composed application.
@@ -131,11 +134,9 @@ func Build(d Deps) (*App, error) {
 		return e
 	}
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
-	var placement *plan.Placement
-	if d.Gateway != nil {
-		placement = &plan.Placement{Spec: d.Gateway, Proxy: d.Proxy, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log,
-			Events: bus.For("gateway"), Notify: notices{bus.For("notify")}}
-		siteCerts.Gateway = placement
+	var placer system.Placement
+	if d.PlacementRoot != "" {
+		placer = &placement.Placer{Root: d.PlacementRoot, User: d.PlacementUser, Directory: d.Accounts, Files: d.Files, Creds: d.Creds, Keys: siteCerts}
 	}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
@@ -164,7 +165,8 @@ func Build(d Deps) (*App, error) {
 			return &observe.Module{Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": gatewayUnit(d.Gateway)}}}
+					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit, "gateway": gatewayUnit(d.Gateway)},
+					GatewayGroup: gatewayGroup(d.Gateway), PlacementRoot: d.PlacementRoot}}
 		}},
 		{outbox.Contract, func(r *registry) any {
 			return &outbox.Module{Log: need[outbox.Log](r, "event.log")}
@@ -174,7 +176,7 @@ func Build(d Deps) (*App, error) {
 				Journal: journal.NewScope(j, func(tx port.Tx) port.OwnedRepo { return tx }), Files: d.Files}
 		}},
 		{plan.Contract, func(r *registry) any {
-			gateway := &plan.Gateway{Spec: d.Gateway, Proxy: d.Proxy, Placement: placement, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
+			gateway := &plan.Gateway{Spec: d.Gateway, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
 				Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), OpsUser: d.OpsUser, Env: env(plan.Contract, r)}
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway))},
@@ -183,7 +185,7 @@ func Build(d Deps) (*App, error) {
 					&plan.LinkCA{CA: certAuthority(d.LinkCA)},
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
-					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
+					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CTLUser: d.CTLUser, GatewayGroup: gatewayGroup(d.Gateway)},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway)), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices},
@@ -195,7 +197,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA), SiteKeys: siteCerts,
+				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA), SiteKeys: siteCerts, Placement: placer,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
@@ -239,8 +241,8 @@ func Build(d Deps) (*App, error) {
 	}
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
-		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module), Placement: placement}
+		Watched: watched(reg.WatchedUnits, gatewayUnit(d.Gateway)), Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
+		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module)}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 
@@ -394,6 +396,29 @@ func gatewayUnit(g *machine.Gateway) string {
 		return ""
 	}
 	return g.Unit
+}
+
+// gatewayGroup is the gateway's group ("" when none is configured).
+func gatewayGroup(g *machine.Gateway) string {
+	if g == nil {
+		return ""
+	}
+	return g.Group
+}
+
+// watched adds the gateway's unit ("" none) to the registered services'
+// units: the CTL service places the gateway's certificates again when it
+// starts a new process (control/app/gateway).
+func watched(units func(context.Context) ([]string, error), gateway string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		list, err := units(ctx)
+		if err != nil || gateway == "" {
+			return list, err
+		}
+		out := append([]string{gateway}, list...)
+		sort.Strings(out)
+		return out, nil
+	}
 }
 
 func protected(units ...string) []string {

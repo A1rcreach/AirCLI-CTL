@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/placement"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -66,6 +67,17 @@ type Module struct {
 	Remote RemoteCerts
 	// SiteKeys makes the keys of ACME orders (app/plan.SiteCerts).
 	SiteKeys SiteKeys
+	// Placement places site certificates (app/placement; nil: placement
+	// is not configured and system.cert.place / .prune are refused).
+	Placement Placement
+}
+
+// Placement writes a certificate and its sealed key's plaintext to a
+// target under the placement root and prunes what is no longer kept
+// (app/placement.Placer).
+type Placement interface {
+	Place(ctx context.Context, target string, m placement.CertMaterial) (placement.Placed, error)
+	Prune(ctx context.Context, keep []string) ([]string, error)
 }
 
 // SiteKeys makes an ACME order's key and returns its certificate request.
@@ -116,6 +128,8 @@ func (m *Module) Ops() []module.OpDef {
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemRemoteCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteCerts},
 		{Op: api.OpSystemCertKeygen, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
+		{Op: api.OpSystemCertPlace, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
+		{Op: api.OpSystemCertPrune, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
 		{Op: api.OpSystemRemoteVerify, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
@@ -332,6 +346,67 @@ func (m *Module) remoteVerify(c *module.Call) (any, error) {
 	p := c.Params.(*api.RemoteVerifyParams)
 	name, err := r.VerifyRemote(p.Serial, p.CommonName)
 	return api.RemoteVerifyResult{Name: name}, err
+}
+
+// placedRecoverer decides a placement or a prune a crash left open: each
+// file it writes or removes is replaced or unlinked whole (written as
+// .tmp, synced, renamed), so there is nothing to undo; one that got as far
+// as applied did its work and commits, one before it rolls back (it may
+// have replaced a file with the same content or left a .tmp, which the
+// next placement or prune clears).
+var placedRecoverer = journal.Recoverer{Verify: func(_ context.Context, op port.Operation) (bool, journal.Change, error) {
+	return op.State == string(journal.Applied), journal.Change{}, nil
+}}
+
+// certPlace places a site certificate for the CTL service: the chain and
+// the plaintext of the sealed key it certifies, under the placement root.
+// The journal records the target and the fingerprints only.
+func (m *Module) certPlace(c *module.Call) (any, error) {
+	if m.Placement == nil {
+		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the daemon configuration)")
+	}
+	p := c.Params.(*api.CertPlaceParams)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPlace), p.Target, c.Subject.UID,
+		map[string]string{"target": p.Target, "cert": p.Key.Cert, "key": p.Key.Fingerprint}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	if err := op.Prepared(c.Ctx); err != nil {
+		return nil, err
+	}
+	got, err := m.Placement.Place(c.Ctx, p.Target, placement.CertMaterial{Chain: []byte(p.Chain), Key: placement.SealedKeyRef{Cert: p.Key.Cert, Fingerprint: p.Key.Fingerprint}})
+	if err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	if err := errors.Join(op.Applied(c.Ctx), op.Commit(c.Ctx)); err != nil {
+		return nil, err
+	}
+	return api.CertPlaceResult{Chain: got.Chain, Key: got.Key, Fingerprint: got.Fingerprint}, nil
+}
+
+// certPrune removes the placed files whose target is not kept.
+func (m *Module) certPrune(c *module.Call) (any, error) {
+	if m.Placement == nil {
+		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the daemon configuration)")
+	}
+	p := c.Params.(*api.CertPruneParams)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPrune), "placement", c.Subject.UID, map[string][]string{"keep": p.Keep}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.OpID = op.ID()
+	if err := op.Prepared(c.Ctx); err != nil {
+		return nil, err
+	}
+	removed, err := m.Placement.Prune(c.Ctx, p.Keep)
+	if err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	if err := errors.Join(op.Applied(c.Ctx), op.Commit(c.Ctx)); err != nil {
+		return nil, err
+	}
+	return api.CertPruneResult{Removed: append([]string{}, removed...)}, nil
 }
 
 // certKeygen makes an ACME order's key (memory only) and returns its

@@ -55,6 +55,39 @@ type Config struct {
 	// ACME is where site certificates are ordered (absent: cert acme
 	// issue is refused).
 	ACME *ACMEConfig `json:"acme,omitempty"`
+	// Gateway is how the service reaches the gateway program (absent:
+	// the defaults).
+	Gateway GatewayConfig `json:"gateway,omitzero"`
+}
+
+// GatewayConfig is the gateway program's management socket (it lies in
+// the gateway's runtime directory: the daemon's gateway.runtime_dir) and
+// the TLS address the health check dials with each site's server name.
+type GatewayConfig struct {
+	AdminSocket string `json:"admin_socket,omitempty"`
+	TLSAddr     string `json:"tls_addr,omitempty"`
+}
+
+// Gateway defaults.
+const (
+	DefaultGatewayAdminSocket = "/run/airctl-gateway/admin.sock"
+	DefaultGatewayTLSAddr     = "127.0.0.1:443"
+)
+
+// GatewayAdmin is the management socket in force.
+func (c Config) GatewayAdmin() string {
+	if c.Gateway.AdminSocket == "" {
+		return DefaultGatewayAdminSocket
+	}
+	return c.Gateway.AdminSocket
+}
+
+// GatewayTLS is the health check's TLS address in force.
+func (c Config) GatewayTLS() string {
+	if c.Gateway.TLSAddr == "" {
+		return DefaultGatewayTLSAddr
+	}
+	return c.Gateway.TLSAddr
 }
 
 // ACMEConfig is the ACME directory (an https URL) and the account's
@@ -176,6 +209,12 @@ func (c Config) Validate() error {
 				bad("acme.contact", fmt.Sprintf("%q is not a mailto: URL", ct))
 			}
 		}
+	}
+	if s := c.Gateway.AdminSocket; s != "" && (!absPath(s) || strings.ContainsAny(s, " \t\n|\"'{}")) {
+		bad("gateway.admin_socket", "want an absolute clean path without blanks, quotes, braces or |")
+	}
+	if a := c.Gateway.TLSAddr; a != "" && !loopback(a) {
+		bad("gateway.tls_addr", "want a loopback host:port")
 	}
 	if len(c.AllowedHosts) == 0 {
 		bad("allowed_hosts", "at least one host required")

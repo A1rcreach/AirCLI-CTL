@@ -65,10 +65,10 @@ var internalCallers = map[string]string{
 }
 
 // credsOpeners may call spi.Creds.Open: the link CA (the daemon's own
-// key), the gateway's certificate placement (one file of app/plan: the
-// site keys, written only to the gateway's tmpfs), the adapter and the
-// fake that implement it. A key names a package or one file of one.
-var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/plan/placement.go": true, "internal/host/creds": true, "internal/testkit/hostfake": true}
+// key), the certificate placement (app/placement: the site keys, written
+// only under the placement root), the adapter and the fake that
+// implement it. A key names a package or one file of one.
+var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/placement": true, "internal/host/creds": true, "internal/testkit/hostfake": true}
 
 // credsValue reports whether e names a spi.Creds value (creds, c.Creds).
 func credsValue(e ast.Expr) bool {
@@ -206,6 +206,15 @@ func Check(root string) ([]Violation, error) {
 			return err
 		}
 		out = append(out, checkFile(rel, f)...)
+		if gatewayNeutral(rel) {
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(strings.ToLower(string(src)), "caddy") {
+				out = append(out, Violation{rel, "no-caddy", "the daemon knows no gateway program: Caddy (identifiers, import paths, strings, comments) belongs to internal/control/adapter/caddy"})
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -220,6 +229,23 @@ func Check(root string) ([]Violation, error) {
 	out = append(out, docs...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out, err
+}
+
+// gatewayNeutral reports whether rel is daemon code, which must not name
+// the gateway program (the CTL service drives it, control/port.Gateway):
+// the daemon's use cases, SPI and its implementations, ports, domain,
+// entry and its wiring in cmd. testkit/fakecaddy and the acceptance
+// harness stand in for the program and are not daemon code.
+func gatewayNeutral(rel string) bool {
+	if rel == "cmd/airctl/daemon.go" {
+		return true
+	}
+	for _, p := range []string{"internal/app/", "internal/host/", "internal/daemon/", "internal/spi/", "internal/port/", "internal/domain/"} {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkFile(rel string, f *ast.File) []Violation {
@@ -329,7 +355,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
-				add("creds-open", "only internal/app/linkca (the link CA key) and app/plan/placement.go (the gateway's site keys) open a sealed credential (spi.Creds.Open)")
+				add("creds-open", "only internal/app/linkca (the link CA key) and internal/app/placement (the site keys) open a sealed credential (spi.Creds.Open)")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

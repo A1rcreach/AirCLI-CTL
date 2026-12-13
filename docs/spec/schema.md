@@ -176,6 +176,9 @@ CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NO
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE gateway_applied(id INTEGER PRIMARY KEY CHECK(id=1), sites TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE gateway_placed(name TEXT PRIMARY KEY, target TEXT NOT NULL, chain TEXT NOT NULL, key_fp TEXT NOT NULL, leaf_fp TEXT NOT NULL,
+  prev_target TEXT NOT NULL, prev_chain TEXT NOT NULL, prev_key_fp TEXT NOT NULL, prev_leaf_fp TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE certs(name TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('import','acme')),
   domains TEXT NOT NULL, issuer TEXT NOT NULL, not_before INTEGER NOT NULL, not_after INTEGER NOT NULL,
   fingerprint TEXT NOT NULL, chain TEXT NOT NULL, notified_for INTEGER NOT NULL DEFAULT 0, renew_after INTEGER NOT NULL DEFAULT 0,

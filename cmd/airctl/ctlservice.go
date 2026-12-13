@@ -86,6 +86,7 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			go ctl.Feed.Run(ctx)
 			go ctl.Reconcile.Run(ctx)
+			go ctl.Gateway.Run(ctx)
 			go ctl.Notify.Run(ctx)
 			go ctl.Cert.Run(ctx)
 			go ctl.Redeliveries.Run(ctx)

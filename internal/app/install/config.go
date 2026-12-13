@@ -44,9 +44,11 @@ type Config struct {
 	// keeps and rotates (absent: no remote CLI entry). The entry itself
 	// (listener, sessions) is the CTL service's.
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
-	// Gateway configures the gateway module's runtime (absent: sites can
-	// be stored but gateway.apply is unsupported).
+	// Gateway configures the gateway unit the daemon installs (absent:
+	// gateway.install is unsupported).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
+	// Placement configures system.cert.place (absent: unsupported).
+	Placement *PlacementConfig `json:"placement,omitempty"`
 	// PrivilegedServices names the registered services that may run as
 	// root: registered as root:root and with User=root/Group=root in their
 	// drop-in. Nothing else of the floor changes for them; the file is
@@ -69,14 +71,14 @@ type RemoteCLIConfig struct {
 	CertFile string `json:"cert_file,omitempty"`
 }
 
-// GatewayConfig is the gateway section. Caddy is built in: AdminSocket
-// is its admin API (the rendered configuration keeps it there); Config is
-// the Caddyfile Caddy starts from (its directory must belong to the
-// gateway account). Where the console route reaches the CTL service is
-// the CTL service's own configuration (its listener).
+// GatewayConfig is the gateway section: the unit the daemon renders and
+// installs. The daemon does not know the program's configuration format
+// or management interface (the CTL service's gateway adapter does):
+// Config is the file the program starts from, which gateway.base writes
+// with the content the CTL service rendered (its directory must belong
+// to the gateway account).
 type GatewayConfig struct {
-	AdminSocket string `json:"admin_socket"`
-	Config      string `json:"config"`
+	Config string `json:"config"`
 	// Unit is the gateway's systemd unit, a unit of the daemon's own kind
 	// (gateway.install writes its base unit and drop-in; state.host
 	// reports it); default DefaultGatewayUnit.
@@ -84,17 +86,35 @@ type GatewayConfig struct {
 	// Program is the gateway program the base unit runs (ExecStart=): its
 	// whole chain must be root's (CheckGatewayProgram, when the daemon
 	// starts and before every base unit write); default
-	// DefaultGatewayProgram.
+	// required.
 	Program string `json:"program"`
+	// Args are the program's arguments in ExecStart= (none by default).
+	Args []string `json:"args,omitempty"`
+	// RuntimeDir is the directory /run/<runtime_dir> the base unit makes
+	// (RuntimeDirectory=, 0750, removed when the gateway stops); required.
+	RuntimeDir string `json:"runtime_dir"`
 	// User is the account the gateway runs as: an existing non-root system
 	// account, neither ops nor the account of a registered service
-	// (checked by gateway.install); default DefaultGatewayUser.
+	// (checked by gateway.install); required.
 	User string `json:"user"`
+	// Group is the group the gateway's drop-in runs it with; its members
+	// (the CTL service's account, made one by gateway.install) reach the
+	// management socket; default DefaultGatewayGroup.
+	Group string `json:"group"`
 }
 
 // Spec is the gateway as the daemon runs it.
 func (g *GatewayConfig) Spec() machine.Gateway {
-	return machine.Gateway{Unit: g.Unit, Program: g.Program, Config: g.Config, AdminSocket: g.AdminSocket, User: g.User}
+	return machine.Gateway{Unit: g.Unit, Program: g.Program, Args: g.Args, Config: g.Config, RuntimeDir: g.RuntimeDir, User: g.User, Group: g.Group}
+}
+
+// PlacementConfig is the placement section (system.cert.place): Root is
+// the one directory certificates are placed under, /run/<dir>/<name>
+// (tmpfs; its parent is not the daemon's to make), and User the account
+// the placed files belong to (the directory 0700, the files 0600).
+type PlacementConfig struct {
+	Root string `json:"root"`
+	User string `json:"user"`
 }
 
 // WebConfig is the web section: the CTL service's account, the session
@@ -156,11 +176,9 @@ var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.Lev
 // SocketUnit, ServiceUnit).
 const (
 	DefaultCTLUnit     = "airctl.service"
-	DefaultGatewayUnit = "gateway-caddy.service"
-	// DefaultGatewayProgram is the distribution's caddy.
-	DefaultGatewayProgram = "/usr/bin/caddy"
-	// DefaultGatewayUser is the distribution's caddy account.
-	DefaultGatewayUser = "caddy"
+	DefaultGatewayUnit = "airctl-gateway.service"
+	// DefaultGatewayGroup is the gateway's group (gateway.group).
+	DefaultGatewayGroup = "airctl-gateway"
 )
 
 // DefaultConfig is used by admin install for a fresh configuration.
@@ -255,21 +273,39 @@ func (c Config) Validate() error {
 		}
 	}
 	if g := c.Gateway; g != nil {
-		bad("gateway.admin_socket", validate.AbsPath(g.AdminSocket))
 		bad("gateway.config", validate.AbsPath(g.Config))
 		bad("gateway.unit", validate.UnitName(g.Unit))
 		bad("gateway.program", validate.AbsPath(g.Program))
 		bad("gateway.user", validate.UserName(g.User, "gateway.user"))
-		for k, v := range map[string]string{"gateway.program": g.Program, "gateway.config": g.Config, "gateway.admin_socket": g.AdminSocket} {
-			if strings.ContainsAny(v, " \t\n\"'\\%$") {
-				bad(k, fmt.Errorf("%q: no blanks, quotes, %%, $ or backslashes (it goes into the base unit)", v))
+		bad("gateway.group", validate.UserName(g.Group, "gateway.group"))
+		bad("gateway.runtime_dir", validate.UserName(g.RuntimeDir, "gateway.runtime_dir"))
+		vals := map[string]string{"gateway.program": g.Program, "gateway.config": g.Config}
+		for i, a := range g.Args {
+			vals[fmt.Sprintf("gateway.args[%d]", i)] = a
+			if a == "" {
+				bad("gateway.args", fmt.Errorf("argument %d is empty", i))
 			}
 		}
-		if d := path.Dir(g.AdminSocket); path.Dir(d) != "/run" || d == "/run" {
-			bad("gateway.admin_socket", fmt.Errorf("%q must be /run/<directory>/<socket> (the base unit's RuntimeDirectory)", g.AdminSocket))
+		for k, v := range vals {
+			if strings.ContainsAny(v, " \t\n\"'\\%$;") {
+				bad(k, fmt.Errorf("%q: no blanks, quotes, %%, $, ; or backslashes (it goes into the base unit)", v))
+			}
 		}
 		if g.User == c.OpsUser || g.User == "root" {
 			bad("gateway.user", fmt.Errorf("the gateway runs as its own account, not %s", g.User))
+		}
+		if g.Group == c.OpsGroup || g.Group == "root" || g.Group == g.User {
+			bad("gateway.group", fmt.Errorf("the gateway's group is its own, not %s", g.Group))
+		}
+	}
+	if p := c.Placement; p != nil {
+		bad("placement.root", validate.AbsPath(p.Root))
+		if d := path.Dir(p.Root); path.Dir(d) != "/run" || d == "/run" {
+			bad("placement.root", fmt.Errorf("%q must be /run/<directory>/<name> (tmpfs, its parent made by the unit that reads it)", p.Root))
+		}
+		bad("placement.user", validate.UserName(p.User, "placement.user"))
+		if p.User == c.OpsUser || p.User == "root" {
+			bad("placement.user", fmt.Errorf("the placed files belong to their reader's account, not %s", p.User))
 		}
 	}
 	seen := map[string]bool{}
@@ -338,11 +374,8 @@ func ParseConfig(b []byte) (Config, error) {
 	if c.Gateway != nil && c.Gateway.Unit == "" {
 		c.Gateway.Unit = DefaultGatewayUnit
 	}
-	if c.Gateway != nil && c.Gateway.Program == "" {
-		c.Gateway.Program = DefaultGatewayProgram
-	}
-	if c.Gateway != nil && c.Gateway.User == "" {
-		c.Gateway.User = DefaultGatewayUser
+	if c.Gateway != nil && c.Gateway.Group == "" {
+		c.Gateway.Group = DefaultGatewayGroup
 	}
 	return c, c.Validate()
 }

@@ -31,21 +31,21 @@ func IsBaseUnit(text []byte) bool { return strings.HasPrefix(string(text), BaseM
 // of them. Its trust is that configuration plus CheckTrustedProgram, not
 // the sealed program chain of the registered services.
 type Gateway struct {
-	Unit        string // gateway.unit
-	Program     string // gateway.program, the base unit's ExecStart
-	Config      string // gateway.config, the Caddyfile it starts from
-	AdminSocket string // gateway.admin_socket: /run/<dir>/<file>
-	User        string // gateway.user, the account it runs as
+	Unit    string   // gateway.unit
+	Program string   // gateway.program, the base unit's ExecStart
+	Args    []string // gateway.args, its arguments
+	Config  string   // gateway.config, the file it starts from
+	// RuntimeDir is gateway.runtime_dir: the directory under /run the
+	// base unit makes (RuntimeDirectory=, 0750) and systemd removes when
+	// the gateway stops; its management socket and the placement root
+	// live there.
+	RuntimeDir string
+	User       string // gateway.user, the account it runs as
+	// Group is gateway.group: the group the drop-in runs it with
+	// (Group=); its members (the CTL service's account) reach the
+	// management socket, nothing else of the gateway's.
+	Group string
 }
-
-// RuntimeDir is the directory under /run that holds the admin socket
-// (the base unit's RuntimeDirectory=).
-func (g Gateway) RuntimeDir() string { return path.Base(path.Dir(g.AdminSocket)) }
-
-// CertDir is where the daemon places the certificates the sites
-// reference while the gateway runs: certs/ in its runtime directory
-// (tmpfs, removed by systemd when the gateway stops).
-func (g Gateway) CertDir() string { return path.Join(path.Dir(g.AdminSocket), "certs") }
 
 // StateDir is the gateway's state directory under /var/lib (certificates,
 // the program's own data).
@@ -54,17 +54,17 @@ func (g Gateway) StateDir() string { return strings.TrimSuffix(g.Unit, ".service
 // Base is the gateway's base unit: the program, the account and the
 // directories, all from the daemon's configuration; the hardening lives
 // in the drop-in (CheckGatewayDropIn).
-// Type=notify: caddy run reports READY=1 once its admin endpoint
+// Type=notify: the program reports READY=1 once its management endpoint
 // listens and the configuration is loaded, so "active" means the gateway
-// serves (with Type=simple a restart is active before the admin socket
+// serves (with Type=simple a restart is active before the socket
 // exists).
 func (g Gateway) Base() []byte {
 	return []byte(BaseMarker + " of the gateway: rendered by the daemon from its configuration (gateway.*); hardening lives in " + g.Unit + ".d/. Do not edit.\n" +
 		"[Unit]\nDescription=airctl gateway (" + g.Program + ")\nAfter=network.target\n\n" +
 		"[Service]\nType=notify\nNotifyAccess=main\nUser=" + g.User + "\n" +
-		"ExecStart=" + g.Program + " run --config " + g.Config + " --adapter caddyfile\n" +
+		"ExecStart=" + strings.Join(append([]string{g.Program}, g.Args...), " ") + "\n" +
 		"Restart=on-failure\nRestartSec=3s\n" +
-		"RuntimeDirectory=" + g.RuntimeDir() + "\nRuntimeDirectoryMode=0750\n" +
+		"RuntimeDirectory=" + g.RuntimeDir + "\nRuntimeDirectoryMode=0750\n" +
 		"StateDirectory=" + g.StateDir() + "\n" +
 		"Environment=XDG_DATA_HOME=/var/lib/" + g.StateDir() + " XDG_CONFIG_HOME=/var/lib/" + g.StateDir() + "\n" +
 		"AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n\n" +
@@ -72,16 +72,19 @@ func (g Gateway) Base() []byte {
 }
 
 // gatewayDropInKeys are the only settings of the gateway's drop-in: the
-// hardening. Nothing that changes what runs or as whom (ExecStart*,
-// User, Group, Environment, capabilities …): the base unit holds those.
+// hardening and the group. Nothing that changes what runs or as whom
+// (ExecStart*, User, Environment, capabilities …): the base unit holds
+// those; Group= is accepted with one value only (CheckGatewayDropIn).
 var gatewayDropInKeys = []string{"NoNewPrivileges", "ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices",
-	"ProtectKernelTunables", "ProtectKernelModules", "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality", "RestrictNamespaces"}
+	"ProtectKernelTunables", "ProtectKernelModules", "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality", "RestrictNamespaces", "Group"}
 
 // CheckGatewayDropIn is the floor of the gateway's drop-in: [Service]
 // hardening settings only, every one of them set to its required value
-// (NoNewPrivileges=yes). The generic CheckDropIn does not apply: the
+// (NoNewPrivileges=yes), and Group= set to group, the daemon's
+// gateway.group (its members reach the management socket; nothing else
+// is shared with them). The generic CheckDropIn does not apply: the
 // gateway's program and account are in its base unit.
-func CheckGatewayDropIn(content string) error {
+func CheckGatewayDropIn(content, group string) error {
 	section := ""
 	last := map[string]string{}
 	for i, line := range strings.Split(content, "\n") {
@@ -115,6 +118,9 @@ func CheckGatewayDropIn(content string) error {
 	}
 	if last["NoNewPrivileges"] != "yes" {
 		return fmt.Errorf("NoNewPrivileges= must be yes")
+	}
+	if last["Group"] != group {
+		return fmt.Errorf("the drop-in must set Group=%s (gateway.group)", group)
 	}
 	return nil
 }

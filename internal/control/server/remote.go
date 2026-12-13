@@ -4,17 +4,14 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
-	"net/netip"
 	"os"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
@@ -23,10 +20,10 @@ const ViaRemote = "cli-remote"
 
 // Remote serves the remote CLI entry: a TCP listener remote airctl
 // instances connect to. A connection is admitted once, by the entry's
-// strategy (RemoteAdmission: the shared link key on loopback, or mutual
-// TLS on any address). Every request then names the channel cli-remote
-// and carries the session token of the account signed in with "identity
-// login --remote" (none for login itself), resolved like a web session.
+// mutual TLS (RemoteAdmission). Every request then names the channel
+// cli-remote and carries the session token of the account signed in with
+// "identity login --remote" (none for login itself), resolved like a web
+// session.
 type Remote struct {
 	Admission RemoteAdmission
 	Bearer    Bearer
@@ -36,12 +33,9 @@ type Remote struct {
 }
 
 // RemoteAdmission admits a remote CLI connection and returns the
-// connection to serve (the TLS session for mutual TLS).
+// connection to serve (the TLS session).
 type RemoteAdmission interface {
 	Admit(ctx context.Context, c net.Conn) (net.Conn, error)
-	// LoopbackOnly reports whether the strategy is for a loopback
-	// listener only.
-	LoopbackOnly() bool
 }
 
 // timeout bounds the admission of a connection (0 = 5s).
@@ -50,33 +44,6 @@ func timeout(t time.Duration) time.Duration {
 		return 5 * time.Second
 	}
 	return t
-}
-
-// HelloAdmission admits by the first frame proving the hot-reloaded link
-// key (api.LinkHello; the current version, or the previous one during its
-// grace period). The proof is compared in constant time and never logged.
-type HelloAdmission struct {
-	Keys    *keyring.Ring
-	Now     func() time.Time
-	Timeout time.Duration
-}
-
-// LoopbackOnly is true: the shared secret travels in the clear.
-func (HelloAdmission) LoopbackOnly() bool { return true }
-
-// Admit reads and checks the hello frame.
-func (h HelloAdmission) Admit(_ context.Context, c net.Conn) (net.Conn, error) {
-	_ = c.SetReadDeadline(h.Now().Add(timeout(h.Timeout)))
-	defer c.SetReadDeadline(time.Time{})
-	raw, err := api.ReadFrame(c)
-	if err != nil {
-		return nil, err
-	}
-	var hello api.LinkHello
-	if api.DecodeStrict(raw, &hello) != nil || !h.Keys.Verify(hello.Version, hello.Proof) {
-		return nil, errors.New("link key not proven")
-	}
-	return c, nil
 }
 
 // TLSAdmission admits by mutual TLS 1.3: the entry presents the server
@@ -91,10 +58,6 @@ type TLSAdmission struct {
 	Now     func() time.Time
 	Timeout time.Duration
 }
-
-// LoopbackOnly is false: the channel is encrypted and both ends
-// authenticated.
-func (TLSAdmission) LoopbackOnly() bool { return false }
 
 // Admit runs the handshake under the timeout.
 func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, error) {
@@ -122,18 +85,6 @@ func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, error) {
 	}
 	_ = c.SetDeadline(time.Time{})
 	return tc, nil
-}
-
-// ListenRemote listens on addr; a loopback-only strategy refuses any
-// other address.
-func ListenRemote(addr string, a RemoteAdmission) (net.Listener, error) {
-	if a.LoopbackOnly() {
-		ap, err := netip.ParseAddrPort(addr)
-		if err != nil || !ap.Addr().IsLoopback() {
-			return nil, fmt.Errorf("remote_cli.listen %q: want a loopback address:port", addr)
-		}
-	}
-	return net.Listen("tcp", addr)
 }
 
 // Serve accepts connections until l is closed.

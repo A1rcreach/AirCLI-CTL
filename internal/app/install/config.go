@@ -56,19 +56,13 @@ type Config struct {
 	PrivilegedServices []string `json:"privileged_services,omitempty"`
 }
 
-// RemoteCLIConfig is the remote CLI section of the daemon, by trust:
-// shared_secret, the link key file admitting the CTL service's remote CLI
-// entry (root:<CTL service group>, at most 0640, like the CTL link's key;
-// the remote user keeps a copy of their own, mode 0600); mutual_tls, the
-// entry's server bundle the link CA issues (certificate named
-// api.RemoteServerName, its key, the CA certificate; root:<CTL service
-// group> 0640), while remote hosts present certificates the link CA
-// signed (cert.remote.issue). The daemon rotates it and reports its
-// versions (system.link.* with link "remote").
+// RemoteCLIConfig is the remote CLI section of the daemon: the entry's
+// server bundle the link CA issues (certificate named api.RemoteServerName,
+// its key, the CA certificate; root:<CTL service group> 0640) while remote
+// hosts present certificates the link CA signed (cert.remote.issue). The
+// daemon renews it and reports its generation (system.settings.show).
 type RemoteCLIConfig struct {
-	Trust    string `json:"trust"`
-	KeyFile  string `json:"key_file,omitempty"`
-	CertFile string `json:"cert_file,omitempty"`
+	CertFile string `json:"cert_file"`
 }
 
 // GatewayConfig is the gateway section: the unit the daemon renders and
@@ -139,27 +133,19 @@ const (
 	// LinkUnix (default): the CTL service dials api.sock; SO_PEERCRED
 	// identifies its account.
 	LinkUnix = "unix"
-	// LinkTCP (alternative): the daemon also listens on loopback TCP and
-	// admits a connection only with the mutual link credential.
+	// LinkTCP (alternative): the daemon also listens on TCP, on any
+	// address, and admits a connection by its TLS handshake: the daemon's
+	// link CA issues the CTL service a client certificate (the bundle at
+	// cert_file).
 	LinkTCP = "tcp"
-	// TrustSharedSecret: the CTL service presents a shared secret in its
-	// first frame (systemd credential from a secret:// reference).
-	TrustSharedSecret = "shared_secret"
-	// TrustMutualTLS: the daemon's link CA issues the CTL service a client
-	// certificate (the bundle at cert_file) and admits by the TLS
-	// handshake; the listener may be on any address.
-	TrustMutualTLS = "mutual_tls"
 )
 
-// LinkConfig is the CTL service → daemon link. The mode has no default;
-// tcp needs a trust strategy.
+// LinkConfig is the CTL service → daemon link. The mode has no default.
 type LinkConfig struct {
-	Mode    string `json:"mode"`
-	Listen  string `json:"listen,omitempty"`
-	Trust   string `json:"trust,omitempty"`
-	KeyFile string `json:"key_file,omitempty"`
-	// CertFile is where the link CA writes the CTL service's bundle
-	// (mutual_tls; under /etc/airctl).
+	Mode   string `json:"mode"`
+	Listen string `json:"listen,omitempty"`
+	// CertFile is where the link CA writes the CTL service's bundle (mode
+	// tcp; under /etc/airctl).
 	CertFile string `json:"cert_file,omitempty"`
 }
 
@@ -218,55 +204,26 @@ func (c Config) Validate() error {
 		l := w.Link
 		switch l.Mode {
 		case LinkUnix:
-			if l.Listen != "" || l.Trust != "" || l.KeyFile != "" || l.CertFile != "" {
-				bad("web.link", fmt.Errorf("mode unix takes no listen, trust, key_file or cert_file"))
+			if l.Listen != "" || l.CertFile != "" {
+				bad("web.link", fmt.Errorf("mode unix takes no listen or cert_file"))
 			}
 		case LinkTCP:
 			ap, err := netip.ParseAddrPort(l.Listen)
 			if err != nil || ap.Port() == 0 {
 				bad("web.link.listen", fmt.Errorf("want address:port"))
 			}
-			switch l.Trust {
-			case TrustSharedSecret:
-				if err == nil && !ap.Addr().IsLoopback() {
-					bad("web.link.listen", fmt.Errorf("the shared secret is for a loopback address only (mutual_tls for others)"))
-				}
-				bad("web.link.key_file", validate.AbsPath(l.KeyFile))
-				if l.CertFile != "" {
-					bad("web.link.cert_file", fmt.Errorf("set only with mutual_tls"))
-				}
-			case TrustMutualTLS:
-				bad("web.link.cert_file", validate.AbsPath(l.CertFile))
-				if !validate.Within(EtcDir, l.CertFile) || l.CertFile == EtcDir {
-					bad("web.link.cert_file", fmt.Errorf("want a file under %s", EtcDir))
-				}
-				if l.KeyFile != "" {
-					bad("web.link.key_file", fmt.Errorf("set only with shared_secret"))
-				}
-			default:
-				bad("web.link.trust", fmt.Errorf("required with mode tcp: shared_secret or mutual_tls"))
+			bad("web.link.cert_file", validate.AbsPath(l.CertFile))
+			if !validate.Within(EtcDir, l.CertFile) || l.CertFile == EtcDir {
+				bad("web.link.cert_file", fmt.Errorf("want a file under %s", EtcDir))
 			}
 		default:
 			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
-		switch r.Trust {
-		case TrustSharedSecret:
-			bad("remote_cli.key_file", validate.AbsPath(r.KeyFile))
-			if r.CertFile != "" {
-				bad("remote_cli.cert_file", fmt.Errorf("set only with mutual_tls"))
-			}
-		case TrustMutualTLS:
-			bad("remote_cli.cert_file", validate.AbsPath(r.CertFile))
-			if !validate.Within(EtcDir, r.CertFile) || r.CertFile == EtcDir {
-				bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", EtcDir))
-			}
-			if r.KeyFile != "" {
-				bad("remote_cli.key_file", fmt.Errorf("set only with shared_secret"))
-			}
-		default:
-			bad("remote_cli.trust", fmt.Errorf("required: shared_secret or mutual_tls"))
+		bad("remote_cli.cert_file", validate.AbsPath(r.CertFile))
+		if !validate.Within(EtcDir, r.CertFile) || r.CertFile == EtcDir {
+			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", EtcDir))
 		}
 		if c.Web == nil {
 			bad("remote_cli", fmt.Errorf("the remote CLI entry is the CTL service's: it needs the web section"))

@@ -65,7 +65,7 @@ func TestEveryWriteOpPromptsYN(t *testing.T) {
 		if noQuestion[name] || fileInputs[name] {
 			continue
 		}
-		for _, mode := range [][]string{nil, {"--remote", "127.0.0.1:1", "--link-key", "/nonexistent"}} {
+		for _, mode := range [][]string{nil, {"--remote", "127.0.0.1:1", "--link-cert", "/nonexistent", "--link-cert-key", "/nonexistent"}} {
 			pos := placeholders(t, path)
 			if name == "system settings set" {
 				pos = []string{"x", "1"} // VALUE is a whole number

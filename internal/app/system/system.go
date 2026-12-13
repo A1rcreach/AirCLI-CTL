@@ -45,6 +45,13 @@ type AuditChain interface {
 	PlanSeq(ctx context.Context, opID string) (int64, error)
 }
 
+// LinkCert is a TCP link's certificate as the module reports it: its
+// generation counts the certificates the link CA has issued the link
+// (implemented by app/linkca).
+type LinkCert interface {
+	Generation() int
+}
+
 // Module is the system use-case module.
 type Module struct {
 	Env      module.Env
@@ -55,9 +62,9 @@ type Module struct {
 	Plans    PlanLookup
 	Audit    AuditChain
 	AptGet   string // /usr/bin/apt-get
-	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
+	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
-	Links map[string]spi.LinkKeys
+	Links map[string]LinkCert
 	// CTL is the CTL service's unit.
 	CTL CTLService
 	// Settings are the daemon's configured settings (read at start).
@@ -99,22 +106,6 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemDaemonSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
-		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
-		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.linkRotate,
-			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
-				// a rotation cannot be undone: it happened if the file holds a
-				// newer version than the one the operation started from
-				// (subject "<link>:v<from>")
-				name, ver, _ := strings.Cut(op.Subject, ":")
-				var from int
-				_, err := fmt.Sscanf(ver, "v%d", &from)
-				k, ok := m.Links[name]
-				if err != nil || !ok {
-					return false, journal.Change{}, err
-				}
-				v, err := k.FileVersion()
-				return err == nil && v > from, journal.Change{}, err
-			}}},
 		// the receipt commits before the restart, which follows the reply
 		// (a crash before the commit rolls back: nothing was restarted)
 		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
@@ -240,67 +231,6 @@ func SelfCheck(files spi.Files, l layout.Layout, executable, config string) erro
 	return nil
 }
 
-// linkKeys is the named link's key: ctl (web.link mode tcp) or remote
-// (remote_cli). Both links share this one status and rotation path.
-func (m *Module) linkKeys(name string) (spi.LinkKeys, error) {
-	if name != api.LinkCTL && name != api.LinkRemote {
-		return nil, fault.New(fault.Invalid, "unknown link %q (ctl or remote)", name)
-	}
-	k, ok := m.Links[name]
-	if !ok {
-		return nil, fault.New(fault.Unsupported, "link %s is not configured (ctl: web.link mode tcp; remote: remote_cli)", name)
-	}
-	return k, nil
-}
-
-func (m *Module) linkStatus(c *module.Call) (any, error) {
-	k, err := m.linkKeys(c.Params.(*api.LinkParams).Link)
-	if err != nil {
-		return nil, err
-	}
-	st := k.Status()
-	res := api.LinkStatusResult{Current: st.Current, Previous: st.Previous, PreviousUntil: st.PreviousUntil, Reloads: []api.LinkReload{}}
-	for _, r := range st.Reloads {
-		res.Reloads = append(res.Reloads, api.LinkReload{At: r.At, Version: r.Version, Error: r.Err})
-	}
-	return res, nil
-}
-
-// linkRotate writes the next key version; both ends hot-reload it and the
-// previous version stays valid for the grace period, so no connection and
-// no restart is involved.
-func (m *Module) linkRotate(c *module.Call) (any, error) {
-	name := c.Params.(*api.LinkParams).Link
-	k, err := m.linkKeys(name)
-	if err != nil {
-		return nil, err
-	}
-	from, err := k.FileVersion()
-	if err != nil {
-		return nil, err
-	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemLinkRotate), fmt.Sprintf("%s:v%d", name, from), c.Subject.UID, map[string]any{"link": name, "from": from}, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.OpID = op.ID()
-	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	if err := op.Prepared(c.Ctx); err != nil {
-		return fail(err)
-	}
-	v, err := k.Rotate()
-	if err != nil {
-		return fail(err)
-	}
-	if err := op.Applied(c.Ctx); err != nil {
-		return fail(err)
-	}
-	if err := op.Commit(c.Ctx); err != nil {
-		return fail(err)
-	}
-	return api.LinkRotateResult{OpID: op.ID(), Version: v}, nil
-}
-
 // daemonSettings is the daemon's part of the System section: only the
 // CTL service's link and local root ask, never an account the CTL
 // service forwards.
@@ -311,8 +241,7 @@ func (m *Module) daemonSettings(c *module.Call) (any, error) {
 	res := api.DaemonSettingsResult{Daemon: m.Settings, Links: []api.LinkSummary{}}
 	for _, name := range []string{api.LinkCTL, api.LinkRemote} {
 		if k, ok := m.Links[name]; ok {
-			st := k.Status()
-			res.Links = append(res.Links, api.LinkSummary{Link: name, Current: st.Current, Previous: st.Previous})
+			res.Links = append(res.Links, api.LinkSummary{Link: name, Current: k.Generation()})
 		}
 	}
 	return res, nil

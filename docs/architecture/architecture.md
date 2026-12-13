@@ -44,7 +44,7 @@ root（机器侧请求）── airctl ─────────────�
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / ctl-link）→ OpDef.Resource 载入资源 → Decide（root 与链路全权；账号请求用 CTL 的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
                  L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、gateway、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
-                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, linkfiles, sshkeygen}
+                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, sshkeygen}
 ```
 
 不变的既定事实：
@@ -69,7 +69,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, keyring, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact`、`primitive/hashchain` 是 L0 纯原语，两条审计链共用 hashchain） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact`、`primitive/hashchain` 是 L0 纯原语，两条审计链共用 hashchain） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -344,9 +344,9 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ keyring/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
+    clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
   host/                     L3b SPI 默认实现（按技术命名）
-    creds/ docker/ files/ fswatch/ journald/ linkfiles/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
+    creds/ docker/ files/ fswatch/ journald/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/
   app/                      L4 守护进程应用（机器侧）
     module/ journal/ event/ placement/                              L4.0 底座

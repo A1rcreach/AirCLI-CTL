@@ -4,8 +4,8 @@
 // delegation token in a session cookie, and forwards each operation to
 // the daemon over its link, presenting the token. The link to the daemon
 // carries the mutual credential (unix socket + SO_PEERCRED by default,
-// loopback TCP + shared secret as the alternative): the CTL service
-// presents it, the daemon verifies it. The gateway holds no credential.
+// TCP + mutual TLS as the alternative): the CTL service presents it, the
+// daemon verifies it. The gateway holds no credential.
 package server
 
 import (
@@ -97,19 +97,14 @@ type ACMEConfig struct {
 	Contact   []string `json:"contact,omitempty"`
 }
 
-// RemoteCLIConfig is the remote CLI entry, by trust: shared_secret, a
-// loopback TCP listener (remote hosts reach it through an SSH tunnel) and
-// the link key file that admits a connection (root:<CTL group>, at most
-// 0640; the remote user keeps a copy of their own); mutual_tls, a
-// listener on any address and the entry's server bundle the daemon's
-// link CA issues (cert_file), admitting a remote certificate the link CA
-// signed and has not revoked (the daemon checks every connection). Both
-// carry the lifetime of a session opened with "identity login --remote".
+// RemoteCLIConfig is the remote CLI entry: a TCP listener on any address
+// and the entry's server bundle the daemon's link CA issues (cert_file),
+// admitting a remote certificate the link CA signed and has not revoked
+// (the daemon checks every connection). SessionTTL is the lifetime of a
+// session opened with "identity login --remote".
 type RemoteCLIConfig struct {
 	Listen     string `json:"listen"`
-	Trust      string `json:"trust"`
-	KeyFile    string `json:"key_file,omitempty"`
-	CertFile   string `json:"cert_file,omitempty"`
+	CertFile   string `json:"cert_file"`
 	SessionTTL int    `json:"session_ttl_seconds"`
 }
 
@@ -142,12 +137,10 @@ func (c Config) DatabaseFile() string {
 	return c.Database
 }
 
-// Modes and trust strategies.
+// Link and listener modes.
 const (
-	ModeUnix          = "unix"
-	ModeTCP           = "tcp"
-	TrustSharedSecret = "shared_secret"
-	TrustMutualTLS    = "mutual_tls"
+	ModeUnix = "unix"
+	ModeTCP  = "tcp"
 )
 
 // ListenConfig is the gateway-facing listener: a unix socket (mode 0660,
@@ -159,16 +152,13 @@ type ListenConfig struct {
 	Addr  string `json:"addr,omitempty"`
 }
 
-// LinkConfig is the daemon link: api.sock (default) or TCP with a trust
-// strategy: shared_secret (loopback only, the link key file) or
-// mutual_tls (any address; cert_file is the bundle the daemon's link CA
-// issues: client certificate, key and CA certificate).
+// LinkConfig is the daemon link: api.sock (default) or TCP with mutual TLS
+// (cert_file is the bundle the daemon's link CA issues: client
+// certificate, key and CA certificate).
 type LinkConfig struct {
 	Mode     string `json:"mode"`
 	Socket   string `json:"socket,omitempty"`
 	Addr     string `json:"addr,omitempty"`
-	Trust    string `json:"trust,omitempty"`
-	KeyFile  string `json:"key_file,omitempty"`
 	CertFile string `json:"cert_file,omitempty"`
 }
 
@@ -250,36 +240,18 @@ func (c Config) Validate() error {
 		if !absPath(d.Socket) {
 			bad("daemon.socket", "want an absolute clean path")
 		}
-		if d.Addr != "" || d.Trust != "" || d.KeyFile != "" || d.CertFile != "" {
-			bad("daemon", "addr, trust, key_file and cert_file are set only with mode tcp")
+		if d.Addr != "" || d.CertFile != "" {
+			bad("daemon", "addr and cert_file are set only with mode tcp")
 		}
 	case ModeTCP:
 		if d.Socket != "" {
 			bad("daemon.socket", "set only with mode unix")
 		}
-		switch d.Trust {
-		case TrustSharedSecret:
-			if !loopback(d.Addr) {
-				bad("daemon.addr", "want a loopback address:port (mutual_tls for others)")
-			}
-			if !absPath(d.KeyFile) {
-				bad("daemon.key_file", "want an absolute clean path")
-			}
-			if d.CertFile != "" {
-				bad("daemon.cert_file", "set only with mutual_tls")
-			}
-		case TrustMutualTLS:
-			if h, p, err := net.SplitHostPort(d.Addr); err != nil || h == "" || p == "" || p == "0" {
-				bad("daemon.addr", "want host:port")
-			}
-			if !absPath(d.CertFile) {
-				bad("daemon.cert_file", "want an absolute clean path")
-			}
-			if d.KeyFile != "" {
-				bad("daemon.key_file", "set only with shared_secret")
-			}
-		default:
-			bad("daemon.trust", "required with mode tcp: shared_secret or mutual_tls")
+		if h, p, err := net.SplitHostPort(d.Addr); err != nil || h == "" || p == "" || p == "0" {
+			bad("daemon.addr", "want host:port")
+		}
+		if !absPath(d.CertFile) {
+			bad("daemon.cert_file", "want an absolute clean path")
 		}
 	default:
 		bad("daemon.mode", "choose unix or tcp (no default)")
@@ -302,29 +274,11 @@ func (c Config) Validate() error {
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
-		switch r.Trust {
-		case TrustSharedSecret:
-			if !loopback(r.Listen) {
-				bad("remote_cli.listen", "want a loopback address:port (mutual_tls for others)")
-			}
-			if !absPath(r.KeyFile) {
-				bad("remote_cli.key_file", "want an absolute clean path")
-			}
-			if r.CertFile != "" {
-				bad("remote_cli.cert_file", "set only with mutual_tls")
-			}
-		case TrustMutualTLS:
-			if h, p, err := net.SplitHostPort(r.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
-				bad("remote_cli.listen", "want address:port")
-			}
-			if !absPath(r.CertFile) {
-				bad("remote_cli.cert_file", "want an absolute clean path")
-			}
-			if r.KeyFile != "" {
-				bad("remote_cli.key_file", "set only with shared_secret")
-			}
-		default:
-			bad("remote_cli.trust", "required: shared_secret or mutual_tls")
+		if h, p, err := net.SplitHostPort(r.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
+			bad("remote_cli.listen", "want address:port")
+		}
+		if !absPath(r.CertFile) {
+			bad("remote_cli.cert_file", "want an absolute clean path")
 		}
 		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
 			bad("remote_cli.session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", r.SessionTTL))

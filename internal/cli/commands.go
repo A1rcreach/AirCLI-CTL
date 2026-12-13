@@ -707,31 +707,9 @@ func sortRows(rows [][]string) {
 }
 
 // systemCmd is the System section: airctl's own settings (the daemon's
-// and the CTL service's), the TCP links' keys (ctl and remote, one
-// implementation) and the CTL service.
+// and the CTL service's) and the CTL service.
 func (e *env) systemCmd() *cobra.Command {
-	links := []string{api.LinkCTL, api.LinkRemote}
-	status := &cobra.Command{Use: "status LINK", Short: "a link key's versions and hot-reload record; LINK is ctl or remote (admin)", Args: cobra.ExactArgs(1), ValidArgs: links,
-		RunE: func(_ *cobra.Command, a []string) error {
-			var r api.LinkStatusResult
-			return e.call(api.OpSystemLinkStatus, api.LinkParams{Link: a[0]}, &r, func() {
-				prev := "-"
-				if r.Previous != 0 {
-					prev = fmt.Sprintf("%d (until %s)", r.Previous, time.Unix(r.PreviousUntil, 0).Format(time.RFC3339))
-				}
-				fmt.Fprintf(e.out, "current %d, previous %s\n", r.Current, prev)
-				var rows [][]string
-				for _, l := range r.Reloads {
-					rows = append(rows, []string{time.Unix(l.At, 0).Format(time.RFC3339), fmt.Sprint(l.Version), l.Error})
-				}
-				e.table("AT\tVERSION\tERROR", rows)
-			})
-		}}
-	rotate := e.yesFlag(&cobra.Command{Use: "rotate LINK", Short: "write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin)", Args: cobra.ExactArgs(1), ValidArgs: links,
-		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSystemLinkRotate, api.LinkParams{Link: a[0]}, fmt.Sprintf("rotate the %s link key?", a[0]))
-		}})
-	settingsShow := &cobra.Command{Use: "show", Short: "the daemon's and the CTL service's settings, the link key versions and the settings you can change (admin)", Args: cobra.NoArgs,
+	settingsShow := &cobra.Command{Use: "show", Short: "the daemon's and the CTL service's settings, the links' certificate generations and the settings you can change (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.SystemSettingsResult
 			return e.call(api.OpSystemSettingsShow, api.Empty{}, &r, func() {
@@ -745,7 +723,7 @@ func (e *env) systemCmd() *cobra.Command {
 						[]string{"ctl", "remote_cli_listen", c.RemoteCLIListen}, []string{"ctl", "remote_cli_session_ttl_seconds", fmt.Sprint(c.RemoteCLISessionTTL)})
 				}
 				for _, l := range r.Links {
-					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("current %d, previous %d", l.Current, l.Previous)})
+					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("generation %d", l.Current)})
 				}
 				for _, s := range r.Editable {
 					rows = append(rows, []string{"setting", s.Key, fmt.Sprintf("%d (default %d, allowed %d..%d)", s.Current, s.Default, s.Min, s.Max)})
@@ -779,7 +757,7 @@ func (e *env) systemCmd() *cobra.Command {
 		}})
 	return group("system", "the System section: settings, link keys, CTL service",
 		group("settings", "the System section's settings", settingsShow, settingsSet),
-		group("link", "the TCP links' keys (ctl, remote)", status, rotate), group("ctl", "the CTL service", ctlRestart, ctlRekey))
+		group("ctl", "the CTL service", ctlRestart, ctlRekey))
 }
 
 // totpCmd binds and removes the TOTP second factor of an account.

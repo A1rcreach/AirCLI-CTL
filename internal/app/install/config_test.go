@@ -62,10 +62,9 @@ func TestWebSection(t *testing.T) {
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
-	mtls := strings.Replace(tcp, `"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"`, `"0.0.0.0:7443","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"`, 1)
-	if c, err := ParseConfig([]byte(full + mtls + "}")); err != nil {
-		t.Errorf("mutual_tls link refused: %v", err)
+	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/etc/airctl/link.pem"}}`
+	if c, err := ParseConfig([]byte(full + tcp + "}")); err != nil {
+		t.Errorf("tcp link refused: %v", err)
 	} else if c.Web.Link.CertFile != "/etc/airctl/link.pem" {
 		t.Errorf("cert_file %q", c.Web.Link.CertFile)
 	}
@@ -81,18 +80,16 @@ func TestWebSection(t *testing.T) {
 		t.Errorf("unit names %s %s %s", DefaultCTLUnit, ServiceUnit, SocketUnit)
 	}
 	for name, w := range map[string]string{
-		"tcp without trust": strings.Replace(tcp, `,"trust":"shared_secret"`, "", 1),
-		"mtls without cert": strings.Replace(tcp, `"shared_secret"`, `"mutual_tls"`, 1),
-		"mtls with key":     strings.Replace(mtls, `"cert_file"`, `"key_file":"/etc/airctl/link.key","cert_file"`, 1),
-		"mtls cert outside": strings.Replace(mtls, `"/etc/airctl/link.pem"`, `"/tmp/link.pem"`, 1),
-		"secret with cert":  strings.Replace(tcp, `"key_file"`, `"cert_file":"/etc/airctl/link.pem","key_file"`, 1),
-		"unix with cert":    strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/etc/airctl/link.pem"`, 1),
-		"tcp public listen": strings.Replace(tcp, "127.0.0.1", "0.0.0.0", 1),
-		"unix with listen":  strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
-		"no link mode":      strings.Replace(unix, `"mode":"unix"`, "", 1),
-		"delegate is root":  strings.Replace(unix, "airctl-ctl", "root", 1),
-		"delegate is ops":   strings.Replace(unix, "airctl-ctl", "ops", 1),
-		"session ttl here":  strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the CTL service's own setting
+		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/etc/airctl/link.pem"`, "", 1),
+		"trust is gone":    strings.Replace(tcp, `"cert_file"`, `"trust":"mutual_tls","cert_file"`, 1),
+		"key file is gone": strings.Replace(tcp, `"cert_file"`, `"key_file":"/etc/airctl/link.key","cert_file"`, 1),
+		"cert outside":     strings.Replace(tcp, `"/etc/airctl/link.pem"`, `"/tmp/link.pem"`, 1),
+		"unix with cert":   strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/etc/airctl/link.pem"`, 1),
+		"unix with listen": strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
+		"no link mode":     strings.Replace(unix, `"mode":"unix"`, "", 1),
+		"delegate is root": strings.Replace(unix, "airctl-ctl", "root", 1),
+		"delegate is ops":  strings.Replace(unix, "airctl-ctl", "ops", 1),
+		"session ttl here": strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the CTL service's own setting
 	} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err == nil {
 			t.Errorf("%s: accepted", name)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/user"
 	"strconv"
@@ -18,7 +19,6 @@ import (
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
@@ -121,35 +121,15 @@ func remoteListen(cfg ctlserver.Config) string {
 	return cfg.RemoteCLI.Listen
 }
 
-// serveRemote runs the remote CLI entry when remote_cli is configured:
-// shared_secret, its link key root:<this service's group>, at most 0640,
-// hot-reloaded, on loopback; mutual_tls, its server bundle (the daemon's
-// link CA issues and renews it) on any address, every client certificate
-// checked by the daemon.
+// serveRemote runs the remote CLI entry when remote_cli is configured: its
+// server bundle (the daemon's link CA issues and renews it) on any
+// address, every client certificate checked by the daemon.
 func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, log *slog.Logger) error {
 	if cfg.RemoteCLI == nil {
 		return nil
 	}
-	var adm ctlserver.RemoteAdmission
-	if cfg.RemoteCLI.Trust == ctlserver.TrustMutualTLS {
-		adm = ctlserver.TLSAdmission{Bundle: cfg.RemoteCLI.CertFile, Verify: daemon.VerifyRemote, Now: clock.System{}.Now}
-	} else {
-		ring, err := keyring.Open(cfg.RemoteCLI.KeyFile, keyring.Policy{UID: 0, GID: int64(os.Getgid()), Mode: 0o640}, clock.System{}.Now)
-		if err != nil {
-			return fmt.Errorf("remote_cli.key_file: %w", err)
-		}
-		if err := ring.Watch(ctx, func(err error) {
-			if err != nil {
-				log.Error("remote cli key reload", "err", err)
-				return
-			}
-			log.Info("remote cli key reloaded")
-		}); err != nil {
-			return err
-		}
-		adm = ctlserver.HelloAdmission{Keys: ring, Now: clock.System{}.Now}
-	}
-	l, err := ctlserver.ListenRemote(cfg.RemoteCLI.Listen, adm)
+	adm := ctlserver.TLSAdmission{Bundle: cfg.RemoteCLI.CertFile, Verify: daemon.VerifyRemote, Now: clock.System{}.Now}
+	l, err := net.Listen("tcp", cfg.RemoteCLI.Listen)
 	if err != nil {
 		return err
 	}

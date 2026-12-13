@@ -64,7 +64,7 @@
 
 | ID | 场景 |
 |---|---|
-| R-CLI | 远程 airctl 带链路密钥访问 CTL 服务的远程入口（`127.0.0.1:7445`，只监听回环）：未登录读被拒、错口令登录被拒、登录后以该账号的权限行动（管理操作 AIR-DENIED）、错误链路密钥被拒、退出后会话失效（`TestR_RemoteCLI`；链路密钥轮换 `TestR_RemoteLinkRotate`） |
+| R-CLI | 远程 airctl 带链路 CA 签发的证书访问 CTL 服务的远程入口（双向 TLS）：未登录读被拒、错口令登录被拒、登录后以该账号的权限行动（管理操作 AIR-DENIED）、别家 CA 的证书被拒、退出后会话失效（`TestR_RemoteCLI`） |
 | R-CLI-SSH | 一个只听回环、临时主机密钥和用户密钥、只允许转发到远程入口地址的 sshd；`ssh -L` 建隧道后经隧道登录并执行读操作（`identity whoami` 得到 bob、`cli-remote`）；转发到别的地址被拒；隧道断开后够不到入口（`TestR_RemoteCLIOverSSHTunnel`） |
 
 ## 崩溃恢复

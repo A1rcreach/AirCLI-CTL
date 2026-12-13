@@ -54,7 +54,6 @@ var Layers = []Layer{
 	// (store, clock, ids, snapshots); neither imports another of its kind
 	// (their lists hold primitive, not host or adapter).
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
-	{"internal/primitive/keyring", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/inotify"}},
 	{"internal/primitive/ids", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/clock"}},
 	// host implements the SPI on the machine: it sees the SPI, the
 	// primitives, fault and validate (L0 input rules); domain rules reach
@@ -73,7 +72,7 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// The control plane (the CTL service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches
@@ -91,7 +90,7 @@ var Layers = []Layer{
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
-	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/keyring", "internal/primitive/tlsbundle"}},
+	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},

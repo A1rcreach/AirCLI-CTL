@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4646
+      "loc": 4645
     },
     {
       "level": 0,
@@ -27,7 +27,7 @@
       ],
       "z": 0,
       "packages": 9,
-      "loc": 4009
+      "loc": 3966
     },
     {
       "level": 1,
@@ -50,7 +50,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1656
+      "loc": 1635
     },
     {
       "level": 3,
@@ -62,8 +62,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 36,
-      "loc": 8261
+      "packages": 34,
+      "loc": 7931
     },
     {
       "level": 4,
@@ -80,7 +80,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 20433
+      "loc": 20306
     },
     {
       "level": 5,
@@ -90,7 +90,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 375
+      "loc": 334
     },
     {
       "level": 6,
@@ -101,7 +101,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 4132
+      "loc": 3959
     },
     {
       "level": 7,
@@ -111,7 +111,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1062
+      "loc": 987
     }
   ],
   "nodes": [
@@ -123,8 +123,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 917,
-      "testLoc": 597,
+      "loc": 842,
+      "testLoc": 589,
       "files": [
         {
           "name": "admin.go",
@@ -132,7 +132,7 @@
         },
         {
           "name": "control.go",
-          "loc": 184
+          "loc": 164
         },
         {
           "name": "credexec.go",
@@ -140,11 +140,11 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 123
+          "loc": 120
         },
         {
           "name": "daemon.go",
-          "loc": 426
+          "loc": 374
         },
         {
           "name": "local.go",
@@ -158,7 +158,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 49,
+      "imports": 47,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -204,8 +204,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 152.9,
-      "y": 64.6,
+      "x": 145.5,
+      "y": 61.5,
       "z": 282
     },
     {
@@ -237,8 +237,8 @@
       ],
       "imports": 7,
       "importedBy": 3,
-      "x": -14.2,
-      "y": 165.4,
+      "x": -13.5,
+      "y": 157.4,
       "z": 282
     },
     {
@@ -249,7 +249,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3052,
+      "loc": 3009,
       "testLoc": 144,
       "files": [
         {
@@ -278,7 +278,7 @@
         },
         {
           "name": "link.go",
-          "loc": 58
+          "loc": 31
         },
         {
           "name": "oidc.go",
@@ -286,7 +286,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1386
+          "loc": 1384
         },
         {
           "name": "plan.go",
@@ -302,7 +302,7 @@
         },
         {
           "name": "settings.go",
-          "loc": 98
+          "loc": 91
         },
         {
           "name": "sitecert.go",
@@ -310,7 +310,7 @@
         },
         {
           "name": "wire.go",
-          "loc": 190
+          "loc": 183
         }
       ],
       "imports": 0,
@@ -426,12 +426,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 913,
-      "testLoc": 369,
+      "loc": 870,
+      "testLoc": 365,
       "files": [
         {
           "name": "config.go",
-          "loc": 426
+          "loc": 383
         },
         {
           "name": "errors.go",
@@ -494,12 +494,12 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the daemon's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the daemon's server certificate.",
-      "loc": 558,
+      "loc": 552,
       "testLoc": 0,
       "files": [
         {
           "name": "link.go",
-          "loc": 75
+          "loc": 69
         },
         {
           "name": "linkca.go",
@@ -798,7 +798,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 670,
+      "loc": 592,
       "testLoc": 0,
       "files": [
         {
@@ -811,7 +811,7 @@
         },
         {
           "name": "system.go",
-          "loc": 432
+          "loc": 354
         }
       ],
       "imports": 11,
@@ -858,7 +858,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 756,
+      "loc": 755,
       "testLoc": 564,
       "files": [
         {
@@ -867,7 +867,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 131
+          "loc": 130
         },
         {
           "name": "sealed.go",
@@ -910,7 +910,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2548,
+      "loc": 2504,
       "testLoc": 144,
       "files": [
         {
@@ -919,7 +919,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 849
+          "loc": 827
         },
         {
           "name": "monitor.go",
@@ -939,7 +939,7 @@
         },
         {
           "name": "remote.go",
-          "loc": 205
+          "loc": 183
         },
         {
           "name": "root.go",
@@ -958,7 +958,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 5,
+      "imports": 4,
       "importedBy": 1,
       "x": 70,
       "y": 29.6,
@@ -985,8 +985,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -127.7,
-      "y": 37.6,
+      "x": -119.9,
+      "y": 35.8,
       "z": 282
     },
     {
@@ -1010,8 +1010,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -144.7,
-      "y": 67,
+      "x": -136.9,
+      "y": 65.2,
       "z": 282
     },
     {
@@ -1036,8 +1036,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": -178.7,
-      "y": 67,
+      "x": -170.9,
+      "y": 65.2,
       "z": 282
     },
     {
@@ -1058,8 +1058,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -85.7,
-      "y": -142.2,
+      "x": -81.6,
+      "y": -135.3,
       "z": 282
     },
     {
@@ -1080,8 +1080,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -195.7,
-      "y": 37.6,
+      "x": -187.9,
+      "y": 35.8,
       "z": 282
     },
     {
@@ -1102,8 +1102,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -178.7,
-      "y": 8.1,
+      "x": -170.9,
+      "y": 6.3,
       "z": 282
     },
     {
@@ -1175,8 +1175,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -144.7,
-      "y": 8.1,
+      "x": -136.9,
+      "y": 6.3,
       "z": 282
     },
     {
@@ -2175,12 +2175,12 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1439,
-      "testLoc": 577,
+      "loc": 1310,
+      "testLoc": 523,
       "files": [
         {
           "name": "config.go",
-          "loc": 338
+          "loc": 292
         },
         {
           "name": "daemon.go",
@@ -2188,7 +2188,7 @@
         },
         {
           "name": "link.go",
-          "loc": 139
+          "loc": 105
         },
         {
           "name": "local.go",
@@ -2200,14 +2200,14 @@
         },
         {
           "name": "remote.go",
-          "loc": 196
+          "loc": 147
         },
         {
           "name": "server.go",
           "loc": 237
         }
       ],
-      "imports": 9,
+      "imports": 8,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -2221,12 +2221,12 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 375,
-      "testLoc": 270,
+      "loc": 334,
+      "testLoc": 203,
       "files": [
         {
           "name": "admission.go",
-          "loc": 104
+          "loc": 63
         },
         {
           "name": "server.go",
@@ -2244,7 +2244,7 @@
       "external": [
         "golang.org/x/sys/unix"
       ],
-      "imports": 6,
+      "imports": 5,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -2446,8 +2446,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 174.7,
-      "y": -125.4,
+      "x": 165.5,
+      "y": -119.4,
       "z": 282
     },
     {
@@ -2468,8 +2468,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 168.2,
-      "y": -96.8,
+      "x": 158.4,
+      "y": -90.6,
       "z": 282
     },
     {
@@ -2490,8 +2490,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 149.9,
-      "y": -73.8,
+      "x": 138.7,
+      "y": -68.4,
       "z": 282
     },
     {
@@ -2516,8 +2516,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 123.4,
-      "y": -61.1,
+      "x": 111,
+      "y": -57.8,
       "z": 282
     },
     {
@@ -2538,30 +2538,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 94,
-      "y": -61.1,
-      "z": 282
-    },
-    {
-      "id": "internal/host/linkfiles",
-      "layer": "L3b SPI 默认实现",
-      "level": 3,
-      "sub": 1,
-      "group": "host",
-      "module": "host",
-      "doc": "Package linkfiles implements spi.LinkKeys over a keyring key file.",
-      "loc": 54,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "linkfiles.go",
-          "loc": 54
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": 67.6,
-      "y": -73.8,
+      "x": 81.5,
+      "y": -61.4,
       "z": 282
     },
     {
@@ -2582,8 +2560,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 49.3,
-      "y": -96.8,
+      "x": 57.1,
+      "y": -78.3,
       "z": 282
     },
     {
@@ -2604,8 +2582,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 42.7,
-      "y": -125.4,
+      "x": 43.3,
+      "y": -104.6,
       "z": 282
     },
     {
@@ -2626,8 +2604,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 49.3,
-      "y": -154.1,
+      "x": 43.3,
+      "y": -134.2,
       "z": 282
     },
     {
@@ -2648,8 +2626,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 67.6,
-      "y": -177,
+      "x": 57.1,
+      "y": -160.5,
       "z": 282
     },
     {
@@ -2670,8 +2648,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 94,
-      "y": -189.8,
+      "x": 81.5,
+      "y": -177.4,
       "z": 282
     },
     {
@@ -2692,8 +2670,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 123.4,
-      "y": -189.8,
+      "x": 111,
+      "y": -180.9,
       "z": 282
     },
     {
@@ -2722,8 +2700,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 149.9,
-      "y": -177,
+      "x": 138.7,
+      "y": -170.4,
       "z": 282
     },
     {
@@ -2744,8 +2722,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 168.2,
-      "y": -154.1,
+      "x": 158.4,
+      "y": -148.2,
       "z": 282
     },
     {
@@ -2826,7 +2804,7 @@
       ],
       "imports": 0,
       "importedBy": 18,
-      "x": 62,
+      "x": 58,
       "y": 0,
       "z": 270
     },
@@ -2851,8 +2829,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 54.9,
-      "y": 28.8,
+      "x": 50.2,
+      "y": 29,
       "z": 270
     },
     {
@@ -2876,8 +2854,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 35.2,
-      "y": 51,
+      "x": 29,
+      "y": 50.2,
       "z": 270
     },
     {
@@ -2898,8 +2876,8 @@
       ],
       "imports": 1,
       "importedBy": 10,
-      "x": 7.5,
-      "y": 61.5,
+      "x": 0,
+      "y": 58,
       "z": 270
     },
     {
@@ -2931,8 +2909,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -22,
-      "y": 58,
+      "x": -29,
+      "y": 50.2,
       "z": 270
     },
     {
@@ -2974,9 +2952,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 15,
-      "x": -46.4,
-      "y": 41.1,
+      "importedBy": 14,
+      "x": -50.2,
+      "y": 29,
       "z": 270
     },
     {
@@ -2999,31 +2977,9 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 0,
-      "importedBy": 2,
-      "x": -60.2,
-      "y": 14.8,
-      "z": 270
-    },
-    {
-      "id": "internal/primitive/keyring",
-      "layer": "L3a 原语",
-      "level": 3,
-      "sub": 0,
-      "group": "primitive",
-      "module": "primitive",
-      "doc": "Package keyring holds a versioned shared link key that is hot-reloaded from its key file.",
-      "loc": 276,
-      "testLoc": 131,
-      "files": [
-        {
-          "name": "keyring.go",
-          "loc": 276
-        }
-      ],
-      "imports": 1,
-      "importedBy": 5,
-      "x": -60.2,
-      "y": -14.8,
+      "importedBy": 1,
+      "x": -58,
+      "y": 0,
       "z": 270
     },
     {
@@ -3047,8 +3003,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -46.4,
-      "y": -41.1,
+      "x": -50.2,
+      "y": -29,
       "z": 270
     },
     {
@@ -3069,8 +3025,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -22,
-      "y": -58,
+      "x": -29,
+      "y": -50.2,
       "z": 270
     },
     {
@@ -3091,8 +3047,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 7.5,
-      "y": -61.5,
+      "x": -0,
+      "y": -58,
       "z": 270
     },
     {
@@ -3135,8 +3091,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 35.2,
-      "y": -51,
+      "x": 29,
+      "y": -50.2,
       "z": 270
     },
     {
@@ -3157,8 +3113,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 54.9,
-      "y": -28.8,
+      "x": 50.2,
+      "y": -29,
       "z": 270
     },
     {
@@ -3191,7 +3147,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 563,
+      "loc": 542,
       "testLoc": 0,
       "files": [
         {
@@ -3223,8 +3179,8 @@
           "loc": 22
         },
         {
-          "name": "linkkeys.go",
-          "loc": 30
+          "name": "linkcert.go",
+          "loc": 9
         },
         {
           "name": "procs.go",
@@ -3240,7 +3196,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 30,
+      "importedBy": 29,
       "x": -15,
       "y": -26,
       "z": 180
@@ -3491,7 +3447,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 615,
-      "testLoc": 6185,
+      "testLoc": 6177,
       "files": [
         {
           "name": "world.go",
@@ -3718,10 +3674,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/host/linkfiles"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/host/nohup"
     },
     {
@@ -3759,10 +3711,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/primitive/ids"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/primitive/keyring"
     },
     {
       "from": "cmd/airctl",
@@ -4407,10 +4355,6 @@
     {
       "from": "internal/cli",
       "to": "internal/i18n"
-    },
-    {
-      "from": "internal/cli",
-      "to": "internal/primitive/keyring"
     },
     {
       "from": "internal/cli",
@@ -5278,10 +5222,6 @@
     },
     {
       "from": "internal/control/server",
-      "to": "internal/primitive/keyring"
-    },
-    {
-      "from": "internal/control/server",
       "to": "internal/primitive/peercred"
     },
     {
@@ -5303,10 +5243,6 @@
     {
       "from": "internal/daemon",
       "to": "internal/primitive/clock"
-    },
-    {
-      "from": "internal/daemon",
-      "to": "internal/primitive/keyring"
     },
     {
       "from": "internal/daemon",
@@ -5390,18 +5326,6 @@
     },
     {
       "from": "internal/host/journald",
-      "to": "internal/spi"
-    },
-    {
-      "from": "internal/host/linkfiles",
-      "to": "internal/primitive/ids"
-    },
-    {
-      "from": "internal/host/linkfiles",
-      "to": "internal/primitive/keyring"
-    },
-    {
-      "from": "internal/host/linkfiles",
       "to": "internal/spi"
     },
     {
@@ -5539,10 +5463,6 @@
     {
       "from": "internal/primitive/ids",
       "to": "internal/primitive/clock"
-    },
-    {
-      "from": "internal/primitive/keyring",
-      "to": "internal/primitive/inotify"
     },
     {
       "from": "internal/secretref",
@@ -5742,10 +5662,10 @@
     }
   ],
   "stats": {
-    "packages": 122,
-    "loc": 48954,
-    "testLoc": 17358,
-    "edges": 540,
+    "packages": 120,
+    "loc": 48143,
+    "testLoc": 17086,
+    "edges": 531,
     "violations": 0,
     "unassigned": 0
   }

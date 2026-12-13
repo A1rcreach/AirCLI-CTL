@@ -67,11 +67,11 @@ type Deps struct {
 	Sshd               spi.Sshd
 	SshUnit            string
 	AptGet             string
-	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote;
+	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
-	Links map[string]spi.LinkKeys
-	// LinkCA is the daemon's link CA (nil: no link or remote CLI entry
+	Links map[string]system.LinkCert
+	// LinkCA is the daemon's link CA (nil: neither the TCP link nor a remote CLI entry
 	// chooses mutual_tls).
 	LinkCA *linkca.CA
 	Creds  spi.Creds

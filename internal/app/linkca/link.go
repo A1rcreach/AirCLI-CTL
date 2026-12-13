@@ -3,11 +3,9 @@ package linkca
 import (
 	"context"
 	"time"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Link is one mutual TLS link's certificate as spi.LinkKeys: the CTL
+// Link is one mutual TLS link's certificate as the system module reports it: the CTL
 // link's client certificate, or (Server) the remote CLI entry's server
 // certificate. The version is the certificate's generation, a rotation
 // issues the next one (the previous is revoked at once; established
@@ -23,21 +21,13 @@ type Link struct {
 	ServerName string
 }
 
-var _ spi.LinkKeys = (*Link)(nil)
-
-// Status reports the current generation.
-func (l *Link) Status() spi.LinkStatus {
+// Generation is the current certificate's generation.
+func (l *Link) Generation() int {
 	cur, _ := l.CA.Current(l.Name)
-	return spi.LinkStatus{Current: cur.Generation}
+	return cur.Generation
 }
 
-// FileVersion is the current generation.
-func (l *Link) FileVersion() (int, error) {
-	cur, _ := l.CA.Current(l.Name)
-	return cur.Generation, nil
-}
-
-// Rotate issues the next generation.
+// Rotate issues the next generation (the previous is revoked).
 func (l *Link) Rotate() (int, error) {
 	i, err := l.CA.Issue(l.Name, l.File, l.GID, l.Server, l.ServerName)
 	return i.Generation, err

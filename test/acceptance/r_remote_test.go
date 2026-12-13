@@ -45,7 +45,7 @@ func issueRemoteCert(name, key, cert string) {
 }
 
 func remote(args ...string) []string {
-	return append([]string{"--remote", remoteAddr, "--link-key", remoteClientKey, "--link-cert", remoteClientCert, "--session-file", remoteSession}, args...)
+	return append([]string{"--remote", remoteAddr, "--link-cert-key", remoteClientKey, "--link-cert", remoteClientCert, "--session-file", remoteSession}, args...)
 }
 
 // R-CLI: a remote airctl reaches the CTL service's remote CLI entry with
@@ -75,7 +75,7 @@ func TestR_RemoteCLI(t *testing.T) {
 	// a certificate with another key is refused before any request
 	other := "/root/.config/airctl/other.key"
 	must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", other)
-	if r := as("root", "--remote", remoteAddr, "--link-key", other, "--link-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
+	if r := as("root", "--remote", remoteAddr, "--link-cert-key", other, "--link-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
 		t.Fatal("a certificate with another key admitted")
 	}
 	ok(t, "root", remote("identity", "logout")...)
@@ -96,7 +96,7 @@ func TestR_RemoteCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := func(args ...string) []string {
-		return append([]string{"--remote", remoteAddr, "--link-key", tmpKey, "--link-cert", tmpCert, "--session-file", tmpSession}, args...)
+		return append([]string{"--remote", remoteAddr, "--link-cert-key", tmpKey, "--link-cert", tmpCert, "--session-file", tmpSession}, args...)
 	}
 	if r := asIn("root", pw+"\n", tmp("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
 		t.Fatalf("login with the second certificate: %s", r)

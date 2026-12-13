@@ -3,7 +3,6 @@
 package acceptance
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,9 +43,6 @@ type crashCase struct {
 	// check verifies live state for the outcome (committed or not).
 	check func(t *testing.T, committed bool)
 }
-
-// linkFrom is the CTL link's bundle before a crashed rotation.
-var linkFrom []byte
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
@@ -471,12 +467,6 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
-		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom = readBundle(t) }, []string{"system", "link", "rotate", "ctl"},
-			func(t *testing.T, c bool) {
-				if changed := !bytes.Equal(readBundle(t), linkFrom); changed != c {
-					t.Errorf("link bundle changed=%v, committed=%v", changed, c)
-				}
-			}},
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
 		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},

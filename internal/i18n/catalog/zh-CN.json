@@ -89,10 +89,7 @@
  "cli.cmd.airctl.gateway.site.set": "新建或替换网关站点（管理员）",
  "cli.cmd.airctl.gateway.site.delete": "删除网关站点（管理员）",
  "cli.cmd.airctl.gateway.apply": "渲染、校验并安装网关配置，然后重载网关（管理员）",
- "cli.cmd.airctl.system": "系统分区：设置、链路密钥、CTL 服务",
- "cli.cmd.airctl.system.link": "TCP 链路的密钥（ctl、remote）",
- "cli.cmd.airctl.system.link.status": "链路密钥版本与热加载记录；LINK 为 ctl 或 remote（管理员）",
- "cli.cmd.airctl.system.link.rotate": "写入链路密钥的下一版（LINK：ctl 或 remote）；两端热加载，旧版本再有效 30 秒（管理员）",
+ "cli.cmd.airctl.system": "系统分区：设置、CTL 服务",
  "cli.cmd.airctl.sshd": "sshd 配置",
  "cli.cmd.airctl.sshd.set": "设置允许名单内的 sshd 配置项（管理员）",
  "cli.cmd.airctl.sshd.show": "生效的 sshd 设置（允许名单内的项）",
@@ -197,6 +194,6 @@
  "cli.cmd.airctl.service.builtin.list": "airctl 自带的服务（CTL 服务、网关）及管理它们的命令",
  "cli.cmd.airctl.service.builtin": "airctl 自带的服务",
  "cli.cmd.airctl.system.settings": "系统分区的设置",
- "cli.cmd.airctl.system.settings.show": "守护进程与 CTL 服务的设置、链路密钥版本和可修改的设置（管理员）",
+ "cli.cmd.airctl.system.settings.show": "守护进程与 CTL 服务的设置、链路证书代次和可修改的设置（管理员）",
  "cli.cmd.airctl.system.settings.set": "修改一项运行时设置，立即生效（管理员）"
 }

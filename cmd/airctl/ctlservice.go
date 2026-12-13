@@ -18,7 +18,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 // ctlServiceCmd runs the CTL service (systemd runs it as its own account
@@ -38,9 +37,7 @@ func ctlServiceCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-			link, err := ctlserver.NewLink(cfg.Daemon, func(path string) (*keyring.Ring, error) {
-				return openKeys(ctx, path, uint32(os.Getgid()), linkKeyMode, log)
-			})
+			link, err := ctlserver.NewLink(cfg.Daemon)
 			if err != nil {
 				return err
 			}

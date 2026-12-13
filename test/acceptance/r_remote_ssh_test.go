@@ -122,7 +122,7 @@ func TestR_RemoteCLIOverSSHTunnel(t *testing.T) {
 	waitListening(t, "127.0.0.1:"+tunnelPort)
 
 	viaTunnel := func(args ...string) []string {
-		return append([]string{"--remote", "127.0.0.1:" + tunnelPort, "--link-key", remoteClientKey, "--link-cert", remoteClientCert,
+		return append([]string{"--remote", "127.0.0.1:" + tunnelPort, "--link-cert-key", remoteClientKey, "--link-cert", remoteClientCert,
 			"--session-file", remoteSession + ".ssh"}, args...)
 	}
 	if r := asIn("root", pw+"\n", viaTunnel("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {

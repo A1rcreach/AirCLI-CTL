@@ -1,13 +1,7 @@
 package api
 
-// Link key operations (the "system" group): each TCP link's key (see
-// LinkCTL, LinkRemote) is versioned and hot-reloaded; rotation keeps the
-// previous version valid for 30 seconds.
+// CTL service operations (the "system" group) and the TCP link's names.
 const (
-	// OpSystemLinkStatus shows a link key's versions and reload record.
-	OpSystemLinkStatus Op = "system.link.status"
-	// OpSystemLinkRotate writes a link key's next version.
-	OpSystemLinkRotate Op = "system.link.rotate"
 	// OpSystemCTLRestart restarts the CTL service: the receipt (a
 	// committed journal operation) is the reply; the restart follows it.
 	OpSystemCTLRestart Op = "system.ctl.restart"
@@ -20,27 +14,6 @@ const (
 	// without a next key it answers success.
 	OpSystemCTLRekeyPromote Op = "system.ctl.rekey.promote"
 )
-
-// LinkReload is one hot reload of the link key.
-type LinkReload struct {
-	At      int64  `json:"at"`
-	Version int    `json:"version"`
-	Error   string `json:"error,omitempty"`
-}
-
-// LinkStatusResult is the link key as the daemon holds it.
-type LinkStatusResult struct {
-	Current       int          `json:"current"`
-	Previous      int          `json:"previous"`
-	PreviousUntil int64        `json:"previous_until"`
-	Reloads       []LinkReload `json:"reloads"`
-}
-
-// LinkRotateResult names the version now in the key file.
-type LinkRotateResult struct {
-	OpID    string `json:"op_id"`
-	Version int    `json:"version"`
-}
 
 // Receipt is the receipt of a receipt-first operation (the restart of
 // the CTL service or the gateway, the gateway's uninstall): the work

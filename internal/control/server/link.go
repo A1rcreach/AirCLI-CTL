@@ -11,7 +11,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
@@ -21,7 +20,7 @@ import (
 type Link interface {
 	Dial() (*apiclient.Client, error)
 	// Private reports whether the link may carry secret plaintext (the
-	// unix socket; TCP with the shared secret may not).
+	// unix socket; TCP may not).
 	Private() bool
 }
 
@@ -34,31 +33,6 @@ func (l UnixLink) Dial() (*apiclient.Client, error) { return apiclient.Dial(l.So
 
 // Private is true: the kernel vouches for both ends.
 func (UnixLink) Private() bool { return true }
-
-// SharedSecretLink dials the daemon's loopback TCP link and presents the
-// current version of the hot-reloaded link key in the first frame. A
-// rotation takes effect for the next dial; open connections stay up.
-type SharedSecretLink struct {
-	Addr string
-	Keys *keyring.Ring
-}
-
-// Private is false: plaintext does not travel over TCP.
-func (SharedSecretLink) Private() bool { return false }
-
-// Dial connects and sends api.LinkHello.
-func (l SharedSecretLink) Dial() (*apiclient.Client, error) {
-	c, err := net.DialTimeout("tcp", l.Addr, 5*time.Second)
-	if err != nil {
-		return nil, &apiclient.UnavailableError{Err: err}
-	}
-	k := l.Keys.Current()
-	if err := api.WriteFrame(c, api.LinkHello{Version: k.Version, Proof: keyring.Proof(k)}); err != nil {
-		c.Close()
-		return nil, &apiclient.UnavailableError{Err: err}
-	}
-	return apiclient.Wrap(c), nil
-}
 
 // MutualTLSLink dials the daemon over TLS 1.3 with the client bundle the
 // daemon's link CA issued (read again for every connection, so a
@@ -92,21 +66,13 @@ func (l MutualTLSLink) Dial() (*apiclient.Client, error) {
 	return apiclient.Wrap(c), nil
 }
 
-// NewLink builds the link the configuration selects (factory); open loads
-// the link key file (with its owner/mode policy and inotify watch).
-func NewLink(c LinkConfig, open func(path string) (*keyring.Ring, error)) (Link, error) {
+// NewLink builds the link the configuration selects (factory).
+func NewLink(c LinkConfig) (Link, error) {
 	switch c.Mode {
 	case ModeUnix:
 		return UnixLink{Socket: c.Socket}, nil
 	case ModeTCP:
-		if c.Trust == TrustMutualTLS {
-			return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile}, nil
-		}
-		r, err := open(c.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("daemon.key_file: %w", err)
-		}
-		return SharedSecretLink{Addr: c.Addr, Keys: r}, nil
+		return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile}, nil
 	}
 	return nil, fmt.Errorf("daemon.mode %q", c.Mode)
 }

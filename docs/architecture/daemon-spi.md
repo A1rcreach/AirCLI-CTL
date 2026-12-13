@@ -20,7 +20,7 @@
 
 ```mermaid
 flowchart TD
-    CTL["CTL 服务<br/>（授权、业务数据、渲染）"] -->|链路：unix socket / TCP + 链路密钥 / 双向 TLS| ADM
+    CTL["CTL 服务<br/>（授权、业务数据、渲染）"] -->|链路：unix socket / TCP + 双向 TLS| ADM
     USER["本机非 root 用户<br/>airctl …"] -->|ctl.sock，SO_PEERCRED 识别账号| CTL
     ROOT["本机 root<br/>airctl …（机器侧请求、应急）"] -->|api.sock（0660 root:CTL 服务主组），SO_PEERCRED uid 0| ADM
     ADM["L5 链路准入<br/>internal/daemon"] --> DSP["L4.2 分派 app/dispatch<br/>解码 · 机器安全底线 · 幂等键"]
@@ -114,7 +114,6 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `Containers`、`ContainerMounts` | `Running`；`Mounts` | `host/docker` | 只读 |
 | `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
 | `Anchor` | `Write(AnchorRecord)`：把 exec_log 链头写进 journald | `host/journald` | — |
-| `LinkKeys` | `Status`、`FileVersion`、`Rotate`：链路密钥与链路证书文件 | `host/linkfiles` | `app/linkca` 用 |
 
 接口的完整签名和注释在 `internal/spi` 的源码里（`go doc ./internal/spi`）。
 
@@ -142,7 +141,6 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `host/docker` | `Containers` | |
 | `host/packages` | `Packages` | |
 | `host/journald` | `Anchor` | 锚的是 `exec_log` |
-| `host/linkfiles` | 链路密钥与链路证书文件 | 写入与热加载，由 `app/linkca` 使用 |
 | `host/sshkeygen` | 密钥对生成 | `ssh.keys.generate` 执行器用；私钥不出 root 目录 |
 
 `host` 只依赖 `spi`、`primitive/*`、`fault` 和 L0 `validate`；服务后端的集合是 `spi.BackendSet`。时钟和随机源（`primitive/clock`、`primitive/ids`）不是机器操作，不在 SPI 里。测试替身是 `testkit/hostfake`，和 `host` 跑同一套 `spi/spitest`。
@@ -287,7 +285,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | `gateway.base.remove` | 删网关基础 unit（只删 airctl 标识的，否则 `AIR-CONFLICT`）与启动配置（都备份），`DaemonReload` |
 | `state.*`（只读） | unit 状态、进程、端口、passwd、group、owned 列表与偏差、`fs_items` |
 | `events.fetch`、`events.ack` | 取发件箱，确认游标 |
-| `link.*` | 链路密钥轮换、链路证书签发与吊销（只有 `local-root` 能签发 CTL 服务自己的证书） |
+| `link.*` | 链路证书签发与吊销（只有 `local-root` 能签发 CTL 服务自己的证书） |
 
 #### 7.2.1 规划（未实现）：文件意图
 

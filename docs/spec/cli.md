@@ -132,10 +132,8 @@
 | `airctl status [flags]` | --watch | managed services and live state |
 | `airctl system ctl rekey [flags]` | --yes | rotate the CTL service's master key: a next key is sealed, the CTL service restarts, reseals every sealed record and makes the next key current (admin) |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
-| `airctl system link rotate LINK [flags]` | --yes | write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin) |
-| `airctl system link status LINK [flags]` |  | a link key's versions and hot-reload record; LINK is ctl or remote (admin) |
 | `airctl system settings set KEY VALUE [flags]` | --yes | change a run-time setting; it is in force at once (admin) |
-| `airctl system settings show [flags]` |  | the daemon's and the CTL service's settings, the link key versions and the settings you can change (admin) |
+| `airctl system settings show [flags]` |  | the daemon's and the CTL service's settings, the links' certificate generations and the settings you can change (admin) |
 | `airctl user create NAME [flags]` | --kind --yes | create a login user (admin) |
 | `airctl user delete NAME [flags]` | --yes | delete user and home (admin) |
 | `airctl user disable NAME [flags]` | --yes | disable login (admin) |

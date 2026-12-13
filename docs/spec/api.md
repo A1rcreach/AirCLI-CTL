@@ -6,7 +6,7 @@
 
 - 守护进程：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<CTL 服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由 `airctld.socket` 激活，`airctld.service` 常驻（`Accept=no`，`Type=notify`）。只有 root（机器侧请求）与 CTL 服务能连，其他用户得到 EACCES。
 - CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`audit.authz.`/`notify.`/`system.settings.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
-- 远程 CLI 入口在 CTL 服务（`remote_cli` 段：回环监听、链路密钥 `root:<CTL 组> 0640`、会话有效期）。
+- 远程 CLI 入口在 CTL 服务（`remote_cli` 段：监听地址、入口证书包 `root:<CTL 组> 0640`、会话有效期；准入是双向 TLS）。
 - 身份：两个进程都对每条连接取 `SO_PEERCRED`（uid、gid、pid）。CTL 服务按 uid 认出账号；守护进程只认本机 root 与 CTL 服务（链路），账号请求的身份与授权结果由 CTL 带来（`acting`）。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
 - 一条连接可发多条请求，串行处理；空闲 60 秒关闭；每个 uid 同时最多 16 条连接。
@@ -79,8 +79,6 @@
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
 | `system.health` | public-read |  | `{}` |
-| `system.link.rotate` | admin-only | 写（journal） | `{link}` |
-| `system.link.status` | admin-only |  | `{link}` |
 | `system.remote.certs` | link-only |  | `{}` |
 | `system.remote.verify` | link-only |  | `{serial, common_name}` |
 <!-- ops:end -->

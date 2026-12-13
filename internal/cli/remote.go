@@ -13,7 +13,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 	"github.com/spf13/cobra"
 )
@@ -22,15 +21,13 @@ import (
 const ViaRemote = "cli-remote"
 
 // remote is how this CLI reaches a CTL service on another host: its
-// remote CLI entry, the credential that admits the connection and the
-// file holding the session token of the account signed in with "identity
-// login". The credential is the shared link key file (the entry is on
-// loopback, reached through an SSH tunnel) or, with certFile, mutual TLS:
-// the certificate the link CA issued (certificate, then CA certificate)
-// and the private key that never left this host. Key files are the
-// caller's, mode 0600.
+// remote CLI entry, the mutual TLS credential that admits the connection
+// and the file holding the session token of the account signed in with
+// "identity login". The credential is the certificate the link CA issued
+// (certificate, then CA certificate) and the private key that never left
+// this host; the key file is the caller's, mode 0600.
 type remote struct {
-	addr, keyFile, certFile, sessionFile string
+	addr, certFile, certKeyFile, sessionFile string
 }
 
 func (r remote) on() bool { return r.addr != "" }
@@ -43,31 +40,13 @@ func defaultSessionFile() string {
 	return ""
 }
 
-// dial connects to the remote entry: mutual TLS with a certificate, or
-// the current version of the link key in the first frame.
+// dial connects to the remote entry with mutual TLS 1.3 and verifies it by
+// its name (api.RemoteServerName) against the CA in the certificate file.
 func (r remote) dial() (*apiclient.Client, error) {
-	if r.keyFile == "" {
-		return nil, usagef("--remote needs --link-key (or AIRCTL_LINK_KEY)")
+	if r.certFile == "" || r.certKeyFile == "" {
+		return nil, usagef("--remote needs --link-cert and --link-cert-key (or AIRCTL_LINK_CERT and AIRCTL_LINK_CERT_KEY)")
 	}
-	if r.certFile != "" {
-		return r.dialTLS()
-	}
-	// the client only presents the current version: the grace period
-	// (the only use of the clock) is the daemon's
-	ring, err := keyring.Open(r.keyFile, keyring.Policy{UID: uint32(os.Getuid()), GID: -1, Mode: 0o600}, func() time.Time { return time.Time{} })
-	if err != nil {
-		return nil, err
-	}
-	c, err := net.DialTimeout("tcp", r.addr, 5*time.Second)
-	if err != nil {
-		return nil, &apiclient.UnavailableError{Err: err}
-	}
-	k := ring.Current()
-	if err := api.WriteFrame(c, api.LinkHello{Version: k.Version, Proof: keyring.Proof(k)}); err != nil {
-		c.Close()
-		return nil, &apiclient.UnavailableError{Err: err}
-	}
-	return apiclient.Wrap(c), nil
+	return r.dialTLS()
 }
 
 // token reads the stored session token ("" if none).
@@ -178,10 +157,9 @@ func (e *env) logout() *cobra.Command {
 		}}
 }
 
-// dialTLS connects with mutual TLS 1.3 and verifies the entry by its
-// name (api.RemoteServerName) against the CA in the certificate file.
+// dialTLS builds the client credential and dials.
 func (r remote) dialTLS() (*apiclient.Client, error) {
-	der, err := readOwnKey(r.keyFile)
+	der, err := readOwnKey(r.certKeyFile)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +173,7 @@ func (r remote) dialTLS() (*apiclient.Client, error) {
 	cfg, err := tlsbundle.ClientConfig(bundle, api.RemoteServerName)
 	clear(bundle)
 	if err != nil {
-		return nil, fmt.Errorf("--link-cert %s with --link-key: %w", r.certFile, err)
+		return nil, fmt.Errorf("--link-cert %s with --link-cert-key: %w", r.certFile, err)
 	}
 	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", r.addr, cfg)
 	if err != nil {

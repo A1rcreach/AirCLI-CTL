@@ -109,8 +109,8 @@ func setup() {
 			"args": []string{"run", "--config", gwConfig, "--adapter", "caddyfile"}, "runtime_dir": gwRuntime, "user": gwUser},
 		"placement": map[string]any{"root": gwPlaced, "user": gwUser},
 		"web": map[string]any{"delegate_user": linkUser,
-			"link": map[string]any{"mode": "tcp", "listen": linkListen, "trust": "mutual_tls", "cert_file": linkBundle}}}
-	cfg["remote_cli"] = map[string]any{"trust": "mutual_tls", "cert_file": remoteBundle}
+			"link": map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle}}}
+	cfg["remote_cli"] = map[string]any{"cert_file": remoteBundle}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o600); err != nil {
 		panic(err)

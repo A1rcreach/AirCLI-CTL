@@ -2,19 +2,14 @@ package server
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 type sent struct {
@@ -164,53 +159,16 @@ func TestErrorMapping(t *testing.T) {
 	}
 }
 
-// The shared-secret link presents the current key version and its proof
-// (hex) in its first frame, and the next version after a reload.
-func TestSharedSecretLinkPresentsProof(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// The link the configuration selects: api.sock for mode unix, mutual TLS
+// for mode tcp, nothing for another mode.
+func TestNewLink(t *testing.T) {
+	if l, err := NewLink(LinkConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}); err != nil || !l.Private() {
+		t.Errorf("unix link: %v %v", l, err)
 	}
-	defer l.Close()
-	secret := []byte("0123456789abcdef0123456789abcdef")
-	path := t.TempDir() + "/link.key"
-	uid, gid := os.Getuid(), os.Getgid()
-	if err := keyring.Write(path, keyring.Key{Version: 4, Secret: secret}, uid, gid, 0o640); err != nil {
-		t.Fatal(err)
+	if l, err := NewLink(LinkConfig{Mode: ModeTCP, Addr: "10.0.0.5:7443", CertFile: "/etc/airctl/link.pem"}); err != nil || l.Private() {
+		t.Errorf("tcp link: %v %v", l, err)
 	}
-	got := make(chan api.LinkHello, 1)
-	go func() {
-		c, err := l.Accept()
-		if err != nil {
-			got <- api.LinkHello{}
-			return
-		}
-		defer c.Close()
-		raw, _ := api.ReadFrame(c)
-		var h api.LinkHello
-		_ = api.DecodeStrict(raw, &h)
-		got <- h
-	}()
-	open := func(p string) (*keyring.Ring, error) {
-		return keyring.Open(p, keyring.Policy{UID: uint32(uid), GID: int64(gid), Mode: 0o640}, func() time.Time { return time.Unix(0, 0) })
-	}
-	link, err := NewLink(LinkConfig{Mode: ModeTCP, Addr: l.Addr().String(), Trust: TrustSharedSecret, KeyFile: path}, open)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := link.Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	if h := <-got; h.Version != 4 || h.Proof != hex.EncodeToString(secret) {
-		t.Errorf("hello version %d, proof matches %v", h.Version, h.Proof == hex.EncodeToString(secret))
-	}
-	_ = os.Chmod(path, 0o644)
-	if _, err := NewLink(LinkConfig{Mode: ModeTCP, KeyFile: path}, open); err == nil {
-		t.Error("a world-readable key file was accepted")
-	}
-	if l, _ := NewLink(LinkConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}, nil); l == nil {
-		t.Error("unix link")
+	if _, err := NewLink(LinkConfig{Mode: "pipe"}); err == nil {
+		t.Error("an unknown mode was accepted")
 	}
 }

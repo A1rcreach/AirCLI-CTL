@@ -51,9 +51,9 @@
 | 浏览器 | 网关（Caddy）→ CTL 服务 HTTP | 会话 cookie → 账号 |
 | 外部服务 | 网关 → CTL 服务 `/api/op/*`（Bearer OIDC 访问令牌） | `sub` → 账号 |
 | 本机非 root CLI | CTL 服务的 unix socket（`/run/airctl-ctl/ctl.sock`，CTL 服务的运行目录，0666） | SO_PEERCRED uid → 绑定的账号；未绑定的 uid 拒绝 |
-| 远程 CLI | SSH 隧道 → CTL 服务的回环 TCP 监听（独立链路密钥）→ `identity login` 换会话令牌 | 会话令牌 → 账号 |
+| 远程 CLI | CTL 服务的 TCP 监听（双向 TLS，客户端证书由链路 CA 签发）→ `identity login` 换会话令牌 | 会话令牌 → 账号 |
 | 本机 root CLI | 业务命令同样经 CTL 服务 socket（root 固定映射为 `admin`）；应急命令 `airctl admin …` 直连守护进程 `api.sock` | 业务侧：`admin`；应急侧：`local-root` |
-| CTL 服务 | 链路：`api.sock`（SO_PEERCRED 认 CTL 服务账号）或回环 TCP + 链路密钥，证书模块完成后加双向 TLS | `ctl-link` |
+| CTL 服务 | 链路：`api.sock`（SO_PEERCRED 认 CTL 服务账号）或 TCP + 双向 TLS | `ctl-link` |
 
 `api.sock` 的权限从 0666 收紧为 0660（属主 root，属组为 CTL 服务账号的主组）：除 root 和 CTL 服务以外，本机任何进程都连不上守护进程。
 
@@ -76,7 +76,7 @@
 | `fs_items` | 由 `monitor_items` 改名 | 文件系统扫描快照条目 |
 | `fs_scans` | 由 `monitor_scans` 改名 | 扫描记录 |
 
-不存在的东西：没有 `originals` 表（厂商 unit 从不改动，见第 6 章）；`authorized_keys` 用带标记的托管块（owned `ssh-segment`），不存整份文件；链路密钥和链路 CA 是文件，不进库。
+不存在的东西：没有 `originals` 表（厂商 unit 从不改动，见第 6 章）；`authorized_keys` 用带标记的托管块（owned `ssh-segment`），不存整份文件；链路 CA 是文件，不进库。
 
 ### 2.2 现有 28 张表逐一归属
 
@@ -253,7 +253,6 @@
 
 - 系统设置 `identity.oidc.rotation_grace_seconds`：默认 600（10 分钟），最小 60（1 分钟），最大 86400。宽限期不落库：旧密钥按“换下时刻 + 当前设置值”判断是否仍可验证。
 - 存在 CTL 服务的 `settings` 表，与 `airctl system settings` 同一套；改动即时生效，不重启：清扫与 JWKS 每次都读当前设置（读事务内），不在启动时缓存。
-- 链路密钥热加载的 30 秒宽限期**保持固定**（设计决定，见第 17 章 R-9）。
 
 ### 4.3 CTL 服务主密钥与 systemd-creds <a id="d4-3"></a>
 
@@ -453,7 +452,7 @@
 | 6 | 两档确认只用于网页，CLI 统一 y/N（`fc4b936`） | **用户当场确认** | [7.2](#d7) | `T-71`、`T-72` |
 | 7 | OIDC 签名只支持 EdDSA（`78dc737`） | **改为** EdDSA / ES256 / RS256 | [4.1](#d4-1) | `T-40` |
 | 8 | 旧签名密钥验证 10 分钟（硬编码） | **改为**可配：默认 10 分钟，最小 1 分钟，热生效 | [4.2](#d4-2) | `T-41` |
-| 9 | 远程 CLI 只监听回环，跨机器走 SSH 隧道（`fc4b936`） | **已放开**：`remote_cli.trust` 为 mutual_tls 时任意地址（远端自带私钥与证书请求，链路 CA 签发，CTL 经守护进程查吊销）；shared_secret 仍只回环 | [1](#d1)、[8.1](#d8) | `T-09`、`T-82` |
+| 9 | 远程 CLI 只监听回环，跨机器走 SSH 隧道（`fc4b936`） | **已放开**：任意地址，双向 TLS（远端自带私钥与证书请求，链路 CA 签发，CTL 经守护进程查吊销）；共享密钥准入已删除，认证只有 unix 的内核凭据与双向 TLS | [1](#d1)、[8.1](#d8) | `T-09`、`T-82` |
 | 10 | TOTP 密钥只靠数据库文件权限保护，5 次锁 15 分钟（`fe17636`） | **改为** systemd-creds 体系加密（4.3），锁定规则可配，提示模糊 | [4.4](#d4-4) | `T-50`～`T-52` |
 | 11 | 原生服务给最小底座 unit（`48d30ce`） | **纳入** systemd 三统一 | [6.1](#d6) | `T-60` |
 | 12 | 卸载收编服务总是重启（`48d30ce`、`5d10c47`） | **改为**勾选式确认是否重启 | [7.1](#d7) | `T-70` |
@@ -516,7 +515,7 @@ flowchart TD
     M["机器：systemd（D-Bus）、/etc、/aircreach、passwd、Caddy 管理 socket"]
 
     BR -->|HTTPS| GW --> HTTP
-    RCLI -->|回环 TCP + 链路密钥| HTTP
+    RCLI -->|TCP + 双向 TLS| HTTP
     LCLI -->|ctl.sock，SO_PEERCRED| HTTP
     HTTP --> AUTHN --> AUTHZ --> AUD --> BIZ --> RND
     BIZ --- CDB
@@ -560,7 +559,7 @@ flowchart TD
 | `T-06` 数据面协调层 | D-2、D-8 | `internal/app/journal` → `app/oplog`；`app/reconcile` → `app/owned`；`app/event` → `app/outbox`；新增 `app/execlog`、`app/fswatch`（由 `app/monitor` 的扫描部分来） | 旧包名不留 | 崩溃套件 `test/acceptance/zz_crash_test.go` 在 harness 中全绿；新增 `TestOwnedCommitSameTx` |
 | `T-07` 发件箱与取件游标 | D-2、第 9 章 | `app/outbox`；`internal/control/app/feed`（读取器，新增）、`internal/control/app/events`（合并事件流，新增）；意图 `events.fetch`、`events.ack`；CTL 业务事件出口（新增）：业务语义的事件（如 `sshd.set`）由 CTL 在业务操作提交后从自己的事件出口发出，守护进程只发机器事件（`plan.apply` 等），`system.events` 与 `airctl events --follow` 合并两路；sshd 是第一个用例（搬到 CTL 后守护进程不再发 `sshd.set`，目前没有通知规则、事件订阅或网页入口按这个名字用它，只有 `events` 的输出少了这一种） | `app/event` 的进程内总线跨模块订阅 | 新增 `TestOutboxCursorResume`（CTL 服务重启后从游标补取、不重复不丢）；新增 `TestCTLBusinessEventAfterCommit`（sshd set 提交后出现 `sshd.set` 业务事件，失败或回滚时没有） |
 | `T-08` 入口与调用方 | 条目 1、4、5；D-1a | `internal/daemon/transport.go`、`admission*.go`；`internal/control/server` 新增 `ctl.sock`；`internal/cli/root.go` 选择连接；`internal/app/install/units.go` 的 socket 权限 | `api.sock` 0666 与“任意本地用户直连守护进程”的路径；守护进程侧按 uid 找账号的代码 | 已完成（第①步）：`TestBuiltinCallers`（守护进程只认 root 与 CTL 链路）；`TestCTLSockUnboundUIDRejected`（决定 5）；`TestResolve`（root 映射为 admin、不是账号，不能建名为 root 的账号，因而不能网页登录，决定 4）；`TestInstallSocketGroup`（api.sock 属组取 CTL 账号实际主组）；harness `TestCTLServiceAPISocketPrivate`（0660 root:主组，非 root 得到 EACCES） |
-| `T-09` 远程 CLI 迁到控制面 | 条目 9 | `internal/cli/remote.go`、`internal/app/install/config.go` 的 `RemoteCLIConfig` → CTL 服务配置 `remote_cli`；`internal/adapter/linkkey` 的远程密钥部分 | 守护进程的 `remote_cli` 监听与配置段 | 监听地址非回环时 CTL 服务拒绝启动（测试 `TestRemoteListenLoopbackOnly`）；harness：经 SSH 隧道登录、执行一次读操作（`TestR_RemoteCLIOverSSHTunnel`，验收表 R-CLI-SSH） |
+| `T-09` 远程 CLI 迁到控制面 | 条目 9 | `internal/cli/remote.go`、`internal/app/install/config.go` 的 `RemoteCLIConfig` → CTL 服务配置 `remote_cli`；共享密钥准入（已删除） | 守护进程的 `remote_cli` 监听与配置段 | harness：经 SSH 隧道登录、执行一次读操作（`TestR_RemoteCLIOverSSHTunnel`，验收表 R-CLI-SSH） |
 | `T-10` 删除 `airctl ui` | D-1 | `internal/webui`、`internal/cli/commands.go` 中 `ui` 命令 | 整个包与命令 | `rg -n 'webui' internal cmd` 为空 |
 | `T-11` 配置拆分 | D-1 | `internal/app/install/config.go`（守护进程 `/etc/airctl/config.json` 只留机器侧字段）、`internal/ctlservice/config.go` → `internal/control/server/config.go`（`/etc/airctl/ctl-service.json` 收入 `web.*`、`remote_cli`、OIDC） | 守护进程配置里的 `web` 业务字段、`notify_channels` | `TestParseConfigStrict`、`TestConfigValidate` 按新字段改写；旧字段出现即报未知字段 |
 | `T-12` 守护进程 `exec_log` 失败即拒绝 | D-14 | `internal/app/dispatch/dispatch.go`、`app/execlog`、`internal/adapter/journald` → 锚 `exec_log` | `dispatch.Recorder` 与“AUDIT WRITE FAILED 只记日志”的分支 | 新增 `TestExecLogFailureRefusesAll`（写和 `state.*` 读都不执行处理器）；悬空意图启动补结果的测试 |
@@ -681,7 +680,7 @@ flowchart TD
   - 只记密文摘要：owned 摘要、步骤结果、`expect` 比较都用密文的 sha256（secret 版本文件已按此登记为 owned `cred-file`，见 15.15）。
   - 恢复不需要明文：撤销步骤是删除新密文或恢复旧密文文件，回滚和崩溃恢复都不用明文。
   - inline 结果不明（链路断开、CTL 服务在发出 plan 后重启）：不重发；CTL 服务用 `plan.query` 查键，未提交或查不到就把业务请求结算为 `interrupted`，由调用方重试；CTL 服务内存里不保留明文（请求结束即丢弃）。
-  - 链路要求（已执行，见 15.15）：带明文的 plan 只走本机 unix socket + peercred（`ctl-link`）；TCP + shared_secret 一律以 `AIR-UNSAFE` 拒绝——CTL 服务发送前拒绝（`Link.Private`），守护进程收到时再拒绝（`Peer.TCP`）。双向 TLS 还没实现，cert 模块实现后再加进放行条件。
+  - 链路要求（已执行，见 15.15）：带明文的 plan 只走本机 unix socket + peercred（`ctl-link`）；任何 TCP 链路（双向 TLS）一律以 `AIR-UNSAFE` 拒绝——CTL 服务发送前拒绝（`Link.Private`），守护进程收到时再拒绝（`Peer.TCP`）。
   - 测试：明文扫描测试——在 planned/prepared/applied 各崩溃点跑一次 inline 封存，扫描 `airctl.db`、`ctl.db`、journal、日志与审计，找不到明文字节；generate 来源同样扫描主密钥明文。
   - 归属：generate → `T-42`；inline 由 secret 批次以 `secret.version.seal` 先实现（15.15）。站点证书私钥不用 inline 来源：手工导入走专门意图 `cert.key.import`，沿用同一套约束（D-13）。
 
@@ -714,7 +713,7 @@ flowchart TD
 - service lifecycle 改用 CTL 自己的数据：渲染时读 ctl.db 的当前版本推出路径，并把每个凭据投递的版本记进绑定（`Record.Delivered`）；install 记当前版本，uninstall 清空，重投递记新版本。
 - “版本仍在使用”两层判断：CTL 层 prune 只删没有任何绑定还在用的 retiring 版本，只剩在用版本时 `AIR-CONFLICT`；守护进程底线拒绝删除被任何 drop-in 引用的文件。rotate 在提交的同一个 ctl.db 事务里给每个绑定服务写一条持久的待重投递记录（`secret_redeliveries`），提交后唤醒服务模块的重投递循环，由它以内部主体 system:secret-rotation 把每条记录作为独立的 service.redeliver 请求分派（不在 rotate 请求里嵌套分派，Dispatch 拒绝嵌套）；每个服务的投递在记录新版本的同一事务里删掉它那条，没事可做的（已在当前版本、不再引用、审批不再覆盖）直接删掉。CTL 启动结算完后、每次轮换后和每 5 分钟兜底时补发剩下的记录（幂等）。重投递失败不算 rotate 失败，旧版本保持投递、prune 保留它，循环下一轮再投。测试：`TestSecretPruneKeepsVersionStillDelivered`（CTL 层）、`TestSecretRemoveRefusedWhileReferenced`（守护进程层）。
 - 孤儿：seal 的撤销在写文件之前登记，回滚删掉新文件，所以启动清扫和 `secret.orphan_removed` 删除。
-- 15.12 的 inline 约束已执行：带明文的 plan（`Plan.CarriesPlaintext`，即含 secret.version.seal）只在 unix 链路上接受。CTL 服务在 TCP + shared_secret 链路上发送前以 `AIR-UNSAFE` 拒绝（`TestPlaintextNotSentOverTCP`）；守护进程把经 shared_secret 准入的连接标为 `Peer.TCP`，在分派处以 `AIR-UNSAFE` 拒绝并审计（`TestPlaintextRefusedOverTCPLink`，文件和记录都不留）。双向 TLS 随 cert 模块再加进放行条件。harness 的 CTL 服务改走 api.sock（unix）；守护进程仍开 TCP 链路，链路密钥用例照旧直接拨 TCP，不在上面发明文。
+- 15.12 的 inline 约束已执行：带明文的 plan（`Plan.CarriesPlaintext`，即含 secret.version.seal）只在 unix 链路上接受。CTL 服务在 TCP 链路上发送前以 `AIR-UNSAFE` 拒绝（`TestPlaintextNotSentOverTCP`）；守护进程把经 TCP 准入的连接标为 `Peer.TCP`，在分派处以 `AIR-UNSAFE` 拒绝并审计（`TestPlaintextRefusedOverTCPLink`，文件和记录都不留）。harness 的 CTL 服务改走 api.sock（unix）；守护进程仍开 TCP 链路，链路用例直接拨 TCP，不在上面发明文。
 - owned 密文摘要：seal 把版本文件登记为 owned `cred-file`，只记密文 sha256（不存内容），remove 让它出账（`TestSecretVersionOwnedDigest`）。
 - 崩溃覆盖：守护进程崩溃表两个 secret.version.* 意图各 planned/prepared/applied（直接对 crs），seal 用例在每个阶段扫描 airctl.db、ctl.db 与 journald 找不到明文；原四个 secret.* 守护进程用例移除（已不是守护进程操作），其中 secret.prune、secret.delete 原来的四个跳过随之消失——它们是只改库的守护进程操作，没有 prepared/applied 点；CTL 侧 `TestCR_CTLSecretCrash`（secret.set、secret.rotate）ctl.plan before/after/commit。
 - world `forward_test` 改用 `apt.install`（仍留在守护进程、需要转发授权）。
@@ -750,7 +749,7 @@ flowchart TD
 
 ### 15.19 T-09/T-11：配置拆分收尾与特权服务 <a id="t-09-11"></a>
 
-- 配置拆分（T-11）已在前几批完成：守护进程配置只有机器侧字段（`web` 段只剩委托账号、链路与 CTL unit，`remote_cli` 只剩守护进程轮换用的 `key_file`），`notify_channels`、OIDC、远程 CLI 监听都在 CTL 服务配置；旧字段按未知字段拒绝（`TestParseConfigStrict`）。远程 CLI 监听只许回环，新增 `TestRemoteListenLoopbackOnly`（T-09，harness `r_remote_test.go` 经回环登录与读操作）。
+- 配置拆分（T-11）已在前几批完成：守护进程配置只有机器侧字段（`web` 段只剩委托账号、链路与 CTL unit，`remote_cli` 只剩入口证书包 `cert_file`），`notify_channels`、OIDC、远程 CLI 监听都在 CTL 服务配置；旧字段按未知字段拒绝（`TestParseConfigStrict`）。远程 CLI 监听任意地址（T-09，harness `r_remote_test.go` 经双向 TLS 登录与读操作）。
 - `privileged_services`：守护进程配置列出服务名（合法、不重复）；`/etc/airctl/config.json` 必须 root:root、组和他人无权限，否则拒绝启动（`TestLoadConfigRootOnly`；安装器与 harness 写 0600）。
 - 是否特权以注册表为准：`service.register` 只对列出的服务登记 root:root 时豁免 `CheckRunAs`；`unit.dropin.apply` 的 `Run` 先取该 unit 的注册，再按注册服务名调用 `machine.CheckDropIn(content, root, privileged)`，`Check` 没有注册表，按 unit 名预检。特权只放开 `User=root`/`Group=root`，白名单、加固项、ExecStart 位置、程序链封存与服务目录权限不变（`TestCheckDropInPrivileged`、`TestPrivilegedServiceRunsAsRoot`、`TestUnprivilegedServiceNotRoot`）。
 - 崩溃覆盖：没有新意图，也没有新的 journal 步骤（特权走的是 `service.register` 与 `unit.dropin.apply` 原有执行路径，两者三阶段崩溃用例已在 `TestCR_CrashRecoveryEveryWriteOp`）。
@@ -834,7 +833,6 @@ flowchart TD
 
 - 核对结果：三算法、按客户端算法签名、JWKS 与发现文档、按 `kid` 找密钥并核对 `alg`、按算法独立轮换、宽限期读取时计算，都已符合 4.1、4.2。改动的不符合处：设置键由 `oidc.key_grace_seconds` 改名为设计里的 `identity.oidc.rotation_grace_seconds`（不保留旧键）。
 - 令牌只带 `sub`：声明限于 `iss`、`sub`、`aud`、`exp`、`iat`、`client_id`、`scope`、`nonce`，测试逐个检查声明名。
-- 链路密钥的 30 秒宽限期固定为常量 `keyring.Grace`（`TestLinkGraceFixed30s`），不是设置项。
 - 测试：`TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRotateOneAlgOnly`、`TestGraceHotReload`（app/identity）；`TestRejectAlgMismatchAndNone`（domain：`none`、HS256、缺 `alg`、头里换成另两种算法都拒绝）；`TestGraceDefault600Min60`（domain/setting）；harness `TestI_OIDCEachAlg`（三种算法各签发一次，头里的 `kid` 在 JWKS 中且算法一致，CTL 服务接受令牌）。
 
 ### 15.30 主密钥接口（T-42）
@@ -897,7 +895,6 @@ graph LR
 | R-6 | 审计“两层都失败即拒绝”是否包含读 | 包含：两层对读和写都失败即拒绝（修改 daemon-spi.md 第 6.2 节） | 8.2 / `T-12`、`T-13` |
 | R-7 | 自定义角色能否包含仅管理员操作 | 不能：`AdminOnly` 只属于 `admin`；链路专用的 `LinkOnly` 不进任何角色 | 3.4 / `T-29` |
 | R-8 | 升级新默认时 `user` 从未改过，是否自动跟随 | 不跟随，一律只提示（可一键 `reset`） | 3.6 / `T-23` |
-| R-9 | 链路密钥 30 秒宽限期要不要可配 | 保持固定 30 秒 | 4.2 |
 | R-10 | 卸载重启勾选框默认值；非交互 CLI | 默认不勾；非交互且未给 `--restart`/`--no-restart` 时报错 | 7.1 / `T-70` |
 | R-11 | `users`、`groups`、`drift_state`、`settings` 的归属 | `users`/`groups` 拆为守护进程 owned + CTL 服务 `host_users`/`host_groups`；`drift_state` 删除；`settings` 归 CTL 服务 | 2.2 / `T-02`、`T-03` |
 | R-12 | 远程 CLI 监听放哪 | 移到 CTL 服务（由它认证账号），仍只监听回环 | 1 / `T-09` |

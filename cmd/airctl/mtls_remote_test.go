@@ -68,14 +68,6 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 
 	adm := ctlserver.TLSAdmission{Bundle: bundle, Now: time.Now, Timeout: time.Second,
 		Verify: func(_ context.Context, serial, cn string) (string, error) { return ca.VerifyRemote(serial, cn) }}
-	l, err := ctlserver.ListenRemote("0.0.0.0:0", adm)
-	if err != nil {
-		t.Fatalf("mutual TLS on a non-loopback address: %v", err)
-	}
-	l.Close()
-	if _, err := ctlserver.ListenRemote("0.0.0.0:0", ctlserver.HelloAdmission{}); err == nil {
-		t.Fatal("the shared secret on a non-loopback address")
-	}
 	admit := func(cfg *tls.Config) error {
 		srv, cli := net.Pipe()
 		defer srv.Close()

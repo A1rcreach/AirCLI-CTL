@@ -81,58 +81,34 @@ func linkAlive(c *apiclient.Client) bool {
 	return c.Call(api.OpAccessClasses, api.Empty{}, &out) == nil
 }
 
-func linkCurrent(t *testing.T) api.LinkStatusResult {
-	var st api.LinkStatusResult
-	r := ok(t, "adm1", "system", "link", "status", "ctl")
-	if err := json.Unmarshal([]byte(r.Out), &st); err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	return st
-}
-
-// Rotation of the mutual TLS link without restart or disconnect: the
-// daemon issues the next certificate into the bundle (root:<CTL group>
-// 0640) and revokes the one before at once; an established connection
-// keeps working, a new connection with the old bundle is refused and one
-// with the new bundle admitted. A bundle without its certificate is
-// refused.
-func TestS_LinkCertRotationWithoutDisconnect(t *testing.T) {
-	deny(t, api.CodeDenied, "alice", "system", "link", "rotate", "ctl", "--yes")
-	before := linkCurrent(t).Current
-	oldBundle := readBundle(t)
-	old, alive := linkDial(t, oldBundle)
-	if !alive {
-		t.Fatal("current certificate refused")
-	}
-	defer old.Close()
-	ok(t, "adm1", "system", "link", "rotate", "ctl", "--yes")
-	if cur := linkCurrent(t).Current; cur != before+1 {
-		t.Fatalf("generation %d after %d", cur, before)
-	}
-	newBundle := readBundle(t)
-	if bytes.Equal(oldBundle, newBundle) {
-		t.Fatal("the bundle did not change")
-	}
+// The mutual TLS link's credential: the bundle the daemon's link CA
+// issued is root:<CTL group> 0640 and admitted; the key alone, without
+// its certificate, is no credential.
+func TestS_LinkBundleAdmission(t *testing.T) {
+	bundle := readBundle(t)
 	fi, err := os.Stat(linkBundle)
 	if err != nil || fi.Mode().Perm() != 0o640 || fi.Sys().(*syscall.Stat_t).Uid != 0 || int(fi.Sys().(*syscall.Stat_t).Gid) != linkGID() {
 		t.Fatalf("bundle %v %v", fi.Mode(), err)
 	}
-	if !linkAlive(old) {
-		t.Fatal("established connection dropped by the rotation")
-	}
-	if c, alive := linkDial(t, oldBundle); alive {
-		c.Close()
-		t.Fatal("the revoked certificate admitted")
-	}
-	c, alive := linkDial(t, newBundle)
+	c, alive := linkDial(t, bundle)
 	if !alive {
-		t.Fatal("the new certificate refused")
+		t.Fatal("the current certificate refused")
 	}
 	c.Close()
-	// the key alone, without a certificate, is no credential
-	cut := newBundle[bytes.Index(newBundle, []byte("-----BEGIN EC PRIVATE KEY")):]
+	cut := bundle[bytes.Index(bundle, []byte("-----BEGIN EC PRIVATE KEY")):]
 	if _, err := tlsbundle.ClientConfig(cut, api.LinkServerName); err == nil {
 		t.Fatal("a bundle without the client certificate accepted")
+	}
+}
+
+// The System section lists both TCP links with their certificate
+// generation, to administrators only.
+func TestS_SystemSettingsListLinks(t *testing.T) {
+	deny(t, api.CodeDenied, "bob", "system", "settings", "show")
+	s := decode[api.SystemSettingsResult](t, ok(t, "adm1", "system", "settings", "show"))
+	if s.CTL.RemoteCLIListen != remoteListen || !s.CTL.Configured || s.Daemon.CTLUnit != ctlServiceUnit || len(s.Links) != 2 ||
+		s.Links[0].Link != api.LinkCTL || s.Links[1].Link != api.LinkRemote || s.Links[0].Current < 1 || s.Links[1].Current < 1 {
+		t.Fatalf("system settings %+v", s)
 	}
 }
 

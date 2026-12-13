@@ -89,10 +89,7 @@
  "cli.cmd.airctl.gateway.site.set": "create or replace a gateway site (admin)",
  "cli.cmd.airctl.gateway.site.delete": "delete a gateway site (admin)",
  "cli.cmd.airctl.gateway.apply": "render, validate and install the gateway configuration, then reload the gateway (admin)",
- "cli.cmd.airctl.system": "the System section: settings, link keys, CTL service",
- "cli.cmd.airctl.system.link": "the TCP links' keys (ctl, remote)",
- "cli.cmd.airctl.system.link.status": "a link key's versions and hot-reload record; LINK is ctl or remote (admin)",
- "cli.cmd.airctl.system.link.rotate": "write a link key's next version (LINK: ctl or remote); both ends hot-reload it, the previous version stays valid for 30s (admin)",
+ "cli.cmd.airctl.system": "the System section: settings, CTL service",
  "cli.cmd.airctl.sshd": "sshd configuration",
  "cli.cmd.airctl.sshd.set": "set an allow-listed sshd key (admin)",
  "cli.cmd.airctl.sshd.show": "effective sshd settings (allow-listed keys)",
@@ -197,6 +194,6 @@
  "cli.cmd.airctl.service.builtin.list": "airctl's own services (CTL service, gateway) and the commands that manage them",
  "cli.cmd.airctl.service.builtin": "airctl's own services",
  "cli.cmd.airctl.system.settings": "the System section's settings",
- "cli.cmd.airctl.system.settings.show": "the daemon's and the CTL service's settings, the link key versions and the settings you can change (admin)",
+ "cli.cmd.airctl.system.settings.show": "the daemon's and the CTL service's settings, the links' certificate generations and the settings you can change (admin)",
  "cli.cmd.airctl.system.settings.set": "change a run-time setting; it is in force at once (admin)"
 }

@@ -285,11 +285,9 @@ var Ops = map[Op]Spec{
 	OpGatewayUninstall:  {New: p[Empty]()},
 	OpGatewayInstall:    {New: p[Empty]()},
 
-	OpSystemLinkStatus:      {New: p[LinkParams]()},
 	OpSystemCTLRestart:      {New: p[Empty](), Confirm: ConfirmHold},
 	OpSystemCTLRekey:        {New: p[Empty](), Confirm: ConfirmHold},
 	OpSystemCTLRekeyPromote: {New: p[Empty]()},
-	OpSystemLinkRotate:      {New: p[LinkParams](), Confirm: ConfirmHold},
 	OpSystemSettingsShow:    {New: p[Empty]()},
 	OpSystemSettingsSet:     {New: p[SettingSetParams]()},
 	OpSystemDaemonSettings:  {New: p[Empty]()},

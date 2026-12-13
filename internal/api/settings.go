@@ -3,14 +3,14 @@ package api
 // The System section's settings (app/settings).
 const (
 	// OpSystemSettingsShow shows the daemon's and the CTL service's
-	// configured settings as the daemon runs them, the link keys and the
+	// configured settings as the daemon runs them, the links' certificate generations and the
 	// settings an administrator can change at run time.
 	OpSystemSettingsShow Op = "system.settings.show"
 	// OpSystemSettingsSet changes one run-time setting; it takes effect at
 	// once, without a restart.
 	OpSystemSettingsSet Op = "system.settings.set"
 	// OpSystemDaemonSettings is the daemon's own part of the System
-	// section (its configured settings and link keys), read only; only
+	// section (its configured settings and link generations), read only; only
 	// the CTL service's link and local root may ask (settings.show merges
 	// it with the CTL service's part).
 	OpSystemDaemonSettings Op = "system.daemon.settings"
@@ -41,21 +41,15 @@ type SettingInfo struct {
 	UpdatedAt int64  `json:"updated_at,omitempty"`
 }
 
-// Link names the TCP links whose keys system.link.status and
-// system.link.rotate manage: the CTL service's (web.link) and the remote
-// CLI's (remote_cli).
+// Link names the TCP links the daemon's link CA keeps a certificate for:
+// the CTL service's (web.link) and the remote CLI entry's (remote_cli).
 const (
 	LinkCTL    = "ctl"
 	LinkRemote = "remote"
 )
 
-// LinkParams names a link (LinkCTL or LinkRemote).
-type LinkParams struct {
-	Link string `json:"link"`
-}
-
 // SystemSettingsResult is the System section. It carries no key
-// material: key files are named only by their versions.
+// material: a link's certificate is named only by its generation.
 type SystemSettingsResult struct {
 	Daemon DaemonSettings `json:"daemon"`
 	CTL    CTLSettings    `json:"ctl"`
@@ -90,9 +84,8 @@ type CTLSettings struct {
 	RemoteCLISessionTTL int    `json:"remote_cli_session_ttl_seconds"`
 }
 
-// LinkSummary is one configured link's key versions.
+// LinkSummary is one configured link's current certificate generation.
 type LinkSummary struct {
-	Link     string `json:"link"`
-	Current  int    `json:"current"`
-	Previous int    `json:"previous"`
+	Link    string `json:"link"`
+	Current int    `json:"current"`
 }

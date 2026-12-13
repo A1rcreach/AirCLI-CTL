@@ -181,10 +181,3 @@ func DecodeStrict(raw []byte, dst any) error {
 	}
 	return nil
 }
-
-// LinkHello is the first frame on a TCP link: the key version the
-// presenting end holds and its proof (the hex of that version's secret).
-type LinkHello struct {
-	Version int    `json:"version"`
-	Proof   string `json:"proof"`
-}

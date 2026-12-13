@@ -22,7 +22,7 @@ import (
 type Site struct {
 	Name  string   `json:"name"`
 	Hosts []string `json:"hosts"`
-	// Cert names the site's certificate ("" = the gateway's default).
+	// Cert names the site's certificate ("" = none issued yet: the site is not served over https, only the ACME challenge on port 80).
 	Cert   string  `json:"cert"`
 	Routes []Route `json:"routes"`
 }

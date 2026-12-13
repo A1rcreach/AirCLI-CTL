@@ -18,7 +18,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\nctl.example.org {\n" +
+	want := "\nhttps://ctl.example.org {\n" +
 		"\ttls {$CREDENTIALS_DIRECTORY}/cert-ctl.crt {$CREDENTIALS_DIRECTORY}/cert-ctl.key\n" +
 		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
 		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
@@ -40,5 +40,37 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
 	if _, err := (Renderer{}).Render(cfg); err == nil {
 		t.Error("non-loopback CTL service address accepted")
+	}
+}
+
+// A site without a certificate (none issued yet) gets no https block: only
+// port 80 with the challenge prefix, everything else 503. Every https block
+// carries a tls line naming placed files, so Caddy never has a site it
+// would obtain a certificate for.
+func TestRenderSiteWithoutCertificate(t *testing.T) {
+	cfg := gateway.Config{Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"}, Sites: []gateway.Site{
+		{Name: "new", Hosts: []string{"new.example.org", "www.example.org"}, Routes: []gateway.Route{{Path: "/", Upstream: "127.0.0.1:3000"}}},
+		{Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl", Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}}},
+	}}
+	out, err := Renderer{}.Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\nhttp://new.example.org, http://www.example.org {\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
+		"\thandle {\n\t\trespond \"no certificate for this site yet\" 503\n\t}\n}\n"
+	if !strings.HasPrefix(string(out), want) {
+		t.Fatalf("render:\n%s\nwant prefix:\n%s", out, want)
+	}
+	if strings.Contains(string(out), "127.0.0.1:3000") || strings.Contains(string(out), "https://new.") {
+		t.Fatal("a site without a certificate is served")
+	}
+	blocks := strings.Split(string(out), "\n\n")
+	for _, bl := range blocks {
+		if strings.HasPrefix(strings.TrimSpace(bl), "https://") != strings.Contains(bl, "\ttls {$CREDENTIALS_DIRECTORY}/cert-") {
+			t.Errorf("block without its own certificate files:\n%s", bl)
+		}
+		if h := strings.TrimSpace(bl); h != "" && !strings.HasPrefix(h, "https://") && !strings.HasPrefix(h, "http://") {
+			t.Errorf("block without an explicit scheme:\n%s", bl)
+		}
 	}
 }

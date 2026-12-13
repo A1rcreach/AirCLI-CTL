@@ -43,7 +43,7 @@ type GatewayRoute struct {
 }
 
 // GatewaySite is one set of host names with its routes; Cert names the
-// site's certificate ("" = the gateway's default).
+// site's certificate ("" = none issued yet: the site is not served over https, only the ACME challenge on port 80).
 type GatewaySite struct {
 	Name   string         `json:"name"`
 	Hosts  []string       `json:"hosts"`

@@ -24,37 +24,45 @@ var _ port.GatewayRenderer = Renderer{}
 const ACMEChallengePath = "/.well-known/acme-challenge/"
 
 // Render translates the model into site blocks. The output is
-// deterministic (sites in the given order, routes longest prefix first). A
-// site's certificate files come from the certificate module through
-// systemd credentials.
+// deterministic (sites in the given order, routes longest prefix first).
+// Caddy never obtains a certificate itself (the composed global block
+// turns automatic HTTPS off): a site with a certificate gets an https
+// block whose tls line names the files the daemon places, and its port 80
+// block forwards the ACME challenge prefix to the CTL service and
+// redirects everything else to https; a site without one (not issued
+// yet) gets no https block at all, and its port 80 block forwards the
+// challenge prefix and answers everything else 503, so a first ACME order
+// can be validated and nothing is served in clear.
 func (Renderer) Render(c gateway.Config) ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
 	var b strings.Builder
 	for _, s := range c.Sites {
-		fmt.Fprintf(&b, "\n%s {\n", strings.Join(s.Hosts, ", "))
-		if s.Cert != "" {
-			fmt.Fprintf(&b, "\ttls {$CREDENTIALS_DIRECTORY}/cert-%s.crt {$CREDENTIALS_DIRECTORY}/cert-%s.key\n", s.Cert, s.Cert)
-		}
-		for i, rt := range s.Routes {
-			if rt.Path == "/" {
-				b.WriteString("\thandle {\n")
-			} else {
-				fmt.Fprintf(&b, "\t@r%d path %s %s/*\n\thandle @r%d {\n", i, rt.Path, rt.Path, i)
+		hosts := func(scheme string) string {
+			h := make([]string, len(s.Hosts))
+			for i, x := range s.Hosts {
+				h[i] = scheme + x
 			}
-			fmt.Fprintf(&b, "\t\treverse_proxy %s\n\t}\n", target(rt.Upstream, c.Console))
+			return strings.Join(h, ", ")
 		}
-		b.WriteString("}\n")
-		// port 80: only the ACME HTTP-01 prefix reaches the CTL service
-		// (it answers the tokens of orders in progress, 404 otherwise);
-		// everything else is redirected to https
-		hosts := make([]string, len(s.Hosts))
-		for i, h := range s.Hosts {
-			hosts[i] = "http://" + h
+		rest := "\t\trespond \"no certificate for this site yet\" 503\n"
+		if s.Cert != "" {
+			fmt.Fprintf(&b, "\n%s {\n", hosts("https://"))
+			fmt.Fprintf(&b, "\ttls {$CREDENTIALS_DIRECTORY}/cert-%s.crt {$CREDENTIALS_DIRECTORY}/cert-%s.key\n", s.Cert, s.Cert)
+			for i, rt := range s.Routes {
+				if rt.Path == "/" {
+					b.WriteString("\thandle {\n")
+				} else {
+					fmt.Fprintf(&b, "\t@r%d path %s %s/*\n\thandle @r%d {\n", i, rt.Path, rt.Path, i)
+				}
+				fmt.Fprintf(&b, "\t\treverse_proxy %s\n\t}\n", target(rt.Upstream, c.Console))
+			}
+			b.WriteString("}\n")
+			rest = "\t\tredir https://{host}{uri} permanent\n"
 		}
-		fmt.Fprintf(&b, "\n%s {\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n\t\tredir https://{host}{uri} permanent\n\t}\n}\n",
-			strings.Join(hosts, ", "), ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console))
+		fmt.Fprintf(&b, "\n%s {\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n%s\t}\n}\n",
+			hosts("http://"), ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console), rest)
 	}
 	return []byte(b.String()), nil
 }

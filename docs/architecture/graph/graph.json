@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 40,
-      "loc": 7987
+      "loc": 7997
     },
     {
       "level": 4,
@@ -257,12 +257,12 @@
       "group": "adapter",
       "module": "adapter/caddy",
       "doc": "Package caddy is the daemon's adapter for Caddy: it implements port.GatewayRuntime for the proxy.apply executor — it puts the fixed management endpoint in front of the site blocks the CTL service rendered and drives Caddy's admin API on its unix socket: POST /adapt checks a configuration, POST /load makes it live without a restart.",
-      "loc": 108,
-      "testLoc": 72,
+      "loc": 110,
+      "testLoc": 74,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 108
+          "loc": 110
         }
       ],
       "imports": 2,
@@ -1447,12 +1447,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy renders the gateway model into Caddyfile site blocks for the CTL service's gateway module (port.GatewayRenderer).",
-      "loc": 73,
-      "testLoc": 44,
+      "loc": 81,
+      "testLoc": 76,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 73
+          "loc": 81
         }
       ],
       "imports": 2,
@@ -5642,8 +5642,8 @@
   ],
   "stats": {
     "packages": 123,
-    "loc": 45717,
-    "testLoc": 15122,
+    "loc": 45727,
+    "testLoc": 15156,
     "edges": 517,
     "violations": 0,
     "unassigned": 0

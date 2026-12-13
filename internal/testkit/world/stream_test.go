@@ -2,7 +2,9 @@ package world
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
@@ -156,5 +158,45 @@ func TestEventsNewestFirstPaging(t *testing.T) {
 	}
 	if s := page(api.EventsParams{Since: all[len(all)-1].Seq, Limit: 2}); len(s) != 0 {
 		t.Fatalf("since the newest: %+v", s)
+	}
+}
+
+// system.events with follow, like journalctl -f, first sends the newest
+// Limit events (an empty first message for 0), then each later one.
+func TestEventsFollowNewestThenStream(t *testing.T) {
+	w := New(t)
+	for range 4 {
+		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
+		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "5"}, nil)
+	}
+	var all []api.Event
+	w.Must("bob", api.OpSystemEvents, api.EventsParams{Limit: 1000}, &all)
+	if len(all) < 4 {
+		t.Fatalf("only %d events", len(all))
+	}
+	decode := func(raw json.RawMessage) []api.Event {
+		t.Helper()
+		var evs []api.Event
+		if err := json.Unmarshal(raw, &evs); err != nil {
+			t.Fatal(err)
+		}
+		return evs
+	}
+	first, msgs, _ := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Limit: 3, Follow: true})
+	if b := decode(first); len(b) != 3 || b[0].Seq != all[len(all)-3].Seq || b[2].Seq != all[len(all)-1].Seq {
+		t.Fatalf("backlog: %+v", b)
+	}
+	quiet, _, _ := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
+	if b := decode(quiet); len(b) != 0 {
+		t.Fatalf("limit 0 sent a backlog: %+v", b)
+	}
+	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "6"}, nil)
+	select {
+	case raw := <-msgs:
+		if evs := decode(raw); len(evs) == 0 || evs[0].Seq <= all[len(all)-1].Seq {
+			t.Fatalf("after the backlog: %+v", evs)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no event after the backlog")
 	}
 }

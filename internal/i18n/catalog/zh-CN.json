@@ -14,7 +14,7 @@
  "cli.cmd.airctl.audit.exec.flush": "立即把未送出的 exec_log 记录写进 journald（管理员）",
  "cli.cmd.airctl.audit.exec.list": "守护进程执行审计的最近记录（管理员）",
  "cli.cmd.airctl.audit.exec.verify": "校验守护进程执行审计的哈希链（管理员）",
- "cli.cmd.airctl.events": "单元状态变化、漂移与操作事件：最新的 -n 条，按时间正序（--before SEQ 取更早一页；--follow 持续输出新事件）",
+ "cli.cmd.airctl.events": "单元状态变化、漂移与操作事件：最新的 -n 条，按时间正序（--before SEQ 取更早一页；--follow 先显示最新的 -n 条（默认 10）再持续输出新事件）",
  "cli.cmd.airctl.group": "用户组",
  "cli.cmd.airctl.group.add-member": "向 airctl 管理的组添加成员（管理员）",
  "cli.cmd.airctl.group.create": "创建用户组（管理员）",

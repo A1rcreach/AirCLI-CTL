@@ -53,7 +53,7 @@ func TestAuthzRevisionMovesWithEveryAuthzChange(t *testing.T) {
 func TestRevokedStreamDisconnects(t *testing.T) {
 	w := New(t)
 	installPlain(t, w, "web") // something for bob's stream to start with
-	_, done := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
+	_, _, done := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
 	// an unrelated authorization change keeps the stream
 	w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "other", Rules: []api.RoleRule{{Ops: []string{"user.list"}}}}, nil)
 	select {

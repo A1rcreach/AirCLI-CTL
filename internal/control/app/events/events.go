@@ -142,14 +142,29 @@ func (l *Log) list(ctx context.Context, read func(port.EventRepo) ([]port.Event,
 // events implements system.events (streams when follow=true).
 func (l *Log) events(c *module.Call) (any, error) {
 	p := c.Params.(*api.EventsParams)
-	limit := p.Limit
-	if limit <= 0 || limit > 1000 {
-		limit = 100
-	}
 	if !p.Follow {
+		limit := p.Limit
+		if limit <= 0 || limit > 1000 {
+			limit = 100
+		}
 		return l.list(c.Ctx, func(r port.EventRepo) ([]port.Event, error) { return r.LatestEvents(p.Since, p.Before, limit) })
 	}
+	// like journalctl -f: the newest Limit events first (none for 0),
+	// then every later one
+	limit := min(max(p.Limit, 0), 1000)
+	last, err := l.list(c.Ctx, func(r port.EventRepo) ([]port.Event, error) { return r.LatestEvents(p.Since, 0, max(limit, 1)) })
+	if err != nil {
+		return nil, err
+	}
 	seq := p.Since
+	if len(last) > 0 {
+		seq = last[len(last)-1].Seq
+	}
+	// the first message is sent at once, empty when there is no backlog:
+	// the follower knows the stream stands
+	if err := c.Emit(last[max(len(last)-limit, 0):]); err != nil {
+		return nil, err
+	}
 	for {
 		w := l.Changed()
 		es, err := l.since(c.Ctx, seq, 1000)

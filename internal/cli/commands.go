@@ -77,7 +77,7 @@ func (e *env) status() *cobra.Command {
 			}); err != nil || !watch {
 				return err
 			}
-			return e.follow(0)
+			return e.follow(0, 0)
 		}}
 	c.Flags().BoolVar(&watch, "watch", false, "then follow the event stream")
 	return c
@@ -97,13 +97,13 @@ func (e *env) printEvent(ev api.Event) {
 	fmt.Fprintf(e.out, "%d %s %-14s %-28s %s\n", ev.Seq, time.Unix(ev.TS, 0).Format(time.RFC3339), ev.Kind, ev.Subject, ev.Data)
 }
 
-func (e *env) follow(since int64) error {
+func (e *env) follow(since int64, limit int) error {
 	c, err := apiclient.Dial(e.socketFor(api.OpSystemEvents))
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	return c.Stream(api.OpSystemEvents, api.EventsParams{Since: since, Follow: true}, func(raw json.RawMessage, more bool) error {
+	return c.Stream(api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit, Follow: true}, func(raw json.RawMessage, more bool) error {
 		var evs []api.Event
 		if err := json.Unmarshal(raw, &evs); err != nil {
 			return err
@@ -119,10 +119,13 @@ func (e *env) events() *cobra.Command {
 	var since, before int64
 	var limit int
 	var follow bool
-	c := &cobra.Command{Use: "events", Short: "unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow streams new ones)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+	c := &cobra.Command{Use: "events", Short: "unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones)", Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
 			if follow {
-				return e.follow(since)
+				if !c.Flags().Changed("limit") {
+					limit = 10
+				}
+				return e.follow(since, limit)
 			}
 			var evs []api.Event
 			return e.call(api.OpSystemEvents, api.EventsParams{Since: since, Before: before, Limit: limit}, &evs, func() {
@@ -133,7 +136,7 @@ func (e *env) events() *cobra.Command {
 		}}
 	c.Flags().Int64Var(&since, "since", 0, "only events after this sequence number (with --follow: where the stream starts)")
 	c.Flags().Int64Var(&before, "before", 0, "only events before this sequence number: the page before one whose first event is SEQ")
-	c.Flags().IntVarP(&limit, "limit", "n", 100, "the newest N events (at most 1000)")
+	c.Flags().IntVarP(&limit, "limit", "n", 100, "the newest N events (at most 1000; default 100, with --follow 10)")
 	c.Flags().BoolVarP(&follow, "follow", "f", false, "stream new events")
 	return c
 }

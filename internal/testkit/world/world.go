@@ -473,11 +473,11 @@ func (w *World) As(user string, op api.Op, params, out any) error {
 	return err
 }
 
-// Follow starts a stream of op as the named user and returns its
-// messages and, once it ends, its error; it returns after the first
-// message (the caller is resolved by then), so other calls can go on
-// while the stream stays open.
-func (w *World) Follow(user string, op api.Op, params any) (<-chan json.RawMessage, <-chan error) {
+// Follow starts a stream of op as the named user and returns its first
+// message, the later ones and, once it ends, its error; it returns after
+// the first message (the caller is resolved by then), so other calls can
+// go on while the stream stays open.
+func (w *World) Follow(user string, op api.Op, params any) (json.RawMessage, <-chan json.RawMessage, <-chan error) {
 	w.T.Helper()
 	u, err := w.Accounts.User(user)
 	if err != nil {
@@ -498,14 +498,15 @@ func (w *World) Follow(user string, op api.Op, params any) (<-chan json.RawMessa
 			return nil
 		})
 	}()
+	var first json.RawMessage
 	select {
-	case <-msgs:
+	case first = <-msgs:
 	case err := <-done:
 		w.T.Fatalf("%s ended at once: %v", op, err)
 	case <-time.After(10 * time.Second):
 		w.T.Fatalf("%s sent nothing", op)
 	}
-	return msgs, done
+	return first, msgs, done
 }
 
 // Daemon calls op on the daemon's own socket as local root (the machine

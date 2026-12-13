@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 10,
-      "loc": 4359
+      "loc": 4360
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3740
+      "loc": 3741
     },
     {
       "level": 1,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19680
+      "loc": 19695
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 4076
+      "loc": 4079
     },
     {
       "level": 7,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2946,
+      "loc": 2947,
       "testLoc": 135,
       "files": [
         {
@@ -745,7 +745,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1376
+          "loc": 1377
         },
         {
           "name": "plan.go",
@@ -1347,7 +1347,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2545,
+      "loc": 2548,
       "testLoc": 142,
       "files": [
         {
@@ -1356,7 +1356,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 846
+          "loc": 849
         },
         {
           "name": "monitor.go",
@@ -1762,12 +1762,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package events is the CTL service's merged event stream (the event_stream table of ctl.db): the daemon's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the CTL service's own modules publish after a change committed (source \"ctl\").",
-      "loc": 176,
+      "loc": 191,
       "testLoc": 0,
       "files": [
         {
           "name": "events.go",
-          "loc": 176
+          "loc": 191
         }
       ],
       "imports": 4,
@@ -3545,12 +3545,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 593,
-      "testLoc": 6223,
+      "loc": 594,
+      "testLoc": 6265,
       "files": [
         {
           "name": "world.go",
-          "loc": 593
+          "loc": 594
         }
       ],
       "imports": 35,
@@ -5716,8 +5716,8 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 47603,
-    "testLoc": 16516,
+    "loc": 47623,
+    "testLoc": 16558,
     "edges": 525,
     "violations": 0,
     "unassigned": 0

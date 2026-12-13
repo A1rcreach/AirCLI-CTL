@@ -33,7 +33,7 @@
 | `airctl cert remote request [flags]` | --key | on the remote host: make (or reuse) your private key and print a certificate request for an administrator |
 | `airctl cert remote revoke NAME [flags]` | --yes | revoke a remote host's current certificate (admin) |
 | `airctl cert show NAME [flags]` |  | a site certificate with its chain |
-| `airctl events [flags]` | --before --follow --limit --since | unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow streams new ones) |
+| `airctl events [flags]` | --before --follow --limit --since | unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones) |
 | `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
 | `airctl gateway install [flags]` | --yes | install the gateway: base unit from the daemon configuration and hardening drop-in (admin) |
 | `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |

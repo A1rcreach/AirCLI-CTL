@@ -14,7 +14,7 @@
  "cli.cmd.airctl.audit.exec.flush": "send the unsent exec_log records to journald now (admin)",
  "cli.cmd.airctl.audit.exec.list": "recent records of the daemon's execution audit (admin)",
  "cli.cmd.airctl.audit.exec.verify": "verify the daemon's execution audit hash chain (admin)",
- "cli.cmd.airctl.events": "unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow streams new ones)",
+ "cli.cmd.airctl.events": "unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones)",
  "cli.cmd.airctl.group": "groups",
  "cli.cmd.airctl.group.add-member": "add a member to an airctl group (admin)",
  "cli.cmd.airctl.group.create": "create a group (admin)",

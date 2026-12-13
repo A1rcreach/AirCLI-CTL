@@ -101,6 +101,7 @@
 | `cert.remote.issue` | admin-only | 写 | `{name, csr}` |
 | `cert.remote.list` | admin-only |  | `{}` |
 | `cert.remote.revoke` | admin-only | 写 | `{name}` |
+| `cert.renew` | link-only | 写 | `{name}` |
 | `cert.show` | public-read |  | `{name}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
 | `gateway.install` | admin-only | 写 | `{}` |

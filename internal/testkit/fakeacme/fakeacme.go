@@ -35,6 +35,10 @@ type Server struct {
 	Lifetime time.Duration
 	// Fetches logs every validation request (domain token -> status).
 	Fetches []string
+	// Orders counts the orders placed; Refuse makes new orders fail
+	// (rejectedIdentifier; not retried by the client).
+	Orders int
+	Refuse bool
 	// BeforeFinalize, when set, runs as an order is finalized (before the
 	// certificate is signed): a test restarts the daemon there.
 	BeforeFinalize func()
@@ -218,6 +222,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	kind, id, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
 	switch kind {
 	case "new-order":
+		if s.Refuse {
+			problem(w, 403, "rejectedIdentifier", "the order is refused")
+			return
+		}
+		s.Orders++
 		var req struct {
 			Identifiers []struct{ Type, Value string }
 		}

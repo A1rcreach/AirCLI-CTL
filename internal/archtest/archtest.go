@@ -62,6 +62,10 @@ var thirdParty = map[string][]string{
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 }
 
+// internalCallers may construct an internal principal
+// (control/app/module.InternalCaller): the automatic certificate renewal.
+var internalCallers = map[string]bool{"internal/control/app/cert": true}
+
 // credsOpeners may call port.Creds.Open: the link CA (the daemon's own
 // key), the adapter and the fake that implement it.
 var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
@@ -308,6 +312,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
 				add("policy-entry", "only control/app/authz may call Evaluate (single policy entry)")
+			}
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !internalCallers[pkg] && !isTest {
+				add("internal-caller", "only the background code of control/app/cert makes an internal principal (module.InternalCaller); no entry may")
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] {
 				add("creds-open", "only internal/app/linkca opens a sealed credential (port.Creds.Open): the link CA key")

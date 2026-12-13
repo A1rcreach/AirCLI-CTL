@@ -23,6 +23,8 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpSystemRemoteCerts: true, api.OpSystemRemoteVerify: true,
 	// the CTL service's ACME order asks the daemon for a key and its CSR
 	api.OpSystemCertKeygen: true,
+	// the CTL service's background renewal (principal system:cert-renew)
+	api.OpCertRenew: true,
 	// the CTL service asks for the promotion after resealing at its start
 	api.OpSystemCTLRekeyPromote: true}
 

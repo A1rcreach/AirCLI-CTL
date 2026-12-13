@@ -60,9 +60,30 @@ type Caller struct {
 	// Delegate is the entry that presented the account ("ctl-service"
 	// for the web console, "remote-cli"; empty on ctl.sock).
 	Delegate string
-	// Via is the channel: "cli" (ctl.sock), "web", "cli-remote".
+	// Via is the channel: "cli" (ctl.sock), "web", "cli-remote",
+	// "internal" (InternalCaller).
 	Via string
+	// internal is the internal principal (InternalCaller); no entry can
+	// set it: the field is unexported and archtest allows InternalCaller
+	// only in the background code that needs it.
+	internal string
 }
+
+// RenewPrincipal is the internal principal of the automatic certificate
+// renewal (control/app/cert). It is no account: an account name cannot
+// hold ":", and authorization allows it cert.renew and nothing else.
+const RenewPrincipal = "system:cert-renew"
+
+// InternalCaller is the caller of the CTL service's own background
+// request as principal (RenewPrincipal): its User is the principal, so
+// the audit names it as the actor.
+func InternalCaller(principal string) Caller {
+	return Caller{User: principal, Via: "internal", internal: principal}
+}
+
+// Internal is the caller's internal principal ("" for every account and
+// every entry).
+func (c Caller) Internal() string { return c.internal }
 
 // Subject is the caller as policy sees it.
 func (c Caller) Subject() policy.Subject {

@@ -24,7 +24,7 @@ const (
 	AdminOnly                    // admin only
 	SelfOrAdmin                  // the resource owner or admin
 	ServiceOp                    // admin, or a role rule selecting the service(s)
-	LinkOnly                     // the CTL service's own link requests (plans): never for an account
+	LinkOnly                     // the CTL service's own requests (link plans, background renewal): never for an account
 )
 
 var classNames = [...]string{"", "entry", "self", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}
@@ -161,12 +161,14 @@ const (
 	ReasonAccountDisabled  = "account-disabled"
 	ReasonAccountGone      = "account-gone"
 	ReasonUnreadable       = "unreadable"
+	ReasonAutoRenew        = "auto-renew"
+	ReasonInternalOp       = "internal-op"
 )
 
 // ReasonCodes are all the fixed reason words.
 var ReasonCodes = []string{ReasonEntry, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonClassLinkOnly,
 	ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonNotListed, ReasonClassAdminOnly, ReasonNoFacts, ReasonSelectorMismatch,
-	ReasonNoRule, ReasonAccountDisabled, ReasonAccountGone, ReasonUnreadable}
+	ReasonNoRule, ReasonAccountDisabled, ReasonAccountGone, ReasonUnreadable, ReasonAutoRenew, ReasonInternalOp}
 
 // ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {

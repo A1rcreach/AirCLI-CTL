@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
 )
 
 // Retention is how long notifications are kept after their last update.
@@ -229,16 +230,9 @@ func (m *Module) Prune(ctx context.Context) error {
 
 // Run prunes once a day until ctx ends.
 func (m *Module) Run(ctx context.Context) {
-	t := time.NewTicker(24 * time.Hour)
-	defer t.Stop()
-	for {
+	periodic.Run(ctx, 24*time.Hour, func(ctx context.Context) {
 		if err := m.Prune(ctx); err != nil && ctx.Err() == nil {
 			m.log().Error("notification prune", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	})
 }

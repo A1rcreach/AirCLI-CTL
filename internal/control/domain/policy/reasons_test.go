@@ -56,9 +56,10 @@ func TestExplainReasons(t *testing.T) {
 			t.Errorf("public read trace %q lacks the rule that does not list it", trace)
 		}
 	}
-	// the account words come from the authorizer's snapshot (authz)
+	// the account words come from the authorizer's snapshot (authz), the
+	// internal principal's words from the authorizer too
 	for _, w := range ReasonCodes {
-		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountGone && w != ReasonUnreadable {
+		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountGone && w != ReasonUnreadable && w != ReasonAutoRenew && w != ReasonInternalOp {
 			t.Errorf("reason %s never given", w)
 		}
 	}

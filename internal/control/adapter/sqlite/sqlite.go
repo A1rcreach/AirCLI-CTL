@@ -127,7 +127,8 @@ CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NO
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE certs(name TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('import','acme')),
   domains TEXT NOT NULL, issuer TEXT NOT NULL, not_before INTEGER NOT NULL, not_after INTEGER NOT NULL,
-  fingerprint TEXT NOT NULL, chain TEXT NOT NULL, notified_for INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+  fingerprint TEXT NOT NULL, chain TEXT NOT NULL, notified_for INTEGER NOT NULL DEFAULT 0, renew_after INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE acme_accounts(directory TEXT PRIMARY KEY, kid TEXT NOT NULL, sealed BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE monitor_findings(
   id INTEGER PRIMARY KEY,

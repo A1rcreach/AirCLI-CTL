@@ -49,6 +49,9 @@ func (p *Policy) Revision(ctx context.Context) (int64, error) {
 // transaction; root, which is no stored account, keeps its built-in
 // admin role) and the versions in effect of those roles.
 func (p *Policy) Explain(ctx context.Context, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string, error) {
+	if in := c.Internal(); in != "" {
+		return internal(in, op)
+	}
 	s := c.Subject()
 	var rev int64
 	var versions []policy.Version
@@ -100,3 +103,20 @@ var (
 	errDisabled = errors.New("is disabled")
 	errGone     = errors.New("no longer exists")
 )
+
+// internalOps is the one operation each internal principal may run.
+var internalOps = map[string]struct {
+	op   api.Op
+	code string
+}{module.RenewPrincipal: {api.OpCertRenew, policy.ReasonAutoRenew}}
+
+// internal decides a request of an internal principal: its own operation
+// is allowed, everything else denied; no account or role is read.
+func internal(principal string, op api.Op) (policy.Decision, []string, error) {
+	if a, ok := internalOps[principal]; ok && a.op == op {
+		why := principal + " runs " + string(op)
+		return policy.Decision{Allow: true, Rule: "internal:" + principal, Reason: why, ReasonCode: a.code, Roles: []string{}}, []string{why}, nil
+	}
+	why := principal + " may not run " + string(op)
+	return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: policy.ReasonInternalOp, Roles: []string{}}, []string{why}, nil
+}

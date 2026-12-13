@@ -1,11 +1,13 @@
 package cert
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"slices"
 	"strings"
 
@@ -22,6 +24,7 @@ import (
 type Repo interface {
 	port.CertRepo
 	port.ACMERepo
+	port.PendingRepo
 	ListSites() ([]gateway.Site, error)
 }
 
@@ -75,6 +78,61 @@ func (m *Module) siteCurrent(c *module.Call, name string) (dcert.Cert, bool, err
 	return cur, found, err
 }
 
+// Kind is the pending change kind of the site certificates.
+const Kind = "cert"
+
+// change is the pending change of a site certificate request: the record
+// to put (with a newly registered ACME account) or the name to delete.
+// The plan's commit applies it (Finish), so a CTL service that dies
+// between the two applies it when it settles the request.
+type change struct {
+	Put     *dcert.Cert       `json:"put,omitempty"`
+	Account *port.ACMEAccount `json:"account,omitempty"`
+	Delete  string            `json:"delete,omitempty"`
+}
+
+// commit sends the request's plan and commits ch once it is committed.
+func (m *Module) commit(c *module.Call, ch change, name string, steps ...api.Step) (api.PlanStatus, error) {
+	data, err := json.Marshal(ch)
+	if err != nil {
+		return api.PlanStatus{}, err
+	}
+	return m.Planner.Change(c, m, Kind, data, "cert-"+name, 0, steps...)
+}
+
+// Finish commits a pending change after its plan committed, and deletes
+// the pending record in the same transaction. A change already finished
+// is not applied again.
+func (m *Module) Finish(ctx context.Context, requestID string, data []byte) error {
+	var ch change
+	if err := json.Unmarshal(data, &ch); err != nil {
+		return err
+	}
+	return m.Store.Write(ctx, func(r Repo) error {
+		if _, err := r.GetPending(requestID); errors.Is(err, fault.NotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if ch.Account != nil {
+			if err := r.PutACMEAccount(*ch.Account); err != nil {
+				return err
+			}
+		}
+		if ch.Put != nil {
+			if err := r.PutCert(*ch.Put, m.Env.Now().Unix()); err != nil {
+				return err
+			}
+		}
+		if ch.Delete != "" {
+			if err := r.DeleteCert(ch.Delete); err != nil {
+				return err
+			}
+		}
+		return r.DeletePending(requestID)
+	})
+}
+
 // siteImport hands the key to the daemon (cert.key.import: unix link
 // only, redacted before anything is persisted) and installs the chain in
 // the same plan, then stores the public record. The key is dropped when
@@ -102,13 +160,10 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, "cert-"+p.Name, 0,
+	st, err := m.commit(c, change{Put: &rec}, p.Name,
 		api.Step{Intent: api.IntentCertKeyImport, Target: p.Name, Payload: key},
 		api.Step{Intent: api.IntentCertInstall, Target: p.Name, Expect: cur.Digest(), Payload: install})
 	if err != nil {
-		return nil, err
-	}
-	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutCert(rec, m.Env.Now().Unix()) }); err != nil {
 		return nil, err
 	}
 	return api.CertResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil
@@ -141,11 +196,8 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 		slices.Sort(users)
 		return nil, fault.New(fault.Conflict, "certificate %s is used by gateway site(s) %v", name, users)
 	}
-	st, err := m.Planner.Apply(c, "cert-"+name, 0, api.Step{Intent: api.IntentCertRemove, Target: name})
+	st, err := m.commit(c, change{Delete: name}, name, api.Step{Intent: api.IntentCertRemove, Target: name})
 	if err != nil {
-		return nil, err
-	}
-	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteCert(name) }); err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: st.OpID, Message: "certificate " + name + " deleted"}, nil
@@ -196,5 +248,3 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
 		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: hex.EncodeToString(fp[:]), Chain: chain}, nil
 }
-
-func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }

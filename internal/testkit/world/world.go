@@ -140,6 +140,9 @@ type Options struct {
 	TCPLink bool
 	// PrivilegedServices are the daemon configuration's privileged_services.
 	PrivilegedServices []string
+	// Clock is the CTL service's clock (default the system's): a test
+	// moves it to reach certificate expiry and renewal times.
+	Clock *fakes.Clock
 	// ACME starts a fake ACME server (World.ACME) the CTL service orders
 	// from; its HTTP-01 validation asks the CTL service's HTTP handler.
 	ACME bool
@@ -301,7 +304,11 @@ func (w *World) startCTL() {
 		t.Cleanup(w.ACME.Close)
 		acme, acmeDir = acmeclient.Client{}, w.ACME.Directory()
 	}
-	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
+	var ctlClock port.Clock = clock.System{}
+	if w.Opts.Clock != nil {
+		ctlClock = w.Opts.Clock
+	}
+	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: ctlClock, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
 		Sealer: w.MasterKey, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})

@@ -100,8 +100,11 @@ type App struct {
 	Planner *machine.Planner
 	// Challenges are the ACME HTTP-01 answers the HTTP server serves.
 	Challenges *cert.Challenges
-	link       machine.Link
-	finish     map[string]module.Finisher // the Finisher of each pending change kind
+	// Cert scans the site certificates hourly (Run): expiry notices and
+	// automatic ACME renewal.
+	Cert   *cert.Module
+	link   machine.Link
+	finish map[string]module.Finisher // the Finisher of each pending change kind
 	// services resumes the re-deliveries rotations queued (Settle)
 	services *service.Module
 	log      *slog.Logger
@@ -183,11 +186,13 @@ func Build(d Deps) (*App, error) {
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Internal: disp,
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
+	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon,
+		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
+		Notifier: note, Settings: set, Requests: disp, Log: d.Log}
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
 		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon,
-		&cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon,
-			ACME: cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges}})
+		certs)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +205,7 @@ func Build(d Deps) (*App, error) {
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, Challenges: challenges, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs}, services: svcs, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

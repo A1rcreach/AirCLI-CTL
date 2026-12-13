@@ -84,3 +84,30 @@ func TestExplainAccountReasons(t *testing.T) {
 }
 
 var _ port.UnitOfWork[Repo] = (*snapshot)(nil)
+
+// The renewal's internal principal may run cert.renew and nothing else,
+// decided without reading any account or role; a caller merely named
+// like it (what an entry could build) is no internal principal and is
+// refused as an unknown account.
+func TestInternalPrincipal(t *testing.T) {
+	s := &snapshot{t: t}
+	p := &Policy{Store: s}
+	in := module.InternalCaller(module.RenewPrincipal)
+	d, _, err := p.Explain(context.Background(), in, api.OpCertRenew, policy.LinkOnly, policy.Resource{})
+	if err != nil || !d.Allow || d.ReasonCode != policy.ReasonAutoRenew || s.reads != 0 {
+		t.Fatalf("renewal: %+v %v reads=%d", d, err, s.reads)
+	}
+	for _, op := range []api.Op{api.OpCertDelete, api.OpCertACME, api.OpCertImport, api.OpUserList, api.OpPolicyShow} {
+		if d, _, err := p.Explain(context.Background(), in, op, policy.AdminOnly, policy.Resource{}); err != nil || d.Allow || d.ReasonCode != policy.ReasonInternalOp {
+			t.Errorf("%s: %+v %v", op, d, err)
+		}
+	}
+	fake := module.Caller{User: module.RenewPrincipal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
+	if fake.Internal() != "" {
+		t.Fatal("a caller literal carries an internal principal")
+	}
+	s.gone = true
+	if d, _, err := p.Explain(context.Background(), fake, api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+		t.Fatalf("a caller named like the principal: %+v %v", d, err)
+	}
+}

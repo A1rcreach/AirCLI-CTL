@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"slices"
 	"strings"
@@ -119,22 +120,28 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 	return k, port.ACMEAccount{Directory: dir, KID: kid, Sealed: sealed, CreatedAt: m.Env.Now().Unix()}, true, nil
 }
 
-// siteACME orders a certificate: the daemon makes the key (memory only)
-// and the request, the ACME client orders and answers the challenges,
-// and the chain is installed with the generated key in the request's one
-// plan; the record (and a new account) follow in one write transaction.
+// siteACME orders a certificate (source acme) for the given names.
 func (m *Module) siteACME(c *module.Call) (any, error) {
 	p := c.Params.(*api.CertACMEParams)
+	return m.order(c, p.Name, p.Domains)
+}
+
+// order orders name's certificate for domains: the daemon makes the key
+// (memory only) and the request, the ACME client orders and answers the
+// challenges, and the chain is installed with that key in the request's
+// one plan; the record (and a newly registered account) is its pending
+// change, applied when the plan commits.
+func (m *Module) order(c *module.Call, name string, domains []string) (any, error) {
 	if m.ACME.Client == nil || m.ACME.Directory == "" {
 		return nil, fault.New(fault.Unsupported, "no ACME directory configured (ctl-service acme.directory)")
 	}
-	if err := validName(p.Name); err != nil {
+	if err := validName(name); err != nil {
 		return nil, err
 	}
-	if err := api.CheckCertDomains(p.Domains); err != nil {
+	if err := api.CheckCertDomains(domains); err != nil {
 		return nil, fault.New(fault.Invalid, "%v", err)
 	}
-	cur, _, err := m.siteCurrent(c, p.Name)
+	cur, _, err := m.siteCurrent(c, name)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +149,7 @@ func (m *Module) siteACME(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	kg, err := m.Machine.CertKeygen(c.Ctx, p.Name, p.Domains)
+	kg, err := m.Machine.CertKeygen(c.Ctx, name, domains)
 	if err != nil {
 		return nil, err
 	}
@@ -150,33 +157,27 @@ func (m *Module) siteACME(c *module.Call) (any, error) {
 	if b == nil || b.Type != "CERTIFICATE REQUEST" {
 		return nil, fault.New(fault.Internal, "the daemon's certificate request is not PEM")
 	}
-	chain, err := m.ACME.Client.Issue(c.Ctx, m.ACME.Directory, key, acct.KID, p.Domains, b.Bytes, m.ACME.Challenges)
+	chain, err := m.ACME.Client.Issue(c.Ctx, m.ACME.Directory, key, acct.KID, domains, b.Bytes, m.ACME.Challenges)
 	if err != nil {
 		return nil, fault.New(fault.Exec, "%v", err)
 	}
-	rec, err := parseChain(p.Name, dcert.SourceACME, chain)
+	rec, err := parseChain(name, dcert.SourceACME, chain)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Equal(slices.Sorted(slices.Values(rec.Domains)), slices.Sorted(slices.Values(p.Domains))) {
-		return nil, fault.New(fault.Invalid, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(p.Domains, " "))
+	if !slices.Equal(slices.Sorted(slices.Values(rec.Domains)), slices.Sorted(slices.Values(domains))) {
+		return nil, fault.New(fault.Invalid, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(domains, " "))
 	}
-	payload, err := jsonMarshal(api.CertInstall{Chain: chain, Handle: kg.Handle})
+	payload, err := json.Marshal(api.CertInstall{Chain: chain, Handle: kg.Handle})
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, "cert-"+p.Name, 0, api.Step{Intent: api.IntentCertInstall, Target: p.Name, Expect: cur.Digest(), Payload: payload})
-	if err != nil {
-		return nil, err
+	ch := change{Put: &rec}
+	if newAcct {
+		ch.Account = &acct
 	}
-	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if newAcct {
-			if err := r.PutACMEAccount(acct); err != nil {
-				return err
-			}
-		}
-		return r.PutCert(rec, m.Env.Now().Unix())
-	}); err != nil {
+	st, err := m.commit(c, ch, name, api.Step{Intent: api.IntentCertInstall, Target: name, Expect: cur.Digest(), Payload: payload})
+	if err != nil {
 		return nil, err
 	}
 	return api.CertResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil

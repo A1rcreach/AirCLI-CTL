@@ -81,6 +81,9 @@ const (
 	OpCertList   Op = "cert.list"
 	OpCertShow   Op = "cert.show"
 	OpCertDelete Op = "cert.delete"
+	// OpCertRenew renews an ACME certificate: the CTL service's own
+	// background request (principal system:cert-renew), never an account's.
+	OpCertRenew Op = "cert.renew"
 	// OpCertACME orders a certificate from the configured ACME
 	// directory (the key is made and kept by the daemon).
 	OpCertACME Op = "cert.acme"

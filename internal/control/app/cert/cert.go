@@ -13,7 +13,11 @@ package cert
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
+
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -30,9 +34,29 @@ type Machine interface {
 	CertKeygen(ctx context.Context, name string, domains []string) (api.CertKeygenResult, error)
 }
 
-// Plans sends the request's plan (control/app/machine.Planner).
+// Plans sends the request's plan (control/app/machine.Planner): Apply
+// for the remote CLI certificates (no record in ctl.db), Change for the
+// site certificates (their record is the pending change the plan's
+// commit applies), Query for a renewal run again under its request id.
 type Plans interface {
 	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+	Change(c *module.Call, f module.Finisher, kind string, data []byte, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+	Query(ctx context.Context, requestID string) (api.PlanStatus, error)
+}
+
+// Notifier stores a notification once per dedupe key (control/app/notify).
+type Notifier interface {
+	Notify(ctx context.Context, d dn.Draft, eventKey string) error
+}
+
+// Settings reads a run-time setting (control/app/settings).
+type Settings interface {
+	Int(ctx context.Context, key setting.Key) (int64, error)
+}
+
+// Requests runs a request of the CTL service's own (control/app/dispatch).
+type Requests interface {
+	Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool)
 }
 
 // Module is the certificate module of the control plane.
@@ -42,6 +66,12 @@ type Module struct {
 	Planner Plans
 	Machine Machine
 	ACME    ACME
+	// Notifier, Settings and Requests serve the hourly scan (Run):
+	// expiry notices and automatic renewal.
+	Notifier Notifier
+	Settings Settings
+	Requests Requests
+	Log      *slog.Logger
 }
 
 // Name is the module name.
@@ -59,6 +89,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
 		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteACME},
 		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
+		{Op: api.OpCertRenew, Class: policy.LinkOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteRenew},
 	}
 }
 

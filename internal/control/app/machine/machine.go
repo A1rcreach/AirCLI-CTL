@@ -72,6 +72,13 @@ func (p *Planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	return st, f.Finish(context.WithoutCancel(ctx), c.RequestID, data)
 }
 
+// Query is the state of the plan the request requestID sent (NotFound:
+// none): a request run again under the same id (a background renewal
+// after a crash) learns whether its plan already went out.
+func (p *Planner) Query(ctx context.Context, requestID string) (api.PlanStatus, error) {
+	return p.Link.Query(ctx, Key(requestID))
+}
+
 // Apply sends steps as the plan of the request c is running and records
 // the daemon's exec_log seq on c for the audit result. A plan the daemon
 // did not commit is an error.

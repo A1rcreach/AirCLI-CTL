@@ -15,7 +15,8 @@ const (
 )
 
 // Cert is a site certificate's record. NotifiedFor is the NotAfter an
-// expiry notice was sent for (0 none).
+// expiry notice was sent for (0 none); RenewAfter is when an automatic
+// renewal may be tried again after a failure (0 at once).
 type Cert struct {
 	Name        string
 	Source      string
@@ -26,7 +27,12 @@ type Cert struct {
 	Fingerprint string
 	Chain       string
 	NotifiedFor int64
+	RenewAfter  int64
 }
+
+// RenewAt is when an ACME certificate is due for renewal: a third of its
+// lifetime before it expires.
+func (c Cert) RenewAt() int64 { return c.NotAfter - (c.NotAfter-c.NotBefore)/3 }
 
 // Digest is the sha256 of the chain: the expect of the daemon's
 // cert.install (its chain.pem holds the same bytes).

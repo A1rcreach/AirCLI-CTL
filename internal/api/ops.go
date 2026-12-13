@@ -291,6 +291,7 @@ var Ops = map[Op]Spec{
 	OpCertList:         {New: p[Empty]()},
 	OpCertShow:         {New: p[NameParams]()},
 	OpCertDelete:       {New: p[NameParams]()},
+	OpCertRenew:        {New: p[NameParams]()},
 	OpCertACME:         {New: p[CertACMEParams]()},
 
 	OpAptInstall:     {New: p[AptInstallParams]()},

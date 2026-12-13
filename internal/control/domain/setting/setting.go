@@ -21,6 +21,9 @@ const (
 	// ReconcileFallback is the period of the CTL service's fallback
 	// reconcile pass; daemon events trigger passes in between.
 	ReconcileFallback Key = "reconcile.fallback_seconds"
+	// CertNoticeDays is how many days before a site certificate expires
+	// the administrators are told (once per expiry date).
+	CertNoticeDays Key = "cert.notice_days"
 )
 
 // Def is one setting: its default and the range a value must be in.
@@ -46,6 +49,9 @@ var defs = []Def{
 	// fallback only catches what no event announced: under a minute would
 	// poll the daemon for nothing, over a day leaves silent drift too long
 	{ReconcileFallback, 600, 60, 86400, "seconds between the CTL service's fallback reconcile passes"},
+	// under a day leaves no time to act, over 90 days warns about every
+	// certificate of the usual 90-day ACME lifetime all the time
+	{CertNoticeDays, 21, 1, 90, "days before a site certificate expires that administrators are told"},
 }
 
 // All returns every setting.

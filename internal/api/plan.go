@@ -59,7 +59,6 @@ const (
 	IntentGatewayRestart   Intent = "gateway.restart"
 	IntentLinkCAIssue      Intent = "linkca.issue"
 	IntentLinkCARevoke     Intent = "linkca.revoke"
-	IntentCertKeyGenerate  Intent = "cert.key.generate"
 	IntentCertKeyImport    Intent = "cert.key.import"
 	IntentCertInstall      Intent = "cert.install"
 	IntentCertRemove       Intent = "cert.remove"
@@ -72,7 +71,7 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
 	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart, IntentLinkCAIssue, IntentLinkCARevoke,
-	IntentCertKeyGenerate, IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
+	IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64

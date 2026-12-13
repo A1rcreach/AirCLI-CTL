@@ -73,6 +73,7 @@
  "cli.cmd.airctl.service.unit": "完整单元文本（管理员）",
  "cli.cmd.airctl.service.update": "替换服务契约（比较后交换）",
  "cli.cmd.airctl.cert": "证书",
+ "cli.cmd.airctl.cert.acme": "向配置的 ACME 目录申请站点证书；私钥由守护进程生成并保管（管理员）",
  "cli.cmd.airctl.cert.import": "导入站点证书及其私钥；私钥只交给守护进程（管理员）",
  "cli.cmd.airctl.cert.list": "站点证书",
  "cli.cmd.airctl.cert.show": "站点证书及其证书链",

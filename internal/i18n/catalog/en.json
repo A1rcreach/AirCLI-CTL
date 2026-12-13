@@ -73,6 +73,7 @@
  "cli.cmd.airctl.service.unit": "full unit text (admin)",
  "cli.cmd.airctl.service.update": "replace a service's contract (compare-and-swap)",
  "cli.cmd.airctl.cert": "certificates",
+ "cli.cmd.airctl.cert.acme": "order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin)",
  "cli.cmd.airctl.cert.import": "import a site certificate and its private key; the key goes to the daemon only (admin)",
  "cli.cmd.airctl.cert.list": "site certificates",
  "cli.cmd.airctl.cert.show": "a site certificate with its chain",

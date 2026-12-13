@@ -24,6 +24,7 @@
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
 | `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
+| `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin) |
 | `airctl cert delete NAME [flags]` | --yes | delete a site certificate no gateway site uses (admin) |
 | `airctl cert import NAME [flags]` | --chain --key --yes | import a site certificate and its private key; the key goes to the daemon only (admin) |
 | `airctl cert list [flags]` |  | site certificates |

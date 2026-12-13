@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -51,6 +52,16 @@ type Config struct {
 	// RemoteCLI is the listener remote airctl instances connect to
 	// (absent: none).
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
+	// ACME is where site certificates are ordered (absent: cert acme
+	// issue is refused).
+	ACME *ACMEConfig `json:"acme,omitempty"`
+}
+
+// ACMEConfig is the ACME directory (an https URL) and the account's
+// contact URLs (mailto:…).
+type ACMEConfig struct {
+	Directory string   `json:"directory"`
+	Contact   []string `json:"contact,omitempty"`
 }
 
 // RemoteCLIConfig is the remote CLI entry, by trust: shared_secret, a
@@ -156,6 +167,16 @@ func absPath(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Cl
 func (c Config) Validate() error {
 	var errs []string
 	bad := func(field, msg string) { errs = append(errs, fmt.Sprintf("field %q: %s", field, msg)) }
+	if a := c.ACME; a != nil {
+		if u, err := url.Parse(a.Directory); err != nil || u.Scheme != "https" || u.Host == "" {
+			bad("acme.directory", "want an https URL")
+		}
+		for _, ct := range a.Contact {
+			if !strings.HasPrefix(ct, "mailto:") {
+				bad("acme.contact", fmt.Sprintf("%q is not a mailto: URL", ct))
+			}
+		}
+	}
 	if len(c.AllowedHosts) == 0 {
 		bad("allowed_hosts", "at least one host required")
 	}

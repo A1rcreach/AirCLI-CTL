@@ -7,6 +7,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 )
 
+// The rendered sites hold no credential; port 80 forwards only the ACME
+// challenge prefix (everything else is redirected to https).
 func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	cfg := gateway.Config{Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"}, Sites: []gateway.Site{{
 		Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl",
@@ -19,7 +21,10 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	want := "\nctl.example.org {\n" +
 		"\ttls {$CREDENTIALS_DIRECTORY}/cert-ctl.crt {$CREDENTIALS_DIRECTORY}/cert-ctl.key\n" +
 		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
-		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n"
+		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
+		// port 80: the ACME challenge prefix alone reaches the CTL service
+		"\nhttp://ctl.example.org {\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
+		"\thandle {\n\t\tredir https://{host}{uri} permanent\n\t}\n}\n"
 	if string(out) != want {
 		t.Fatalf("render:\n%s\nwant:\n%s", out, want)
 	}

@@ -14,12 +14,17 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakeacme"
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
@@ -98,6 +103,8 @@ type World struct {
 	Packages   *fakes.Packages
 	Sshd       *fakes.Sshd
 	App        *wiring.App
+	// ACME is the fake ACME server (Options.ACME).
+	ACME *fakeacme.Server
 	// CTL is the control plane and CTLDB its database.
 	CTL       *ctlwiring.App
 	CTLDB     *ctlsqlite.DB
@@ -133,6 +140,9 @@ type Options struct {
 	TCPLink bool
 	// PrivilegedServices are the daemon configuration's privileged_services.
 	PrivilegedServices []string
+	// ACME starts a fake ACME server (World.ACME) the CTL service orders
+	// from; its HTTP-01 validation asks the CTL service's HTTP handler.
+	ACME bool
 	// LinkCA gives the daemon a link CA (World.LinkCA), as a mutual_tls
 	// remote CLI entry does.
 	LinkCA bool
@@ -284,14 +294,26 @@ func (w *World) startCTL() {
 	w.MasterKey, _ = masterkey.New(raw, ids.Random{Clock: clock.System{}})
 	clear(raw)
 	w.CTLDB, w.CTLDBPath = ctlstore.NewPath(t, w.MasterKey.ID())
+	var acme ctlport.ACME
+	acmeDir := ""
+	if w.Opts.ACME {
+		w.ACME = fakeacme.New()
+		t.Cleanup(w.ACME.Close)
+		acme, acmeDir = acmeclient.Client{}, w.ACME.Directory()
+	}
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
 		Sealer: w.MasterKey, KeyGen: fakes.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
-		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket}, Renderer: ctlcaddy.Renderer{}, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.CTL = ctl
+	if w.ACME != nil {
+		web := httptest.NewServer(&ctlserver.Server{Challenge: ctl.Challenges.Answer})
+		t.Cleanup(web.Close)
+		w.ACME.Resolve = func(string) string { return strings.TrimPrefix(web.URL, "http://") }
+	}
 	l, err := ctlserver.ListenLocal(w.ctlSock)
 	if err != nil {
 		t.Fatal(err)

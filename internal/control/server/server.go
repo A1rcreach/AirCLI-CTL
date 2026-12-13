@@ -48,7 +48,13 @@ type Server struct {
 	Dispatch     Dispatch
 	Bearer       Bearer
 	NewID        func() string
+	// Challenge answers an ACME HTTP-01 token of an order in progress
+	// (control/app/cert.Challenges.Answer); nil answers none.
+	Challenge func(token string) (string, bool)
 }
+
+// ACMEChallengePrefix is the only path the gateway forwards from port 80.
+const ACMEChallengePrefix = "/.well-known/acme-challenge/"
 
 // ServeHTTP routes requests.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +63,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	if token, ok := strings.CutPrefix(r.URL.Path, ACMEChallengePrefix); ok {
+		s.acmeChallenge(w, r, token)
+		return
+	}
 	if !slices.Contains(s.AllowedHosts, r.Host) {
 		fail(w, http.StatusForbidden, "wrong host", "")
 		return
@@ -207,4 +217,21 @@ func fail(w http.ResponseWriter, status int, msg, rid string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]map[string]string{"error": {"message": msg, "request_id": rid}})
+}
+
+// acmeChallenge answers the ACME server's HTTP-01 validation for any
+// host (it asks with the site's name): the key authorization of a token
+// in progress, 404 for anything else. No session, no other interface.
+func (s *Server) acmeChallenge(w http.ResponseWriter, r *http.Request, token string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead || token == "" || strings.Contains(token, "/") || s.Challenge == nil {
+		fail(w, http.StatusNotFound, "not found", "")
+		return
+	}
+	ka, ok := s.Challenge(token)
+	if !ok {
+		fail(w, http.StatusNotFound, "not found", "")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = w.Write([]byte(ka))
 }

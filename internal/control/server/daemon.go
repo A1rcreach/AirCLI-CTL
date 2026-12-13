@@ -283,6 +283,13 @@ func (d *Daemon) AuthKeys(_ context.Context, user string) (api.StateAuthKeysResu
 	return out, d.own(api.OpStateAuthKeys, api.UserParams{User: user}, &out)
 }
 
+// CertKeygen has the daemon make an ACME order's key and returns its
+// certificate request (system.cert.keygen).
+func (d *Daemon) CertKeygen(_ context.Context, name string, domains []string) (api.CertKeygenResult, error) {
+	var out api.CertKeygenResult
+	return out, d.own(api.OpSystemCertKeygen, api.CertKeygenParams{Name: name, Domains: domains}, &out)
+}
+
 // RemoteCerts reads the link CA's remote CLI certificates
 // (system.remote.certs).
 func (d *Daemon) RemoteCerts(_ context.Context) (api.RemoteCertsResult, error) {

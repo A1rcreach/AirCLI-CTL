@@ -50,6 +50,7 @@ var SealedColumns = []SealedColumn{
 	{Table: "identity_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
 	{Table: "identity_accounts", Key: "user", Column: "totp_secret", Purpose: "totp"},
 	{Table: "identity_accounts", Key: "user", Column: "totp_pending", Purpose: "totp"},
+	{Table: "acme_accounts", Key: "directory", Column: "sealed", Purpose: "acme-account"},
 }
 
 // SealedRecord is one sealed value with its binding and the registered

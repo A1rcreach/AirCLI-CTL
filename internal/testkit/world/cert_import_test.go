@@ -29,7 +29,7 @@ func TestCertImportListDelete(t *testing.T) {
 	if err := w.As("alice", api.OpCertImport, api.CertImportParams{Name: "site", Chain: chain}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("import without a key: %v", err)
 	}
-	var res api.CertImportResult
+	var res api.CertResult
 	w.Must("alice", api.OpCertImport, p, &res)
 	if res.OpID == "" || res.Cert.Source != "import" || strings.Join(res.Cert.Domains, ",") != "site.example.org" || res.Cert.Issuer != "test ca" || len(res.Cert.Fingerprint) != 64 {
 		t.Fatalf("imported %+v", res)

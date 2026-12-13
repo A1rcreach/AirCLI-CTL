@@ -47,28 +47,26 @@ func siteReset(t *testing.T, staged bool) {
 		rawOK(t, rawPlan("setup", crt, siteStep(api.IntentCertRemove, "", nil)))
 	}
 	if staged {
-		rawOK(t, rawPlan("setup", crt, siteStep(api.IntentCertKeyGenerate, "", api.CertKeyGenerate{Domains: []string{"crt.example.org"}})))
+		crashStagedKey, _ = ecdsa.GenerateKey(elliptic.P256(), nil)
+		der, _ := x509.MarshalPKCS8PrivateKey(crashStagedKey)
+		b, _ := json.Marshal(api.CertKeyImport{Key: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})})
+		rawOK(t, rawPlan("setup", crt, api.Step{Intent: api.IntentCertKeyImport, Target: crt, Payload: b}))
 	}
 }
 
-// siteChainFor signs the staged request of crt with a throwaway CA.
+// crashStagedKey is the key siteReset staged (its public half is what the
+// install frame's chain certifies).
+var crashStagedKey *ecdsa.PrivateKey
+
+// siteChainFor certifies crashStagedKey with a throwaway CA.
 func siteChainFor(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(crtDir + "/next.csr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := pem.Decode(raw)
-	csr, err := x509.ParseCertificateRequest(b.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ca, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "crash ca"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
 	caDER, _ := x509.CreateCertificate(nil, tmpl, tmpl, ca.Public(), ca)
 	caCert, _ := x509.ParseCertificate(caDER)
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: csr.DNSNames, NotBefore: tmpl.NotBefore, NotAfter: tmpl.NotAfter}
-	der, err := x509.CreateCertificate(nil, leaf, caCert, csr.PublicKey, ca)
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"crt.example.org"}, NotBefore: tmpl.NotBefore, NotAfter: tmpl.NotAfter}
+	der, err := x509.CreateCertificate(nil, leaf, caCert, crashStagedKey.Public(), ca)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +80,6 @@ func siteChainDigest() string {
 	}
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
-}
-
-func siteGenerateFrame(state string) string {
-	return rawPlan(state, crt, siteStep(api.IntentCertKeyGenerate, "", api.CertKeyGenerate{Domains: []string{"crt.example.org"}}))
 }
 
 func siteImportFrame(state string) string {
@@ -109,11 +103,6 @@ func siteRemoveFrame(state string) string {
 // (TestCertPrivateKeyNeverStored's machine half).
 func siteCrashCases() []crashCase {
 	return []crashCase{
-		{api.OpPlanApply, func(t *testing.T) { siteReset(t, false) }, []string{"%raw", "cert-generate"}, func(t *testing.T, c bool) {
-			if exists(crtDir+"/next.cred") != c || exists(crtDir+"/next.csr") != c {
-				t.Errorf("staged key present=%v, committed=%v", exists(crtDir+"/next.cred"), c)
-			}
-		}},
 		{api.OpPlanApply, func(t *testing.T) { siteReset(t, false) }, []string{"%raw", "cert-import"}, func(t *testing.T, c bool) {
 			if exists(crtDir+"/next.cred") != c {
 				t.Errorf("imported key present=%v, committed=%v", !c, c)

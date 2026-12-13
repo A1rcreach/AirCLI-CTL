@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 9,
-      "loc": 3741
+      "packages": 10,
+      "loc": 4112
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3593
+      "loc": 3619
     },
     {
       "level": 1,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1495
+      "loc": 1538
     },
     {
       "level": 3,
@@ -59,8 +59,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 39,
-      "loc": 7848
+      "packages": 40,
+      "loc": 7987
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 18047
+      "loc": 18433
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3928
+      "loc": 4004
     },
     {
       "level": 7,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1032
+      "loc": 1040
     }
   ],
   "nodes": [
@@ -120,7 +120,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 887,
+      "loc": 895,
       "testLoc": 454,
       "files": [
         {
@@ -129,7 +129,7 @@
         },
         {
           "name": "control.go",
-          "loc": 164
+          "loc": 172
         },
         {
           "name": "credexec.go",
@@ -155,7 +155,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 51,
+      "imports": 52,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -201,8 +201,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 192.3,
-      "y": 72,
+      "x": 193.5,
+      "y": 72.5,
       "z": 282
     },
     {
@@ -223,8 +223,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 159.3,
-      "y": 91.1,
+      "x": 160.5,
+      "y": 91.6,
       "z": 282
     },
     {
@@ -245,8 +245,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 159.3,
-      "y": 53,
+      "x": 160.5,
+      "y": 53.5,
       "z": 282
     },
     {
@@ -267,8 +267,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 144.6,
-      "y": 115.3,
+      "x": 145.6,
+      "y": 116.1,
       "z": 282
     },
     {
@@ -289,8 +289,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 108.1,
-      "y": 150,
+      "x": 108.9,
+      "y": 151.1,
       "z": 282
     },
     {
@@ -311,8 +311,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 63.6,
-      "y": 173.6,
+      "x": 64.1,
+      "y": 174.8,
       "z": 282
     },
     {
@@ -333,8 +333,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 14.4,
-      "y": 184.4,
+      "x": 14.5,
+      "y": 185.6,
       "z": 282
     },
     {
@@ -355,8 +355,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -35.9,
-      "y": 181.4,
+      "x": -36.1,
+      "y": 182.7,
       "z": 282
     },
     {
@@ -377,8 +377,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -83.5,
-      "y": 165,
+      "x": -84,
+      "y": 166.2,
       "z": 282
     },
     {
@@ -399,8 +399,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -124.9,
-      "y": 136.4,
+      "x": -125.8,
+      "y": 137.3,
       "z": 282
     },
     {
@@ -421,8 +421,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -157.1,
-      "y": 97.6,
+      "x": -158.1,
+      "y": 98.3,
       "z": 282
     },
     {
@@ -443,8 +443,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -177.6,
-      "y": 51.6,
+      "x": -178.8,
+      "y": 52,
       "z": 282
     },
     {
@@ -465,7 +465,7 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -184.9,
+      "x": -186.2,
       "y": 1.8,
       "z": 282
     },
@@ -487,8 +487,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -178.6,
-      "y": -48.2,
+      "x": -179.8,
+      "y": -48.5,
       "z": 282
     },
     {
@@ -509,8 +509,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -158.9,
-      "y": -94.5,
+      "x": -160,
+      "y": -95.2,
       "z": 282
     },
     {
@@ -542,8 +542,8 @@
       ],
       "imports": 6,
       "importedBy": 3,
-      "x": -127.5,
-      "y": -133.9,
+      "x": -128.4,
+      "y": -134.8,
       "z": 282
     },
     {
@@ -564,8 +564,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -86.7,
-      "y": -163.4,
+      "x": -87.3,
+      "y": -164.5,
       "z": 282
     },
     {
@@ -586,8 +586,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -39.4,
-      "y": -180.7,
+      "x": -39.7,
+      "y": -181.9,
       "z": 282
     },
     {
@@ -608,8 +608,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 10.8,
-      "y": -184.6,
+      "x": 10.9,
+      "y": -185.9,
       "z": 282
     },
     {
@@ -630,8 +630,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 60.2,
-      "y": -174.9,
+      "x": 60.6,
+      "y": -176.1,
       "z": 282
     },
     {
@@ -652,8 +652,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 105.2,
-      "y": -152.1,
+      "x": 105.9,
+      "y": -153.2,
       "z": 282
     },
     {
@@ -674,8 +674,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 142.3,
-      "y": -118.1,
+      "x": 143.3,
+      "y": -118.9,
       "z": 282
     },
     {
@@ -696,8 +696,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": 168.9,
-      "y": -75.3,
+      "x": 170.1,
+      "y": -75.9,
       "z": 282
     },
     {
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2799,
+      "loc": 2825,
       "testLoc": 135,
       "files": [
         {
@@ -741,11 +741,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1331
+          "loc": 1333
         },
         {
           "name": "plan.go",
-          "loc": 414
+          "loc": 413
         },
         {
           "name": "plane.go",
@@ -761,7 +761,7 @@
         },
         {
           "name": "sitecert.go",
-          "loc": 102
+          "loc": 127
         },
         {
           "name": "wire.go",
@@ -1117,8 +1117,8 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2766,
-      "testLoc": 0,
+      "loc": 2915,
+      "testLoc": 96,
       "files": [
         {
           "name": "creds.go",
@@ -1158,7 +1158,7 @@
         },
         {
           "name": "sitecerts.go",
-          "loc": 421
+          "loc": 570
         },
         {
           "name": "units.go",
@@ -1223,7 +1223,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 531,
+      "loc": 563,
       "testLoc": 0,
       "files": [
         {
@@ -1236,7 +1236,7 @@
         },
         {
           "name": "system.go",
-          "loc": 324
+          "loc": 356
         }
       ],
       "imports": 9,
@@ -1253,7 +1253,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 607,
+      "loc": 612,
       "testLoc": 258,
       "files": [
         {
@@ -1266,7 +1266,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 403
+          "loc": 408
         }
       ],
       "imports": 20,
@@ -1283,12 +1283,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 616,
+      "loc": 617,
       "testLoc": 545,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 386
+          "loc": 387
         },
         {
           "name": "layers.go",
@@ -1301,7 +1301,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 64,
+      "x": 68,
       "y": 0,
       "z": -90
     },
@@ -1335,12 +1335,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2452,
-      "testLoc": 134,
+      "loc": 2473,
+      "testLoc": 136,
       "files": [
         {
           "name": "cert.go",
-          "loc": 224
+          "loc": 245
         },
         {
           "name": "commands.go",
@@ -1390,6 +1390,31 @@
       "z": 552
     },
     {
+      "id": "internal/control/adapter/acme",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package acme is the CTL service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
+      "loc": 101,
+      "testLoc": 63,
+      "files": [
+        {
+          "name": "acme.go",
+          "loc": 101
+        }
+      ],
+      "external": [
+        "golang.org/x/crypto/acme"
+      ],
+      "imports": 1,
+      "importedBy": 2,
+      "x": 218.2,
+      "y": -27.2,
+      "z": 282
+    },
+    {
       "id": "internal/control/adapter/argon2id",
       "layer": "控制面 L3b 适配器",
       "level": 3,
@@ -1410,8 +1435,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 213,
-      "y": -27,
+      "x": 201.2,
+      "y": 2.3,
       "z": 282
     },
     {
@@ -1422,18 +1447,18 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy renders the gateway model into Caddyfile site blocks for the CTL service's gateway module (port.GatewayRenderer).",
-      "loc": 60,
-      "testLoc": 39,
+      "loc": 73,
+      "testLoc": 44,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 60
+          "loc": 73
         }
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 192.2,
-      "y": 1.6,
+      "x": 167.2,
+      "y": 2.3,
       "z": 282
     },
     {
@@ -1454,8 +1479,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 183.5,
-      "y": 23.4,
+      "x": 184.7,
+      "y": 23.6,
       "z": 282
     },
     {
@@ -1476,8 +1501,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 158.7,
-      "y": -9.3,
+      "x": 150.2,
+      "y": -27.2,
       "z": 282
     },
     {
@@ -1498,8 +1523,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": 158.7,
-      "y": -44.6,
+      "x": 167.2,
+      "y": -56.6,
       "z": 282
     },
     {
@@ -1510,12 +1535,16 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1982,
+      "loc": 2007,
       "testLoc": 504,
       "files": [
         {
           "name": "account.go",
           "loc": 78
+        },
+        {
+          "name": "acme.go",
+          "loc": 24
         },
         {
           "name": "cert.go",
@@ -1551,7 +1580,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 271
+          "loc": 272
         },
         {
           "name": "sshkey.go",
@@ -1567,8 +1596,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": 192.2,
-      "y": -55.5,
+      "x": 201.2,
+      "y": -56.6,
       "z": 282
     },
     {
@@ -1661,16 +1690,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 329,
+      "loc": 520,
       "testLoc": 0,
       "files": [
         {
+          "name": "acme.go",
+          "loc": 183
+        },
+        {
           "name": "cert.go",
-          "loc": 132
+          "loc": 137
         },
         {
           "name": "site.go",
-          "loc": 197
+          "loc": 200
         }
       ],
       "imports": 7,
@@ -2127,12 +2160,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 321,
+      "loc": 330,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 223
+          "loc": 232
         },
         {
           "name": "classes.go",
@@ -2483,12 +2516,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 763,
+      "loc": 806,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
           "loc": 26
+        },
+        {
+          "name": "acme.go",
+          "loc": 41
         },
         {
           "name": "cert.go",
@@ -2532,7 +2569,7 @@
         },
         {
           "name": "port.go",
-          "loc": 116
+          "loc": 117
         },
         {
           "name": "request.go",
@@ -2540,7 +2577,7 @@
         },
         {
           "name": "sealer.go",
-          "loc": 71
+          "loc": 72
         },
         {
           "name": "secret.go",
@@ -2560,7 +2597,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 29,
+      "importedBy": 30,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2573,16 +2610,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1331,
-      "testLoc": 474,
+      "loc": 1386,
+      "testLoc": 517,
       "files": [
         {
           "name": "config.go",
-          "loc": 278
+          "loc": 299
         },
         {
           "name": "daemon.go",
-          "loc": 298
+          "loc": 305
         },
         {
           "name": "link.go",
@@ -2602,7 +2639,7 @@
         },
         {
           "name": "server.go",
-          "loc": 210
+          "loc": 237
         }
       ],
       "imports": 9,
@@ -3283,8 +3320,30 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 34,
-      "y": 64,
+      "x": 38,
+      "y": 68,
+      "z": -90
+    },
+    {
+      "id": "internal/testkit/fakeacme",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package fakeacme is a minimal RFC 8555 server for tests: directory, nonces, accounts, orders with HTTP-01 authorizations it validates by fetching the key authorization (Resolve maps a domain to the address to fetch from), finalization with its own CA, certificate download.",
+      "loc": 348,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "fakeacme.go",
+          "loc": 348
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 23.7,
+      "y": 97.7,
       "z": -90
     },
     {
@@ -3305,8 +3364,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 17,
-      "y": 93.4,
+      "x": -8.5,
+      "y": 105,
       "z": -90
     },
     {
@@ -3327,7 +3386,7 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -64,
+      "x": -68,
       "y": 0,
       "z": -90
     },
@@ -3385,8 +3444,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": -17,
-      "y": 93.4,
+      "x": -34.2,
+      "y": 84.5,
       "z": -90
     },
     {
@@ -3410,8 +3469,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -34,
-      "y": 64,
+      "x": -34.2,
+      "y": 51.5,
       "z": -90
     },
     {
@@ -3432,8 +3491,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -17,
-      "y": 34.6,
+      "x": -8.5,
+      "y": 31,
       "z": -90
     },
     {
@@ -3444,18 +3503,18 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 558,
-      "testLoc": 5100,
+      "loc": 580,
+      "testLoc": 5284,
       "files": [
         {
           "name": "world.go",
-          "loc": 558
+          "loc": 580
         }
       ],
-      "imports": 33,
+      "imports": 35,
       "importedBy": 0,
-      "x": 17,
-      "y": 34.6,
+      "x": 23.7,
+      "y": 38.3,
       "z": -90
     },
     {
@@ -3507,7 +3566,7 @@
       "imports": 1,
       "importedBy": 0,
       "x": -0,
-      "y": -64,
+      "y": -68,
       "z": -90
     }
   ],
@@ -3639,6 +3698,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/cli"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/acme"
     },
     {
       "from": "cmd/airctl",
@@ -4487,6 +4550,10 @@
     {
       "from": "internal/cli",
       "to": "internal/primitive/tlsbundle"
+    },
+    {
+      "from": "internal/control/adapter/acme",
+      "to": "internal/control/port"
     },
     {
       "from": "internal/control/adapter/argon2id",
@@ -5474,6 +5541,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/control/adapter/acme"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/control/adapter/caddy"
     },
     {
@@ -5546,6 +5617,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/testkit/fakeacme"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/testkit/fakecaddy"
     },
     {
@@ -5566,10 +5641,10 @@
     }
   ],
   "stats": {
-    "packages": 121,
-    "loc": 44668,
-    "testLoc": 14729,
-    "edges": 513,
+    "packages": 123,
+    "loc": 45717,
+    "testLoc": 15122,
+    "edges": 517,
     "violations": 0,
     "unassigned": 0
   }

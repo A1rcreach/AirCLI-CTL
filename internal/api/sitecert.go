@@ -40,12 +40,6 @@ func CheckCertDomains(ds []string) error {
 	return nil
 }
 
-// CertKeyGenerate is the payload of cert.key.generate: the names of the
-// certificate request the daemon makes with the new key.
-type CertKeyGenerate struct {
-	Domains []string `json:"domains"`
-}
-
 // CertKeyImport is the payload of cert.key.import: a PEM private key.
 // It is plaintext (Plan.CarriesPlaintext) and redacted before the plan is
 // persisted or hashed.
@@ -53,9 +47,31 @@ type CertKeyImport struct {
 	Key []byte `json:"key,omitempty"`
 }
 
-// CertInstall is the payload of cert.install: the PEM chain, leaf first.
+// CertInstall is the payload of cert.install: the PEM chain, leaf first,
+// for the staged imported key or, with Handle, for the key the daemon
+// staged for an ACME order (system.cert.keygen's one-time handle).
 type CertInstall struct {
-	Chain string `json:"chain"`
+	Chain  string `json:"chain"`
+	Handle string `json:"handle,omitempty"`
+}
+
+// OpSystemCertKeygen makes the key of an ACME order in the daemon (kept in
+// memory until cert.install) and returns its certificate request; only
+// the CTL service calls it.
+const OpSystemCertKeygen Op = "system.cert.keygen"
+
+// CertKeygenParams names the certificate and the request's names.
+type CertKeygenParams struct {
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
+}
+
+// CertKeygenResult is the PEM certificate request, the one-time handle
+// cert.install takes the key with, and the key's public fingerprint.
+type CertKeygenResult struct {
+	CSR         string `json:"csr"`
+	Handle      string `json:"handle"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 // Site certificate operations (control/app/cert): metadata in ctl.db
@@ -65,6 +81,9 @@ const (
 	OpCertList   Op = "cert.list"
 	OpCertShow   Op = "cert.show"
 	OpCertDelete Op = "cert.delete"
+	// OpCertACME orders a certificate from the configured ACME
+	// directory (the key is made and kept by the daemon).
+	OpCertACME Op = "cert.acme"
 )
 
 // SiteCert is a site certificate's public record.
@@ -95,8 +114,14 @@ type CertImportParams struct {
 // Redacted drops the private key.
 func (p *CertImportParams) Redacted() any { return CertImportParams{Name: p.Name, Chain: p.Chain} }
 
-// CertImportResult is the imported certificate's record.
-type CertImportResult struct {
+// CertResult is an imported or issued certificate's record.
+type CertResult struct {
 	OpID string   `json:"op_id"`
 	Cert SiteCert `json:"cert"`
+}
+
+// CertACMEParams orders a certificate named Name for Domains.
+type CertACMEParams struct {
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
 }

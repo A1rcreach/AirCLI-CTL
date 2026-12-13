@@ -71,6 +71,7 @@
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
 | `state.units` | link-only |  | `{units, all}` |
+| `system.cert.keygen` | link-only |  | `{name, domains}` |
 | `system.ctl.rekey` | admin-only | 写（journal） | `{}` |
 | `system.ctl.rekey.promote` | link-only | 写（journal） | `{}` |
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
@@ -93,6 +94,7 @@
 |---|---|---|---|
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
+| `cert.acme` | admin-only | 写 | `{name, domains}` |
 | `cert.delete` | admin-only | 写 | `{name}` |
 | `cert.import` | admin-only | 写 敏感 | `{name, chain, key}` |
 | `cert.list` | public-read |  | `{}` |

@@ -47,76 +47,89 @@ func signFor(t *testing.T, pub any, domains []string) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
 }
 
-// The daemon's site certificate intents: generate seals a P-256 key and
-// leaves only its request readable; install makes it current with a
-// chain that certifies it (and refuses one that does not, or a stale
-// expect, leaving the files as they were); import seals a given key; the
-// plan as persisted carries no key; remove deletes the directory.
+func pemKey(k *ecdsa.PrivateKey) []byte {
+	ec, _ := x509.MarshalECPrivateKey(k)
+	return pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ec})
+}
+
+// The daemon's site certificate intents: import stages a given key;
+// install makes it current with a chain that certifies it (and refuses
+// one that does not, or a stale expect, leaving the files as they were);
+// system.cert.keygen makes an order's key in memory only and an install
+// with generated seals exactly that key; the plan as persisted carries no
+// key; remove deletes the directory and a failed plan puts it back.
 func TestSiteCertIntents(t *testing.T) {
 	w := New(t)
 	rd := func(p string) []byte { b, _, _ := w.Files.ReadFile(p, 1<<20); return b }
 	const d = "/aircreach/.system/state/certs/www/"
 	domains := []string{"www.example.org", "example.org"}
-	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-1", siteStep(api.IntentCertKeyGenerate, "www", "", api.CertKeyGenerate{Domains: domains})), nil); err != nil {
-		t.Fatal(err)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
+	p := sitePlan("ctl:site-1", siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: pemKey(key)}))
+	if !p.CarriesPlaintext() {
+		t.Fatal("an import plan does not carry plaintext")
 	}
-	der := w.Creds.Decrypt(rd(d + "next.cred"))
-	k, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		t.Fatal(err)
+	if r, _ := json.Marshal(p.Redacted()); strings.Contains(string(r), "LS0t") {
+		t.Fatalf("redacted plan holds the key: %s", r)
 	}
-	key := k.(*ecdsa.PrivateKey)
-	b, _ := pem.Decode(rd(d + "next.csr"))
-	csr, err := x509.ParseCertificateRequest(b.Bytes)
-	if err != nil || strings.Join(csr.DNSNames, ",") != strings.Join(domains, ",") || !csr.PublicKey.(*ecdsa.PublicKey).Equal(key.Public()) {
-		t.Fatalf("request %+v %v", csr, err)
+	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
+		t.Fatal(err)
 	}
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-2", siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: signFor(t, other.Public(), domains)})), nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("a chain for another key: %v", err)
 	}
-	if w.Files.M[d+"key.cred"] != nil || w.Files.M[d+"next.cred"] == nil {
+	if rd(d+"key.cred") != nil || rd(d+"next.cred") == nil {
 		t.Fatal("a refused install changed the files")
 	}
 	chain := signFor(t, key.Public(), domains)
 	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-3", siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: chain})), nil); err != nil {
 		t.Fatal(err)
 	}
-	if string(rd(d+"chain.pem")) != chain || w.Files.M[d+"next.cred"] != nil || w.Files.M[d+"next.csr"] != nil || w.Files.M[d+"key.cred"] == nil {
+	got, _ := x509.ParsePKCS8PrivateKey(w.Creds.Decrypt(rd(d + "key.cred")))
+	if string(rd(d+"chain.pem")) != chain || rd(d+"next.cred") != nil || !got.(*ecdsa.PrivateKey).Equal(key) {
 		t.Fatal("install did not make the staged key current")
 	}
 	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-4", siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: chain})), nil); Code(err) != api.CodeConflict {
 		t.Fatalf("install over a chain without expect: %v", err)
 	}
-	// import: a given key, staged next to the current one
-	imp, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
-	ec, _ := x509.MarshalECPrivateKey(imp)
-	pemKey := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ec})
-	p := sitePlan("ctl:site-5", siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: pemKey}),
-		siteStep(api.IntentCertInstall, "www", machine.Digest([]byte(chain)), api.CertInstall{Chain: signFor(t, imp.Public(), domains)}))
-	if !p.CarriesPlaintext() {
-		t.Fatal("an import plan does not carry plaintext")
-	}
-	if r, _ := json.Marshal(p.Redacted()); strings.Contains(string(r), string(pemKey[40:80])) || strings.Contains(string(r), "LS0t") {
-		t.Fatalf("redacted plan holds the key: %s", r)
-	}
-	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
+	// an ACME order's key: made in memory, installed with generated
+	var kg api.CertKeygenResult
+	if err := w.Daemon(api.OpSystemCertKeygen, api.CertKeygenParams{Name: "www", Domains: domains}, &kg); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := x509.ParsePKCS8PrivateKey(w.Creds.Decrypt(rd(d + "key.cred")))
-	if !got.(*ecdsa.PrivateKey).Equal(imp) {
-		t.Fatal("the imported key is not the current one")
+	b, _ := pem.Decode([]byte(kg.CSR))
+	csr, err := x509.ParseCertificateRequest(b.Bytes)
+	if err != nil || strings.Join(csr.DNSNames, ",") != strings.Join(domains, ",") {
+		t.Fatalf("request %+v %v", csr, err)
+	}
+	for f := range w.Files.M {
+		if strings.HasPrefix(f, d) && !strings.HasSuffix(f, "key.cred") && !strings.HasSuffix(f, "key.pub") && !strings.HasSuffix(f, "chain.pem") && f+"/" != d {
+			t.Fatalf("keygen wrote %s", f)
+		}
+	}
+	gen := signFor(t, csr.PublicKey, domains)
+	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-5", siteStep(api.IntentCertInstall, "www", machine.Digest([]byte(chain)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = x509.ParsePKCS8PrivateKey(w.Creds.Decrypt(rd(d + "key.cred")))
+	if !got.(*ecdsa.PrivateKey).Public().(*ecdsa.PublicKey).Equal(csr.PublicKey) || string(rd(d+"chain.pem")) != gen {
+		t.Fatal("the generated key is not the current one")
+	}
+	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-6", siteStep(api.IntentCertInstall, "www", machine.Digest([]byte(gen)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("a second install of the same generated key: %v", err)
 	}
 	for i, bad := range []api.Step{
-		siteStep(api.IntentCertKeyGenerate, "Www", "", api.CertKeyGenerate{Domains: domains}),
-		siteStep(api.IntentCertKeyGenerate, "www", "", api.CertKeyGenerate{Domains: []string{"no spaces.org"}}),
-		siteStep(api.IntentCertKeyGenerate, "www", "x", api.CertKeyGenerate{Domains: domains}),
+		siteStep(api.IntentCertKeyImport, "Www", "", api.CertKeyImport{Key: pemKey(key)}),
+		siteStep(api.IntentCertKeyImport, "www", "x", api.CertKeyImport{Key: pemKey(key)}),
 		siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: []byte("not a key")}),
 		siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: "junk"}),
 	} {
 		if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-bad-"+string(rune('a'+i)), bad), nil); Code(err) != api.CodeUnsafe {
 			t.Errorf("%d: %v", i, err)
 		}
+	}
+	if err := w.Daemon(api.OpSystemCertKeygen, api.CertKeygenParams{Name: "www", Domains: []string{"no spaces.org"}}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("keygen for a bad name: %v", err)
 	}
 	// a failing plan after the removal puts the directory and files back
 	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-rb", siteStep(api.IntentCertRemove, "www", "", nil), siteStep(api.IntentCertRemove, "www", "", nil)), nil); Code(err) != api.CodeNotFound {
@@ -125,7 +138,7 @@ func TestSiteCertIntents(t *testing.T) {
 	if rd(d+"key.cred") == nil || rd(d+"chain.pem") == nil {
 		t.Fatal("rollback of a removal lost the files")
 	}
-	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-6", siteStep(api.IntentCertRemove, "www", "", nil)), nil); err != nil {
+	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-7", siteStep(api.IntentCertRemove, "www", "", nil)), nil); err != nil {
 		t.Fatal(err)
 	}
 	for f := range w.Files.M {

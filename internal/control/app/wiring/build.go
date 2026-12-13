@@ -60,12 +60,17 @@ type Deps struct {
 	// LoginDecoy is a password hash made at the start (identity.Module.Decoy).
 	LoginDecoy string
 	// Sealer seals the OIDC signing keys (the master key).
-	Sealer   port.Sealer
-	KeyGen   port.SigningKeys
-	Hosts    port.Directory
-	Daemon   Daemon
-	Channels []port.NotifyChannel
-	Log      *slog.Logger
+	Sealer port.Sealer
+	KeyGen port.SigningKeys
+	// ACME orders site certificates from ACMEDirectory (nil or "": the
+	// CTL service's configuration has no acme section).
+	ACME          port.ACME
+	ACMEDirectory string
+	ACMEContact   []string
+	Hosts         port.Directory
+	Daemon        Daemon
+	Channels      []port.NotifyChannel
+	Log           *slog.Logger
 	// ServiceUID is the CTL service's own uid (never bound to an account).
 	ServiceUID uint32
 	Sessions   identity.Sessions
@@ -93,8 +98,10 @@ type App struct {
 	Audit *audit.Log
 	// Planner sends the business operations' plans.
 	Planner *machine.Planner
-	link    machine.Link
-	finish  map[string]module.Finisher // the Finisher of each pending change kind
+	// Challenges are the ACME HTTP-01 answers the HTTP server serves.
+	Challenges *cert.Challenges
+	link       machine.Link
+	finish     map[string]module.Finisher // the Finisher of each pending change kind
 	// services resumes the re-deliveries rotations queued (Settle)
 	services *service.Module
 	log      *slog.Logger
@@ -151,6 +158,7 @@ func Build(d Deps) (*App, error) {
 		return nil, errors.New("control plane: no login decoy hash (made at the start)")
 	}
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
+	challenges := &cert.Challenges{}
 	cls := &classes{daemon: d.Daemon}
 	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: cls}
 	set := &settings.Module{Env: env, Store: View(d.Store, func(tx port.Tx) settings.Repo { return tx }),
@@ -178,7 +186,8 @@ func Build(d Deps) (*App, error) {
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
 		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon,
-		&cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon})
+		&cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon,
+			ACME: cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges}})
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +200,7 @@ func Build(d Deps) (*App, error) {
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Audit: log, Planner: planner, Challenges: challenges, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets}, services: svcs, log: d.Log}, nil
 }
 
 // complete checks the control plane defines exactly the operations it

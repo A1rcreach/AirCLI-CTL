@@ -21,6 +21,7 @@ import (
 // and the gateway sites that name them.
 type Repo interface {
 	port.CertRepo
+	port.ACMERepo
 	ListSites() ([]gateway.Site, error)
 }
 
@@ -110,7 +111,7 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutCert(rec, m.Env.Now().Unix()) }); err != nil {
 		return nil, err
 	}
-	return api.CertImportResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil
+	return api.CertResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil
 }
 
 // siteDelete refuses a certificate a gateway site names, removes the
@@ -195,3 +196,5 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
 		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: hex.EncodeToString(fp[:]), Chain: chain}, nil
 }
+
+func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }

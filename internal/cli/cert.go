@@ -80,7 +80,7 @@ func (e *env) certCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpCertRemoteRevoke, api.NameParams{Name: a[0]}, fmt.Sprintf("revoke remote certificate %s? Its next connection is refused.", a[0]))
 		}})
-	return group("cert", "certificates", e.certImportCmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
+	return group("cert", "certificates", e.certImportCmd(), e.certACMECmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
 		group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
 }
 
@@ -106,13 +106,34 @@ func (e *env) certImportCmd() *cobra.Command {
 			if err := e.confirm(fmt.Sprintf("import site certificate %s (replaces its key and chain if present)?", a[0])); err != nil {
 				return err
 			}
-			var r api.CertImportResult
+			var r api.CertResult
 			return e.call(api.OpCertImport, api.CertImportParams{Name: a[0], Chain: string(chain), Key: key}, &r, func() {
 				fmt.Fprintf(e.out, "certificate %s imported: %s, until %s\n", r.Cert.Name, strings.Join(r.Cert.Domains, " "), time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339))
 			})
 		}})
 	c.Flags().StringVar(&chainFile, "chain", "", "the PEM certificate chain, leaf first")
 	c.Flags().StringVar(&keyFile, "key", "", "the PEM private key (your file, mode 0600 at most)")
+	return c
+}
+
+// certACMECmd orders a site certificate from the configured ACME
+// directory; the key is made and kept by the daemon.
+func (e *env) certACMECmd() *cobra.Command {
+	var domains []string
+	c := e.yesFlag(&cobra.Command{Use: "acme NAME", Short: "order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if len(domains) == 0 {
+				return usagef("acme needs --domain (repeatable)")
+			}
+			if err := e.confirm(fmt.Sprintf("order site certificate %s for %s?", a[0], strings.Join(domains, " "))); err != nil {
+				return err
+			}
+			var r api.CertResult
+			return e.call(api.OpCertACME, api.CertACMEParams{Name: a[0], Domains: domains}, &r, func() {
+				fmt.Fprintf(e.out, "certificate %s issued: %s, until %s\n", r.Cert.Name, strings.Join(r.Cert.Domains, " "), time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339))
+			})
+		}})
+	c.Flags().StringArrayVar(&domains, "domain", nil, "a name of the certificate (repeatable; the first is the subject)")
 	return c
 }
 

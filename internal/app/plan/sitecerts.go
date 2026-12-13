@@ -14,6 +14,8 @@ import (
 	"encoding/pem"
 	"fmt"
 	"path"
+	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -28,15 +30,18 @@ import (
 // key. Every step targets the certificate's name; the files follow from
 // it under <state>/certs/<name>/ (root, 0700 / 0600):
 //
-//   - cert.key.generate makes a P-256 key, seals it as next.cred and
-//     writes next.pub and the certificate request next.csr; the key
-//     never leaves the daemon.
+//   - Keygen (the CTL service's system.cert.keygen, not a plan) makes a
+//     P-256 key for an ACME order and keeps it in memory only, returning
+//     the certificate request; the key never leaves the daemon and
+//     reaches the disk only sealed, when cert.install takes it.
 //   - cert.key.import seals a key the CTL service passes on the unix link
 //     (the plan carries plaintext: redacted before anything is persisted)
 //     as next.cred and next.pub.
 //   - cert.install (expect: the sha256 of the current chain.pem, "" none)
-//     checks that the chain's leaf holds next.pub's key, makes next the
-//     current key (key.cred, key.pub) and writes chain.pem.
+//     checks that the chain's leaf holds the staged key (next.pub) or,
+//     with handle, the key Keygen staged in memory under that one-time
+//     handle (taken and dropped on first use), makes it the current key
+//     (key.cred, key.pub) and writes chain.pem.
 //   - cert.remove deletes the certificate's directory.
 //
 // Every step backs up the files it changes first, so a failed or crashed
@@ -45,13 +50,37 @@ type SiteCerts struct {
 	Creds  port.Creds
 	Files  port.Files
 	Layout layout.Layout
+	Clock  port.Clock
+	IDs    port.IDs
+
+	mu     sync.Mutex
+	staged map[string]*stagedKey // Keygen's keys by one-time handle, until installed
 }
+
+// StagedKeyTTL is how long a key Keygen made waits for its cert.install
+// (longer than an ACME order takes); StagedKeyMax bounds how many wait.
+// An expired or evicted key is dropped and its bytes zeroed.
+const (
+	StagedKeyTTL = time.Hour
+	StagedKeyMax = 16
+)
+
+// stagedKey is an ACME order's key in memory: PKCS#8 DER (zeroed when
+// dropped), its PKIX public key and when it expires.
+type stagedKey struct {
+	name    string
+	der     []byte
+	pub     []byte
+	made    time.Time
+	expires time.Time
+}
+
+func (k *stagedKey) drop() { clear(k.der) }
 
 // Files of a certificate's directory.
 const (
 	certNextKey = "next.cred"
 	certNextPub = "next.pub"
-	certNextCSR = "next.csr"
 	certKey     = "key.cred"
 	certPub     = "key.pub"
 	certChain   = "chain.pem"
@@ -59,17 +88,16 @@ const (
 	maxCertFile = 1 << 20
 )
 
-var certFiles = []string{certNextKey, certNextPub, certNextCSR, certKey, certPub, certChain}
+var certFiles = []string{certNextKey, certNextPub, certKey, certPub, certChain}
 
 func (s *SiteCerts) Intents() []api.Intent {
-	return []api.Intent{api.IntentCertKeyGenerate, api.IntentCertKeyImport, api.IntentCertInstall, api.IntentCertRemove}
+	return []api.Intent{api.IntentCertKeyImport, api.IntentCertInstall, api.IntentCertRemove}
 }
 
 func (s *SiteCerts) dir(name string) string { return path.Join(s.Layout.Certs(), name) }
 
-// Check: a valid name; generate names valid domains, import a supported
-// key, install a chain whose first block is a certificate; only install
-// carries an expect.
+// Check: a valid name; import a supported key, install a chain whose
+// first block is a certificate; only install carries an expect.
 func (s *SiteCerts) Check(st api.Step) error {
 	if !api.SiteCertName.MatchString(st.Target) {
 		return fmt.Errorf("%s: the target must be a certificate name ([a-z][a-z0-9-]{0,26})", st.Intent)
@@ -78,12 +106,6 @@ func (s *SiteCerts) Check(st api.Step) error {
 		return fmt.Errorf("%s takes no expect", st.Intent)
 	}
 	switch st.Intent {
-	case api.IntentCertKeyGenerate:
-		var p api.CertKeyGenerate
-		if err := decodeStrict(st.Payload, &p); err != nil {
-			return fmt.Errorf("cert.key.generate: %w", err)
-		}
-		return api.CheckCertDomains(p.Domains)
 	case api.IntentCertKeyImport:
 		var p api.CertKeyImport
 		if err := decodeStrict(st.Payload, &p); err != nil {
@@ -115,25 +137,6 @@ func (s *SiteCerts) Check(st api.Step) error {
 func (s *SiteCerts) Run(ctx context.Context, op *journal.Op, st api.Step) ([]machine.Owned, error) {
 	name := st.Target
 	switch st.Intent {
-	case api.IntentCertKeyGenerate:
-		var p api.CertKeyGenerate
-		if err := decodeStrict(st.Payload, &p); err != nil {
-			return nil, err
-		}
-		k, err := ecdsa.GenerateKey(elliptic.P256(), nil)
-		if err != nil {
-			return nil, err
-		}
-		csr, err := x509.CreateCertificateRequest(nil, &x509.CertificateRequest{Subject: pkix.Name{CommonName: p.Domains[0]}, DNSNames: p.Domains}, k)
-		if err != nil {
-			return nil, err
-		}
-		der, err := x509.MarshalPKCS8PrivateKey(k)
-		if err != nil {
-			return nil, err
-		}
-		defer clear(der)
-		return s.seal(ctx, op, name, der, k.Public(), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))
 	case api.IntentCertKeyImport:
 		var p api.CertKeyImport
 		if err := decodeStrict(st.Payload, &p); err != nil {
@@ -149,11 +152,14 @@ func (s *SiteCerts) Run(ctx context.Context, op *journal.Op, st api.Step) ([]mac
 		if err != nil {
 			return nil, err
 		}
-		return s.seal(ctx, op, name, der, k.(crypto.Signer).Public(), nil)
+		return s.seal(ctx, op, name, der, k.(crypto.Signer).Public())
 	case api.IntentCertInstall:
 		var p api.CertInstall
 		if err := decodeStrict(st.Payload, &p); err != nil {
 			return nil, err
+		}
+		if p.Handle != "" {
+			return s.installGenerated(ctx, op, name, st.Expect, p.Handle, p.Chain)
 		}
 		return s.install(ctx, op, name, st.Expect, p.Chain)
 	default:
@@ -201,9 +207,9 @@ func (s *SiteCerts) backup(ctx context.Context, op *journal.Op, name string) err
 	return nil
 }
 
-// seal writes next.cred (the PKCS#8 key sealed with the host key),
-// next.pub and the request (none: the old one is removed).
-func (s *SiteCerts) seal(ctx context.Context, op *journal.Op, name string, der []byte, pub crypto.PublicKey, csr []byte) ([]machine.Owned, error) {
+// seal writes next.cred (the PKCS#8 key sealed with the host key) and
+// next.pub.
+func (s *SiteCerts) seal(ctx context.Context, op *journal.Op, name string, der []byte, pub crypto.PublicKey) ([]machine.Owned, error) {
 	pubDER, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
 		return nil, err
@@ -225,14 +231,6 @@ func (s *SiteCerts) seal(ctx context.Context, op *journal.Op, name string, der [
 	if err := s.Files.WriteFile(path.Join(d, certNextPub), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
-	csrFile := path.Join(d, certNextCSR)
-	if csr == nil {
-		if err := s.removeIf(csrFile); err != nil {
-			return nil, err
-		}
-	} else if err := s.Files.WriteFile(csrFile, csr, 0o600, 0, 0); err != nil {
-		return nil, err
-	}
 	return []machine.Owned{machine.Wrote(machine.KindCredFile, path.Join(d, certNextKey), "", cipher)}, nil
 }
 
@@ -251,7 +249,7 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 		return nil, err
 	}
 	if next == nil {
-		return nil, fault.New(fault.NotFound, "certificate %s has no staged key (cert.key.generate or cert.key.import first)", name)
+		return nil, fault.New(fault.NotFound, "certificate %s has no staged key (cert.key.import first)", name)
 	}
 	leaf, err := leafKey(chain)
 	if err != nil {
@@ -273,14 +271,165 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 			return nil, err
 		}
 	}
-	if err := s.removeIf(path.Join(d, certNextCSR)); err != nil {
+	if err := s.Files.WriteFile(path.Join(d, certChain), []byte(chain), 0o600, 0, 0); err != nil {
+		return nil, err
+	}
+	return []machine.Owned{
+		machine.Removed(machine.KindCredFile, path.Join(d, certNextKey)),
+		machine.Wrote(machine.KindCredFile, path.Join(d, certKey), "", cipher),
+		machine.Wrote(machine.KindCertFile, path.Join(d, certChain), "", []byte(chain)),
+	}, nil
+}
+
+// Keygen makes the key of an ACME order for name and returns its PEM
+// certificate request for domains with a one-time handle. The key stays
+// in memory only: cert.install with the handle takes it (once); it is
+// dropped after StagedKeyTTL, when StagedKeyMax newer keys wait, when a
+// newer Keygen for the same name replaces it, or when the daemon restarts
+// (the order is then made again).
+func (s *SiteCerts) Keygen(name string, domains []string) (api.CertKeygenResult, error) {
+	if !api.SiteCertName.MatchString(name) {
+		return api.CertKeygenResult{}, fault.New(fault.Invalid, "certificate name %q", name)
+	}
+	if err := api.CheckCertDomains(domains); err != nil {
+		return api.CertKeygenResult{}, fault.New(fault.Invalid, "%v", err)
+	}
+	k, err := ecdsa.GenerateKey(elliptic.P256(), nil)
+	if err != nil {
+		return api.CertKeygenResult{}, err
+	}
+	csr, err := x509.CreateCertificateRequest(nil, &x509.CertificateRequest{Subject: pkix.Name{CommonName: domains[0]}, DNSNames: domains}, k)
+	if err != nil {
+		return api.CertKeygenResult{}, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return api.CertKeygenResult{}, err
+	}
+	pub, err := x509.MarshalPKIXPublicKey(k.Public())
+	if err != nil {
+		clear(der)
+		return api.CertKeygenResult{}, err
+	}
+	now := s.Clock.Now()
+	h := s.IDs.Token()
+	s.mu.Lock()
+	s.sweep(now)
+	if s.staged == nil {
+		s.staged = map[string]*stagedKey{}
+	}
+	for hh, e := range s.staged {
+		if e.name == name {
+			e.drop()
+			delete(s.staged, hh)
+		}
+	}
+	for len(s.staged) >= StagedKeyMax {
+		var oldest string
+		for hh, e := range s.staged {
+			if oldest == "" || e.made.Before(s.staged[oldest].made) {
+				oldest = hh
+			}
+		}
+		s.staged[oldest].drop()
+		delete(s.staged, oldest)
+	}
+	s.staged[h] = &stagedKey{name: name, der: der, pub: pub, made: now, expires: now.Add(StagedKeyTTL)}
+	s.mu.Unlock()
+	sum := sha256.Sum256(pub)
+	return api.CertKeygenResult{CSR: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr})), Handle: h, Fingerprint: hex.EncodeToString(sum[:])}, nil
+}
+
+// Drop discards a staged key (its Keygen could not be journaled).
+func (s *SiteCerts) Drop(handle string) {
+	s.mu.Lock()
+	if e := s.staged[handle]; e != nil {
+		e.drop()
+		delete(s.staged, handle)
+	}
+	s.mu.Unlock()
+}
+
+// sweep drops the expired staged keys; s.mu is held.
+func (s *SiteCerts) sweep(now time.Time) {
+	for h, e := range s.staged {
+		if !now.Before(e.expires) {
+			e.drop()
+			delete(s.staged, h)
+		}
+	}
+}
+
+// take removes and returns the key staged under handle for name: one use
+// only. A handle unknown (never issued, used, expired, evicted or lost in
+// a daemon restart) is NotFound; one staged for another name is refused
+// (and dropped all the same).
+func (s *SiteCerts) take(name, handle string) (*stagedKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweep(s.Clock.Now())
+	e := s.staged[handle]
+	if e == nil {
+		return nil, fault.New(fault.NotFound, "no staged key for certificate %s under this handle (used, expired, evicted or lost in a daemon restart: order again)", name)
+	}
+	delete(s.staged, handle)
+	if e.name != name {
+		e.drop()
+		return nil, fault.New(fault.Invalid, "the staged key of this handle is for certificate %s, not %s", e.name, name)
+	}
+	return e, nil
+}
+
+// installGenerated seals the key Keygen staged under handle as name's
+// current key with the chain that certifies it; a staged imported key is
+// dropped. The handle is spent whatever the outcome.
+func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, expect, handle, chain string) ([]machine.Owned, error) {
+	k, err := s.take(name, handle)
+	if err != nil {
+		return nil, err
+	}
+	defer k.drop()
+	d := s.dir(name)
+	cur, err := s.read(path.Join(d, certChain))
+	if err != nil {
+		return nil, err
+	}
+	if have := chainDigest(cur); have != expect {
+		return nil, fault.New(fault.Conflict, "certificate %s changed since the plan was made (chain %q, expected %q)", name, have, expect)
+	}
+	leaf, err := leafKey(chain)
+	if err != nil {
+		return nil, err
+	}
+	pubDER := k.pub
+	if string(pubDER) != string(leaf) {
+		return nil, fault.New(fault.Invalid, "the chain of certificate %s does not certify its staged key", name)
+	}
+	cipher, err := s.Creds.Encrypt(ctx, k.der)
+	if err != nil {
+		return nil, fmt.Errorf("seal the key of certificate %s: %w", name, err)
+	}
+	if err := s.backup(ctx, op, name); err != nil {
+		return nil, err
+	}
+	for _, f := range []string{certNextKey, certNextPub} {
+		if err := s.removeIf(path.Join(d, f)); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.Files.WriteFile(path.Join(d, certKey), cipher, 0o600, 0, 0); err != nil {
+		return nil, err
+	}
+	if err := s.Creds.Check(ctx, cipher); err != nil {
+		return nil, fmt.Errorf("the key of certificate %s does not decrypt: %w", name, err)
+	}
+	if err := s.Files.WriteFile(path.Join(d, certPub), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
 	if err := s.Files.WriteFile(path.Join(d, certChain), []byte(chain), 0o600, 0, 0); err != nil {
 		return nil, err
 	}
 	return []machine.Owned{
-		machine.Removed(machine.KindCredFile, path.Join(d, certNextKey)),
 		machine.Wrote(machine.KindCredFile, path.Join(d, certKey), "", cipher),
 		machine.Wrote(machine.KindCertFile, path.Join(d, certChain), "", []byte(chain)),
 	}, nil

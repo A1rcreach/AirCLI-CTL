@@ -25,6 +25,9 @@ import (
 // Machine reads the link CA's record of remote CLI certificates.
 type Machine interface {
 	RemoteCerts(ctx context.Context) (api.RemoteCertsResult, error)
+	// CertKeygen has the daemon make an ACME order's key (kept there in
+	// memory) and returns its PEM certificate request.
+	CertKeygen(ctx context.Context, name string, domains []string) (api.CertKeygenResult, error)
 }
 
 // Plans sends the request's plan (control/app/machine.Planner).
@@ -38,6 +41,7 @@ type Module struct {
 	Store   port.UnitOfWork[Repo]
 	Planner Plans
 	Machine Machine
+	ACME    ACME
 }
 
 // Name is the module name.
@@ -53,6 +57,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpCertList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteList},
 		{Op: api.OpCertShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteShow},
 		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
+		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteACME},
 		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
 	}
 }

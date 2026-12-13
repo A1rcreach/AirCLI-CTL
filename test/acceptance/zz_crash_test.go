@@ -142,7 +142,6 @@ var crashFrames = map[string]crashFrame{
 	}},
 	"linkca-issue":  {api.IntentLinkCAIssue, linkCAIssueFrame},
 	"linkca-revoke": {api.IntentLinkCARevoke, linkCARevokeFrame},
-	"cert-generate": {api.IntentCertKeyGenerate, siteGenerateFrame},
 	"cert-import":   {api.IntentCertKeyImport, siteImportFrame},
 	"cert-install":  {api.IntentCertInstall, siteInstallFrame},
 	"cert-remove":   {api.IntentCertRemove, siteRemoveFrame},

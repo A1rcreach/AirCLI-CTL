@@ -127,6 +127,7 @@ func Build(d Deps) (*App, error) {
 		}
 		return e
 	}
+	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
 		// notify hands the modules' notification drafts to the CTL service
@@ -169,7 +170,7 @@ func Build(d Deps) (*App, error) {
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					&plan.LinkCA{CA: certAuthority(d.LinkCA)},
-					&plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout},
+					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway)), Privileged: d.PrivilegedServices},
@@ -182,7 +183,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA),
+				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA), SiteKeys: siteCerts,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
@@ -207,6 +208,10 @@ func Build(d Deps) (*App, error) {
 			j.Recoverer(string(op), def.Recover)
 		}
 	}
+	// system.cert.keygen is a read that leaves a journal record (the name
+	// and the key's fingerprint) and changes no file: a crash leaves
+	// nothing to undo
+	j.Recoverer(string(api.OpSystemCertKeygen), journal.Recoverer{})
 	for _, p := range parts {
 		v := built[p.contract.Module]
 		if c, ok := v.(compensating); ok {

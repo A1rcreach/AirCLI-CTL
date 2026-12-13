@@ -19,6 +19,10 @@ type Renderer struct{}
 
 var _ port.GatewayRenderer = Renderer{}
 
+// ACMEChallengePath is the one prefix port 80 forwards to the CTL service
+// (control/server.ACMEChallengePrefix).
+const ACMEChallengePath = "/.well-known/acme-challenge/"
+
 // Render translates the model into site blocks. The output is
 // deterministic (sites in the given order, routes longest prefix first). A
 // site's certificate files come from the certificate module through
@@ -42,6 +46,15 @@ func (Renderer) Render(c gateway.Config) ([]byte, error) {
 			fmt.Fprintf(&b, "\t\treverse_proxy %s\n\t}\n", target(rt.Upstream, c.Console))
 		}
 		b.WriteString("}\n")
+		// port 80: only the ACME HTTP-01 prefix reaches the CTL service
+		// (it answers the tokens of orders in progress, 404 otherwise);
+		// everything else is redirected to https
+		hosts := make([]string, len(s.Hosts))
+		for i, h := range s.Hosts {
+			hosts[i] = "http://" + h
+		}
+		fmt.Fprintf(&b, "\n%s {\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n\t\tredir https://{host}{uri} permanent\n\t}\n}\n",
+			strings.Join(hosts, ", "), ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console))
 	}
 	return []byte(b.String()), nil
 }

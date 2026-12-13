@@ -281,6 +281,7 @@ var Ops = map[Op]Spec{
 	OpSystemSettingsSet:     {New: p[SettingSetParams]()},
 	OpSystemDaemonSettings:  {New: p[Empty]()},
 	OpSystemRemoteCerts:     {New: p[Empty]()},
+	OpSystemCertKeygen:      {New: p[CertKeygenParams]()},
 	OpSystemRemoteVerify:    {New: p[RemoteVerifyParams]()},
 
 	OpCertRemoteList:   {New: p[Empty]()},
@@ -290,6 +291,7 @@ var Ops = map[Op]Spec{
 	OpCertList:         {New: p[Empty]()},
 	OpCertShow:         {New: p[NameParams]()},
 	OpCertDelete:       {New: p[NameParams]()},
+	OpCertACME:         {New: p[CertACMEParams]()},
 
 	OpAptInstall:     {New: p[AptInstallParams]()},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},

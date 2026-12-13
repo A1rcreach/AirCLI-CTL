@@ -5,6 +5,7 @@ package system
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -62,6 +63,14 @@ type Module struct {
 	// Remote is the link CA's record of remote CLI certificates (nil: no
 	// link CA).
 	Remote RemoteCerts
+	// SiteKeys makes the keys of ACME orders (app/plan.SiteCerts).
+	SiteKeys SiteKeys
+}
+
+// SiteKeys makes an ACME order's key and returns its certificate request.
+type SiteKeys interface {
+	Keygen(name string, domains []string) (api.CertKeygenResult, error)
+	Drop(handle string)
 }
 
 // RemoteCerts reads the link CA's remote CLI certificates (app/linkca).
@@ -105,6 +114,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemRemoteCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteCerts},
+		{Op: api.OpSystemCertKeygen, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
 		{Op: api.OpSystemRemoteVerify, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
@@ -321,4 +331,26 @@ func (m *Module) remoteVerify(c *module.Call) (any, error) {
 	p := c.Params.(*api.RemoteVerifyParams)
 	name, err := r.VerifyRemote(p.Serial, p.CommonName)
 	return api.RemoteVerifyResult{Name: name}, err
+}
+
+// certKeygen makes an ACME order's key (memory only) and returns its
+// certificate request (the CTL service's cert module).
+func (m *Module) certKeygen(c *module.Call) (any, error) {
+	p := c.Params.(*api.CertKeygenParams)
+	k, err := m.SiteKeys.Keygen(p.Name, p.Domains)
+	if err != nil {
+		return nil, err
+	}
+	// journaled though it changes no file: the name and the public
+	// fingerprint only (never the handle or the key)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertKeygen), p.Name, c.Subject.UID, map[string]string{"name": p.Name, "fingerprint": k.Fingerprint}, nil)
+	if err == nil {
+		c.OpID = op.ID()
+		err = errors.Join(op.Prepared(c.Ctx), op.Applied(c.Ctx), op.Commit(c.Ctx))
+	}
+	if err != nil {
+		m.SiteKeys.Drop(k.Handle)
+		return nil, err
+	}
+	return k, nil
 }

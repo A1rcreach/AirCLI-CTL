@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
+
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
@@ -81,9 +83,15 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if err != nil {
 		return nil, false, err
 	}
+	var acme port.ACME
+	var acmeDir string
+	var acmeContact []string
+	if cfg.ACME != nil {
+		acme, acmeDir, acmeContact = acmeclient.Client{}, cfg.ACME.Directory, cfg.ACME.Contact
+	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
-		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		Console: console(cfg.Listen), Renderer: caddy.Renderer{}, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err

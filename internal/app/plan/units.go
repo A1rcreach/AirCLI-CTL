@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -20,7 +20,7 @@ import (
 // return to). Protected units (the daemon's and the CTL service's own)
 // are refused by the safety floor.
 type Units struct {
-	Units     port.UnitControl
+	Units     spi.UnitControl
 	Protected []string
 }
 

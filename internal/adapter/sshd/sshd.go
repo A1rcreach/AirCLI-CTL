@@ -8,17 +8,17 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Sshd implements port.Sshd.
+// Sshd implements spi.Sshd.
 type Sshd struct {
 	Binary    string // /usr/sbin/sshd
 	ConfigDir string // /etc/ssh/sshd_config.d
 }
 
-var _ port.Sshd = (*Sshd)(nil)
+var _ spi.Sshd = (*Sshd)(nil)
 
 // DropInPath is airctl's drop-in.
 func (s *Sshd) DropInPath() string { return path.Join(s.ConfigDir, sshd.DropInName) }

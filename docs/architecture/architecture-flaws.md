@@ -30,7 +30,7 @@
 
 | 方案 | 做法 | 优点 | 缺点 |
 |---|---|---|---|
-| A | 数据模型放在守护进程模块：新增 \`domain/gateway\` + \`app/gateway\`（路由、上游、站点，只写数据库并渲染 Caddy 配置），经 \`port.GatewayRuntime\` + \`adapter/caddy\` 下发；Caddy 作为单独登记的服务运行，只负责执行 | 路由和上游有单一事实来源，可以和 \`service.Spec\` 交叉校验、纳入漂移检查和审计；root 守护进程不监听公网端口，也不做 TLS 终止 | 要多写两个模块、一个端口和一个适配器；要处理"配置渲染了但 Caddy 重载失败"的回滚 |
+| A | 数据模型放在守护进程模块：新增 \`domain/gateway\` + \`app/gateway\`（路由、上游、站点，只写数据库并渲染 Caddy 配置），经 \`spi.GatewayRuntime\` + \`adapter/caddy\` 下发；Caddy 作为单独登记的服务运行，只负责执行 | 路由和上游有单一事实来源，可以和 \`service.Spec\` 交叉校验、纳入漂移检查和审计；root 守护进程不监听公网端口，也不做 TLS 终止 | 要多写两个模块、一个端口和一个适配器；要处理"配置渲染了但 Caddy 重载失败"的回滚 |
 | B | 继续由人手工维护 Caddyfile，airctl 只把 Caddy 当普通服务管 | 现在就能用，零开发量 | 路由、证书、服务三处各自为政，没有校验、没有审计；网页上的 \`gateway\` 页面永远是空的 |
 | C | 把网关整个做进守护进程（守护进程自己监听 443、做 TLS 和反向代理） | 少一个进程，配置不用渲染 | root 进程直接面对网络，一个解析漏洞就是 root 权限；还要自己重写 Caddy 已经做好的 ACME、HTTP/2/3。不推荐 |
 
@@ -53,7 +53,7 @@
 ### 问题描述
 
 - \`docs/architecture/modules.md:1684-1687\`：网关模式下，桥信任 外部认证程序 传来的 \`Remote-User\`，再用 \`policy.resolver\` 的 \`Lookup\`（\`internal/app/policy/policy.go:292\`）映射到主机账号，规则是"外部认证程序 用户名必须等于主机账号名"。
-- 也就是说有两套用户库：外部认证程序 自己的用户文件（用户名、密码哈希、两步验证），和主机的 passwd/group（\`app/account\`、\`port.Directory\`）。两者之间唯一的联系是名字相同。
+- 也就是说有两套用户库：外部认证程序 自己的用户文件（用户名、密码哈希、两步验证），和主机的 passwd/group（\`app/account\`、\`spi.Directory\`）。两者之间唯一的联系是名字相同。
 - \`internal/app/account/account.go\` 的 \`user create\`/\`user delete\`（发布事件在 276、313 行）只改主机账号，不会同步 外部认证程序。
 - 身份解析现在放在 \`app/policy\` 里：\`policy.go:23-29\` 的 \`Contract\` 同时提供 \`policy.resolver\` 和 \`policy.admins\`，\`policy.go:71-94\` 的 \`Resolve\` 把 uid/gid/pid 解析成主体。"你是谁"和"你能做什么"挤在同一个模块里，网页登录这类身份来源没有地方放。
 

@@ -1,4 +1,4 @@
-// Package linkkey implements port.LinkKeys over a keyring key file.
+// Package linkkey implements spi.LinkKeys over a keyring key file.
 package linkkey
 
 import (
@@ -7,6 +7,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Keys is the daemon's link key: the hot-reloaded ring and how to write
@@ -20,17 +21,17 @@ type Keys struct {
 	IDs  port.IDs
 }
 
-var _ port.LinkKeys = (*Keys)(nil)
+var _ spi.LinkKeys = (*Keys)(nil)
 
 // Status reports versions and the reload record.
-func (k *Keys) Status() port.LinkStatus {
+func (k *Keys) Status() spi.LinkStatus {
 	cur, prev, until := k.Ring.Versions()
-	st := port.LinkStatus{Current: cur, Previous: prev}
+	st := spi.LinkStatus{Current: cur, Previous: prev}
 	if prev != 0 {
 		st.PreviousUntil = until.Unix()
 	}
 	for _, r := range k.Ring.History() {
-		st.Reloads = append(st.Reloads, port.LinkReload{At: r.At.Unix(), Version: r.Version, Err: r.Err})
+		st.Reloads = append(st.Reloads, spi.LinkReload{At: r.At.Unix(), Version: r.Version, Err: r.Err})
 	}
 	return st
 }

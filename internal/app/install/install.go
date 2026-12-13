@@ -26,6 +26,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -52,11 +53,11 @@ func SnapshotDir(cfg Config) string {
 
 // Installer performs host-level release operations.
 type Installer struct {
-	Units      port.UnitControl
-	Directory  port.Directory
-	Users      port.UserAdmin
-	Groups     port.GroupAdmin
-	Files      port.Files
+	Units      spi.UnitControl
+	Directory  spi.Directory
+	Users      spi.UserAdmin
+	Groups     spi.GroupAdmin
+	Files      spi.Files
 	Snapshots  port.Snapshots
 	Config     Config // used when ConfigPath does not exist yet
 	ConfigPath string

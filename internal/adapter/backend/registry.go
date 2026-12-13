@@ -1,24 +1,24 @@
 // Package backend is the registry of service backends (strategy pattern):
-// each backend (systemd, nohup, …) implements port.Backend in its own
+// each backend (systemd, nohup, …) implements spi.Backend in its own
 // sub-package, and the registry selects one by the kind a registration
 // names.
 package backend
 
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Registry maps backend kinds to backends.
 type Registry struct {
-	byKind map[string]port.Backend
+	byKind map[string]spi.Backend
 }
 
-var _ port.Backends = (*Registry)(nil)
+var _ spi.Backends = (*Registry)(nil)
 
 // NewRegistry indexes the given backends by kind.
-func NewRegistry(bs ...port.Backend) *Registry {
-	r := &Registry{byKind: map[string]port.Backend{}}
+func NewRegistry(bs ...spi.Backend) *Registry {
+	r := &Registry{byKind: map[string]spi.Backend{}}
 	for _, b := range bs {
 		r.byKind[b.Kind()] = b
 	}
@@ -26,7 +26,7 @@ func NewRegistry(bs ...port.Backend) *Registry {
 }
 
 // For returns the backend of kind k; an unknown kind is invalid input.
-func (r *Registry) For(k string) (port.Backend, error) {
+func (r *Registry) For(k string) (spi.Backend, error) {
 	b, ok := r.byKind[k]
 	if !ok {
 		return nil, fault.New(fault.Invalid, "unknown backend %q", k)

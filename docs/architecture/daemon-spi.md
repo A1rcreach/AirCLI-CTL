@@ -488,13 +488,13 @@ type Backend interface {
 | `adapter/argon2id`、`adapter/channel/email` | 删除，搬到 CTL 服务 | 口令哈希和通知外发是业务 |
 | `adapter/sshkeygen` | 保留（`ssh.keys.generate` 执行器用） | 公钥解析与 authorized_keys 语法在 L0 `internal/authkeys`，两面共用；密钥对仍由守护进程生成，私钥不出 root 目录（若在 CTL 生成就得经链路内联传私钥，见 refactor-plan 15.14） |
 | `adapter/linkkey` | `app/linkca` 旁的 `host/linkfiles` | 链路密钥文件和链路证书文件的写入与热加载 |
-| `port`（全部端口） | `spi`（机器原语）+ `port`（只剩 8 张表的仓库、`Store`、`Clock`、`IDs`） | `port.Creds`、`port.Files`、`port.Units` 等移进 `spi` |
+| `port`（全部端口） | `spi`（机器原语）+ `port`（只剩 8 张表的仓库、`Store`、`Clock`、`IDs`） | `spi.Creds`、`spi.Files`、`spi.Units` 等移进 `spi` |
 | `app/identity`、`app/policy`、`app/authz`、`app/notify`、`app/audit`、`app/secret`、`app/service/approval`、`app/gateway`、`app/monitor`、`app/account`、`app/sshkey` | 删除，业务部分搬到 CTL 服务 | 守护进程这边只留机器意图处理器（`1` 的表） |
 | `app/journal` | `app/oplog` | 改名对应表 `operations`；状态机和恢复不变 |
 | `app/reconcile` | `app/owned` | 只比较 owned 的期望摘要和机器上的实际内容，标偏差、按意图恢复；“该不该纠正”由 CTL 服务决定 |
 | `app/event` | `app/outbox` | 改成写 `events` 的发件箱，带 CTL 取件游标 |
 | `domain/access` | 缩成 `domain/machine` 里的 `Caller`（`ctl-link` 或 `local-root`） | 角色、类别、授权规则搬到 CTL 服务 |
-| `domain/{account, identity, oidc, notify, secretref, service, gateway, monitor, audit}`（`domain/sshkey` 已拆：语法到 L0 `internal/authkeys`，记录到 `control/port.SSHKey`） | 搬到 CTL 服务 | `domain/unit` 的渲染一起搬走，守护进程只留 drop-in 白名单检查 |
+| `domain/{account, identity, oidc, notify, secretref, service, gateway, monitor, audit}`（`domain/sshkey` 已拆：语法到 L0 `internal/authkeys`，记录到 `control/spi.SSHKey`） | 搬到 CTL 服务 | `domain/unit` 的渲染一起搬走，守护进程只留 drop-in 白名单检查 |
 | `internal/webui`（`airctl ui`） | 删除 | 网页由 CTL 服务提供 |
 
 ---
@@ -625,7 +625,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 | `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
 | `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*` 与 `proxy.apply`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
 | `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
-| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `port.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
+| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `spi.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
 | `cert.key.import` | 手工导入站点私钥（D-13）。target 是证书名（`[a-z][a-z0-9-]{0,26}`），文件由守护进程按布局推出：`<state>/certs/<name>/`（root，目录 0700、文件 0600）。载荷 {key: PEM}（PKCS#8、SEC 1 或 PKCS#1；ECDSA P-256/P-384、RSA ≥2048、Ed25519），带明文：`Plan.CarriesPlaintext`，只在 unix 链路上接受，持久化与审计哈希前由 `Plan.Redacted` 去掉；经 `systemd-creds encrypt` 封存为 `next.cred`（写后 `Check`）与 `next.pub`。先登记撤销（删新建目录、该目录每个文件的 journal 备份）；登记 owned `cred-file`，只记密文摘要 |
 | `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOT-FOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
 | `cert.remove` | 删除证书目录（不存在为 `AIR-NOT-FOUND`）；撤销恢复全部文件。网关已应用的站点（守护进程存的 `gateway-sites.caddy`）仍引用该证书时 `AIR-CONFLICT`，谁发的 plan 都一样，是 CTL `cert.delete` 检查之下的底线 |

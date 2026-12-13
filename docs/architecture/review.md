@@ -18,12 +18,12 @@
 
 ### 高
 
-**H1 仓库端口拆分只是名义上的。** `port.Tx` 由 13 个仓库接口组合而成，共 66 个方法。文档说"用例模块只声明自己用到的仓库接口"，但实际上除 `app/policy`（用 `port.PolicyRepo`）以外，每个模块持有的都是 `port.Store`，回调拿到的是完整 `port.Tx`，`app` 里有 32 个文件直接写 `port.Tx`。后果：
+**H1 仓库端口拆分只是名义上的。** `spi.Tx` 由 13 个仓库接口组合而成，共 66 个方法。文档说"用例模块只声明自己用到的仓库接口"，但实际上除 `app/policy`（用 `spi.PolicyRepo`）以外，每个模块持有的都是 `spi.Store`，回调拿到的是完整 `spi.Tx`，`app` 里有 32 个文件直接写 `spi.Tx`。后果：
 
 - 任何模块都能读写任何表。`app/monitor` 号称只读，archtest 的 read-only 规则也只能查端口名，查不到 Tx 里的方法。
 - 假实现必须实现全部 66 个方法，所以 `testkit/fakes` 有 1227 行。
 
-修复：每个模块在自己包里声明 `type store interface{ Read(ctx, func(repo) error) error; ... }`，其中 `repo` 只嵌入它用到的那几个 `port.*Repo`。适配器的 Tx 天然满足这个接口，不用改适配器。archtest 再加一条规则：除 `core` 和 `journal` 外，禁止引用 `port.Tx`。
+修复：每个模块在自己包里声明 `type store interface{ Read(ctx, func(repo) error) error; ... }`，其中 `repo` 只嵌入它用到的那几个 `port.*Repo`。适配器的 Tx 天然满足这个接口，不用改适配器。archtest 再加一条规则：除 `core` 和 `journal` 外，禁止引用 `spi.Tx`。
 
 **H2 journal（L4.0 底座）写死了业务撤销步骤。** `app/journal/undo.go` 用一个封闭的 `switch` 处理 13 种撤销步骤，涉及文件、服务启停、账户、组、成员、authorized_keys。它为此 import 了 `domain/service`，`Op.BackupArtifact` 的参数里还带着 `service.BackendKind`。底座反过来知道上层业务，新增任何一种可撤销的写操作都得改 journal。文档写的是"撤销步骤注册表"，代码里并没有注册表。
 
@@ -44,9 +44,9 @@
 
 **M3 加一个 op 要改 4–5 处。** 要同时改 `api.Ops`（线协议）、`policy.Classes`（授权类别）、模块的 `Defs`（处理函数）、journal Recoverer（写操作），再加 cli 命令。`core.Build` 的自检能兜底，但这是典型的散弹式修改。修复：类别、写标记、敏感标记都放到模块的 `OpDef` 里声明，policy 从 core 传入的表读取。
 
-**M4 适配器硬编码 API 错误码。** `adapter/sys/fsx`、`execx`、`adapter/systemd` 的 `AirCode()` 直接返回 `"AIR-UNSAFE"`、`"AIR-EXEC"` 这样的字符串，`kit.Map` 再把它们转回 `api.Code`。等于 L3 隐式依赖了 L0 线协议，archtest 查不到。修复：在 `port` 里定义错误种类（`port.ErrUnsafe`、`port.ErrExec`、`port.ErrUnit`），适配器 wrap 这些种类，由 kit 统一映射。
+**M4 适配器硬编码 API 错误码。** `adapter/sys/fsx`、`execx`、`adapter/systemd` 的 `AirCode()` 直接返回 `"AIR-UNSAFE"`、`"AIR-EXEC"` 这样的字符串，`kit.Map` 再把它们转回 `api.Code`。等于 L3 隐式依赖了 L0 线协议，archtest 查不到。修复：在 `port` 里定义错误种类（`spi.ErrUnsafe`、`spi.ErrExec`、`spi.ErrUnit`），适配器 wrap 这些种类，由 kit 统一映射。
 
-**M5 宽端口。** `port.Accounts` 有 18 个方法，`Files` 16 个，`Backend` 14 个，`Units` 11 个。只有 `app/monitor` 自己收窄出了 `UnitReader`，其他模块拿的都是整个接口。修复：按读写拆分（如 `AccountsReader` 和 `AccountsWriter`），由消费方在自己包里声明小接口。
+**M5 宽端口。** `spi.Accounts` 有 18 个方法，`Files` 16 个，`Backend` 14 个，`Units` 11 个。只有 `app/monitor` 自己收窄出了 `UnitReader`，其他模块拿的都是整个接口。修复：按读写拆分（如 `AccountsReader` 和 `AccountsWriter`），由消费方在自己包里声明小接口。
 
 **M6 `app/service` 过厚。** 它有 1838 行、48 个方法，是最大的用例包，同时负责契约增删改、生命周期、接管、运行身份和沙箱例外的批准（`exceptions.go` 362 行）、查询和备份。它自己的单元测试只有 62 行（端到端测试覆盖了 68% 的语句）。修复：把"例外批准"拆成 `app/approval`，把查询拆成读模型。
 
@@ -72,11 +72,11 @@ H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2�
 
 ## 处理结果
 
-重构后：73 个包、313 条内部依赖、0 违规（`go run ./tools/archgraph`）。app 里只剩 `journal`（实现 Scope）和 `wiring`（组合根）引用 `port.Tx`，archtest 规则 `unit-of-work` 禁止用例模块引用 `port.Tx`/`port.Store`。
+重构后：73 个包、313 条内部依赖、0 违规（`go run ./tools/archgraph`）。app 里只剩 `journal`（实现 Scope）和 `wiring`（组合根）引用 `spi.Tx`，archtest 规则 `unit-of-work` 禁止用例模块引用 `spi.Tx`/`spi.Store`。
 
 | 发现 | 状态 | 怎么解决的 | 提交 |
 |---|---|---|---|
-| H1 仓库端口名义拆分 | 已解决 | 模块只拿 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` = 本模块拥有的仓库（`type Repo = port.XRepo` 或嵌入组合）；读别人的数据只能经对方提供的读侧 part；archtest `unit-of-work` | 7b2520b |
+| H1 仓库端口名义拆分 | 已解决 | 模块只拿 `spi.UnitOfWork[R]` / `journal.Scope[R]`，`R` = 本模块拥有的仓库（`type Repo = spi.XRepo` 或嵌入组合）；读别人的数据只能经对方提供的读侧 part；archtest `unit-of-work` | 7b2520b |
 | H2 journal 写死业务撤销 | 已解决 | `Step{Kind, Payload}` + 模块注册补偿器（`<module>.<verb>`），显式迁移表；恢复器放在 OpDef 里；journal 不 import 领域包（archtest 反例） | 82bda5c、7b2520b |
 | M1 运行时环 | 已解决 | 模块声明 Contract，wiring 拓扑装配，环/缺失/重复都是启动错误；读侧单独成 part（notify.inbox、secret.resolver、reconcile.observer、approval.reader、service.catalog）；reconcile 返回纠正，由 Scheduler 经分派器发出；account→sshkey 改为事件 | 7b2520b、2a07d35 |
 | M2 事件总线 | 已解决 | 独立的 `app/event`（L4.0）：带类型的 Kind、按来源受限的发布器（越界 panic）、订阅按 Contract 接线 | 0299235、7b2520b |
@@ -88,7 +88,7 @@ H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2�
 | L2 backendsel | 已解决 | → `adapter/backend.Registry`（策略注册表） | 82bda5c |
 | L4 port 单包 | 保留 | 按消费方拆分后，单包 + 小接口已足够；再拆子包只增加 import 路径 | — |
 
-不拆的两个宽端口：`port.Files` 的每个使用者都既读又写，而且真正的边界是适配器里的封闭路径检查（`AssertSealed*`、允许列表），按方法拆接口不增加安全性；`port.Backend` 是策略接口，service 和 reconcile 都用到完整生命周期，拆开会破坏"一个后端 = 一个实现"。
+不拆的两个宽端口：`spi.Files` 的每个使用者都既读又写，而且真正的边界是适配器里的封闭路径检查（`AssertSealed*`、允许列表），按方法拆接口不增加安全性；`spi.Backend` 是策略接口，service 和 reconcile 都用到完整生命周期，拆开会破坏"一个后端 = 一个实现"。
 
 ### 重命名表（旧 → 新，不留别名）
 
@@ -108,12 +108,12 @@ H1（窄仓库接口 + archtest 规则）→ H2（撤销注册表）→ M1、M2�
 | 类型 | `policy.Classes` 表 | `module.OpDef.Class`（`access.Class`） |
 | 类型 | `api.Spec.Write` / `Local` | `module.OpDef.Effect`（`Read`/`Local`/`Journaled`） |
 | 类型 | `kit.OpDef` / `Defs()` | `module.OpDef` / `Ops()` |
-| 类型 | `port.Accounts`（宽） | `port.Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`（`Accounts` 只作组合） |
-| 类型 | `port.Units`（宽） | `port.UnitControl`/`UnitObserver`/`TransientRunner`（`Units` 只作组合） |
-| 类型 | `port.Reader`（通知） | `port.NotifyReader`；`port.Reader[R]` 改为通用读侧 |
-| 类型 | `port.KeyRepo`、`api.Key*`、`access.Key` | `port.SSHKeyRepo`、`api.SSHKey*`、`access.SSHKey` |
-| 类型 | `dispatch.Dispatcher.{Store, Resolve, Lookup, Policy}` | `{Policy port.Reader[PolicyRepo], Resolver, Audit, Evaluator}` |
-| 类型 | `monitor.UnitReader`、`service.UnitLister` | `port.UnitObserver` |
+| 类型 | `spi.Accounts`（宽） | `spi.Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`（`Accounts` 只作组合） |
+| 类型 | `spi.Units`（宽） | `spi.UnitControl`/`UnitObserver`/`TransientRunner`（`Units` 只作组合） |
+| 类型 | `spi.Reader`（通知） | `spi.NotifyReader`；`spi.Reader[R]` 改为通用读侧 |
+| 类型 | `spi.KeyRepo`、`api.Key*`、`access.Key` | `spi.SSHKeyRepo`、`api.SSHKey*`、`access.SSHKey` |
+| 类型 | `dispatch.Dispatcher.{Store, Resolve, Lookup, Policy}` | `{Policy spi.Reader[PolicyRepo], Resolver, Audit, Evaluator}` |
+| 类型 | `monitor.UnitReader`、`service.UnitLister` | `spi.UnitObserver` |
 | 类型 | journal 撤销种类（封闭 switch） | `<module>.<verb>`，如 `service.stop`、`sshkey.keys_restore` |
 | op | `status.get`、`events.list`、`whoami`、`health` | `system.status`、`system.events`、`system.whoami`、`system.health` |
 | op | `service.approve_run_as` / `revoke_run_as` | `service.run_as.approve` / `revoke` |

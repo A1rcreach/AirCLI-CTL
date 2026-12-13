@@ -10,16 +10,16 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Backend implements port.Backend over systemd.
+// Backend implements spi.Backend over systemd.
 type Backend struct {
-	Units     port.UnitControl
-	UnitFiles port.UnitFiles
+	Units     spi.UnitControl
+	UnitFiles spi.UnitFiles
 }
 
-var _ port.Backend = (*Backend)(nil)
+var _ spi.Backend = (*Backend)(nil)
 
 func (b *Backend) Kind() string { return "systemd" }
 
@@ -34,15 +34,15 @@ func (b *Backend) Current(_ context.Context, unit string) ([]byte, error) {
 
 // Observe reads the unit's D-Bus properties and the digest of airctl's
 // drop-in; DropIns lists the other drop-ins (airctl's own is not drift).
-func (b *Backend) Observe(ctx context.Context, s machine.Service) (port.Observation, error) {
+func (b *Backend) Observe(ctx context.Context, s machine.Service) (spi.Observation, error) {
 	if s.Unit == "" {
-		return port.Observation{}, nil
+		return spi.Observation{}, nil
 	}
 	st, err := b.Units.Status(ctx, s.Unit)
 	if err != nil && !errors.Is(err, fault.NotFound) {
-		return port.Observation{}, err
+		return spi.Observation{}, err
 	}
-	o := port.Observation{
+	o := spi.Observation{
 		Present:   err == nil && st.LoadState != "" && st.LoadState != "not-found",
 		LoadState: st.LoadState, ActiveState: st.ActiveState, SubState: st.SubState, UnitFileState: st.UnitFileState,
 		FragmentPath: st.FragmentPath, DropIns: b.foreign(s.Unit, st.DropInPaths), ExecStart: st.ExecStart, User: st.User, Group: st.Group,

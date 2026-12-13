@@ -1,4 +1,4 @@
-// Package systemdbus implements port.Units on the systemd bus primitive
+// Package systemdbus implements spi.Units on the systemd bus primitive
 // (adapter/sys/dbusx): it translates bus types into port types and bus
 // failures into API error codes. It never runs a command.
 package systemdbus
@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dbusx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // mapErr turns a bus failure into an error of the matching kind.
@@ -30,7 +30,7 @@ func mapErr(err error) error {
 	return fault.New(fault.Unit, "%s", ue.Msg)
 }
 
-// Manager is port.Units over a systemd bus connection. When the bus
+// Manager is spi.Units over a systemd bus connection. When the bus
 // drops the connection (dbus-daemon restart) the next call reconnects,
 // with bounded retries; read-only calls that fail because the
 // connection dropped mid-call are retried on the new connection, calls
@@ -42,7 +42,7 @@ type Manager struct {
 	c  *dbusx.Conn
 }
 
-var _ port.Units = (*Manager)(nil)
+var _ spi.Units = (*Manager)(nil)
 
 // redial bounds reconnecting: 4 tries over about 1.5 s.
 var redial = retry.Policy{Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second}
@@ -105,8 +105,8 @@ func (m *Manager) call(ctx context.Context, idempotent bool, fn func(*dbusx.Conn
 		})
 }
 
-func job(r dbusx.JobResult, err error) (port.JobResult, error) {
-	return port.JobResult(r), mapErr(err)
+func job(r dbusx.JobResult, err error) (spi.JobResult, error) {
+	return spi.JobResult(r), mapErr(err)
 }
 
 // DaemonReload re-reads unit files (Manager.Reload).
@@ -115,28 +115,28 @@ func (m *Manager) DaemonReload(ctx context.Context) error {
 }
 
 // Start starts a unit and waits for the job.
-func (m *Manager) Start(ctx context.Context, unit string) (port.JobResult, error) {
+func (m *Manager) Start(ctx context.Context, unit string) (spi.JobResult, error) {
 	var r dbusx.JobResult
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Start(ctx, unit); return err })
 	return job(r, err)
 }
 
 // Stop stops a unit and waits for the job.
-func (m *Manager) Stop(ctx context.Context, unit string) (port.JobResult, error) {
+func (m *Manager) Stop(ctx context.Context, unit string) (spi.JobResult, error) {
 	var r dbusx.JobResult
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Stop(ctx, unit); return err })
 	return job(r, err)
 }
 
 // Restart restarts a unit and waits for the job.
-func (m *Manager) Restart(ctx context.Context, unit string) (port.JobResult, error) {
+func (m *Manager) Restart(ctx context.Context, unit string) (spi.JobResult, error) {
 	var r dbusx.JobResult
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.Restart(ctx, unit); return err })
 	return job(r, err)
 }
 
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
-func (m *Manager) ReloadOrRestart(ctx context.Context, unit string) (port.JobResult, error) {
+func (m *Manager) ReloadOrRestart(ctx context.Context, unit string) (spi.JobResult, error) {
 	var r dbusx.JobResult
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.ReloadOrRestart(ctx, unit); return err })
 	return job(r, err)
@@ -153,41 +153,41 @@ func (m *Manager) Disable(ctx context.Context, unit string) error {
 }
 
 // Status returns structured unit properties.
-func (m *Manager) Status(ctx context.Context, unit string) (port.UnitStatus, error) {
+func (m *Manager) Status(ctx context.Context, unit string) (spi.UnitStatus, error) {
 	var s dbusx.UnitStatus
 	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { s, err = c.Status(ctx, unit); return err })
-	return port.UnitStatus(s), mapErr(err)
+	return spi.UnitStatus(s), mapErr(err)
 }
 
 // List returns loaded units and unit files matching pattern.
-func (m *Manager) List(ctx context.Context, pattern string) ([]port.UnitListEntry, error) {
+func (m *Manager) List(ctx context.Context, pattern string) ([]spi.UnitListEntry, error) {
 	var es []dbusx.UnitListEntry
 	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { es, err = c.List(ctx, pattern); return err })
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	out := make([]port.UnitListEntry, len(es))
+	out := make([]spi.UnitListEntry, len(es))
 	for i, e := range es {
-		out[i] = port.UnitListEntry(e)
+		out[i] = spi.UnitListEntry(e)
 	}
 	return out, nil
 }
 
-var kinds = map[string]string{dbusx.EventChanged: port.UnitChanged, dbusx.EventJob: port.UnitJob, dbusx.EventUnitFiles: port.UnitFilesEvent}
+var kinds = map[string]string{dbusx.EventChanged: spi.UnitChanged, dbusx.EventJob: spi.UnitJob, dbusx.EventUnitFiles: spi.UnitFilesEvent}
 
 // Watch subscribes to state changes of units until ctx ends.
-func (m *Manager) Watch(ctx context.Context, units []string) (<-chan port.UnitEvent, error) {
+func (m *Manager) Watch(ctx context.Context, units []string) (<-chan spi.UnitEvent, error) {
 	var in <-chan dbusx.Event
 	err := m.call(ctx, true, func(c *dbusx.Conn) (err error) { in, err = c.Watch(ctx, units); return err })
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	out := make(chan port.UnitEvent, cap(in))
+	out := make(chan spi.UnitEvent, cap(in))
 	go func() {
 		defer close(out)
 		for ev := range in {
 			select { // a slow consumer loses events, as on the bus side
-			case out <- port.UnitEvent{Unit: ev.Unit, ActiveState: ev.ActiveState, SubState: ev.SubState, Result: ev.Result, Kind: kinds[ev.Kind]}:
+			case out <- spi.UnitEvent{Unit: ev.Unit, ActiveState: ev.ActiveState, SubState: ev.SubState, Result: ev.Result, Kind: kinds[ev.Kind]}:
 			default:
 			}
 		}
@@ -196,11 +196,11 @@ func (m *Manager) Watch(ctx context.Context, units []string) (<-chan port.UnitEv
 }
 
 // RunTransient runs argv as a transient oneshot service and waits for it.
-func (m *Manager) RunTransient(ctx context.Context, name string, argv []string, env []string) (port.JobResult, int32, error) {
+func (m *Manager) RunTransient(ctx context.Context, name string, argv []string, env []string) (spi.JobResult, int32, error) {
 	var r dbusx.JobResult
 	var code int32
 	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, code, err = c.RunTransient(ctx, name, argv, env); return err })
-	return port.JobResult(r), code, mapErr(err)
+	return spi.JobResult(r), code, mapErr(err)
 }
 
 // ResetFailed clears a unit's failed state and start-rate counter.

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakesystemd"
 )
 
@@ -122,10 +122,10 @@ func TestWatchDeliversJobsAndUnitFiles(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	deadline := time.After(3 * time.Second)
-	for !(seen[port.UnitJob] && seen[port.UnitFilesEvent]) {
+	for !(seen[spi.UnitJob] && seen[spi.UnitFilesEvent]) {
 		select {
 		case ev := <-ch:
-			if ev.Kind == port.UnitJob && (ev.Unit != "j.service" || ev.Result != "done") {
+			if ev.Kind == spi.UnitJob && (ev.Unit != "j.service" || ev.Result != "done") {
 				t.Fatalf("job event %+v", ev)
 			}
 			seen[ev.Kind] = true

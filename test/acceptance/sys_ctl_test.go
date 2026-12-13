@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // restartedAfterReceipt checks a receipt-first restart: the receipt names
 // the unit, then the unit runs with a new main process.
-func restartedAfterReceipt(t *testing.T, units port.UnitObserver, unit string, before uint32, out result) {
+func restartedAfterReceipt(t *testing.T, units spi.UnitObserver, unit string, before uint32, out result) {
 	t.Helper()
 	r := decode[api.Receipt](t, out)
 	if r.OpID == "" || r.Unit != unit || !strings.Contains(r.Message, "after this reply") {

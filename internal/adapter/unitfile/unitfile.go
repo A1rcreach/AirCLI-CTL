@@ -21,6 +21,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -44,14 +45,14 @@ func Base(unit string) []byte {
 // IsBase reports whether a unit file is an airctl base unit.
 func IsBase(text []byte) bool { return bytes.HasPrefix(text, []byte(baseMarker)) }
 
-// Store implements port.UnitFiles.
+// Store implements spi.UnitFiles.
 type Store struct {
 	UnitDir    string   // /etc/systemd/system
 	ScratchDir string   // root-only dir for verification copies
 	IDs        port.IDs // names the verification copies
 }
 
-var _ port.UnitFiles = (*Store)(nil)
+var _ spi.UnitFiles = (*Store)(nil)
 
 // Dir returns the unit directory.
 func (s *Store) Dir() string { return s.UnitDir }

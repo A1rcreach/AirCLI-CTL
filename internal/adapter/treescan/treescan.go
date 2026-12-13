@@ -1,4 +1,4 @@
-// Package treescan implements port.TreeScanner on the dirwalk primitive:
+// Package treescan implements spi.TreeScanner on the dirwalk primitive:
 // lstat/readlink only, no symlink following, no mount crossing, no file
 // content.
 package treescan
@@ -12,15 +12,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dirwalk"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Scanner implements port.TreeScanner.
+// Scanner implements spi.TreeScanner.
 type Scanner struct{}
 
-var _ port.TreeScanner = Scanner{}
+var _ spi.TreeScanner = Scanner{}
 
 func entry(e dirwalk.Entry) monitor.Entry {
 	t := monitor.TypeOther
@@ -63,7 +63,7 @@ func (Scanner) Items(_ context.Context, root string) ([]monitor.Item, error) {
 }
 
 // Walk visits entries below dir within the limits.
-func (Scanner) Walk(ctx context.Context, dir string, l port.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
+func (Scanner) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
 	lim := dirwalk.Limits{MaxDepth: l.MaxDepth, MaxEntries: l.MaxEntries}
 	if l.Budget > 0 {
 		t := time.NewTimer(l.Budget)

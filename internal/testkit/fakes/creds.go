@@ -25,7 +25,7 @@ func xor(b []byte) []byte {
 	return out
 }
 
-// Encrypt implements port.Creds.
+// Encrypt implements spi.Creds.
 func (c *Creds) Encrypt(_ context.Context, plaintext []byte) ([]byte, error) {
 	c.mu.Lock()
 	c.Encrypted++
@@ -33,7 +33,7 @@ func (c *Creds) Encrypt(_ context.Context, plaintext []byte) ([]byte, error) {
 	return append(append([]byte{}, credHeader...), xor(plaintext)...), nil
 }
 
-// Check implements port.Creds.
+// Check implements spi.Creds.
 func (c *Creds) Check(_ context.Context, ciphertext []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -43,7 +43,7 @@ func (c *Creds) Check(_ context.Context, ciphertext []byte) error {
 	return nil
 }
 
-// Open implements port.Creds.
+// Open implements spi.Creds.
 func (c *Creds) Open(_ context.Context, ciphertext []byte) ([]byte, error) {
 	if !bytes.HasPrefix(ciphertext, credHeader) {
 		return nil, errors.New("credential does not decrypt")
@@ -56,5 +56,5 @@ func (c *Creds) Decrypt(ciphertext []byte) []byte {
 	return xor(bytes.TrimPrefix(ciphertext, credHeader))
 }
 
-// KeyMode implements port.Creds.
+// KeyMode implements spi.Creds.
 func (c *Creds) KeyMode() string { return "host" }

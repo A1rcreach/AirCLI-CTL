@@ -10,7 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
-// CLI implements port.Containers.
+// CLI implements spi.Containers.
 type CLI struct{ Binary string }
 
 // Running returns the names of running containers (empty without docker).

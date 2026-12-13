@@ -14,7 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Scheduler owns the daemon's startup recovery and background loops.
@@ -23,7 +23,7 @@ type Scheduler struct {
 	Journal *journal.Journal
 	Events  *event.Bus
 	Audit   *audit.Module
-	Units   port.UnitObserver
+	Units   spi.UnitObserver
 	Watched func(context.Context) ([]string, error)
 	Owned   *owned.Module
 	Monitor *monitor.Module

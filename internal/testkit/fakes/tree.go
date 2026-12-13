@@ -9,10 +9,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Tree is a fake port.TreeScanner over Files plus symlinks. It records
+// Tree is a fake spi.TreeScanner over Files plus symlinks. It records
 // every path it was asked about; it has no way to open a file.
 type Tree struct {
 	FS    *Files
@@ -98,7 +98,7 @@ func (t *Tree) Items(_ context.Context, root string) ([]monitor.Item, error) {
 }
 
 // Walk visits entries below dir within MaxDepth/MaxEntries.
-func (t *Tree) Walk(ctx context.Context, dir string, l port.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
+func (t *Tree) Walk(ctx context.Context, dir string, l spi.ScanLimits, exclude []string, fn func(monitor.Entry) error) (bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n, complete := 0, true
@@ -148,28 +148,28 @@ func (t *Tree) Lstat(p string) (monitor.Entry, error) {
 	return e, nil
 }
 
-// Watcher is a fake port.TreeWatcher fed by tests through C.
+// Watcher is a fake spi.TreeWatcher fed by tests through C.
 type Watcher struct {
-	C    chan port.TreeEvent
+	C    chan spi.TreeEvent
 	Fail error
 }
 
 // Watch returns C (or Fail).
-func (w *Watcher) Watch(ctx context.Context, root string, depth int) (<-chan port.TreeEvent, error) {
+func (w *Watcher) Watch(ctx context.Context, root string, depth int) (<-chan spi.TreeEvent, error) {
 	if w.Fail != nil {
 		return nil, w.Fail
 	}
 	return w.C, nil
 }
 
-// Mounts is a fake port.ContainerMounts.
+// Mounts is a fake spi.ContainerMounts.
 type Mounts struct{ M map[string][]string }
 
 // Mounts returns M[container].
 func (m *Mounts) Mounts(_ context.Context, c string) ([]string, error) { return m.M[c], nil }
 
 var (
-	_ port.TreeScanner     = (*Tree)(nil)
-	_ port.TreeWatcher     = (*Watcher)(nil)
-	_ port.ContainerMounts = (*Mounts)(nil)
+	_ spi.TreeScanner     = (*Tree)(nil)
+	_ spi.TreeWatcher     = (*Watcher)(nil)
+	_ spi.ContainerMounts = (*Mounts)(nil)
 )

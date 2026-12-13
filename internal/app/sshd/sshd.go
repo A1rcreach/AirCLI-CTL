@@ -20,7 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Contract declares the module to the composition root.
@@ -28,9 +28,9 @@ var Contract = module.Contract{Module: "sshd"}
 
 // Module is the sshd machine module.
 type Module struct {
-	Sshd  port.Sshd
-	Files port.Files
-	Units port.UnitControl
+	Sshd  spi.Sshd
+	Files spi.Files
+	Units spi.UnitControl
 	// Unit is the ssh service reloaded after a change ("ssh.service").
 	Unit string
 }

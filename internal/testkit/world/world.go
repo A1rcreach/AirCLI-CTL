@@ -24,6 +24,7 @@ import (
 	"time"
 
 	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakeacme"
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
@@ -212,7 +213,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Ports = &fakes.Ports{}
 	w.Containers = &fakes.Containers{Up: map[string]bool{}}
 	w.Tree = fakes.NewTree(w.Files)
-	w.Watcher = &fakes.Watcher{C: make(chan port.TreeEvent, 16)}
+	w.Watcher = &fakes.Watcher{C: make(chan spi.TreeEvent, 16)}
 	w.Mounts = &fakes.Mounts{M: map[string][]string{}}
 	w.Packages = &fakes.Packages{Installed_: map[string]bool{}}
 	w.Sshd = &fakes.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}

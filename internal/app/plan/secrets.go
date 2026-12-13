@@ -12,8 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Secrets is the machine module of secret files: secret.version.seal
@@ -27,9 +27,9 @@ import (
 // delivered to a service survives a prune even when the CTL service's
 // records say otherwise.
 type Secrets struct {
-	Creds     port.Creds
-	Files     port.Files
-	UnitFiles port.UnitFiles
+	Creds     spi.Creds
+	Files     spi.Files
+	UnitFiles spi.UnitFiles
 	Layout    layout.Layout
 }
 

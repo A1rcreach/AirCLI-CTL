@@ -14,7 +14,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -289,7 +289,7 @@ func (c Config) Validate() error {
 // LoadConfig reads and strictly decodes the configuration, which must be
 // root's alone: owned by root:root, no access for group or other (it
 // decides, among others, which services may run as root).
-func LoadConfig(fs port.Files, path string) (Config, error) {
+func LoadConfig(fs spi.Files, path string) (Config, error) {
 	fi, err := fs.Stat(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
@@ -384,7 +384,7 @@ func topLevelKeys(b []byte) (map[string]bool, error) {
 
 // CheckGatewayProgram holds the gateway program to its trust rule
 // (machine.CheckTrustedProgram): the base unit runs it as ExecStart.
-func CheckGatewayProgram(fs port.Files, program string) error {
+func CheckGatewayProgram(fs spi.Files, program string) error {
 	if err := machine.CheckTrustedProgram(program, fs.Lstat); err != nil {
 		return fault.New(fault.Unsafe, "gateway.program: %v", err)
 	}

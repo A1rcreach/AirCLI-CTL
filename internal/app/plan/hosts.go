@@ -10,7 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -21,10 +21,10 @@ import (
 // undone, so those intents are irreversible: a plan holds such a step
 // alone, and recovery commits it when the account is already gone.
 type Hosts struct {
-	Directory port.Directory
-	Users     port.UserAdmin
-	Groups    port.GroupAdmin
-	Sudoers   port.Sudoers
+	Directory spi.Directory
+	Users     spi.UserAdmin
+	Groups    spi.GroupAdmin
+	Sudoers   spi.Sudoers
 	OpsUser   string
 	OpsGroup  string
 }

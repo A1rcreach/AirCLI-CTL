@@ -40,12 +40,12 @@ var allow = func() map[string][]string {
 var transitional = map[string][]string{}
 
 // backendOnly are the service use cases: they reach runtimes only
-// through port.Backend, never through units or unit files directly.
+// through spi.Backend, never through units or unit files directly.
 var backendOnly = map[string]bool{"internal/app/service": true}
 
 // readOnly packages may not reference ports that change the host.
 // unitPorts are the systemd ports that drive units or their files; a
-// backendOnly package goes through port.Backend instead (it may still
+// backendOnly package goes through spi.Backend instead (it may still
 // observe host units through port.UnitObserver).
 var unitPorts = map[string]bool{"Units": true, "UnitControl": true, "TransientRunner": true, "UnitFiles": true}
 
@@ -73,13 +73,13 @@ var internalCallers = map[string]string{
 	"RotationPrincipal":  "internal/control/app/service",
 }
 
-// credsOpeners may call port.Creds.Open: the link CA (the daemon's own
+// credsOpeners may call spi.Creds.Open: the link CA (the daemon's own
 // key), the gateway's certificate placement (one file of app/plan: the
 // site keys, written only to the gateway's tmpfs), the adapter and the
 // fake that implement it. A key names a package or one file of one.
 var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/plan/placement.go": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
 
-// credsValue reports whether e names a port.Creds value (creds, c.Creds).
+// credsValue reports whether e names a spi.Creds value (creds, c.Creds).
 func credsValue(e ast.Expr) bool {
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -106,7 +106,7 @@ func useCase(pkg string) bool {
 }
 
 func isPure(pkg string) bool {
-	return under(pkg, []string{"internal/port", "internal/domain", "internal/control/port", "internal/control/domain"})
+	return under(pkg, []string{"internal/port", "internal/spi", "internal/domain", "internal/control/port", "internal/control/domain"})
 }
 
 // dataPlane are the trees of the daemon (the root machine side); the
@@ -309,14 +309,14 @@ func checkFile(rel string, f *ast.File) []Violation {
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/adapter/clock" {
 				add("clock", "time."+x.Sel.Name+" reads the clock; inject port.Clock (only internal/adapter/clock calls time.Now)")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
-				add("backend", pkg+" drives services only through port.Backend, not port."+x.Sel.Name)
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
+				add("backend", pkg+" drives services only through spi.Backend, not spi."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
 				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && slices.Contains(readOnly[pkg], x.Sel.Name) {
-				add("read-only", pkg+" only observes; it may not reference port."+x.Sel.Name)
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
+				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
@@ -328,10 +328,10 @@ func checkFile(rel string, f *ast.File) []Violation {
 				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
-				add("creds-open", "only internal/app/linkca (the link CA key) and app/plan/placement.go (the gateway's site keys) open a sealed credential (port.Creds.Open)")
+				add("creds-open", "only internal/app/linkca (the link CA key) and app/plan/placement.go (the gateway's site keys) open a sealed credential (spi.Creds.Open)")
 			}
 		case *ast.FuncDecl:
-			if (pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&
+			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&
 				len(x.Body.List) > 3 && !(strings.HasPrefix(x.Name.Name, "New") && strings.HasSuffix(x.Name.Name, "Error")) && x.Name.Name != "String" {
 				add("port-shape", "port holds interfaces and data types; "+x.Name.Name+" has logic")
 			}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 func TestScannerNeverFollowsLinks(t *testing.T) {
@@ -41,7 +41,7 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	seen := map[string]monitor.Entry{}
-	complete, err := s.Walk(context.Background(), filepath.Join(root, "server", "a"), port.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e monitor.Entry) error {
+	complete, err := s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e monitor.Entry) error {
 		seen[e.Path] = e
 		return nil
 	})
@@ -62,7 +62,7 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 		t.Fatal("mode")
 	}
 	n := 0
-	complete, _ = s.Walk(context.Background(), filepath.Join(root, "server", "a"), port.ScanLimits{MaxDepth: 1}, nil, func(monitor.Entry) error { n++; return nil })
+	complete, _ = s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 1}, nil, func(monitor.Entry) error { n++; return nil })
 	if complete {
 		t.Fatal("depth limit not reported")
 	}

@@ -47,6 +47,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 func daemonCmd() *cobra.Command {
@@ -148,7 +149,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	deps.Links = map[string]port.LinkKeys{}
+	deps.Links = map[string]spi.LinkKeys{}
 	if link != nil {
 		deps.Links[api.LinkCTL] = link.keys
 	}
@@ -276,7 +277,7 @@ func ctlAccount(cfg install.Config) (uint32, string, error) {
 // admitted, and what keeps it fresh (mutual TLS: the certificate's
 // renewals).
 type linkEnd struct {
-	keys  port.LinkKeys
+	keys  spi.LinkKeys
 	admit daemon.Admission
 	run   func(ctx context.Context)
 }
@@ -316,7 +317,7 @@ func linkKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.I
 
 // openCA opens the daemon's link CA (<state>/linkca) when a link or the
 // remote CLI entry chooses mutual_tls (nil otherwise).
-func openCA(ctx context.Context, cfg install.Config, fs port.Files, creds port.Creds, l layout.Layout, ids port.IDs) (*linkca.CA, error) {
+func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids port.IDs) (*linkca.CA, error) {
 	mtls := cfg.Web != nil && cfg.Web.Link.Mode == install.LinkTCP && cfg.Web.Link.Trust == install.TrustMutualTLS
 	if r := cfg.RemoteCLI; r != nil && r.Trust == install.TrustMutualTLS {
 		mtls = true
@@ -333,7 +334,7 @@ func openCA(ctx context.Context, cfg install.Config, fs port.Files, creds port.C
 
 // remoteEnd is the remote CLI entry's credential as the daemon keeps it.
 type remoteEnd struct {
-	keys port.LinkKeys
+	keys spi.LinkKeys
 	run  func(ctx context.Context)
 }
 

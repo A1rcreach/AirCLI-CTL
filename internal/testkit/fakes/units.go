@@ -11,14 +11,14 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Units is an in-memory systemd.
 type Units struct {
 	mu     sync.Mutex
 	Files  *UnitFiles
-	State  map[string]*port.UnitStatus
+	State  map[string]*spi.UnitStatus
 	FailOn map[string]bool // unit → start fails
 	// FailOnce makes the next job "<verb> <unit>" fail (state unchanged)
 	FailOnce map[string]bool
@@ -28,7 +28,7 @@ type Units struct {
 	// uid/gid of its fake main process (nil = 0:0).
 	Identity func(user, group string) (uint32, uint32)
 	// Procs are the fake main processes of active units.
-	Procs    map[uint32]port.ProcessInfo
+	Procs    map[uint32]spi.ProcessInfo
 	nextPID  uint32
 	watchers []watcher
 }
@@ -36,18 +36,18 @@ type Units struct {
 // watcher is one Watch subscription.
 type watcher struct {
 	units map[string]bool
-	ch    chan port.UnitEvent
+	ch    chan spi.UnitEvent
 }
 
 // NewUnits creates a systemd backed by the unit files.
 func NewUnits(uf *UnitFiles) *Units {
-	return &Units{Files: uf, State: map[string]*port.UnitStatus{}, FailOn: map[string]bool{}, FailOnce: map[string]bool{}, Procs: map[uint32]port.ProcessInfo{}}
+	return &Units{Files: uf, State: map[string]*spi.UnitStatus{}, FailOn: map[string]bool{}, FailOnce: map[string]bool{}, Procs: map[uint32]spi.ProcessInfo{}}
 }
 
-func (u *Units) st(unit string) *port.UnitStatus {
+func (u *Units) st(unit string) *spi.UnitStatus {
 	s, ok := u.State[unit]
 	if !ok {
-		s = &port.UnitStatus{Name: unit, ActiveState: "inactive", SubState: "dead", UnitFileState: "disabled"}
+		s = &spi.UnitStatus{Name: unit, ActiveState: "inactive", SubState: "dead", UnitFileState: "disabled"}
 		u.State[unit] = s
 	}
 	return s
@@ -77,7 +77,7 @@ func (u *Units) DaemonReload(ctx context.Context) error {
 	return nil
 }
 
-func (u *Units) job(verb, unit string, fn func(s *port.UnitStatus)) (port.JobResult, error) {
+func (u *Units) job(verb, unit string, fn func(s *spi.UnitStatus)) (spi.JobResult, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, verb+" "+unit)
@@ -104,11 +104,11 @@ func (u *Units) job(verb, unit string, fn func(s *port.UnitStatus)) (port.JobRes
 
 // signal tells the watchers of unit its state after a job, like systemd's
 // PropertiesChanged (call with u.mu held).
-func (u *Units) signal(unit string, s *port.UnitStatus) {
-	u.notify(port.UnitEvent{Unit: unit, ActiveState: s.ActiveState, SubState: s.SubState, Kind: port.UnitChanged})
+func (u *Units) signal(unit string, s *spi.UnitStatus) {
+	u.notify(spi.UnitEvent{Unit: unit, ActiveState: s.ActiveState, SubState: s.SubState, Kind: spi.UnitChanged})
 }
 
-func (u *Units) notify(e port.UnitEvent) {
+func (u *Units) notify(e spi.UnitEvent) {
 	for _, w := range u.watchers {
 		if w.units[e.Unit] {
 			select {
@@ -121,13 +121,13 @@ func (u *Units) notify(e port.UnitEvent) {
 
 // Emit sends a unit signal without a state change (a reload, an
 // admin's systemctl outside airctl).
-func (u *Units) Emit(e port.UnitEvent) {
+func (u *Units) Emit(e spi.UnitEvent) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.notify(e)
 }
 
-func running(s *port.UnitStatus) { s.ActiveState, s.SubState = "active", "running" }
+func running(s *spi.UnitStatus) { s.ActiveState, s.SubState = "active", "running" }
 
 // unitConfig reads User=, Group= and the ExecStart argv from a unit text.
 func unitConfig(text string) (user, group string, argv []string) {
@@ -179,7 +179,7 @@ func splitQuoted(v string) []string {
 }
 
 // spawn gives an active unit a fake main process (call with u.mu held).
-func (u *Units) spawn(unit string, s *port.UnitStatus) {
+func (u *Units) spawn(unit string, s *spi.UnitStatus) {
 	if s.MainPID != 0 {
 		delete(u.Procs, s.MainPID)
 	}
@@ -190,12 +190,12 @@ func (u *Units) spawn(unit string, s *port.UnitStatus) {
 	}
 	u.nextPID++
 	s.MainPID = 5000 + u.nextPID
-	u.Procs[s.MainPID] = port.ProcessInfo{PID: s.MainPID, UID: uid, GID: gid, Unit: unit}
+	u.Procs[s.MainPID] = spi.ProcessInfo{PID: s.MainPID, UID: uid, GID: gid, Unit: unit}
 }
 
 // Start starts.
-func (u *Units) Start(ctx context.Context, unit string) (port.JobResult, error) {
-	return u.job("start", unit, func(s *port.UnitStatus) {
+func (u *Units) Start(ctx context.Context, unit string) (spi.JobResult, error) {
+	return u.job("start", unit, func(s *spi.UnitStatus) {
 		if s.ActiveState != "active" {
 			u.spawn(unit, s)
 		}
@@ -204,21 +204,21 @@ func (u *Units) Start(ctx context.Context, unit string) (port.JobResult, error) 
 }
 
 // Stop stops.
-func (u *Units) Stop(ctx context.Context, unit string) (port.JobResult, error) {
-	return u.job("stop", unit, func(s *port.UnitStatus) {
+func (u *Units) Stop(ctx context.Context, unit string) (spi.JobResult, error) {
+	return u.job("stop", unit, func(s *spi.UnitStatus) {
 		delete(u.Procs, s.MainPID)
 		s.ActiveState, s.SubState, s.MainPID = "inactive", "dead", 0
 	})
 }
 
 // Restart restarts.
-func (u *Units) Restart(ctx context.Context, unit string) (port.JobResult, error) {
-	return u.job("restart", unit, func(s *port.UnitStatus) { u.spawn(unit, s); running(s) })
+func (u *Units) Restart(ctx context.Context, unit string) (spi.JobResult, error) {
+	return u.job("restart", unit, func(s *spi.UnitStatus) { u.spawn(unit, s); running(s) })
 }
 
 // ReloadOrRestart reloads or restarts.
-func (u *Units) ReloadOrRestart(ctx context.Context, unit string) (port.JobResult, error) {
-	return u.job("reload-or-restart", unit, func(s *port.UnitStatus) {
+func (u *Units) ReloadOrRestart(ctx context.Context, unit string) (spi.JobResult, error) {
+	return u.job("reload-or-restart", unit, func(s *spi.UnitStatus) {
 		if s.ActiveState != "active" {
 			u.spawn(unit, s)
 		}
@@ -228,7 +228,7 @@ func (u *Units) ReloadOrRestart(ctx context.Context, unit string) (port.JobResul
 
 // Enable enables.
 func (u *Units) Enable(ctx context.Context, unit string) error {
-	_, err := u.job("enable", unit, func(s *port.UnitStatus) { s.UnitFileState = "enabled" })
+	_, err := u.job("enable", unit, func(s *spi.UnitStatus) { s.UnitFileState = "enabled" })
 	return err
 }
 
@@ -242,14 +242,14 @@ func (u *Units) Disable(ctx context.Context, unit string) error {
 }
 
 // Status reports status.
-func (u *Units) Status(ctx context.Context, unit string) (port.UnitStatus, error) {
+func (u *Units) Status(ctx context.Context, unit string) (spi.UnitStatus, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if !u.has(unit) {
 		if s, ok := u.State[unit]; ok && s.ActiveState == "active" {
 			return *s, nil
 		}
-		return port.UnitStatus{Name: unit, LoadState: "not-found"}, fault.New(fault.NotFound, "%s", "unit "+unit+" not found")
+		return spi.UnitStatus{Name: unit, LoadState: "not-found"}, fault.New(fault.NotFound, "%s", "unit "+unit+" not found")
 	}
 	s := *u.st(unit)
 	s.LoadState = "loaded"
@@ -263,22 +263,22 @@ func (u *Units) Status(ctx context.Context, unit string) (port.UnitStatus, error
 }
 
 // List lists units.
-func (u *Units) List(ctx context.Context, pattern string) ([]port.UnitListEntry, error) {
+func (u *Units) List(ctx context.Context, pattern string) ([]spi.UnitListEntry, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	var out []port.UnitListEntry
+	var out []spi.UnitListEntry
 	for _, n := range u.Files.names() {
 		if ok, _ := path.Match(pattern, n); ok {
 			s := u.st(n)
-			out = append(out, port.UnitListEntry{Name: n, ActiveState: s.ActiveState, SubState: s.SubState, FileState: s.UnitFileState})
+			out = append(out, spi.UnitListEntry{Name: n, ActiveState: s.ActiveState, SubState: s.SubState, FileState: s.UnitFileState})
 		}
 	}
 	return out, nil
 }
 
 // Watch follows the units' signals (jobs and Emit) until ctx ends.
-func (u *Units) Watch(ctx context.Context, units []string) (<-chan port.UnitEvent, error) {
-	w := watcher{units: map[string]bool{}, ch: make(chan port.UnitEvent, 64)}
+func (u *Units) Watch(ctx context.Context, units []string) (<-chan spi.UnitEvent, error) {
+	w := watcher{units: map[string]bool{}, ch: make(chan spi.UnitEvent, 64)}
 	for _, n := range units {
 		w.units[n] = true
 	}
@@ -301,7 +301,7 @@ func (u *Units) Watch(ctx context.Context, units []string) (<-chan port.UnitEven
 }
 
 // RunTransient records the call and fails when argv mentions "fail".
-func (u *Units) RunTransient(ctx context.Context, name string, argv []string, env []string) (port.JobResult, int32, error) {
+func (u *Units) RunTransient(ctx context.Context, name string, argv []string, env []string) (spi.JobResult, int32, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, "transient "+name+" "+strings.Join(argv, " "))

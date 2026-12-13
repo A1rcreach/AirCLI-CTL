@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // UnitKinds are the event kinds WatchUnits publishes (the wiring passes
@@ -16,7 +16,7 @@ type UnitKinds struct{ State, Job, Files Kind }
 // events of kinds k: state changes, finished jobs and unit file changes.
 // It re-subscribes when the set of units changes (checked after every
 // event and every minute).
-func (b *Bus) WatchUnits(ctx context.Context, u port.UnitObserver, units func(context.Context) ([]string, error), k UnitKinds) {
+func (b *Bus) WatchUnits(ctx context.Context, u spi.UnitObserver, units func(context.Context) ([]string, error), k UnitKinds) {
 	cancel := context.CancelFunc(func() {})
 	current := ""
 	for {
@@ -43,12 +43,12 @@ func (b *Bus) WatchUnits(ctx context.Context, u port.UnitObserver, units func(co
 	}
 }
 
-func (b *Bus) forward(ctx context.Context, ch <-chan port.UnitEvent, k UnitKinds) {
+func (b *Bus) forward(ctx context.Context, ch <-chan spi.UnitEvent, k UnitKinds) {
 	for ev := range ch {
 		switch ev.Kind {
-		case port.UnitJob:
+		case spi.UnitJob:
 			b.Publish(ctx, k.Job, ev.Unit, ev.Result)
-		case port.UnitFilesEvent:
+		case spi.UnitFilesEvent:
 			b.Publish(ctx, k.Files, "", "")
 		default:
 			b.Publish(ctx, k.State, ev.Unit, ev.ActiveState+"/"+ev.SubState)

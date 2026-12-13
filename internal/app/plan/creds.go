@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Credentials is the machine module of sealed credentials: cred.seal
@@ -22,8 +23,8 @@ import (
 // the daemon's memory between the draw and the seal; the ledger, the
 // step result and the expect check see only the ciphertext's sha256.
 type Credentials struct {
-	Creds  port.Creds
-	Files  port.Files
+	Creds  spi.Creds
+	Files  spi.Files
 	Layout layout.Layout
 	IDs    port.IDs
 }

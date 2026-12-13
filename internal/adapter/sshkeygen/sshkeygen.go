@@ -7,14 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// SSHKeygen implements port.KeyGen.
+// SSHKeygen implements spi.KeyGen.
 type SSHKeygen struct{ Binary string }
 
-var _ port.KeyGen = (*SSHKeygen)(nil)
+var _ spi.KeyGen = (*SSHKeygen)(nil)
 
 // Generate writes an ed25519 key pair at privPath(.pub) and returns the public key.
 func (k *SSHKeygen) Generate(ctx context.Context, privPath, comment string) (string, error) {

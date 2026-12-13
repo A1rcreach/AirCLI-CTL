@@ -18,7 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Placement places the certificates the gateway's sites reference and
@@ -33,13 +33,13 @@ import (
 // the files no longer referenced go. One placement runs at a time.
 type Placement struct {
 	Spec      *machine.Gateway
-	Runtime   port.GatewayRuntime
-	Files     port.Files
-	Creds     port.Creds
+	Runtime   spi.GatewayRuntime
+	Files     spi.Files
+	Creds     spi.Creds
 	Layout    layout.Layout
-	Directory port.Directory
+	Directory spi.Directory
 	// Units reports the gateway's state and follows it (the loop, Run).
-	Units port.UnitObserver
+	Units spi.UnitObserver
 	Log   *slog.Logger
 	// Events and Notify report the loop's failures and recovery.
 	Events event.Publisher

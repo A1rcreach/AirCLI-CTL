@@ -1,4 +1,4 @@
-// Package passwd implements port.Accounts over /etc/passwd, /etc/group
+// Package passwd implements spi.Accounts over /etc/passwd, /etc/group
 // and the shadow-utils commands (argv only, via execx).
 package passwd
 
@@ -17,9 +17,9 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -31,7 +31,7 @@ type System struct {
 	Etc string // "/etc" (tests may point elsewhere for reads)
 }
 
-var _ port.Accounts = (*System)(nil)
+var _ spi.Accounts = (*System)(nil)
 
 func (s *System) etc() string {
 	if s.Etc == "" {
@@ -193,7 +193,7 @@ func (s *System) CreateUser(ctx context.Context, name string) error {
 	return run(ctx, "/usr/bin/passwd", "-l", name)
 }
 
-// CreateSystemUser implements port.Accounts.
+// CreateSystemUser implements spi.Accounts.
 func (s *System) CreateSystemUser(ctx context.Context, name string) error {
 	if err := validate.UserName(name, "user"); err != nil {
 		return err

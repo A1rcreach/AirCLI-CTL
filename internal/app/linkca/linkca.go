@@ -31,6 +31,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // ServerName is the name in the daemon's server certificate.
@@ -81,8 +82,8 @@ const RemotePrefix = "remote/"
 
 // CA is the link CA.
 type CA struct {
-	Creds port.Creds
-	Files port.Files
+	Creds spi.Creds
+	Files spi.Files
 	Clock port.Clock
 	IDs   port.IDs // the randomness of serials and signatures
 	Dir   string   // root 0700: ca.pem, ca.key.cred, issued.json

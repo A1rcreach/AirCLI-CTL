@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -25,8 +26,8 @@ import (
 // and restored by its undo; created directories are removed again.
 type Services struct {
 	Store     port.UnitOfWork[port.RegistryRepo]
-	Files     port.Files
-	Dropped   port.Dropped
+	Files     spi.Files
+	Dropped   spi.Dropped
 	Directory account.Directory
 	Layout    layout.Layout
 	OpsUser   string
@@ -279,7 +280,7 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 	if err != nil {
 		return err
 	}
-	terr := m.Dropped.Tar(ctx, port.Cred{UID: u.UID, GID: g.GID}, r.Dir(m.Layout.Root), w)
+	terr := m.Dropped.Tar(ctx, spi.Cred{UID: u.UID, GID: g.GID}, r.Dir(m.Layout.Root), w)
 	cerr := w.Close()
 	if terr != nil {
 		return terr

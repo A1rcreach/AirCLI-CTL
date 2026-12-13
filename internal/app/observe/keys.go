@@ -8,7 +8,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -29,7 +29,7 @@ func (m *Module) authKeys(c *module.Call) (any, error) {
 	if !strings.HasPrefix(u.Home, "/") {
 		return nil, fault.New(fault.Unsafe, "user %s has no absolute home directory", p.User)
 	}
-	content, _, err := m.Dropped.ReadKeys(c.Ctx, port.Cred{UID: u.UID, GID: u.GID}, u.Home)
+	content, _, err := m.Dropped.ReadKeys(c.Ctx, spi.Cred{UID: u.UID, GID: u.GID}, u.Home)
 	if err != nil {
 		return nil, err
 	}

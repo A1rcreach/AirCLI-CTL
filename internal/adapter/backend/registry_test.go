@@ -4,11 +4,11 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 type stub struct {
-	port.Backend
+	spi.Backend
 	kind string
 }
 

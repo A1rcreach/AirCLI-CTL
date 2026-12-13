@@ -33,6 +33,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Deps are the ports and settings the application needs.
@@ -44,34 +45,34 @@ type Deps struct {
 	IDs        port.IDs
 	Log        *slog.Logger
 	Store      port.Store
-	Files      port.Files
-	Units      port.Units // sshd, system and the unit-event watcher
-	Backends   port.Backends
-	UnitFiles  port.UnitFiles // airctl's drop-ins (plan.apply unit.dropin.*)
-	Accounts   port.Accounts
-	Dropped    port.Dropped
-	KeyGen     port.KeyGen
-	Ports      port.Ports
-	Procs      port.Processes
-	Containers port.Containers
-	Mounts     port.ContainerMounts
-	Watcher    port.TreeWatcher
-	Scanner    port.TreeScanner
-	Packages   port.Packages
+	Files      spi.Files
+	Units      spi.Units // sshd, system and the unit-event watcher
+	Backends   spi.Backends
+	UnitFiles  spi.UnitFiles // airctl's drop-ins (plan.apply unit.dropin.*)
+	Accounts   spi.Accounts
+	Dropped    spi.Dropped
+	KeyGen     spi.KeyGen
+	Ports      spi.Ports
+	Procs      spi.Processes
+	Containers spi.Containers
+	Mounts     spi.ContainerMounts
+	Watcher    spi.TreeWatcher
+	Scanner    spi.TreeScanner
+	Packages   spi.Packages
 	Sink       port.ExecSink
 	// PrivilegedServices may run as root (registration and drop-in).
 	PrivilegedServices []string
-	Sshd               port.Sshd
+	Sshd               spi.Sshd
 	SshUnit            string
 	AptGet             string
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
-	Links map[string]port.LinkKeys
+	Links map[string]spi.LinkKeys
 	// LinkCA is the daemon's link CA (nil: no link or remote CLI entry
 	// chooses mutual_tls).
 	LinkCA *linkca.CA
-	Creds  port.Creds
+	Creds  spi.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
@@ -93,7 +94,7 @@ type Deps struct {
 	// gateway as the daemon runs it, from its configuration (both nil:
 	// the gateway is not configured and its intents are refused). Its unit
 	// is the daemon's own kind: generic plans may not touch it.
-	GatewayRuntime port.GatewayRuntime
+	GatewayRuntime spi.GatewayRuntime
 	Gateway        *machine.Gateway
 }
 

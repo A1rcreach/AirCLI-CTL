@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -31,9 +32,9 @@ import (
 // verified on top of the fragment it extends and the unit must load after
 // the reload.
 type DropIns struct {
-	Files     port.Files
-	UnitFiles port.UnitFiles
-	Units     port.UnitControl
+	Files     spi.Files
+	UnitFiles spi.UnitFiles
+	Units     spi.UnitControl
 	Store     port.UnitOfWork[port.RegistryRepo]
 	Root      string // the managed root an ExecStart program may live under
 	OpsUser   string

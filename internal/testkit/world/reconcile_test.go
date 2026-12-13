@@ -7,7 +7,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 func installed(t *testing.T, w *World, name string) {
@@ -225,7 +225,7 @@ func TestReconcilePorts(t *testing.T) {
 	if err := update(t, w, "bob", "net", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080, 8081}; s.DependsOn = []string{"db.service"} }); err != nil {
 		t.Fatal(err)
 	}
-	w.Procs.Listen = []port.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "net.service"}, {Port: 8081, PID: 77, UID: 0, Unit: "squat.service"}}
+	w.Procs.Listen = []spi.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "net.service"}, {Port: 8081, PID: 77, UID: 0, Unit: "squat.service"}}
 	f := fields(plan(t, w, "bob", "net"), "net")
 	if _, ok := f["port:8080"]; ok || f["port:8081"].Risk != "high" || !strings.Contains(f["port:8081"].Actual, "squat.service") {
 		t.Fatalf("ports %+v", f)

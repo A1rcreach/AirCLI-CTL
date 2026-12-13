@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Placement loop timing: a trigger waits Debounce of quiet before the
@@ -53,7 +53,7 @@ func (p *Placement) Run(ctx context.Context) {
 				events, resubscribe = nil, time.After(WatchRetry)
 				continue
 			}
-			if e.Kind == port.UnitChanged && e.Unit == p.Spec.Unit && e.ActiveState == "active" {
+			if e.Kind == spi.UnitChanged && e.Unit == p.Spec.Unit && e.ActiveState == "active" {
 				timer.Reset(p.wait())
 			}
 		case <-p.triggers():
@@ -68,7 +68,7 @@ func (p *Placement) Run(ctx context.Context) {
 
 // watch subscribes to the gateway unit's signals; failing, it returns
 // when to try again.
-func (p *Placement) watch(ctx context.Context) (<-chan port.UnitEvent, <-chan time.Time) {
+func (p *Placement) watch(ctx context.Context) (<-chan spi.UnitEvent, <-chan time.Time) {
 	events, err := p.Units.Watch(ctx, []string{p.Spec.Unit})
 	if err != nil {
 		p.logger().Warn("gateway unit not watched", "err", err, "retry_after", WatchRetry)

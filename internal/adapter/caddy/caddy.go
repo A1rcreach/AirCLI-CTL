@@ -1,4 +1,4 @@
-// Package caddy is the daemon's adapter for Caddy (port.GatewayRuntime):
+// Package caddy is the daemon's adapter for Caddy (spi.GatewayRuntime):
 // the file Caddy starts from holds only the fixed global block (admin
 // socket, no autosave, no automatic HTTPS); the site blocks the CTL
 // service rendered are composed behind it, their certificate markers
@@ -22,7 +22,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Runtime is the Caddy executor.
@@ -32,12 +32,12 @@ type Runtime struct {
 	Admin string
 	// Config is the Caddyfile Caddy starts from.
 	Config string
-	Files  port.Files
+	Files  spi.Files
 	// Timeout bounds one admin request (0 = 30s).
 	Timeout time.Duration
 }
 
-var _ port.GatewayRuntime = (*Runtime)(nil)
+var _ spi.GatewayRuntime = (*Runtime)(nil)
 
 // head is the fixed global block: the management endpoint on the
 // configured admin socket (a load never moves it), automatic HTTPS off,

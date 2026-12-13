@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // TestRealSystemd runs inside test/harness (real systemd 257 as PID 1 of a
@@ -85,7 +85,7 @@ func TestRealSystemd(t *testing.T) {
 	}
 }
 
-func waitState(t *testing.T, ch <-chan port.UnitEvent, s string) {
+func waitState(t *testing.T, ch <-chan spi.UnitEvent, s string) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {

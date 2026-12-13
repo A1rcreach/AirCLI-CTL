@@ -1,6 +1,6 @@
-// Package port (L2) declares what the application layer needs from the
-// outside world: repositories, systemd, files, accounts, processes. It
-// holds only interfaces and data types; the application owns their
-// semantics and the adapters (L3) implement them. Only the composition
-// root knows which adapter backs which port.
+// Package port (L2) declares the daemon's storage and its injected
+// sources: the store and its repositories, the clock, ids, the exec sink
+// and the release snapshots. It holds only interfaces and data types; the
+// machine primitives are in internal/spi. Only the composition root knows
+// which adapter backs which port.
 package port

@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -47,15 +48,15 @@ type AuditChain interface {
 type Module struct {
 	Env      module.Env
 	Journal  journal.Scope[struct{}]
-	Units    port.TransientRunner
-	Packages port.Packages
+	Units    spi.TransientRunner
+	Packages spi.Packages
 	Stats    OpStats
 	Plans    PlanLookup
 	Audit    AuditChain
 	AptGet   string // /usr/bin/apt-get
 	// Links are the TCP links' keys by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
-	Links map[string]port.LinkKeys
+	Links map[string]spi.LinkKeys
 	// CTL is the CTL service's unit.
 	CTL CTLService
 	// Settings are the daemon's configured settings (read at start).
@@ -193,7 +194,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 // SelfCheck verifies the control plane before the daemon serves (C6):
 // the executable and configuration are sealed, the root keeps its sticky
 // bit, and the state directory and database are root-only.
-func SelfCheck(files port.Files, l layout.Layout, executable, config string) error {
+func SelfCheck(files spi.Files, l layout.Layout, executable, config string) error {
 	for _, p := range []string{executable, config} {
 		if err := files.AssertSealedChain(p); err != nil {
 			return fmt.Errorf("control plane not sealed: %w", err)
@@ -227,7 +228,7 @@ func SelfCheck(files port.Files, l layout.Layout, executable, config string) err
 
 // linkKeys is the named link's key: ctl (web.link mode tcp) or remote
 // (remote_cli). Both links share this one status and rotation path.
-func (m *Module) linkKeys(name string) (port.LinkKeys, error) {
+func (m *Module) linkKeys(name string) (spi.LinkKeys, error) {
 	if name != api.LinkCTL && name != api.LinkRemote {
 		return nil, fault.New(fault.Invalid, "unknown link %q (ctl or remote)", name)
 	}

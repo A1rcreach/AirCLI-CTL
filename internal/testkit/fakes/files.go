@@ -12,12 +12,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 type entry struct {
 	data []byte
-	info port.FileInfo
+	info spi.FileInfo
 }
 
 // Files is an in-memory filesystem (no symlinks).
@@ -30,13 +30,13 @@ type Files struct {
 
 // NewFiles creates a filesystem with "/" and the given directories.
 func NewFiles(dirs ...string) *Files {
-	f := &Files{M: map[string]*entry{"/": {info: port.FileInfo{IsDir: true, Mode: 0o755}}}, Unsealed: map[string]bool{}}
+	f := &Files{M: map[string]*entry{"/": {info: spi.FileInfo{IsDir: true, Mode: 0o755}}}, Unsealed: map[string]bool{}}
 	for _, d := range dirs {
 		cur := "/"
 		for _, c := range strings.Split(strings.Trim(d, "/"), "/") {
 			cur = path.Join(cur, c)
 			if _, ok := f.M[cur]; !ok {
-				f.M[cur] = &entry{info: port.FileInfo{IsDir: true, Mode: 0o755}}
+				f.M[cur] = &entry{info: spi.FileInfo{IsDir: true, Mode: 0o755}}
 			}
 		}
 	}
@@ -54,23 +54,23 @@ func (f *Files) parentOK(abs string) error {
 func notExist(p string) error { return &os.PathError{Op: "open", Path: p, Err: os.ErrNotExist} }
 
 // ReadFile reads a file.
-func (f *Files) ReadFile(abs string, max int64) ([]byte, port.FileInfo, error) {
+func (f *Files) ReadFile(abs string, max int64) ([]byte, spi.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.M[abs]
 	if !ok || e.info.IsDir {
-		return nil, port.FileInfo{}, notExist(abs)
+		return nil, spi.FileInfo{}, notExist(abs)
 	}
 	return append([]byte(nil), e.data...), e.info, nil
 }
 
 // Stat stats.
-func (f *Files) Stat(abs string) (port.FileInfo, error) {
+func (f *Files) Stat(abs string) (spi.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.M[abs]
 	if !ok {
-		return port.FileInfo{}, notExist(abs)
+		return spi.FileInfo{}, notExist(abs)
 	}
 	return e.info, nil
 }
@@ -82,7 +82,7 @@ func (f *Files) WriteFile(abs string, data []byte, mode uint32, uid, gid int) er
 	if err := f.parentOK(abs); err != nil {
 		return err
 	}
-	f.M[abs] = &entry{data: append([]byte(nil), data...), info: port.FileInfo{Mode: mode, UID: uint32(uid), GID: uint32(gid), Size: int64(len(data))}}
+	f.M[abs] = &entry{data: append([]byte(nil), data...), info: spi.FileInfo{Mode: mode, UID: uint32(uid), GID: uint32(gid), Size: int64(len(data))}}
 	return nil
 }
 
@@ -208,7 +208,7 @@ func (f *Files) EnsureDir(abs string, mode uint32, uid, gid int) error {
 	if err := f.parentOK(abs); err != nil {
 		return err
 	}
-	f.M[abs] = &entry{info: port.FileInfo{IsDir: true, Mode: mode, UID: uint32(uid), GID: uint32(gid)}}
+	f.M[abs] = &entry{info: spi.FileInfo{IsDir: true, Mode: mode, UID: uint32(uid), GID: uint32(gid)}}
 	return nil
 }
 
@@ -257,7 +257,7 @@ func (f *Files) Symlink(target, link string) error {
 	if err := f.parentOK(link); err != nil {
 		return err
 	}
-	f.M[link] = &entry{data: []byte("symlink:" + target), info: port.FileInfo{Mode: 0o777}}
+	f.M[link] = &entry{data: []byte("symlink:" + target), info: spi.FileInfo{Mode: 0o777}}
 	return nil
 }
 

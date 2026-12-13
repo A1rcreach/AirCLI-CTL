@@ -10,7 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 func scan(t *testing.T, w *World) api.MonitorScanInfo {
@@ -164,10 +164,10 @@ func TestMonitorTreeEventsAndOverflow(t *testing.T) {
 		t.Fatalf("%s not listed within 2s", want)
 	}
 	_ = w.Files.EnsureDir(Root+"/workspace/c", layout.ServiceMode, 0, 0)
-	w.Watcher.C <- port.TreeEvent{Path: Root + "/workspace/c", Op: port.TreeCreate}
+	w.Watcher.C <- spi.TreeEvent{Path: Root + "/workspace/c", Op: spi.TreeCreate}
 	wait("workspace/c")
 	_ = w.Files.EnsureDir(Root+"/workspace/d", layout.ServiceMode, 0, 0)
-	w.Watcher.C <- port.TreeEvent{Path: Root, Op: port.TreeOverflow}
+	w.Watcher.C <- spi.TreeEvent{Path: Root, Op: spi.TreeOverflow}
 	wait("workspace/d")
 }
 
@@ -178,7 +178,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 	if err := create(w, "alice", "a", nil); err != nil {
 		t.Fatal(err)
 	}
-	w.Procs.Extra = []port.ProcessInfo{{PID: 900, UID: 1001}}
+	w.Procs.Extra = []spi.ProcessInfo{{PID: 900, UID: 1001}}
 	w.Procs.Links = map[uint32][]dm.ObservedPath{900: {
 		{Path: Root + "/server/a", Source: dm.FromCwd, Detail: "cwd"},
 		{Path: "/usr/bin/python3", Source: dm.FromExe, Detail: "exe"},
@@ -223,7 +223,7 @@ func TestMonitorCheck(t *testing.T) {
 	if r := check(); r.Status != "fail" {
 		t.Fatalf("port not listening must fail: %+v", r)
 	}
-	w.Procs.Listen = []port.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "web.service"}}
+	w.Procs.Listen = []spi.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "web.service"}}
 	if r := check(); r.Status != "pass" {
 		t.Fatalf("healthy service: %+v", r)
 	}
@@ -243,7 +243,7 @@ func TestMonitorScanBudget(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		_ = w.Files.WriteFile(Root+"/server/a/f"+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, 0o640, 0, 0)
 	}
-	w.App.Scheduler.Monitor.Limits = port.ScanLimits{MaxEntries: 10}
+	w.App.Scheduler.Monitor.Limits = spi.ScanLimits{MaxEntries: 10}
 	if r := scan(t, w); r.Complete || r.Entries > 10 {
 		t.Fatalf("budget: %+v", r)
 	}

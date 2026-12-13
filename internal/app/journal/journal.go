@@ -18,6 +18,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // State is an operation's lifecycle state.
@@ -151,7 +152,7 @@ func (s Scope[R]) Commit(ctx context.Context, op *Op, fn func(R) error, more ...
 // Journal drives operations.
 type Journal struct {
 	store        port.Store
-	files        port.Files
+	files        spi.Files
 	backupRoot   string // <state>/backups
 	clock        port.Clock
 	ids          port.IDs
@@ -161,7 +162,7 @@ type Journal struct {
 
 // New builds a journal over store, keeping backups under backupRoot. It
 // registers the file compensators it owns itself (see files.go).
-func New(store port.Store, files port.Files, backupRoot string, clock port.Clock, ids port.IDs) *Journal {
+func New(store port.Store, files spi.Files, backupRoot string, clock port.Clock, ids port.IDs) *Journal {
 	j := &Journal{store: store, files: files, backupRoot: backupRoot, clock: clock, ids: ids,
 		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}}
 	j.registerFiles()

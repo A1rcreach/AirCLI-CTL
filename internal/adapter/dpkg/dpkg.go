@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 )
 
-// Query implements port.Packages with dpkg-query.
+// Query implements spi.Packages with dpkg-query.
 type Query struct{ Binary string }
 
 // Installed reports whether pkg is fully installed.

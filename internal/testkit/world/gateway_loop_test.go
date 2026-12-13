@@ -12,7 +12,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	appplan "github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
@@ -108,7 +108,7 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	eventually(t, "sites placed after the restart", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
 	loads = w.Caddy.Loads()
 	for _, s := range []string{"reloading", "active", "active"} {
-		w.Units.Emit(port.UnitEvent{Unit: GatewayUnit, ActiveState: s, SubState: "running", Kind: port.UnitChanged})
+		w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: s, SubState: "running", Kind: spi.UnitChanged})
 	}
 	time.Sleep(150 * time.Millisecond)
 	if n := w.Caddy.Loads(); n != loads {
@@ -213,7 +213,7 @@ func TestPlacementFailureBacksOff(t *testing.T) {
 	_, f := runPlacement(t, w, 10*time.Millisecond)
 	eventually(t, "a failed placement", func() bool { return f.n.Load() == 1 })
 	for range 20 {
-		w.Units.Emit(port.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: port.UnitChanged})
+		w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: spi.UnitChanged})
 		time.Sleep(20 * time.Millisecond)
 	}
 	if n := f.n.Load(); n != 1 {
@@ -233,7 +233,7 @@ func TestPlacementFailureBacksOff(t *testing.T) {
 	if err := w.Files.WriteFile(key, saved, 0o600, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	w.Units.Emit(port.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: port.UnitChanged})
+	w.Units.Emit(spi.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: spi.UnitChanged})
 	eventually(t, "placed after the backoff", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
 	eventually(t, "the recovery reported", func() bool { _, rc, _ := placementReports(t, w); return rc == 1 })
 	// a new run of failures notifies again

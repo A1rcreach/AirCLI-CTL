@@ -1,4 +1,4 @@
-// Package treewatch implements port.TreeWatcher over inotify: a shallow
+// Package treewatch implements spi.TreeWatcher over inotify: a shallow
 // watch set (the root and directories up to a depth), re-armed as
 // directories appear, are renamed or vanish.
 package treewatch
@@ -9,34 +9,34 @@ import (
 	"path"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dirwalk"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/inotify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Watcher implements port.TreeWatcher.
+// Watcher implements spi.TreeWatcher.
 type Watcher struct{}
 
-var _ port.TreeWatcher = Watcher{}
+var _ spi.TreeWatcher = Watcher{}
 
 type state struct {
 	in    *inotify.Inotify
 	root  string
 	depth int
 	wds   map[int]string
-	out   chan port.TreeEvent
+	out   chan spi.TreeEvent
 	ctx   context.Context
 }
 
 // Watch starts watching root to depth (root = 0). Events stop and the
 // channel closes when ctx ends. A watch-limit shortage is reported as an
 // overflow event (the consumer rescans everything).
-func (Watcher) Watch(ctx context.Context, root string, depth int) (<-chan port.TreeEvent, error) {
+func (Watcher) Watch(ctx context.Context, root string, depth int) (<-chan spi.TreeEvent, error) {
 	in, err := inotify.New()
 	if err != nil {
 		return nil, err
 	}
-	s := &state{in: in, root: path.Clean(root), depth: depth, wds: map[int]string{}, out: make(chan port.TreeEvent, 256), ctx: ctx}
+	s := &state{in: in, root: path.Clean(root), depth: depth, wds: map[int]string{}, out: make(chan spi.TreeEvent, 256), ctx: ctx}
 	if err := s.arm(s.root); err != nil && !errors.Is(err, inotify.ErrNoSpace) {
 		in.Close()
 		return nil, err
@@ -58,7 +58,7 @@ func (s *state) arm(dir string) error {
 	wd, err := s.in.Add(dir, inotify.Shallow)
 	if err != nil {
 		if errors.Is(err, inotify.ErrNoSpace) {
-			s.send(port.TreeEvent{Path: dir, Op: port.TreeOverflow})
+			s.send(spi.TreeEvent{Path: dir, Op: spi.TreeOverflow})
 		}
 		return err
 	}
@@ -80,14 +80,14 @@ func (s *state) arm(dir string) error {
 	return nil
 }
 
-func (s *state) send(e port.TreeEvent) {
+func (s *state) send(e spi.TreeEvent) {
 	select {
 	case s.out <- e:
 	case <-s.ctx.Done():
 	default:
 		// consumer is behind: degrade to a full rescan
 		select {
-		case s.out <- port.TreeEvent{Path: s.root, Op: port.TreeOverflow}:
+		case s.out <- spi.TreeEvent{Path: s.root, Op: spi.TreeOverflow}:
 		default:
 		}
 	}
@@ -108,7 +108,7 @@ func (s *state) loop() {
 
 func (s *state) handle(ev inotify.Event) {
 	if ev.Mask&inotify.Overflow != 0 {
-		s.send(port.TreeEvent{Path: s.root, Op: port.TreeOverflow})
+		s.send(spi.TreeEvent{Path: s.root, Op: spi.TreeOverflow})
 		return
 	}
 	dir, ok := s.wds[ev.WD]
@@ -126,13 +126,13 @@ func (s *state) handle(ev inotify.Event) {
 	var op string
 	switch {
 	case ev.Mask&(inotify.Create) != 0:
-		op = port.TreeCreate
+		op = spi.TreeCreate
 	case ev.Mask&(inotify.Delete|inotify.DeleteSelf) != 0:
-		op = port.TreeDelete
+		op = spi.TreeDelete
 	case ev.Mask&(inotify.MovedFrom|inotify.MovedTo|inotify.MoveSelf) != 0:
-		op = port.TreeMove
+		op = spi.TreeMove
 	case ev.Mask&inotify.Attrib != 0:
-		op = port.TreeAttrib
+		op = spi.TreeAttrib
 	default:
 		return
 	}
@@ -143,5 +143,5 @@ func (s *state) handle(ev inotify.Event) {
 		// a watched directory was renamed: its old path is stale
 		delete(s.wds, ev.WD)
 	}
-	s.send(port.TreeEvent{Path: p, Op: op})
+	s.send(spi.TreeEvent{Path: p, Op: op})
 }

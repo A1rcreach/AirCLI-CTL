@@ -11,11 +11,11 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Backend implements port.Backend for nohup processes.
+// Backend implements spi.Backend for nohup processes.
 type Backend struct {
 	Root string      // managed root (service directories)
 	Proc procfs.Proc // the /proc to read
@@ -23,7 +23,7 @@ type Backend struct {
 	UserName, GroupName func(id uint32) string
 }
 
-var _ port.Backend = (*Backend)(nil)
+var _ spi.Backend = (*Backend)(nil)
 
 func (b *Backend) Kind() string { return "nohup" }
 
@@ -40,10 +40,10 @@ func (b *Backend) Logs(context.Context, string, int) ([]string, error) {
 
 // Observe finds the service's process: an executable inside the service
 // directory or one of its monitored paths, or exactly its program.
-func (b *Backend) Observe(_ context.Context, s machine.Service) (port.Observation, error) {
+func (b *Backend) Observe(_ context.Context, s machine.Service) (spi.Observation, error) {
 	procs, err := b.Proc.Processes()
 	if err != nil {
-		return port.Observation{}, err
+		return spi.Observation{}, err
 	}
 	dirs := append([]string{s.Dir(b.Root)}, s.Monitor.Paths...)
 	match := func(exe string) bool {
@@ -64,7 +64,7 @@ func (b *Backend) Observe(_ context.Context, s machine.Service) (port.Observatio
 		if !match(path.Clean(p.Exe)) {
 			continue
 		}
-		o := port.Observation{Present: true, ActiveState: "active", SubState: "running", MainPID: p.PID,
+		o := spi.Observation{Present: true, ActiveState: "active", SubState: "running", MainPID: p.PID,
 			ExecStart: []string{p.Exe}}
 		if b.UserName != nil {
 			o.User = b.UserName(p.UID)
@@ -74,5 +74,5 @@ func (b *Backend) Observe(_ context.Context, s machine.Service) (port.Observatio
 		}
 		return o, nil
 	}
-	return port.Observation{Present: false, ActiveState: "inactive", SubState: "dead"}, nil
+	return spi.Observation{Present: false, ActiveState: "inactive", SubState: "dead"}, nil
 }

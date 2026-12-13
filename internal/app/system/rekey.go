@@ -10,7 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // MasterKey is the CTL service's master key on the machine: the sealed
@@ -18,7 +18,7 @@ import (
 type MasterKey struct {
 	// Seal runs a cred.seal step (the plan's credential executor).
 	Seal    StepRunner
-	Files   port.Files
+	Files   spi.Files
 	Owned   Ledger
 	DropIn  string
 	Current string

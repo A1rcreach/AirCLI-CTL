@@ -21,8 +21,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -46,14 +46,14 @@ type Host struct {
 
 type Module struct {
 	Registry   Registry
-	Backends   port.Backends
-	Units      port.UnitObserver
-	Procs      port.Processes
-	Containers port.Containers
-	Directory  port.Directory
-	Dropped    port.Dropped
-	Files      port.Files
-	Creds      port.Creds
+	Backends   spi.Backends
+	Units      spi.UnitObserver
+	Procs      spi.Processes
+	Containers spi.Containers
+	Directory  spi.Directory
+	Dropped    spi.Dropped
+	Files      spi.Files
+	Creds      spi.Creds
 	Host       Host
 }
 

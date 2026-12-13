@@ -23,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // SiteCerts is the machine module of site certificates (refactor-plan
@@ -49,8 +50,8 @@ import (
 // Every step backs up the files it changes first, so a failed or crashed
 // plan leaves them as they were; only ciphertext digests are recorded.
 type SiteCerts struct {
-	Creds  port.Creds
-	Files  port.Files
+	Creds  spi.Creds
+	Files  spi.Files
 	Layout layout.Layout
 	// Gateway answers whether the applied sites reference a certificate
 	// and places one again once installed (nil: no gateway configured).

@@ -1,4 +1,4 @@
-// Package file implements port.Files over fsx, restricted to an allow-list
+// Package file implements spi.Files over fsx, restricted to an allow-list
 // of path prefixes so a bug in a use case cannot write elsewhere as root.
 package file
 
@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -20,7 +20,7 @@ type Root struct {
 	Allowed []string
 }
 
-var _ port.Files = (*Root)(nil)
+var _ spi.Files = (*Root)(nil)
 
 func (r *Root) check(abs string) error {
 	if !strings.HasPrefix(abs, "/") || path.Clean(abs) != abs {
@@ -34,29 +34,29 @@ func (r *Root) check(abs string) error {
 	return &fsx.UnsafeError{Path: abs, Msg: "outside the locations airctl manages"}
 }
 
-func info(st fsx.Stat) port.FileInfo {
-	return port.FileInfo{Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, IsDir: st.Mode&fsx.TypeMask == fsx.TypeDir, Size: st.Size}
+func info(st fsx.Stat) spi.FileInfo {
+	return spi.FileInfo{Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, IsDir: st.Mode&fsx.TypeMask == fsx.TypeDir, Size: st.Size}
 }
 
 // ReadFile reads a regular file (any location; reads are not restricted).
-func (r *Root) ReadFile(abs string, max int64) ([]byte, port.FileInfo, error) {
+func (r *Root) ReadFile(abs string, max int64) ([]byte, spi.FileInfo, error) {
 	b, st, err := fsx.ReadFileAt(abs, max)
 	return b, info(st), err
 }
 
 // Stat lstat()s abs without following symlinks anywhere in the path.
-func (r *Root) Stat(abs string) (port.FileInfo, error) {
+func (r *Root) Stat(abs string) (spi.FileInfo, error) {
 	d, name, err := fsx.OpenParent(abs)
 	if err != nil {
-		return port.FileInfo{}, err
+		return spi.FileInfo{}, err
 	}
 	defer d.Close()
 	st, err := d.Lstat(name)
 	if err != nil {
-		return port.FileInfo{}, err
+		return spi.FileInfo{}, err
 	}
 	if st.Mode&fsx.TypeMask == fsx.TypeLink {
-		return port.FileInfo{}, &fsx.UnsafeError{Path: abs, Msg: "symlink"}
+		return spi.FileInfo{}, &fsx.UnsafeError{Path: abs, Msg: "symlink"}
 	}
 	return info(st), nil
 }

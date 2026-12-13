@@ -45,24 +45,25 @@ var Layers = []Layer{
 
 	// L2 ports (interfaces + data types only)
 	{"internal/port", 2, 0, "L2 端口", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L3a primitives; L3b adapters implement ports and never import each
 	// other (their list holds primitive, not adapter).
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
 	{"internal/primitive/keyring", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/inotify"}},
-	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/adapter", 3, 1, "L3b 适配器", []string{"internal/port", "internal/spi", "internal/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L4 application. L4.0 is the base every module stands on; modules see
 	// neither dispatch, wiring nor each other.
-	{"internal/app/module", 4, 0, "L4.0 底座", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/event", "internal/app/journal"}},
-	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
-	{"internal/app/event", 4, 0, "L4.0 底座", []string{"internal/port", "internal/fault"}},
-	{"internal/app", 4, 1, "L4.1 用例模块", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/app/module", "internal/app/journal", "internal/app/event"}},
-	{"internal/app/dispatch", 4, 2, "L4.2 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module"}},
-	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
+	{"internal/app/module", 4, 0, "L4.0 底座", []string{"internal/api", "internal/domain", "internal/port", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/event", "internal/app/journal"}},
+	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/port", "internal/spi", "internal/fault"}},
+	{"internal/app/event", 4, 0, "L4.0 底座", []string{"internal/port", "internal/spi", "internal/fault"}},
+	{"internal/app", 4, 1, "L4.1 用例模块", []string{"internal/api", "internal/domain", "internal/port", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/app/module", "internal/app/journal", "internal/app/event"}},
+	{"internal/app/dispatch", 4, 2, "L4.2 分派", []string{"internal/api", "internal/domain", "internal/port", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module"}},
+	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/keyring", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// The control plane (the CTL service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches

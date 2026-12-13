@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 var Contract = module.Contract{Module: "owned", Owns: []string{"OwnedRepo"},
@@ -29,7 +30,7 @@ type Module struct {
 	Env     module.Env
 	Store   port.UnitOfWork[port.OwnedRepo]
 	Journal journal.Scope[port.OwnedRepo]
-	Files   port.Files
+	Files   spi.Files
 }
 
 func (m *Module) Ops() []module.OpDef {

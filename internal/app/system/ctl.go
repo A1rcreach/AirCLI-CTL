@@ -4,14 +4,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // CTLService is the CTL service's unit as the system module drives it
 // ("" Unit: no CTL service is configured).
 type CTLService struct {
 	Unit  string
-	Units port.UnitControl
+	Units spi.UnitControl
 	// Key is its master key on the machine (rekey, promotion).
 	Key MasterKey
 }

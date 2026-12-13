@@ -14,7 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -25,10 +25,10 @@ import (
 // generated private keys; irreversible). authorized_keys is read and
 // written with the user's identity; its old content is the undo.
 type Keys struct {
-	Directory port.Directory
-	Dropped   port.Dropped
-	Files     port.Files
-	KeyGen    port.KeyGen
+	Directory spi.Directory
+	Dropped   spi.Dropped
+	Files     spi.Files
+	KeyGen    spi.KeyGen
 	Layout    layout.Layout
 	OpsUser   string
 }
@@ -171,7 +171,7 @@ func (k *Keys) generate(ctx context.Context, op *journal.Op, user string, g api.
 // apply changes u's authorized_keys by exactly p, if it still has the
 // content the CTL service read (expect).
 func (k *Keys) apply(ctx context.Context, op *journal.Op, u account.User, expect string, p api.SSHKeysDelta) error {
-	cred := port.Cred{UID: u.UID, GID: u.GID}
+	cred := spi.Cred{UID: u.UID, GID: u.GID}
 	content, _, err := k.Dropped.ReadKeys(ctx, cred, u.Home)
 	if err != nil {
 		return err
@@ -236,6 +236,6 @@ func (k *Keys) RegisterCompensators(j *journal.Journal) {
 			}
 			content = string(data)
 		}
-		return k.Dropped.WriteKeys(ctx, port.Cred{UID: b.UID, GID: b.GID}, b.Home, content)
+		return k.Dropped.WriteKeys(ctx, spi.Cred{UID: b.UID, GID: b.GID}, b.Home, content)
 	})
 }

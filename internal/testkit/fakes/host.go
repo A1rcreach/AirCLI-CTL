@@ -8,6 +8,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // KeyGen generates a fixed key.
@@ -30,17 +31,17 @@ func (p *Ports) Listening() ([]int, error) { return p.Open, nil }
 // Procs is a fake /proc: the main processes of fake units plus Listen.
 type Procs struct {
 	Units  *Units
-	Listen []port.Listener
+	Listen []spi.Listener
 	// Extra are processes outside fake units; Links their (and units')
 	// exe/cwd/fd paths.
-	Extra []port.ProcessInfo
+	Extra []spi.ProcessInfo
 	Links map[uint32][]monitor.ObservedPath
 }
 
 // All returns unit main processes and Extra.
-func (p *Procs) All() ([]port.ProcessInfo, error) {
+func (p *Procs) All() ([]spi.ProcessInfo, error) {
 	p.Units.mu.Lock()
-	out := make([]port.ProcessInfo, 0, len(p.Units.Procs)+len(p.Extra))
+	out := make([]spi.ProcessInfo, 0, len(p.Units.Procs)+len(p.Extra))
 	for _, pi := range p.Units.Procs {
 		out = append(out, pi)
 	}
@@ -54,7 +55,7 @@ func (p *Procs) All() ([]port.ProcessInfo, error) {
 func (p *Procs) Paths(pid uint32) ([]monitor.ObservedPath, error) { return p.Links[pid], nil }
 
 // Process returns the fake main process pid.
-func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
+func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 	p.Units.mu.Lock()
 	defer p.Units.mu.Unlock()
 	pi, ok := p.Units.Procs[pid]
@@ -70,7 +71,7 @@ func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
 }
 
 // Listeners returns Listen.
-func (p *Procs) Listeners() ([]port.Listener, error) { return p.Listen, nil }
+func (p *Procs) Listeners() ([]spi.Listener, error) { return p.Listen, nil }
 
 // Containers reports fixed running containers.
 type Containers struct{ Up map[string]bool }
@@ -124,16 +125,16 @@ func (s *Sshd) Effective(ctx context.Context) (string, error) {
 }
 
 var (
-	_ port.Accounts   = (*Accounts)(nil)
-	_ port.Files      = (*Files)(nil)
-	_ port.Units      = (*Units)(nil)
-	_ port.UnitFiles  = (*UnitFiles)(nil)
-	_ port.Dropped    = (*Dropped)(nil)
-	_ port.KeyGen     = (*KeyGen)(nil)
-	_ port.Ports      = (*Ports)(nil)
-	_ port.Containers = (*Containers)(nil)
-	_ port.Processes  = (*Procs)(nil)
-	_ port.Packages   = (*Packages)(nil)
-	_ port.ExecSink   = (*ExecSink)(nil)
-	_ port.Sshd       = (*Sshd)(nil)
+	_ spi.Accounts   = (*Accounts)(nil)
+	_ spi.Files      = (*Files)(nil)
+	_ spi.Units      = (*Units)(nil)
+	_ spi.UnitFiles  = (*UnitFiles)(nil)
+	_ spi.Dropped    = (*Dropped)(nil)
+	_ spi.KeyGen     = (*KeyGen)(nil)
+	_ spi.Ports      = (*Ports)(nil)
+	_ spi.Containers = (*Containers)(nil)
+	_ spi.Processes  = (*Procs)(nil)
+	_ spi.Packages   = (*Packages)(nil)
+	_ port.ExecSink  = (*ExecSink)(nil)
+	_ spi.Sshd       = (*Sshd)(nil)
 )

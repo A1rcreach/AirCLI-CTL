@@ -7,7 +7,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Dropped keeps authorized_keys per home in memory.
@@ -22,7 +22,7 @@ type Dropped struct {
 func NewDropped() *Dropped { return &Dropped{Keys: map[string]string{}} }
 
 // ReadKeys reads keys.
-func (d *Dropped) ReadKeys(ctx context.Context, c port.Cred, home string) (string, bool, error) {
+func (d *Dropped) ReadKeys(ctx context.Context, c spi.Cred, home string) (string, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.Calls = append(d.Calls, fmt.Sprintf("read %d %s", c.UID, home))
@@ -31,7 +31,7 @@ func (d *Dropped) ReadKeys(ctx context.Context, c port.Cred, home string) (strin
 }
 
 // WriteKeys writes keys.
-func (d *Dropped) WriteKeys(ctx context.Context, c port.Cred, home, content string) error {
+func (d *Dropped) WriteKeys(ctx context.Context, c spi.Cred, home, content string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if c.UID == 0 {
@@ -43,7 +43,7 @@ func (d *Dropped) WriteKeys(ctx context.Context, c port.Cred, home, content stri
 }
 
 // Tar writes a fake archive.
-func (d *Dropped) Tar(ctx context.Context, c port.Cred, dir string, out io.Writer) error {
+func (d *Dropped) Tar(ctx context.Context, c spi.Cred, dir string, out io.Writer) error {
 	d.mu.Lock()
 	d.Tars = append(d.Tars, fmt.Sprintf("%d:%s", c.UID, dir))
 	d.mu.Unlock()

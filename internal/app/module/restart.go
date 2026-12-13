@@ -6,7 +6,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // SelfRestart restarts a unit that carries the caller's own reply: the
@@ -21,7 +21,7 @@ import (
 // (Interrupted) like a failure.
 type SelfRestart struct {
 	Env   Env
-	Units port.UnitControl
+	Units spi.UnitControl
 	Unit  string
 	// Event is the event kind prefix ("ctl", "gateway"); the module's
 	// contract must emit it.

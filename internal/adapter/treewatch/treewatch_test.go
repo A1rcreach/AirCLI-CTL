@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 func TestWatchShallow(t *testing.T) {
@@ -48,5 +48,5 @@ func TestWatchShallow(t *testing.T) {
 	cancel()
 	for range ch {
 	}
-	_ = port.TreeOverflow
+	_ = spi.TreeOverflow
 }

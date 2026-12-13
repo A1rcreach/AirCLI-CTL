@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Command is the hidden subcommand the child runs.
@@ -32,19 +32,19 @@ const (
 	maxKeys      = 1 << 20
 )
 
-// Dropper implements port.Dropped.
+// Dropper implements spi.Dropped.
 type Dropper struct {
 	Self string // path to this executable ("/proc/self/exe")
 }
 
-var _ port.Dropped = (*Dropper)(nil)
+var _ spi.Dropped = (*Dropper)(nil)
 
 // cred drops every supplementary group.
-func cred(c port.Cred) *syscall.Credential {
+func cred(c spi.Cred) *syscall.Credential {
 	return &syscall.Credential{Uid: c.UID, Gid: c.GID, Groups: []uint32{}}
 }
 
-func (d *Dropper) run(ctx context.Context, c port.Cred, args []string, stdin []byte, stdout io.Writer) (execx.Result, error) {
+func (d *Dropper) run(ctx context.Context, c spi.Cred, args []string, stdin []byte, stdout io.Writer) (execx.Result, error) {
 	if c.UID == 0 || c.GID == 0 {
 		return execx.Result{}, &fsx.UnsafeError{Path: args[len(args)-1], Msg: "refusing to act as uid/gid 0"}
 	}
@@ -63,7 +63,7 @@ func (d *Dropper) run(ctx context.Context, c port.Cred, args []string, stdin []b
 }
 
 // ReadKeys reads ~/.ssh/authorized_keys as the user.
-func (d *Dropper) ReadKeys(ctx context.Context, c port.Cred, home string) (string, bool, error) {
+func (d *Dropper) ReadKeys(ctx context.Context, c spi.Cred, home string) (string, bool, error) {
 	res, err := d.run(ctx, c, []string{"read-keys", home}, nil, nil)
 	if errors.Is(err, fault.NotFound) {
 		return "", false, nil
@@ -75,13 +75,13 @@ func (d *Dropper) ReadKeys(ctx context.Context, c port.Cred, home string) (strin
 }
 
 // WriteKeys atomically writes ~/.ssh/authorized_keys (0600) as the user.
-func (d *Dropper) WriteKeys(ctx context.Context, c port.Cred, home, content string) error {
+func (d *Dropper) WriteKeys(ctx context.Context, c spi.Cred, home, content string) error {
 	_, err := d.run(ctx, c, []string{"write-keys", home}, []byte(content), nil)
 	return err
 }
 
 // Tar streams a gzip tar of dir, read as the user, to out.
-func (d *Dropper) Tar(ctx context.Context, c port.Cred, dir string, out io.Writer) error {
+func (d *Dropper) Tar(ctx context.Context, c spi.Cred, dir string, out io.Writer) error {
 	_, err := d.run(ctx, c, []string{"tar", dir}, nil, out)
 	return err
 }

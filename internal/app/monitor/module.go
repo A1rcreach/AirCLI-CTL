@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Defaults.
@@ -28,7 +29,7 @@ const (
 )
 
 // DefaultLimits bound a full scan.
-var DefaultLimits = port.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 * time.Second}
+var DefaultLimits = spi.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 * time.Second}
 
 // Contract declares the module to the composition root.
 var Contract = module.Contract{
@@ -53,13 +54,13 @@ type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Services Services
-	Watcher  port.TreeWatcher
-	Scanner  port.TreeScanner
-	Procs    port.Processes
-	Mounts   port.ContainerMounts
-	Units    port.UnitObserver
+	Watcher  spi.TreeWatcher
+	Scanner  spi.TreeScanner
+	Procs    spi.Processes
+	Mounts   spi.ContainerMounts
+	Units    spi.UnitObserver
 	Log      *slog.Logger
-	Limits   port.ScanLimits
+	Limits   spi.ScanLimits
 	// Every is the full-scan period; Debounce delays an incremental scan
 	// after tree events.
 	Every    time.Duration
@@ -99,7 +100,7 @@ func (m *Module) stamp() int64 {
 	return now
 }
 
-func (m *Module) limits() port.ScanLimits {
+func (m *Module) limits() spi.ScanLimits {
 	l := m.Limits
 	if l.MaxDepth == 0 {
 		l.MaxDepth = DefaultLimits.MaxDepth
@@ -150,7 +151,7 @@ func (m *Module) Run(ctx context.Context) {
 				events = nil
 				continue
 			}
-			if ev.Op == port.TreeOverflow {
+			if ev.Op == spi.TreeOverflow {
 				m.overflow(ctx)
 				continue
 			}

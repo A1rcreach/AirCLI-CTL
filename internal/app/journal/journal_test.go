@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
 type recEffects struct{ steps []string }
 
-type noFiles struct{ port.Files }
+type noFiles struct{ spi.Files }
 
 func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
 

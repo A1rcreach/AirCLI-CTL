@@ -1,4 +1,4 @@
-package port
+package spi
 
 // LinkReload is one entry of the link key's hot-reload record.
 type LinkReload struct {

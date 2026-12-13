@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Link is one mutual TLS link's certificate as port.LinkKeys: the CTL
+// Link is one mutual TLS link's certificate as spi.LinkKeys: the CTL
 // link's client certificate, or (Server) the remote CLI entry's server
 // certificate. The version is the certificate's generation, a rotation
 // issues the next one (the previous is revoked at once; established
@@ -23,12 +23,12 @@ type Link struct {
 	ServerName string
 }
 
-var _ port.LinkKeys = (*Link)(nil)
+var _ spi.LinkKeys = (*Link)(nil)
 
 // Status reports the current generation.
-func (l *Link) Status() port.LinkStatus {
+func (l *Link) Status() spi.LinkStatus {
 	cur, _ := l.CA.Current(l.Name)
-	return port.LinkStatus{Current: cur.Generation}
+	return spi.LinkStatus{Current: cur.Generation}
 }
 
 // FileVersion is the current generation.

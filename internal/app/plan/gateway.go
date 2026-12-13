@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Gateway is the machine module of the gateway, a fixed component of the
@@ -52,12 +53,12 @@ import (
 //     places them again from the sealed files).
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
-	Runtime   port.GatewayRuntime
+	Runtime   spi.GatewayRuntime
 	Placement *Placement
-	Files     port.Files
-	UnitFiles port.UnitFiles
-	Units     port.UnitControl
-	Directory port.Directory
+	Files     spi.Files
+	UnitFiles spi.UnitFiles
+	Units     spi.UnitControl
+	Directory spi.Directory
 	Store     port.UnitOfWork[port.RegistryRepo]
 	OpsUser   string
 	// Env publishes the outcome of a restart (gateway.restarted /

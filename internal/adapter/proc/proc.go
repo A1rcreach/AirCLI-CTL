@@ -1,4 +1,4 @@
-// Package proc implements port.Processes and port.Ports on top of the
+// Package proc implements spi.Processes and spi.Ports on top of the
 // /proc primitive (adapter/sys/procfs).
 package proc
 
@@ -9,8 +9,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Procs reads a proc filesystem mounted at Root ("" = /proc).
@@ -20,47 +20,47 @@ type Procs struct{ p procfs.Proc }
 func New(root string) *Procs { return &Procs{procfs.Proc{Root: root}} }
 
 var (
-	_ port.Ports     = (*Procs)(nil)
-	_ port.Processes = (*Procs)(nil)
+	_ spi.Ports     = (*Procs)(nil)
+	_ spi.Processes = (*Procs)(nil)
 )
 
 // Listening returns sorted unique listening TCP ports.
 func (p *Procs) Listening() ([]int, error) { return p.p.Listening() }
 
 // Process returns the identity and unit of a live process.
-func (p *Procs) Process(pid uint32) (port.ProcessInfo, error) {
+func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 	pi, err := p.p.Process(pid)
 	if errors.Is(err, procfs.ErrNoProcess) {
-		return port.ProcessInfo{}, fmt.Errorf("process %d: %w", pid, fault.NotFound)
+		return spi.ProcessInfo{}, fmt.Errorf("process %d: %w", pid, fault.NotFound)
 	}
 	if err != nil {
-		return port.ProcessInfo{}, err
+		return spi.ProcessInfo{}, err
 	}
-	return port.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}, nil
+	return spi.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}, nil
 }
 
 // Listeners returns listening sockets with their holders.
-func (p *Procs) Listeners() ([]port.Listener, error) {
+func (p *Procs) Listeners() ([]spi.Listener, error) {
 	ls, err := p.p.Listeners()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]port.Listener, len(ls))
+	out := make([]spi.Listener, len(ls))
 	for i, l := range ls {
-		out[i] = port.Listener{Port: l.Port, UID: l.UID, PID: l.PID, Unit: l.Unit}
+		out[i] = spi.Listener{Port: l.Port, UID: l.UID, PID: l.PID, Unit: l.Unit}
 	}
 	return out, nil
 }
 
 // All lists live processes with their executables.
-func (p *Procs) All() ([]port.ProcessInfo, error) {
+func (p *Procs) All() ([]spi.ProcessInfo, error) {
 	ps, err := p.p.Processes()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]port.ProcessInfo, len(ps))
+	out := make([]spi.ProcessInfo, len(ps))
 	for i, pi := range ps {
-		out[i] = port.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit, Exe: pi.Exe}
+		out[i] = spi.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit, Exe: pi.Exe}
 	}
 	return out, nil
 }

@@ -32,7 +32,7 @@ func (u User) IsDisabled() bool {
 	return false
 }
 
-// Directory is what CheckRunAs looks up (port.Directory satisfies it).
+// Directory is what CheckRunAs looks up (spi.Directory satisfies it).
 type Directory interface {
 	User(name string) (User, error)
 	Group(name string) (Group, error)

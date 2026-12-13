@@ -7,23 +7,23 @@ import (
 	"context"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// SystemdCreds implements port.Creds.
+// SystemdCreds implements spi.Creds.
 type SystemdCreds struct {
 	Binary string // /usr/bin/systemd-creds
 }
 
-var _ port.Creds = (*SystemdCreds)(nil)
+var _ spi.Creds = (*SystemdCreds)(nil)
 
 // The embedded credential name is left empty: one secret may be bound
 // under different credential names by different services, and systemd
 // checks a non-empty embedded name against the unit's credential id.
 const keyMode = "host"
 
-// Encrypt implements port.Creds.
+// Encrypt implements spi.Creds.
 func (c *SystemdCreds) Encrypt(ctx context.Context, plaintext []byte) ([]byte, error) {
 	res, err := execx.Run(ctx, []string{c.Binary, "encrypt", "--name=", "--with-key=" + keyMode, "-", "-"},
 		execx.Options{Stdin: plaintext, Timeout: time.Minute})
@@ -33,7 +33,7 @@ func (c *SystemdCreds) Encrypt(ctx context.Context, plaintext []byte) ([]byte, e
 	return res.Stdout, nil
 }
 
-// Check implements port.Creds: the decrypted value goes to a sink that
+// Check implements spi.Creds: the decrypted value goes to a sink that
 // keeps only its length.
 func (c *SystemdCreds) Check(ctx context.Context, ciphertext []byte) error {
 	var n sink
@@ -45,7 +45,7 @@ func (c *SystemdCreds) Check(ctx context.Context, ciphertext []byte) error {
 	return err
 }
 
-// Open implements port.Creds.
+// Open implements spi.Creds.
 func (c *SystemdCreds) Open(ctx context.Context, ciphertext []byte) ([]byte, error) {
 	res, err := execx.Run(ctx, []string{c.Binary, "decrypt", "--name=", "-", "-"}, execx.Options{Stdin: ciphertext, Timeout: time.Minute})
 	if err != nil {
@@ -54,7 +54,7 @@ func (c *SystemdCreds) Open(ctx context.Context, ciphertext []byte) ([]byte, err
 	return res.Stdout, nil
 }
 
-// KeyMode implements port.Creds.
+// KeyMode implements spi.Creds.
 func (c *SystemdCreds) KeyMode() string { return keyMode }
 
 type sink int

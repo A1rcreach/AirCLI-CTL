@@ -260,7 +260,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 - **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。守护进程执行后写审计，取的就是那条记录。没有这个键返回 `AIR-NOTFOUND`。
 - **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
 - **版本号**：`revision` 是 CTL 服务那边对象（服务 spec 等）的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
-- **敏感载荷**：明文只有两种来源。inline 已实现为 `secret.version.seal` 与 `cert.key.import`（站点私钥）：CTL 服务把值放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏（`plan.apply` Sensitive + `Plan.Redacted`），版本文件登记为 owned `cred-file`、只记密文 sha256。带明文的 plan 只在 unix 链路上接受：TCP + shared_secret 时 CTL 服务发送前、守护进程分派时都以 `AIR-UNSAFE` 拒绝；双向 TLS 随 cert 模块再加进放行条件。结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试。generate（`cred.seal`，未实现）由守护进程用 `crypto/rand` 生成，明文不出守护进程。
+- **敏感载荷**：明文只有两种来源。inline 已实现为 `secret.version.seal` 与 `cert.key.import`（站点私钥）：CTL 服务把值放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏（`plan.apply` Sensitive + `Plan.Redacted`），版本文件登记为 owned `cred-file`、只记密文 sha256。带明文的 plan 只在 unix 链路上接受：TCP 链路（共享密钥或双向 TLS）上 CTL 服务发送前、守护进程分派时都以 `AIR-UNSAFE` 拒绝。结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试。generate（`cred.seal`）由守护进程生成随机值并封存，明文不出守护进程。
 - **读不进 plan。** `state.*` 读意图、`events.fetch`/`events.ack`、`link.*` 是单独的链路操作，不进 plan。
 
 ### 7.2 意图清单（plan 的步骤与单独的链路操作）
@@ -273,7 +273,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
 | `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
 | `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*` 与 `proxy.apply`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
-| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `ids.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
+| `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `ids.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
 | `cert.key.import` | 手工导入站点私钥（D-13）。target 是证书名（`[a-z][a-z0-9-]{0,26}`），文件由守护进程按布局推出：`<state>/certs/<name>/`（root，目录 0700、文件 0600）。载荷 {key: PEM}（PKCS#8、SEC 1 或 PKCS#1；ECDSA P-256/P-384、RSA ≥2048、Ed25519），带明文：`Plan.CarriesPlaintext`，只在 unix 链路上接受，持久化与审计哈希前由 `Plan.Redacted` 去掉；经 `systemd-creds encrypt` 封存为 `next.cred`（写后 `Check`）与 `next.pub`。先登记撤销（删新建目录、该目录每个文件的 journal 备份）；登记 owned `cred-file`，只记密文摘要 |
 | `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOTFOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
 | `cert.remove` | 删除证书目录（不存在为 `AIR-NOTFOUND`）；撤销恢复全部文件。网关已应用的站点（守护进程存的 `gateway-sites.caddy`）仍引用该证书时 `AIR-CONFLICT`，谁发的 plan 都一样，是 CTL `cert.delete` 检查之下的底线 |
@@ -297,9 +297,9 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 `file.put`、`file.remove`：写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置）。还没有执行器，`api.Intents` 里没有它们，随第一个使用方一起加入。
 
-### 7.3 渲染放哪边
+### 7.3 渲染在 CTL 服务，底线在守护进程
 
-| | CTL 服务渲染（推荐） | 守护进程渲染 |
+| | CTL 服务渲染（采用） | 守护进程渲染 |
 |---|---|---|
 | 业务数据位置 | 完整 spec 留在 CTL 服务，符合“守护进程只管机器” | 守护进程要拿到完整 spec，等于把业务模型搬回来 |
 | 守护进程体积和攻击面 | 小：只认识机器意图 | 大：要懂服务 spec、凭据交付方式、网关站点等 |
@@ -307,7 +307,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | 改业务规则 | 只改 CTL 服务 | 两边都要改 |
 | 校验 | 守护进程按白名单解析渲染结果 | 守护进程渲染时顺手校验 |
 
-**推荐 CTL 服务渲染，守护进程守底线。** 底线写在 `domain/machine`，内容固定，不随业务变：
+**CTL 服务渲染，守护进程守底线。** 底线写在 `domain/machine`，内容固定，不随业务变：
 - drop-in 只允许白名单里的指令；`User=root`、`User=0` 或留空（等于 root）、去掉加固项、`PrivilegeEscalation` 一类指令一律拒绝，除非这个服务在守护进程配置里列为特权服务（`/etc/airctl/config.json` 的 `privileged_services`，只有 root 改得了）；
 - ExecStart 的程序必须在服务自己的目录下，或者在系统目录（`/usr`、`/bin`）里；
 - 文件路径必须在允许的根下，属主和模式不宽于规则；
@@ -322,7 +322,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 ### 7.4 账号请求的转发：`access.describe`、`access.classes` 与 `acting`
 
-授权全部在 CTL 服务判定；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理不归自己的操作（还在守护进程里的模块）分两步：
+授权全部在 CTL 服务判定；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理守护进程的操作分两步：
 
 1. **取事实**：CTL 服务发 `access.describe`（`{op, params}`，请求带 `acting` 说明为哪个账号问），守护进程用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、服务事实、修订号）原样返回，不做判断。只有 CTL 服务链路能调用；这一问本身记一条审计（规则 `builtin:ctl-link`）。
 2. **判定并转发**：CTL 服务用自己的授权求值得出决定，允许时把原请求转发给守护进程，请求带 `acting{user, uid, host, via, grant{rule, reason, scope, revision}}`。守护进程只检查连接是 CTL 服务链路、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。守护进程的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
@@ -338,4 +338,4 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 - 每个服务：后端、unit、是否存在、`LoadState/ActiveState/SubState/UnitFileState`、systemd 报告的 ExecStart 与 `User/Group`、主进程及其 uid/gid、unit 的 drop-in 列表、磁盘上 airctl 产物的摘要；读失败的服务带 `error`，不拖垮整次读取；
 - 主机：监听中的 TCP 端口及持有进程，运行中的容器。
 
-它**只返回机器事实**：不带期望运行态、策略、监控意图、批准、spec、修订号、来源等任何业务字段（world 测试 `TestStateServiceNoBusinessFields` 按字段名和 JSON 名检查）。service 模块搬到 CTL 之后它照样成立，不是过渡接口。只登记过的服务可读，未知名字回 `AIR-NOTFOUND`。
+它**只返回机器事实**：不带期望运行态、策略、监控意图、批准、spec、修订号、来源等任何业务字段（world 测试 `TestStateServiceNoBusinessFields` 按字段名和 JSON 名检查）。只登记过的服务可读，未知名字回 `AIR-NOTFOUND`。

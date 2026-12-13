@@ -33,7 +33,7 @@ import (
 // the files no longer referenced go. One placement runs at a time.
 type Placement struct {
 	Spec      *machine.Gateway
-	Runtime   spi.Proxy
+	Proxy     spi.Proxy
 	Files     spi.Files
 	Creds     spi.Creds
 	Layout    layout.Layout
@@ -173,9 +173,9 @@ func (p *Placement) place(ctx context.Context, sites []byte) error {
 		}
 		wrote = append(wrote, c.base+".crt")
 	}
-	conf, err := p.Runtime.Compose(sites, bases)
+	conf, err := p.Proxy.Compose(sites, bases)
 	if err == nil {
-		err = p.Runtime.Load(ctx, conf)
+		err = p.Proxy.Load(ctx, conf)
 	}
 	if err != nil {
 		undo()
@@ -201,7 +201,7 @@ func (p *Placement) Clear(ctx context.Context) error {
 		return err
 	}
 	if st.ActiveState == "active" || st.ActiveState == "reloading" {
-		if err := p.Runtime.Load(ctx, p.Runtime.Startup()); err != nil {
+		if err := p.Proxy.Load(ctx, p.Proxy.Startup()); err != nil {
 			return err
 		}
 	}

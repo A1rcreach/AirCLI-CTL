@@ -6,15 +6,15 @@
 > 每个模块固定六项：**职责 / 层与包 / 关键接口 / 数据模型 / 依赖规则 / 验收标准**。验收标准都是可以写成自动化测试的断言；标 `[harness]` 的在真实 systemd 命名空间里跑，其余是单元/集成测试。
 
 目录
-1. 服务契约与后端适配器（spec 契约化）
+1. 服务契约（service）
 2. 单一策略入口（policy）
 3. 监控模块（monitor）
 4. reconcile 循环
 5. 密钥（secret）
 6. 通知模块（notify）
-7. 其余模块：契约 api、policy、journal、dispatch、wiring、daemon、service 其余用例、account/sshkey/sshd/system/audit/install、客户端
-8. L3 适配器清单（现状）
-9. 统一审计（audit，规划）
+7. 其余模块：契约 api、identity、journal、dispatch、wiring、daemon、account/sshkey/sshd/settings/system/audit/install、客户端、网关与证书、事件流
+8. 实现清单（host 与 adapter）
+9. 两层审计（exec_log 与 CTL audit）
 10. 备份（backup，规划）
 11. 可观测性（metrics，规划）
 12. 环境隔离（config，规划）
@@ -26,127 +26,105 @@
 
 ---
 
-## 1. 服务契约与后端适配器
+## 1. 服务契约（service）
 
 ### 1.1 职责
 
-- `domain/service`：定义**服务契约**——一个服务"是谁、以谁的身份跑、怎么跑、airctl 盯它哪些东西、期望它处于什么状态"；做纯校验与分类。
-- `domain/unit`：把契约翻译成 systemd unit 文本（纯函数），供 systemd 后端使用。
-- `spi.Backend`：后端抽象。`host/systemd`、`host/nohup` 是两个实现。
-- `app/service`：服务用例（create/update/install/start/stop/…/adopt/register），只和契约与 `spi.Backend` 打交道，不知道 unit 文件。
+- `control/domain/service`：**服务契约**——一个服务是谁、以谁的身份跑、怎么跑、airctl 盯它哪些东西、期望它处于什么状态；纯校验（`Validate`）、分类（`Classify` / `Proposed` 得出授权用的 `policy.Facts`）、批准绑定的摘要（`Digest`）。
+- `control/domain/unit`：把契约翻译成 airctl 覆盖的 systemd 字段（`Overrides`）和 drop-in 文本（`Render`），纯函数、确定性。
+- `control/app/service`（CTL 服务）：服务用例。契约、收编、登记与特权批准存在 ctl.db；改机器时把变更渲染成 plan（`unit.*`、`service.*` 意图），经 `control/app/machine.Planner` 发给守护进程。
+- 守护进程：`app/plan` 的执行器写 drop-in 与底座 unit、驱动 unit、记录登记（`service.register/forget`），每一步先过 `domain/machine` 的安全底线；`app/observe` 经 `spi.Backends` 报告运行态（链路只读 `state.service`）。
 
-定位"登记 + 监管"：
-- `origin=managed`：airctl 渲染并拥有产物（unit）；
-- `origin=adopted`：外部 unit 被收编，原文已保存，之后按 managed 处理；
-- `origin=registered`：只登记、只监管（观测 + 漂移报告 + 监控范围），airctl 从不修改它；
+定位是"登记 + 监管"：
+
+- `origin=managed`：airctl 渲染并拥有产物（drop-in，没有厂商 unit 时再加底座）；
+- `origin=adopted`：收编外部 unit，airctl 只写自己的 drop-in，厂商 unit 不动；
+- `origin=registered`：只登记、只监管（观测、漂移报告、监控范围），airctl 从不修改它；
 - 未登记：不在库里；监控模块把它列在"未登记"栏，**不阻止任何事**。
 
 ### 1.2 层与包
 
 | 包 | 层 |
 |---|---|
-| `internal/domain/service` | L1 |
-| `internal/domain/unit` | L1 |
-| `internal/port`（`backend.go`） | L2 |
-| `internal/host/systemd`、`internal/host/nohup` | L3b |
-| `internal/control/app/service`（含审批） | 控制面 L4.1 |
+| `internal/control/domain/service`、`internal/control/domain/unit` | 控制面 L1 |
+| `internal/control/app/service`（含批准） | 控制面 L4.1 |
+| `internal/app/plan`（`DropIns`、`Units`、`Services` 执行器）、`internal/app/observe`、`internal/app/registry` | 守护进程 L4.1 |
+| `internal/domain/machine`（安全底线） | 守护进程 L1 |
+| `internal/spi`（`Backend`、`Backends`、`UnitFiles`、`Units`） | SPI |
+| `internal/host/systemd`、`internal/host/nohup` | host |
 
-### 1.3 契约（L1 `domain/service`）
+### 1.3 契约（`control/domain/service`）
 
 ```go
-package service
-
-type Origin string    // "managed" | "adopted" | "registered"
+type Origin string      // "managed" | "adopted" | "registered"
 type BackendKind string // "systemd" | "nohup"
 
-// Spec is the declared contract of one service. Every group is first-class;
-// which groups are required depends on Origin (see Validate).
 type Spec struct {
-	Name        string      `json:"name"`        // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
-	Kind        string      `json:"kind"`        // server|workspace|agents|container|system（= /aircreach 下的分类目录）
+	Name        string      `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
+	Kind        string      `json:"kind"`    // server|workspace|agents|container|system（/aircreach 下的分类目录）
 	Description string      `json:"description"`
 	Backend     BackendKind `json:"backend"`
 
-	Run         RunIdentity   `json:"run"`         // 运行身份
-	Exec        Exec          `json:"exec"`        // 进程怎么启动（registered 可为空）
-	Unit        UnitConfig    `json:"unit"`        // 单元配置（后端无关的抽象；systemd 后端翻译）
-	Credentials []Credential  `json:"credentials"` // 只含 secret:// 引用，见 §5
-	Monitor     MonitorScope  `json:"monitor"`     // 监控范围
-	Desired     Desired       `json:"desired"`     // reconcile 的期望状态
-	DependsOn   []string      `json:"depends_on"`  // 预留：存储、校验格式、展示；不强制、不排序、不参与漂移
+	Run         RunIdentity  `json:"run"`
+	Exec        Exec         `json:"exec"`        // registered 为空
+	Unit        UnitConfig   `json:"unit"`
+	Credentials []Credential `json:"credentials"` // 只含 secret:// 引用，见 §5
+	Monitor     MonitorScope `json:"monitor"`
+	Desired     Desired      `json:"desired"`     // reconcile 的期望状态，见 §4
+	DependsOn   []string     `json:"depends_on"`  // 只存储、校验格式、展示；不排序、不参与漂移
 }
 
-type RunIdentity struct {
-	User  string `json:"user"`  // 必填；非 ops 身份需要 run_as 批准（绑定 spec 摘要）
-	Group string `json:"group"` // 必填
-	// 没有 SupplementaryGroups：渲染固定 SupplementaryGroups=（空）
-}
+type RunIdentity struct{ User, Group string }  // 渲染固定 SupplementaryGroups=（空）
 
 type Exec struct {
-	Argv       []string          `json:"argv"`        // argv[0] 绝对路径或相对服务目录；1..64 项；禁止控制字符
-	WorkingDir string            `json:"working_dir"` // 相对服务目录，默认 "."
-	Env        map[string]string `json:"env"`         // 明文环境变量；疑似秘密的键/值一律拒绝（AIR-UNSAFE），必须改用 Credentials
-	EnvPaths   map[string]string `json:"env_paths"`   // HOME/TMPDIR/XDG_*，相对服务目录
+	Argv       []string          // argv[0] 绝对路径或相对服务目录；1..64 项；无控制字符
+	WorkingDir string            // 相对服务目录，默认 "."
+	Env        map[string]string // 明文变量；疑似秘密的键/值拒绝（AIR-UNSAFE），改用 Credentials
+	EnvPaths   map[string]string // HOME/TMPDIR/XDG_*，相对服务目录
 }
 
 type UnitConfig struct {
-	Name           string   `json:"name"`            // managed 由 airctl 生成 "<name>.service"；adopted/registered 为外部 unit 名（可空=无 unit）
-	Restart        string   `json:"restart"`         // on-failure|always|no
-	RestartSec     int      `json:"restart_sec"`     // 1..600，默认 3
-	Hardening      string   `json:"hardening"`       // "strict"（默认）| "relaxed"（需要 sandbox 批准；仅放开 NoNewPrivileges）
-	ReadWritePaths []string `json:"read_write_paths"` // 相对服务目录；服务目录本身总是可写
+	Name           string   // managed：<name>.service；adopted/registered：外部 unit（registered 可空）
+	Restart        string   // on-failure|always|no
+	RestartSec     int      // 1..600，默认 3
+	Hardening      string   // strict（默认）| relaxed（需要 sandbox 批准，只放开 NoNewPrivileges）
+	ReadWritePaths []string // 相对服务目录，create 时建好；服务目录本身总是可写
 }
 
 type MonitorScope struct {
-	Paths        []string `json:"paths"`         // 该服务拥有/使用的绝对路径（监控把这些归到"已登记"）；服务目录总是隐含在内
-	Ports        []int    `json:"ports"`         // 应当由本服务监听的 TCP 端口
-	Containers   []string `json:"containers"`    // 应当在运行的容器名
-	ExternalDeps []string `json:"external_deps"` // 已声明的外部路径依赖（监控发现的外部依赖若在此列表内则标 declared）
+	Paths        []string // 服务拥有/使用的绝对路径（监控归到"已登记"）；服务目录总是隐含
+	Ports        []int    // 应由本服务监听的 TCP 端口
+	Containers   []string // 应在运行的容器名
+	ExternalDeps []string // 已声明的外部路径依赖
 }
 
 type Credential struct {
-	Name    string `json:"name"`    // 交付名（$CREDENTIALS_DIRECTORY/<name>），[a-z0-9_.-]{1,64}
-	Ref     string `json:"ref"`     // secret://<name>（internal/secretref 解析）
-	Deliver string `json:"deliver"` // "file"（默认）| "env:<KEY>" | "arg:<index>"（后两者经 __credexec 注入，见 §5）
+	Name    string // 交付名（$CREDENTIALS_DIRECTORY/<name>），[a-z0-9_.-]{1,64}
+	Ref     string // secret://<name>
+	Deliver string // file（默认）| env:<KEY> | arg:<index>（后两者经 __credexec 注入）
 }
 
-// Desired 沿用 reconcile 首版：State running|stopped、Enabled *bool、Policy report|apply|auto。
-// 变化：Ports 从 Desired 移到 Monitor.Ports；DependsOn 提升为 Spec 顶层字段。
 type Desired struct {
-	State   string `json:"state"`
-	Enabled *bool  `json:"enabled"`
-	Policy  string `json:"policy"`
+	State   string // running|stopped；无 unit 的登记为 ""
+	Enabled *bool  // nil = 不核对（登记）
+	Policy  string // report|apply|auto
 }
 
-// Record is a stored service.
 type Record struct {
 	Spec           Spec
 	Origin         Origin
-	Revision       int64  // CAS；不是版本号
+	Revision       int64          // CAS 计数
 	Installed      bool
-	Artifact       []byte // 后端产物（unit 文本）；sha256 由 observe 计算
+	ArtifactDigest string         // 已安装产物（drop-in 文本）的 sha256
+	Delivered      map[string]int // 凭据名 → 已投递的 secret 版本
 	Note           string
 	CreatedAt, UpdatedAt int64
 }
-
-// Facts are what policy and reconcile need to know about a service,
-// computed purely from the record, its approvals and the ops identity.
-type Facts struct {
-	Name, Kind      string
-	Origin          Origin
-	Backend         BackendKind
-	RunUser, RunGrp string
-	Approvals       []string // "run_as" | "sandbox"
-	Plain           bool     // managed && systemd && run 身份 = ops && kind != system && 无批准 && hardening=strict
-	Revision        int64
-}
-
-func (s *Spec) Normalize(ops Identity)
-func (s Spec) Validate(origin Origin) error            // 返回 *validate.Error
-func Classify(r Record, approvals []Approval, ops Identity) Facts
-func Digest(s Spec) string                             // 批准绑定的摘要：不含 Desired、Monitor、DependsOn、Description
-func TargetDir(root string, s Spec) string             // /aircreach/<kind>/<name>
 ```
+
+- `Classify(r, approvals, ops)` / `Proposed(spec, origin, approvals, ops)` 得出 `policy.Facts`；**Plain** = managed、systemd、以 ops 身份运行、kind 不是 system、hardening=strict、没有批准。只有 Plain 服务能被 `plain_only` 的角色规则委托、能被自动纠正。
+- `Digest(spec)`：Run、Exec、Unit、Credentials 加上 name、kind、backend 的规范 JSON 的 sha256。批准（`service.run_as.approve`、`service.sandbox.approve`）绑定它；改 Desired、Monitor、DependsOn、Description 不需要重新批准。
+- 其余：`TargetDir`（`/aircreach/<kind>/<name>`）、`BinaryPath`、`UnitName`、`LaunchArgv`（env:/arg: 交付时的 `__credexec` 启动行）。
 
 校验矩阵（`Validate`）：
 
@@ -156,108 +134,76 @@ func TargetDir(root string, s Spec) string             // /aircreach/<kind>/<nam
 | `Exec` | 必填 | 必须为空 |
 | `Unit.Name` | managed 自动生成；adopted 必填 | 选填 |
 | `Unit` 其它 | 选填（有默认） | 必须为空 |
-| `Credentials` | 选填 | 必须为空（airctl 不交付给它管不了的东西） |
-| `Monitor` | 选填 | 选填（registered 的核心就是它） |
-| `Desired.Policy` | report/apply/auto（auto 仅 managed 且 Plain） | 只能 report |
-| `Backend` | systemd（nohup 不支持 managed） | systemd 或 nohup |
+| `Credentials` | 选填 | 必须为空 |
+| `Monitor` | 选填 | 选填 |
+| `Desired.Policy` | report/apply/auto（auto 仅 Plain） | 只能 report |
+| `Backend` | systemd | systemd 或 nohup |
 
-秘密拒绝规则（取代旧的 `HasSecret` 写 0600 方案）：`Exec.Env` 键匹配 `(?i)token|secret|passw|apikey|api_key|auth|credential|private`，或 `Exec.Argv[1:]` 中出现 `--token=…`、`-t` 后跟值等形式 → `AIR-UNSAFE: use credentials`。
+秘密拒绝：`Exec.Env` 的键匹配 `(?i)token|secret|passw|apikey|api_key|auth|credential|private`，或 `Exec.Argv[1:]` 里有这类名字的选项（`--token=…`、`--api-key` 后跟值）→ `AIR-UNSAFE`，错误信息不含值。
 
-### 1.4 单元渲染（L1 `domain/unit`）
+### 1.4 drop-in 渲染（`control/domain/unit`）
 
 ```go
-package unit
-
 type Options struct {
-	Root             string            // /aircreach
-	CredentialPaths  map[string]string // credential name → 加密文件绝对路径（由 secret 用例解析出来）
-	CredExec         string            // __credexec 绝对路径（只有 env:/arg: 交付才用）
+	Root            string            // /aircreach
+	CredentialPaths map[string]string // 凭据名 → 加密文件（secret 用例解析）
+	CredExec        string            // __credexec 的绝对路径（env:/arg: 交付才用）
 }
+type Field struct{ Section, Key string; Values []string; Reset bool }
+type DropIn struct{ Unit, Text, Digest string }
 
-// Render translates a managed/adopted spec into a hardened unit text.
-// Deterministic: same input → byte-identical output (golden-tested).
-func Render(s service.Spec, o Options) ([]byte, error)
-func Quote(arg string) string
+func Overrides(s service.Spec, o Options) ([]Field, error) // 唯一数据源
+func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl.conf 的文本
+func GatewayDropIn() string                                // 网关的加固 drop-in（§7.8）
 ```
 
-渲染固定项：`User=/Group=`、`SupplementaryGroups=`、`UMask=0007`、`NoNewPrivileges=yes`（relaxed 时 no）、`ProtectSystem=strict`、`ProtectHome=yes`、`ReadWritePaths=<服务目录> <声明的子路径>`、`PrivateTmp/PrivateDevices/ProtectKernel*/ProtectControlGroups/RestrictSUIDSGID/LockPersonality/RestrictNamespaces=yes`、`CapabilityBoundingSet=`；每个凭据一行 `LoadCredentialEncrypted=<name>:<path>`。**unit 文本里不可能出现秘密明文**（Render 的输入里就没有）。
+- 固定项：`User=`/`Group=`、`SupplementaryGroups=`（空）、`UMask=0007`、`NoNewPrivileges=yes`（relaxed 时 no）、`ProtectSystem=strict`、`ProtectHome=yes`、`ReadWritePaths=<服务目录> <声明的子路径>`、`PrivateTmp`/`PrivateDevices`/`ProtectKernelTunables`/`ProtectKernelModules`/`ProtectControlGroups`/`RestrictSUIDSGID`/`LockPersonality`/`RestrictNamespaces=yes`、`CapabilityBoundingSet=`；每个凭据一行 `LoadCredentialEncrypted=<name>:<path>`。
+- 列表字段（`ExecStart`、`Environment`、`LoadCredentialEncrypted`、`ReadWritePaths`、`SupplementaryGroups`、`CapabilityBoundingSet`）带 `Reset`：先写一行空赋值清掉厂商的值再写新值。只渲染契约里有的字段，没有 `[Install]`。
+- 渲染的输入里没有秘密值，drop-in 里不可能出现明文。
 
-### 1.5 后端接口（L2 `port/backend.go`）
+### 1.5 用例与 plan（`control/app/service`）
 
-```go
-package port
+| op | 类别 | 效果 / 确认 | plan |
+|---|---|---|---|
+| `service.create`、`service.update`（整份替换，CAS）、`service.set_desired` | service-op | 写 / click | 有 unit 名时 `service.register`（登记交给守护进程） |
+| `service.delete` | service-op | 写 / hold | 已安装为 `AIR-CONFLICT`；`service.forget` |
+| `service.install` | service-op | 写 / click | `unit.dropin.apply`（expect = 当前 drop-in 摘要）→ `unit.enable` → `unit.start`（运行中则 `unit.restart`）；启动后不在运行，整组回滚 |
+| `service.start/stop/restart/enable/disable` | service-op | 写 / click | 对应的 `unit.*` 一步 |
+| `service.uninstall` | service-op | 写 / click | managed：`unit.stop` → `unit.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `unit.restart`），并解除收编 |
+| `service.backup` | service-op | 写 / click | `service.backup`：守护进程以登记的运行身份打包服务目录 |
+| `service.adopt`、`service.register` | admin-only | 写 / click | `service.register` |
+| `service.run_as.approve/revoke`、`service.sandbox.approve/revoke` | admin-only | 写 / hold | 只改 ctl.db |
+| `service.redeliver` | link-only | 写 / click | 见 §4.4 的重投递 |
+| `service.list/show/status/logs/builtin.list`、`system.status` | public-read | 读 | 读 `state.service`、`state.logs`、`state.host` |
+| `service.unit` | admin-only | 读 | 读 `state.units` |
 
-type BackendCaps struct {
-	Install, Remove, Start, Stop, Restart, Enable, Logs bool
-	Observe bool // 所有后端都必须为 true
-}
+- 每个写请求一个 ctl.db 事务；需要改机器的在 plan 提交后才落库（`Finish` 结算）。业务事件 `service.*`（`reconcile.BusinessKinds`）在提交后发出。
+- 收编服务的 uninstall 由操作者选择是否重启：`restart` 对收编服务必填，缺省为 `AIR-INVALID`，什么都不做；`true` 时原来在运行的单元在同一个 plan 里按厂商配置重启；`false` 时运行中的进程带着 airctl 的配置直到下次重启（结果消息写明）。managed 服务带 `restart: true` 为 `AIR-INVALID`。CLI `airctl service uninstall NAME [--restart|--no-restart]`：两个都给是用法错误；都没给时先查 `service.show`，收编服务在终端里问“卸载后按厂商配置重启？[y/N]”，标准输入不是终端或带 `--yes` 时以用法错误退出（退出码 2）。
+- 内置服务：`service.builtin.list` 列出 `Builtins`（`ctl`、`gateway`）的 unit、状态与管理命令，见 §7.8.1。
 
-// Artifact is what a backend would put on the system for a spec.
-type Artifact struct {
-	Name   string // unit 名，或 nohup 的登记名
-	Body   []byte // systemd：unit 文本；nohup：nil
-	Digest string
-}
+### 1.6 守护进程侧
 
-// Observation is backend-neutral live state, fed to domain/reconcile.
-type Observation struct {
-	Present                         bool
-	LoadState, ActiveState, SubState string
-	UnitFileState                   string
-	ArtifactDigest                  string   // 磁盘上产物的 sha256（managed/adopted）
-	DropIns                         []string
-	ExecStart                       []string
-	User, Group                     string   // 单元配置里的
-	MainPID                         uint32
-	NRestarts                       uint32
-}
+- `app/plan.DropIns`（`unit.dropin.apply/remove`）：drop-in 写在 `/etc/systemd/system/<unit>.d/50-airctl.conf`，root 0644，原子写。底线（`domain/machine`）：unit 必须属于已登记的服务，drop-in 写的运行账号就是登记的账号；只有登记为特权的服务能以 root 运行；例外运行（非 ops 账号、root、relaxed）要求程序链封死、服务目录 root 所有且组和其他人不可写；drop-in 叠在它扩展的主 unit 上校验，reload 后 unit 必须能加载。
+- **底座**：systemd 不加载只有 drop-in、没有主 unit 的单元（`LoadState=not-found`），所以没有厂商 unit 时执行器在 `/etc/systemd/system/<unit>` 写最小底座（首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`），覆盖字段仍全在 drop-in 里。已经有 unit 文件时从不写底座；卸载时底座只在首行是 airctl 标识时删除。其他管理员的 drop-in 不动。
+- 执行器先备份 drop-in 与底座、记下撤销步骤，再写文件、经 D-Bus `Reload`、核对 `LoadState=loaded`；撤销时先还原文件再 reload。
+- `app/plan.Units`（`unit.start/stop/restart/enable/disable`）：每步先记相反动作为撤销；start/restart 后不在运行即失败；守护进程和 CTL 服务自己的 unit 被底线拒绝。
+- 观测：`spi.Backend.Observe(Target)` 返回 `Observation`（Present、LoadState、ActiveState、SubState、UnitFileState、FragmentPath、Artifact、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文；`host/nohup.Backend` 经 `/proc` 按 Target 的程序与目录找进程，只报告 Present、MainPID 与身份。Backend 只观测，改机器的只有 plan 执行器。
 
-// Backend translates a service contract and drives one runtime.
-// Owned by app/service; implemented in host/systemd and host/nohup.
-type Backend interface {
-	Kind() service.BackendKind
-	Caps() BackendCaps
-	Render(s service.Spec, o unit.Options) (Artifact, error) // 纯翻译，可在 Begin 前调用以写进计划
-	Install(ctx context.Context, a Artifact) error           // 原子写 + daemon-reload + Verify
-	Remove(ctx context.Context, name string) error
-	Start(ctx context.Context, name string) (JobResult, error)
-	Stop(ctx context.Context, name string) (JobResult, error)
-	Restart(ctx context.Context, name string) (JobResult, error)
-	SetEnabled(ctx context.Context, name string, on bool) error
-	Observe(ctx context.Context, s service.Spec) (Observation, error)
-	Current(ctx context.Context, name string) ([]byte, error) // airctl 当前装着的产物（drop-in 文本），无则 nil
-}
-// 不具备的能力返回 port.ErrUnsupported（core 映射为 AIR-UNSUPPORTED）。
-```
+### 1.7 依赖规则
 
-- `host/systemd`：用 `primitive/dbusx`（StartUnit/StopUnit/RestartUnit/EnableUnitFiles/DaemonReload，JobRemoved 关联）、`spi.UnitFiles`（`host/systemd`，`primitive/fsx` 原子写）、`domain/unit.Overrides`。**systemd unit 一律用 drop-in**：
-  - `domain/unit.Overrides` 是唯一数据源，只产出"要覆盖哪些字段"（`[]Field{Section, Key, Values, Reset}`），不碰文件；列表型字段（`ExecStart`、`Environment`、`LoadCredentialEncrypted`、`ReadWritePaths`、`SupplementaryGroups`、`CapabilityBoundingSet`）带 `Reset`。只渲染服务契约里本来就有的字段，没有 `ExecReload`，也没有 `[Install]`。
-  - 适配层把字段渲染成 `/etc/systemd/system/<unit>.d/50-airctl.conf`：按节输出，`Reset` 字段先写一行空赋值（如 `ExecStart=`）清空厂商的值再写新值，符合 systemd 的列表语义。厂商 unit 一字节不动。
-  - **底座**：systemd 不加载"只有 drop-in、没有主 unit"的单元（真机 harness，systemd 257 实测：`LoadState=not-found`，`start` 报 Unit not found；放上最小底座后 `loaded` 并能启动）。所以 airctl 原生服务（没有厂商 unit）由 `host/systemd` 在 `/etc/systemd/system/<unit>` 写一个最小底座：首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`（`systemctl enable` 只从主 unit 读 `[Install]`），覆盖字段仍全部在 drop-in 里。已经有 unit 文件（厂商或管理员）时从不写底座。
-  - Install：drop-in（和需要时的底座）原子写，root 0644 → 经 D-Bus `DaemonReload` → 核对 `LoadState=loaded`。Verify 在私有目录里把主 unit（厂商文件、已有的管理员文件或底座）和 drop-in 按同样布局放好后跑 `systemd-analyze verify`。
-  - 卸载与清理：删 airctl 的片段文件，目录空了连目录一起删；底座只在首行是 airctl 标识时删；然后经 D-Bus `DaemonReload`。其他管理员的 drop-in 不动。
-  - Observe 的 `DropIns` 不含 airctl 自己的片段（它不是漂移）；`Artifact` 是 drop-in 原文，observe 记录它的 sha256。
-Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、FragmentPath、DropInPaths、ExecStart、User、Group、MainPID、NRestarts）。
-- `host/nohup`：Caps 只有 `Observe`；Observe 通过 `primitive/procfs` 按 `Monitor` 范围找进程（exe 路径位于服务目录、或 `Exec.Argv[0]` 匹配），报告 `Present`、`MainPID`、uid/gid；写能力全部 `ErrUnsupported`。
-- `spi.BackendSet`：`func (s BackendSet) For(k string) (Backend, error)`（策略注册表）；未知后端 = `fault.Invalid`。
+- `control/domain/service` 只依赖 `internal/validate`、`internal/secretref` 与控制面领域；`control/domain/unit` 只依赖 `control/domain/service`。
+- `control/app/service` 只经 `control/port` 的仓库和 plan 端口工作，看不到任何 host 包；机器侧的写只在 `app/plan`，每步过底线。
 
-### 1.6 依赖规则
+### 1.8 验收标准
 
-- `domain/service` 只 import `internal/validate`、`internal/secretref`；`domain/unit` 只 import `domain/service`。
-- `app/service` 只经 `spi.Backend` 操作运行时；**禁止** import 任何 adapter，也不再直接调用 `spi.Units`/`spi.UnitFiles`（这两个端口只给 reconcile 观测、monitor 列 unit、system 的临时单元用）。
-- 后端适配器不读数据库、不做授权。
-
-### 1.7 验收标准
-
-1. `Validate` 表驱动测试覆盖 §1.3 矩阵每一格（每格至少一个正例一个反例）。
-2. `Exec.Env{"API_TOKEN":"x"}`、`Argv` 含 `--token=abc` → `AIR-UNSAFE`，错误信息不含值本身。
-3. `domain/unit.Render` golden 测试：同一输入两次渲染字节相同；含凭据时出现 `LoadCredentialEncrypted=` 且不出现任何凭据值。
-4. `Digest` 只随 Run/Exec/Unit/Credentials 变化：改 `Desired`、`Monitor`、`DependsOn` 后 run_as 批准仍有效；改 `Run.User` 后批准失效（`AIR-UNSAFE: approval stale`）。
-5. `depends_on` 写入一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生任何与之相关的漂移、unit 中没有 `After=`/`Requires=` 来自它。
-6. `[harness]` systemd 后端：install → start → Observe(active) → stop → uninstall，drop-in 与底座消失且 DaemonReload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置。
-   - **收编服务的 uninstall 由操作者选择是否重启**（D-11）：删掉 drop-in 后不禁用，并解除收编（记录回到自建、unit 名回到默认）。`service.uninstall` 的参数 `restart` 对收编服务必填：`true` 时原来在运行的单元在同一个 plan 里以厂商配置重启（`unit.dropin.remove` 之后接 `unit.restart`，原来没运行的不启动）；`false` 时运行中的进程继续带着 airctl 的配置，直到下次重启（结果消息写明）；缺省为 `AIR-INVALID`，什么都不做。托管服务卸载是停止、禁用、删除底座和 drop-in，`restart: true` 为 `AIR-INVALID`。CLI `airctl service uninstall NAME [--restart|--no-restart]`：两个都给是用法错误；都没给时 CLI 先查 `service.show`，收编服务在终端里问“卸载后按厂商配置重启？[y/N]”，标准输入不是终端或带 `--yes` 时以用法错误退出（退出码 2），不猜。
-7. nohup 后端：对 Start/Stop/Install 返回 `ErrUnsupported`，CLI 显示 `AIR-UNSUPPORTED`；Observe 能找到一个用测试进程模拟的服务。
-8. archtest：`app/service` 若 import `adapter/...` 或引用 `spi.UnitFiles` 即失败。
+1. `Validate` 表驱动测试覆盖 §1.3 矩阵每一格。
+2. `Exec.Env{"API_TOKEN":"x"}`、`Argv` 含 `--token=abc` → `AIR-UNSAFE`，错误信息不含值。
+3. `Render` golden 测试：同一输入两次渲染字节相同；含凭据时出现 `LoadCredentialEncrypted=` 且不出现凭据值。
+4. `Digest` 只随 Run/Exec/Unit/Credentials（及名字、kind、后端）变化：改 Desired、Monitor、DependsOn 后批准仍有效；改 `Run.User` 后批准失效。
+5. `depends_on` 写一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生相关漂移、drop-in 里没有来自它的依赖。
+6. `[harness]` install → start → 观测 active → stop → uninstall，drop-in 与底座消失、reload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置（F-SVC 系列）。
+7. nohup 后端的服务不能 install（`AIR-UNSUPPORTED`），观测能找到测试进程。
+8. 安全底线：drop-in 写别的账号、非特权服务以 root 运行、例外运行而目录可写 → plan 被拒，什么都不写（world 与崩溃套件）。
 
 ---
 
@@ -290,7 +236,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 9. `PublicRead`：某个所持角色的生效版本里有一条规则**按名字**列出该 op → 允许，规则写 `role:<名字>`<版本>`，Scope 按资源取 own/public；否则拒绝。通配符从不覆盖公开读。
 10. `AdminOnly` → 拒绝。
 11. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**角色生效版本的规则（并集），规则按名字或 `service.*` 这类前缀通配符命中 op，选择器（名字、kind、`plain_only`）覆盖所有涉及的服务 → `role:<名字>`<版本>`。
-12. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`，见 refactor-plan 15.28），Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no rule of roles … covers …"、"no role of … lists …"）。
+12. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`），Reason 写明缺什么（"requires admin"、"service not plain: has run_as approval"、"no rule of roles … covers …"、"no role of … lists …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 
@@ -324,11 +270,11 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 2. archtest `policy-entry`：`control/app/authz` 之外出现 `.Evaluate(` 调用即失败；仓库里搜索不到 `authorize(`、`privileged(`、`IsAdmin(`（`IsAdmin` 只作为 `policy` 的未导出函数存在）。
 3. 每个请求的 CTL 审计恰好一条意图、一条结果，且 `rule` 字段非空（`TestEveryRequestAuditedTwice`，含拒绝、含 handler 出错）。
 4. 角色规则不能越界：规则里写 `user.create`、`policy.role.edit`、Self 类 op 或给公开读带选择器 → `policy.role.edit`/`create` 返回 `AIR-INVALID`（`TestPolicyRuleValidation`、`TestSelfOpNeverPermitted`）。
-7. 版本：过期的 `expect_version` → `AIR-CONFLICT`（`TestEditStaleVersionConflict`）；reset 把出厂模板发布为新版本（`TestResetPublishesFactoryAsNewVersion`）；rollback 追加副本并前移指针（`TestRollbackMovesPointer`）；崩溃前后版本与指针全有或全无（`TestCR_CTLPolicyCrash`）。
-5. `selector.plain_only=true` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
-6. create/update 用 Proposed 事实：自定义角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
-7. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。
-8. `policy.explain --as <user> <op> <resource>` 输出与真实授权的决定一致（属性测试随机抽样 1000 组）。
+5. 版本：过期的 `expect_version` → `AIR-CONFLICT`（`TestEditStaleVersionConflict`）；reset 把出厂模板发布为新版本（`TestResetPublishesFactoryAsNewVersion`）；rollback 追加副本并前移指针（`TestRollbackMovesPointer`）；崩溃前后版本与指针全有或全无（`TestCR_CTLPolicyCrash`）。
+6. `selector.plain_only=true` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
+7. create/update 用 Proposed 事实：自定义角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
+8. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。
+9. `policy.explain --as <user> <op> <resource>` 输出与真实授权的决定一致（属性测试随机抽样 1000 组）。
 
 ---
 
@@ -358,126 +304,72 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 
 | 包 | 层 | 内容 |
 |---|---|---|
-| `internal/domain/monitor` | L1 | 条目分类、外部依赖判定、发现（finding）去重键、健康检查判定（纯） |
-| `internal/port`（`watch.go`、`procs.go`） | L2 | `TreeWatcher`、`TreeScanner`、`Processes`、`ContainerMounts` |
-| `internal/primitive/inotify` | L3a | inotify 原语 |
-| `internal/host/fswatch` | L3b | 实现 `TreeWatcher`（维护浅层 watch 集、目录改名重挂） |
-| `internal/host/fswatch` | L3b | 实现 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，不跟随符号链接，只 `readlinkat`；条目数/深度/时间预算） |
-| `internal/host/proc` | L3b | 实现 `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
-| `internal/app/monitor` | L4.1 | 用例与后台循环 |
+| `internal/domain/monitor` | L1 | 条目分类（`Classify`）、外部依赖判定（`ExternalDeps`）、各类 finding（`EntryFindings`、`DepFindings`、`UnitFindings`、`ListenerFindings`、`PathFindings`、`UnregisteredFindings`）、去重（`Key`、`Dedupe`）、健康检查判定（`Judge`），纯函数 |
+| `internal/spi` | SPI | `TreeWatcher`、`TreeScanner`、`Processes`、`ContainerMounts`、`UnitObserver` |
+| `internal/primitive/inotify`、`internal/primitive/dirwalk` | L0 | inotify 与目录遍历原语 |
+| `internal/host/fswatch` | host | `TreeWatcher`（维护浅层 watch 集、目录改名重挂）与 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，只 `readlinkat`，条目数/深度/时间预算） |
+| `internal/host/proc` | host | `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
+| `internal/host/docker` | host | `ContainerMounts`（容器的 bind 源路径） |
+| `internal/app/monitor` | 守护进程 L4.1 | 扫描、`monitor.items/scan/check`、后台循环 |
+| `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `monitor.findings` |
 
 ### 3.4 关键接口
 
 ```go
-package monitor // internal/domain/monitor
-
-type Category string // "registered" | "unregistered" | "system"（.system、backups 等 airctl 自己的目录）| "ignored"
-
-// Item is one top-level thing under /aircreach: /aircreach/<kind>/<name>,
-// or an unexpected entry directly under /aircreach.
+// internal/domain/monitor
+type Category string // registered | unregistered | system（.system、backups）| ignored（分类目录本身）
 type Item struct {
-	Path      string
-	Kind      string // 分类目录名，根下异常条目为 ""
-	Name      string
-	Category  Category
-	Service   string // 已登记时的服务名
-	UID, GID  uint32
-	Mode      uint32
-	IsDir     bool
+	Path, Kind, Name string
+	Category         Category
+	Service          string // 已登记时的服务
+	UID, GID, Mode   uint32
+	IsDir            bool
 }
-
-type DepSource string // "unit" | "symlink" | "process.exe" | "process.cwd" | "process.fd" | "container.mount" | "spec"
-
+type DepSource string // unit | symlink | process.exe | process.cwd | process.fd | container.mount | spec
 type ExternalDep struct {
-	Item     string    // 归属条目路径
-	Path     string    // 外部路径
-	Source   DepSource
-	Detail   string    // 例如 "ExecStart"、"fd 7"、"bind /var/lib/x"；不含文件内容
-	Declared bool      // 在 spec.Monitor.ExternalDeps 里声明过
+	Item, Path string
+	Source     DepSource
+	Detail     string // "ExecStart"、"fd 7"、"bind /var/lib/x"；不含文件内容
+	Declared   bool   // 在服务的 Monitor.ExternalDeps 里声明过
 }
-
-type FindingKind string // "unregistered" | "external_dep" | "symlink_escape" | "world_writable" | "owner_mismatch" | "path_missing" | "unit_outside_registry"
-
+type FindingKind string // unregistered | external_dep | symlink_escape | world_writable | owner_mismatch | path_missing | unit_outside_registry
 type Finding struct {
-	Kind     FindingKind
-	Subject  string // 条目路径或服务名
-	Detail   string
-	Severity string // info|warn
-	Key      string // 去重键 = sha256(kind|subject|规范化 detail)
+	Kind              FindingKind
+	Subject, Detail   string
+	Severity          string // info|warn
+	Declared          bool
+	Key               string // sha256(kind|subject|规范化 detail)
 }
+func Classify(items []Item, services []machine.Service, root string) []Item
+func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service) []ExternalDep // SystemAllow 里的路径从不报告
+func Judge(in CheckInput) CheckResult // pass|warn|fail，逐项 CheckItem
 
-// Classify assigns categories from the registry (pure).
-func Classify(items []Item, services []service.Record, root string) []Item
-// ExternalDeps decides which observed paths are external to an item.
-// SystemAllow (/usr, /lib*, /etc/ssl, /etc/ld.so.*, /proc, /sys, /dev, /run/systemd, /tmp of PrivateTmp…) are never reported.
-func ExternalDeps(item Item, observed []ObservedPath, spec *service.Spec) []ExternalDep
-func Findings(items []Item, deps []ExternalDep, services []service.Record) []Finding
-
-// Health check (post-deploy).
-type CheckResult struct {
-	Service string
-	Status  string        // pass|warn|fail
-	Checks  []CheckItem   // reconcile 漂移、稳定窗口内 active 且 NRestarts 未增加、声明端口由本服务监听、声明路径存在且属主正确、无新的未声明外部依赖
-}
-func Judge(in CheckInput) CheckResult
-```
-
-```go
-package port
-
-type TreeEvent struct {
-	Path string
-	Op   string // create|delete|move|attrib|overflow
-}
-
-// TreeWatcher watches /aircreach shallowly (depth ≤ 2).
+// internal/spi
 type TreeWatcher interface {
-	Watch(ctx context.Context, root string, depth int) (<-chan TreeEvent, error)
+	Watch(ctx context.Context, root string, depth int) (<-chan TreeEvent, error) // Op: create|delete|move|attrib|overflow
 }
-
-type ScanLimits struct {
-	MaxDepth   int           // 默认 8
-	MaxEntries int           // 默认 200000
-	Budget     time.Duration // 默认 60s；超出则标记扫描不完整
-}
-
-type ScanEntry struct {
-	Path       string
-	UID, GID   uint32
-	Mode       uint32
-	LinkTarget string // 符号链接目标（不解析）
-}
-
 type TreeScanner interface {
-	Items(ctx context.Context, root string) ([]monitor.Item, error)                         // 只列顶层条目
-	Walk(ctx context.Context, dir string, l ScanLimits, fn func(ScanEntry) error) (complete bool, err error)
+	Items(ctx context.Context, root string, expand []string) ([]TreeItem, error)
+	Walk(ctx context.Context, dir string, l ScanLimits, exclude []string, fn func(Entry) error) (complete bool, err error)
+	Lstat(p string) (Entry, error)
 }
-
-type Processes interface { // reconcile 首版已有，扩展 Paths
+type ScanLimits struct{ MaxDepth, MaxEntries int; Budget time.Duration } // 默认 8、200000、60s
+type Processes interface {
 	Process(pid uint32) (ProcessInfo, error)
 	Listeners() ([]Listener, error)
-	Paths(pid uint32) ([]monitor.ObservedPath, error) // exe、cwd、fd 目标（只 readlink，不打开）
 	All() ([]ProcessInfo, error)
+	Paths(pid uint32) ([]ProcessPath, error) // exe、cwd、fd 目标（只 readlink，不打开）
 }
-
-type ContainerMounts interface {
-	Mounts(ctx context.Context, container string) ([]string, error) // docker inspect 的 bind 源路径
-}
+type ContainerMounts interface{ Mounts(ctx context.Context, container string) ([]string, error) }
 ```
 
-```go
-package monitor // internal/app/monitor
-
-type Module struct{ /* Deps: TreeWatcher, TreeScanner, Processes, ContainerMounts, Units, ServiceRepo, MonitorRepo, Clock, module.Notifier */ }
-
-func (m *Module) Ops() []module.OpDef     // monitor.items / monitor.scan / monitor.check（monitor.findings 在 CTL）
-func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量扫描；定时全量扫描；每次扫描发 fs.scanned 报告
-```
+`app/monitor.Module` 的依赖：`Store port.UnitOfWork[Repo]`（`fs_items`、`fs_scans`）、`Services`（守护进程的服务登记，`app/registry`）、`Watcher`、`Scanner`、`Procs`、`Mounts`、`Units spi.UnitObserver`；`Every` 是全量扫描周期（`DefaultEvery` 10 分钟），`Debounce` 合并树事件后的增量扫描。`Run` 是后台循环：inotify 事件 → 增量扫描；定时全量扫描；每次扫描结束发 `fs.scanned`。扫描不完整或 inotify 溢出时经 `module.Notifier` 发 `monitor.incomplete` / `monitor.overflow` 草稿（成为 `notify.draft` 事件，由 CTL 收件箱接收）。
 
 未登记的判定来源（全部只读）：
-1. `/aircreach/<kind>/<name>` 不被任何服务的服务目录或 `Monitor.Paths` 覆盖；
+
+1. `/aircreach/<kind>/<name>` 不被任何登记服务的服务目录或 `Monitor.Paths` 覆盖；
 2. `/aircreach` 根下除分类目录、`.system`、`backups` 外的条目；
-3. systemd unit（`spi.Units.List`）的 `ExecStart`/`WorkingDirectory`/`FragmentPath` 落在 `/aircreach` 下但没有对应服务 → `unit_outside_registry`；
+3. systemd unit（`spi.UnitObserver`）的 `ExecStart`/`WorkingDirectory`/`FragmentPath` 落在 `/aircreach` 下但没有对应服务 → `unit_outside_registry`；
 4. 监听端口的进程 exe/cwd 落在 `/aircreach` 下但没有对应服务。
 
 ### 3.5 数据模型
@@ -488,9 +380,9 @@ CTL（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `
 
 ### 3.6 依赖规则
 
-- `app/monitor` 只读：它依赖的端口没有任何写方法（`TreeScanner`、`Processes` 只读；仓库只写 `fs_items`、`fs_scans`）。archtest：`app/monitor` 不得引用 `spi.Backend`、`spi.Files`、`spi.Accounts`。
+- `app/monitor` 只读：archtest `read-only` 规则禁止它引用任何会改主机的 SPI 接口（`spi.Backend`、`spi.Backends`、`spi.Files`、`spi.Accounts`、`spi.Dropped`、`spi.KeyGen`、`spi.Creds`、`spi.Sshd`、`spi.UnitFiles`、`spi.UnitControl`、`spi.TransientRunner`、`spi.Units`、`spi.UserAdmin`、`spi.GroupAdmin`、`spi.Sudoers`）；它只写自己的 `fs_items`、`fs_scans`。
 - 扫描永不跟随符号链接，不跨挂载点，不读文件内容（只 stat/readlink）。
-- `/aircreach/.system/state` 只列为 `system`，不进入（避免触碰数据库与 `.cred`）。
+- `/aircreach/.system/state` 只列为 `system`，不进入。
 
 ### 3.7 验收标准
 
@@ -509,9 +401,9 @@ CTL（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `
 
 ### 4.1 职责
 
-reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则在 `internal/control/domain/reconcile`）。它比较期望状态（服务记录：期望运行态、策略、契约渲染出的 ExecStart、运行身份、已安装产物摘要、监控范围）与守护进程报告的机器事实（链路只读 `state.service`：unit 运行态、进程身份、端口、产物摘要），产出漂移；按服务的 `Desired.Policy` 决定每项漂移能否纠正：`report`（默认，只报告）、`apply`（管理员审阅绑定观测指纹的计划后执行）、`auto`（CTL 服务自动执行低风险 start/enable，**显式选择**且仅限 Plain 的 managed 服务）。守护进程不再有 reconcile：它只报告机器事实、执行 plan。
+reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则在 `internal/control/domain/reconcile`）。它比较期望状态（服务记录：期望运行态、策略、契约渲染出的 ExecStart、运行身份、已安装产物摘要、监控范围）与守护进程报告的机器事实（链路只读 `state.service`：unit 运行态、进程身份、端口、产物摘要），产出漂移；按服务的 `Desired.Policy` 决定每项漂移能否纠正：`report`（默认，只报告）、`apply`（管理员审阅绑定观测指纹的计划后执行）、`auto`（CTL 服务自动执行低风险 start/enable，**显式选择**且仅限 Plain 的 managed 服务）。守护进程没有 reconcile：它只报告机器事实、执行 plan。
 
-### 4.2 沿用的规则
+### 4.2 规则
 
 - `Diff(Target, Observed) []Drift`、`Drift{Field, Expected, Actual, Action, Risk, Permit, Blocked}`；
 - 动作集合 start/stop/enable/disable 可执行，reinstall/investigate 只提示；
@@ -521,11 +413,12 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 ### 4.3 数据来源与端口
 
-| 端口 | 第一版实现 | 之后 |
-|---|---|---|
-| `Services`：服务记录 → `domain/reconcile.Record` + 策略事实 | `LinkServices`：以 CTL 自身身份经链路调 `service.list`/`service.show`；`service.show` 的 `expected` 给出 `installed_digest`、`exec_start`、解析后的 `uid/gid` | service 子批 2 换成 ctl.db；子批 3 后改用 owned 偏差并删掉摘要比对 |
-| `Machine`：机器事实 | 链路 `state.service`（只返回机器事实，不是过渡接口） | 不变 |
-| `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`unit.enable/disable/start/stop`） | 不变 |
+| 端口 | 实现 |
+|---|---|
+| `Services`：服务记录 → `control/domain/reconcile` 的目标与策略事实 | `RecordServices`：读服务模块的记录（`ServiceList`、`ServiceShow`，ctl.db），给出已安装产物摘要、渲染出的 ExecStart、运行身份与策略事实 |
+| `Machine`：机器事实 | 链路只读 `state.service` |
+| `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`unit.enable/disable/start/stop`） |
+| `Settings`、`Notifier`、`Events` | 运行时设置、收件箱、CTL 业务事件 |
 
 `TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份；nohup 后端缺进程即漂移。
 
@@ -533,7 +426,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 - **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.apply`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired/installed/uninstalled/registered/adopted/start/stop/restart/enable/disable/backup/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.3 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
 - **密钥轮换的重投递**：rotate 只在自己的那个写事务里写待重投递记录，提交后唤醒服务模块的重投递循环（`Wake`，不阻塞、不发请求）；循环（`service.Module.Run`，CTL 服务启动的后台 goroutine）在被唤醒、上一次运行留下的请求全部结算完（Settle 结束时唤醒）以及每 5 分钟兜底时逐项处理（同在 CTL 服务，不经事件 feed）。不允许在一个请求里分派另一个请求：`Dispatch` 发现上下文里已有请求就以 AIR-INTERNAL 拒绝，不写审计、不进处理函数（`TestNestedDispatchRefused`）。对每条待重投递记录，内部主体 `system:secret-rotation` 经 `Dispatch` 发一个 `service.redeliver {service, secret}` 请求（`reason_code` `secret-rotated`，请求号每次新取，理由同自动纠正：处理函数从记录和重新渲染的 drop-in 判断，已在当前版本只删记录，重放不会重复投递）。处理函数对引用该密钥、已安装且批准仍有效的服务发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。队列项带要投递的版本（`secret_redeliveries.version`）：投递前又轮换一次只把版本抬高，投递成功只删除仍是该版本的项，所以中间的轮换不会被吞掉。结果对前端和 CLI 可见：每次投递成功发 feed 事件 `service.redelivered`（subject 服务名，data `secret <名> version <n>`），每次失败在请求结束后由循环发 `service.redeliver_failed`（data 再加错误码），并经通知模块告诉管理员（去重键 `secret-redeliver-failed:<服务>:<secret>:<版本>`，同一服务同一版本只通知一次）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
-- **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程原来的 `reconcile_interval_seconds` 配置已删除；owned 扫描固定 10 分钟。
+- **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程的 owned 扫描固定 10 分钟，与 reconcile 无关。
 
 ### 4.5 一次核对
 
@@ -546,11 +439,10 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 - 一次请求的所有纠正合成**一个 plan**，在请求自己的幂等键（`ctl:<request id>`）下发出，守护进程整组执行或整组回滚；提交后经 `state.service` 复核，未收敛只报 `reconcile.failed`（plan 已提交，不再回滚），收敛则发 `reconcile.corrected`。
 - 自动纠正是一个完整的请求：内部主体 `system:reconcile` 经 `Dispatch` 发 `reconcile.correct {service, actions}`，和普通请求走同一条授权、审计、plan 路径。审计 intent 的 actor 是这个主体、via `internal`、规则 `internal:system:reconcile`、`reason_code` `auto-correct`、理由带 `(service <名>)`；result 的 `exec_seq` 是守护进程审计里该 plan.apply 请求那条记录的 seq。处理函数重新观测这个服务，`actions` 必须仍然等于 auto 策略此刻允许的纠正，否则 AIR-CONFLICT（核对与请求之间状态变了，下一轮再判断）。请求号每次新取：纠正由新的观测决定，已收敛就不再发；固定请求号会让回滚或未收敛的那次纠正永远占着键、不能重试。CTL 服务在两条审计之间停止时，重启后由 Settle 经 `plan.query` 补写（未发出或回滚 → AIR-INTERRUPTED；已提交 → ok 带 exec_seq）。
-- 守护进程侧原来的 `internal-only` 类别、`internal` 确认档、内部主体与 `reconcile.correct` 操作已删除。
 
 ### 4.7 健康视图
 
-守护进程的 `system.health` 不再带 `drift/services`，`service.list/status/show` 不再带漂移字段，`airctl status` 不再打印漂移数；偏差数由 CTL 的 `reconcile.status`（`drifted`）提供。
+偏差数只由 CTL 的 `reconcile.status`（`drifted`）提供；守护进程的 `system.health` 与服务查询不带漂移。
 
 ### 4.8 依赖规则
 
@@ -572,51 +464,41 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 ### 5.1 职责
 
-- 数据库只存 `secret://<name>` 引用和元数据，**永不**存明文；
-- 真值用 `systemd-creds encrypt` 加密后单独落盘；
-- 服务通过 systemd `LoadCredentialEncrypted=` 拿到明文（systemd 在启动服务时解密到服务私有的 `$CREDENTIALS_DIRECTORY`）；
+- ctl.db 只存 `secret://<name>` 引用和元数据，**永不**存明文；
+- 真值由守护进程用 systemd-creds 加密后单独落盘（`<state>/secrets/<name>/<v>.cred`）；
+- 服务通过 systemd `LoadCredentialEncrypted=` 拿到明文（systemd 启动服务时解密到服务私有的 `$CREDENTIALS_DIRECTORY`）；
 - 秘密**永不**出现在 unit 文件、审计、API 响应、事件、通知、journal 计划、日志里；
-- 轮换（rotate）是一等操作；
-- komari-agent 改为专用系统账号 + 新 token。
+- 轮换（rotate）是一等操作，轮换后的重投递见 §4.4。
 
 ### 5.2 层与包
 
 | 包 | 层 |
 |---|---|
-| `internal/secretref` | L0（两面共用）：引用语法、名称校验、版本路径规则 |
-| `internal/port`（`creds.go`）、`control/port`（`secret.go` 的 `SecretRepo`） | L2 |
-| `internal/host/creds` | L3b：经 `execx` 调 `systemd-creds encrypt/decrypt`（固定 argv，明文只走 stdin），经 `fsx` 原子落盘 |
-| `internal/control/app/secret`（CTL）、`internal/app/plan`（secret.version.* 执行器） | L4.1 |
-| `cmd/airctl __credexec` | 组合根的隐藏角色：读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 规则注入后 `execve` 目标（无 shell） |
+| `internal/secretref` | L0（两面共用）：引用语法、名称校验、版本路径 |
+| `internal/control/domain/secret` | 控制面 L1：备注的边界 |
+| `internal/control/app/secret` | 控制面 L4.1：元数据、版本、绑定与重投递队列（ctl.db `secrets`、`secret_versions`、`secret_bindings`、`secret_redeliveries`） |
+| `internal/app/plan`（`Secrets` 执行器：`secret.version.seal`、`secret.version.remove`） | 守护进程 L4.1 |
+| `internal/spi`（`Creds`）、`internal/host/creds` | SPI / host：经 `execx` 调 `systemd-creds encrypt`，固定 argv，明文只走 stdin |
+| `cmd/airctl` 的隐藏命令 `__credexec` | 读 `$CREDENTIALS_DIRECTORY/<name>`，按 `env:`/`arg:` 注入后 `execve` 目标（无 shell） |
 
 ### 5.3 关键接口
 
 ```go
-package secretref
-
-type Ref struct{ Name string } // secret://<name>，name = [a-z0-9][a-z0-9._-]{0,62}(/[a-z0-9][a-z0-9._-]{0,62})?，例如 komari-agent/token
-
+// internal/secretref
+type Ref struct{ Name string } // secret://<name>，例如 komari-agent/token
 func Parse(s string) (Ref, error)
-func (r Ref) String() string
-// VersionPath is where version v of a secret lives (deterministic, under state).
+func ValidName(name string) error
 func VersionPath(stateDir string, r Ref, v int) string // <state>/secrets/<name>/<v>.cred
-```
 
-```go
-package port
-
-// Creds encrypts secret material for systemd. Plaintext is passed as
-// []byte, never as a string field of any struct that gets logged.
+// internal/spi
 type Creds interface {
-	// Encrypt writes an encrypted credential bound to credName to path
-	// (atomic, 0600 root). Plaintext goes to systemd-creds via stdin.
-	Encrypt(ctx context.Context, credName string, plaintext []byte, path string) error
-	// Check proves a file decrypts (used by verify-live) without returning the value.
-	Check(ctx context.Context, credName, path string) error
-	Remove(ctx context.Context, path string) error
-	KeyMode() string // "host" | "host+tpm2"
+	Encrypt(ctx context.Context, plaintext []byte) ([]byte, error)
+	Check(ctx context.Context, ciphertext []byte) error  // 证明能解密，不返回值
+	Open(ctx context.Context, ciphertext []byte) ([]byte, error) // 只有 app/linkca 调用（archtest creds-open）
+	KeyMode() string
 }
 
+// internal/control/port
 type SecretRepo interface {
 	GetSecret(name string) (SecretMeta, error)
 	ListSecrets() ([]SecretMeta, error)
@@ -624,73 +506,46 @@ type SecretRepo interface {
 	DeleteSecret(name string, expect int64) error
 	PutVersion(v SecretVersion) error
 	ListVersions(name string) ([]SecretVersion, error)
-	DeleteVersion(name string, v int) error
-	Bindings(name string) ([]string, error) // 引用它的服务（由 services.spec 派生，sqlite 里用 secret_bindings 表维护）
+	Bindings(name string) ([]SecretBinding, error) // 服务、凭据名、已投递版本
+	PutRedelivery(r Redelivery) error
+	DeleteRedelivery(r Redelivery) error
+	// …
 }
 
-type SecretMeta struct {
-	Name      string
-	Current   int    // 当前版本
-	Revision  int64
-	CreatedBy string
-	CreatedAt, RotatedAt int64
-	Note      string
-}
-
-type SecretVersion struct {
-	Name       string
-	Version    int
-	Path       string
-	CipherSHA  string // 密文 sha256（用于发现被篡改/丢失；不是明文的哈希）
-	State      string // active|retiring|retired
-	CreatedAt  int64
-}
-```
-
-```go
-package api
-
-// Redactor is implemented by params of Sensitive ops: the audit hash, the
-// journal plan and every log line use Redacted(), never the raw params.
-type Redactor interface{ Redacted() any }
-
-type SecretSetParams struct {
-	Name  string `json:"name"`
-	Value []byte `json:"value"` // base64 on the wire；Redacted() 置为 nil
-	Note  string `json:"note"`
-}
+// internal/api
+type Redactor interface{ Redacted() any } // Sensitive op 的参数：审计哈希、journal 计划、日志只用 Redacted()
 ```
 
 ### 5.4 流程
 
-> secret 业务在 CTL 服务（`control/app/secret`，ctl.db），守护进程只执行 `secret.version.seal` / `secret.version.remove`（daemon-spi 7.2）。下面是现行流程。
+op 全部是 admin-only：`secret.set`、`secret.rotate`（写，click，Sensitive）、`secret.list`、`secret.show`（读，只有元数据）、`secret.delete`、`secret.prune`（写，hold）。
 
-**设置（`secret.set`，AdminOnly，Sensitive）**：CLI 从 TTY 无回显读取（或 `--from-stdin`）；审计哈希按 `Redacted()` 请求求；CTL 用 pending 变更（不含 value）发一个 seal 步骤（版本 1），plan 提交后写 `secrets`、`secret_versions` 并发 `secret.set` 事件。plan 的 value 在守护进程写 journal 与审计前由 `Plan.Redacted` 去掉。
+**设置（`secret.set`）**：CLI 从 TTY 无回显读取（或 `--from-stdin`）；审计哈希按 `Redacted()` 求；CTL 发一个 `secret.version.seal` 步骤（版本 1，值内联在 plan 里），plan 提交后写 `secrets`、`secret_versions` 并发 `secret.set` 事件。守护进程写 journal 与审计前由 `Plan.Redacted` 去掉值。
 
-**绑定**：服务 spec 的 `Credentials[i].Ref` 写 `secret://…`；install 时服务模块读 ctl.db 的当前版本，用 `secretref.VersionPath(<state>, ref, current)` 推出路径渲染 `LoadCredentialEncrypted=`，并把每个凭据投递的版本记进 `secret_bindings.delivered`。引用不存在的 secret 在 install 时 `AIR-NOTFOUND`。
+**绑定**：服务契约的 `Credentials[i].Ref` 写 `secret://…`；install 时服务模块读当前版本，用 `secretref.VersionPath` 推出路径渲染 `LoadCredentialEncrypted=`，并把每个凭据投递的版本记进 `secret_bindings`。引用不存在的 secret 在 install 时 `AIR-NOTFOUND`。
 
 **`env:`/`arg:` 交付**：渲染为 `ExecStart=<airctl> __credexec --env KOMARI_TOKEN=token -- <argv…>`，明文只在被启动进程的内存里。
 
-**轮换（`secret.rotate`）**：CAS 写元数据，active 版本标 retiring，新版本 active，发 seal 步骤；同一事务里给每个绑定服务写一条待重投递记录（`secret_redeliveries`），提交后由服务模块的重投递循环逐条作为独立请求投递（不在 rotate 请求里），投递成功在记录新版本的同一事务里删掉那条；失败的留在队列，循环下一轮再投（幂等）。重投递失败不算轮换失败：旧版本保持投递，prune 保留它。
+**轮换（`secret.rotate`）**：CAS 写元数据，旧的 active 版本标 retiring，新版本 active，发 seal 步骤；同一事务里给每个绑定服务写一条待重投递记录（`secret_redeliveries`），提交后由服务模块的重投递循环逐条作为独立请求投递。重投递失败不算轮换失败：旧版本保持投递，prune 保留它。
 
-**清理（`secret.prune`）**：只删没有任何绑定还记录为已投递的 retiring 版本；只剩在用版本时 `AIR-CONFLICT`。守护进程底线：被任何 unit drop-in 引用的版本文件拒绝删除（冲突）。删除前密文存进 journal 备份，可回滚。
+**清理（`secret.prune`）**：只删没有任何绑定还记录为已投递的 retiring 版本；只剩在用版本时 `AIR-CONFLICT`。守护进程底线：被任何 unit drop-in 引用的版本文件拒绝删除。删除前密文存进 journal 备份，可回滚。
 
-**删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则每个未 retired 的版本发一个 remove 步骤，提交后删记录。
+**删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则每个未 retired 的版本发一个 `secret.version.remove` 步骤，提交后删记录。
 
 ### 5.5 komari-agent 改造（部署时手动步骤，见 `docs/operations/manual-migration.md`）
 
-1. 新建系统账号：`airctl user create komari-agent --kind system`（nologin、无家目录登录、主组 `komari-agent`）。
-2. 在 komari 面板里为该节点**生成新 token**，旧 token 作废。
+1. 新建系统账号：`airctl user create komari-agent --kind system`。
+2. 在 komari 面板里为该节点生成新 token，旧 token 作废。
 3. `airctl secret set komari-agent/token`（TTY 输入新 token）。
-4. 重建服务：`service create komari-agent --kind agents --backend systemd --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as approve`（非 ops 身份需要批准）；`service install`。
-5. 销毁旧材料：旧 drop-in（含旧 token 明文时）用 `shred -u` 删除；确认 `rg` 在 `/etc/systemd`、`/aircreach/.system/state`、`journalctl` 输出里找不到旧 token。
-6. `monitor.check komari-agent` 通过。
+4. `service create komari-agent --kind agents --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as approve`（非 ops 身份需要批准）；`service install`。
+5. 销毁旧材料：确认 `/etc/systemd`、`/aircreach/.system/state`、journald 输出里找不到旧 token。
+6. `monitor check komari-agent` 通过。
 
 ### 5.6 依赖规则
 
-- 只有 `app/secret` 能调用 `spi.Creds.Encrypt`；其它模块只能拿到"引用 → 路径"的解析结果（由 wiring 注入）。
-- `host/creds` 的 execx 调用：argv 固定为 `systemd-creds encrypt --name=<credName> --with-key=<mode> - <tmp>`，明文写 stdin；`execx` 增加 `Stdin []byte` 选项（只此一处使用），环境变量白名单为空。
-- 任何 API 结果类型不得有名为 `Value`/`Plaintext` 的字段（api 包反射测试）。
+- 加密只在守护进程：`spi.Creds.Encrypt` 的调用方是 `app/plan` 的执行器（secret 版本、`cred.seal`、站点私钥）和 `app/linkca`；`Open` 只给 `app/linkca`。CTL 服务没有任何 `spi` 接口。
+- `host/creds` 经 `execx` 调用 systemd-creds，argv 固定，明文写 stdin，环境变量白名单为空。
+- 任何 API 结果类型不得有名为 `Value`/`Plaintext`/`Token` 的字段（`api` 包反射测试）。
 
 ### 5.7 验收标准
 
@@ -708,143 +563,90 @@ type SecretSetParams struct {
 
 ### 6.1 职责
 
-给人看的收件箱：其它模块（reconcile、monitor、secret、journal 恢复、system）产生通知；通知按受众投递到**通道**；首个通道是**平台内部通知**（存库，已读/未读按用户记录），用户经 API、CLI 和本地页面查看与标记。email 只占接口槽、不实现。告警（阈值、升级、外发）不在范围内。
+给人看的收件箱，在 CTL 服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的出厂模板检查）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记。email 只占通道槽、不实现。告警（阈值、升级、外发）不在范围内。
+
+守护进程的模块也能产生通知：守护进程的 `module.Notifier` 把草稿作为 `notify.draft` 事件写进发件箱，CTL 的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
 
 ### 6.2 层与包
 
 | 包 | 层 |
 |---|---|
-| `internal/domain/notify` | L1：通知模型、受众解析规则、去重 |
-| `internal/port`（`channel.go`、`repo.go` 的 `NotificationRepo`） | L2 |
-| `internal/app/notify` | L4.1：用例、通道注册表、内部通道（inbox） |
-| `internal/adapter/channel/email` | L3b：空实现，`Deliver` 返回 `ErrUnsupported` |
-| `internal/cli`（`notify` 命令组）、`internal/control/server`（网页控制台的通知页） | L6 |
+| `internal/control/domain/notify` | 控制面 L1：草稿、受众、校验 |
+| `internal/domain/notify` | 守护进程 L1：守护进程侧的草稿类型（经 `notify.draft` 事件送出） |
+| `internal/control/port`（`NotificationRepo`、`NotifyChannel`） | 控制面端口 |
+| `internal/control/app/notify` | 控制面 L4.1：用例、收件箱、通道投递、清理 |
+| `internal/control/adapter/channel/email` | 空实现，`Deliver` 返回 `fault.Unsupported` |
+| `internal/cli`（`notify` 命令组）、`internal/control/server`（网页控制台的通知页） | 客户端 |
 
 ### 6.3 关键接口
 
 ```go
-package notify // internal/domain/notify
-
-type Severity string // info|warn|error
-type AudienceKind string // admins|user|group
-
-type Audience struct {
-	Kind  AudienceKind
-	Value string // user 名或组名；admins 为空
-}
-
-// Draft is what producers hand in.
+// internal/control/domain/notify
+type Severity string     // info|warn|error
+type AudienceKind string // admins|user|role
+type Audience struct{ Kind AudienceKind; Value string } // 账号名或角色名；admins 为空
 type Draft struct {
-	Topic    string   // "reconcile.drift" | "monitor.unregistered" | "monitor.external_dep" | "secret.rotated" | "journal.recovered" | …
-	Severity Severity
-	Subject  string   // 服务名/路径/用户名
-	Title    string   // ≤ 120 字节，无控制字符
-	Body     string   // ≤ 4 KiB，纯文本；生产者负责不放秘密（secret 模块的通知只写名字和版本号）
-	Audience Audience
-	DedupeKey string  // 空 = 不去重
+	Topic     string // "reconcile.drift"、"monitor.external_dep"、"secret-redeliver-failed" 一类
+	Severity  Severity
+	Subject   string
+	Title     string // ≤ 120 字节，无控制字符
+	Body      string // 纯文本，有上限；不得像是带着秘密
+	Audience  Audience
+	DedupeKey string // 空 = 不合并
 }
-
 type Notification struct {
-	ID        int64
+	ID int64
 	Draft
-	Count     int   // 去重合并次数
-	CreatedAt int64
-	LastAt    int64
+	Count             int
+	CreatedAt, LastAt int64
+	EventKey          string
 }
 
-func (d Draft) Validate() error
-```
-
-```go
-package port
-
-// NotifyChannel delivers a stored notification to recipients.
-// Owned by app/notify; the internal inbox is built into app/notify,
-// other channels (email…) are adapters.
+// internal/control/port
 type NotifyChannel interface {
 	ID() string // "inbox" | "email"
 	Deliver(ctx context.Context, n notify.Notification, to []Recipient) error
 }
-
-type Recipient struct {
-	User  string
-	Email string // 仅 email 通道用；首版恒空
-}
-
+type NotifyReader struct{ User string; Roles []string; Admin bool }
 type NotificationRepo interface {
-	// Upsert inserts, or (same unresolved dedupe key) bumps count/last_at
-	// and clears read marks so the item shows as unread again.
-	Upsert(n notify.Notification) (notify.Notification, bool /*new*/, error)
-	List(user string, admin bool, f NotifyFilter) ([]NotifyView, error)
-	Count(user string, admin bool) (total, unread int64, err error)
-	MarkRead(user string, ids []int64, at int64) (int64, error)
-	MarkUnread(user string, ids []int64) (int64, error)
-	MarkAllRead(user string, admin bool, at int64) (int64, error)
-	Prune(before int64) (int64, error)
-}
-
-type NotifyFilter struct {
-	UnreadOnly bool
-	Topic      string
-	Severity   string
-	BeforeID   int64 // 分页
-	Limit      int   // ≤ 200
-}
-
-type NotifyView struct {
-	notify.Notification
-	Read   bool
-	ReadAt int64
+	UpsertNotification(n notify.Notification) (notify.Notification, bool, error)
+	ListNotifications(r NotifyReader, f NotifyFilter) ([]NotifyView, error)
+	CountNotifications(r NotifyReader) (total, unread int64, err error)
+	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)
+	MarkUnread(r NotifyReader, ids []int64) (int64, error)
+	MarkAllRead(r NotifyReader, at int64) (int64, error)
+	RecordDelivery(id int64, channel, state, errText string, at int64) error
+	PruneNotifications(before int64) (int64, error)
 }
 ```
 
-```go
-package kit
+`control/app/notify.Module.Notify(ctx, draft, eventKey)`：校验 → 去重入库 → 新的才按受众展开收件人（`Members` 由身份模块提供：role 受众是持有该角色的账号，admins 是持有 admin 的账号）并投递到已启用的通道；通道失败记 `RecordDelivery` 和日志，不发事件，不影响生产者。`Prune` 按 `Retention`（90 天）清理，`Run` 每天跑一次。
 
-// Notifier is how any module produces a notification (implemented by
-// app/notify, injected by core; modules never import app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d notify.Draft)
-}
-```
-
-```go
-package notify // internal/app/notify
-
-type Module struct {
-	// Deps: NotificationRepo, Accounts(组成员解析), PolicyRepo(admin 名单，用于受众展开), Clock, Channels []port.NotifyChannel
-}
-
-func (m *Module) Notify(ctx context.Context, d notify.Draft) // 存库 → 新的才投递到已启用通道；通道失败只记事件，不影响生产者
-func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.read / notify.unread / notify.read_all
-```
-
-可见性：普通用户看到受众为 `user=<自己>` 或 `group∈自己的组` 的通知；admin 另外看到 `admins` 受众的全部通知（Scope=full 由 policy 给出，模块据 Scope 选择查询）。已读/未读按"用户 × 通知"记录，一个人标已读不影响别人。
+可见性：账号看到受众为 `user=<自己>` 或 `role∈自己的角色` 的通知；admin 另外看到 `admins` 受众的通知。已读/未读按“账号 × 通知”记录，一个人标已读不影响别人。
 
 ### 6.4 API / CLI / 页面
 
-- op（全部 `Self` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
-- CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl identity whoami` 顺带显示未读数。
+- op：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`（self，读）；`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`（self-or-admin，本地写）。生产通知没有外部 op。
+- CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`。
 - 页面：通知页在 CTL 服务的网页控制台（`internal/control/server`）里。
 
 ### 6.5 数据模型
 
-`notifications`、`notification_reads`（见 schema）。保留期：默认 90 天，由 `wiring.Scheduler` 每天 `Prune`。
+ctl.db `notifications`、`notification_reads`、`notification_events`（每个事件键只记一次）与投递记录，见 `docs/spec/schema.md`。
 
 ### 6.6 依赖规则
 
-- 生产者只依赖 `module.Notifier`；`app/notify` 不 import 任何生产者模块。
-- 通道注册：组合根构造 `[]port.NotifyChannel`；配置里启用 `email` → 启动时报错 `email channel not implemented`（不是静默忽略）。
-- 通知内容不得含秘密：`Draft.Validate` 拒绝匹配秘密模式的 Body（与 spec 的秘密拒绝规则同一个正则）。
+- 生产者只依赖 `module.Notifier`（各自进程的那一个）；`control/app/notify` 不 import 任何生产者模块。
+- 通道由组合根按 CTL 配置 `notify_channels` 构造；启用 `email` → 启动失败，说明未实现（不是静默忽略）。
+- 通知内容不得含秘密：`Draft.Validate` 拒绝看起来带着秘密的文本。
 
 ### 6.7 验收标准
 
 1. 生产一条 `admins` 受众通知：admin A、admin B 都看到未读；A 标已读后 A 的 `notify.count` 未读 -1，B 不变。
 2. 普通用户 U 看不到 `admins` 受众通知；`notify.read` 传入该 ID → 影响行数 0（不报错，不泄露存在性）。
 3. 去重：同 DedupeKey 连续 Notify 50 次 → 1 行，`count=50`；已读后再次 Notify → 重新变未读。
-4. `email` 通道在配置里启用 → 守护进程启动失败，日志说明 not implemented。
+4. `email` 通道在配置里启用 → CTL 服务启动失败，说明未实现。
 5. CLI `notify list --json` 输出与 `notify.list` 响应一致；`notify read --all` 后 `count` 未读为 0。
-6. webui：不带 token 访问 → 401；token 只能用一次；非 127.0.0.1 监听的配置被拒绝；页面里 "标已读" 发出的是 `notify.read`（用假 apiclient 断言）。
 7. 通道 Deliver 失败（假通道返回错误）→ 通知仍入库，生产者调用不返回错误；投递失败只记日志（不发事件）。
 
 ---
@@ -853,7 +655,7 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 
 ### 7.1 契约 `internal/api`（L0）
 
-- 职责：op 名常量（`api.Op*`）、参数/结果类型、`AIR-*` 码（`api.Code`）、帧（4 字节长度前缀 JSON，`MaxFrame` = 4 MiB）、`DecodeStrict`（未知字段 = `AIR-INVALID`）、op 白名单 `api.Ops`。没有任何版本号：线协议不带版本，客户端与守护进程是同一个二进制。
+- 职责：op 名常量（`api.Op*`）、参数/结果类型、`AIR-*` 码（`api.Code`）、帧（4 字节长度前缀 JSON，`MaxFrame` = 4 MiB）、`DecodeStrict`（未知字段 = `AIR-INVALID`）、op 白名单 `api.Ops`。线协议不带版本号：客户端、CTL 服务与守护进程是同一个二进制。
 - `api.Spec` 只描述线上形态；策略类别和效果不在这里，在各模块的 op 表（`module.OpDef`）里，两边由 `wiring` 启动自检核对：
 
 ```go
@@ -865,7 +667,6 @@ type Spec struct {
 ```
 
 - 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
-- 规划中的变化：`audit.exec.list` 的参数扩展（§9）、`Response` 增加 `request_id`（§9.3）、`Request` 增加可选的 `as`、`via`（§13.7）。
 
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，CTL 服务）
 
@@ -877,7 +678,7 @@ type Spec struct {
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
-- 职责：操作状态机 `planned → prepared → applied → committed | rolled_back`（`next` 迁移表，非法迁移是编程错误）；撤销步骤是不透明的 `Step{Kind, Payload}`，各模块用 `journal.Compensate[P]` 注册补偿器（必须幂等）；每个入 journal 的 op 类型注册一个 `Recoverer`（`Verify` 为 nil 即"一律回滚"）；启动恢复；崩溃注入点（build tag `crashtest`）；每个操作的备份目录 `state/journal/<op id>/`（`Layout.OpBackups`）。journal 不 import 任何领域包，只依赖 `port`、`fault`。
+- 职责：操作状态机 `planned → prepared → applied → committed | rolled_back`（`next` 迁移表，非法迁移是编程错误）；撤销步骤是不透明的 `Step{Kind, Payload}`，各模块用 `journal.Compensate[P]` 注册补偿器（必须幂等）；每个入 journal 的 op 类型注册一个 `Recoverer`（`Verify` 为 nil 即"一律回滚"）；启动恢复；崩溃注入点（build tag `crashtest`）；每个操作的备份目录 `state/journal/<op id>/`（`Layout.OpBackups`）。journal 不 import 任何领域包，只依赖 `port`、`spi`（`Files`）、`fault` 与原语。
 - 接口（模块只通过自己的 `Scope[R]` 使用，`R` 是它拥有的仓库）：
 
 ```go
@@ -896,8 +697,7 @@ func (j *Journal) Recover(ctx) (RecoveryReport, error)
 func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.health 用
 ```
 
-- 与旧设计的差别：没有 `Staging(op)`；生成型产物（SSH 私钥、`.cred`）目前由各模块自己的启动清扫处理孤儿（见 `architecture.md` §6 第二行，该风险的关闭条件不变）。
-- 规划中的变化：提供 `journal.gate`（§10.3），备份时让新写操作等待、在途操作先结束。
+- 生成型产物（SSH 私钥、`.cred`）在 journal 步骤里生成，回滚即删除，不留孤儿。
 - 验收：崩溃套件（每个入 journal 的 op × 每个状态点）；恢复报告非空时产生 `journal.recovered` 通知。
 
 ### 7.4 分派与装配 `internal/app/dispatch`（L4.2）、`internal/app/wiring`（L4.3）
@@ -909,29 +709,28 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ### 7.5 守护进程 `internal/daemon`（L5）
 
-- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED、帧读写、读超时（默认 60 s）、每 uid 并发连接上限（默认 16）、`sd_notify`；**不**做授权、**不**写审计（交给 `dispatch.Dispatcher` 的 `Open`/`Handle`/`Reject`）。
+- 职责：socket 激活（`LISTEN_FDS`）、SO_PEERCRED（只接受 root 与 CTL 链路）、帧读写、读超时（默认 60 s）、每 uid 并发连接上限（默认 16）、`sd_notify`；**不**做授权、**不**写审计（交给 `dispatch.Dispatcher` 的 `Open`/`Handle`/`Reject`）。
 - 验收：archtest 保证只 import `api`、`app/dispatch`、`app/wiring`；协议模糊测试（随机帧）不 panic，且每个畸形帧都有一条 `invalid` 审计。
-- 规划中的变化：同进程内增加只听 127.0.0.1 的指标服务（§11）；watchdog 心跳与 panic 兜底由基础框架任务实现，不在本文范围。
+- 看门狗：`READY=1` 之后按 systemd 的 `WATCHDOG_USEC` 每半个超时发一次 `WATCHDOG=1`（`watchdog.go`）。
 
-### 7.6 其它用例模块（迁移，不改语义，只按新端口/新策略改写）
+### 7.6 其它用例模块
 
 | 模块 | op | 说明 |
 |---|---|---|
-| `app/service` | service.builtin.list、service.create/update/delete/install/uninstall/start/stop/restart/enable/disable/list/show/status/logs/unit/adopt/register/backup（审批 op `service.run_as.*`、`service.sandbox.*` 在 `control/app/service`） | 只经 `spi.Backend`；删除 `privileged/authorize`；`update` 是新 op（替换整个 spec，CAS） |
-| `control/app/account`（CTL；机器侧为 `app/plan` 的 host.* 执行器） | user.*、group.* | `user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
-| `control/app/sshkey`（CTL；机器侧为 `app/plan` 的 ssh.keys.* 执行器） | sshkey.* | 记录在 ctl.db `sshkeys`；authorized_keys 由守护进程以用户身份读写（`state.authkeys`、`ssh.keys.apply`）；`sshkey generate` 的私钥由守护进程生成并留在 `state/generated-keys`，生成在 journal 步骤里，回滚即删除，没有孤儿；user.delete 同事务删该用户的密钥记录 |
-| `app/sshd`（守护进程，机器模块） | state.sshd（link-only 读）、意图 sshd.fragment.apply | 安全底线：只认 `10-airctl.conf`，内容每行都是允许项且值合规（`domain/sshd.CheckDropIn`）；写入前备份，`sshd -t` 失败或崩溃即还原；sshd.show/set 在 CTL 服务的 `control/app/sshd`：校验（`control/domain/sshd.Normalize`）、渲染（`Render`），经 plan.apply 下发 |
-| `app/settings` | system.settings.show、system.settings.set | 运行时设置：键、默认值、取值范围在 `domain/setting` 登记；`show` 列出全部可改项与当前值，`set KEY VALUE` 校验范围、写入并审计，立即生效，不需重启；提供只读部件 `settings.reader`，使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项 |
-| `app/system` | system.health、system.events、system.link.status、system.link.rotate、system.ctl.restart、apt.install（`system.status` 在 `app/service`） | health 增加：未读通知数、未登记条目数、漂移服务数、最后一次全量扫描时间与完整性 |
-| `app/audit` | audit.exec.list/verify/flush（授权审计 `audit.authz.*` 在 CTL 的 `control/app/audit`） | 现状：哈希链、逐条同步到 journald、`rule` 字段已有；规划扩展见 §9 |
-| `app/install` | （本地用例，非 API） | 由 `cmd/airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；种子 policy 与 `ops` 组授权由守护进程在建库时完成 |
+| `control/app/account`（CTL；机器侧为 `app/plan` 的 `host.*` 执行器） | `user.*`、`group.*` | ctl.db `host_users`、`host_groups` 记 airctl 建的账号与组；`user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
+| `control/app/sshkey`（CTL；机器侧为 `ssh.keys.*` 执行器） | `sshkey.*` | 记录在 ctl.db `sshkeys`；authorized_keys 由守护进程以用户身份读写（`state.authkeys`、`ssh.keys.apply`）；`sshkey generate` 的私钥由守护进程在 journal 步骤里生成并留在 `state/generated-keys`，回滚即删除 |
+| `app/sshd`（守护进程）与 `control/app/sshd`（CTL） | `state.sshd`（link-only 读）、意图 `sshd.fragment.apply`；`sshd.show`、`sshd.set` | CTL 校验（`control/domain/sshd`）并渲染 `10-airctl.conf`，经 `plan.apply` 下发；守护进程的底线（`domain/sshd.CheckDropIn`）要求每行都是允许项且值合规，写入前备份，`sshd -t` 失败或崩溃即还原 |
+| `control/app/settings`（CTL） | `system.settings.show`、`system.settings.set` | 运行时设置：键、默认值、取值范围在 `control/domain/setting` 登记；`set` 校验范围、写入并审计，立即生效；使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项。守护进程自己的配置由 `system.daemon.settings` 只读给出 |
+| `app/system`（守护进程） | `system.health`、`system.link.status/rotate`、`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`、`system.remote.certs/verify`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
+| `app/audit`（守护进程）与 `control/app/audit`（CTL） | `audit.exec.*`、`audit.authz.*` | 见 §9 |
+| `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成 CTL 服务主密钥并写 CTL unit 的 drop-in。内置角色与授权数据由 CTL 服务在建 ctl.db 时写入 |
 
-验收：每个模块的 `Deps` 只含它用到的端口（编译期保证）；原有验收场景（SEC/F 系列）全部按新命令面改写并通过。
+验收：每个模块的依赖只含它用到的端口（编译期保证）；SEC/F 系列验收场景按命令面通过。
 
 ### 7.7 客户端 `internal/apiclient`、`internal/cli`（L6）
 
 - `apiclient`：连接（`Dial`）、`Call`、`Stream`、`Raw`；不可用时返回 `UnavailableError`；无业务逻辑。
-- `cli`：cobra 命令树（`root.go` 注册各组命令），渲染文本或 `--json`；写命令需要 `--yes` 或交互确认；秘密输入只走 TTY/stdin；不做任何权限预判（被拒就显示守护进程给的 Reason）；命令路径与 op 名一一对应，由 `cli/ops_test.go` 遍历命令树核对。
+- `cli`：cobra 命令树（`root.go` 注册各组命令），渲染文本或 `--json`；写命令需要 `--yes` 或交互确认；秘密输入只走 TTY/stdin；不做任何权限预判（被拒就显示服务给的 Reason）；命令路径与 op 名一一对应，由 `cli/ops_test.go` 遍历命令树核对。
 - 网页：由 CTL 服务（`internal/control/server`）提供，不在 L6 客户端包里；网页前端的完整规划见 §13（规划中）。
 - 验收：archtest；`cli` 包里搜索不到 `Admin` 判断；`airctl secret set NAME --value x` 这种参数不存在（cobra 定义测试）。
 
@@ -1000,40 +799,40 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 守护进程不可用时按指数退避重试（1 秒起、翻倍、上限 30 秒，成功即复位）；日志在连续第 1、2、4、8… 次失败时记，恢复时记一条。
 - CTL 业务事件（如 `sshd.set`）在业务操作提交后追加进 `event_stream`（`source=ctl`）；`system.events` 与 `airctl events --follow` 读合并流。不跟随时 `system.events` 与 `airctl events -n N` 的语义同 `tail`、`journalctl -n`：返回最新的 N 条（默认 100，至多 1000），按时间正序；`since` 是下界（只要 seq 大于它的），`before` 是游标（只要 seq 小于它的），翻页时把上一页第一条的 seq 作为 `before` 取更早一页，空页即到头。跟随（`follow`）同 `journalctl -f`：先立即发出一批 `since` 之后最新的 `limit` 条（`limit` 为 0 时是空批，表示流已建立；上限 1000），再持续推送之后的每一条，不受 `before` 影响；`airctl events -f` 不写 `-n` 时取 10 条，`-n 0` 只看新事件，`status --watch` 只看新事件。守护进程发件箱的 `events.fetch` 仍按序号从旧到新取件（CTL 依游标消费），不在此列。
 
-## 8. L3 适配器清单（现状，实现哪个端口）
+## 8. 实现清单（host 与 adapter，实现哪个接口）
 
 | 包 | 实现 / 角色 |
 |---|---|
 | `primitive/fsx` | （原语）openat2、原子写 |
 | `primitive/execx` | （原语）唯一的 os/exec：固定 argv、超时、环境白名单、可选 stdin |
 | `primitive/dbusx` | （原语）systemd1 总线连接、订阅、JobRemoved 关联、信号分发 |
-| `primitive/procfs`、`inotify`、`dirwalk` | （原语）/proc 解析、inotify、目录遍历 |
-| `adapter/sqlite` | 全部 `*Repo`、`port.Store`；`Snapshot(dst)`（`VACUUM INTO`） |
-| `host/systemd` | `spi.Units`（观测、列 unit、临时单元、监视） |
-| `host/systemd`、`host/nohup` | `spi.Backend`（nohup 只观测） |
+| `primitive/procfs`、`primitive/inotify`、`primitive/dirwalk` | （原语）/proc 解析、inotify、目录遍历 |
+| `adapter/sqlite` | 守护进程的全部仓库与 `port.Store` |
+| `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
+| `host/systemd` | `spi.Units`（控制、观测、临时单元）、`spi.UnitFiles`、`spi.Backend`（systemd） |
+| `host/nohup` | `spi.Backend`（nohup，只观测） |
 | `host/creds` | `spi.Creds` |
-| `adapter/signkey` | `port.SigningKeys`（Ed25519、ECDSA P-256、RSA 3072 位密钥对） |
 | `host/files` | `spi.Files` |
 | `host/passwd` | `spi.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
 | `host/useras` | `spi.Dropped` |
-| `host/fswatch`、`host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
+| `host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
 | `host/proc` | `spi.Processes`、`spi.Ports` |
 | `host/docker` | `spi.Containers`、`spi.ContainerMounts` |
 | `host/journald` | `spi.Anchor`（exec_log 记录逐条写入 journald） |
-| `host/sshd`、`host/sshkeygen`、`host/packages`、`host/systemd` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages`、`spi.UnitFiles` |
-| `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
-| `host/caddy` | `spi.Proxy`（`proxy.apply` 执行器的 Caddy 适配器：固定 admin 头、校验、安装、加载） |
-| `control/adapter/caddy` | `control/port.GatewayRenderer`（CTL 网关模块的站点块渲染） |
-| `adapter/argon2id` | `port.Passwords`（网页口令哈希） |
-| `adapter/channel/email` | `port.NotifyChannel`（未实现的空壳） |
+| `host/sshd`、`host/sshkeygen`、`host/packages` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages` |
+| `host/caddy` | `spi.Proxy`（`proxy.apply` 与落位用的 Caddy 管理接口：固定 admin 头、校验、安装、加载） |
+| `host/linkfiles` | `spi.LinkKeys` |
+| `control/adapter/sqlite` | CTL 服务的全部仓库（ctl.db） |
+| `control/adapter/caddy` | `control/port.GatewayRenderer`（站点块渲染） |
+| `control/adapter/argon2id` | `control/port.Passwords`（账号口令哈希） |
+| `control/adapter/signkey` | `control/port.SigningKeys`（Ed25519、ECDSA P-256、RSA 3072 位密钥对） |
+| `control/adapter/masterkey` | CTL 服务主密钥（systemd 解密交付）与 `control/port.Sealer` |
+| `control/adapter/acme` | `control/port.ACME` |
+| `control/adapter/channel/email` | `control/port.NotifyChannel`（未实现的空壳） |
 
-规划中新增的适配器见 §10（`backupsink/local`、`backupsink/sftp`）。
-
-适配器共同验收：每个适配器有针对 `testkit` 假实现的**契约测试**（同一套测试同时跑真实现与假实现，保证假实现不说谎）；真实现的契约测试中需要 root/systemd 的标 `[harness]`。
+共同验收：host 包有针对 `testkit` 假实现的**契约测试**（`spi/spitest`：同一套测试同时跑真实现与假实现）；需要 root/systemd 的在 harness 里跑。
 
 ---
-
-> 以下 §9–§12 是**规划中**的设计，尚未实现。每节固定七项：职责与现状 / 层与包 / Contract / op 与 CLI / 数据模型 / 依赖规则 / 验收标准。命名遵循 `architecture.md` §8：一个概念一个名字，op 为 `module.object.action`。
 
 ## 9. 两层审计（exec_log 与 CTL audit）
 

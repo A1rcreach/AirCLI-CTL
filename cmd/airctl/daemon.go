@@ -161,7 +161,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 			db.Close()
 			return nil, err
 		}
-		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs, CertMarker: machine.GatewayCertMarker}
+		deps.Proxy = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs, CertMarker: machine.GatewayCertMarker}
 		spec := g.Spec()
 		deps.Gateway = &spec
 	}

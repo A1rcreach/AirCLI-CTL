@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4624
+      "loc": 4612
     },
     {
       "level": 0,
@@ -843,12 +843,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 739,
-      "testLoc": 564,
+      "loc": 727,
+      "testLoc": 563,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 500
+          "loc": 488
         },
         {
           "name": "layers.go",
@@ -5764,8 +5764,8 @@
   ],
   "stats": {
     "packages": 123,
-    "loc": 48165,
-    "testLoc": 17021,
+    "loc": 48153,
+    "testLoc": 17020,
     "edges": 539,
     "violations": 0,
     "unassigned": 0

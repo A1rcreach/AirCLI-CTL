@@ -102,7 +102,7 @@ root（机器侧请求）── airctl ─────────────�
 | 子层 | 包 | 职责 | 可 import |
 |---|---|---|---|
 | L4.0 底座 | `app/module` | `Call`、`Handler`、`ResourceLoader`、`OpDef`、`Effect`、`Contract`、`Env`、`Notifier` | api、domain、port、fault、app/event、app/journal |
-| L4.0 底座 | `app/journal` | 操作状态机（状态转换表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、fault |
+| L4.0 底座 | `app/journal` | 操作状态机（状态转换表）、`Scope[R]`、`Change`、补偿器与恢复器注册、恢复 | port、spi、fault、primitive |
 | L4.0 底座 | `app/event` | 带类型的事件总线（观察者）、按来源受限的发布器、unit 信号转发 | port、fault |
 | L4.1 用例模块 | `app/{audit, install, monitor, observe, outbox, owned, plan, registry, sshd, system}` | 机器侧模块：一个模块 = 一份 Contract + 一张 op 表（`install` 是 cmd 直接调用的本地用例，不经分派）；`plan` 执行 `plan.apply`，`owned` 是 owned 台账，`outbox` 是发件箱，`registry` 是注册表，`audit` 是 exec_log | api、domain、port、fault、app/module、app/journal、app/event |
 | L4.2 分派 | `app/dispatch` | 解码 → 载入资源 → `Decide` → exec_log 意图 → 处理 → exec_log 结果；账号请求的授权结论来自 CTL（`acting.grant`） | api、domain、port、fault、app/module |
@@ -208,12 +208,19 @@ app/dispatch.Handle（守护进程）
 | `control/app/reconcile`（CTL） | `reconcile.*` | ctl.db reconcile_drift |
 | `app/monitor` | `monitor.items`、`monitor.scan`、`monitor.check` | fs_items、fs_scans（扫描报告经 `fs.scanned` 交给 CTL） |
 | `control/app/monitor`（CTL） | `monitor.findings` | ctl.db monitor_findings |
-| `control/app/notify`（CTL） | `notify.*` | ctl.db notifications、notification_reads、notification_deliveries |
+| `control/app/notify`（CTL） | `notify.*` | ctl.db notifications、notification_events、notification_reads、notification_deliveries |
 | `control/app/account`（CTL） | `user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（CTL） | `sshkey.*` | ctl.db sshkeys |
-| `control/app/secret`（CTL） | `secret.*` | ctl.db secrets、secret_versions、secret_bindings |
+| `control/app/secret`（CTL） | `secret.*` | ctl.db secrets、secret_versions、secret_bindings、secret_redeliveries |
 | `control/app/sshd`（CTL） | `sshd.*`（守护进程 `app/sshd` 只执行 sshd 片段） | — |
-| `app/system` | `system.health`、`system.events`、`system.link.*`、`system.ctl.restart`、`apt.install` | — |
+| `control/app/gateway`（CTL） | `gateway.*` | ctl.db gateway_sites |
+| `control/app/cert`（CTL） | `cert.*` | ctl.db certs、acme_accounts |
+| `control/app/events`、`control/app/feed`（CTL） | `system.events` | ctl.db event_stream、event_cursor |
+| `app/system` | `system.health`、`system.link.*`、`system.ctl.*`、`system.remote.*`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | — |
+| `app/plan` | `plan.apply`、`plan.query` | operations（经 journal） |
+| `app/observe` | `state.*`（除 `state.owned`、`state.sshd`） | — |
+| `app/owned` | `state.owned` | owned |
+| `app/outbox` | `events.fetch`、`events.ack` | events（发件箱） |
 | `app/audit` | `audit.exec.*` | exec_log |
 | `control/app/audit`（CTL） | `audit.authz.*` | ctl.db audit |
 
@@ -231,16 +238,16 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 4. 横切约定
 
-- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
+- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、NotInstalled、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
 - **时间**一律注入 `clock.Clock`；只有 `primitive/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
 - **ID** 一律来自 `ids.IDs`（`New()` 时间有序的 ID，`Token()`、`Secret()` 256 位随机值）；只有 `primitive/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `ids.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
 - **配置**：`/etc/airctl/config.json` 必须是单个 JSON 对象；空文件、未知字段、重复字段、尾随数据、缺少必填字段（`root`、`ops_user`、`ops_group`、`unit_dir`、`sshd_config_dir`、`sshd`、`ssh_unit`、`apt_get`、`socket`）、类型或取值错误一律拒绝启动，错误一次列出全部问题并写明字段（`app/install.ParseConfig`）；文件必须是 root:root、组和他人无权限（0600 或 0400），否则拒绝启动（`LoadConfig`），因为它决定哪些服务能以 root 运行（`privileged_services`，见 daemon-spi 7.3）。
 - **通用小工具**：不建 `common`/`utils` 包。切片与映射操作一律用标准库 `slices`、`maps`；"路径是否在目录之下"只有 `validate.Within` 一个实现，领域、用例与适配器共用；文件系统路径操作在 `primitive/fsx`。
-- **国际化**：L0 `internal/i18n` 是唯一的消息目录（嵌入 `catalog/en.json`、`catalog/zh-CN.json`，扁平键值，`{name}` 命名占位符，只用标准库）。键空间：`err.*`（每个 `api.Code` 一条，`Code.MessageKey()`）、`cli.*`（命令帮助按命令路径 `cli.cmd.airctl.<路径>`、确认提示、通知计数）、`notify.<topic>`（通知标题，占位符 `{subject}`）、`web.*`。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为"本地化标题（`AIR-*` 码）：守护进程的详情"。本地页面经 `GET /api/i18n/{lang}` 取同一目录渲染通知标题。测试保证每个键在每种语言都有、占位符一致、每个命令与每个错误码都有文案。
+- **国际化**：L0 `internal/i18n` 是唯一的消息目录（嵌入 `catalog/en.json`、`catalog/zh-CN.json`，扁平键值，`{name}` 命名占位符，只用标准库）。键空间：`err.*`（每个 `api.Code` 一条，`Code.MessageKey()`）、`cli.*`（命令帮助按命令路径 `cli.cmd.airctl.<路径>`、确认提示、通知计数）、`notify.<topic>`（通知标题，占位符 `{subject}`）、`web.*`。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为"本地化标题（`AIR-*` 码）：服务给的详情"。本地页面经 `GET /api/i18n/{lang}` 取同一目录渲染通知标题。测试保证每个键在每种语言都有、占位符一致、每个命令与每个错误码都有文案。
 - **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`host/systemd` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
-- **后台循环**由 `wiring.Scheduler` 启动：exec_log 同步到 journald（每 10 秒）、unit 信号转发、reconcile、monitor、通知清理。它们的写动作以内部主体经分派器发出。
+- **后台循环**：守护进程的 `wiring.Scheduler` 启动 exec_log 同步到 journald（每 10 秒）、unit 信号转发、owned 扫描、monitor 扫描；CTL 服务启动事件读取、reconcile、密钥重投递、证书续期、通知清理。CTL 的写动作以内部主体经 `Dispatch` 发出，和普通请求一样授权与审计。
 
 ---
 
@@ -250,7 +257,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 - **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库只有 `revision`（CAS 用），不做 spec 历史。
 - **依赖强制**：`depends_on` 只存储、校验格式、展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
 - **告警**：不做阈值、不做升级、不做外发；通知模块只是收件箱。
-- **email**：`channel/email` 只有接口槽和配置结构，启用即报 `AIR-UNSUPPORTED`。
+- **email**：`control/adapter/channel/email` 只有通道槽，在 CTL 配置里启用即拒绝启动。
 - 继续不做：HTTP 特权服务端（守护进程只有 unix socket；§10 的指标端口只读、只听回环，不是特权服务端）、分布式（多机只做接口预留）、OTel、自建 vault、GitOps。Prometheus 文本指标在规划里（§10、`modules.md` §11）。
 
 ---
@@ -270,7 +277,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 1. **通知前端形态**：通知在 CLI（`airctl notify …`）和经 CTL 服务的网页控制台里读写；网页只由 CTL 服务提供。
 2. **nohup 后端能力**：默认只观测（登记 + 进程/端口/路径监管），不负责启停；如需启停，另行设计（需要 pidfd、降权、日志去向）。
-3. **"普通服务"由谁操作**：默认 admin + `ops` 组授权；是否保留"任何本地用户都能启停普通服务"。
+3. **"普通服务"由谁操作**：默认只有 admin；管理员可以用自定义角色（service-op 规则，可限 `plain_only`）委托给其他账号。
 4. **komari-agent 专用账号的影响**：面板终端以 `komari-agent`（nologin）身份运行，没有登录用户的终端能力。
 5. **ops sudoers 规则**：不装。
 6. **手动 `service.backup`**：保留（一个 op 和一条 CLI 命令）。

@@ -33,7 +33,7 @@ import (
 //     (machine.CheckGatewayDropIn), on top of that base, and enables the
 //     unit.
 //   - gateway.base also writes the file the gateway starts from: the
-//     fixed global block only (Runtime.Startup), no site.
+//     fixed global block only (Proxy.Startup), no site.
 //   - proxy.apply stores the site blocks in the daemon's state (no
 //     secret), places the certificates they reference and loads them
 //     (Placement); a gateway that is not running is started first. A
@@ -53,7 +53,7 @@ import (
 //     places them again from the sealed files).
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
-	Runtime   spi.Proxy
+	Proxy     spi.Proxy
 	Placement *Placement
 	Files     spi.Files
 	UnitFiles spi.UnitFiles
@@ -231,19 +231,19 @@ func (g *Gateway) baseRemove(ctx context.Context, op *journal.Op) ([]machine.Own
 	if err != nil {
 		return nil, err
 	}
-	restoreStartup, err := op.BackupFile(g.Runtime.ConfigPath())
+	restoreStartup, err := op.BackupFile(g.Proxy.ConfigPath())
 	if err != nil {
 		return nil, err
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreStartup); err != nil {
 		return nil, err
 	}
-	for _, f := range []string{file, g.Runtime.ConfigPath()} {
+	for _, f := range []string{file, g.Proxy.ConfigPath()} {
 		if err := g.Files.Remove(f); err != nil && !notExist(err) {
 			return nil, err
 		}
 	}
-	return []machine.Owned{machine.Removed(machine.KindBaseUnit, file), machine.Removed(machine.KindProxyConfig, g.Runtime.ConfigPath())}, g.Units.DaemonReload(ctx)
+	return []machine.Owned{machine.Removed(machine.KindBaseUnit, file), machine.Removed(machine.KindProxyConfig, g.Proxy.ConfigPath())}, g.Units.DaemonReload(ctx)
 }
 
 // After is the restart of a gateway.restart step, run once the receipt is
@@ -375,18 +375,18 @@ func (g *Gateway) base(ctx context.Context, op *journal.Op) ([]machine.Owned, er
 	if err := g.Files.WriteFile(file, text, 0o644, 0, 0); err != nil {
 		return nil, err
 	}
-	startup := g.Runtime.Startup()
-	restoreStartup, err := op.BackupFile(g.Runtime.ConfigPath())
+	startup := g.Proxy.Startup()
+	restoreStartup, err := op.BackupFile(g.Proxy.ConfigPath())
 	if err != nil {
 		return nil, err
 	}
 	if err := op.Undo(ctx, restoreStartup); err != nil {
 		return nil, err
 	}
-	if err := g.Runtime.Install(startup); err != nil {
+	if err := g.Proxy.Install(startup); err != nil {
 		return nil, err
 	}
-	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text), machine.Wrote(machine.KindProxyConfig, g.Runtime.ConfigPath(), "", startup)}, g.Units.DaemonReload(ctx)
+	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text), machine.Wrote(machine.KindProxyConfig, g.Proxy.ConfigPath(), "", startup)}, g.Units.DaemonReload(ctx)
 }
 
 // dropIn writes the hardening drop-in on top of the daemon's base unit,
@@ -523,7 +523,7 @@ func (g *Gateway) ready(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, gatewayReady)
 	defer cancel()
 	for {
-		err := g.Runtime.Validate(ctx, g.Runtime.Startup())
+		err := g.Proxy.Validate(ctx, g.Proxy.Startup())
 		if err == nil || fault.KindOf(err) != fault.Unit {
 			return err
 		}

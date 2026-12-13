@@ -256,7 +256,7 @@ func (w *World) start() {
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
-		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files, CertMarker: machine.GatewayCertMarker},
+		Proxy:              &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files, CertMarker: machine.GatewayCertMarker},
 		Gateway:            &machine.Gateway{Unit: GatewayUnit, Program: GatewayProgram, Config: GatewayConfig, AdminSocket: "/run/caddy/admin.sock", User: GatewayUser},
 		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA,
 	})

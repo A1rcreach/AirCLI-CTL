@@ -92,12 +92,12 @@ type Deps struct {
 	MasterKeyDropIn string
 	// DaemonUnit is the daemon's own unit; plans may not touch it.
 	DaemonUnit string
-	// GatewayRuntime is the gateway program's admin API and Gateway the
+	// Proxy is the gateway program's admin API and Gateway the
 	// gateway as the daemon runs it, from its configuration (both nil:
 	// the gateway is not configured and its intents are refused). Its unit
 	// is the daemon's own kind: generic plans may not touch it.
-	GatewayRuntime spi.Proxy
-	Gateway        *machine.Gateway
+	Proxy   spi.Proxy
+	Gateway *machine.Gateway
 }
 
 // App is the composed application.
@@ -133,7 +133,7 @@ func Build(d Deps) (*App, error) {
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
 	var placement *plan.Placement
 	if d.Gateway != nil {
-		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log,
+		placement = &plan.Placement{Spec: d.Gateway, Proxy: d.Proxy, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log,
 			Events: bus.For("gateway"), Notify: notices{bus.For("notify")}}
 		siteCerts.Gateway = placement
 	}
@@ -174,7 +174,7 @@ func Build(d Deps) (*App, error) {
 				Journal: journal.NewScope(j, func(tx port.Tx) port.OwnedRepo { return tx }), Files: d.Files}
 		}},
 		{plan.Contract, func(r *registry) any {
-			gateway := &plan.Gateway{Spec: d.Gateway, Runtime: d.GatewayRuntime, Placement: placement, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
+			gateway := &plan.Gateway{Spec: d.Gateway, Proxy: d.Proxy, Placement: placement, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
 				Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), OpsUser: d.OpsUser, Env: env(plan.Contract, r)}
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway))},

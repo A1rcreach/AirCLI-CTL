@@ -39,16 +39,7 @@ var allow = func() map[string][]string {
 // deleted by the phase named in its comment; the list must end empty.
 var transitional = map[string][]string{}
 
-// backendOnly are the service use cases: they reach runtimes only
-// through spi.Backend, never through units or unit files directly.
-var backendOnly = map[string]bool{"internal/app/service": true}
-
 // readOnly packages may not reference ports that change the host.
-// unitPorts are the systemd ports that drive units or their files; a
-// backendOnly package goes through spi.Backend instead (it may still
-// observe host units through port.UnitObserver).
-var unitPorts = map[string]bool{"Units": true, "UnitControl": true, "TransientRunner": true, "UnitFiles": true}
-
 var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends", "Files", "Accounts", "Dropped", "KeyGen", "Creds", "Sshd", "UnitFiles", "UnitControl", "TransientRunner", "Units", "UserAdmin", "GroupAdmin", "Sudoers"}}
 
 // thirdParty restricts third-party (and x/sys) imports to the packages
@@ -321,9 +312,6 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
 				add("clock", "time."+x.Sel.Name+" reads the clock; inject clock.Clock (only internal/primitive/clock calls time.Now)")
-			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && unitPorts[x.Sel.Name] && backendOnly[pkg] {
-				add("backend", pkg+" drives services only through spi.Backend, not spi."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
 				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)

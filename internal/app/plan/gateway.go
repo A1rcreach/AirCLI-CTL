@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -254,8 +253,7 @@ func (g *Gateway) After(s api.Step, opID string) (func(ctx context.Context), boo
 	}
 	switch s.Intent {
 	case api.IntentGatewayRestart:
-		r := module.SelfRestart{Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed"}
-		return r.After(g.Env, opID), true
+		return g.restart().After(opID), true
 	case api.IntentGatewayUninstall:
 		return func(ctx context.Context) { g.uninstall(ctx, opID) }, true
 	}
@@ -267,7 +265,7 @@ func (g *Gateway) Outcomes(s api.Step) []string {
 	if s.Intent == api.IntentGatewayUninstall {
 		return []string{api.EventGatewayUninstalled, api.EventGatewayUninstallFailed}
 	}
-	return []string{"gateway.restarted", "gateway.restart_failed"}
+	return g.restart().Outcomes(nil)
 }
 
 // Interrupted reports a restart or an uninstall a crash stopped after
@@ -275,22 +273,27 @@ func (g *Gateway) Outcomes(s api.Step) []string {
 // or recovery rolled it back, or it committed and only its report was
 // lost. A failure notifies the administrators like any other.
 func (g *Gateway) Interrupted(ctx context.Context, s api.Step, opID, work string) {
+	if s.Intent != api.IntentGatewayUninstall {
+		g.restart().Interrupted(ctx, nil, opID)
+		return
+	}
 	unit := g.Spec.Unit
-	failed, title, what := "gateway.restart_failed", "gateway restart failed", "restart"
-	if s.Intent == api.IntentGatewayUninstall {
-		if work == journal.Committed {
-			g.Env.Events.Publish(ctx, api.EventGatewayUninstalled, unit, opID)
-			return
-		}
-		failed, title, what = api.EventGatewayUninstallFailed, "gateway uninstall failed", "uninstall"
+	if work == journal.Committed {
+		g.Env.Events.Publish(ctx, api.EventGatewayUninstalled, unit, opID)
+		return
 	}
 	why := "the daemon stopped before carrying it out; nothing was changed"
 	if work != "" {
 		why = "the daemon stopped while carrying it out; it was rolled back, nothing was changed"
 	}
-	g.Env.Events.Publish(ctx, event.Kind(failed), unit, opID)
-	g.Env.Notify(ctx, notify.Draft{Topic: failed, Severity: notify.Error, Subject: unit, Title: title,
-		Audience: notify.Audience{Kind: notify.Admins}, Body: what + " of " + unit + " (operation " + opID + "): " + why})
+	g.Env.Events.Publish(ctx, api.EventGatewayUninstallFailed, unit, opID)
+	g.Env.Notify(ctx, notify.Draft{Topic: api.EventGatewayUninstallFailed, Severity: notify.Error, Subject: unit, Title: "gateway uninstall failed",
+		Audience: notify.Audience{Kind: notify.Admins}, Body: "uninstall of " + unit + " (operation " + opID + "): " + why})
+}
+
+// restart is the gateway's receipt-first restart.
+func (g *Gateway) restart() module.SelfRestart {
+	return module.SelfRestart{Env: g.Env, Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed", Retry: "airctl gateway restart"}
 }
 
 // uninstall runs the uninstall a receipt promised as one plan keyed by

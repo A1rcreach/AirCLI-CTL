@@ -780,25 +780,32 @@ func gatewayWhole(t *testing.T) {
 }
 
 // TestCR_CrashAfterReceipt: the daemon dies after the receipt of a
-// gateway uninstall or restart is out and before the work runs. Recovery
-// settles the open work: the gateway is whole (the restart left the main
-// process alone), the failure event names the receipt's operation and the
+// gateway uninstall or restart or of a CTL service restart is out and
+// before the work runs. Recovery settles the open work: the gateway is
+// whole, a restarted unit kept its main process, the failure event names the receipt's operation and the
 // administrators get one notification saying the daemon stopped before
 // carrying it out; another daemon start reports nothing again.
 func TestCR_CrashAfterReceipt(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
 	waitDaemon(t)
-	for _, c := range []struct{ cmd, failed string }{
-		{"uninstall", api.EventGatewayUninstallFailed},
-		{"restart", "gateway.restart_failed"},
+	for _, c := range []struct {
+		name, user string
+		args       []string
+		op         api.Op
+		unit       string
+		failed     string
+	}{
+		{"gateway-uninstall", "adm1", []string{"gateway", "uninstall"}, api.OpPlanApply, gwUnit, api.EventGatewayUninstallFailed},
+		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, "gateway.restart_failed"},
+		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, "ctl.restart_failed"},
 	} {
-		t.Run(c.cmd, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			gatewayRunning(t)
-			before := mainPID(t, gwUnit)
-			if err := os.WriteFile(crashFile, []byte(string(api.OpPlanApply)+":"+plan.AfterReceipt), 0o644); err != nil {
+			before := mainPID(t, c.unit)
+			if err := os.WriteFile(crashFile, []byte(string(c.op)+":"+module.AfterReceipt), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			r := decode[api.Receipt](t, ok(t, "adm1", "gateway", c.cmd, "--yes"))
+			r := decode[api.Receipt](t, ok(t, c.user, append(c.args, "--yes")...))
 			for i := 0; exists(crashFile); i++ {
 				if i == 100 {
 					_ = os.Remove(crashFile)
@@ -842,8 +849,8 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 				t.Fatalf("work plans after the crash: %d %v", n, err)
 			}
 			gatewayWhole(t)
-			if pid := mainPID(t, gwUnit); pid != before {
-				t.Errorf("gateway main pid %d, was %d", pid, before)
+			if pid := mainPID(t, c.unit); pid != before {
+				t.Errorf("%s main pid %d, was %d", c.unit, pid, before)
 			}
 			// another start settles nothing again
 			if _, err := units(t).Restart(context.Background(), "airctld.service"); err != nil {

@@ -72,10 +72,7 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, k.Owned.Record(wrote...)); err != nil {
-		return fail(err)
-	}
-	return m.restartAfter(op.ID(), unit, "next master key sealed; "+unit+" restarts after this reply and reseals its records"), nil
+	return m.restartReceipt(c, op, "next master key sealed; "+unit+" restarts after this reply and reseals its records", k.Owned.Record(wrote...))
 }
 
 // ctlRekeyPromote makes the next key the current one: its ciphertext
@@ -131,10 +128,8 @@ func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, k.Owned.Record(machine.Wrote(machine.KindCredFile, k.Current, "", next), machine.Removed(machine.KindCredFile, k.Next))); err != nil {
-		return fail(err)
-	}
-	return m.restartAfter(op.ID(), unit, "next master key made current; "+unit+" restarts after this reply"), nil
+	return m.restartReceipt(c, op, "next master key made current; "+unit+" restarts after this reply",
+		k.Owned.Record(machine.Wrote(machine.KindCredFile, k.Current, "", next), machine.Removed(machine.KindCredFile, k.Next)))
 }
 
 // writeDropIn replaces the CTL unit's master key drop-in and reloads
@@ -154,11 +149,34 @@ func (m *Module) writeDropIn(ctx context.Context, op *journal.Op, text string) e
 	return m.CTL.Units.DaemonReload(ctx)
 }
 
-// restartAfter is the receipt of op with the CTL service's restart
-// following it.
-func (m *Module) restartAfter(opID, unit, msg string) module.Receipt {
-	restart := module.SelfRestart{Units: m.CTL.Units, Unit: unit, Event: "ctl", Title: "CTL service restart failed"}
-	return module.Receipt{Result: api.Receipt{OpID: opID, Unit: unit, Message: msg}, Then: restart.After(m.Env, opID)}
+// restartReceipt commits op as the receipt of the CTL service's restart,
+// which follows the reply. The promise of the restart opens first: a
+// crash after the receipt and before the restart is reported at recovery
+// (ctl.restart_failed and a notification); the CTL service keeps running
+// as it was and an administrator restarts it.
+func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, changes ...journal.Change) (any, error) {
+	unit := m.CTL.Unit
+	promise, err := module.Promise(c.Ctx, m.Journal, op, Owner, unit, c.Subject.UID, unit)
+	if err != nil {
+		return nil, op.Abort(c.Ctx, err)
+	}
+	if err := op.Commit(c.Ctx, changes...); err != nil {
+		_ = promise.Abort(c.Ctx, err)
+		return nil, op.Abort(c.Ctx, err)
+	}
+	return module.Receipt{Result: api.Receipt{OpID: op.ID(), Unit: unit, Message: msg},
+		Then: module.Keep(promise, op.Record().Type, m.restart().After(op.ID()))}, nil
+}
+
+// Owner names the system module as the owner of the CTL service restarts
+// its receipts promise (module.Promise).
+const Owner = "system"
+
+// Promised settles the CTL service restarts receipts promised.
+func (m *Module) Promised() module.Promised { return m.restart() }
+
+func (m *Module) restart() module.SelfRestart {
+	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Event: "ctl", Title: "CTL service restart failed", Retry: "airctl system ctl restart"}
 }
 
 // RegisterCompensators registers the daemon-reload that follows a

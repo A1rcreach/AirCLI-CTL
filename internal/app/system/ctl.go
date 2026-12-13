@@ -32,8 +32,5 @@ func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	if err := op.Commit(c.Ctx); err != nil {
-		return nil, op.Abort(c.Ctx, err)
-	}
-	return m.restartAfter(op.ID(), unit, "receipt recorded; "+unit+" restarts after this reply"), nil
+	return m.restartReceipt(c, op, "receipt recorded; "+unit+" restarts after this reply")
 }

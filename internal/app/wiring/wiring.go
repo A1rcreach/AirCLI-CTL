@@ -173,7 +173,7 @@ func Build(d Deps) (*App, error) {
 		{plan.Contract, func(r *registry) any {
 			gateway := &plan.Gateway{Spec: d.Gateway, Runtime: d.GatewayRuntime, Placement: placement, Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Directory: d.Accounts,
 				Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), OpsUser: d.OpsUser, Env: env(plan.Contract, r)}
-			m := &plan.Module{Env: env(plan.Contract, r), Log: bus, Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
+			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway))},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
@@ -221,8 +221,10 @@ func Build(d Deps) (*App, error) {
 	// and the key's fingerprint) and changes no file: a crash leaves
 	// nothing to undo
 	j.Recoverer(string(api.OpSystemCertKeygen), journal.Recoverer{})
-	// the work a receipt promised (gateway restart and uninstall)
-	j.Recoverer(plan.AfterType, built["plan"].(*plan.Module).AfterRecoverer())
+	// the work a receipt promised (gateway restart and uninstall, the CTL
+	// service's restart)
+	j.Recoverer(module.PromiseType, module.Promises{Journal: journal.NewScope(j, nothing), Log: bus,
+		Owners: map[string]module.Promised{plan.Owner: built["plan"].(*plan.Module).Promised(), system.Owner: built["system"].(*system.Module).Promised()}}.Recoverer())
 	for _, p := range parts {
 		v := built[p.contract.Module]
 		if c, ok := v.(compensating); ok {

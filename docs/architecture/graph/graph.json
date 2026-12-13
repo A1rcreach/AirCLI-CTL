@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19695
+      "loc": 19813
     },
     {
       "level": 5,
@@ -979,7 +979,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 263,
+      "loc": 396,
       "testLoc": 22,
       "files": [
         {
@@ -995,12 +995,16 @@
           "loc": 52
         },
         {
+          "name": "promise.go",
+          "loc": 112
+        },
+        {
           "name": "request.go",
           "loc": 42
         },
         {
           "name": "restart.go",
-          "loc": 44
+          "loc": 65
         }
       ],
       "imports": 8,
@@ -1121,7 +1125,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3685,
+      "loc": 3653,
       "testLoc": 96,
       "files": [
         {
@@ -1134,7 +1138,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 555
+          "loc": 558
         },
         {
           "name": "hosts.go",
@@ -1158,7 +1162,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 354
+          "loc": 319
         },
         {
           "name": "secrets.go",
@@ -1235,16 +1239,16 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 563,
+      "loc": 578,
       "testLoc": 0,
       "files": [
         {
           "name": "ctl.go",
-          "loc": 39
+          "loc": 36
         },
         {
           "name": "rekey.go",
-          "loc": 168
+          "loc": 186
         },
         {
           "name": "system.go",
@@ -1265,7 +1269,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 629,
+      "loc": 631,
       "testLoc": 258,
       "files": [
         {
@@ -1278,7 +1282,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 418
+          "loc": 420
         }
       ],
       "imports": 20,
@@ -5716,7 +5720,7 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 47623,
+    "loc": 47741,
     "testLoc": 16558,
     "edges": 525,
     "violations": 0,

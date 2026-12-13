@@ -3,9 +3,7 @@ package caddy
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -325,6 +324,5 @@ func (r *Runtime) leaf(ctx context.Context, host string) (string, error) {
 	if len(st.PeerCertificates) == 0 {
 		return "", fmt.Errorf("TLS handshake with %s (SNI %s): no certificate", r.TLSAddr, host)
 	}
-	h := sha256.Sum256(st.PeerCertificates[0].Raw)
-	return hex.EncodeToString(h[:]), nil
+	return sha256hex.Sum(st.PeerCertificates[0].Raw), nil
 }

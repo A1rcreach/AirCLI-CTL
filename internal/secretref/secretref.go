@@ -4,7 +4,6 @@
 package secretref
 
 import (
-	"fmt"
 	"path"
 	"regexp"
 	"strconv"
@@ -25,7 +24,7 @@ type Ref struct{ Name string }
 // pasted by mistake must not be echoed).
 func Parse(s string) (Ref, error) {
 	if !strings.HasPrefix(s, scheme) {
-		return Ref{}, &validate.Error{Msg: "a secret reference has the form " + scheme + "<name>"}
+		return Ref{}, validate.Invalid("a secret reference has the form %s<name>", scheme)
 	}
 	r := Ref{Name: strings.TrimPrefix(s, scheme)}
 	if err := ValidName(r.Name); err != nil {
@@ -38,7 +37,7 @@ func Parse(s string) (Ref, error) {
 // followed by one "/" and a second such segment.
 func ValidName(name string) error {
 	if !nameRe.MatchString(name) || strings.Contains(name, "..") {
-		return &validate.Error{Msg: fmt.Sprintf("invalid secret name (lowercase letters, digits, . _ -, at most one /; %d characters given)", len(name))}
+		return validate.Invalid("invalid secret name (lowercase letters, digits, . _ -, at most one /; %d characters given)", len(name))
 	}
 	return nil
 }

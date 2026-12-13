@@ -63,11 +63,11 @@ var replayFixtures = map[string]struct {
 			return out
 		},
 	},
-	"notify.draft": {
+	"notify.drafted": {
 		publish: func(w *World) {
 			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warn", "title": "replayed draft",
 				"audience": map[string]string{"kind": "admins"}, "dedupe_key": "replay:1"})
-			w.App.Scheduler.Events.Publish(context.Background(), "notify.draft", "replay", string(d))
+			w.App.Scheduler.Events.Publish(context.Background(), "notify.drafted", "replay", string(d))
 		},
 		snapshot: func(t *testing.T, w *World) string {
 			var res api.NotifyListResult

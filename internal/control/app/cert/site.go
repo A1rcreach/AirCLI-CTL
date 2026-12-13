@@ -2,9 +2,7 @@ package cert
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -17,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Repo is the site certificates' view of a transaction: their records
@@ -264,7 +263,6 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 	if err := api.CheckCertDomains(leaf.DNSNames); err != nil {
 		return dcert.Cert{}, fault.New(fault.Invalid, "the leaf certificate's names: %v", err)
 	}
-	fp := sha256.Sum256(leaf.Raw)
 	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
-		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: hex.EncodeToString(fp[:]), Chain: chain}, nil
+		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: sha256hex.Sum(leaf.Raw), Chain: chain}, nil
 }

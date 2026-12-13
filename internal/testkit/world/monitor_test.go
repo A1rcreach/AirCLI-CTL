@@ -104,7 +104,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	for i := 0; i < 9; i++ {
 		scan(t, w)
 	}
-	if n := countEvents(t, w, "monitor.finding", Root+"/server/b"); n != 1 {
+	if n := countEvents(t, w, "monitor.finding_raised", Root+"/server/b"); n != 1 {
 		t.Fatalf("finding announced %d times over 10 scans", n)
 	}
 	// report only: the filesystem and the accounts are untouched, and the

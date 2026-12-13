@@ -7,8 +7,6 @@ package dispatch
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -19,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Auditor appends audit records.
@@ -90,8 +89,7 @@ func requestHash(op api.Op, raw json.RawMessage, params any) string {
 		}
 		b, _ = json.Marshal(map[string]any{"op": op, "params": r})
 	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(b)
 }
 
 // Dispatch handles one request and sends its responses (several for a

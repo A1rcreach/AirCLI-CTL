@@ -10,8 +10,6 @@ package install
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +25,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -163,7 +162,6 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(in.Binary)
 
 	// 1. snapshot everything about to change (the state directory must
 	// exist to hold it)
@@ -198,7 +196,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.Files.WriteFile(bin, in.Binary, 0o755, 0, 0); err != nil {
 		return m, err
 	}
-	in.say("binary %s sha256 %s", bin, hex.EncodeToString(sum[:]))
+	in.say("binary %s sha256 %s", bin, sha256hex.Sum(in.Binary))
 	if err := in.Files.Symlink(bin, BinLink); err != nil {
 		return m, err
 	}

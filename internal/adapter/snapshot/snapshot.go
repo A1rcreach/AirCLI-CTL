@@ -5,8 +5,6 @@ package snapshot
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // metaOf stats p (never following it) and captures its content.
@@ -54,8 +53,7 @@ func capture(p string) (port.SnapshotEntry, []byte, error) {
 		if err != nil {
 			return e, nil, err
 		}
-		sum := sha256.Sum256(b)
-		e.SHA256 = hex.EncodeToString(sum[:])
+		e.SHA256 = sha256hex.Sum(b)
 		return e, b, nil
 	}
 	return e, nil, fmt.Errorf("%s: unsupported file type %o", p, st.Mode&fsx.TypeMask)
@@ -186,8 +184,7 @@ func (s *Store) blob(m *port.Manifest, sum string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	got := sha256.Sum256(b)
-	if hex.EncodeToString(got[:]) != sum {
+	if sha256hex.Sum(b) != sum {
 		return nil, fmt.Errorf("snapshot %s: blob %s is corrupted", m.ID, sum)
 	}
 	return b, nil

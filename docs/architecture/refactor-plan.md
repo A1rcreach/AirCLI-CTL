@@ -69,14 +69,14 @@
 |---|---|---|
 | `meta` | 保留（内容重写） | 库结构标识、机器 ID、链路 CA 公开证书指纹 |
 | `operations` | 保留 | 机器操作日志：计划、撤销步骤、状态；启动时恢复 |
-| `owned` | **新增** | 受管机器对象：`kind`（`dropin`、`base-unit`、`file`、`cred-file`、`cert-file`、`proxy-config`、`sshd-fragment`、`ssh-segment`、`host-user`、`host-group`、`sudoers`）、`path`、`service`、期望摘要、渲染内容、偏差状态与发现时间 |
+| `owned` | **新增** | 受管机器对象：`kind`（`dropin`、`base-unit`、`cred-file`、`cert-file`、`proxy-config`、`sshd-fragment`、`host-user`、`host-group`）、`path`、`service`、期望摘要、渲染内容、偏差状态与发现时间 |
 | `services` | 保留，瘦身 | `name`、`backend`（`systemd`/`nohup`）、unit 名或 pidfile、`origin`（收编 `adopted` / 托管 `managed`）、已应用版本号（CTL 服务给的 `revision`，守护进程不解释） |
 | `exec_log` | **新增**（取代守护进程侧的 `audit`） | 每个意图先写后执行，哈希链，写不进就拒绝；链头定期经 SPI `Anchor` 写进 journald |
 | `events` | 保留，改为发件箱 | 操作提交、unit 状态变化、owned 偏差、扫描变化；CTL 服务带游标来取，确认后游标前移 |
 | `fs_items` | 由 `monitor_items` 改名 | 文件系统扫描快照条目 |
 | `fs_scans` | 由 `monitor_scans` 改名 | 扫描记录 |
 
-不存在的东西：没有 `originals` 表（厂商 unit 从不改动，见第 6 章）；`authorized_keys` 用带标记的托管块（owned `ssh-segment`），不存整份文件；链路 CA 是文件，不进库。
+不存在的东西：没有 `originals` 表（厂商 unit 从不改动，见第 6 章）；`authorized_keys` 用带标记的托管块，不存整份文件；链路 CA 是文件，不进库。
 
 ### 2.2 现有 28 张表逐一归属
 
@@ -734,7 +734,7 @@ flowchart TD
 - `monitor_items` / `monitor_scans` 改名 `fs_items` / `fs_scans`。
 - `monitor_findings` 上移到 ctl.db，由新的 `control/app/monitor` 持有；守护进程的 `PutFinding`、`ResolveFindings`、`ListFindings`、`port.StoredFinding`、`monitor.findings` 操作删除。
 - 交接方式：守护进程每次扫描后发发件箱事件 `fs.scanned`（全部去重后的 finding + `resolve_before`），CTL 的 feed 处理器写库、解决、通知。选事件而不是新的链路读操作：feed 已有游标、至少一次投递和重放检查（`TestFeedHandlersIdempotent` 加了 fs.scanned 夹具），扫描顺序就是事件顺序，不需要新的轮询或新的状态接口。没有新意图：扫描只写守护进程自己的表，不改机器。
-- 新 finding 的通知先于写库，按“事件键 + finding 键”去重；写库用扫描自己的时间。所以任一点崩溃后重放都恰好一条通知、同样的记录。`monitor.scan` 的结果去掉 `new`（守护进程已不知道哪些是新的）；`monitor.finding` 事件改由 CTL 发。
+- 新 finding 的通知先于写库，按“事件键 + finding 键”去重；写库用扫描自己的时间。所以任一点崩溃后重放都恰好一条通知、同样的记录。`monitor.scan` 的结果去掉 `new`（守护进程已不知道哪些是新的）；`monitor.finding_raised` 事件改由 CTL 发。
 - 崩溃覆盖：CTL 侧 `TestCR_CTLMonitorCrash`（ctl.monitor before/after）。CTL 崩溃点抽到 `control/app/module.Crashpoint`，plan 与 monitor 共用。
 - 仍留在守护进程、随后续任务处理：条目的业务归类（`category`、`service` 列）依赖守护进程 `services` 里的监控范围，随 services 瘦身一起搬到 CTL。
 

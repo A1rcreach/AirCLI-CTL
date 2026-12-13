@@ -1,8 +1,6 @@
 package service
 
 import (
-	"fmt"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -55,19 +53,19 @@ func (d Desired) Validate(origin Origin) error {
 	case d.State == RunRunning || d.State == RunStopped:
 	case d.State == "" && origin == OriginRegistered:
 	default:
-		return &validate.Error{Msg: fmt.Sprintf("invalid desired state %q (running|stopped)", d.State)}
+		return validate.Invalid("invalid desired state %q (running|stopped)", d.State)
 	}
 	if d.Enabled == nil && origin != OriginRegistered {
-		return &validate.Error{Msg: "desired enabled must be set"}
+		return validate.Invalid("desired enabled must be set")
 	}
 	if !Policies[d.Policy] {
-		return &validate.Error{Msg: fmt.Sprintf("invalid policy %q (report|apply|auto)", d.Policy)}
+		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)
 	}
 	if origin == OriginRegistered && d.Policy != PolicyReport {
-		return &validate.Error{Msg: "registered services are never changed by airctl: policy must be report"}
+		return validate.Invalid("registered services are never changed by airctl: policy must be report")
 	}
 	if d.Policy == PolicyAuto && origin != OriginManaged {
-		return &validate.Error{Msg: "policy auto is only for services airctl renders itself (origin managed)"}
+		return validate.Invalid("policy auto is only for services airctl renders itself (origin managed)")
 	}
 	return nil
 }

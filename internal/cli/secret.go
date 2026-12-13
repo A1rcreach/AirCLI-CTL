@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -70,17 +71,10 @@ func (e *env) renderSecret(s api.SecretInfo) {
 	if s.Note != "" {
 		line("note", s.Note)
 	}
-	line("used by", or(strings.Join(s.Bindings, ", "), "-"))
+	line("used by", cmp.Or(strings.Join(s.Bindings, ", "), "-"))
 	for _, v := range s.Versions {
 		line("version "+strconv.Itoa(v.Version), v.State+" since "+time.Unix(v.CreatedAt, 0).Format(time.RFC3339))
 	}
-}
-
-func or(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
 }
 
 func (e *env) secretCmd() *cobra.Command {
@@ -123,7 +117,7 @@ func (e *env) secretCmd() *cobra.Command {
 			return e.call(api.OpSecretList, api.Empty{}, &r, func() {
 				var rows [][]string
 				for _, s := range r.Secrets {
-					rows = append(rows, []string{s.Name, strconv.Itoa(s.Current), or(strings.Join(s.Bindings, ","), "-"), s.Note})
+					rows = append(rows, []string{s.Name, strconv.Itoa(s.Current), cmp.Or(strings.Join(s.Bindings, ","), "-"), s.Note})
 				}
 				e.table("NAME\tVERSION\tUSED BY\tNOTE", rows)
 			})

@@ -30,7 +30,7 @@
 - `systemd-analyze verify FILE`：只看退出码；
 - `journalctl -u UNIT -o json --no-pager -n N`：逐行 JSON。
 
-JobRemoved 除了关联自己发起的作业，也按 unit 转发给 reconcile 的订阅者（`unit.job` 事件）。
+JobRemoved 除了关联自己发起的作业，也按 unit 转发给 reconcile 的订阅者（`unit.job_finished` 事件）。
 
 要点：先订阅 `JobRemoved` 再调用 `StartUnit`，按返回的 job 路径关联结果；`PropertiesChanged` 按单元对象路径精确匹配，不轮询。D-Bus 错误名映射为 `AIR-NOTFOUND`（`org.freedesktop.systemd1.NoSuchUnit`）、`AIR-DENIED`（`org.freedesktop.DBus.Error.AccessDenied`）、其余 `AIR-UNIT`。
 

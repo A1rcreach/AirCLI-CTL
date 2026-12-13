@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 func siteStep(intent api.Intent, name, expect string, payload any) api.Step {
@@ -108,14 +108,14 @@ func TestSiteCertIntents(t *testing.T) {
 		}
 	}
 	gen := signFor(t, csr.PublicKey, domains)
-	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-5", siteStep(api.IntentCertInstall, "www", machine.Digest([]byte(chain)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); err != nil {
+	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-5", siteStep(api.IntentCertInstall, "www", sha256hex.Sum([]byte(chain)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = x509.ParsePKCS8PrivateKey(w.Creds.Decrypt(rd(d + "key.cred")))
 	if !got.(*ecdsa.PrivateKey).Public().(*ecdsa.PublicKey).Equal(csr.PublicKey) || string(rd(d+"chain.pem")) != gen {
 		t.Fatal("the generated key is not the current one")
 	}
-	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-6", siteStep(api.IntentCertInstall, "www", machine.Digest([]byte(gen)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); Code(err) != api.CodeNotFound {
+	if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-6", siteStep(api.IntentCertInstall, "www", sha256hex.Sum([]byte(gen)), api.CertInstall{Chain: gen, Handle: kg.Handle})), nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("a second install of the same generated key: %v", err)
 	}
 	for i, bad := range []api.Step{

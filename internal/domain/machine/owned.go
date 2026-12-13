@@ -1,9 +1,6 @@
 package machine
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-)
+import "github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 // Kind is the type of a machine object the daemon owns.
 type Kind string
@@ -12,15 +9,12 @@ type Kind string
 const (
 	KindDropIn       Kind = "dropin"
 	KindBaseUnit     Kind = "base-unit"
-	KindFile         Kind = "file"
 	KindCredFile     Kind = "cred-file"
 	KindCertFile     Kind = "cert-file"
 	KindProxyConfig  Kind = "proxy-config"
 	KindSshdFragment Kind = "sshd-fragment"
-	KindSSHSegment   Kind = "ssh-segment"
 	KindHostUser     Kind = "host-user"
 	KindHostGroup    Kind = "host-group"
-	KindSudoers      Kind = "sudoers"
 )
 
 // Drift is how the machine differs from what the daemon last wrote.
@@ -47,12 +41,6 @@ type Owned struct {
 	Gone    bool
 }
 
-// Digest is the expected digest of content (sha256, hex).
-func Digest(content []byte) string {
-	s := sha256.Sum256(content)
-	return hex.EncodeToString(s[:])
-}
-
 // Secret reports whether objects of kind carry secret material (sealed
 // credentials, private keys): the ledger keeps only their digest, never
 // their content — neither plaintext nor ciphertext.
@@ -61,7 +49,7 @@ func (k Kind) Secret() bool { return k == KindCredFile || k == KindCertFile }
 // Wrote is the owned record of content written to path; the content of a
 // secret kind is not kept (only its digest).
 func Wrote(kind Kind, path, service string, content []byte) Owned {
-	o := Owned{Kind: kind, Path: path, Service: service, Digest: Digest(content), Content: content}
+	o := Owned{Kind: kind, Path: path, Service: service, Digest: sha256hex.Sum(content), Content: content}
 	if kind.Secret() {
 		o.Content = nil
 	}
@@ -77,7 +65,7 @@ func Judge(o Owned, actual []byte, exists bool) Drift {
 	switch {
 	case !exists:
 		return Missing
-	case Digest(actual) != o.Digest:
+	case sha256hex.Sum(actual) != o.Digest:
 		return Modified
 	}
 	return InSync

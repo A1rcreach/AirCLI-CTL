@@ -6,6 +6,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 func ownedOf(t *testing.T, w *World, path string) (api.OwnedItem, bool) {
@@ -41,7 +42,7 @@ func TestOwnedCommitSameTx(t *testing.T) {
 		t.Fatal(err)
 	}
 	it, ok := ownedOf(t, w, path)
-	if !ok || it.Kind != string(machine.KindDropIn) || it.Service != "planweb" || it.Digest != machine.Digest([]byte(goodDropIn)) || it.Drift != "" {
+	if !ok || it.Kind != string(machine.KindDropIn) || it.Service != "planweb" || it.Digest != sha256hex.Sum([]byte(goodDropIn)) || it.Drift != "" {
 		t.Fatalf("owned after commit: %+v (%v)", it, ok)
 	}
 	rm := api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Expect: current(w, "planweb.service")}

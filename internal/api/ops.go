@@ -391,7 +391,7 @@ type ServiceSpec struct {
 	Credentials []ServiceCredential `json:"credentials"`
 	Monitor     ServiceMonitor      `json:"monitor"`
 	Desired     DesiredState        `json:"desired"`
-	DependsOn   []string            `json:"depends_on"` // reserved: stored and shown, not enforced
+	DependsOn   []string            `json:"depends_on"` // a note: stored and shown, never enforced
 }
 
 type RunIdentity struct {

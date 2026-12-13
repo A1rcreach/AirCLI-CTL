@@ -54,7 +54,7 @@ func (m *Module) Run(ctx context.Context) {
 	}
 }
 
-// UnitEvent is the feed handler of the daemon's unit.state events: the
+// UnitEvent is the feed handler of the daemon's unit.state_changed events: the
 // gateway unit becoming active asks for a pass.
 func (m *Module) UnitEvent(ctx context.Context, e api.Event, _ string) error {
 	if e.Kind != api.EventUnitState || !strings.HasPrefix(e.Data, "active/") {

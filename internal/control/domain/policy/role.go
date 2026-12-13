@@ -1,12 +1,12 @@
 package policy
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Role is a role: the built-in admin (locked, no versions) and user
@@ -103,8 +103,7 @@ func set(in []string) []string {
 // Digest is the sha256 (hex) of the canonical rules' JSON.
 func Digest(rules []Rule) string {
 	b, _ := json.Marshal(Canonical(rules))
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(b)
 }
 
 // userFactoryOps is the factory template of the built-in role user: every

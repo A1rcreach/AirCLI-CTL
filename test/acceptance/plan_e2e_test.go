@@ -11,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // TestPLAN_SshdSetEndToEnd: a business operation of the CTL service
@@ -83,7 +84,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	if !resp.OK || json.Unmarshal(resp.Result, &owned) != nil {
 		t.Fatalf("state.owned: %+v", resp)
 	}
-	want := machine.Digest([]byte(readFile(t, "/etc/ssh/sshd_config.d/10-airctl.conf")))
+	want := sha256hex.Sum([]byte(readFile(t, "/etc/ssh/sshd_config.d/10-airctl.conf")))
 	found := false
 	for _, it := range owned.Items {
 		if it.Path == "/etc/ssh/sshd_config.d/10-airctl.conf" && it.Kind == string(machine.KindSshdFragment) && it.Digest == want && it.Drift == "" {

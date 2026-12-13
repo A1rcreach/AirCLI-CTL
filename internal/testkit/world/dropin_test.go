@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 const goodDropIn = "[Unit]\nDescription=planweb\n[Service]\nUser=ops\nGroup=ops\nSupplementaryGroups=\n" +
@@ -30,7 +30,7 @@ func current(w *World, unit string) string {
 	if err != nil {
 		return ""
 	}
-	return machine.Digest(b)
+	return sha256hex.Sum(b)
 }
 
 // unit.dropin.apply writes airctl's drop-in and reloads systemd;

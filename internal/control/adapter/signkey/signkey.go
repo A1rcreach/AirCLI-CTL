@@ -1,7 +1,6 @@
 // Package signkey implements port.SigningKeys with the standard
 // library's key generators. They draw from the runtime's secure random
-// source themselves (the reader parameter is legacy and ignored since Go
-// 1.26), so this package needs no random source of its own.
+// source themselves (the reader parameter is ignored since Go 1.26), so this package needs no random source of its own.
 package signkey
 
 import (

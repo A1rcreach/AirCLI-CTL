@@ -14,7 +14,7 @@ package api
 const (
 	// a notification draft the daemon hands to the CTL service's inbox
 	// (data: the api.NotifyDraft JSON; read by control/app/feed)
-	EventNotifyDraft = "notify.draft"
+	EventNotifyDraft = "notify.drafted"
 
 	// the daemon finished startup recovery (subject "journal", data the
 	// summary; app/wiring Scheduler)
@@ -25,12 +25,12 @@ const (
 	EventSshdSet = "sshd.set"
 
 	// systemd signals for the watched units (app/event WatchUnits)
-	EventUnitState = "unit.state"
-	EventUnitJob   = "unit.job"
-	EventUnitFiles = "unit.files"
+	EventUnitState = "unit.state_changed"
+	EventUnitJob   = "unit.job_finished"
+	EventUnitFiles = "unit.files_changed"
 
 	// an airctl-owned machine object drifted (app/owned)
-	EventOwnedDrift = "owned.drift"
+	EventOwnedDrift = "owned.drifted"
 	// a plan was committed (app/plan)
 	EventPlanApplied = "plan.applied"
 
@@ -92,7 +92,7 @@ const (
 	// the daemon's scan report (app/monitor), read by control/app/monitor
 	EventFsScanned = "fs.scanned"
 	// a new warning finding (control/app/monitor)
-	EventMonitorFinding = "monitor.finding"
+	EventMonitorFinding = "monitor.finding_raised"
 	// gateway module (control/app/gateway)
 	EventGatewaySiteSet     = "gateway.site_set"
 	EventGatewaySiteDeleted = "gateway.site_deleted"
@@ -119,6 +119,16 @@ const (
 	// rolled back whole and also notifies the administrators
 	EventGatewayUninstalled     = "gateway.uninstalled"
 	EventGatewayUninstallFailed = "gateway.uninstall_failed"
+)
+
+// The outcomes of a receipt-first restart (app/module SelfRestart): the CTL
+// service's and the gateway's (subject the unit, data the receipt's
+// operation id); a failure also notifies the administrators.
+const (
+	EventCTLRestarted         = "ctl.restarted"
+	EventCTLRestartFailed     = "ctl.restart_failed"
+	EventGatewayRestarted     = "gateway.restarted"
+	EventGatewayRestartFailed = "gateway.restart_failed"
 )
 
 // NotifyDraft is the wire form of a notification the daemon hands to the

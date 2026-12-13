@@ -172,10 +172,11 @@ func published(t *testing.T, root, dir string, consts map[string]string) (map[st
 							}
 						}
 						// a pending change carries the event it publishes
-						// once committed in its Event field
+						// once committed in its Event field, a restart the
+						// two outcomes in Restarted and RestartFailed
 						for _, e := range cl.Elts {
 							if kv, ok := e.(*ast.KeyValueExpr); ok {
-								if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Event" {
+								if k, ok := kv.Key.(*ast.Ident); ok && (k.Name == "Event" || k.Name == "Restarted" || k.Name == "RestartFailed") {
 									kind(kv.Value)
 								}
 							}
@@ -228,7 +229,7 @@ func TestReconcileTriggersArePublished(t *testing.T) {
 	}
 	// the checker sees the publish forms in use (table, local variable,
 	// event value)
-	for _, k := range []string{"unit.state", "plan.applied"} {
+	for _, k := range []string{"unit.state_changed", "plan.applied"} {
 		if !daemon[k] {
 			t.Errorf("checker missed the daemon's published kind %q", k)
 		}

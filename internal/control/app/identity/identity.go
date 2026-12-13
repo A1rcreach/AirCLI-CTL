@@ -12,7 +12,6 @@ package identity
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -27,6 +26,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -209,8 +209,7 @@ func (m *Module) usable(ctx context.Context, name string) (port.Account, error) 
 
 // tokenHash is how a session token is stored: its sha256, hex.
 func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum([]byte(token))
 }
 
 // Bearer resolves a session token or an OIDC access token an entry

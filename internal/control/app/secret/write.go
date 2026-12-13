@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,7 +87,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	}
 	if m.Notifier != nil {
 		_ = m.Notifier.Notify(c.Ctx, dn.Draft{Topic: "secret.rotated", Severity: dn.Info, Subject: p.Name,
-			Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + or(strings.Join(services, ", "), "(none)"),
+			Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + cmp.Or(strings.Join(services, ", "), "(none)"),
 			Audience: dn.Audience{Kind: dn.Admins}}, "")
 	}
 	m.Redeliver.Wake()

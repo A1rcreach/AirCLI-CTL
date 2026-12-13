@@ -40,7 +40,7 @@ func TestPublishPersistsWakesAndFiltersSubscribers(t *testing.T) {
 	if err != nil || len(es) != 2 || es[1].Kind != "reconcile.drift" {
 		t.Fatalf("recorded %v %v", es, err)
 	}
-	if Kind("unit.state").Source() != "unit" || Kind("bare").Source() != "bare" {
+	if Kind("unit.state_changed").Source() != "unit" || Kind("bare").Source() != "bare" {
 		t.Error("Source")
 	}
 }

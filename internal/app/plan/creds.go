@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -85,7 +86,7 @@ func (c *Credentials) Run(ctx context.Context, op *journal.Op, s api.Step) ([]ma
 		if err != nil {
 			return nil, err
 		}
-		digest = machine.Digest(cur)
+		digest = sha256hex.Sum(cur)
 	}
 	if digest != s.Expect {
 		return nil, fault.New(fault.Conflict, "credential %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))

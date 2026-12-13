@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 func credSeal(target, expect string, n int) api.Step {
@@ -47,7 +47,7 @@ func TestCredSealGenerate(t *testing.T) {
 	if err := w.Daemon(api.OpPlanApply, credPlan("ctl:cred-2", credSeal("airctl/ctl-master", "", 32)), nil); Code(err) != api.CodeConflict {
 		t.Fatalf("seal over an existing credential without expect: %v", err)
 	}
-	if err := w.Daemon(api.OpPlanApply, credPlan("ctl:cred-3", credSeal("airctl/ctl-master", machine.Digest(first), 32)), nil); err != nil {
+	if err := w.Daemon(api.OpPlanApply, credPlan("ctl:cred-3", credSeal("airctl/ctl-master", sha256hex.Sum(first), 32)), nil); err != nil {
 		t.Fatal(err)
 	}
 	second := read()

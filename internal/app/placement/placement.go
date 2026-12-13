@@ -13,15 +13,14 @@ package placement
 import (
 	"context"
 	"crypto"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"path"
 	"regexp"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -101,7 +100,7 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	if err != nil {
 		return Placed{}, fault.New(fault.Invalid, "placement: %v", err)
 	}
-	if sum(pub) != m.Key.Fingerprint {
+	if sha256hex.Sum(pub) != m.Key.Fingerprint {
 		return Placed{}, fault.New(fault.Invalid, "placement: the chain's leaf does not certify key %s of certificate %s", m.Key.Fingerprint, m.Key.Cert)
 	}
 	cipher, err := p.Keys.Sealed(m.Key)
@@ -126,7 +125,7 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	if err := p.root(uid, gid); err != nil {
 		return Placed{}, err
 	}
-	out := Placed{Chain: target + extChain, Key: target + extKey, Fingerprint: sum(leaf.Raw)}
+	out := Placed{Chain: target + extChain, Key: target + extKey, Fingerprint: sha256hex.Sum(leaf.Raw)}
 	if err := p.write(out.Key, keyPEM, uid, gid); err != nil {
 		return Placed{}, err
 	}
@@ -207,11 +206,6 @@ func (p *Placer) write(f string, data []byte, uid, gid int) error {
 		return err
 	}
 	return nil
-}
-
-func sum(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
 }
 
 // leaf parses the first certificate of a PEM chain.

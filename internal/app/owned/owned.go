@@ -73,7 +73,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 }
 
 // Scan compares every owned file with the machine and records the drift
-// that changed, publishing owned.drift for each. Objects that are not
+// that changed, publishing owned.drifted for each. Objects that are not
 // files (host users, groups) are left to their own kinds' passes.
 func (m *Module) Scan(ctx context.Context) error {
 	var objs []machine.Owned

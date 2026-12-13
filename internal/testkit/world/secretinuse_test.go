@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // agentWithSecret sets agent/token, installs and starts a service that
@@ -138,7 +139,7 @@ func TestSecretVersionOwnedDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	it, ok := ownedOf(t, w, f)
-	if !ok || it.Kind != string(machine.KindCredFile) || it.Digest != machine.Digest(cipher) {
+	if !ok || it.Kind != string(machine.KindCredFile) || it.Digest != sha256hex.Sum(cipher) {
 		t.Fatalf("owned %+v %v", it, ok)
 	}
 	w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "x"}, nil)

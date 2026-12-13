@@ -5,12 +5,12 @@ package journal
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // File compensator kinds.
@@ -61,12 +61,6 @@ func (j *Journal) registerFiles() {
 	})
 }
 
-// Digest is the hex sha256 the journal records for a backup.
-func Digest(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 // ReadBackup reads a backup written by SaveBackup or BackupFile and checks
 // it against its recorded digest (empty: unchecked).
 func (j *Journal) ReadBackup(p, digest string) ([]byte, error) {
@@ -74,7 +68,7 @@ func (j *Journal) ReadBackup(p, digest string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if digest != "" && Digest(b) != digest {
+	if digest != "" && sha256hex.Sum(b) != digest {
 		return nil, fmt.Errorf("backup %s does not match its recorded sha256", p)
 	}
 	return b, nil
@@ -100,5 +94,5 @@ func (o *Op) BackupFile(abs string) (Step, error) {
 	if err := o.j.files.CreateExcl(b, data, 0o600, 0, 0); err != nil {
 		return Step{}, err
 	}
-	return NewStep(FileRestore, FileBackup{Path: abs, Backup: b, SHA256: Digest(data), Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}), nil
+	return NewStep(FileRestore, FileBackup{Path: abs, Backup: b, SHA256: sha256hex.Sum(data), Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}), nil
 }

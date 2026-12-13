@@ -18,12 +18,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
-// Sources of the merged stream.
-const (
-	SourceDaemon = "daemon"
-	SourceCTL    = "ctl"
-)
-
 // Log is the merged stream.
 type Log struct {
 	Store port.UnitOfWork[port.EventRepo]
@@ -101,7 +95,7 @@ func (l *Log) Publish(ctx context.Context, kind, subject, data string) {
 // Append appends a business event inside the caller's write transaction:
 // the change and its event commit together.
 func (l *Log) Append(r port.EventRepo, kind, subject, data string) error {
-	_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: SourceCTL, Kind: kind, Subject: subject, Data: data})
+	_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: port.SourceCTL, Kind: kind, Subject: subject, Data: data})
 	return err
 }
 

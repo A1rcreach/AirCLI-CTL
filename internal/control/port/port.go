@@ -55,9 +55,15 @@ type CursorRepo interface {
 	PutCursor(stream string, seq, at int64) error
 }
 
+// The sources of an Event.
+const (
+	SourceDaemon = "daemon"
+	SourceCTL    = "ctl"
+)
+
 // Event is one entry of the merged event stream (event_stream): a daemon
-// event copied in (Source "daemon", SourceSeq its daemon sequence) or a
-// business event of the CTL service (Source "ctl").
+// event copied in (SourceDaemon, SourceSeq its daemon sequence) or a
+// business event of the CTL service (SourceCTL).
 type Event struct {
 	Seq       int64
 	TS        int64

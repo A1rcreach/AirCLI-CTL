@@ -129,7 +129,7 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.IntSliceVar(&s.Monitor.Ports, "port", nil, "TCP port the service must listen on (repeatable)")
 	f.StringArrayVar(&s.Monitor.Containers, "container", nil, "docker container (repeatable)")
 	f.StringArrayVar(&s.Monitor.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
-	f.StringArrayVar(&s.DependsOn, "depends-on", nil, "reserved dependency note (repeatable; stored, not enforced)")
+	f.StringArrayVar(&s.DependsOn, "depends-on", nil, "dependency note (repeatable; stored and shown, never enforced)")
 	f.StringVar(&fromFile, "from-file", "", "read the whole contract from a JSON file (flags then override)")
 	return c
 }

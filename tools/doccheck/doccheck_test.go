@@ -25,7 +25,7 @@ var (
 	codeRe  = regexp.MustCompile(`\bAIR\b-?[A-Z0-9-]*\*?`)
 	codeTok = regexp.MustCompile(`^AIR-[A-Z]+(-[A-Z]+)*$`)
 	tickRe  = regexp.MustCompile("\x60([^\x60\n]+)\x60")
-	litRe   = regexp.MustCompile(`"([a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+):?"`)
+	litRe   = regexp.MustCompile(`"([a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+)(?::[a-z0-9_-]*)?"`)
 	unitRe  = regexp.MustCompile(`^airctl[a-z0-9-]*@?\.(service|socket|timer|path)$`)
 	pathRe  = regexp.MustCompile(`^(internal/)?(app|domain|host|spi|primitive|port|adapter|testkit|control|api|module|archtest|fault|validate|cli|apiclient)(/[a-z0-9_]+)+(\.go)?/?$`)
 	repoRe  = regexp.MustCompile(`^(cmd|tools|test|scripts|internal|docs)/[A-Za-z0-9_./-]+$`)

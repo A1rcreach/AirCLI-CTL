@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // crt is the site certificate the cert.* crash frames change directly in
@@ -78,8 +79,7 @@ func siteChainDigest() string {
 	if err != nil {
 		return ""
 	}
-	h := sha256.Sum256(raw)
-	return hex.EncodeToString(h[:])
+	return sha256hex.Sum(raw)
 }
 
 func siteImportFrame(state string) string {

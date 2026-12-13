@@ -56,39 +56,37 @@ var siteRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 var hostRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 var pathRe = regexp.MustCompile(`^/([a-z0-9._-]+(/[a-z0-9._-]+)*)?$`)
 
-func invalid(format string, a ...any) error { return &validate.Error{Msg: fmt.Sprintf(format, a...)} }
-
 // Validate checks a site and normalizes it (sorted hosts and routes).
 func (s *Site) Validate() error {
 	if !siteRe.MatchString(s.Name) {
-		return invalid("site name: lowercase letters, digits and -, at most 63")
+		return validate.Invalid("site name: lowercase letters, digits and -, at most 63")
 	}
 	if len(s.Hosts) == 0 || len(s.Hosts) > 16 {
-		return invalid("site %s: 1..16 hosts", s.Name)
+		return validate.Invalid("site %s: 1..16 hosts", s.Name)
 	}
 	for _, h := range s.Hosts {
 		if len(h) > 253 || !hostRe.MatchString(h) {
-			return invalid("site %s: %q is not a host name", s.Name, h)
+			return validate.Invalid("site %s: %q is not a host name", s.Name, h)
 		}
 	}
 	if s.Cert != "" && !siteRe.MatchString(s.Cert) {
-		return invalid("site %s: certificate name: lowercase letters, digits and -", s.Name)
+		return validate.Invalid("site %s: certificate name: lowercase letters, digits and -", s.Name)
 	}
 	if len(s.Routes) == 0 || len(s.Routes) > 32 {
-		return invalid("site %s: 1..32 routes", s.Name)
+		return validate.Invalid("site %s: 1..32 routes", s.Name)
 	}
 	seen := map[string]bool{}
 	for i := range s.Routes {
 		r := &s.Routes[i]
 		if !pathRe.MatchString(r.Path) || path.Clean(r.Path) != r.Path {
-			return invalid("site %s: route path %q: want /prefix", s.Name, r.Path)
+			return validate.Invalid("site %s: route path %q: want /prefix", s.Name, r.Path)
 		}
 		if seen[r.Path] {
-			return invalid("site %s: route %s appears twice", s.Name, r.Path)
+			return validate.Invalid("site %s: route %s appears twice", s.Name, r.Path)
 		}
 		seen[r.Path] = true
 		if err := checkUpstream(r.Upstream); err != nil {
-			return invalid("site %s: route %s: %v", s.Name, r.Path, err)
+			return validate.Invalid("site %s: route %s: %v", s.Name, r.Path, err)
 		}
 	}
 	slices.Sort(s.Hosts)
@@ -131,7 +129,7 @@ func ValidateSites(sites []Site) error {
 		}
 		for _, h := range sites[i].Hosts {
 			if o, dup := owner[h]; dup {
-				return invalid("host %s is served by both %s and %s", h, o, sites[i].Name)
+				return validate.Invalid("host %s is served by both %s and %s", h, o, sites[i].Name)
 			}
 			owner[h] = sites[i].Name
 		}
@@ -146,16 +144,16 @@ func (c Config) Validate() error {
 		return err
 	}
 	if (c.Console.Socket == "") == (c.Console.Addr == "") && c.usesConsole() {
-		return invalid("console route: set exactly one of the CTL service socket or address")
+		return validate.Invalid("console route: set exactly one of the CTL service socket or address")
 	}
 	if c.Console.Socket != "" {
 		if err := checkUpstream("unix:" + c.Console.Socket); err != nil {
-			return invalid("console: %v", err)
+			return validate.Invalid("console: %v", err)
 		}
 	}
 	if c.Console.Addr != "" {
 		if err := checkUpstream(c.Console.Addr); err != nil {
-			return invalid("console: %v", err)
+			return validate.Invalid("console: %v", err)
 		}
 	}
 	return nil

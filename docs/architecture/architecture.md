@@ -65,11 +65,11 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类 | `internal/api`、`internal/fault` | 无（只标准库） |
-| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 只可 `validate`） |
+| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact`、`primitive/hashchain` 是 L0 纯原语，两条审计链共用 hashchain） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -158,7 +158,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 |---|---|---|---|---|
 | journal（根） | OpRepo | — | journal.stats | — |
 | event（根） | EventRepo | — | event.log | — |
-| notify（根） | — | — | notify.notifier（把通知草稿作为 `notify.draft` 事件交给 CTL） | notify |
+| notify（根） | — | — | notify.notifier（把通知草稿作为 `notify.drafted` 事件交给 CTL） | notify |
 | audit | AuditRepo（exec_log） | — | audit.recorder、audit.chain | — |
 | registry | — | — | service.registry | — |
 | sshd | — | — | — | sshd |
@@ -297,7 +297,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 漂移 / 纠正 | `control/domain/reconcile`、`control/app/reconcile` | `reconcile.Correction`、`reconcile.Observer` | `reconcile.*` | `airctl reconcile` | `reconcile` |
 | 监控 | `domain/monitor`、`app/monitor` | `monitor.Module` | `monitor.*` | `airctl monitor` | `monitor` |
 | 秘密 | `internal/secretref`、`control/app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
-| 通知 | `control/domain/notify`、`control/app/notify`（守护进程的草稿经 `api.NotifyDraft`、事件 `notify.draft` 送来） | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
+| 通知 | `control/domain/notify`、`control/app/notify`（守护进程的草稿经 `api.NotifyDraft`、事件 `notify.drafted` 送来） | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
 | 访问策略（自定义角色 + 角色权限） | `control/app/policy` | `policy.Module`、`control/port.PolicyRepo`、`policy.Permission` | `policy.*` | `airctl policy` | — |
 | 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.Class`、`authz.Policy` | `policy.explain` | `airctl policy explain` | — |
 | 主机账号（用户 + 组） | `domain/account`、`control/app/account`（CTL）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`spi.Directory` | `user.*`、`group.*` | `airctl user`、`airctl group` | `user`、`group` |
@@ -344,7 +344,7 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ peercred/ periodic/ procfs/ redact/ retry/ tlsbundle/
+    clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ peercred/ periodic/ procfs/ redact/ retry/ sha256hex/ tlsbundle/
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/

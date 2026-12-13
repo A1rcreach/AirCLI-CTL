@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -137,7 +138,7 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 	o.Present, o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.Present, ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
 	o.DropIns, o.ExecStart = ob.DropIns, ob.ExecStart
 	if ob.Artifact != nil {
-		o.ArtifactDigest = machine.Digest(ob.Artifact)
+		o.ArtifactDigest = sha256hex.Sum(ob.Artifact)
 	}
 	o.User, o.Group, o.MainPID, o.NRestarts = ob.User, ob.Group, ob.MainPID, ob.NRestarts
 	if ob.MainPID > 0 && m.Procs != nil {

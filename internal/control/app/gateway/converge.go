@@ -2,9 +2,7 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // loadError is a failure of the load or of the health check after it
@@ -218,12 +217,7 @@ func refOf(root string, c dcert.Cert) (port.GatewayCertRef, error) {
 		return port.GatewayCertRef{}, fault.New(fault.Invalid, "certificate %s: %v", c.Name, err)
 	}
 	return port.GatewayCertRef{Target: root + "/" + c.Name + "-" + c.Digest()[:16], Chain: c.Chain,
-		KeyFingerprint: sum(leaf.RawSubjectPublicKeyInfo), LeafFingerprint: sum(leaf.Raw)}, nil
-}
-
-func sum(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
+		KeyFingerprint: sha256hex.Sum(leaf.RawSubjectPublicKeyInfo), LeafFingerprint: sha256hex.Sum(leaf.Raw)}, nil
 }
 
 func sameRefs(a, b []port.GatewayPlaced) bool {

@@ -4,8 +4,6 @@ package acceptance
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,13 +15,13 @@ import (
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 	ctlunit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -333,8 +331,7 @@ func fileDigest(p string) string {
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(b)
 }
 
 // rawOK sends a plan without a crash point (a case's setup).
@@ -404,7 +401,7 @@ func digestOf(t *testing.T, p string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return machine.Digest(b)
+	return sha256hex.Sum(b)
 }
 
 func crashCredFile() string { return root + "/.system/state/creds/crash/" + crashCredName + ".cred" }
@@ -492,7 +489,7 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpSystemCTLRekeyPromote, func(t *testing.T) {
 			expect := ""
 			if b, err := os.ReadFile(ctlNextFile); err == nil {
-				expect = machine.Digest(b)
+				expect = sha256hex.Sum(b)
 			}
 			step := credStep("x")
 			step.Target, step.Expect = api.CTLMasterKeyOwner+"/"+api.CTLMasterKeyNext, expect
@@ -778,9 +775,9 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 		body       string
 	}{
 		{"gateway-uninstall", "adm1", []string{"gateway", "uninstall"}, api.OpPlanApply, gwUnit, api.EventGatewayUninstallFailed, "stopped before carrying it out; nothing was changed"},
-		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, "gateway.restart_failed", "stopped before carrying it out; nothing was changed"},
-		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, "ctl.restart_failed", "stopped before carrying it out; nothing was changed"},
-		{"ctl-rekey", "root", []string{"system", "ctl", "rekey"}, api.OpSystemCTLRekey, ctlServiceUnit, "ctl.restart_failed", "the master key rotation is not finished, it completes only once " + ctlServiceUnit + " restarts (restart it with airctl system ctl restart)"},
+		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, api.EventGatewayRestartFailed, "stopped before carrying it out; nothing was changed"},
+		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, api.EventCTLRestartFailed, "stopped before carrying it out; nothing was changed"},
+		{"ctl-rekey", "root", []string{"system", "ctl", "rekey"}, api.OpSystemCTLRekey, ctlServiceUnit, api.EventCTLRestartFailed, "the master key rotation is not finished, it completes only once " + ctlServiceUnit + " restarts (restart it with airctl system ctl restart)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			gatewayRunning(t)

@@ -218,13 +218,6 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return res, nil
 }
 
-func or(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
-}
-
 func plural(n int, one string) string {
 	if n == 1 {
 		return fmt.Sprintf("%d %s", n, one)

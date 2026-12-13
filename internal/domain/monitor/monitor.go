@@ -6,14 +6,13 @@
 package monitor
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"sort"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -63,8 +62,6 @@ type Entry struct {
 type DepSource string
 
 const (
-	FromUnit      DepSource = "unit"
-	FromSymlink   DepSource = "symlink"
 	FromExe       DepSource = "process.exe"
 	FromCwd       DepSource = "process.cwd"
 	FromFD        DepSource = "process.fd"
@@ -126,8 +123,7 @@ func newFinding(k FindingKind, subject, detail, sev string) Finding {
 // Key is the deduplication key: sha256(kind|subject|detail) with the
 // detail normalized (whitespace collapsed).
 func Key(k FindingKind, subject, detail string) string {
-	s := sha256.Sum256([]byte(string(k) + "|" + subject + "|" + strings.Join(strings.Fields(detail), " ")))
-	return hex.EncodeToString(s[:])
+	return sha256hex.Sum([]byte(string(k) + "|" + subject + "|" + strings.Join(strings.Fields(detail), " ")))
 }
 
 // Own names airctl's own top-level directories.

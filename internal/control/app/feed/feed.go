@@ -187,7 +187,7 @@ func (r *Reader) save(ctx context.Context, evs []api.Event) error {
 	last := evs[len(evs)-1].Seq
 	err := r.Store.Write(context.WithoutCancel(ctx), func(c Repo) error {
 		for _, e := range evs {
-			if _, err := c.AppendEvent(port.Event{TS: e.TS, Source: "daemon", SourceSeq: e.Seq, Kind: e.Kind, Subject: e.Subject, Data: e.Data}); err != nil {
+			if _, err := c.AppendEvent(port.Event{TS: e.TS, Source: port.SourceDaemon, SourceSeq: e.Seq, Kind: e.Kind, Subject: e.Subject, Data: e.Data}); err != nil {
 				return err
 			}
 		}

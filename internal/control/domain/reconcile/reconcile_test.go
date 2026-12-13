@@ -34,7 +34,7 @@ func TestDiff(t *testing.T) {
 		want []want
 	}{
 		{"in sync", nil, nil, nil},
-		{"depends_on is reserved: never drift", nil, func(o *Observed) {}, nil},
+		{"depends_on is a note: never drift", nil, func(o *Observed) {}, nil},
 		{"stopped outside airctl", nil, func(o *Observed) {
 			o.ActiveState, o.SubState, o.Process, o.Listeners = "inactive", "dead", nil, nil
 		}, []want{{"state", ActStart, RiskLow, PermitReport, false}, {"port:8080", ActInvestigate, RiskMedium, PermitReport, false}}},

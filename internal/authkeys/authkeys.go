@@ -7,11 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -71,7 +71,7 @@ func splitOptions(line string) (opts, rest string) {
 func Parse(line string) (Key, error) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
-		return Key{}, &validate.Error{Msg: "empty or comment line"}
+		return Key{}, validate.Invalid("empty or comment line")
 	}
 	if err := validate.NoControl(strings.ReplaceAll(line, "\t", " "), "public key"); err != nil {
 		return Key{}, err
@@ -83,22 +83,22 @@ func Parse(line string) (Key, error) {
 		k.Options, rest = splitOptions(line)
 		fields = strings.Fields(rest)
 		if len(fields) == 0 || !keyTypes[fields[0]] {
-			return Key{}, &validate.Error{Msg: "unsupported or missing key type"}
+			return Key{}, validate.Invalid("unsupported or missing key type")
 		}
 	}
 	if len(fields) < 2 {
-		return Key{}, &validate.Error{Msg: "missing key data"}
+		return Key{}, validate.Invalid("missing key data")
 	}
 	k.Type = fields[0]
 	k.Blob = fields[1]
 	k.Comment = strings.Join(fields[2:], " ")
 	raw, err := base64.StdEncoding.DecodeString(k.Blob)
 	if err != nil || len(raw) < 8 {
-		return Key{}, &validate.Error{Msg: "invalid key data"}
+		return Key{}, validate.Invalid("invalid key data")
 	}
 	n := binary.BigEndian.Uint32(raw[:4])
 	if int(n)+4 > len(raw) || string(raw[4:4+n]) != k.Type {
-		return Key{}, &validate.Error{Msg: "key data does not match key type"}
+		return Key{}, validate.Invalid("key data does not match key type")
 	}
 	k.Fingerprint = Fingerprint(raw)
 	return k, nil
@@ -109,14 +109,14 @@ func Parse(line string) (Key, error) {
 func ParseSingle(text string) (Key, error) {
 	t := strings.TrimSpace(text)
 	if strings.ContainsAny(t, "\r\n") {
-		return Key{}, &validate.Error{Msg: "exactly one public key line expected"}
+		return Key{}, validate.Invalid("exactly one public key line expected")
 	}
 	k, err := Parse(t)
 	if err != nil {
 		return Key{}, err
 	}
 	if k.Options != "" {
-		return Key{}, &validate.Error{Msg: "key options are not accepted"}
+		return Key{}, validate.Invalid("key options are not accepted")
 	}
 	return k, nil
 }
@@ -206,7 +206,7 @@ func (f *File) Has(fp string) bool { return f.find(fp) >= 0 }
 // Add appends an enabled key.
 func (f *File) Add(k Key) error {
 	if f.Has(k.Fingerprint) {
-		return &validate.Error{Msg: fmt.Sprintf("key %s already present", k.Fingerprint)}
+		return validate.Invalid("key %s already present", k.Fingerprint)
 	}
 	kk := k
 	f.lines = append(f.lines, line{raw: k.Line(), key: &kk})
@@ -217,7 +217,7 @@ func (f *File) Add(k Key) error {
 func (f *File) Disable(fp string) error {
 	i := f.find(fp)
 	if i < 0 || f.lines[i].disabled {
-		return &validate.Error{Msg: fmt.Sprintf("key %s not active in file", fp)}
+		return validate.Invalid("key %s not active in file", fp)
 	}
 	f.lines[i].raw = DisabledPrefix + f.lines[i].raw
 	f.lines[i].disabled = true
@@ -228,7 +228,7 @@ func (f *File) Disable(fp string) error {
 func (f *File) Enable(fp string) error {
 	i := f.find(fp)
 	if i < 0 || !f.lines[i].disabled {
-		return &validate.Error{Msg: fmt.Sprintf("key %s not disabled in file", fp)}
+		return validate.Invalid("key %s not disabled in file", fp)
 	}
 	f.lines[i].raw = strings.TrimPrefix(f.lines[i].raw, DisabledPrefix)
 	f.lines[i].disabled = false
@@ -239,7 +239,7 @@ func (f *File) Enable(fp string) error {
 func (f *File) Remove(fp string) error {
 	i := f.find(fp)
 	if i < 0 {
-		return &validate.Error{Msg: fmt.Sprintf("key %s not in file", fp)}
+		return validate.Invalid("key %s not in file", fp)
 	}
 	f.lines = append(f.lines[:i], f.lines[i+1:]...)
 	return nil
@@ -260,11 +260,11 @@ func CheckDelta(before, after *File, add, remove []string) error {
 	}
 	got := after.Active()
 	if len(got) != len(want) {
-		return &validate.Error{Msg: "authorized_keys change exceeds declared delta"}
+		return validate.Invalid("authorized_keys change exceeds declared delta")
 	}
 	for _, fp := range got {
 		if !want[fp] {
-			return &validate.Error{Msg: "authorized_keys change exceeds declared delta: " + fp}
+			return validate.Invalid("authorized_keys change exceeds declared delta: %s", fp)
 		}
 	}
 	return nil
@@ -276,6 +276,5 @@ func Digest(content string) string {
 	if content == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(content))
-	return fmt.Sprintf("%x", sum)
+	return sha256hex.Sum([]byte(content))
 }

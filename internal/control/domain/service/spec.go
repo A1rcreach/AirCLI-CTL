@@ -4,13 +4,13 @@
 package service
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Origin says how a service came under airctl.
@@ -70,7 +70,7 @@ type Spec struct {
 	Credentials []Credential `json:"credentials"`
 	Monitor     MonitorScope `json:"monitor"`
 	Desired     Desired      `json:"desired"`
-	// DependsOn is reserved: stored, format-checked and shown; never
+	// DependsOn is a note: stored, format-checked and shown; never
 	// enforced, ordered or compared.
 	DependsOn []string `json:"depends_on"`
 }
@@ -259,8 +259,7 @@ func Digest(s Spec) string {
 	s.Monitor = MonitorScope{}
 	s.DependsOn = nil
 	b, _ := json.Marshal(s)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(b)
 }
 
 // TargetDir is the service directory: <root>/<kind>/<name>.
@@ -297,9 +296,3 @@ func LaunchArgv(root, credExec string, s Spec) []string {
 
 // CredExecCommand is the hidden airctl subcommand LaunchArgv runs.
 const CredExecCommand = "__credexec"
-
-// TextDigest is the sha256 of an artifact text.
-func TextDigest(text []byte) string {
-	sum := sha256.Sum256(text)
-	return hex.EncodeToString(sum[:])
-}

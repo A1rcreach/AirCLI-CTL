@@ -6,13 +6,14 @@
 package reconcile
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Actions a drift item suggests. Only start/stop/enable/disable are ever
@@ -145,13 +146,6 @@ type Drift struct {
 	Blocked  string `json:"blocked,omitempty"`
 }
 
-func or(s, dflt string) string {
-	if s == "" {
-		return dflt
-	}
-	return s
-}
-
 func transitional(active string) bool {
 	return active == "activating" || active == "deactivating" || active == "reloading" || active == "refreshing"
 }
@@ -190,7 +184,7 @@ func Diff(t Target, o Observed) []Drift {
 			add("unit.dropins", "none", strings.Join(o.DropIns, ","), ActInvestigate, RiskHigh)
 		}
 		if strings.Join(o.ExecStart, "\x00") != strings.Join(t.ExecStart, "\x00") {
-			add("exec_start", strings.Join(t.ExecStart, " "), or(strings.Join(o.ExecStart, " "), "(none)"), ActInvestigate, RiskHigh)
+			add("exec_start", strings.Join(t.ExecStart, " "), cmp.Or(strings.Join(o.ExecStart, " "), "(none)"), ActInvestigate, RiskHigh)
 		}
 	}
 	if t.User != "" {
@@ -199,10 +193,10 @@ func Diff(t Target, o Observed) []Drift {
 		}
 		if loaded {
 			if o.User != t.User {
-				add("run_as.user", t.User, or(o.User, "root (User= unset)"), ActInvestigate, RiskHigh)
+				add("run_as.user", t.User, cmp.Or(o.User, "root (User= unset)"), ActInvestigate, RiskHigh)
 			}
 			if o.Group != t.Group {
-				add("run_as.group", t.Group, or(o.Group, "(primary group of the user)"), ActInvestigate, RiskHigh)
+				add("run_as.group", t.Group, cmp.Or(o.Group, "(primary group of the user)"), ActInvestigate, RiskHigh)
 			}
 		}
 		if o.Process != nil && t.UID >= 0 && t.GID >= 0 {
@@ -241,7 +235,7 @@ func Diff(t Target, o Observed) []Drift {
 		case *t.Desired.Enabled && (fs == "disabled" || fs == "linked" || fs == "linked-runtime"):
 			add("enabled", "enabled", fs, ActEnable, RiskLow)
 		case *t.Desired.Enabled:
-			add("enabled", "enabled", or(fs, "unknown"), ActInvestigate, RiskMedium)
+			add("enabled", "enabled", cmp.Or(fs, "unknown"), ActInvestigate, RiskMedium)
 		case on:
 			add("enabled", "disabled", fs, ActDisable, RiskLow)
 		}
@@ -264,7 +258,7 @@ func Diff(t Target, o Observed) []Drift {
 				foreign = append(foreign, describe(ow))
 			}
 		}
-		exp := "listening (" + or(t.Unit, t.Name) + ")"
+		exp := "listening (" + cmp.Or(t.Unit, t.Name) + ")"
 		switch {
 		case len(foreign) > 0:
 			add(field, exp, "held by "+strings.Join(foreign, ", "), ActInvestigate, RiskHigh)
@@ -286,14 +280,14 @@ func describe(o Owner) string {
 	if o.PID == 0 {
 		return fmt.Sprintf("an unknown process (socket uid %d)", o.UID)
 	}
-	return fmt.Sprintf("pid %d uid %d (%s)", o.PID, o.UID, or(o.Unit, "no unit"))
+	return fmt.Sprintf("pid %d uid %d (%s)", o.PID, o.UID, cmp.Or(o.Unit, "no unit"))
 }
 
 func short(d string) string {
 	if len(d) > 12 {
 		return d[:12]
 	}
-	return or(d, "none")
+	return cmp.Or(d, "none")
 }
 
 // decide fills Blocked and Permit. Any high-risk drift blocks start and
@@ -365,8 +359,7 @@ func Fingerprint(t Target, o Observed) string {
 		T Target
 		O Observed
 	}{t, o})
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(b)
 }
 
 // Summary is a one-line description for events.
@@ -434,6 +427,5 @@ func DriftFingerprint(ds []Drift) string {
 	if len(ds) == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(Summary(ds)))
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum([]byte(Summary(ds)))
 }

@@ -324,7 +324,7 @@ type Item struct {
 	UID, GID, Mode   uint32
 	IsDir            bool
 }
-type DepSource string // unit | symlink | process.exe | process.cwd | process.fd | container.mount | spec
+type DepSource string // process.exe | process.cwd | process.fd | container.mount | spec
 type ExternalDep struct {
 	Item, Path string
 	Source     DepSource
@@ -362,7 +362,7 @@ type Processes interface {
 type ContainerMounts interface{ Mounts(ctx context.Context, container string) ([]string, error) }
 ```
 
-`app/monitor.Module` 的依赖：`Store port.UnitOfWork[Repo]`（`fs_items`、`fs_scans`）、`Services`（守护进程的服务登记，`app/registry`）、`Watcher`、`Scanner`、`Procs`、`Mounts`、`Units spi.UnitObserver`；`Every` 是全量扫描周期（`DefaultEvery` 10 分钟），`Debounce` 合并树事件后的增量扫描。`Run` 是后台循环：inotify 事件 → 增量扫描；定时全量扫描；每次扫描结束发 `fs.scanned`。扫描不完整或 inotify 溢出时经 `module.Notifier` 发 `monitor.incomplete` / `monitor.overflow` 草稿（成为 `notify.draft` 事件，由 CTL 收件箱接收）。
+`app/monitor.Module` 的依赖：`Store port.UnitOfWork[Repo]`（`fs_items`、`fs_scans`）、`Services`（守护进程的服务登记，`app/registry`）、`Watcher`、`Scanner`、`Procs`、`Mounts`、`Units spi.UnitObserver`；`Every` 是全量扫描周期（`DefaultEvery` 10 分钟），`Debounce` 合并树事件后的增量扫描。`Run` 是后台循环：inotify 事件 → 增量扫描；定时全量扫描；每次扫描结束发 `fs.scanned`。扫描不完整或 inotify 溢出时经 `module.Notifier` 发 `monitor.incomplete` / `monitor.overflow` 草稿（成为 `notify.drafted` 事件，由 CTL 收件箱接收）。
 
 未登记的判定来源（全部只读）：
 
@@ -375,7 +375,7 @@ type ContainerMounts interface{ Mounts(ctx context.Context, container string) ([
 
 守护进程（airctl.db）：`fs_items`、`fs_scans`（机器事实：条目与扫描记录）。每次扫描完成后，守护进程把这次扫描去重后的全部 finding 作为发件箱事件 `fs.scanned`（`api.FsScanned`：mode、complete、started_at、resolve_before、findings）发给 CTL；完整的全量扫描带 `resolve_before` = 上一次完整全量扫描的开始时间。报告因崩溃丢失时由下一次扫描补上（finding 是快照）。
 
-CTL（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `fs.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发 CTL 事件 `monitor.finding`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在 CTL。
+CTL（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `fs.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发 CTL 事件 `monitor.finding_raised`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在 CTL。
 
 ### 3.6 依赖规则
 
@@ -423,7 +423,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 
 ### 4.4 触发与节奏
 
-- **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state`、`unit.job`、`unit.files`、`owned.drift`、`plan.applied`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired_set/installed/uninstalled/registered/adopted/started/stopped/restarted/enabled/disabled/backed_up/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.3 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
+- **事件触发**：两路，互不依赖。① 守护进程事件：CTL 的事件读取（`control/app/feed`）把 `reconcile.TriggerKinds`（`unit.state_changed`、`unit.job_finished`、`unit.files_changed`、`owned.drifted`、`plan.applied`）交给 reconcile。② CTL 自己的业务事件：服务模块在业务变更提交后发布 `service.*`（`reconcile.BusinessKinds`：created/updated/deleted/desired_set/installed/uninstalled/registered/adopted/started/stopped/restarted/enabled/disabled/backed_up/redelivered/run_as_*/sandbox_*），装配层（`control/app/wiring`，L4.3 组合根）用 `events.Log.Subscribe(reconcile.BusinessKinds, rec.Trigger)` 订阅；服务模块不引用 reconcile，reconcile 不引用服务模块，events 也不引用 reconcile。订阅回调在追加成功后调用，进程崩溃时丢失的那一次由 reconcile 的定时兜底核对补上。触发名不手写：发布和订阅引用同一组常量 `internal/api/events.go`；`archtest` 的 `TestReconcileTriggersArePublished` 检查 TriggerKinds 每个都由守护进程发布、BusinessKinds 每个都由 CTL（`internal/control/app`）发布。处理器只做"请求一次核对"（合并、250ms 去抖），重复触发不改变任何东西，每种都有回放用例。
 - **密钥轮换的重投递**：rotate 只在自己的那个写事务里写待重投递记录，提交后唤醒服务模块的重投递循环（`Wake`，不阻塞、不发请求）；循环（`service.Module.Run`，CTL 服务启动的后台 goroutine）在被唤醒、上一次运行留下的请求全部结算完（Settle 结束时唤醒）以及每 5 分钟兜底时逐项处理（同在 CTL 服务，不经事件 feed）。不允许在一个请求里分派另一个请求：`Dispatch` 发现上下文里已有请求就以 AIR-INTERNAL 拒绝，不写审计、不进处理函数（`TestNestedDispatchRefused`）。对每条待重投递记录，内部主体 `system:secret-rotation` 经 `Dispatch` 发一个 `service.redeliver {service, secret}` 请求（`reason_code` `secret-rotated`，请求号每次新取，理由同自动纠正：处理函数从记录和重新渲染的 drop-in 判断，已在当前版本只删记录，重放不会重复投递）。处理函数对引用该密钥、已安装且批准仍有效的服务发一个计划（unit.dropin.apply（expect = 当前 drop-in 摘要）→ 运行中则 restart），已在当前版本的服务跳过（幂等）。队列项带要投递的版本（`secret_redeliveries.version`）：投递前又轮换一次只把版本抬高，投递成功只删除仍是该版本的项，所以中间的轮换不会被吞掉。结果对前端和 CLI 可见：每次投递成功发 feed 事件 `service.redelivered`（subject 服务名，data `secret <名> version <n>`），每次失败在请求结束后由循环发 `service.redelivery_failed`（data 再加错误码），并经通知模块告诉管理员（去重键 `secret-redeliver-failed:<服务>:<secret>:<版本>`，同一服务同一版本只通知一次）。轮换和重投递不是原子的：重投递失败或未发生时，绑定记录的已投递版本不变（prune 保留该版本），reconcile 用"记录现在渲染出的摘要 ≠ 已安装摘要"报告 `unit.render` 漂移（动作 reinstall），直到重投递或重新 install。
 - **兜底核对**：运行时设置 `reconcile.fallback_seconds`（默认 600，范围 60..86400，`system settings set` 改，下一次等待即生效），只兜住没有事件报告的变化。守护进程的 owned 扫描固定 10 分钟，与 reconcile 无关。
 
@@ -564,14 +564,14 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，click，Sensiti
 
 给人看的收件箱，在 CTL 服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的出厂模板检查）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记。email 只占通道槽、不实现。告警（阈值、升级、外发）不在范围内。
 
-守护进程的模块也能产生通知：守护进程的 `module.Notifier` 把草稿作为 `notify.draft` 事件写进发件箱，CTL 的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
+守护进程的模块也能产生通知：守护进程的 `module.Notifier` 把草稿作为 `notify.drafted` 事件写进发件箱，CTL 的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
 
 ### 6.2 层与包
 
 | 包 | 层 |
 |---|---|
 | `internal/control/domain/notify` | 控制面 L1：草稿、受众、校验 |
-| `internal/api` 的 `NotifyDraft` | 守护进程送来的草稿的线格式（事件 `notify.draft` 的数据，带 json 名）；CTL 的 feed 转成 `control/domain/notify.Draft` 后由收件箱校验，守护进程没有自己的通知模型 |
+| `internal/api` 的 `NotifyDraft` | 守护进程送来的草稿的线格式（事件 `notify.drafted` 的数据，带 json 名）；CTL 的 feed 转成 `control/domain/notify.Draft` 后由收件箱校验，守护进程没有自己的通知模型 |
 | `internal/control/port`（`NotificationRepo`、`NotifyChannel`） | 控制面端口 |
 | `internal/control/app/notify` | 控制面 L4.1：用例、收件箱、通道投递、清理 |
 | `internal/control/adapter/channel/email` | 空实现，`Deliver` 返回 `fault.Unsupported` |
@@ -742,7 +742,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 - 网关程序端口（`control/port.Gateway`）：`Startup() []byte`（启动配置：管理 socket `admin unix/<sock>|0660`、`persist_config off`、`auto_https off`，没有站点）；`Load(ctx, gateway.Config, GatewayPlacement)` 只加载自己从模型渲染的配置（不接受外部配置字节）：证书标记换成落位文件路径，渲染文本里引用落位根目录的只能是 `tls <placed.crt> <placed.key>` 这一种行，再经 `/adapt` 检查返回的 JSON（指向落位根目录的字符串只能是已落位的文件，或同样通过检查的配置文本），最后 `/load`；`Ready` 有界等待管理端点；`Verify` 健康检查：对每个有证书的站点用其主机名做 SNI 的 TLS 握手，出示的叶子 sha256 必须等于落位的指纹，并且 `GET /config/` 里有落位文件路径；超时与重试次数有上限。管理 socket 与健康检查地址来自 CTL 配置 `gateway {admin_socket, tls_addr}`（默认 `/run/airctl-gateway/admin.sock`、`127.0.0.1:443`）。
 - op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead，含当前与上一代落位：目标与叶子指纹）、`gateway.restart`（AdminOnly，hold）、`gateway.install`（AdminOnly，hold）。站点增删改只改 ctl.db。`install` 发一个计划：`host.group.ensure`（网关组，守护进程配置 `gateway.group`，默认 `airctl-gateway`）、`host.group.member`（CTL 服务账号入组）、`gateway.register`、`gateway.base`（载荷是 CTL 渲染的启动配置 `api.GatewayBase`，守护进程只写文件）、`gateway.dropin`（`control/domain/unit.GatewayDropIn(group)`：`Group=` 与加固；守护进程启用并启动网关）。CTL 服务在下次启动后才带上新组（运行中的进程不会获得新组），之后才能连管理 socket。
 - 编排（`gateway.apply` 与落位循环共用 `converge`，同一时间只有一次）：读齐站点引用的每张证书（缺任何一张或没有证书链即失败，什么都不落位、不加载）；每张证书的目标是 `<placement root>/<name>-<证书链 sha256 前 16 位>`，换证书就是新目标，网关正在用的文件从不被覆盖；依次 `system.cert.place`（链 PEM + 封存私钥引用：证书名与叶子公钥 sha256），核对守护进程返回的叶子指纹；落位中途失败则 `system.cert.prune` 只保留当前生效的目标，不加载；再 `Gateway.Load`、`Gateway.Verify`。成功：一个写事务记 `gateway_applied`（站点）与 `gateway_placed`（每张证书的当前引用，原来的当前变成上一代），之后才 `system.cert.prune` 删掉其它目标。加载或健康检查失败：发 `gateway.load_failed`，按 `gateway_applied` 与 `gateway_placed` 的当前引用回滚——再落位、再加载、再健康检查（从未成功过时回滚目标是没有站点的配置）；成功发 `gateway.rolled_back` 并通知管理员（warn），失败发 `gateway.rollback_failed` 并通知管理员（error），正文写明手动处理命令（`airctl gateway status`、`journalctl -u <unit>`、`airctl gateway restart`、`airctl gateway apply`）与落位目录；配置和落位与上次成功的完全相同时没有可回滚的，按失败通知。请求本身返回错误。生效记录在 ctl.db，CTL 重启后照样能回滚。
-- 落位循环（`gateway.Module.Run`，CTL 服务启动时运行）：网关进程换了（开机、systemd 自动重启、`gateway.restart`、管理员手动启动）时 systemd 已随 RuntimeDirectory 删掉落位文件、新进程只跑启动配置，循环把上次成功的配置重新落位并加载。触发：CTL 启动（立刻一轮）、守护进程的 `unit.state` 事件里网关 unit 变为 active（`UnitEvent`，feed 处理器；守护进程订阅 unit 信号，总线断开后重订阅）、被引用证书安装（`cert` 模块 Finisher 提交后调用 `CertChanged`，同一进程也重来）。每次触发重置 1 秒防抖，静默期内的触发合并；每轮先查 unit：不是 active 不做，MainPID 与上次成功记下的相同则跳过（证书安装除外），加载不改变 unit 状态，所以循环不会触发自己。失败退避从 2 秒起翻倍、封顶 5 分钟，成功清零；每次失败发 `gateway.placement_failed`（data 为失败类别），一段连续失败只在第一次通知管理员（加载失败已由编排通知的不再重复），之后第一次成功发 `gateway.placement_recovered`。
+- 落位循环（`gateway.Module.Run`，CTL 服务启动时运行）：网关进程换了（开机、systemd 自动重启、`gateway.restart`、管理员手动启动）时 systemd 已随 RuntimeDirectory 删掉落位文件、新进程只跑启动配置，循环把上次成功的配置重新落位并加载。触发：CTL 启动（立刻一轮）、守护进程的 `unit.state_changed` 事件里网关 unit 变为 active（`UnitEvent`，feed 处理器；守护进程订阅 unit 信号，总线断开后重订阅）、被引用证书安装（`cert` 模块 Finisher 提交后调用 `CertChanged`，同一进程也重来）。每次触发重置 1 秒防抖，静默期内的触发合并；每轮先查 unit：不是 active 不做，MainPID 与上次成功记下的相同则跳过（证书安装除外），加载不改变 unit 状态，所以循环不会触发自己。失败退避从 2 秒起翻倍、封顶 5 分钟，成功清零；每次失败发 `gateway.placement_failed`（data 为失败类别），一段连续失败只在第一次通知管理员（加载失败已由编排通知的不再重复），之后第一次成功发 `gateway.placement_recovered`。
 - 威胁模型见 architecture.md“网关与证书落位”：CTL 掌握管理接口，被攻破的 CTL 本来就能让网关做任何事；落位根目录只许 tls 引用是 CTL 侧的收紧，守护进程不再兜底这一层。
 - 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 先回执再重启：CTL 授权并审计后发 `gateway.restart` 计划，守护进程提交即回执（`api.Receipt` `{op_id, unit, message}`，与 `system.ctl.restart` 同格式），回复发出后经 D-Bus 重启。应用配置从不需要重启。底座 unit 是 `Type=notify`（`NotifyAccess=main`）：网关在管理端点监听、配置加载后才报 `READY=1`。
 - 回执之后的工作（`gateway.restart`、`gateway.uninstall`、CTL 服务的重启共用一套，`app/module` 的 `Promise`/`Keep`/`Promises`）：回执操作提交前，守护进程先在 journal 开一条 `receipt.after` 操作（记下回执 op id、归属模块 `plan` 或 `system` 和要做的工作），工作做完、结果事件发出后再把它提交。回执之后、工作做完之前崩溃（崩溃点 `<回执 op>:deferred`），启动恢复时逐条结算（`journal.Recoverer.Settle`）：回执没提交的只回滚；事件表里已有结果事件的只回滚；否则由归属模块补报：网关重启补发 `gateway.restart_failed`，CTL 服务的重启补发 `ctl.restart_failed`（`system.ctl.rekey` 与 `system.ctl.rekey.promote` 的通知写明“主密钥轮换未完成，CTL 服务重启后才会完成”并给出 `airctl system ctl restart`），卸载按执行计划（键 `receipt-work:<op id>`）的状态补发 `gateway.uninstall_failed` 或 `gateway.uninstalled`；失败都按同名主题通知管理员，事件数据是回执 op id。每个回执只补报一次（`TestCR_CrashAfterReceipt`）。

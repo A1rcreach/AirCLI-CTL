@@ -2,8 +2,6 @@ package dispatch
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Session is an accepted connection: its kernel peer and whether it is
@@ -397,14 +396,13 @@ func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
 // entry is a request's result record (Phase result); the intent is the
 // same record with Phase intent.
 func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) audit.Entry {
-	sum := sha256.Sum256(raw)
 	id := module.RequestID(ctx)
 	if id == "" {
 		id = d.IDs.New() // a connection-level rejection has no request yet
 	}
 	entry := audit.Entry{
 		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
-		Request: hex.EncodeToString(sum[:]), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
+		Request: sha256hex.Sum(raw), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
 		Outcome: "ok", OpID: opID, RequestID: id, Delegate: s.Delegate, Via: s.Via,
 	}
 	if e != nil {

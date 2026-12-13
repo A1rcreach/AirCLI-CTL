@@ -76,7 +76,7 @@ func TestGatewayUninstallRollsBack(t *testing.T) {
 	notified := 0
 	es, _ := w.App.Scheduler.Events.Since(context.Background(), 0, 10000)
 	for _, e := range es {
-		if e.Kind == "notify.draft" && e.Subject == api.EventGatewayUninstallFailed {
+		if e.Kind == "notify.drafted" && e.Subject == api.EventGatewayUninstallFailed {
 			notified++
 		}
 	}

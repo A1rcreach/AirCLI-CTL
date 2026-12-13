@@ -140,7 +140,7 @@ func Build(d Deps) (*App, error) {
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
 		// notify hands the modules' notification drafts to the CTL service
-		// as "notify.draft" events (the inbox lives in ctl.db).
+		// as "notify.drafted" events (the inbox lives in ctl.db).
 		{module.Contract{Module: "notify", Emits: []string{"notify"}, Provides: []module.Name{"notify.notifier"}}, func(*registry) any {
 			return notices{bus.For("notify")}
 		}},

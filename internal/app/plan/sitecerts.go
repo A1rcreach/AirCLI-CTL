@@ -7,10 +7,8 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"path"
@@ -25,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -349,8 +348,7 @@ func (s *SiteCerts) Keygen(name string, domains []string) (api.CertKeygenResult,
 	}
 	s.staged[h] = &stagedKey{name: name, der: der, pub: pub, made: now, expires: now.Add(StagedKeyTTL)}
 	s.mu.Unlock()
-	sum := sha256.Sum256(pub)
-	return api.CertKeygenResult{CSR: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr})), Handle: h, Fingerprint: hex.EncodeToString(sum[:])}, nil
+	return api.CertKeygenResult{CSR: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr})), Handle: h, Fingerprint: sha256hex.Sum(pub)}, nil
 }
 
 // Drop discards a staged key (its Keygen could not be journaled).
@@ -485,7 +483,7 @@ func (s *SiteCerts) Sealed(ref placement.SealedKeyRef) ([]byte, error) {
 		if b == nil {
 			continue
 		}
-		if sum := sha256.Sum256(b.Bytes); hex.EncodeToString(sum[:]) != ref.Fingerprint {
+		if sha256hex.Sum(b.Bytes) != ref.Fingerprint {
 			continue
 		}
 		cipher, err := s.read(path.Join(d, f[1]))
@@ -548,8 +546,7 @@ func chainDigest(chain []byte) string {
 	if chain == nil {
 		return ""
 	}
-	h := sha256.Sum256(chain)
-	return hex.EncodeToString(h[:])
+	return sha256hex.Sum(chain)
 }
 
 // leafKey is the PKIX public key of a chain's first certificate.

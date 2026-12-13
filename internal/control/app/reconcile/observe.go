@@ -2,11 +2,11 @@ package reconcile
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"path"
 	"sort"
+	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -152,11 +152,11 @@ func unitDropIns(unit string, paths []string) []string {
 
 // digest binds a plan to the fingerprints of its services.
 func digest(subs []subject) string {
-	h := sha256.New()
+	var b strings.Builder
 	for _, s := range subs {
-		h.Write([]byte(s.rec.Name + "=" + s.fp + "\n"))
+		b.WriteString(s.rec.Name + "=" + s.fp + "\n")
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return sha256hex.Sum([]byte(b.String()))
 }
 
 func scope(subs []subject) []string {

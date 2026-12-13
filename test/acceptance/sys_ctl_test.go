@@ -76,7 +76,7 @@ func TestSYS_BuiltinServices(t *testing.T) {
 	restartedAfterReceipt(t, units, gwUnit, before, ok(t, "root", "gateway", "restart", "--yes"))
 	// the new process starts from the startup file; the CTL service's
 	// placement loop hears the unit active with a new main PID (the
-	// daemon's unit.state event) and, after its debounce, places and loads
+	// daemon's unit.state_changed event) and, after its debounce, places and loads
 	// what last passed again
 	for i := 0; caddyConfOK() != want; i++ {
 		if i == 100 {

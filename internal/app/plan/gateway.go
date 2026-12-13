@@ -258,7 +258,7 @@ func (g *Gateway) Interrupted(ctx context.Context, s api.Step, opID, work string
 
 // restart is the gateway's receipt-first restart.
 func (g *Gateway) restart() module.SelfRestart {
-	return module.SelfRestart{Env: g.Env, Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed", Retry: "airctl gateway restart"}
+	return module.SelfRestart{Env: g.Env, Units: g.Units, Unit: g.Spec.Unit, Restarted: api.EventGatewayRestarted, RestartFailed: api.EventGatewayRestartFailed, Title: "gateway restart failed", Retry: "airctl gateway restart"}
 }
 
 // uninstall runs the uninstall a receipt promised as one plan keyed by

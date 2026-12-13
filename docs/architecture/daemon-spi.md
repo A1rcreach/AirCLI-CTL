@@ -184,7 +184,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 |---|---|---|---|---|
 | `Files` 写、删 | 是（属于哪个意图） | 是（备份旧内容） | 是 | 提交后 `plan.applied` |
 | `Dropped.WriteKeys` | 是 | 是 | 否 | 提交后 `plan.applied` |
-| `Units` 启停、重启 | 是 | 是 | 否 | unit 状态变化（`unit.state`、`unit.job`） |
+| `Units` 启停、重启 | 是 | 是 | 否 | unit 状态变化（`unit.state_changed`、`unit.job_finished`） |
 | `UnitFiles.Write`、`UnitFiles.Remove` | 是 | 是 | 是 | 提交后 `plan.applied` |
 | `Accounts` 写方法 | 是 | 是 | 是 | 提交后 `plan.applied` |
 | `Creds.Encrypt` | 是（不记明文） | 否（密文文件经 `Files`） | 否 | 否 |

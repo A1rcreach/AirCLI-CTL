@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
@@ -54,7 +55,7 @@ func material(t *testing.T, creds *hostfake.Creds) (CertMaterial, []byte) {
 	pk, _ := x509.MarshalPKCS8PrivateKey(k)
 	cipher, _ := creds.Encrypt(context.Background(), pk)
 	pub, _ := x509.MarshalPKIXPublicKey(k.Public())
-	return CertMaterial{Chain: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Key: SealedKeyRef{Cert: "site", Fingerprint: sum(pub)}}, cipher
+	return CertMaterial{Chain: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Key: SealedKeyRef{Cert: "site", Fingerprint: sha256hex.Sum(pub)}}, cipher
 }
 
 func setup(t *testing.T) (*Placer, *hostfake.Files, CertMaterial) {

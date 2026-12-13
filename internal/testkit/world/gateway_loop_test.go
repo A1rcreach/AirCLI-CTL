@@ -40,7 +40,7 @@ func runLoop(t *testing.T, w *World, debounce time.Duration) (*gateway.Module, *
 
 // restartGateway restarts the gateway unit: the new process runs its
 // startup configuration only and systemd removed the placed files with
-// the runtime directory; the daemon's unit.state event reaches the loop.
+// the runtime directory; the daemon's unit.state_changed event reaches the loop.
 func restartGateway(t *testing.T, w *World) {
 	t.Helper()
 	if _, err := w.Units.Restart(context.Background(), GatewayUnit); err != nil {

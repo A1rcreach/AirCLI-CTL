@@ -47,7 +47,7 @@
 | F-KEY-2 | sshkey generate/cleanup |
 | F-SSHD-1 | sshd set 白名单键；非法值 sshd -t 失败自动还原 |
 | F-APT-1 | 管理员 apt install 以临时单元运行（harness 用假 apt-get 包装验证调用路径） |
-| F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive（另有 `unit.job`、`unit.files`、`reconcile.*` 事件） |
+| F-EVT-1 | 守护进程订阅单元状态变化，`events --follow` 收到 active→inactive（另有 `unit.job_finished`、`unit.files_changed`、`reconcile.*` 事件） |
 | F-HLT-1 | `health` 计数正确 |
 | F-REL-1 | `admin install` → ops、布局、单元、socket；升级到新版本 → `admin rollback` 回到上一个 Go 发布物（链接、单元逐字节）；再回滚首次安装 → 卸载（数据保留）；`admin uninstall` |
 

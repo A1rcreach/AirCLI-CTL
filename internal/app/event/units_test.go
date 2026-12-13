@@ -43,7 +43,7 @@ func TestWatchUnitsSubscribesAgainAfterTheBusWentAway(t *testing.T) {
 	defer cancel()
 	b := NewBus(repo{teststore.New(t)}, &hostfake.Clock{}, slog.New(slog.DiscardHandler))
 	o := &observer{got: make(chan int, 8)}
-	go b.WatchUnits(ctx, o, func(context.Context) ([]string, error) { return []string{"gw.service"}, nil }, UnitKinds{State: "unit.state", Job: "unit.job", Files: "unit.files"})
+	go b.WatchUnits(ctx, o, func(context.Context) ([]string, error) { return []string{"gw.service"}, nil }, UnitKinds{State: "unit.state_changed", Job: "unit.job_finished", Files: "unit.files_changed"})
 	wait := func(want int) {
 		t.Helper()
 		select {
@@ -65,7 +65,7 @@ func TestWatchUnitsSubscribesAgainAfterTheBusWentAway(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(es) == 1 && es[0].Kind == "unit.state" && es[0].Subject == "gw.service" && es[0].Data == "active/running" {
+		if len(es) == 1 && es[0].Kind == "unit.state_changed" && es[0].Subject == "gw.service" && es[0].Data == "active/running" {
 			break
 		}
 		if time.Now().After(deadline) {

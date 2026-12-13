@@ -3,10 +3,7 @@
 // never part of it; the daemon seals it (cert.key.*).
 package cert
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-)
+import "github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 // Sources of a certificate.
 const (
@@ -40,6 +37,5 @@ func (c Cert) Digest() string {
 	if c.Chain == "" {
 		return ""
 	}
-	h := sha256.Sum256([]byte(c.Chain))
-	return hex.EncodeToString(h[:])
+	return sha256hex.Sum([]byte(c.Chain))
 }

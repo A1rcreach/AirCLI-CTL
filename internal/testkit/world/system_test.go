@@ -42,7 +42,7 @@ func TestCTLReceiptFirst(t *testing.T) {
 	w.Must("alice", api.OpSystemCTLRestart, api.Empty{}, &r)
 	waitFor(t, "the failure notification", func() bool {
 		for _, n := range list(t, w, "alice") {
-			if n.Topic == "ctl.restart_failed" {
+			if n.Topic == api.EventCTLRestartFailed {
 				return true
 			}
 		}

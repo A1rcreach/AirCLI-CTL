@@ -21,7 +21,6 @@ const (
 	ArchiveMode     = 0o640
 	SystemMode      = 0o755
 	StateMode       = 0o700
-	DBMode          = 0o600
 	PrivateFileMode = 0o600
 )
 

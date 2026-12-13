@@ -34,12 +34,19 @@ func (e *Error) Is(target error) bool {
 	return target == fault.Unsafe && e.Unsafe || target == fault.Invalid && !e.Unsafe
 }
 
-func errf(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
+// Invalid is a validation failure of kind fault.Invalid.
+func Invalid(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
+
+// Unsafe is a validation failure of kind fault.Unsafe: the input is
+// well-formed but would leak or weaken something.
+func Unsafe(format string, a ...any) error {
+	return &Error{Msg: fmt.Sprintf(format, a...), Unsafe: true}
+}
 
 // UserName validates a POSIX account or group name.
 func UserName(s, what string) error {
 	if !userRe.MatchString(s) {
-		return errf("invalid %s %q", what, s)
+		return Invalid("invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -47,7 +54,7 @@ func UserName(s, what string) error {
 // ServiceName validates an airctl service name.
 func ServiceName(s string) error {
 	if !serviceRe.MatchString(s) {
-		return errf("invalid service name %q (lowercase letters, digits, '-')", s)
+		return Invalid("invalid service name %q (lowercase letters, digits, '-')", s)
 	}
 	return nil
 }
@@ -55,7 +62,7 @@ func ServiceName(s string) error {
 // UnitName validates a systemd service unit name.
 func UnitName(s string) error {
 	if !unitRe.MatchString(s) || strings.Contains(s, "..") {
-		return errf("invalid unit name %q", s)
+		return Invalid("invalid unit name %q", s)
 	}
 	return nil
 }
@@ -63,7 +70,7 @@ func UnitName(s string) error {
 // Package validates a Debian package name.
 func Package(s string) error {
 	if !pkgRe.MatchString(s) {
-		return errf("invalid package name %q", s)
+		return Invalid("invalid package name %q", s)
 	}
 	return nil
 }
@@ -71,7 +78,7 @@ func Package(s string) error {
 // Fingerprint validates an OpenSSH SHA256 fingerprint.
 func Fingerprint(s string) error {
 	if !fpRe.MatchString(s) {
-		return errf("invalid fingerprint %q", s)
+		return Invalid("invalid fingerprint %q", s)
 	}
 	return nil
 }
@@ -79,7 +86,7 @@ func Fingerprint(s string) error {
 // Label validates a short human label (key names etc.).
 func Label(s, what string) error {
 	if !labelRe.MatchString(s) {
-		return errf("invalid %s %q", what, s)
+		return Invalid("invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -88,7 +95,7 @@ func Label(s, what string) error {
 func Text(s, what string, max int) error {
 	t := strings.TrimSpace(s)
 	if t == "" || len([]rune(t)) > max {
-		return errf("%s must be 1..%d characters", what, max)
+		return Invalid("%s must be 1..%d characters", what, max)
 	}
 	return NoControl(s, what)
 }
@@ -97,7 +104,7 @@ func Text(s, what string, max int) error {
 func NoControl(s, what string) error {
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
-			return errf("%s contains control characters", what)
+			return Invalid("%s contains control characters", what)
 		}
 	}
 	return nil
@@ -110,17 +117,17 @@ func RelPath(s string, allowDot bool) error {
 		return nil
 	}
 	if s == "" || strings.HasPrefix(s, "/") || len(s) > 255 {
-		return errf("invalid relative path %q", s)
+		return Invalid("invalid relative path %q", s)
 	}
 	if err := NoControl(s, "path"); err != nil {
 		return err
 	}
 	if path.Clean(s) != s {
-		return errf("path %q is not normalized", s)
+		return Invalid("path %q is not normalized", s)
 	}
 	for _, c := range strings.Split(s, "/") {
 		if c == "" || c == "." || c == ".." {
-			return errf("invalid path component in %q", s)
+			return Invalid("invalid path component in %q", s)
 		}
 	}
 	return nil
@@ -129,7 +136,7 @@ func RelPath(s string, allowDot bool) error {
 // AbsPath validates a normalized absolute path.
 func AbsPath(s string) error {
 	if !strings.HasPrefix(s, "/") || path.Clean(s) != s || len(s) > 1024 {
-		return errf("invalid absolute path %q", s)
+		return Invalid("invalid absolute path %q", s)
 	}
 	return NoControl(s, "path")
 }
@@ -145,15 +152,15 @@ func Within(base, p string) bool {
 // Version validates a release version ("1.2.3", "1.2.3-rc1", "dev").
 func Version(s string) error {
 	if s == "" || len(s) > 64 {
-		return errf("invalid version %q", s)
+		return Invalid("invalid version %q", s)
 	}
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '+') {
-			return errf("invalid version %q", s)
+			return Invalid("invalid version %q", s)
 		}
 	}
 	if s[0] == '.' || s[0] == '-' {
-		return errf("invalid version %q", s)
+		return Invalid("invalid version %q", s)
 	}
 	return nil
 }

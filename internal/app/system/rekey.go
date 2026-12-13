@@ -192,7 +192,7 @@ func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt
 }
 
 func (m *Module) restart() module.SelfRestart {
-	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Event: "ctl", Title: "CTL service restart failed", Retry: "airctl system ctl restart"}
+	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Restarted: api.EventCTLRestarted, RestartFailed: api.EventCTLRestartFailed, Title: "CTL service restart failed", Retry: "airctl system ctl restart"}
 }
 
 // RegisterCompensators registers the daemon-reload that follows a

@@ -5,9 +5,9 @@
 package hashchain
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Genesis is the prev_hash of the first record.
@@ -15,8 +15,7 @@ var Genesis = strings.Repeat("0", 64)
 
 // Hash returns sha256(prev || canonical) in hex.
 func Hash(prev string, canonical []byte) string {
-	sum := sha256.Sum256(append([]byte(prev), canonical...))
-	return hex.EncodeToString(sum[:])
+	return sha256hex.Sum(append([]byte(prev), canonical...))
 }
 
 // Link is one record as the verifier sees it: its seq, the prev_hash and

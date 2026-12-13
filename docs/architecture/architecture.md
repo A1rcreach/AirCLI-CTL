@@ -325,7 +325,6 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 网页前端 | `internal/webui`（+ `plugin`、`assets`）、`internal/control/server`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
 | 插件（网页扩展点） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 | 契约指纹 | `tools/apigen`、`internal/control/server` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
-| 主机 | `domain/config`、`port.Peers`（预留） | `config.Host`、`port.Peer` | — | `--host`（预留） | — |
 
 ---
 
@@ -376,7 +375,6 @@ deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
 scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
 tools/apigen/                         契约生成器：contract.json、contract.ts、指纹
-contract/                               预留：正式发布后的契约存档与 accepted.txt（现在不建）
 docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ```
 
@@ -435,7 +433,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op；账号与授权在 CTL 服务内完成，转发给守护进程时带 `acting.grant`；它从不碰守护进程的数据库。通知页在网页控制台里。
 
 ```
-浏览器 SPA ──HTTP──▶ control/server ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）
+浏览器 SPA ──HTTPS──▶ 网关（TLS、反向代理）──▶ control/server（登录、授权一次、审计）──链路（daemon-spi.md §1）──▶ L5 daemon
 前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──embed──▶ internal/webui/assets
 ```
 
@@ -443,18 +441,17 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 |---|---|
 | 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.1 `app/plugin` |
 | 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
-| 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（保留，暂无 op）、`auth` |
+| 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（`gateway.site.*`、`gateway.apply`、`gateway.status`）、`cert`、`identity` |
 | 新 op | `plugin.install/remove/enable/disable/list/show` |
 | 新表 | `plugins` |
 | 新 CLI | `airctl plugin …`、`airctl ctl-service` |
-| 线协议变化 | `Request.as`、`Request.via`、`Response.request_id` |
-| 新策略类别 | `AdminConsole`（只能经非委托直连） |
+| 线协议变化 | 无：网页渠道就是 `acting.via=web`；敏感写操作带确认串（确认档 `Spec.Confirm`，CTL 服务检查） |
 
 ### 11.2 要点
 
 - **视觉**：全部视觉属性是 CSS 变量，主题只换变量值；令牌三层（原始值 → 语义 → 组件）；内置 `dark`（默认）、`light`、`glass`；`prefers-reduced-motion` 生效；自研组件库 `@aircreach/ui` 独立成包。
 - **布局**：视口固定的应用外壳，组件外框固定、内部分区各自滚动，不做整页瀑布滚动（合适的地方）。
-- **认证**：网关模式挂 Caddy `forward_auth`，只在"回环/unix socket + 网关证明头 + 能映射到账号"同时满足时信任 `Remote-User`。身份由 CTL 服务自己解析（账号与会话在 ctl.db），授权在 CTL 服务内按用户本人求值，转发给守护进程时带 `acting.grant`（daemon-spi 7.4）；守护进程只认 root 与 CTL 链路，不认委托连接。
+- **认证**：登录态就是身份。登录由 CTL 服务自己的账号库完成（`control/app/identity`：密码、TOTP 第二因素、会话都在 ctl.db），网关只做 TLS 终止与反向代理，不参与认证；授权在 CTL 服务内按账号本人求值，转发给守护进程时带 `acting.grant`（daemon-spi 7.4）；守护进程只认 root 与 CTL 链路。网页可以做全部正常操作，敏感操作用轻量确认（确认档），第一阶段只读是排期范围。
 - **插件**：不带 `allow-same-origin` 的沙箱 iframe、每个插件路径独立 CSP、`postMessage` 桥、清单里的 op 白名单；宿主与桥各查一次白名单，以当前用户的权限执行，写操作审计带插件 id；安装与启用只能由管理员在本机命令行做。
 - **性能**：路由级代码分割、虚拟列表、骨架屏、图片懒加载；首屏 JS ≤ 120 KiB（gzip）等预算由构建脚本检查。
 - **国际化**：与 CLI、通知共用同一个消息目录（Go 侧嵌入文件），前端运行时从桥取，不留副本。
@@ -487,7 +484,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ---
 
 
-## 网关与证书落位：职责与威胁模型
+## 13. 网关与证书落位：职责与威胁模型
 
 - 职责：CTL 服务驱动网关程序（`control/port.Gateway`，Caddy 实现在 `control/adapter/caddy`）：渲染启动配置与站点配置、经管理套接字 `/adapt`、`/load`、健康检查（SNI 握手比对叶子指纹、`/config/`）、失败回滚与告警、网关重启后的重新落位。守护进程只运行 unit、写启动配置文件、落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
 - 私钥：守护进程封存，落位时自己解封，明文只写到网关运行目录（tmpfs）里的落位根目录（0700，文件 0600，属网关账号），从不经过链路、从不落持久盘。

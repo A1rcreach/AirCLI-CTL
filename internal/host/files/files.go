@@ -1,4 +1,4 @@
-// Package file implements spi.Files over fsx, restricted to an allow-list
+// Package files implements spi.Files over fsx, restricted to an allow-list
 // of path prefixes so a bug in a use case cannot write elsewhere as root.
 package files
 

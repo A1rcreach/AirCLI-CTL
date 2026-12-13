@@ -9,7 +9,7 @@ func target() Target {
 	return Target{Name: "web", Origin: OriginManaged, Unit: "web.service", Revision: 3, Rendered: true,
 		UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/server/web/run", "--port", "8080"},
 		User: "ops", Group: "ops", UID: 1001, GID: 1001, Plain: true,
-		Desired: Desired{State: RunRunning, Enabled: Bool(true), Policy: PolicyReport},
+		Desired: Desired{State: RunRunning, Enabled: ptr(true), Policy: PolicyReport},
 		Ports:   []int{8080}}
 }
 
@@ -53,7 +53,7 @@ func TestDiff(t *testing.T) {
 			nil, []want{{"state", ActStop, RiskMedium, PermitApply, false}}},
 		{"disabled outside airctl, auto", func(t *Target) { t.Desired.Policy = PolicyAuto }, func(o *Observed) { o.UnitFileState = "disabled" },
 			[]want{{"enabled", ActEnable, RiskLow, PermitAuto, false}}},
-		{"enabled but desired disabled", func(t *Target) { t.Desired.Enabled = Bool(false); t.Desired.Policy = PolicyApply },
+		{"enabled but desired disabled", func(t *Target) { t.Desired.Enabled = ptr(false); t.Desired.Policy = PolicyApply },
 			nil, []want{{"enabled", ActDisable, RiskLow, PermitApply, false}}},
 		{"masked", nil, func(o *Observed) { o.UnitFileState = "masked" }, []want{{"enabled", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"static cannot be enabled", nil, func(o *Observed) { o.UnitFileState = "static" }, []want{{"enabled", ActInvestigate, RiskMedium, PermitReport, false}}},
@@ -197,3 +197,5 @@ func TestTargetFrom(t *testing.T) {
 		t.Fatalf("nohup with process: %+v", ds)
 	}
 }
+
+func ptr(b bool) *bool { return &b }

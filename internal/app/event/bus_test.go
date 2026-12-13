@@ -24,7 +24,7 @@ func TestPublishPersistsWakesAndFiltersSubscribers(t *testing.T) {
 	ctx := context.Background()
 	b := NewBus(repo{teststore.New(t)}, &hostfake.Clock{}, slog.Default())
 	var got []Kind
-	b.Subscribe(Except("reconcile"), func(_ context.Context, e Event) { got = append(got, e.Kind) })
+	b.Subscribe(func(k Kind) bool { return k.Source() != "reconcile" }, func(_ context.Context, e Event) { got = append(got, e.Kind) })
 	w := b.Changed()
 	b.Publish(ctx, "service.started", "web", "active/running")
 	select {

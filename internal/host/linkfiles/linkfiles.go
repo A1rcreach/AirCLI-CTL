@@ -1,4 +1,4 @@
-// Package linkkey implements spi.LinkKeys over a keyring key file.
+// Package linkfiles implements spi.LinkKeys over a keyring key file.
 package linkfiles
 
 import (

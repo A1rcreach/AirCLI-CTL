@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -60,15 +59,6 @@ func NoResource(context.Context, access.Subject, any) (access.Resource, error) {
 // SystemResource is the loader of host-wide operations.
 func SystemResource(context.Context, access.Subject, any) (access.Resource, error) {
 	return access.Resource{Kind: access.System}, nil
-}
-
-// Stale reports a write whose target moved between authorization and
-// Begin (the client retries and is authorized again).
-func Stale(g access.Grant, current int64) error {
-	if g.Resource.Revision != current {
-		return fault.New(fault.Conflict, "%s %s changed after authorization (revision %d, authorized %d)", g.Resource.Kind, g.Resource.Name, current, g.Resource.Revision)
-	}
-	return nil
 }
 
 // Notifier is how any module produces a notification (implemented by

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4664
+      "loc": 4644
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3820
+      "loc": 3817
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 21,
-      "loc": 4652
+      "loc": 4649
     },
     {
       "level": 2,
@@ -49,7 +49,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1659
+      "loc": 1656
     },
     {
       "level": 3,
@@ -62,7 +62,7 @@
       ],
       "z": 270,
       "packages": 36,
-      "loc": 8313
+      "loc": 8260
     },
     {
       "level": 4,
@@ -79,7 +79,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 20439
+      "loc": 20430
     },
     {
       "level": 5,
@@ -248,7 +248,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3026,
+      "loc": 3030,
       "testLoc": 135,
       "files": [
         {
@@ -261,7 +261,7 @@
         },
         {
           "name": "events.go",
-          "loc": 105
+          "loc": 109
         },
         {
           "name": "forward.go",
@@ -399,12 +399,12 @@
       "group": "app",
       "module": "app/event",
       "doc": "Package event is the machine event stream: a typed publish/subscribe bus (observer pattern) that persists every event and wakes followers.",
-      "loc": 233,
+      "loc": 221,
       "testLoc": 127,
       "files": [
         {
           "name": "bus.go",
-          "loc": 157
+          "loc": 145
         },
         {
           "name": "units.go",
@@ -519,7 +519,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 438,
+      "loc": 428,
       "testLoc": 22,
       "files": [
         {
@@ -532,7 +532,7 @@
         },
         {
           "name": "module.go",
-          "loc": 102
+          "loc": 92
         },
         {
           "name": "op.go",
@@ -551,7 +551,7 @@
           "loc": 73
         }
       ],
-      "imports": 13,
+      "imports": 12,
       "importedBy": 13,
       "x": -38,
       "y": 0,
@@ -691,7 +691,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3202,
+      "loc": 3212,
       "testLoc": 96,
       "files": [
         {
@@ -708,7 +708,7 @@
         },
         {
           "name": "hosts.go",
-          "loc": 346
+          "loc": 356
         },
         {
           "name": "keys.go",
@@ -1021,7 +1021,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy is the CTL service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
-      "loc": 431,
+      "loc": 411,
       "testLoc": 204,
       "files": [
         {
@@ -1030,7 +1030,7 @@
         },
         {
           "name": "runtime.go",
-          "loc": 350
+          "loc": 330
         }
       ],
       "imports": 4,
@@ -1372,12 +1372,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 807,
+      "loc": 810,
       "testLoc": 0,
       "files": [
         {
           "name": "converge.go",
-          "loc": 234
+          "loc": 237
         },
         {
           "name": "gateway.go",
@@ -1954,12 +1954,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
-      "loc": 442,
-      "testLoc": 199,
+      "loc": 439,
+      "testLoc": 201,
       "files": [
         {
           "name": "reconcile.go",
-          "loc": 442
+          "loc": 439
         }
       ],
       "imports": 0,
@@ -2106,7 +2106,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 868,
+      "loc": 865,
       "testLoc": 0,
       "files": [
         {
@@ -2123,7 +2123,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 82
+          "loc": 79
         },
         {
           "name": "hosts.go",
@@ -2197,7 +2197,7 @@
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
       "loc": 1439,
-      "testLoc": 517,
+      "testLoc": 577,
       "files": [
         {
           "name": "config.go",
@@ -2488,7 +2488,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 50,
+      "importedBy": 49,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2500,12 +2500,12 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
+      "doc": "Package creds encrypts secrets with systemd-creds.",
       "loc": 66,
       "testLoc": 0,
       "files": [
         {
-          "name": "systemdcreds.go",
+          "name": "creds.go",
           "loc": 66
         }
       ],
@@ -2544,12 +2544,12 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package file implements spi.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
+      "doc": "Package files implements spi.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
       "loc": 230,
       "testLoc": 13,
       "files": [
         {
-          "name": "file.go",
+          "name": "files.go",
           "loc": 230
         }
       ],
@@ -2614,12 +2614,12 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package linkkey implements spi.LinkKeys over a keyring key file.",
+      "doc": "Package linkfiles implements spi.LinkKeys over a keyring key file.",
       "loc": 54,
       "testLoc": 0,
       "files": [
         {
-          "name": "linkkey.go",
+          "name": "linkfiles.go",
           "loc": 54
         }
       ],
@@ -2658,12 +2658,12 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package dpkg reports package installation state.",
+      "doc": "Package packages reports package installation state.",
       "loc": 25,
       "testLoc": 0,
       "files": [
         {
-          "name": "dpkg.go",
+          "name": "packages.go",
           "loc": 25
         }
       ],
@@ -2798,12 +2798,12 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package privdrop performs file work in a child process that runs with the target user's credentials (re-executing this binary), so writes into home and service directories can never act with root's rights, and every path is still resolved without following symlinks.",
+      "doc": "Package useras performs file work in a child process that runs with the target user's credentials (re-executing this binary), so writes into home and service directories can never act with root's rights, and every path is still resolved without following symlinks.",
       "loc": 239,
       "testLoc": 84,
       "files": [
         {
-          "name": "privdrop.go",
+          "name": "useras.go",
           "loc": 239
         }
       ],
@@ -2821,12 +2821,12 @@
       "group": "i18n",
       "module": "i18n",
       "doc": "Package i18n is the message catalog shared by the CLI, the local web page and notification rendering: one embedded JSON file per locale (catalog/\u003clocale\u003e.json, a flat key → text map).",
-      "loc": 153,
+      "loc": 146,
       "testLoc": 55,
       "files": [
         {
           "name": "i18n.go",
-          "loc": 153
+          "loc": 146
         }
       ],
       "imports": 0,
@@ -2903,12 +2903,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 576,
+      "loc": 573,
       "testLoc": 40,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 576
+          "loc": 573
         }
       ],
       "external": [
@@ -2975,12 +2975,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 769,
-      "testLoc": 85,
+      "loc": 739,
+      "testLoc": 82,
       "files": [
         {
           "name": "fsx.go",
-          "loc": 603
+          "loc": 573
         },
         {
           "name": "lstat.go",
@@ -3362,12 +3362,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 327,
+      "loc": 307,
       "testLoc": 75,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 327
+          "loc": 307
         }
       ],
       "imports": 0,
@@ -4016,10 +4016,6 @@
     {
       "from": "internal/app/module",
       "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/module",
-      "to": "internal/fault"
     },
     {
       "from": "internal/app/module",
@@ -5772,9 +5768,9 @@
   ],
   "stats": {
     "packages": 123,
-    "loc": 49116,
-    "testLoc": 17275,
-    "edges": 542,
+    "loc": 49025,
+    "testLoc": 17334,
+    "edges": 541,
     "violations": 0,
     "unassigned": 0
   }

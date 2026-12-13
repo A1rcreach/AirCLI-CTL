@@ -144,10 +144,3 @@ func (c *Catalog) T(key string, params map[string]string) string {
 	}
 	return s
 }
-
-// JSON is the catalog as served to the web page (own keys only; the page
-// falls back to the fallback locale itself).
-func (c *Catalog) JSON() []byte {
-	b, _ := json.Marshal(c.messages)
-	return b
-}

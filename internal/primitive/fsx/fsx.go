@@ -79,9 +79,6 @@ func (d *Dir) Close() error {
 	return err
 }
 
-// Path is the path the directory was opened as (for messages only).
-func (d *Dir) Path() string { return d.path }
-
 // FD exposes the descriptor (for the platform layer only).
 func (d *Dir) FD() int { return d.fd }
 
@@ -169,33 +166,6 @@ func (d *Dir) EnsureDir(name string, mode uint32, uid, gid int) (*Dir, bool, err
 		return nil, false, err
 	}
 	return child, created, nil
-}
-
-// Policy decides mode/owner for a directory relative to a base.
-type Policy func(rel string) (mode uint32, uid, gid int)
-
-// EnsureDirs creates every component of rel beneath d, applying policy to
-// each component; it returns the deepest directory.
-func (d *Dir) EnsureDirs(rel string, policy Policy) (*Dir, error) {
-	cur := &Dir{fd: -1, path: d.path}
-	fd, err := unix.Dup(d.fd)
-	if err != nil {
-		return nil, err
-	}
-	unix.CloseOnExec(fd)
-	cur.fd = fd
-	sofar := ""
-	for _, c := range strings.Split(rel, "/") {
-		sofar = path.Join(sofar, c)
-		mode, uid, gid := policy(sofar)
-		next, _, err := cur.EnsureDir(c, mode, uid, gid)
-		cur.Close()
-		if err != nil {
-			return nil, err
-		}
-		cur = next
-	}
-	return cur, nil
 }
 
 // ReadFile reads a regular single-link file beneath d (at most max bytes).

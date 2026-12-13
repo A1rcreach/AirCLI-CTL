@@ -550,9 +550,6 @@ func (m *Conn) RunTransient(ctx context.Context, name string, argv []string, env
 	return res, code, err
 }
 
-// ObjectPath returns systemd's object path for a unit name (bus label escaping).
-func ObjectPath(unit string) string { return string(objectPath(unit)) }
-
 func objectPath(unit string) dbus.ObjectPath {
 	var b strings.Builder
 	b.WriteString(unitNS + "/")

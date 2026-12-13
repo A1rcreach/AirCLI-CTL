@@ -1,4 +1,4 @@
-// Package dpkg reports package installation state.
+// Package packages reports package installation state.
 package packages
 
 import (

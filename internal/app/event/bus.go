@@ -41,18 +41,6 @@ type Publisher interface {
 // Filter selects the events a subscriber is told about.
 type Filter func(Kind) bool
 
-// Except matches every event whose source is none of sources.
-func Except(sources ...string) Filter {
-	return func(k Kind) bool {
-		for _, s := range sources {
-			if k.Source() == s {
-				return false
-			}
-		}
-		return true
-	}
-}
-
 type subscriber struct {
 	match Filter
 	fn    func(context.Context, Event)

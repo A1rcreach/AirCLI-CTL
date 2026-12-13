@@ -32,7 +32,7 @@ const Stream = "daemon.events"
 
 // Event kinds the reader acts on; every other event is only copied.
 const (
-	KindDraft = "notify.draft"
+	KindDraft = api.EventNotifyDraft
 	KindScan  = api.EventFsScanned
 )
 

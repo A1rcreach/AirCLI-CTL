@@ -1,4 +1,4 @@
-// Package privdrop performs file work in a child process that runs with
+// Package useras performs file work in a child process that runs with
 // the target user's credentials (re-executing this binary), so writes into
 // home and service directories can never act with root's rights, and every
 // path is still resolved without following symlinks.

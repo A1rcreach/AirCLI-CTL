@@ -17,11 +17,8 @@ func TestNoSymlinkIsEverFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if _, err := d.EnsureDirs("link/sub", func(string) (uint32, int, int) { return 0o755, -1, -1 }); err == nil {
-		t.Fatal("followed symlink in EnsureDirs (M1)")
-	}
-	if _, err := os.Stat(filepath.Join(outside, "sub")); !os.IsNotExist(err) {
-		t.Fatal("created directory through symlink")
+	if _, _, err := d.EnsureDir("link", 0o755, -1, -1); err == nil {
+		t.Fatal("EnsureDir accepted a symlink (M1)")
 	}
 	if err := WriteFileAt(filepath.Join(base, "link", "f"), []byte("x"), 0o600, -1, -1); err == nil {
 		t.Fatal("wrote through symlinked parent")

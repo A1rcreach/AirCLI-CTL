@@ -63,9 +63,6 @@ type Desired struct {
 	Policy  string `json:"policy"`
 }
 
-// Bool returns a pointer to b (for Desired.Enabled).
-func Bool(b bool) *bool { return &b }
-
 // Executable reports whether airctl may ever run the action.
 func Executable(action string) bool {
 	switch action {

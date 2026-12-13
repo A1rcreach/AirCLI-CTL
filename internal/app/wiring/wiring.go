@@ -386,7 +386,7 @@ func (n notices) Notify(ctx context.Context, d dn.Draft) {
 	if err != nil {
 		return
 	}
-	n.pub.Publish(ctx, "notify.draft", d.Topic, string(b))
+	n.pub.Publish(ctx, api.EventNotifyDraft, d.Topic, string(b))
 }
 
 // protected lists the units no plan may touch (empty names dropped).

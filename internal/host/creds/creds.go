@@ -1,4 +1,4 @@
-// Package systemdcreds encrypts secrets with systemd-creds. The argv is fixed;
+// Package creds encrypts secrets with systemd-creds. The argv is fixed;
 // plaintext only travels on the tool's stdin, ciphertext on its stdout,
 // and the child gets no environment beyond the default.
 package creds

@@ -7,6 +7,10 @@ package api
 // expected (control/app/reconcile TriggerKinds by the daemon,
 // BusinessKinds by the CTL service).
 const (
+	// a notification draft the daemon hands to the CTL service's inbox
+	// (data: the api.NotifyDraft JSON; read by control/app/feed)
+	EventNotifyDraft = "notify.draft"
+
 	// systemd signals for the watched units (app/event WatchUnits)
 	EventUnitState = "unit.state"
 	EventUnitJob   = "unit.job"

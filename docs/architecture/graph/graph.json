@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3648
+      "loc": 3655
     },
     {
       "level": 1,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19266
+      "loc": 19310
     },
     {
       "level": 5,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2854,
+      "loc": 2861,
       "testLoc": 135,
       "files": [
         {
@@ -717,7 +717,7 @@
         },
         {
           "name": "events.go",
-          "loc": 83
+          "loc": 90
         },
         {
           "name": "forward.go",
@@ -868,7 +868,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 38,
       "y": 0,
       "z": 360
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3301,
+      "loc": 3344,
       "testLoc": 96,
       "files": [
         {
@@ -1146,11 +1146,11 @@
         },
         {
           "name": "placement.go",
-          "loc": 211
+          "loc": 223
         },
         {
           "name": "placement_loop.go",
-          "loc": 141
+          "loc": 172
         },
         {
           "name": "plan.go",
@@ -1173,7 +1173,7 @@
           "loc": 110
         }
       ],
-      "imports": 12,
+      "imports": 14,
       "importedBy": 1,
       "x": -102.5,
       "y": -135.6,
@@ -1261,7 +1261,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 624,
+      "loc": 625,
       "testLoc": 258,
       "files": [
         {
@@ -1274,7 +1274,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 413
+          "loc": 414
         }
       ],
       "imports": 20,
@@ -2874,7 +2874,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 3,
+      "importedBy": 4,
       "x": 50,
       "y": -77.2,
       "z": 102
@@ -3542,7 +3542,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 591,
-      "testLoc": 5912,
+      "testLoc": 5955,
       "files": [
         {
           "name": "world.go",
@@ -4355,6 +4355,10 @@
     },
     {
       "from": "internal/app/plan",
+      "to": "internal/app/event"
+    },
+    {
+      "from": "internal/app/plan",
       "to": "internal/app/journal"
     },
     {
@@ -4380,6 +4384,10 @@
     {
       "from": "internal/app/plan",
       "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/domain/notify"
     },
     {
       "from": "internal/app/plan",
@@ -5704,9 +5712,9 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 46889,
-    "testLoc": 16005,
-    "edges": 523,
+    "loc": 46940,
+    "testLoc": 16048,
+    "edges": 525,
     "violations": 0,
     "unassigned": 0
   }

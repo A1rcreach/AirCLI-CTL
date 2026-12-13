@@ -66,7 +66,7 @@ func restartGateway(t *testing.T, w *World) {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 300; i++ {
+	for i := 0; i < 1000; i++ {
 		if ok() {
 			return
 		}
@@ -170,10 +170,37 @@ func TestPlacementAfterReferencedCertInstall(t *testing.T) {
 	})
 }
 
+// placementReports counts the daemon's placement events and the
+// placement notifications it handed to the CTL service; none may carry
+// key material.
+func placementReports(t *testing.T, w *World) (failed, recovered, notified int) {
+	t.Helper()
+	es, err := w.App.Scheduler.Events.Since(context.Background(), 0, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range es {
+		if strings.Contains(e.Data, "PRIVATE KEY") || strings.Contains(e.Data, "BEGIN") {
+			t.Fatalf("event %s carries key material: %s", e.Kind, e.Data)
+		}
+		switch {
+		case e.Kind == api.EventGatewayPlacementFailed:
+			failed++
+		case e.Kind == api.EventGatewayPlacementRecovered:
+			recovered++
+		case e.Kind == "notify.draft" && e.Subject == api.EventGatewayPlacementFailed:
+			notified++
+		}
+	}
+	return
+}
+
 // A placement that fails (a referenced certificate's key gone) leaves
 // the stored sites and the files alone and backs off: a storm of signals
-// within FailBackoff gives one attempt. Once the certificate is back the
-// sites are placed.
+// within FailBackoff gives one attempt. Every failed attempt is a
+// gateway.placement_failed event, the administrators are notified once
+// per run of failures; the first success is gateway.placement_recovered,
+// and a later failure is a new run with a new notification.
 func TestPlacementFailureBacksOff(t *testing.T) {
 	w := New(t)
 	sites := withCertSite(t, w)
@@ -198,8 +225,24 @@ func TestPlacementFailureBacksOff(t *testing.T) {
 	if l := placedFiles(t, w); len(l) != 2 {
 		t.Fatalf("placed files after the failure: %v", l)
 	}
+	// the retry after the backoff fails too: a second event, no second notification
+	eventually(t, "the retry", func() bool { return f.n.Load() == 2 })
+	if fl, rc, nt := placementReports(t, w); fl != 2 || rc != 0 || nt != 1 {
+		t.Fatalf("failed %d recovered %d notified %d, want 2 0 1", fl, rc, nt)
+	}
 	if err := w.Files.WriteFile(key, saved, 0o600, 0, 0); err != nil {
 		t.Fatal(err)
 	}
+	w.Units.Emit(port.UnitEvent{Unit: GatewayUnit, ActiveState: "active", SubState: "running", Kind: port.UnitChanged})
 	eventually(t, "placed after the backoff", func() bool { return w.runs(t, w.composed(t, sites, placedBase(t, w))) })
+	eventually(t, "the recovery reported", func() bool { _, rc, _ := placementReports(t, w); return rc == 1 })
+	// a new run of failures notifies again
+	if err := w.Files.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	restartGateway(t, w)
+	eventually(t, "a new failure", func() bool { return f.n.Load() == 3 })
+	if fl, rc, nt := placementReports(t, w); fl != 3 || rc != 1 || nt != 2 {
+		t.Fatalf("failed %d recovered %d notified %d, want 3 1 2", fl, rc, nt)
+	}
 }

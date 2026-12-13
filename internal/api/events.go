@@ -80,4 +80,11 @@ const (
 	EventGatewaySiteSet    = "gateway.site.set"
 	EventGatewaySiteDelete = "gateway.site.delete"
 	EventGatewayApplied    = "gateway.applied"
+	// the daemon's certificate placement loop (app/plan Placement):
+	// EventGatewayPlacementFailed at every failed pass (subject the
+	// gateway unit, data the failure's kind), with one notification to
+	// the administrators per run of failures; EventGatewayPlacementRecovered
+	// at the first success after such a run.
+	EventGatewayPlacementFailed    = "gateway.placement_failed"
+	EventGatewayPlacementRecovered = "gateway.placement_recovered"
 )

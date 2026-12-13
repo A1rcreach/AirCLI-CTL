@@ -2,9 +2,13 @@ package plan
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
@@ -124,13 +128,40 @@ func (p *Placement) pass(ctx context.Context, force bool) {
 		err = p.Place(ctx, sites)
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	first, recovered := err != nil && !p.failing, err == nil && p.failing
+	p.failing = err != nil
 	if err != nil {
 		p.backoff = min(max(2*p.backoff, FailBackoff), MaxFailBackoff)
-		p.logger().Error("gateway certificate placement failed; the gateway keeps its configuration", "err", err, "retry_after", p.backoff)
-		return
+	} else {
+		p.backoff = 0
 	}
-	p.backoff = 0
+	retry := p.backoff
+	p.mu.Unlock()
+	switch {
+	case err != nil:
+		p.failed(ctx, err, first, retry)
+	case recovered:
+		p.Events.Publish(ctx, api.EventGatewayPlacementRecovered, p.Spec.Unit, "")
+	}
+}
+
+// failed reports a failed pass: an event every time, the administrators
+// notified only at the first failure of a run (the backoff retries do not
+// flood the inbox). Neither carries more than the failure's kind and
+// text, which name certificates and paths, never key material.
+func (p *Placement) failed(ctx context.Context, err error, first bool, retry time.Duration) {
+	p.logger().Error("gateway certificate placement failed; the gateway keeps its configuration", "err", err, "retry_after", retry)
+	kind := string(fault.KindOf(err))
+	if kind == "" {
+		kind = string(fault.Internal)
+	}
+	p.Events.Publish(ctx, api.EventGatewayPlacementFailed, p.Spec.Unit, kind)
+	if first {
+		p.Notify.Notify(ctx, notify.Draft{Topic: api.EventGatewayPlacementFailed, Severity: notify.Error, Subject: p.Spec.Unit,
+			Title:    "gateway certificate placement failed",
+			Body:     fmt.Sprintf("%v; the gateway keeps its current configuration and the placement is retried on the next unit signal or certificate change (backoff up to %s)", err, MaxFailBackoff),
+			Audience: notify.Audience{Kind: notify.Admins}})
+	}
 }
 
 func (p *Placement) logger() *slog.Logger {

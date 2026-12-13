@@ -130,7 +130,8 @@ func Build(d Deps) (*App, error) {
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
 	var placement *plan.Placement
 	if d.Gateway != nil {
-		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log}
+		placement = &plan.Placement{Spec: d.Gateway, Runtime: d.GatewayRuntime, Files: d.Files, Creds: d.Creds, Layout: d.Layout, Directory: d.Accounts, Units: d.Units, Log: d.Log,
+			Events: bus.For("gateway"), Notify: notices{bus.For("notify")}}
 		siteCerts.Gateway = placement
 	}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}

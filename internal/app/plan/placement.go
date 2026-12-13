@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -37,12 +39,16 @@ type Placement struct {
 	// Units reports the gateway's state and follows it (the loop, Run).
 	Units port.UnitObserver
 	Log   *slog.Logger
+	// Events and Notify report the loop's failures and recovery.
+	Events event.Publisher
+	Notify module.Notifier
 	// Debounce overrides PlacementDebounce (tests).
 	Debounce time.Duration
 
 	mu        sync.Mutex // one placement at a time; guards the fields below
 	placedPID uint32     // the gateway process the last successful placement loaded
 	backoff   time.Duration
+	failing   bool // the loop's last pass failed
 	once      sync.Once
 	trigger   chan struct{}
 }
@@ -66,18 +72,26 @@ type placed struct {
 }
 
 // Place places what sites reference and loads them; on success it notes
-// the gateway process that runs them.
+// the gateway process that got the load: the main PID read before it (a
+// process started meanwhile has another PID, so its own active signal
+// still gets a placement).
 func (p *Placement) Place(ctx context.Context, sites []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.place(ctx, sites); err != nil {
-		return err
-	}
 	st, err := p.Units.Status(ctx, p.Spec.Unit)
 	if err != nil {
 		return err
 	}
+	if err := p.place(ctx, sites); err != nil {
+		return err
+	}
 	p.placedPID = st.MainPID
+	if p.failing {
+		// placed by proxy.apply while the loop is failing: the loop
+		// places again at once and reports the recovery
+		p.backoff = 0
+		p.Trigger()
+	}
 	return nil
 }
 

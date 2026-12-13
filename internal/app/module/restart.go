@@ -30,6 +30,9 @@ type SelfRestart struct {
 	Title string
 	// Retry is the command that restarts the unit by hand.
 	Retry string
+	// Unfinished says what waits for the restart, when a crash stopped it
+	// after the receipt ("": nothing, the unit just runs as it was).
+	Unfinished string
 }
 
 // After is the restart to run once the reply is out.
@@ -57,9 +60,14 @@ func (r SelfRestart) Outcomes(json.RawMessage) []string {
 }
 
 // Interrupted reports a restart a crash stopped after its receipt: it
-// never ran, the unit runs as before (Promised).
+// never ran, the unit runs as before; the notification says what waits
+// for it and how to restart by hand (Promised).
 func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) {
+	state := "nothing was changed, " + r.Unit + " keeps running as it was"
+	if r.Unfinished != "" {
+		state = r.Unfinished
+	}
 	r.Env.Events.Publish(ctx, event.Kind(r.Event+".restart_failed"), r.Unit, opID)
 	r.Env.Notify(ctx, notify.Draft{Topic: r.Event + ".restart_failed", Severity: notify.Error, Subject: r.Unit, Title: r.Title,
-		Audience: notify.Audience{Kind: notify.Admins}, Body: "restart of " + r.Unit + " (operation " + opID + "): the daemon stopped before carrying it out; nothing was changed, " + r.Unit + " keeps running as it was (restart it with " + r.Retry + ")"})
+		Audience: notify.Audience{Kind: notify.Admins}, Body: "restart of " + r.Unit + " (operation " + opID + "): the daemon stopped before carrying it out; " + state + " (restart it with " + r.Retry + ")"})
 }

@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 19813
+      "loc": 19837
     },
     {
       "level": 5,
@@ -979,7 +979,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 396,
+      "loc": 404,
       "testLoc": 22,
       "files": [
         {
@@ -1004,7 +1004,7 @@
         },
         {
           "name": "restart.go",
-          "loc": 65
+          "loc": 73
         }
       ],
       "imports": 8,
@@ -1239,7 +1239,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 578,
+      "loc": 594,
       "testLoc": 0,
       "files": [
         {
@@ -1248,7 +1248,7 @@
         },
         {
           "name": "rekey.go",
-          "loc": 186
+          "loc": 202
         },
         {
           "name": "system.go",
@@ -5720,7 +5720,7 @@
   ],
   "stats": {
     "packages": 124,
-    "loc": 47741,
+    "loc": 47765,
     "testLoc": 16558,
     "edges": 525,
     "violations": 0,

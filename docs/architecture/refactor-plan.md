@@ -290,13 +290,13 @@
 - **记账在 SPI 之上**：8 张表由分派层和协调层写，SPI 实现不 import 存储、不碰数据库。所以替换实现不会绕过 `exec_log` 和 `operations`。
 - SPI 里没有任何业务名词，这正是控制面与数据面分离在代码层的体现。
 
-**本计划要对 daemon-spi.md 做的修改**（任务 `T-90`）：
+**对 daemon-spi.md 做的修改**（任务 `T-90`，已完成）：
 1. 第 0 节和全文：守护进程 unit 名写为 `airctld.socket`/`airctld.service`，CTL 服务为 `airctl.service`（第 6 章）。
 2. 第 1 节分层图：补上“非 root 本地 CLI 经 CTL 服务 socket”这条路径；`api.sock` 权限改为 0660（root:CTL 服务主组）。
 3. 第 3.7 节 `Creds`：补充 CTL 服务主密钥由 `cred.seal` 封存、经 `LoadCredentialEncrypted` 交付（第 4.3 节）；`Open` 仍只给 `app/linkca`。
 4. 第 6.2 节表格最后一行：只读原语的 `exec_log` 写失败从“只记日志，不拦截”改为**拒绝**（第 8.2 节，审计两层都失败即拒绝）。
 5. 第 7.2 节：`unit.dropin.remove` 的 `then` 明确取 `restart` 或 `none`，由 CTL 服务按操作者的勾选传入（第 7.1 节）；内置服务的 unit 名有默认值（第 6.2 节）。
-6. 第 8 节“会过时的现有段落”：补上本计划带来的改动（`policy` 整章重写、`operator` 预置删除、`member` 改名 `user`）。
+6. 第 8 节“会过时的现有段落”删除：文档只写当前代码的最终状态，各文档按 `T-92` 直接改写，不再在 daemon-spi.md 里列待改清单。
 
 ---
 
@@ -651,7 +651,7 @@ flowchart TD
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
-| `T-90` 修改 daemon-spi.md | D-8 | 第 5 章列出的 6 处 | 与本计划冲突的句子 | 文档评审；archtest 版本标记规则通过 |
+| `T-90` 修改 daemon-spi.md | D-8 | 第 5 章列出的 6 处 | 与本计划冲突的句子；第 8 节待改清单 | 文档评审；archtest 版本标记规则通过（已完成） |
 | `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；评估把控制面操作的归属从 `api.Op.Control()` 的名字前缀认领（`identity.`、`policy.`、`audit.authz.`、`notify.`、`system.settings.`）改成由模块登记归属，结论写进本任务；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例 |
 | `T-92` 文档改写 | 全部 | `architecture.md`、`modules.md`、`schema.md`、`graph/`（`go run ./tools/archgraph`）、`docs/spec/{api,cli,schema,systemd-dbus}.md`、`manual-migration.md`（仅参考说明：两个新库直接新建；守护进程 unit 改名的手工步骤；`caddy.service` 停用；TOTP 重新绑定；角色与分配手工重建） | 文档里的旧说法（不留两种说法） | graph 一致性测试通过；`rg -n 'airctl\.socket|set-role|operator'` 在 `docs/architecture` 与 `docs/spec` 为空 |
 

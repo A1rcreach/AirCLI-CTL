@@ -794,10 +794,12 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 		op         api.Op
 		unit       string
 		failed     string
+		body       string
 	}{
-		{"gateway-uninstall", "adm1", []string{"gateway", "uninstall"}, api.OpPlanApply, gwUnit, api.EventGatewayUninstallFailed},
-		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, "gateway.restart_failed"},
-		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, "ctl.restart_failed"},
+		{"gateway-uninstall", "adm1", []string{"gateway", "uninstall"}, api.OpPlanApply, gwUnit, api.EventGatewayUninstallFailed, "stopped before carrying it out; nothing was changed"},
+		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, "gateway.restart_failed", "stopped before carrying it out; nothing was changed"},
+		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, "ctl.restart_failed", "stopped before carrying it out; nothing was changed"},
+		{"ctl-rekey", "root", []string{"system", "ctl", "rekey"}, api.OpSystemCTLRekey, ctlServiceUnit, "ctl.restart_failed", "the master key rotation is not finished, it completes only once " + ctlServiceUnit + " restarts (restart it with airctl system ctl restart)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			gatewayRunning(t)
@@ -825,7 +827,7 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 				}
 				for _, n := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", c.failed)).Notifications {
 					if strings.Contains(n.Body, r.OpID) {
-						if !strings.Contains(n.Body, "stopped before carrying it out; nothing was changed") {
+						if !strings.Contains(n.Body, c.body) {
 							t.Fatalf("notification %+v", n)
 						}
 						notices += n.Count
@@ -860,6 +862,21 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 			time.Sleep(time.Second)
 			if e, n := reported(); e != 1 || n != 1 {
 				t.Fatalf("after another start: %d failure events, %d notifications", e, n)
+			}
+			if c.op != api.OpSystemCTLRekey {
+				return
+			}
+			// the rotation waits for the restart, and says so; the restart
+			// finishes it
+			if out := deny(t, api.CodeConflict, "root", "system", "ctl", "rekey", "--yes"); !strings.Contains(out.Err+out.Out, "airctl system ctl restart") {
+				t.Fatalf("rekey while pending: %+v", out)
+			}
+			ok(t, "root", "system", "ctl", "restart", "--yes")
+			for i := 0; exists(ctlNextFile) || !ctlAnswers(); i++ {
+				if i == 300 {
+					t.Fatalf("rotation did not finish after the restart: next present=%v", exists(ctlNextFile))
+				}
+				time.Sleep(200 * time.Millisecond)
 			}
 		})
 	}

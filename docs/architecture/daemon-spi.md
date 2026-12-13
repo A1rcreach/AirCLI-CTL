@@ -10,15 +10,19 @@
 - **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的协调层写，SPI 实现不碰数据库。所以换掉一个实现，记账照样发生，不需要实现方配合。
 - **渲染在 CTL 服务。** CTL 服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。守护进程不懂业务 spec，但会用一条固定的“机器安全底线”检查渲染结果（`7.3）。
 - **只接两种调用方**：经链路准入的 CTL 服务，以及本机 root（应急通道）。授权只在 CTL 服务判断。链路 CA 和准入判断留在守护进程。
+- **unit 名**：守护进程是 `airctld.socket`（socket 激活）与 `airctld.service`；CTL 服务是 `airctl.service`（守护进程配置 `web.ctl_unit` 的默认值）；内置网关是 `gateway-caddy.service`（`gateway.unit` 的默认值）。
 
 ---
 
 ## 1. 分层
 
+本机 CLI 默认连 CTL 服务的 `ctl.sock`，由 CTL 服务授权、审计后转发给守护进程；只有 root 的机器侧请求（及 `--socket` 指定时）直连守护进程的 `api.sock`。`api.sock` 由 `airctld.socket` 以 `SocketMode=0660` 建立，属组是 CTL 服务账号的主组，所以 CTL 服务能连，其他非 root 用户连不上。
+
 ```mermaid
 flowchart TD
     CTL["CTL 服务<br/>（授权、业务数据、渲染）"] -->|链路：unix socket / TCP + 链路密钥 / 双向 TLS| ADM
-    ROOT["本机 root<br/>airctl admin …（应急）"] -->|api.sock，SO_PEERCRED uid 0| ADM
+    USER["本机非 root 用户<br/>airctl …"] -->|ctl.sock，SO_PEERCRED 识别账号| CTL
+    ROOT["本机 root<br/>airctl …（机器侧请求、应急）"] -->|api.sock（0660 root:CTL 服务主组），SO_PEERCRED uid 0| ADM
     ADM["L5 链路准入<br/>daemon.Admission"] --> DSP["L4.2 分派<br/>解码 · 机器安全底线 · 幂等键"]
     DSP --> EL["exec_log<br/>先写后执行，哈希链；写不进就拒绝"]
     EL --> OP["L4.1 意图处理 + 协调<br/>operations（撤销步骤、崩溃恢复）<br/>owned（期望摘要、渲染内容、偏差）<br/>events（发件箱）"]
@@ -332,6 +336,7 @@ type Creds interface {
 
 - 实现：`host/creds`（原 `adapter/systemdcreds`，经 `Exec` 调 `systemd-creds`，明文只走 stdin 和 stdout）。
 - 密文写到哪里是另一个动作：协调层拿到密文后用 `Files.Write` 写到 `state/creds/<服务>/<名字>.cred`（root 0600），这一步进 owned（类型 `cred-file`）。证书私钥同样处理（类型 `cert-file`）。
+- CTL 服务的主密钥也经 `Seal` 封存：意图 `cred.seal`（target `airctl/ctl-master`，轮换时 `airctl/ctl-master-next`，`Generate` 让守护进程生成随机字节、明文不出守护进程）写到 `<state>/creds/airctl/ctl-master.cred`，CTL unit 的 drop-in 用 `LoadCredentialEncrypted=ctl-master:<密文路径>` 交付，CTL 服务从 `$CREDENTIALS_DIRECTORY` 读到明文。守护进程从不解开它。
 - `Open` 只给守护进程自己的链路 CA 私钥用。archtest 规则 `creds-open` 只允许 `app/linkca` 调用它。
 
 ### 3.8 Sshd：sshd 配置
@@ -539,7 +544,7 @@ type Backend interface {
 | `Sshd.Reload` | 是 | 是 | 否 | 是 | — |
 | `Proxy.Load` | 是 | 是 | 否（配置文件经 `Files`） | 是 | — |
 | `TreeWatch/TreeScan/Containers` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） | `fs_items`、`fs_scans` |
-| 只读原语（`Status`、`Lookup*`、`Processes`、`Ports`） | 是（只记结果，写失败只记日志，不拦截） | 否 | 否 | 否 | — |
+| 只读原语（`Status`、`Lookup*`、`Processes`、`Ports`） | 是（先记意图；写不进就拒绝，回 `AIR-INTERNAL` “exec_log unavailable”） | 否 | 否 | 否 | — |
 
 ### 6.3 一个请求的完整路径
 
@@ -617,7 +622,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 |---|---|
 | `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、后端、unit、运行身份、程序、监控范围、凭据引用、子目录）；登记时补建缺失的目录，已有目录不改 |
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
-| `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载 |
+| `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit；网关的 unit 拒绝，它走 `gateway.dropin`），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
 | `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程、CTL 服务和网关自己的 unit（网关属于守护进程自己的一类 unit，由守护进程按本地配置判定，只走 `gateway.*` 与 `proxy.apply`）；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
 | `file.put`、`file.remove`（计划中） | 写或删一个由 AirCreach 管的文件（服务目录内的配置、证书文件、代理配置） |
 | `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷目前只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `port.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
@@ -682,29 +687,3 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 - 主机：监听中的 TCP 端口及持有进程，运行中的容器。
 
 它**只返回机器事实**：不带期望运行态、策略、监控意图、批准、spec、修订号、来源等任何业务字段（world 测试 `TestStateServiceNoBusinessFields` 按字段名和 JSON 名检查）。service 模块搬到 CTL 之后它照样成立，不是过渡接口。只登记过的服务可读，未知名字回 `AIR-NOTFOUND`。
-
-## 8. 会过时的现有段落
-
-写本文时列出的待改段落。第①步已改写的：`architecture.md` 第 1 节进程模型（`api.sock` 0660 root:CTL 主组、CLI 经 `ctl.sock`）、`docs/spec/{api,cli,schema}.md`、`manual-migration.md` 的 operator 预置与远程 CLI；其余仍待对应任务改写。
-
-**`architecture.md`**
-- 开头的“配套文档”和“基本立场”：模块清单与“登记 + 监管”的分工（监管结论搬到 CTL 服务）。
-- `0 一页结论：第 2 条（端口拆分）、第 3–4 条（模块契约和作用域工作单元的对象变了）、第 5 条（授权入口搬到 CTL 服务）、第 7 条（事件总线改成发件箱）。
-- `2.1–`2.3 分层总表、L4 子层、archtest 规则（`unit-of-work`、`backend`、`read-only`、`policy-entry` 要改写或删，要加 `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open`）。
-- `2.4 模块契约与装配里的依赖图，`2.5 一个请求的完整路径。
-- `3 模块总览，`4 横切约定里的配置必填项和国际化（CLI 文案大多搬到 CTL 服务），`5 实施阶段，`6 删除和重写清单。
-- `10 术语表，`11 目录树，`12 规划中的基础能力（审计搬到 CTL 服务，守护进程只剩 `exec_log`）。
-- `13 规划中的网页前端，`14 四个后续事项，`15.2–`15.6 实施排期（证书、审计、前端的落点都变了）。
-
-**`modules.md`**
-- `1.5 后端接口，`1.6 依赖规则。
-- `2 单一策略入口（整章搬到 CTL 服务）。
-- `3 监控模块（守护进程只留扫描快照，结论搬走），`4 reconcile 循环（改成 owned 偏差）。
-- `5 密钥（元数据搬走，守护进程只留加密和写密文文件），`6 通知（整章搬走）。
-- `7.2 身份，`7.3 journal（改名 `oplog`），`7.4 分派与装配，`7.5 守护进程，`7.6 其它用例模块，`7.7 客户端，`7.8 网关，`7.8.1 内置服务管理。
-- `8 L3 适配器清单（全部换成 `host/*`）。
-- `9 统一审计（换成守护进程的 `exec_log` 加 CTL 服务的审计）。
-- `10 备份（备份对象变了），`11 可观测性的指标清单，`12 环境隔离的配置结构。
-- `13.6 CTL 服务，`13.7 认证与身份。
-
-另外 `schema.md`、`docs/spec/api.md`、`docs/spec/cli.md` 和 `docs/operations/manual-migration.md` 的 `7` 也会随实施一起改写。

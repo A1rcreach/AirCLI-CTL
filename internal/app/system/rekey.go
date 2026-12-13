@@ -50,7 +50,7 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	if ok, err := k.Files.Exists(k.Next); err != nil {
 		return nil, err
 	} else if ok {
-		return nil, fault.New(fault.Conflict, "a master key rotation is in progress: the CTL service finishes it at its next start")
+		return nil, fault.New(fault.Conflict, "a master key rotation is in progress: it completes once the CTL service restarts (airctl system ctl restart)")
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCTLRekey), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
 	if err != nil {
@@ -156,7 +156,7 @@ func (m *Module) writeDropIn(ctx context.Context, op *journal.Op, text string) e
 // as it was and an administrator restarts it.
 func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, changes ...journal.Change) (any, error) {
 	unit := m.CTL.Unit
-	promise, err := module.Promise(c.Ctx, m.Journal, op, Owner, unit, c.Subject.UID, unit)
+	promise, err := module.Promise(c.Ctx, m.Journal, op, Owner, unit, c.Subject.UID, op.Record().Type)
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
@@ -172,8 +172,24 @@ func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, chan
 // its receipts promise (module.Promise).
 const Owner = "system"
 
-// Promised settles the CTL service restarts receipts promised.
-func (m *Module) Promised() module.Promised { return m.restart() }
+// Promised settles the CTL service restarts receipts promised; the work
+// is the receipt's op.
+func (m *Module) Promised() module.Promised { return promised{m} }
+
+type promised struct{ m *Module }
+
+func (p promised) Outcomes(work json.RawMessage) []string { return p.m.restart().Outcomes(work) }
+
+// Interrupted: after a rekey or its promotion the master key rotation
+// waits for the restart.
+func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) {
+	r := p.m.restart()
+	var op api.Op
+	if json.Unmarshal(work, &op) == nil && (op == api.OpSystemCTLRekey || op == api.OpSystemCTLRekeyPromote) {
+		r.Unfinished = "the master key rotation is not finished, it completes only once " + r.Unit + " restarts"
+	}
+	r.Interrupted(ctx, work, receipt)
+}
 
 func (m *Module) restart() module.SelfRestart {
 	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Event: "ctl", Title: "CTL service restart failed", Retry: "airctl system ctl restart"}

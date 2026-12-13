@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -79,7 +80,85 @@ func (e *env) certCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpCertRemoteRevoke, api.NameParams{Name: a[0]}, fmt.Sprintf("revoke remote certificate %s? Its next connection is refused.", a[0]))
 		}})
-	return group("cert", "certificates", group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
+	return group("cert", "certificates", e.certImportCmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
+		group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
+}
+
+// certImportCmd imports a site certificate: the chain is public, the key
+// file must be the caller's (mode 0600 at most) and goes to the daemon
+// only.
+func (e *env) certImportCmd() *cobra.Command {
+	var chainFile, keyFile string
+	c := e.yesFlag(&cobra.Command{Use: "import NAME", Short: "import a site certificate and its private key; the key goes to the daemon only (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if chainFile == "" || keyFile == "" {
+				return usagef("import needs --chain FILE and --key FILE")
+			}
+			chain, err := os.ReadFile(chainFile)
+			if err != nil {
+				return err
+			}
+			key, err := readPrivateFile(keyFile)
+			if err != nil {
+				return err
+			}
+			defer clear(key)
+			if err := e.confirm(fmt.Sprintf("import site certificate %s (replaces its key and chain if present)?", a[0])); err != nil {
+				return err
+			}
+			var r api.CertImportResult
+			return e.call(api.OpCertImport, api.CertImportParams{Name: a[0], Chain: string(chain), Key: key}, &r, func() {
+				fmt.Fprintf(e.out, "certificate %s imported: %s, until %s\n", r.Cert.Name, strings.Join(r.Cert.Domains, " "), time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339))
+			})
+		}})
+	c.Flags().StringVar(&chainFile, "chain", "", "the PEM certificate chain, leaf first")
+	c.Flags().StringVar(&keyFile, "key", "", "the PEM private key (your file, mode 0600 at most)")
+	return c
+}
+
+func (e *env) certListCmd() *cobra.Command {
+	return &cobra.Command{Use: "list", Short: "site certificates", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.CertListResult
+			return e.call(api.OpCertList, api.Empty{}, &r, func() {
+				for _, c := range r.Certs {
+					fmt.Fprintf(e.out, "%-27s %-6s until %s  %s\n", c.Name, c.Source, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), strings.Join(c.Domains, " "))
+				}
+			})
+		}}
+}
+
+func (e *env) certShowCmd() *cobra.Command {
+	return &cobra.Command{Use: "show NAME", Short: "a site certificate with its chain", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var c api.SiteCert
+			return e.call(api.OpCertShow, api.NameParams{Name: a[0]}, &c, func() {
+				fmt.Fprintf(e.out, "name:        %s\nsource:      %s\ndomains:     %s\nissuer:      %s\nvalid:       %s .. %s\nfingerprint: %s\n%s",
+					c.Name, c.Source, strings.Join(c.Domains, " "), c.Issuer,
+					time.Unix(c.NotBefore, 0).UTC().Format(time.RFC3339), time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), c.Fingerprint, c.Chain)
+			})
+		}}
+}
+
+func (e *env) certDeleteCmd() *cobra.Command {
+	return e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a site certificate no gateway site uses (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpCertDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete site certificate %s and its key?", a[0]))
+		}})
+}
+
+// readPrivateFile reads a private key file that must be the caller's: a
+// regular file (not a symbolic link), mode 0600 at most.
+func readPrivateFile(path string) ([]byte, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || !ok || st.Uid != uint32(os.Getuid()) {
+		return nil, fmt.Errorf("%s: a private key file must be yours, a regular file, mode 0600 at most", path)
+	}
+	return os.ReadFile(path)
 }
 
 // certRequest makes the ECDSA P-256 key in path (mode 0600, created

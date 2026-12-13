@@ -1,4 +1,6 @@
-// Package cert is the CTL service's certificate module. It manages the
+// Package cert is the CTL service's certificate module. Site
+// certificates (site.go): their public records in ctl.db (certs), the
+// keys only in the daemon (refactor-plan D-13). It also manages the
 // remote CLI certificates of the mutual TLS remote CLI entry: a remote
 // host makes its own key and certificate request (airctl cert remote
 // request), an administrator has the daemon's link CA sign it or revoke
@@ -16,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -32,6 +35,7 @@ type Plans interface {
 // Module is the certificate module of the control plane.
 type Module struct {
 	Env     module.Env
+	Store   port.UnitOfWork[Repo]
 	Planner Plans
 	Machine Machine
 }
@@ -46,6 +50,10 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpCertRemoteList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
 		{Op: api.OpCertRemoteIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.issue},
 		{Op: api.OpCertRemoteRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.revoke},
+		{Op: api.OpCertList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteList},
+		{Op: api.OpCertShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteShow},
+		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
+		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
 	}
 }
 

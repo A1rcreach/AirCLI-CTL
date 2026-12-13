@@ -111,6 +111,7 @@ func Digest(rules []Rule) string {
 // public read, listed explicitly (archtest keeps it equal to the public
 // reads of the operation table), and nothing else.
 var userFactoryOps = []string{
+	"cert.list", "cert.show",
 	"gateway.site.list", "gateway.status",
 	"group.list",
 	"reconcile.plan", "reconcile.status",

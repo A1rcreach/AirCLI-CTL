@@ -8,7 +8,7 @@ import (
 // factoryUserDigest pins the factory template of role user: a change of
 // the template is a deliberate change of this constant (and, on running
 // systems, a notice to the administrators, never a silent new version).
-const factoryUserDigest = "ad404f4fb72233cf15832b46d75572266ac666292ae89f9c135c644f52a7b39a"
+const factoryUserDigest = "b12fbb5930cf8a5c82db8907b9e7c013307aa874c713612f8515434e26044326"
 
 func TestFactoryTemplateDigestStable(t *testing.T) {
 	if d := Digest(UserFactory()); d != factoryUserDigest {

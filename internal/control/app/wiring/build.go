@@ -178,7 +178,7 @@ func Build(d Deps) (*App, error) {
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
 		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon,
-		&cert.Module{Env: env, Planner: planner, Machine: d.Daemon})
+		&cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon})
 	if err != nil {
 		return nil, err
 	}

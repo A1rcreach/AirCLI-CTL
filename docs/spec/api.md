@@ -93,9 +93,13 @@
 |---|---|---|---|
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
+| `cert.delete` | admin-only | 写 | `{name}` |
+| `cert.import` | admin-only | 写 敏感 | `{name, chain, key}` |
+| `cert.list` | public-read |  | `{}` |
 | `cert.remote.issue` | admin-only | 写 | `{name, csr}` |
 | `cert.remote.list` | admin-only |  | `{}` |
 | `cert.remote.revoke` | admin-only | 写 | `{name}` |
+| `cert.show` | public-read |  | `{name}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
 | `gateway.install` | admin-only | 写 | `{}` |
 | `gateway.restart` | admin-only | 写 | `{}` |

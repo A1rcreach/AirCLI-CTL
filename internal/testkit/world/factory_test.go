@@ -48,7 +48,7 @@ func TestFactoryChangeNotifiesOnly(t *testing.T) {
 		note("an-older-template") // a crash before the digest was noted repeats the check
 	}
 	got := notices("alice")
-	if len(got) != 1 || !strings.Contains(got[0].Body, "adds: gateway.site.list") || !strings.Contains(got[0].Body, "--expect-version 2") {
+	if len(got) != 1 || !strings.Contains(got[0].Body, "adds: cert.list, cert.show, gateway.site.list") || !strings.Contains(got[0].Body, "--expect-version 2") {
 		t.Fatalf("notices %+v", got)
 	}
 	if len(notices("bob")) != 0 {

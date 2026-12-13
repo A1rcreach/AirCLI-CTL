@@ -286,6 +286,10 @@ var Ops = map[Op]Spec{
 	OpCertRemoteList:   {New: p[Empty]()},
 	OpCertRemoteIssue:  {New: p[CertRemoteIssueParams]()},
 	OpCertRemoteRevoke: {New: p[NameParams]()},
+	OpCertImport:       {New: p[CertImportParams](), Sensitive: true},
+	OpCertList:         {New: p[Empty]()},
+	OpCertShow:         {New: p[NameParams]()},
+	OpCertDelete:       {New: p[NameParams]()},
 
 	OpAptInstall:     {New: p[AptInstallParams]()},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},

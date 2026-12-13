@@ -1,0 +1,197 @@
+package cert
+
+import (
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"slices"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// Repo is the site certificates' view of a transaction: their records
+// and the gateway sites that name them.
+type Repo interface {
+	port.CertRepo
+	ListSites() ([]gateway.Site, error)
+}
+
+func siteAPI(c dcert.Cert, chain bool) api.SiteCert {
+	out := api.SiteCert{Name: c.Name, Source: c.Source, Domains: c.Domains, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter, Fingerprint: c.Fingerprint}
+	if chain {
+		out.Chain = c.Chain
+	}
+	return out
+}
+
+func (m *Module) siteList(c *module.Call) (any, error) {
+	res := api.CertListResult{Certs: []api.SiteCert{}}
+	err := m.Store.Read(c.Ctx, func(r Repo) error {
+		all, err := r.ListCerts()
+		for _, x := range all {
+			res.Certs = append(res.Certs, siteAPI(x, false))
+		}
+		return err
+	})
+	return res, err
+}
+
+func (m *Module) siteShow(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	var out dcert.Cert
+	err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		out, err = r.GetCert(name)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return siteAPI(out, true), nil
+}
+
+// current is name's record (ok false: none).
+func (m *Module) siteCurrent(c *module.Call, name string) (dcert.Cert, bool, error) {
+	var cur dcert.Cert
+	found := false
+	err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		cur, err = r.GetCert(name)
+		if fault.KindOf(err) == fault.NotFound {
+			return nil
+		}
+		found = err == nil
+		return err
+	})
+	return cur, found, err
+}
+
+// siteImport hands the key to the daemon (cert.key.import: unix link
+// only, redacted before anything is persisted) and installs the chain in
+// the same plan, then stores the public record. The key is dropped when
+// the request ends; it is never in ctl.db.
+func (m *Module) siteImport(c *module.Call) (any, error) {
+	p := c.Params.(*api.CertImportParams)
+	defer clear(p.Key)
+	rec, err := parseChain(p.Name, dcert.SourceImport, p.Chain)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Key) == 0 {
+		return nil, fault.New(fault.Invalid, "cert import needs the private key")
+	}
+	cur, _, err := m.siteCurrent(c, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	key, err := json.Marshal(api.CertKeyImport{Key: p.Key})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	install, err := json.Marshal(api.CertInstall{Chain: p.Chain})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.Planner.Apply(c, "cert-"+p.Name, 0,
+		api.Step{Intent: api.IntentCertKeyImport, Target: p.Name, Payload: key},
+		api.Step{Intent: api.IntentCertInstall, Target: p.Name, Expect: cur.Digest(), Payload: install})
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutCert(rec, m.Env.Now().Unix()) }); err != nil {
+		return nil, err
+	}
+	return api.CertImportResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil
+}
+
+// siteDelete refuses a certificate a gateway site names, removes the
+// daemon's files (cert.remove) and then the record.
+func (m *Module) siteDelete(c *module.Call) (any, error) {
+	name := c.Params.(*api.NameParams).Name
+	if err := validName(name); err != nil {
+		return nil, err
+	}
+	var users []string
+	err := m.Store.Read(c.Ctx, func(r Repo) error {
+		if _, err := r.GetCert(name); err != nil {
+			return err
+		}
+		sites, err := r.ListSites()
+		for _, s := range sites {
+			if s.Cert == name {
+				users = append(users, s.Name)
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(users) > 0 {
+		slices.Sort(users)
+		return nil, fault.New(fault.Conflict, "certificate %s is used by gateway site(s) %v", name, users)
+	}
+	st, err := m.Planner.Apply(c, "cert-"+name, 0, api.Step{Intent: api.IntentCertRemove, Target: name})
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteCert(name) }); err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: st.OpID, Message: "certificate " + name + " deleted"}, nil
+}
+
+// ValidName checks a certificate name.
+func validName(name string) error {
+	if !api.SiteCertName.MatchString(name) {
+		return fault.New(fault.Invalid, "certificate name %q: a lower-case letter, then lower-case letters, digits and -, at most 27", name)
+	}
+	return nil
+}
+
+// Parse makes the record of a PEM chain (leaf first, certificates only):
+// its names are the leaf's DNS names.
+func parseChain(name, source, chain string) (dcert.Cert, error) {
+	if err := validName(name); err != nil {
+		return dcert.Cert{}, err
+	}
+	if len(chain) > api.CertMaxChain {
+		return dcert.Cert{}, fault.New(fault.Invalid, "the chain exceeds %d bytes", api.CertMaxChain)
+	}
+	var certs []*x509.Certificate
+	rest := []byte(chain)
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		if b.Type != "CERTIFICATE" {
+			return dcert.Cert{}, fault.New(fault.Invalid, "the chain holds a %q block (certificates only; the key goes separately)", b.Type)
+		}
+		c, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			return dcert.Cert{}, fault.New(fault.Invalid, "the chain does not parse: %v", err)
+		}
+		certs = append(certs, c)
+	}
+	if len(certs) == 0 || strings.TrimSpace(string(rest)) != "" {
+		return dcert.Cert{}, fault.New(fault.Invalid, "the chain must be PEM certificates, leaf first")
+	}
+	leaf := certs[0]
+	if err := api.CheckCertDomains(leaf.DNSNames); err != nil {
+		return dcert.Cert{}, fault.New(fault.Invalid, "the leaf certificate's names: %v", err)
+	}
+	fp := sha256.Sum256(leaf.Raw)
+	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
+		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: hex.EncodeToString(fp[:]), Chain: chain}, nil
+}

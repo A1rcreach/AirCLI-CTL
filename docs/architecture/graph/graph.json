@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 9,
-      "loc": 3721
+      "loc": 3741
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3546
+      "loc": 3593
     },
     {
       "level": 1,
@@ -36,8 +36,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 20,
-      "loc": 4565
+      "packages": 21,
+      "loc": 4609
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1479
+      "loc": 1495
     },
     {
       "level": 3,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 39,
-      "loc": 7775
+      "loc": 7848
     },
     {
       "level": 4,
@@ -77,7 +77,7 @@
       ],
       "z": 360,
       "packages": 37,
-      "loc": 17809
+      "loc": 18047
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3849
+      "loc": 3928
     },
     {
       "level": 7,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2752,
+      "loc": 2799,
       "testLoc": 135,
       "files": [
         {
@@ -741,7 +741,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1327
+          "loc": 1331
         },
         {
           "name": "plan.go",
@@ -761,7 +761,7 @@
         },
         {
           "name": "sitecert.go",
-          "loc": 59
+          "loc": 102
         },
         {
           "name": "wire.go",
@@ -1117,7 +1117,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2741,
+      "loc": 2766,
       "testLoc": 0,
       "files": [
         {
@@ -1158,7 +1158,7 @@
         },
         {
           "name": "sitecerts.go",
-          "loc": 396
+          "loc": 421
         },
         {
           "name": "units.go",
@@ -1335,12 +1335,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2373,
+      "loc": 2452,
       "testLoc": 134,
       "files": [
         {
           "name": "cert.go",
-          "loc": 145
+          "loc": 224
         },
         {
           "name": "commands.go",
@@ -1510,12 +1510,16 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 1909,
+      "loc": 1982,
       "testLoc": 504,
       "files": [
         {
           "name": "account.go",
           "loc": 78
+        },
+        {
+          "name": "cert.go",
+          "loc": 70
         },
         {
           "name": "gateway.go",
@@ -1547,7 +1551,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 268
+          "loc": 271
         },
         {
           "name": "sshkey.go",
@@ -1561,7 +1565,7 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 3,
       "x": 192.2,
       "y": -55.5,
@@ -1657,15 +1661,19 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 124,
+      "loc": 329,
       "testLoc": 0,
       "files": [
         {
           "name": "cert.go",
-          "loc": 124
+          "loc": 132
+        },
+        {
+          "name": "site.go",
+          "loc": 197
         }
       ],
-      "imports": 4,
+      "imports": 7,
       "importedBy": 1,
       "x": 227.3,
       "y": 52.5,
@@ -1749,15 +1757,15 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db, renders them with the console route (port.GatewayRenderer; Caddy is the one adapter) and sends the result to the daemon as a plan (proxy.apply), which validates, installs and loads it or rolls the previous configuration back.",
-      "loc": 265,
+      "loc": 273,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 265
+          "loc": 273
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 121.7,
       "y": 60.4,
@@ -2163,8 +2171,30 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": 139.1,
-      "y": 34.3,
+      "x": 146.7,
+      "y": 35.8,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/cert",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package cert is the model of a site certificate (refactor-plan D-13): the public record the CTL service keeps in ctl.db.",
+      "loc": 39,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "cert.go",
+          "loc": 39
+        }
+      ],
+      "imports": 0,
+      "importedBy": 4,
+      "x": 139.6,
+      "y": 64.6,
       "z": 102
     },
     {
@@ -2184,9 +2214,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 7,
-      "x": 131.3,
-      "y": 63.3,
+      "importedBy": 8,
+      "x": 120,
+      "y": 86.9,
       "z": 102
     },
     {
@@ -2211,8 +2241,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 110.1,
-      "y": 84.5,
+      "x": 92.2,
+      "y": 97.4,
       "z": 102
     },
     {
@@ -2233,8 +2263,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": 81.1,
-      "y": 92.3,
+      "x": 62.8,
+      "y": 93.8,
       "z": 102
     },
     {
@@ -2259,8 +2289,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 52.1,
-      "y": 84.5,
+      "x": 38.3,
+      "y": 76.9,
       "z": 102
     },
     {
@@ -2271,7 +2301,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 567,
+      "loc": 568,
       "testLoc": 327,
       "files": [
         {
@@ -2284,13 +2314,13 @@
         },
         {
           "name": "role.go",
-          "loc": 187
+          "loc": 188
         }
       ],
       "imports": 0,
       "importedBy": 23,
-      "x": 30.8,
-      "y": 63.3,
+      "x": 24.5,
+      "y": 50.7,
       "z": 102
     },
     {
@@ -2311,8 +2341,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 23.1,
-      "y": 34.3,
+      "x": 24.5,
+      "y": 21,
       "z": 102
     },
     {
@@ -2333,8 +2363,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 30.8,
-      "y": 5.3,
+      "x": 38.3,
+      "y": -5.3,
       "z": 102
     },
     {
@@ -2367,8 +2397,8 @@
       ],
       "imports": 3,
       "importedBy": 5,
-      "x": 52.1,
-      "y": -16,
+      "x": 62.8,
+      "y": -22.1,
       "z": 102
     },
     {
@@ -2389,8 +2419,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 81.1,
-      "y": -23.7,
+      "x": 92.2,
+      "y": -25.7,
       "z": 102
     },
     {
@@ -2411,8 +2441,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 110.1,
-      "y": -16,
+      "x": 120,
+      "y": -15.2,
       "z": 102
     },
     {
@@ -2441,8 +2471,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 131.3,
-      "y": 5.3,
+      "x": 139.6,
+      "y": 7,
       "z": 102
     },
     {
@@ -2453,12 +2483,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 747,
+      "loc": 763,
       "testLoc": 0,
       "files": [
         {
           "name": "account.go",
           "loc": 26
+        },
+        {
+          "name": "cert.go",
+          "loc": 15
         },
         {
           "name": "gateway.go",
@@ -2498,7 +2532,7 @@
         },
         {
           "name": "port.go",
-          "loc": 115
+          "loc": 116
         },
         {
           "name": "request.go",
@@ -2525,8 +2559,8 @@
           "loc": 35
         }
       ],
-      "imports": 7,
-      "importedBy": 28,
+      "imports": 8,
+      "importedBy": 29,
       "x": 30,
       "y": 0,
       "z": 180
@@ -2636,8 +2670,8 @@
       ],
       "imports": 0,
       "importedBy": 15,
-      "x": 40.1,
-      "y": 78.4,
+      "x": 41.9,
+      "y": 81.9,
       "z": 102
     },
     {
@@ -2658,8 +2692,8 @@
       ],
       "imports": 2,
       "importedBy": 7,
-      "x": -19.7,
-      "y": 85.8,
+      "x": -20.6,
+      "y": 89.7,
       "z": 102
     },
     {
@@ -2680,8 +2714,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": -70.2,
-      "y": 53.1,
+      "x": -73.4,
+      "y": 55.5,
       "z": 102
     },
     {
@@ -2702,8 +2736,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": -87.9,
-      "y": -4.5,
+      "x": -91.9,
+      "y": -4.7,
       "z": 102
     },
     {
@@ -2714,7 +2748,7 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 595,
+      "loc": 599,
       "testLoc": 275,
       "files": [
         {
@@ -2723,7 +2757,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 176
+          "loc": 180
         },
         {
           "name": "host.go",
@@ -2740,8 +2774,8 @@
       ],
       "imports": 3,
       "importedBy": 19,
-      "x": -64.4,
-      "y": -59.9,
+      "x": -67.4,
+      "y": -62.6,
       "z": 102
     },
     {
@@ -2766,8 +2800,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": -10.8,
-      "y": -87.3,
+      "x": -11.3,
+      "y": -91.3,
       "z": 102
     },
     {
@@ -2788,8 +2822,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 47.8,
-      "y": -73.9,
+      "x": 50,
+      "y": -77.2,
       "z": 102
     },
     {
@@ -2810,8 +2844,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 84.1,
-      "y": -25.8,
+      "x": 87.9,
+      "y": -27,
       "z": 102
     },
     {
@@ -3261,12 +3295,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 174,
+      "loc": 194,
       "testLoc": 0,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 174
+          "loc": 194
         }
       ],
       "imports": 0,
@@ -3411,7 +3445,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 558,
-      "testLoc": 5015,
+      "testLoc": 5100,
       "files": [
         {
           "name": "world.go",
@@ -4500,6 +4534,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/cert"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/gateway"
     },
     {
@@ -4612,7 +4650,19 @@
     },
     {
       "from": "internal/control/app/cert",
+      "to": "internal/control/domain/cert"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/app/cert",
       "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/control/port"
     },
     {
       "from": "internal/control/app/cert",
@@ -4677,6 +4727,10 @@
     {
       "from": "internal/control/app/gateway",
       "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/control/domain/cert"
     },
     {
       "from": "internal/control/app/gateway",
@@ -5164,6 +5218,10 @@
     },
     {
       "from": "internal/control/port",
+      "to": "internal/control/domain/cert"
+    },
+    {
+      "from": "internal/control/port",
       "to": "internal/control/domain/gateway"
     },
     {
@@ -5508,10 +5566,10 @@
     }
   ],
   "stats": {
-    "packages": 120,
-    "loc": 44151,
-    "testLoc": 14644,
-    "edges": 507,
+    "packages": 121,
+    "loc": 44668,
+    "testLoc": 14729,
+    "edges": 513,
     "violations": 0,
     "unassigned": 0
   }

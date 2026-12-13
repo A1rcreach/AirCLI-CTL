@@ -46,6 +46,7 @@ type Tx interface {
 	SSHKeyRepo
 	SecretRepo
 	GatewayRepo
+	CertRepo
 	MonitorRepo
 }
 

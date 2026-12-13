@@ -24,10 +24,14 @@
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
 | `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
+| `airctl cert delete NAME [flags]` | --yes | delete a site certificate no gateway site uses (admin) |
+| `airctl cert import NAME [flags]` | --chain --key --yes | import a site certificate and its private key; the key goes to the daemon only (admin) |
+| `airctl cert list [flags]` |  | site certificates |
 | `airctl cert remote issue NAME [flags]` | --csr --out --yes | sign a remote host's certificate request with the link CA; the one before is revoked (admin) |
 | `airctl cert remote list [flags]` |  | remote CLI certificates (admin) |
 | `airctl cert remote request [flags]` | --key | on the remote host: make (or reuse) your private key and print a certificate request for an administrator |
 | `airctl cert remote revoke NAME [flags]` | --yes | revoke a remote host's current certificate (admin) |
+| `airctl cert show NAME [flags]` |  | a site certificate with its chain |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |
 | `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
 | `airctl gateway install [flags]` | --yes | install the gateway: base unit from the daemon configuration and hardening drop-in (admin) |

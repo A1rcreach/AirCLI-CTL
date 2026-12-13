@@ -57,3 +57,46 @@ type CertKeyImport struct {
 type CertInstall struct {
 	Chain string `json:"chain"`
 }
+
+// Site certificate operations (control/app/cert): metadata in ctl.db
+// (certs), keys only in the daemon (cert.key.*, cert.install).
+const (
+	OpCertImport Op = "cert.import"
+	OpCertList   Op = "cert.list"
+	OpCertShow   Op = "cert.show"
+	OpCertDelete Op = "cert.delete"
+)
+
+// SiteCert is a site certificate's public record.
+type SiteCert struct {
+	Name        string   `json:"name"`
+	Source      string   `json:"source"` // import | acme
+	Domains     []string `json:"domains"`
+	Issuer      string   `json:"issuer"`
+	NotBefore   int64    `json:"not_before"`
+	NotAfter    int64    `json:"not_after"`
+	Fingerprint string   `json:"fingerprint"`     // sha256 of the leaf (hex)
+	Chain       string   `json:"chain,omitempty"` // cert.show only
+}
+
+// CertListResult lists the site certificates (without their chains).
+type CertListResult struct {
+	Certs []SiteCert `json:"certs"`
+}
+
+// CertImportParams imports a certificate and its private key. The key is
+// plaintext: the op is Sensitive and Redacted drops it.
+type CertImportParams struct {
+	Name  string `json:"name"`
+	Chain string `json:"chain"`
+	Key   []byte `json:"key,omitempty"`
+}
+
+// Redacted drops the private key.
+func (p *CertImportParams) Redacted() any { return CertImportParams{Name: p.Name, Chain: p.Chain} }
+
+// CertImportResult is the imported certificate's record.
+type CertImportResult struct {
+	OpID string   `json:"op_id"`
+	Cert SiteCert `json:"cert"`
+}

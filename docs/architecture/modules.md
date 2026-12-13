@@ -955,7 +955,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.install`、`gateway.status`、`gateway.restart`，后者是先回执再重启的 `gateway.restart` 计划）。
 - 验收：world 与真机 harness（harness 里 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由底座 unit 经真 systemd 运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
-### 7.8.2 站点证书（`T-81`/`T-82`；守护进程四个意图已实现，CTL 模块与落位待做）
+### 7.8.2 站点证书（`T-81`/`T-82`；守护进程四个意图与手工导入已实现，ACME、到期提醒与落位待做）
 
 职责划分（refactor-plan D-13）：CTL 服务的 `control/app/cert` 管元数据、ACME 网络交互与到期提醒；守护进程管私钥的生成、封存、证书链落盘与运行时落位。
 
@@ -967,6 +967,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - `cert.remove`：删除整个目录；当前网关配置仍引用该证书时守护进程拒绝（底线），CTL 服务先按站点引用拒绝。
 - **ACME 挑战应答**：网关只为 ACME 站点在 80 端口渲染一条路由，只匹配 `/.well-known/acme-challenge/*` 这一个前缀，转给 CTL 服务；控制台的其它路径不出现在 80 端口。CTL 的应答处理只认当前进行中订单的 token，其余一律 404；它不走会话认证，也不暴露任何其它接口（测试覆盖：未知 token、订单结束后的 token、前缀以外的路径都是 404）。
 - **ACME**：CTL 服务发 `cert.key.generate` 拿 CSR，`control/adapter/acme`（唯一可引入 `x/crypto/acme` 的包）用 CSR 下单（`CreateOrderCert`），HTTP-01 挑战由 CTL 服务在 `/.well-known/acme-challenge/` 应答（网关为 ACME 站点的 80 端口渲染到控制台上游的这条路由），拿到证书链后发 `cert.install`。账号私钥在 ctl.db 表 `acme_account`，`port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。测试用 testkit 里自写的假 ACME 服务器，不连外网。
+- **op（CTL `control/app/cert`）**：`cert.list`/`cert.show`（PublicRead，列表不带证书链）、`cert.import`（AdminOnly，click；Sensitive，审计哈希前去掉私钥；一个 plan：`cert.key.import` + `cert.install`，expect 为库里证书链的 sha256，plan 成功后一个写事务存记录）、`cert.delete`（AdminOnly，hold；有网关站点引用即 `AIR-CONFLICT`，否则 `cert.remove` 后删记录）。`gateway.site.set` 引用不存在的证书为 `AIR-NOT-FOUND`。CLI：`airctl cert import NAME --chain FILE --key FILE`（私钥文件须为调用者所有、0600 以内）、`cert list`、`cert show`、`cert delete`。
 - **表 `certs`**（ctl.db，只存公开信息）：名字、域名、来源（`import`/`acme`）、签发者、`not_before`/`not_after`、叶子指纹、证书链、已提醒的 `not_after`。
 - **到期提醒**：复用 monitor 的定时扫描与 notify；剩余天数低于设置 `cert.notice_days`（默认 21）时每个 `not_after` 提醒一次；ACME 证书在剩余三分之一有效期时自动续期，失败也提醒。时间来自 `port.Clock`。
 - **落位与加载（`T-82`）**：

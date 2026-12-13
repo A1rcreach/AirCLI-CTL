@@ -19,6 +19,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
@@ -30,6 +31,8 @@ import (
 type Repo interface {
 	port.GatewayRepo
 	port.EventRepo
+	// GetCert finds the certificate a site names (control/app/cert).
+	GetCert(name string) (dcert.Cert, error)
 }
 
 // Machine reads what the daemon reports: the gateway's unit (state.host)
@@ -146,6 +149,11 @@ func (m *Module) set(c *module.Call) (any, error) {
 		}
 		if err := dgw.ValidateSites(next); err != nil {
 			return err
+		}
+		if site.Cert != "" {
+			if _, err := r.GetCert(site.Cert); err != nil {
+				return err
+			}
 		}
 		if err := r.PutSite(site, m.Env.Now().Unix()); err != nil {
 			return err

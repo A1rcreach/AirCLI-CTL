@@ -20,6 +20,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
@@ -165,6 +166,9 @@ var crashFrames = map[string]crashFrame{
 	}},
 	"gateway-base-remove": {api.IntentGatewayBaseRemove, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayBaseRemove, Target: "gateway"})
+	}},
+	"gateway-uninstall": {api.IntentGatewayUninstall, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayUninstall, Target: "gateway"})
 	}},
 	"gateway-restart": {api.IntentGatewayRestart, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRestart, Target: "gateway"})
@@ -728,6 +732,13 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("gateway base unit present=%v startup file present=%v, committed=%v", exists(gwBase), exists(gwConfig), c)
 			}
 		}},
+		// the receipt plan of an uninstall changes nothing: the gateway
+		// stays whole either way (the uninstall follows the reply, which
+		// a crash never sent; TestCR_GatewayUninstallAfterReceipt covers
+		// the crash after it)
+		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-uninstall"}, func(t *testing.T, c bool) {
+			gatewayWhole(t)
+		}},
 		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-restart"}, func(t *testing.T, c bool) {
 			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
 				t.Errorf("%s %+v %v", gwUnit, st, err)
@@ -752,6 +763,50 @@ func crashCases(t *testing.T) []crashCase {
 			}
 		}},
 	}
+}
+
+// gatewayWhole checks the gateway is installed and running: base unit,
+// startup file, drop-in and stored sites in place, the unit active.
+func gatewayWhole(t *testing.T) {
+	t.Helper()
+	for _, f := range []string{gwBase, gwConfig, gwDropIn, gwSites} {
+		if !exists(f) {
+			t.Errorf("%s missing", f)
+		}
+	}
+	if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.ActiveState != "active" {
+		t.Errorf("%s %+v %v", gwUnit, st, err)
+	}
+}
+
+// TestCR_GatewayUninstallAfterReceipt: the daemon dies after the receipt
+// of a gateway uninstall is out and before the uninstall runs. Recovery
+// finds the receipt committed and no uninstall plan started: nothing
+// changed, the gateway is whole, nothing is left unfinished.
+func TestCR_GatewayUninstallAfterReceipt(t *testing.T) {
+	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
+	waitDaemon(t)
+	gatewayRunning(t)
+	if err := os.WriteFile(crashFile, []byte(string(api.OpPlanApply)+":"+plan.AfterReceipt), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := decode[api.Receipt](t, ok(t, "adm1", "gateway", "uninstall", "--yes"))
+	for i := 0; exists(crashFile); i++ {
+		if i == 100 {
+			_ = os.Remove(crashFile)
+			t.Fatal("the daemon did not reach the crash point after the receipt")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	waitDaemon(t)
+	var n int
+	if err := db(t).QueryRow("SELECT count(*) FROM operations WHERE idem_key=?", "gateway-uninstall:"+r.OpID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("uninstall plans after the crash: %d %v", n, err)
+	}
+	if h := decode[api.HealthResult](t, ok(t, "adm1", "health")); h.Unfinished != 0 || h.AuditChain != "ok" {
+		t.Fatalf("%+v", h)
+	}
+	gatewayWhole(t)
 }
 
 func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {

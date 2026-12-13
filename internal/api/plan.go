@@ -57,6 +57,10 @@ const (
 	IntentGatewayBase      Intent = "gateway.base"
 	IntentGatewayDropin    Intent = "gateway.dropin"
 	IntentGatewayRestart   Intent = "gateway.restart"
+	// IntentGatewayUninstall is the receipt-first uninstall: its plan
+	// (alone) commits as the receipt; after the reply the daemon runs the
+	// steps below as one journaled plan, rolled back whole on failure.
+	IntentGatewayUninstall Intent = "gateway.uninstall"
 	// gateway uninstall, in this order (the reverse of install):
 	// stored sites and placed certificates, the unit stopped and
 	// disabled, the drop-in, the base unit and startup file
@@ -78,7 +82,7 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
 	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart,
-	IntentGatewaySitesRemove, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
+	IntentGatewayUninstall, IntentGatewaySitesRemove, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
 	IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.

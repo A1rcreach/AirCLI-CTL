@@ -23,9 +23,9 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // system.ctl.restart: the receipt (a committed journal operation) comes
 // back first; the restart follows it; a failed restart notifies the
 // administrators. Only administrators may ask.
-func TestCTLRestartReceiptFirst(t *testing.T) {
+func TestCTLReceiptFirst(t *testing.T) {
 	w := New(t)
-	var r api.RestartReceipt
+	var r api.Receipt
 	if err := w.As("bob", api.OpSystemCTLRestart, api.Empty{}, &r); err == nil {
 		t.Fatal("an account of the user role restarted the CTL service")
 	}

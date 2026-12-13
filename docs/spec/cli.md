@@ -41,7 +41,7 @@
 | `airctl gateway site list [flags]` |  | stored gateway sites |
 | `airctl gateway site set NAME [flags]` | --cert --host --route --yes | create or replace a gateway site (admin) |
 | `airctl gateway status [flags]` |  | the gateway program's unit state |
-| `airctl gateway uninstall [flags]` | --yes | uninstall the gateway: stored sites and placed certificates, unit, drop-in and base unit; refused while sites are defined (admin) |
+| `airctl gateway uninstall [flags]` | --yes | uninstall the gateway: the receipt comes back first, then stored sites and placed certificates, unit, drop-in and base unit go (event gateway.uninstalled / gateway.uninstall_failed); refused while sites are defined (admin) |
 | `airctl group add-member GROUP USER [flags]` | --yes | add a member to an airctl group (admin) |
 | `airctl group create NAME [flags]` | --yes | create a group (admin) |
 | `airctl group delete NAME [flags]` | --yes | delete an airctl group (admin) |

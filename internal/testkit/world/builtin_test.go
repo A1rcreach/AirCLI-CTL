@@ -32,7 +32,7 @@ func TestBuiltinServices(t *testing.T) {
 	}
 	// a restart is the plan gateway.restart: the receipt (the format of
 	// system ctl restart) comes back first, the restart follows it
-	var r api.RestartReceipt
+	var r api.Receipt
 	if err := w.As("bob", api.OpGatewayRestart, api.Empty{}, &r); err == nil {
 		t.Fatal("an account of the user role restarted the gateway")
 	}

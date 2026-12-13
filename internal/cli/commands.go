@@ -368,16 +368,20 @@ func (e *env) gatewayCmd() *cobra.Command {
 			if err := e.confirm("restart the gateway? Every site, the console included, drops its connections."); err != nil {
 				return err
 			}
-			var r api.RestartReceipt
+			var r api.Receipt
 			return e.call(api.OpGatewayRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	install := e.yesFlag(&cobra.Command{Use: "install", Short: "install the gateway: base unit from the daemon configuration and hardening drop-in (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpGatewayInstall, api.Empty{}, "install the gateway unit (account, program and files from the daemon configuration)?")
 		}})
-	uninstall := e.yesFlag(&cobra.Command{Use: "uninstall", Short: "uninstall the gateway: stored sites and placed certificates, unit, drop-in and base unit; refused while sites are defined (admin)", Args: cobra.NoArgs,
+	uninstall := e.yesFlag(&cobra.Command{Use: "uninstall", Short: "uninstall the gateway: the receipt comes back first, then stored sites and placed certificates, unit, drop-in and base unit go (event gateway.uninstalled / gateway.uninstall_failed); refused while sites are defined (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpGatewayUninstall, api.Empty{}, "uninstall the gateway? It stops; every site, the console included, is no longer served.")
+			if err := e.confirm("uninstall the gateway? It stops; every site, the console included, is no longer served."); err != nil {
+				return err
+			}
+			var r api.Receipt
+			return e.call(api.OpGatewayUninstall, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), install, apply, status, restart, uninstall)
 }
@@ -758,7 +762,7 @@ func (e *env) systemCmd() *cobra.Command {
 			if err := e.confirm("restart the CTL service?"); err != nil {
 				return err
 			}
-			var r api.RestartReceipt
+			var r api.Receipt
 			return e.call(api.OpSystemCTLRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	ctlRekey := e.yesFlag(&cobra.Command{Use: "rekey", Short: "rotate the CTL service's master key: a next key is sealed, the CTL service restarts, reseals every sealed record and makes the next key current (admin)", Args: cobra.NoArgs,
@@ -766,7 +770,7 @@ func (e *env) systemCmd() *cobra.Command {
 			if err := e.confirm("rotate the CTL service's master key (the CTL service restarts twice)?"); err != nil {
 				return err
 			}
-			var r api.RestartReceipt
+			var r api.Receipt
 			return e.call(api.OpSystemCTLRekey, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
 	return group("system", "the System section: settings, link keys, CTL service",

@@ -93,7 +93,7 @@ func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !ok {
-		return api.RestartReceipt{Unit: unit, Message: "the next master key is already current"}, nil
+		return api.Receipt{Unit: unit, Message: "the next master key is already current"}, nil
 	}
 	next, _, err := k.Files.ReadFile(k.Next, 64<<10)
 	if err != nil {
@@ -158,7 +158,7 @@ func (m *Module) writeDropIn(ctx context.Context, op *journal.Op, text string) e
 // following it.
 func (m *Module) restartAfter(opID, unit, msg string) module.Receipt {
 	restart := module.SelfRestart{Units: m.CTL.Units, Unit: unit, Event: "ctl", Title: "CTL service restart failed"}
-	return module.Receipt{Result: api.RestartReceipt{OpID: opID, Unit: unit, Message: msg}, Then: restart.After(m.Env, opID)}
+	return module.Receipt{Result: api.Receipt{OpID: opID, Unit: unit, Message: msg}, Then: restart.After(m.Env, opID)}
 }
 
 // RegisterCompensators registers the daemon-reload that follows a

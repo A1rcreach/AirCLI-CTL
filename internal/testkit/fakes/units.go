@@ -16,12 +16,14 @@ import (
 
 // Units is an in-memory systemd.
 type Units struct {
-	mu      sync.Mutex
-	Files   *UnitFiles
-	State   map[string]*port.UnitStatus
-	FailOn  map[string]bool // unit → start fails
-	Calls   []string
-	Reloads int
+	mu     sync.Mutex
+	Files  *UnitFiles
+	State  map[string]*port.UnitStatus
+	FailOn map[string]bool // unit → start fails
+	// FailOnce makes the next job "<verb> <unit>" fail (state unchanged)
+	FailOnce map[string]bool
+	Calls    []string
+	Reloads  int
 	// Identity resolves the configured User/Group of a started unit to the
 	// uid/gid of its fake main process (nil = 0:0).
 	Identity func(user, group string) (uint32, uint32)
@@ -39,7 +41,7 @@ type watcher struct {
 
 // NewUnits creates a systemd backed by the unit files.
 func NewUnits(uf *UnitFiles) *Units {
-	return &Units{Files: uf, State: map[string]*port.UnitStatus{}, FailOn: map[string]bool{}, Procs: map[uint32]port.ProcessInfo{}}
+	return &Units{Files: uf, State: map[string]*port.UnitStatus{}, FailOn: map[string]bool{}, FailOnce: map[string]bool{}, Procs: map[uint32]port.ProcessInfo{}}
 }
 
 func (u *Units) st(unit string) *port.UnitStatus {
@@ -81,6 +83,10 @@ func (u *Units) job(verb, unit string, fn func(s *port.UnitStatus)) (port.JobRes
 	u.Calls = append(u.Calls, verb+" "+unit)
 	if !u.has(unit) {
 		return "", fault.New(fault.NotFound, "%s", "unit "+unit+" not found")
+	}
+	if u.FailOnce[verb+" "+unit] {
+		delete(u.FailOnce, verb+" "+unit)
+		return "failed", fault.New(fault.Unit, "%s", verb+" "+unit+": job result failed")
 	}
 	if verb != "stop" && u.FailOn[unit] {
 		s := u.st(unit)

@@ -21,7 +21,7 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan", "gateway"}, Requires: []module.Name{"owned.ledger", "audit.chain"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan", "gateway"}, Requires: []module.Name{"owned.ledger", "audit.chain", "notify.notifier"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan
@@ -135,6 +135,55 @@ func Status(op port.Operation) api.PlanStatus {
 
 func (m *Module) apply(c *module.Call) (any, error) {
 	p := c.Params.(*api.Plan)
+	by, err := m.check(p)
+	if err != nil {
+		return nil, err
+	}
+	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p.Redacted(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if prior != nil {
+		st := Status(*prior)
+		if st.ExecSeq, err = m.Audit.PlanSeq(c.Ctx, prior.ID); err != nil {
+			return nil, err
+		}
+		return st, nil
+	}
+	c.OpID = op.ID()
+	steps, err := m.run(c.Ctx, op, by, p)
+	if err != nil {
+		return nil, err
+	}
+	st := Status(op.Record())
+	st.Steps = steps
+	if then, ok := deferred(by[p.Steps[0].Intent], p.Steps[0], op.ID()); ok {
+		return module.Receipt{Result: st, Then: then}, nil
+	}
+	return st, nil
+}
+
+// Execute runs an internal plan, the work a receipt promised (the
+// gateway's uninstall): checked like a sent plan, journaled under its key
+// (a crash rolls it back at recovery), rolled back whole on failure. A
+// key already used means it ran (or rolled back) before: nothing to do.
+func (m *Module) Execute(ctx context.Context, p api.Plan) error {
+	by, err := m.check(&p)
+	if err != nil {
+		return err
+	}
+	op, prior, err := m.Journal.BeginKeyed(ctx, p.Key, string(api.OpPlanApply), p.Subject, 0, p.Redacted(), nil)
+	if err != nil || prior != nil {
+		return err
+	}
+	_, err = m.run(ctx, op, by, &p)
+	return err
+}
+
+// check holds a plan to its floor: well formed, every step's intent
+// known and its executor's check passed, an irreversible or deferred
+// step alone.
+func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 	if err := p.Check(); err != nil {
 		return nil, fault.New(fault.Invalid, "%v", err)
 	}
@@ -154,26 +203,20 @@ func (m *Module) apply(c *module.Call) (any, error) {
 			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) acts after the reply; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
-	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p.Redacted(), nil)
-	if err != nil {
-		return nil, err
-	}
-	if prior != nil {
-		st := Status(*prior)
-		if st.ExecSeq, err = m.Audit.PlanSeq(c.Ctx, prior.ID); err != nil {
-			return nil, err
-		}
-		return st, nil
-	}
-	c.OpID = op.ID()
-	fail := func(err error) (any, error) { return nil, op.Abort(c.Ctx, err) }
-	if err := op.Prepared(c.Ctx); err != nil {
+	return by, nil
+}
+
+// run performs the steps of p under op and commits it; a failure rolls
+// the whole plan back.
+func (m *Module) run(ctx context.Context, op *journal.Op, by map[api.Intent]Executor, p *api.Plan) ([]api.StepResult, error) {
+	fail := func(err error) ([]api.StepResult, error) { return nil, op.Abort(ctx, err) }
+	if err := op.Prepared(ctx); err != nil {
 		return fail(err)
 	}
 	var wrote []machine.Owned
 	var steps []api.StepResult
 	for _, s := range p.Steps {
-		objs, err := by[s.Intent].Run(c.Ctx, op, s)
+		objs, err := by[s.Intent].Run(ctx, op, s)
 		if err != nil {
 			return fail(err)
 		}
@@ -184,21 +227,16 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		}
 		steps = append(steps, r)
 	}
-	if err := op.Applied(c.Ctx); err != nil {
+	if err := op.Applied(ctx); err != nil {
 		return fail(err)
 	}
-	if err := op.Commit(c.Ctx, m.Owned.Record(wrote...)); err != nil {
+	if err := op.Commit(ctx, m.Owned.Record(wrote...)); err != nil {
 		return fail(err)
 	}
 	if m.Env.Events != nil {
-		m.Env.Events.Publish(c.Ctx, api.EventPlanApply, p.Subject, p.Key)
+		m.Env.Events.Publish(ctx, api.EventPlanApply, p.Subject, p.Key)
 	}
-	st := Status(op.Record())
-	st.Steps = steps
-	if then, ok := deferred(by[p.Steps[0].Intent], p.Steps[0], op.ID()); ok {
-		return module.Receipt{Result: st, Then: then}, nil
-	}
-	return st, nil
+	return steps, nil
 }
 
 // verify commits a crashed plan whose one irreversible step already took

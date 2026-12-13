@@ -42,10 +42,11 @@ type LinkRotateResult struct {
 	Version int    `json:"version"`
 }
 
-// RestartReceipt is the receipt of a receipt-first restart (the CTL
-// service, the gateway): the restart follows this reply (events
-// <module>.restarted / <module>.restart_failed).
-type RestartReceipt struct {
+// Receipt is the receipt of a receipt-first operation (the restart of
+// the CTL service or the gateway, the gateway's uninstall): the work
+// follows this reply and its outcome is an event (<module>.restarted /
+// <module>.restart_failed, gateway.uninstalled / gateway.uninstall_failed).
+type Receipt struct {
 	OpID    string `json:"op_id"`
 	Unit    string `json:"unit"`
 	Message string `json:"message"`

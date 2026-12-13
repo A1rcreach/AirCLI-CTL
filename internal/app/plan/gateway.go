@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
@@ -38,6 +39,10 @@ import (
 //     gateway that is not installed refuses it (AIR-NOT-INSTALLED).
 //   - gateway.restart is receipt-first (Deferred): the plan commits as
 //     the receipt and the restart follows the reply over D-Bus.
+//   - gateway.uninstall is receipt-first too: its plan commits as the
+//     receipt (the gateway checked installed); after the reply the four
+//     steps below run as one journaled plan (Plans.Execute) keyed by the
+//     receipt, rolled back whole on failure, with the outcome an event.
 //   - uninstall, the reverse of install: gateway.sites.remove deletes the
 //     stored sites and the placed certificates (a running gateway loads
 //     its startup file first); gateway.stop stops and disables the unit;
@@ -55,9 +60,14 @@ type Gateway struct {
 	Directory port.Directory
 	Store     port.UnitOfWork[port.RegistryRepo]
 	OpsUser   string
-	// Env publishes the restart's outcome (gateway.restarted /
-	// gateway.restart_failed).
+	// Env publishes the outcome of a restart (gateway.restarted /
+	// gateway.restart_failed) or an uninstall (gateway.uninstalled /
+	// gateway.uninstall_failed) and notifies a failure.
 	Env module.Env
+	// Plans runs the uninstall a gateway.uninstall receipt promised.
+	Plans interface {
+		Execute(ctx context.Context, p api.Plan) error
+	}
 }
 
 // GatewayTarget is the only target of a gateway step: what it acts on is
@@ -75,7 +85,7 @@ const (
 // Intents names the intents the module performs.
 func (g *Gateway) Intents() []api.Intent {
 	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentProxyApply, api.IntentGatewayRestart,
-		api.IntentGatewaySitesRemove, api.IntentGatewayStop, api.IntentGatewayDropinRemove, api.IntentGatewayBaseRemove}
+		api.IntentGatewayUninstall, api.IntentGatewaySitesRemove, api.IntentGatewayStop, api.IntentGatewayDropinRemove, api.IntentGatewayBaseRemove}
 }
 
 // Check is the floor of a gateway step: the fixed target, no expect; a
@@ -139,7 +149,7 @@ func (g *Gateway) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		return g.dropInRemove(ctx, op)
 	case api.IntentGatewayBaseRemove:
 		return g.baseRemove(ctx, op)
-	default: // gateway.restart: After restarts once the reply is out
+	default: // gateway.restart, gateway.uninstall: After acts once the reply is out
 		return nil, g.installed()
 	}
 }
@@ -238,11 +248,40 @@ func (g *Gateway) baseRemove(ctx context.Context, op *journal.Op) ([]machine.Own
 // After is the restart of a gateway.restart step, run once the receipt is
 // out (the console route itself goes through the gateway).
 func (g *Gateway) After(s api.Step, opID string) (func(ctx context.Context), bool) {
-	if s.Intent != api.IntentGatewayRestart || g.Spec == nil {
+	if g.Spec == nil {
 		return nil, false
 	}
-	r := module.SelfRestart{Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed"}
-	return r.After(g.Env, opID), true
+	switch s.Intent {
+	case api.IntentGatewayRestart:
+		r := module.SelfRestart{Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed"}
+		return r.After(g.Env, opID), true
+	case api.IntentGatewayUninstall:
+		return func(ctx context.Context) { g.uninstall(ctx, opID) }, true
+	}
+	return nil, false
+}
+
+// AfterReceipt is the crash point after a receipt is out and before the
+// work it promised runs (crash-test binaries only).
+const AfterReceipt = "deferred"
+
+// uninstall runs the uninstall a receipt promised as one plan keyed by
+// the receipt's operation (a second run finds the key and does nothing);
+// a failure was rolled back whole: the event and a notification say so.
+func (g *Gateway) uninstall(ctx context.Context, opID string) {
+	unit := g.Spec.Unit
+	p := api.Plan{RequestID: opID, Key: "gateway-uninstall:" + opID, Subject: GatewayTarget, Steps: []api.Step{
+		{Intent: api.IntentGatewaySitesRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayStop, Target: GatewayTarget},
+		{Intent: api.IntentGatewayDropinRemove, Target: GatewayTarget}, {Intent: api.IntentGatewayBaseRemove, Target: GatewayTarget}}}
+	journal.Crashpoint(string(api.OpPlanApply), AfterReceipt)
+	err := g.Plans.Execute(ctx, p)
+	if err == nil {
+		g.Env.Events.Publish(ctx, api.EventGatewayUninstalled, unit, opID)
+		return
+	}
+	g.Env.Events.Publish(ctx, api.EventGatewayUninstallFailed, unit, opID)
+	g.Env.Notify(ctx, notify.Draft{Topic: api.EventGatewayUninstallFailed, Severity: notify.Error, Subject: unit, Title: "gateway uninstall failed",
+		Audience: notify.Audience{Kind: notify.Admins}, Body: "uninstall of " + unit + " (operation " + opID + ") failed and was rolled back; the gateway is installed as before: " + err.Error()})
 }
 
 // account holds the gateway's account to its rule.

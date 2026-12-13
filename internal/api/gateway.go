@@ -15,7 +15,7 @@ const (
 	// OpGatewayStatus shows the gateway program's unit state.
 	OpGatewayStatus Op = "gateway.status"
 	// OpGatewayRestart restarts the gateway program, receipt first
-	// (RestartReceipt; the outcome is gateway.restarted or
+	// (Receipt; the outcome is gateway.restarted or
 	// gateway.restart_failed).
 	OpGatewayRestart Op = "gateway.restart"
 	// OpGatewayInstall installs the gateway: one plan checks its account and

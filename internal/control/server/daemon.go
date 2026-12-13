@@ -152,8 +152,8 @@ func (d *Daemon) own(op api.Op, params, out any) error {
 // PromoteMasterKey asks the daemon to make the next master key current
 // (system.ctl.rekey.promote); the daemon restarts this service after the
 // receipt.
-func (d *Daemon) PromoteMasterKey(_ context.Context) (api.RestartReceipt, error) {
-	var out api.RestartReceipt
+func (d *Daemon) PromoteMasterKey(_ context.Context) (api.Receipt, error) {
+	var out api.Receipt
 	return out, d.own(api.OpSystemCTLRekeyPromote, api.Empty{}, &out)
 }
 

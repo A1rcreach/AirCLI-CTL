@@ -271,13 +271,16 @@ func (m *Module) restart(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.RestartReceipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"}, nil
+	return api.Receipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"}, nil
 }
 
-// uninstall removes the gateway in one plan, the reverse of install. It
-// fails closed while sites are defined (AIR-CONFLICT: delete them, so
-// nothing still expects to be served); the certificates stay, a separate
-// cert delete removes them once nothing references them.
+// uninstall is receipt-first, like restart (the console route itself
+// goes through the gateway): the plan of gateway.uninstall commits as
+// the receipt, the daemon uninstalls after the reply in one plan rolled
+// back whole on failure, and the outcome is the event gateway.uninstalled
+// or gateway.uninstall_failed. It fails closed while sites are defined
+// (AIR-CONFLICT: delete them, so nothing still expects to be served); the
+// certificates stay, a separate cert delete removes them.
 func (m *Module) uninstall(c *module.Call) (any, error) {
 	sites, err := m.sites(c.Ctx)
 	if err != nil {
@@ -290,11 +293,13 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 		}
 		return nil, fault.New(fault.Conflict, "the gateway still has sites (%s): delete them first (gateway site delete)", strings.Join(names, ", "))
 	}
-	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewaySitesRemove, Target: target},
-		api.Step{Intent: api.IntentGatewayStop, Target: target}, api.Step{Intent: api.IntentGatewayDropinRemove, Target: target},
-		api.Step{Intent: api.IntentGatewayBaseRemove, Target: target})
+	unit, err := m.unit(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "gateway uninstalled (certificates kept)"}, nil
+	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewayUninstall, Target: target})
+	if err != nil {
+		return nil, err
+	}
+	return api.Receipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " is uninstalled after this reply (certificates kept; outcome: event gateway.uninstalled or gateway.uninstall_failed)"}, nil
 }

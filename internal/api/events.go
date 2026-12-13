@@ -87,4 +87,9 @@ const (
 	// at the first success after such a run.
 	EventGatewayPlacementFailed    = "gateway.placement_failed"
 	EventGatewayPlacementRecovered = "gateway.placement_recovered"
+	// the outcome of a receipt-first gateway uninstall (app/plan Gateway;
+	// subject the unit, data the receipt's operation id); a failure was
+	// rolled back whole and also notifies the administrators
+	EventGatewayUninstalled     = "gateway.uninstalled"
+	EventGatewayUninstallFailed = "gateway.uninstall_failed"
 )

@@ -16,7 +16,7 @@ import (
 // the unit, then the unit runs with a new main process.
 func restartedAfterReceipt(t *testing.T, units port.UnitObserver, unit string, before uint32, out result) {
 	t.Helper()
-	r := decode[api.RestartReceipt](t, out)
+	r := decode[api.Receipt](t, out)
 	if r.OpID == "" || r.Unit != unit || !strings.Contains(r.Message, "after this reply") {
 		t.Fatalf("receipt %+v", r)
 	}
@@ -33,7 +33,7 @@ func restartedAfterReceipt(t *testing.T, units port.UnitObserver, unit string, b
 // SYS-CTL: system ctl restart answers with the receipt, then the real
 // systemd restarts the deployed CTL service, which comes back with its
 // master key.
-func TestSYS_CTLRestartReceiptFirst(t *testing.T) {
+func TestSYS_CTLReceiptFirst(t *testing.T) {
 	m := units(t)
 	st, err := m.Status(context.Background(), ctlServiceUnit)
 	if err != nil || st.MainPID == 0 {

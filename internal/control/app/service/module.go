@@ -141,6 +141,8 @@ func targetName(params any) string {
 	switch p := params.(type) {
 	case *api.NameParams:
 		return p.Name
+	case *api.ServiceUninstallParams:
+		return p.Name
 	case *api.ServiceLogsParams:
 		return p.Name
 	case *api.ServiceAdoptParams:

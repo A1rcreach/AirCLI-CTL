@@ -28,6 +28,7 @@ type env struct {
 	yes    bool
 	out    io.Writer
 	in     io.Reader
+	tty    bool // in is a terminal: questions may be asked
 	cat    *i18n.Catalog
 }
 
@@ -88,6 +89,11 @@ func ErrorText(err error, lang string) string {
 // are added by the composition root.
 func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	e := &env{out: out, in: in, cat: i18n.For(lang)}
+	if f, ok := in.(*os.File); ok {
+		if st, err := f.Stat(); err == nil {
+			e.tty = st.Mode()&os.ModeCharDevice != 0
+		}
+	}
 	root := &cobra.Command{
 		Use:           "airctl",
 		Short:         "AirCreach server control (talks to airctld)",
@@ -145,25 +151,43 @@ func usagef(format string, a ...any) error { return &usageError{fmt.Sprintf(form
 
 // call sends one request and renders the result with render (or JSON).
 func (e *env) call(op api.Op, params any, out any, render func()) error {
-	c, env, err := e.connect(op, true)
+	raw, err := e.fetch(op, params, out)
 	if err != nil {
 		return err
-	}
-	defer c.Close()
-	var raw json.RawMessage
-	if err := c.CallAs(env, op, params, &raw); err != nil {
-		return err
-	}
-	if out != nil {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return err
-		}
 	}
 	if e.json || render == nil {
 		return e.printJSON(raw)
 	}
 	render()
 	return nil
+}
+
+// fetch sends one request and decodes its result into out (when not
+// nil) without printing anything.
+func (e *env) fetch(op api.Op, params any, out any) (json.RawMessage, error) {
+	c, env, err := e.connect(op, true)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	var raw json.RawMessage
+	if err := c.CallAs(env, op, params, &raw); err != nil {
+		return nil, err
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
+}
+
+// ask asks a [y/N] question on the terminal; anything but y/yes is no.
+func (e *env) ask(question string) bool {
+	fmt.Fprintf(e.out, "%s %s ", question, e.cat.T("cli.confirm.suffix", nil))
+	line, _ := bufio.NewReader(e.in).ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes"
 }
 
 func (e *env) printJSON(raw json.RawMessage) error {

@@ -187,7 +187,7 @@
 | `service.start` | service-op | 写 | `{name}` |
 | `service.status` | public-read |  | `{name}` |
 | `service.stop` | service-op | 写 | `{name}` |
-| `service.uninstall` | service-op | 写 | `{name}` |
+| `service.uninstall` | service-op | 写 | `{name, restart}` |
 | `service.unit` | admin-only |  | `{name}` |
 | `service.update` | service-op | 写 | `{spec, revision}` |
 | `sshd.set` | admin-only | 写 | `{key, value}` |

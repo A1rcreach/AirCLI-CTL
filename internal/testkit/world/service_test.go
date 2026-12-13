@@ -83,7 +83,7 @@ func TestServiceLifecycle(t *testing.T) {
 	if r := show(t, w, "bob", "web"); !*r.Spec.Desired.Enabled || r.Info.FileState != "enabled" || !r.Plain || r.Stale {
 		t.Fatalf("after enable: %+v", r)
 	}
-	w.Must("bob", api.OpServiceUninstall, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "web"}, nil)
 	if _, _, err := w.UnitFiles.Read("web.service"); err == nil {
 		t.Fatal("unit still present after uninstall")
 	}

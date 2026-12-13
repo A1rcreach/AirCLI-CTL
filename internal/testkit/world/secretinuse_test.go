@@ -115,7 +115,7 @@ func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
 		t.Fatal("referenced version file removed")
 	}
 	// not referenced any more: the same step removes it
-	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "agent"}, nil)
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "agent"}, nil)
 	p.RequestID, p.Key = "req-ctl:rm-2", "ctl:rm-2"
 	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
 		t.Fatal(err)

@@ -340,7 +340,7 @@
 - 网页：卸载对话框里一个勾选框“卸载后按厂商配置重启服务”，**默认不勾**；对话框说明不重启时，正在运行的进程仍带着 airctl 的配置，直到下次重启。
 - CLI：`airctl service uninstall NAME [--restart|--no-restart]`；两个参数都没给且在终端里，就问“卸载后按厂商配置重启服务？[y/N]”；不在终端里又没给参数，报错退出（不猜）。
 - 托管服务（airctl 的底座 unit）卸载仍是停止、禁用、删除底座和 drop-in，没有勾选项。
-- CTL 服务把选择作为 `unit.dropin.remove` 的 `then = restart | none` 传给守护进程。
+- CTL 服务把选择落成同一个 plan 的步骤：选重启且单元在运行时，`unit.dropin.remove` 之后接 `unit.restart`；不选就只有 `unit.dropin.remove`。API 参数 `service.uninstall {name, restart}`，收编服务缺 `restart` 为 `AIR-INVALID`，托管服务给 `restart: true` 为 `AIR-INVALID`。
 
 ### 7.2 确认：CLI 统一 Y/N，网页两档
 
@@ -613,7 +613,7 @@ flowchart TD
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
-| `T-70` 卸载勾选是否重启 | 条目 12；7.1 | `internal/app/service/lifecycle.go`、`origin.go`（→ 控制面）；`internal/cli/service.go`（`--restart`/`--no-restart` 与提问）；i18n `cli.cmd.airctl.service.uninstall`；意图 `unit.dropin.remove` 的 `then` | “收编单元卸载总是重启”的代码与文案（`5d10c47` 的提示） | `TestUninstallAdoptedNoRestart`、`TestUninstallAdoptedRestart`、`TestUninstallNonTTYRequiresFlag`；harness：两种选择下 unit 的 `MainPID` 变或不变 |
+| `T-70` 卸载勾选是否重启 | 条目 12；7.1 | `internal/control/app/service/lifecycle.go`（`service.uninstall {name, restart}`）；`internal/cli/service.go`（`--restart`/`--no-restart` 与终端提问）；i18n `cli.cmd.airctl.service.uninstall`、`cli.service.uninstall.*` | “收编单元卸载总是重启”的代码与文案 | `TestUninstallRestartChoice`（CTL 单元）、world `TestUninstallAdoptedRestartChoice`（MainPID 变或不变、缺选择时 `AIR-INVALID`）；harness `TestF_SVC_5_AdoptOverridesWithDropIn`（非终端缺参数退出码 2，`--restart` 后 MainPID 变）、`TestSEC_C2_VendorUnitNeverWritten`（`--no-restart` 后 MainPID 不变） | 已完成 |
 | `T-71` CLI 统一 Y/N（验证与保留） | 条目 6；7.2 | `internal/cli/commands.go`、`remote.go` | 任何“输入操作名”的确认 | `internal/cli/ops_test.go` 新增 `TestEveryWriteOpPromptsYN`（本地与远程） |
 | `T-72` 网页两档与只读（验证与保留，迁到控制面） | 条目 6；7.2 | `internal/app/module/op.go`（`Confirm`）、`internal/app/dispatch/dispatch.go` 的校验 → 控制面；契约导出确认档 | 守护进程分派器中的确认档与只读检查 | `TestConfirmTable`（`internal/testkit/world/confirm_test.go`）迁到控制面后通过；新增 `TestReadOnlyWebOnly`；契约里每个写操作都有确认档 |
 

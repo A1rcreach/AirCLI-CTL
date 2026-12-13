@@ -1,6 +1,7 @@
 package world
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -180,12 +181,54 @@ func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 	if err != nil || mode != 0o644 || !strings.Contains(string(drop), "ExecStart=\nExecStart=") {
 		t.Fatalf("drop-in %o %v:\n%s", mode, err, drop)
 	}
-	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "legacy"}, nil)
+	no := false
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "legacy", Restart: &no}, nil)
 	if _, _, err := w.UnitFiles.Read("legacy.service"); err == nil {
 		t.Fatal("drop-in left after uninstall")
 	}
 	if got, _ := w.UnitFiles.Fragment("legacy.service"); string(got) != orig {
 		t.Fatalf("vendor unit after uninstall: %q", got)
+	}
+}
+
+// The operator's restart choice at the uninstall of an adopted unit
+// (D-11): without one nothing happens (AIR-INVALID, the drop-in stays);
+// --no-restart leaves the running process (same MainPID); --restart
+// restarts it with the vendor settings (new MainPID).
+func TestUninstallAdoptedRestartChoice(t *testing.T) {
+	w := New(t)
+	pid := func(unit string) uint32 {
+		st, _ := w.Units.Status(context.Background(), unit)
+		return st.MainPID
+	}
+	for _, n := range []string{"keep", "again"} {
+		_ = w.Files.WriteFile("/etc/systemd/system/"+n+".service", []byte("[Service]\nExecStart=/usr/bin/"+n+"\n"), 0o644, 0, 0)
+		_ = w.Files.EnsureDir("/aircreach/server/"+n, 0o2770, 0, 1000)
+		if err := create(w, "alice", n, nil); err != nil {
+			t.Fatal(err)
+		}
+		w.Must("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Unit: n + ".service", Name: n, Kind: "server"}, nil)
+		w.Must("alice", api.OpServiceInstall, api.NameParams{Name: n}, nil)
+		if _, err := w.Units.Start(context.Background(), n+".service"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.As("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "keep"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("uninstall of an adopted unit without a choice: %v", err)
+	}
+	if _, _, err := w.UnitFiles.Read("keep.service"); err != nil {
+		t.Fatal("the refused uninstall removed the drop-in")
+	}
+	yes, no := true, false
+	before := pid("keep.service")
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "keep", Restart: &no}, nil)
+	if p := pid("keep.service"); p == 0 || p != before {
+		t.Fatalf("no restart: main pid %d → %d", before, p)
+	}
+	before = pid("again.service")
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "again", Restart: &yes}, nil)
+	if p := pid("again.service"); p == 0 || p == before {
+		t.Fatalf("restart: main pid %d → %d", before, p)
 	}
 }
 

@@ -173,7 +173,16 @@ func TestF_SVC_5_AdoptOverridesWithDropIn(t *testing.T) {
 	if st, err := units(t).Status(context.Background(), "ext5.service"); err != nil || strings.Join(st.ExecStart, " ") != "/usr/bin/sleep 1000" {
 		t.Fatalf("drop-in ExecStart not in effect: %v %v", st.ExecStart, err)
 	}
-	ok(t, "adm1", "service", "uninstall", "ext5", "--yes")
+	// the restart choice (D-11): without a terminal and without a flag
+	// the CLI refuses (usage error), nothing changes
+	if r := as("adm1", "service", "uninstall", "ext5", "--yes"); r.Code != 2 || !exists("/etc/systemd/system/ext5.service.d/50-airctl.conf") {
+		t.Fatalf("uninstall of an adopted unit without --restart/--no-restart: %s", r)
+	}
+	before, _ := units(t).Status(context.Background(), "ext5.service")
+	ok(t, "adm1", "service", "uninstall", "ext5", "--restart", "--yes")
+	if after, _ := units(t).Status(context.Background(), "ext5.service"); after.MainPID == 0 || after.MainPID == before.MainPID {
+		t.Fatalf("--restart: main pid %d → %d", before.MainPID, after.MainPID)
+	}
 	if _, err := os.Stat("/etc/systemd/system/ext5.service.d"); err == nil {
 		t.Fatal("drop-in directory kept")
 	}

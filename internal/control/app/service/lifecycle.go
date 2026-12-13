@@ -241,11 +241,14 @@ func intent(d svc.Desired, which api.Op) (svc.Desired, bool) {
 }
 
 // uninstall removes airctl's drop-in. A managed unit is stopped and
-// disabled first; an adopted unit stays, and one that runs is restarted
-// so that it runs with its vendor settings again (the vendor unit is
-// released: the record becomes a managed one, not installed).
+// disabled first (no restart choice). An adopted unit stays; the
+// operator chooses whether one that runs is restarted with its vendor
+// settings (D-11): without a choice the request is refused, never
+// guessed. The vendor unit is released: the record becomes a managed
+// one, not installed.
 func (m *Module) uninstall(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+	p := c.Params.(*api.ServiceUninstallParams)
+	name := p.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
@@ -260,6 +263,12 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if !rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
 	}
+	switch {
+	case adopted && p.Restart == nil:
+		return nil, fault.New(fault.Invalid, "service %s is an adopted unit: choose whether it is restarted with its vendor settings after the uninstall (restart: true or false)", name)
+	case !adopted && p.Restart != nil && *p.Restart:
+		return nil, fault.New(fault.Invalid, "service %s is a managed unit, which the uninstall stops: restart does not apply", name)
+	}
 	unitName := rec.UnitName()
 	before, err := m.observe(c.Ctx, name, false)
 	if err != nil {
@@ -269,7 +278,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	var steps []api.Step
 	if adopted {
 		steps = append(steps, remove)
-		if active(before) {
+		if *p.Restart && active(before) {
 			steps = append(steps, api.Step{Intent: api.IntentUnitRestart, Target: unitName})
 		}
 	} else {
@@ -287,7 +296,11 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "service "+name+" uninstalled (record and data kept)"), nil
+	msg := "service " + name + " uninstalled (record and data kept)"
+	if adopted && !*p.Restart && active(before) {
+		msg += "; the running process keeps airctl's settings until its next restart"
+	}
+	return result(st, msg), nil
 }
 
 // backup archives the service directory (service.backup: the daemon reads

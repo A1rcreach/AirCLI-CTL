@@ -136,7 +136,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 		call(t, w, "alice", api.OpServiceUnit, api.NameParams{Name: "agent"}),
 		call(t, w, "alice", api.OpAuditExecList, api.AuditExecListParams{Limit: 1000}),
 		call(t, w, "alice", api.OpSystemEvents, api.EventsParams{Limit: 1000}))
-	w.Must("alice", api.OpServiceUninstall, api.NameParams{Name: "agent"}, nil)
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "agent/token"}, nil)
 	for p := range w.Files.M {

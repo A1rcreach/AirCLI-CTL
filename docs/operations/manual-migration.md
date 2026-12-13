@@ -172,7 +172,7 @@ ALTER TABLE ssh_keys RENAME TO sshkeys;
 
 ### 7.4 systemd unit 改为 drop-in，删除表 `artifact_originals`
 
-airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收编 unit 的原文；`service restore` 操作已删除（收编服务 `service uninstall` 即删除 airctl 的 drop-in，厂商 unit 原样生效）。已有 Go 版数据库和主机按下面手工处理（root，守护进程停止时）：
+airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收编 unit 的原文；`service restore` 操作已删除（收编服务 `service uninstall` 即删除 airctl 的 drop-in，厂商 unit 原样生效；是否立刻以厂商配置重启由 `--restart`/`--no-restart` 选择）。已有 Go 版数据库和主机按下面手工处理（root，守护进程停止时）：
 
 1. 记下仍处于收编状态的服务：`sqlite3 /aircreach/.system/state/airctl.db "SELECT service, unit, path FROM artifact_originals;"`
 2. 对每个收编服务，把旧版写进 `/etc/systemd/system/<unit>` 的整份 unit 换回厂商原文：`path` 在 `/lib/systemd/system` 或 `/usr/lib/systemd/system` 下的，直接 `rm /etc/systemd/system/<unit>`；其他的用 `/aircreach/.system/state/unit-backups/<服务名>-<sha256 前 16 位>.service` 覆盖回 `/etc/systemd/system/<unit>`（先 `sha256sum` 核对与表里 `sha256` 一致）。

@@ -196,7 +196,7 @@ var Ops = map[Op]Spec{
 	OpServiceStop:           {New: p[NameParams]()},
 	OpServiceRestart:        {New: p[NameParams]()},
 	OpServiceDisable:        {New: p[NameParams]()},
-	OpServiceUninstall:      {New: p[NameParams]()},
+	OpServiceUninstall:      {New: p[ServiceUninstallParams]()},
 	OpServiceList:           {New: p[ServiceListParams]()},
 	OpServiceStatus:         {New: p[NameParams]()},
 	OpServiceLogs:           {New: p[ServiceLogsParams]()},
@@ -331,6 +331,16 @@ type Empty struct{}
 
 type NameParams struct {
 	Name string `json:"name"`
+}
+
+// ServiceUninstallParams: Restart is the operator's choice for an adopted
+// unit, required for one (true: restart it with its vendor settings when
+// it runs; false: leave the running process, which keeps airctl's
+// settings until its next restart). A managed unit is stopped, so true is
+// refused for one.
+type ServiceUninstallParams struct {
+	Name    string `json:"name"`
+	Restart *bool  `json:"restart,omitempty"`
 }
 
 type UserParams struct {

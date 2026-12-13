@@ -290,7 +290,7 @@ func TestWritePlanStepOrder(t *testing.T) {
 	w.must(api.OpServiceBackup, &api.NameParams{Name: "web"})
 	expectSteps(t, "backup", w.plans.last(), reg, string(api.IntentServiceBackup))
 	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "inactive", ArtifactDigest: w.record("web").ArtifactDigest}
-	w.must(api.OpServiceUninstall, &api.NameParams{Name: "web"})
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web"})
 	expectSteps(t, "uninstall", w.plans.last(), string(api.IntentUnitStop), string(api.IntentUnitDisable), string(api.IntentUnitDropinRemove), reg)
 	w.must(api.OpServiceDelete, &api.NameParams{Name: "web"})
 	expectSteps(t, "delete", w.plans.last(), forget)
@@ -414,7 +414,7 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 	w := newWorld(t)
 	w.put(svc.Record{Spec: spec("web"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "d1"})
 	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d1"}
-	w.must(api.OpServiceUninstall, &api.NameParams{Name: "web"})
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web"})
 	expectSteps(t, "managed", w.plans.last(), string(api.IntentUnitStop), string(api.IntentUnitDisable), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
 	if p := w.plans.plans[0]; p[2].Expect != "d1" {
 		t.Fatalf("drop-in removal does not expect the installed digest: %+v", p[2])
@@ -427,7 +427,8 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 	a.Unit.Name = "vendor.service"
 	w.put(svc.Record{Spec: a, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d2"})
 	w.mach.obs["app"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d2"}
-	w.must(api.OpServiceUninstall, &api.NameParams{Name: "app"})
+	yes := true
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app", Restart: &yes})
 	expectSteps(t, "adopted, running", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentUnitRestart), string(api.IntentServiceRegister))
 	r := w.record("app")
 	if r.Installed || r.Origin != svc.OriginManaged || r.UnitName() != "app.service" {
@@ -438,8 +439,33 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 	b.Unit.Name = "idle-vendor.service"
 	w.put(svc.Record{Spec: b, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d3"})
 	w.mach.obs["idle"] = api.ServiceObservation{Present: true, ActiveState: "inactive", ArtifactDigest: "d3"}
-	w.must(api.OpServiceUninstall, &api.NameParams{Name: "idle"})
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "idle", Restart: &yes})
 	expectSteps(t, "adopted, stopped", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
+
+}
+
+// The restart choice (D-11): an adopted unit needs it (AIR-INVALID
+// without, nothing planned); with false a running adopted unit is not
+// restarted; a managed unit refuses true.
+func TestUninstallRestartChoice(t *testing.T) {
+	w := newWorld(t)
+	yes, no := true, false
+	a := spec("app")
+	a.Unit.Name = "vendor.service"
+	w.put(svc.Record{Spec: a, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d2"})
+	w.mach.obs["app"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d2"}
+	n := len(w.plans.plans)
+	if _, err := w.call(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app"}); fault.KindOf(err) != fault.Invalid || len(w.plans.plans) != n {
+		t.Fatalf("adopted without a choice: %v", err)
+	}
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app", Restart: &no})
+	expectSteps(t, "adopted, running, no restart", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
+	w.put(svc.Record{Spec: spec("web"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "d1"})
+	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d1"}
+	if _, err := w.call(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web", Restart: &yes}); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("managed with restart: %v", err)
+	}
+	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web", Restart: &no})
 }
 
 // A rotated secret is re-delivered to the installed services its rotation

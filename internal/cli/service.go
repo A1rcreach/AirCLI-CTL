@@ -154,6 +154,47 @@ func (e *env) serviceUpdate() *cobra.Command {
 	return c
 }
 
+// serviceUninstall: service uninstall NAME [--restart|--no-restart]. An
+// adopted unit needs the restart choice (D-11): a flag, or the [y/N]
+// question on a terminal; without either (not a terminal, or --yes) it
+// is a usage error, never a guess. A managed unit has no choice.
+func (e *env) serviceUninstall() *cobra.Command {
+	var restart, noRestart bool
+	c := e.yesFlag(&cobra.Command{Use: "uninstall NAME", Short: "remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if restart && noRestart {
+				return usagef("use either --restart or --no-restart")
+			}
+			p := api.ServiceUninstallParams{Name: a[0]}
+			if restart || noRestart {
+				p.Restart = &restart
+			}
+			if p.Restart == nil {
+				var r api.ServiceShowResult
+				if _, err := e.fetch(api.OpServiceShow, api.NameParams{Name: a[0]}, &r); err != nil {
+					return err
+				}
+				if r.Info.Origin == "adopted" {
+					if !e.tty || e.yes {
+						return usagef("%s", e.cat.T("cli.service.uninstall.choose", map[string]string{"name": a[0]}))
+					}
+					choice := e.ask(e.cat.T("cli.service.uninstall.restart", map[string]string{"name": a[0]}))
+					p.Restart = &choice
+				}
+			}
+			prompt := fmt.Sprintf("uninstall service %s? A managed unit is stopped, disabled and removed.", a[0])
+			if p.Restart != nil && *p.Restart {
+				prompt = fmt.Sprintf("uninstall service %s? An adopted unit that runs is RESTARTED with its vendor settings.", a[0])
+			} else if p.Restart != nil {
+				prompt = fmt.Sprintf("uninstall service %s? An adopted unit that runs keeps running with airctl's settings until its next restart.", a[0])
+			}
+			return e.write(api.OpServiceUninstall, p, prompt)
+		}})
+	c.Flags().BoolVar(&restart, "restart", false, "an adopted unit that runs is restarted with its vendor settings")
+	c.Flags().BoolVar(&noRestart, "no-restart", false, "an adopted unit keeps running (with airctl's settings until its next restart)")
+	return c
+}
+
 func (e *env) serviceShow() *cobra.Command {
 	return &cobra.Command{Use: "show NAME", Short: "contract, facts and drift summary", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -327,11 +368,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceRestart, "restart", "restart the unit", "restart"),
 		name(api.OpServiceEnable, "enable", "enable the unit", "enable"),
 		name(api.OpServiceDisable, "disable", "disable the unit", "disable"),
-		e.yesFlag(&cobra.Command{Use: "uninstall NAME", Short: "remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is restarted with its vendor settings and released (record kept)", Args: cobra.ExactArgs(1),
-			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(api.OpServiceUninstall, api.NameParams{Name: a[0]},
-					fmt.Sprintf("uninstall service %s? A managed unit is stopped, disabled and removed; an adopted unit keeps running but is RESTARTED with its vendor settings and released.", a[0]))
-			}}),
+		e.serviceUninstall(),
 		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "delete"),
 		list, statusCmd, logs, unit,
 		name(api.OpServiceBackup, "backup", "archive the service directory as the service user", "back up"),

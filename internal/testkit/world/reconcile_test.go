@@ -331,7 +331,7 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 		t.Fatalf("unknown service: %v", err)
 	}
 	// deleting the service drops its drift state
-	w.Must("bob", api.OpServiceUninstall, api.NameParams{Name: "web"}, nil)
+	w.Must("bob", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "web"}, nil)
 	w.Must("bob", api.OpServiceDelete, api.NameParams{Name: "web"}, nil)
 	w.Pass(ctx) // service.deleted triggers it in the service
 	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)

@@ -69,7 +69,16 @@ func TestSEC_C2_VendorUnitNeverWritten(t *testing.T) {
 	if readFile(t, "/etc/systemd/system/extc2.service") != orig {
 		t.Fatal("vendor unit written")
 	}
-	ok(t, "adm1", "service", "uninstall", "extc2", "--yes")
+	if _, err := units(t).Start(context.Background(), "extc2.service"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := units(t).Status(context.Background(), "extc2.service")
+	ok(t, "adm1", "service", "uninstall", "extc2", "--no-restart", "--yes")
+	// --no-restart: the running process stays
+	if after, _ := units(t).Status(context.Background(), "extc2.service"); after.MainPID == 0 || after.MainPID != before.MainPID {
+		t.Fatalf("--no-restart: main pid %d → %d", before.MainPID, after.MainPID)
+	}
+	_, _ = units(t).Stop(context.Background(), "extc2.service")
 	if readFile(t, "/etc/systemd/system/extc2.service") != orig || !exists(foreign) {
 		t.Fatal("uninstall touched files airctl does not own")
 	}

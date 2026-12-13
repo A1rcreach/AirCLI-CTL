@@ -255,7 +255,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 4. `Digest` 只随 Run/Exec/Unit/Credentials 变化：改 `Desired`、`Monitor`、`DependsOn` 后 run_as 批准仍有效；改 `Run.User` 后批准失效（`AIR-UNSAFE: approval stale`）。
 5. `depends_on` 写入一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生任何与之相关的漂移、unit 中没有 `After=`/`Requires=` 来自它。
 6. `[harness]` systemd 后端：install → start → Observe(active) → stop → uninstall，drop-in 与底座消失且 DaemonReload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置。
-   - **收编服务的 uninstall 会重启**：删掉 drop-in 后，原来在运行的收编单元会以厂商配置重启（原来没运行的不启动），不禁用，并解除收编（记录回到自建、unit 名回到默认）。CLI 的确认提示写明"会重启"。
+   - **收编服务的 uninstall 由操作者选择是否重启**（D-11）：删掉 drop-in 后不禁用，并解除收编（记录回到自建、unit 名回到默认）。`service.uninstall` 的参数 `restart` 对收编服务必填：`true` 时原来在运行的单元在同一个 plan 里以厂商配置重启（`unit.dropin.remove` 之后接 `unit.restart`，原来没运行的不启动）；`false` 时运行中的进程继续带着 airctl 的配置，直到下次重启（结果消息写明）；缺省为 `AIR-INVALID`，什么都不做。托管服务卸载是停止、禁用、删除底座和 drop-in，`restart: true` 为 `AIR-INVALID`。CLI `airctl service uninstall NAME [--restart|--no-restart]`：两个都给是用法错误；都没给时 CLI 先查 `service.show`，收编服务在终端里问“卸载后按厂商配置重启？[y/N]”，标准输入不是终端或带 `--yes` 时以用法错误退出（退出码 2），不猜。
 7. nohup 后端：对 Start/Stop/Install 返回 `ErrUnsupported`，CLI 显示 `AIR-UNSUPPORTED`；Observe 能找到一个用测试进程模拟的服务。
 8. archtest：`app/service` 若 import `adapter/...` 或引用 `port.UnitFiles` 即失败。
 

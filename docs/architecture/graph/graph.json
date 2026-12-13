@@ -3590,7 +3590,7 @@
       "module": "tools/doccheck",
       "doc": "Package doccheck checks the documentation against the code: every error code, operation, event, configuration key, airctl unit and package path the documents under docs/ (docs/archive excepted) name must exist.",
       "loc": 5,
-      "testLoc": 373,
+      "testLoc": 413,
       "files": [
         {
           "name": "doc.go",
@@ -5765,7 +5765,7 @@
   "stats": {
     "packages": 123,
     "loc": 48165,
-    "testLoc": 16981,
+    "testLoc": 17021,
     "edges": 539,
     "violations": 0,
     "unassigned": 0

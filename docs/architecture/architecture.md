@@ -423,7 +423,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ### 11.1 位置
 
-网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op；账号与授权在 CTL 服务内完成，转发给守护进程时带 `acting.grant`；它从不碰守护进程的数据库。`airctl ui` 与 `internal/webui` 已在 T-10 删除，通知页并入网页控制台。
+网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到 CTL 服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op；账号与授权在 CTL 服务内完成，转发给守护进程时带 `acting.grant`；它从不碰守护进程的数据库。通知页在网页控制台里。
 
 ```
 浏览器 SPA ──HTTP──▶ control/server ──link（unix / TCP+共享密钥）──▶ L5 daemon ──▶ L4 dispatch（授权一次、审计）

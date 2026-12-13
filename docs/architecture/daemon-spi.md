@@ -257,10 +257,10 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 - **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`service.register`、`unit.start` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
 - **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodePlan`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
 - **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
-- **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。现在守护进程是执行后写审计，取的就是那条记录；T-12 改成先写后执行后语义不变。没有这个键返回 `AIR-NOTFOUND`。
+- **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。守护进程执行后写审计，取的就是那条记录。没有这个键返回 `AIR-NOTFOUND`。
 - **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
 - **版本号**：`revision` 是 CTL 服务那边对象（服务 spec 等）的版本号。守护进程只把它存进 `services` 的“当前生效版本号”，不解释它。
-- **敏感载荷**：明文只有两种来源。inline 已实现为 `secret.version.seal` 与 `cert.key.import`（站点私钥）：CTL 服务把值放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏（`plan.apply` Sensitive + `Plan.Redacted`），版本文件登记为 owned `cred-file`、只记密文 sha256。带明文的 plan 只在 unix 链路上接受：TCP + shared_secret 时 CTL 服务发送前、守护进程分派时都以 `AIR-UNSAFE` 拒绝；双向 TLS 随 cert 模块再加进放行条件。结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试。generate（`cred.seal`，计划中，随 T-42）由守护进程用 `crypto/rand` 生成，明文不出守护进程。
+- **敏感载荷**：明文只有两种来源。inline 已实现为 `secret.version.seal` 与 `cert.key.import`（站点私钥）：CTL 服务把值放进 plan，只在内存里，写 `operations`、`exec_log`、CTL 待提交记录和审计哈希之前脱敏（`plan.apply` Sensitive + `Plan.Redacted`），版本文件登记为 owned `cred-file`、只记密文 sha256。带明文的 plan 只在 unix 链路上接受：TCP + shared_secret 时 CTL 服务发送前、守护进程分派时都以 `AIR-UNSAFE` 拒绝；双向 TLS 随 cert 模块再加进放行条件。结果不明时 CTL 服务不重发，把业务请求结算为 `interrupted` 由调用方重试。generate（`cred.seal`，未实现）由守护进程用 `crypto/rand` 生成，明文不出守护进程。
 - **读不进 plan。** `state.*` 读意图、`events.fetch`/`events.ack`、`link.*` 是单独的链路操作，不进 plan。
 
 ### 7.2 意图清单（plan 的步骤与单独的链路操作）
@@ -322,7 +322,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 ### 7.4 账号请求的转发：`access.describe`、`access.classes` 与 `acting`
 
-授权全部在 CTL 服务判定（T-08）；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理不归自己的操作（还在守护进程里的模块）分两步：
+授权全部在 CTL 服务判定；守护进程只认两种调用方：经链路认证的 CTL 服务（`ctl-link`）和本机 root（`local-root`），不认具体账号。CTL 服务处理不归自己的操作（还在守护进程里的模块）分两步：
 
 1. **取事实**：CTL 服务发 `access.describe`（`{op, params}`，请求带 `acting` 说明为哪个账号问），守护进程用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、服务事实、修订号）原样返回，不做判断。只有 CTL 服务链路能调用；这一问本身记一条审计（规则 `builtin:ctl-link`）。
 2. **判定并转发**：CTL 服务用自己的授权求值得出决定，允许时把原请求转发给守护进程，请求带 `acting{user, uid, host, via, grant{rule, reason, scope, revision}}`。守护进程只检查连接是 CTL 服务链路、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。守护进程的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。

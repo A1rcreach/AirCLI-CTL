@@ -4,7 +4,7 @@
 
 ## 守护进程库 `airctl.db`
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账（T-06）：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
+位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
 
 <!-- schema:daemon:begin -->
 ```sql
@@ -58,7 +58,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, 
 <!-- schema:daemon:end -->
 
 `desired` 与 reconcile：
-spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
+spec JSON 里的期望状态：
 
 ```json
 "desired": {"state": "running", "enabled": true, "ports": [8080], "depends_on": [], "policy": "report"}
@@ -68,7 +68,7 @@ spec JSON 里的期望状态（没有旧的顶层 `ports` 字段）：
 
 ## CTL 服务库 `ctl.db`
 
-位置 `/var/lib/airctl/ctl.db`（CTL 配置 `database` 可改），属主是 CTL 服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有 CTL 服务打开。OIDC 签名私钥用 CTL 主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记 CTL 读到守护进程发件箱的位置（流 `daemon.events`，经链路 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：守护进程的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），CTL 业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.set`）；`system.events` 与 `airctl events --follow` 读它。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是业务模块搬入控制面（T-05）后的落点，现阶段这些事实仍由守护进程库承载。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `/var/lib/airctl/ctl.db`（CTL 配置 `database` 可改），属主是 CTL 服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有 CTL 服务打开。OIDC 签名私钥用 CTL 主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记 CTL 读到守护进程发件箱的位置（流 `daemon.events`，经链路 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：守护进程的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），CTL 业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.set`）；`system.events` 与 `airctl events --follow` 读它。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是 CTL 各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql

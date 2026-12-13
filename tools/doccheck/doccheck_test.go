@@ -28,7 +28,7 @@ var (
 	litRe   = regexp.MustCompile(`"([a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+):?"`)
 	unitRe  = regexp.MustCompile(`^airctl[a-z0-9-]*@?\.(service|socket|timer|path)$`)
 	pathRe  = regexp.MustCompile(`^(internal/)?(app|domain|host|spi|primitive|port|adapter|testkit|control|api|module|archtest|fault|validate|cli|apiclient)(/[a-z0-9_]+)+(\.go)?/?$`)
-	repoRe  = regexp.MustCompile(`^(cmd|tools|test|scripts)/[A-Za-z0-9_./-]+$`)
+	repoRe  = regexp.MustCompile(`^(cmd|tools|test|scripts|internal|docs)/[A-Za-z0-9_./-]+$`)
 )
 
 // docs lists the checked documents: docs/**/*.md except docs/archive.
@@ -375,4 +375,39 @@ func declared(t *testing.T, dir string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// Every operation and every error code the code declares is documented in
+// the API or the CLI specification.
+func TestSpecCoversContract(t *testing.T) {
+	var spec strings.Builder
+	for _, f := range []string{"docs/spec/api.md", "docs/spec/cli.md"} {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Write(b)
+	}
+	text := spec.String()
+	words := map[string]bool{}
+	for _, m := range tickRe.FindAllStringSubmatch(text, -1) {
+		for _, w := range regexp.MustCompile(`[A-Za-z0-9_.*-]+`).FindAllString(m[1], -1) {
+			words[w] = true
+		}
+	}
+	var missing []string
+	for op := range api.Ops {
+		if !words[string(op)] {
+			missing = append(missing, "operation "+string(op))
+		}
+	}
+	for c := range constStrings(t, "internal/api/wire.go", "Code") {
+		if !strings.Contains(text, c) {
+			missing = append(missing, "error code "+c)
+		}
+	}
+	sort.Strings(missing)
+	for _, m := range missing {
+		t.Errorf("%s is not in docs/spec/api.md or docs/spec/cli.md", m)
+	}
 }

@@ -307,7 +307,7 @@ Observe 读 D-Bus 属性（LoadState、ActiveState、SubState、UnitFileState、
 - `policy_assignments(account, role)`：主键 `(account, role)`，账号删除时级联，`role` 外键到 `policy_roles`（还有人持有的角色删不掉）。
 - 规则 `{ops, selector}`：op 只能是 public-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、SelfOrAdmin、LinkOnly 一律 `AIR-INVALID`，库里伪造的这类规则也不生效（求值先看类别）。选择器按整串精确匹配名字和 kind，不接受模式字符和空串。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`user` 的出厂模板 `policy.UserFactory` 是全部公开读的显式列表（archtest `TestUserFactoryIsThePublicReads` 保证与操作表一致，`TestFactoryTemplateDigestStable` 钉住摘要），可以 edit、reset（把出厂模板发布为新版本）、rollback。不预置任何自定义角色。
-- 出厂默认变化（T-23）：建库时 `meta.factory_digest.user` 记下模板摘要；CTL 启动时 `policy.Module.CheckFactory` 发现摘要不同 → 给管理员发一条去重通知（键 `policy.factory.user:<摘要>`，列出 reset 会增加和去掉的 op），再记下新摘要；从不改变 user 的生效版本（`TestFactoryChangeNotifiesOnly`）。
+- 出厂默认变化：建库时 `meta.factory_digest.user` 记下模板摘要；CTL 启动时 `policy.Module.CheckFactory` 发现摘要不同 → 给管理员发一条去重通知（键 `policy.factory.user:<摘要>`，列出 reset 会增加和去掉的 op），再记下新摘要；从不改变 user 的生效版本（`TestFactoryChangeNotifiesOnly`）。
 - 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、分配增减、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
 - 变更预览：角色写与分配增减的回复带 `change`（op × 选择器的新增与移除、受影响账号数）；带 `dry_run` 时只在读事务里算出它，不写库、不动版本号，审计 outcome 为 `dry-run`。改变权限的操作全是 admin-only，admin-only 进不了角色，因此没有提权路径。
 - 写操作（一个请求一个 ctl.db 事务）：`create` = 角色行 + 第 1 版（source=edit）；`edit NAME --expect-version N --rules` 整版替换；`reset user --expect-version N`；`rollback NAME --to M --expect-version N` 追加 source=rollback 的新版本（内容复制第 M 版，历史不改写）；生效版本不是 N → `AIR-CONFLICT`，什么都不写。`delete` 只删没人持有的自定义角色（`AIR-CONFLICT`）。每个写在事务内与提交后各有崩溃点 `ctl.policy:before-commit` / `ctl.policy:after`。
@@ -484,7 +484,7 @@ func (m *Module) Run(ctx context.Context) // 后台：inotify 事件 → 增量�
 
 守护进程（airctl.db）：`fs_items`、`fs_scans`（机器事实：条目与扫描记录）。每次扫描完成后，守护进程把这次扫描去重后的全部 finding 作为发件箱事件 `fs.scanned`（`api.FsScanned`：mode、complete、started_at、resolve_before、findings）发给 CTL；完整的全量扫描带 `resolve_before` = 上一次完整全量扫描的开始时间。报告因崩溃丢失时由下一次扫描补上（finding 是快照）。
 
-CTL（ctl.db，15.17 后）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `fs.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发 CTL 事件 `monitor.finding`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在 CTL。
+CTL（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `fs.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发 CTL 事件 `monitor.finding`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在 CTL。
 
 ### 3.6 依赖规则
 
@@ -663,7 +663,7 @@ type SecretSetParams struct {
 
 ### 5.4 流程
 
-> 15.15（secret 批次）后的现状：secret 业务在 CTL 服务（`control/app/secret`，ctl.db），守护进程只执行 `secret.version.seal` / `secret.version.remove`（daemon-spi 7.2）。下面是现行流程。
+> secret 业务在 CTL 服务（`control/app/secret`，ctl.db），守护进程只执行 `secret.version.seal` / `secret.version.remove`（daemon-spi 7.2）。下面是现行流程。
 
 **设置（`secret.set`，AdminOnly，Sensitive）**：CLI 从 TTY 无回显读取（或 `--from-stdin`）；审计哈希按 `Redacted()` 请求求；CTL 用 pending 变更（不含 value）发一个 seal 步骤（版本 1），plan 提交后写 `secrets`、`secret_versions` 并发 `secret.set` 事件。plan 的 value 在守护进程写 journal 与审计前由 `Plan.Redacted` 去掉。
 
@@ -677,7 +677,7 @@ type SecretSetParams struct {
 
 **删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则每个未 retired 的版本发一个 remove 步骤，提交后删记录。
 
-### 5.5 komari-agent 改造（部署时手动步骤，写进 P8 迁移清单）
+### 5.5 komari-agent 改造（部署时手动步骤，见 `docs/operations/manual-migration.md`）
 
 1. 新建系统账号：`airctl user create komari-agent --kind system`（nologin、无家目录登录、主组 `komari-agent`）。
 2. 在 komari 面板里为该节点**生成新 token**，旧 token 作废。
@@ -718,7 +718,7 @@ type SecretSetParams struct {
 | `internal/port`（`channel.go`、`repo.go` 的 `NotificationRepo`） | L2 |
 | `internal/app/notify` | L4.1：用例、通道注册表、内部通道（inbox） |
 | `internal/adapter/channel/email` | L3b：空实现，`Deliver` 返回 `ErrUnsupported` |
-| `internal/cli`（`notify` 命令组）、`internal/webui`（通知页） | L6 |
+| `internal/cli`（`notify` 命令组）、`internal/control/server`（网页控制台的通知页） | L6 |
 
 ### 6.3 关键接口
 
@@ -825,7 +825,7 @@ func (m *Module) Ops() []module.OpDef // notify.list / notify.count / notify.rea
 
 - op（全部 `Self` 或 `SelfOrAdmin`，资源 Owner = 调用者）：`notify.list {unread_only, topic, severity, before_id, limit}`、`notify.count`、`notify.read {ids}`、`notify.unread {ids}`、`notify.read_all`。生产通知没有外部 op（只由内部模块产生）。
 - CLI：`airctl notify list [--unread] [--topic T] [--json]`、`airctl notify read ID…|--all`、`airctl notify unread ID…`、`airctl notify count`；`airctl identity whoami` 顺带显示未读数。
-- 页面：通知页在 CTL 服务的网页控制台（`internal/control/server`）里；`airctl ui` 与 `internal/webui` 已在 T-10 删除。
+- 页面：通知页在 CTL 服务的网页控制台（`internal/control/server`）里。
 
 ### 6.5 数据模型
 
@@ -937,7 +937,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ---
 
-### 7.8 网关 `internal/control/app/gateway`（CTL 服务，15.16 后）
+### 7.8 网关 `internal/control/app/gateway`（CTL 服务）
 
 - 契约：拥有 ctl.db 表 `gateway_sites`（`control/port.GatewayRepo`）；渲染端口 `control/port.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）；重启结果 `gateway.restarted`、`gateway.restart_failed` 和卸载结果 `gateway.uninstalled`、`gateway.uninstall_failed` 由守护进程发出。
 - 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务自己的监听：unix socket 或回环地址，来自 CTL 配置 `listen`）。模型和渲染结果都不含任何凭证，也没有 admin 或全局块。
@@ -956,7 +956,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.install`、`gateway.status`、`gateway.restart`，后者是先回执再重启的 `gateway.restart` 计划）。
 - 验收：world 与真机 harness（harness 里 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由底座 unit 经真 systemd 运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
-### 7.8.2 站点证书（`T-81`/`T-82`）
+### 7.8.2 站点证书
 
 职责划分（refactor-plan D-13）：CTL 服务的 `control/app/cert` 管元数据、ACME 网络交互与到期提醒；守护进程管私钥的生成、封存、证书链落盘与运行时落位。
 
@@ -967,7 +967,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - `cert.install {chain, handle}`：带 `handle` 时按 handle 取暂存私钥，取到即删（一次性）：handle 不存在（用过、过期、被挤出或守护进程重启）为 `AIR-NOTFOUND`，属于别的证书名为 `AIR-INVALID`（同样作废），叶子公钥必须等于暂存私钥的公钥，封存为 `key.cred` 后清零；CTL 收到错误即订单失败，不写证书记录（新注册的账号也不存），守护进程这边撤销不留文件。否则（`expect` 为当前 `chain.pem` 的 sha256，空表示新建）：核对叶子证书的公钥等于 `next.pub`，把 `next` 换成当前、写 `chain.pem`；撤销恢复旧文件。
   - `cert.remove`：删除整个目录；当前网关配置仍引用该证书时守护进程拒绝（底线），CTL 服务先按站点引用拒绝。
 - **ACME 挑战应答**：网关只为 ACME 站点在 80 端口渲染一条路由，只匹配 `/.well-known/acme-challenge/*` 这一个前缀，转给 CTL 服务；控制台的其它路径不出现在 80 端口。CTL 的应答处理只认当前进行中订单的 token，其余一律 404；它不走会话认证，也不暴露任何其它接口（测试覆盖：未知 token、订单结束后的 token、前缀以外的路径都是 404）。
-- **ACME**（op `cert.acme {name, domains}`，AdminOnly，click；CLI `airctl cert acme NAME --domain D…`；CTL 配置没有 `acme {directory, contact}` 时为 `AIR-UNSUPPORTED`，下单失败为 `AIR-EXEC`）：CTL 服务发 `system.cert.keygen` 拿 CSR，`control/adapter/acme`（唯一可引入 `x/crypto/acme` 的包）用 CSR 下单（`CreateOrderCert`），HTTP-01 挑战由 CTL 服务在 `/.well-known/acme-challenge/` 应答（网关为 ACME 站点的 80 端口渲染到控制台上游的这条路由），拿到证书链核对域名后，整个请求只有一个 plan：`cert.install {chain, generated: true}`（expect 为库里证书链的 sha256），plan 成功后一个写事务存证书记录（新注册的账号也在这个事务里存）。账号私钥在 ctl.db 表 `acme_accounts`（主键为目录 URL），`port.Sealer` 封存（binding 用途 `acme-account`）、登记 `SealedColumns`、纳入 rekey；plan 失败时新账号不存，下次重新注册。网关渲染（`control/adapter/caddy`）：守护进程拼上的全局块写 `auto_https off`，Caddy 从不自己签发或续期证书、也不自加重定向，证书只来自守护进程落位的文件；每个站点都有 80 端口块 `http://<host>`，只把挑战前缀转给 CTL 服务。站点有证书时渲染 `https://<host>` 块（证书只写成守护进程的标记行 `tls airctl-cert <name>`），80 端口其余请求重定向到 https；站点没有证书（尚未签发）时不生成 https 块，80 端口其余请求一律 503，这样首次签发能完成挑战、也不会明文提供服务。证书被删除的情况：CTL 的 `cert.delete` 在仍有站点引用时为 `AIR-CONFLICT`，守护进程 `cert.remove` 的引用检查是底线（`T-82`）。CTL 的挑战路由在 Host 检查之前、不走会话，token 在每次挑战结束后即移除。测试用 testkit 里自写的假 ACME 服务器，不连外网。
+- **ACME**（op `cert.acme {name, domains}`，AdminOnly，click；CLI `airctl cert acme NAME --domain D…`；CTL 配置没有 `acme {directory, contact}` 时为 `AIR-UNSUPPORTED`，下单失败为 `AIR-EXEC`）：CTL 服务发 `system.cert.keygen` 拿 CSR，`control/adapter/acme`（唯一可引入 `x/crypto/acme` 的包）用 CSR 下单（`CreateOrderCert`），HTTP-01 挑战由 CTL 服务在 `/.well-known/acme-challenge/` 应答（网关为 ACME 站点的 80 端口渲染到控制台上游的这条路由），拿到证书链核对域名后，整个请求只有一个 plan：`cert.install {chain, generated: true}`（expect 为库里证书链的 sha256），plan 成功后一个写事务存证书记录（新注册的账号也在这个事务里存）。账号私钥在 ctl.db 表 `acme_accounts`（主键为目录 URL），`port.Sealer` 封存（binding 用途 `acme-account`）、登记 `SealedColumns`、纳入 rekey；plan 失败时新账号不存，下次重新注册。网关渲染（`control/adapter/caddy`）：守护进程拼上的全局块写 `auto_https off`，Caddy 从不自己签发或续期证书、也不自加重定向，证书只来自守护进程落位的文件；每个站点都有 80 端口块 `http://<host>`，只把挑战前缀转给 CTL 服务。站点有证书时渲染 `https://<host>` 块（证书只写成守护进程的标记行 `tls airctl-cert <name>`），80 端口其余请求重定向到 https；站点没有证书（尚未签发）时不生成 https 块，80 端口其余请求一律 503，这样首次签发能完成挑战、也不会明文提供服务。证书被删除的情况：CTL 的 `cert.delete` 在仍有站点引用时为 `AIR-CONFLICT`，守护进程 `cert.remove` 的引用检查是底线。CTL 的挑战路由在 Host 检查之前、不走会话，token 在每次挑战结束后即移除。测试用 testkit 里自写的假 ACME 服务器，不连外网。
 - **op（CTL `control/app/cert`）**：`cert.list`/`cert.show`（PublicRead，列表不带证书链）、`cert.import`（AdminOnly，click；Sensitive，审计哈希前去掉私钥；一个 plan：`cert.key.import` + `cert.install`，expect 为库里证书链的 sha256，plan 成功后一个写事务存记录）、`cert.delete`（AdminOnly，hold；有网关站点引用即 `AIR-CONFLICT`，否则 `cert.remove` 后删记录）。`gateway.site.set` 引用不存在的证书为 `AIR-NOTFOUND`。CLI：`airctl cert import NAME --chain FILE --key FILE`（私钥文件须为调用者所有、0600 以内）、`cert list`、`cert show`、`cert delete`。
 - **表 `certs`**（ctl.db，只存公开信息）：名字、域名、来源（`import`/`acme`）、签发者、`not_before`/`not_after`、叶子指纹、证书链、已提醒的 `not_after`。
 - **到期提醒与自动续期**：CTL 服务自己每小时扫一次（`cert.Module.Run`，周期任务用 `internal/primitive/periodic`，和 notify 的每日清理共用），不复用 monitor 的扫描。时间来自 `clock.Clock`。
@@ -978,7 +978,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - 记录统一走 pending change：`cert.import`、`cert.acme`、`cert.renew`、`cert.delete` 都用 `Planner.Change`（kind `cert`），证书记录（和新注册的 ACME 账号）是 plan 的待提交记录，plan 提交后由 Finisher 在一个写事务里落库；CTL 在两者之间死掉时由 Settle 补上。
 - **网关卸载**（op `gateway.uninstall`，AdminOnly，hold；CLI `airctl gateway uninstall`）：先回执后执行，与 `gateway.restart` 同一机制，Web 与 CLI 对等（控制台路由本身经网关，先卸载就收不到回复）。CTL 负责鉴权、审计，发只含一步 `gateway.uninstall` 的计划（`plan.Deferred`，执行时只核对网关已安装）；守护进程提交即回执（`api.Receipt` `{op_id, unit, message}`），回复发出后把下面四步作为一个独立的 journal 计划执行（`plan.Module.Execute`，幂等键 `receipt-work:<回执 op id>`）。成功发事件 `gateway.uninstalled`，失败整体回滚并发 `gateway.uninstall_failed`、同名主题通知管理员（主体是 unit，数据是回执 op id）。四步与 install 逆序对称：`gateway.sites.remove`（删存储的站点文件与 `certs/` 下全部落位文件；网关在运行时先 `/load` 只有全局块的启动配置，这样它不再引用这些文件）→ `gateway.stop`（经 D-Bus 停止并禁用 unit）→ `gateway.dropin.remove`（删加固 drop-in，目录空了一并删）→ `gateway.base.remove`（只删首行是 airctl 标识的基础 unit，管理员自己的 unit 文件为 `AIR-CONFLICT` 并整体回滚；连同启动配置一起删）。网关没有登记记录（`gateway.register` 只做检查），所以没有注销步骤。每一步都先备份要删的文件，只有落位私钥不备份（明文不落持久盘），撤销时由 `plan.proxy.reload` 从封存文件重新落位并加载。失败或崩溃按 journal 整体回滚。崩溃矩阵覆盖回执计划和四个意图；回执之后的崩溃按下面“回执之后的工作”补报结果。
   - fail closed：CTL 里还有站点（`gateway_sites` 非空）时为 `AIR-CONFLICT`，要求先 `gateway site delete`；证书不随卸载删除，站点删完后它们不再被引用，由 `cert delete` 单独删除。卸载后 `gateway apply`/`gateway restart` 为 `AIR-NOT-INSTALLED`，`gateway install` 可以重新安装。
-- **落位与加载（`T-82`）**：
+- **落位与加载**：
   - 只认标记：CTL 渲染的 https 块里证书只写成一行 `tls airctl-cert <name>`，不含任何路径。守护进程检查 `proxy.apply` 的站点（`machine.CheckGatewaySites`）只接受渲染器会写的行：站点地址、handle、路径匹配器、reverse_proxy、到 https 的重定向、respond 和这一种标记（名字符合证书名规则）；文件路径、其它 tls 形式、`load_pem`、`import`、`root`/`file_server`、`{env.*}`/`{file.*}`/`{$VAR}` 等占位符一律拒绝（`TestCheckGatewaySites` 的反例），CTL 不能借配置让网关读任意文件或环境变量。
   - 站点与启动配置分开：`proxy.apply` 把站点存到守护进程状态目录的 `gateway-sites.caddy`（root 0600，无秘密，owned `proxy-config`），网关启动文件由 `gateway.base` 写成只有全局块（管理端点、`persist_config off`、`auto_https off`）。
   - 落位（`plan.Placement`，archtest `creds-open` 只放行 `app/plan/placement.go` 这一个文件）：先读齐所有被引用证书的密文和链，缺任何一个就 `AIR-NOTFOUND`，什么都不写、不发 `/load`，网关继续跑原配置；再把新文件写进 `certs/<name>-<id>.key|.crt`（id 由密文和链决定，换新或续期就是新文件名）；再 `/load` 组合后的配置（标记换成这些路径）；加载成功后才删掉不再引用的旧文件，加载失败删掉这次新写的文件。同一时间只有一次落位。
@@ -1373,7 +1373,7 @@ airctl metrics [--text]
 }
 ```
 
-与现有 `install.Config` 的关系：已有字段保持名字与含义不变；新增 `log`、`metrics`、`backup`、`dev` 四段；`bus` 移入 `dev.bus`；`daemon --listen` 命令行参数删除，改用 `dev.socket`。`dev` 段里恰好是"只应该在开发/测试中出现的开关"，实现时以 harness 实际用到的为准收敛。
+与现有 `install.Config` 的关系：已有字段保持名字与含义不变；新增 `log`、`metrics`、`backup`、`dev` 四段；`bus` 移入 `dev.bus`；`daemon --listen` 命令行参数删除，改用 `dev.socket`。`dev` 段里恰好是"只应该在开发/测试中出现的开关"，实现时按 harness 实际用到的收敛。
 
 | 规则 | dev | staging | prod |
 |---|---|---|---|
@@ -1427,7 +1427,7 @@ airctl metrics [--text]
 
 ### 13.1 职责与现状
 
-现状（代码）：`internal/webui`（L6）只有站内通知页——Go 标准库 HTTP 服务加 `embed` 的一个 41 行 HTML 和一个 35 行原生 JS；`airctl ui` 以调用者身份运行，只听 127.0.0.1，一次性 token 换 `HttpOnly; SameSite=Strict` cookie，写请求要 CSRF 头与 JSON 内容类型；页面只有四个接口（通知列表、未读数、标已读、标未读），每个都是把请求翻译成 `notify.*` op 发给守护进程。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，
+现状（代码）：通知页在 CTL 服务的网页控制台（`internal/control/server`）里，页面只用通知相关的接口（列表、未读数、标已读、标未读），每个都是 `notify.*` op。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，
 
 目标：完整的网页控制台——服务、密钥、监控、通知、网关、认证六个页面包，视觉上是 AirCreach 自己的品牌（见前端仓库 `docs/design/brand.md`），暗色黑色系为默认和主推，并为第三方插件留一个受限的扩展点。
 

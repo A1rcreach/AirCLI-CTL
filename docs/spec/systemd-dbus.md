@@ -1,6 +1,6 @@
 # systemd D-Bus 接口清单
 
-目标：服务器 systemd **255**（本机 harness 是 257）。适配器 `internal/platform/systemd` 只使用下表接口，全部在 255 之前就已存在；架构测试禁止代码里出现 `systemctl` 字符串。
+目标：服务器 systemd **255**（本机 harness 是 257）。适配器 `internal/host/systemd` 只使用下表接口，全部在 255 之前就已存在；架构测试禁止代码里出现 `systemctl` 字符串。
 
 连接：system bus `unix:path=/run/dbus/system_bus_socket`（测试时注入私有 dbus-daemon 地址）。库：`github.com/godbus/dbus/v5`。
 
@@ -36,6 +36,6 @@ JobRemoved 除了关联自己发起的作业，也按 unit 转发给 reconcile �
 
 ## 255 约束的执行方式
 
-- 适配器只调用上表成员；`internal/platform/systemd` 的测试在私有 dbus-daemon 上的假 systemd1 只实现这些成员，调用表外成员会失败。
+- 适配器只调用上表成员；`internal/host/systemd` 的测试在私有 dbus-daemon 上的假 systemd1 只实现这些成员，调用表外成员会失败。
 - harness 里的真实 systemd 是 257，所以"真实 systemd 能跑通"不等于"255 能跑通"；255 的保证来自"只用上表、且上表全部 ≤255"。上线前在服务器上做一次只读冒烟（`busctl introspect org.freedesktop.systemd1 /org/freedesktop/systemd1`，确认上表成员都在）。
 - 单元文件里用到的指令（`Type=notify`、`StartLimitIntervalSec`、`ProtectClock`、`RemoveOnStop` 等）也都早于 255。

@@ -149,24 +149,3 @@
 ## 本地命令
 
 - `airctl admin install|uninstall|rollback`：root 在本机执行，见 `docs/architecture/architecture.md` 的“安装”。安装要求 CTL 服务账号（`web.delegate_user`）已存在：api.sock 的属组取它的实际主组。
-
-## 与 Python 版的对照
-
-| Python 版 | Go 版 |
-|---|---|
-| `bot add/list/show/remove/rotate/key-cleanup` | `user … --kind bot`、`sshkey …` |
-| `service list`、`service-list`、`systemd list`、`list` | `service list [--all]` |
-| `user grant-sudo/revoke-sudo` | `user sudo grant/revoke` |
-| `user rotate`、`ssh rotate` | `sshkey rotate` |
-| `ssh add/verify/disable/enable/revoke/list` | `sshkey …`（verify 并入 `sshkey list` 的 live 对照） |
-| `ssh config` | `sshd show/set` |
-| `audit`（未登记 unit 检查） | `monitor items/findings` 与 `status`（漂移） |
-| `audit-log`、`events`、`alerts` | `audit exec list/verify`、`events`、`notify …` |
-| `broker whoami/audit-verify` | `identity whoami`、`audit exec verify` |
-| `add` | `service create` |
-| `service set-run-as`、`set-no-new-privileges` | `service run-as …`、`service sandbox …` |
-| `init`、`uninstall` | `admin install`、`admin uninstall` |
-
-旧数据不提供导入命令，部署时按 `docs/operations/manual-migration.md` 手动迁移。
-
-删除（不再提供）：`install --type binary`（任意 URL 下载执行）、`migrate`、旧的 `plan`、`ssh export/migrate/adopt-all-users`、`config`。

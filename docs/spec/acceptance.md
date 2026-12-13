@@ -22,7 +22,7 @@
 | SEC-H1c | H1 | 管理员批准 run-as 为 root / sudo 组成员 / uid 0 组 → AIR-UNSAFE |
 | SEC-H2 | H2 | ops/alice 读写 `airctl.db` → 权限拒绝（文件 root 0600，目录 0700） |
 | SEC-H3 | H3 | 管理员 `group add-member sudo|disk|docker alice` → AIR-UNSAFE；非 airctl 建的组 → AIR-DENIED |
-| SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-UNSAFE，链接目标未被创建/改动（unit：`internal/platform/fsx` 测试，openat2 RESOLVE_NO_SYMLINKS） |
+| SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-UNSAFE，链接目标未被创建/改动（unit：`internal/primitive/fsx` 测试，openat2 RESOLVE_NO_SYMLINKS） |
 | SEC-M2 | M2 | 带运行身份例外的服务，exec 二进制或服务目录组/他人可写 → install 被拒 |
 | SEC-M3 | M3 | 环境变量含 TOKEN 的 unit 写成 0600；`service unit` 只给管理员；`service logs` 输出里的 token 被替换为 `***` |
 | SEC-L1 | L1 | 打包在降权子进程里完成（服务用户读不到的文件 → 备份失败，不留暂存文件）；暂存是归档目录里的 root 0600 隐藏文件，完成后改 0640 root:ops 再原子改名；scratch 目录 root 0700 |
@@ -65,7 +65,7 @@
 | ID | 场景 |
 |---|---|
 | R-CLI | 远程 airctl 带链路密钥访问 CTL 服务的远程入口（`127.0.0.1:7445`，只监听回环）：未登录读被拒、错口令登录被拒、登录后以该账号的权限行动（管理操作 AIR-DENIED）、错误链路密钥被拒、退出后会话失效（`TestR_RemoteCLI`；链路密钥轮换 `TestR_RemoteLinkRotate`） |
-| R-CLI-SSH | 一个只听回环、临时主机密钥和用户密钥、只允许转发到远程入口地址的 sshd；`ssh -L` 建隧道后经隧道登录并执行读操作（`identity whoami` 得到 bob、`cli-remote`）；转发到别的地址被拒；隧道断开后够不到入口（`TestR_RemoteCLIOverSSHTunnel`，T-09） |
+| R-CLI-SSH | 一个只听回环、临时主机密钥和用户密钥、只允许转发到远程入口地址的 sshd；`ssh -L` 建隧道后经隧道登录并执行读操作（`identity whoami` 得到 bob、`cli-remote`）；转发到别的地址被拒；隧道断开后够不到入口（`TestR_RemoteCLIOverSSHTunnel`） |
 
 ## 崩溃恢复
 
@@ -77,7 +77,7 @@
 | CR-GATEWAY | `proxy.apply` 在 planned/prepared/applied 各点 `kill -9`（崩溃表 proxy 帧）：提交则配置文件含该站点且就是 Caddy 当前加载的配置，回滚则旧文件（原本不存在）被恢复。CTL 侧 `TestCR_CTLGatewayCrash`：gateway.apply 在 ctl.plan before/after 崩溃，请求被结算，安装的配置与结算结果一致 |
 | CR-MONITOR | CTL 侧 `TestCR_CTLMonitorCrash`：CTL 记录扫描报告（`fs.scanned` 的 feed 处理器）时在 `ctl.monitor:before`（已通知、未写库）或 `ctl.monitor:after`（已写库、事件未保存）被 `kill -9`，重启后重读报告：finding 在、管理员恰好收到一条通知（count=1）。`monitor.scan` 只写守护进程自己的表（Local），不在 plan.apply 崩溃表里；本批没有新意图 |
 
-## 服务契约、密钥材料、监控、通知（P3–P7）
+## 服务契约、密钥材料、监控、通知
 
 | ID | 场景 |
 |---|---|

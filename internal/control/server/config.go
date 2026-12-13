@@ -213,8 +213,8 @@ func (c Config) Validate() error {
 	if s := c.Gateway.AdminSocket; s != "" && (!absPath(s) || strings.ContainsAny(s, " \t\n|\"'{}")) {
 		bad("gateway.admin_socket", "want an absolute clean path without blanks, quotes, braces or |")
 	}
-	if a := c.Gateway.TLSAddr; a != "" && !loopback(a) {
-		bad("gateway.tls_addr", "want a loopback host:port")
+	if a := c.Gateway.TLSAddr; a != "" && (!loopback(a) || strings.HasSuffix(a, ":0")) {
+		bad("gateway.tls_addr", "want a loopback host:port with a port")
 	}
 	if len(c.AllowedHosts) == 0 {
 		bad("allowed_hosts", "at least one host required")

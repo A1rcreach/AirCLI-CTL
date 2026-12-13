@@ -64,3 +64,63 @@ func TestRemoteListen(t *testing.T) {
 		}
 	}
 }
+
+// The gateway section: absent means the defaults; admin_socket is an
+// absolute clean path that fits the gateway's "admin unix/<path>|mode"
+// line (no blanks, quotes, braces or |); tls_addr is a loopback
+// address with a port, where the health check reaches the gateway.
+func TestGatewayConfig(t *testing.T) {
+	cfg := func(gw string) string {
+		c := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false`
+		if gw != "" {
+			c += `,"gateway":{` + gw + `}`
+		}
+		return c + "}"
+	}
+	c, err := Parse([]byte(cfg("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GatewayAdmin() != DefaultGatewayAdminSocket || c.GatewayTLS() != DefaultGatewayTLSAddr {
+		t.Fatalf("defaults: %q %q", c.GatewayAdmin(), c.GatewayTLS())
+	}
+	c, err = Parse([]byte(cfg(`"admin_socket":"/run/gw/admin.sock","tls_addr":"127.0.0.1:8443"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GatewayAdmin() != "/run/gw/admin.sock" || c.GatewayTLS() != "127.0.0.1:8443" {
+		t.Fatalf("configured: %q %q", c.GatewayAdmin(), c.GatewayTLS())
+	}
+	for _, good := range []string{`"admin_socket":"/run/airctl-gateway/admin.sock"`, `"tls_addr":"[::1]:443"`, `"tls_addr":"127.0.0.2:443"`} {
+		if _, err := Parse([]byte(cfg(good))); err != nil {
+			t.Errorf("%s refused: %v", good, err)
+		}
+	}
+	bad := map[string]string{
+		"relative socket":      `"admin_socket":"run/gw/admin.sock"`,
+		"unclean socket":       `"admin_socket":"/run/gw/../admin.sock"`,
+		"trailing slash":       `"admin_socket":"/run/gw/"`,
+		"blank in socket":      `"admin_socket":"/run/gw/ad min.sock"`,
+		"tab in socket":        `"admin_socket":"/run/gw/ad\tmin.sock"`,
+		"mode in socket":       `"admin_socket":"/run/gw/admin.sock|0666"`,
+		"quote in socket":      `"admin_socket":"/run/gw/ad\"min.sock"`,
+		"apostrophe in socket": `"admin_socket":"/run/gw/ad'min.sock"`,
+		"brace in socket":      `"admin_socket":"/run/gw/{admin}.sock"`,
+		"any address":          `"tls_addr":"0.0.0.0:443"`,
+		"remote address":       `"tls_addr":"192.0.2.10:443"`,
+		"host name":            `"tls_addr":"localhost:443"`,
+		"no port":              `"tls_addr":"127.0.0.1"`,
+		"port zero":            `"tls_addr":"127.0.0.1:0"`,
+		"unknown field":        `"admin":"/run/gw/admin.sock"`,
+	}
+	for name, gw := range bad {
+		_, err := Parse([]byte(cfg(gw)))
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if name != "unknown field" && !strings.Contains(err.Error(), "gateway.") {
+			t.Errorf("%s: the error does not name the field: %v", name, err)
+		}
+	}
+}

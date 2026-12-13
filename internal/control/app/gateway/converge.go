@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
@@ -102,6 +103,7 @@ func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, ref
 		}
 		p.Certs[r.Name] = port.GatewayCert{Name: r.Name, Chain: res.Chain, Key: res.Key, Fingerprint: res.Fingerprint}
 	}
+	module.Crashpoint("ctl.gateway:placed")
 	cfg := dgw.Config{Sites: sites, Console: m.Console}
 	if err := m.Gateway.Load(ctx, cfg, p); err != nil {
 		return loadError{fmt.Errorf("gateway load: %w", err)}
@@ -109,6 +111,7 @@ func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, ref
 	if err := m.Gateway.Verify(ctx, cfg, p); err != nil {
 		return loadError{fmt.Errorf("gateway health check: %w", err)}
 	}
+	module.Crashpoint("ctl.gateway:loaded")
 	return nil
 }
 

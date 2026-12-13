@@ -74,7 +74,7 @@
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
 | CR-KEYGEN | `ssh.keys.generate` 在 planned/prepared/applied 各点 `kill -9`：提交则私钥、公钥文件都在且公钥已加进 authorized_keys，回滚则这对文件不在（撤销先登记再生成，没有孤儿；崩溃表的 keys-generate 帧） |
 | CR-SECRET | `secret.version.seal`、`secret.version.remove` 在 planned/prepared/applied 各点 `kill -9`：seal 提交则版本文件在、回滚则不在，每个点扫描 airctl.db、ctl.db、journald 都找不到明文（seal 的 value 在持久化前去掉）；remove 提交则文件不在、回滚则从 journal 备份写回（崩溃表 secret-seal、secret-remove 帧）。CTL 侧 `TestCR_CTLSecretCrash`：secret.set、secret.rotate 在 ctl.plan before/after/commit 崩溃，请求被结算，记录的版本与文件一致 |
-| CR-GATEWAY | `system.cert.place`、`system.cert.prune` 在各崩溃点 `kill -9`（崩溃表 cert-place、cert-prune 帧）：提交的落位两个文件都在、没有残留 `.tmp`，提交的清理不留文件；网关安装与卸载的各意图同样覆盖 |
+| CR-GATEWAY | `system.cert.place`、`system.cert.prune` 在各崩溃点 `kill -9`（崩溃表 cert-place、cert-prune 帧）：提交的落位两个文件都在、没有残留 `.tmp`，提交的清理不留文件；网关安装与卸载的各意图同样覆盖。CTL 侧 `TestCR_CTLGatewayConverges`：gateway.apply 在 `ctl.gateway:placed`、`ctl.gateway:loaded` 崩溃，请求结算为 interrupted，重启后网关回到上次记录的证书、只留它的落位文件，之后的 apply 照常生效 |
 | CR-MONITOR | CTL 侧 `TestCR_CTLMonitorCrash`：CTL 记录扫描报告（`fs.scanned` 的 feed 处理器）时在 `ctl.monitor:before`（已通知、未写库）或 `ctl.monitor:after`（已写库、事件未保存）被 `kill -9`，重启后重读报告：finding 在、管理员恰好收到一条通知（count=1）。`monitor.scan` 只写守护进程自己的表（Local），不在 plan.apply 崩溃表里；本批没有新意图 |
 
 ## 服务契约、密钥材料、监控、通知

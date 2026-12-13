@@ -56,6 +56,9 @@ var Layers = []Layer{
 	// (their lists hold primitive, not host or adapter).
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
 	{"internal/primitive/ids", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/clock"}},
+	// the confinement of the CTL service's child (Landlock now): it sees
+	// fault and execx (the exec into the confined program) only
+	{"internal/sandbox", 3, 0, "L3a 沙箱", []string{"internal/fault", "internal/primitive/execx"}},
 	// host implements the SPI on the machine: it sees the SPI, the
 	// primitives, fault and validate (L0 input rules); domain rules reach
 	// it as values the composition root injects.
@@ -73,7 +76,7 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// The control plane (the CTL service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches

@@ -8,28 +8,27 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/activation"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/peercred"
-	"golang.org/x/sys/unix"
 )
 
-// ActivatedListener returns the single socket passed by systemd
-// (LISTEN_FDS=1, LISTEN_PID=getpid, fd 3).
+// ActivatedListener returns the single socket systemd passes
+// (airctld.socket, primitive/activation).
 func ActivatedListener() (*net.UnixListener, error) {
-	pid, _ := strconv.Atoi(os.Getenv("LISTEN_PID"))
-	n, _ := strconv.Atoi(os.Getenv("LISTEN_FDS"))
-	os.Unsetenv("LISTEN_PID")
-	os.Unsetenv("LISTEN_FDS")
-	os.Unsetenv("LISTEN_FDNAMES")
-	if pid != os.Getpid() || n != 1 {
-		return nil, fmt.Errorf("not socket-activated (LISTEN_PID=%d LISTEN_FDS=%d)", pid, n)
+	socks, err := activation.Sockets()
+	if err != nil {
+		return nil, err
 	}
-	unix.CloseOnExec(3)
-	f := os.NewFile(3, "airctld.socket")
-	l, err := net.FileListener(f)
-	f.Close()
+	if len(socks) != 1 {
+		for _, s := range socks {
+			s.File.Close()
+		}
+		return nil, fmt.Errorf("want one activated socket, got %d", len(socks))
+	}
+	l, err := net.FileListener(socks[0].File)
+	socks[0].File.Close()
 	if err != nil {
 		return nil, err
 	}

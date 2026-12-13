@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4646
+      "loc": 4649
     },
     {
       "level": 0,
@@ -57,13 +57,14 @@
       "label": "L3 适配器 adapter",
       "names": [
         "L3a 原语",
+        "L3a 沙箱",
         "L3b SPI 默认实现",
         "L3b 适配器",
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 34,
-      "loc": 7925
+      "packages": 36,
+      "loc": 8161
     },
     {
       "level": 4,
@@ -90,7 +91,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 334
+      "loc": 333
     },
     {
       "level": 6,
@@ -111,7 +112,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 987
+      "loc": 1023
     }
   ],
   "nodes": [
@@ -123,7 +124,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 842,
+      "loc": 878,
       "testLoc": 589,
       "files": [
         {
@@ -153,12 +154,16 @@
         {
           "name": "main.go",
           "loc": 24
+        },
+        {
+          "name": "sandboxexec.go",
+          "loc": 36
         }
       ],
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 47,
+      "imports": 48,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -204,8 +209,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 145.5,
-      "y": 61.5,
+      "x": 233.9,
+      "y": 98.9,
       "z": 282
     },
     {
@@ -237,8 +242,8 @@
       ],
       "imports": 7,
       "importedBy": 3,
-      "x": -13.5,
-      "y": 157.4,
+      "x": -21.8,
+      "y": 253.1,
       "z": 282
     },
     {
@@ -858,7 +863,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 756,
+      "loc": 759,
       "testLoc": 565,
       "files": [
         {
@@ -867,7 +872,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 131
+          "loc": 134
         },
         {
           "name": "sealed.go",
@@ -985,8 +990,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -119.9,
-      "y": 35.8,
+      "x": -213.4,
+      "y": 57.5,
       "z": 282
     },
     {
@@ -1010,8 +1015,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -136.9,
-      "y": 65.2,
+      "x": -230.4,
+      "y": 86.9,
       "z": 282
     },
     {
@@ -1036,8 +1041,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": -170.9,
-      "y": 65.2,
+      "x": -264.4,
+      "y": 86.9,
       "z": 282
     },
     {
@@ -1058,8 +1063,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -81.6,
-      "y": -135.3,
+      "x": -131.1,
+      "y": -217.5,
       "z": 282
     },
     {
@@ -1080,8 +1085,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -187.9,
-      "y": 35.8,
+      "x": -281.4,
+      "y": 57.5,
       "z": 282
     },
     {
@@ -1102,8 +1107,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -170.9,
-      "y": 6.3,
+      "x": -264.4,
+      "y": 28,
       "z": 282
     },
     {
@@ -1175,8 +1180,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -136.9,
-      "y": 6.3,
+      "x": -230.4,
+      "y": 28,
       "z": 282
     },
     {
@@ -2221,7 +2226,7 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 334,
+      "loc": 333,
       "testLoc": 203,
       "files": [
         {
@@ -2234,17 +2239,14 @@
         },
         {
           "name": "transport.go",
-          "loc": 80
+          "loc": 79
         },
         {
           "name": "watchdog.go",
           "loc": 59
         }
       ],
-      "external": [
-        "golang.org/x/sys/unix"
-      ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -2423,7 +2425,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 49,
+      "importedBy": 50,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2446,8 +2448,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 165.5,
-      "y": -119.4,
+      "x": 228.4,
+      "y": -191.9,
       "z": 282
     },
     {
@@ -2468,8 +2470,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 158.4,
-      "y": -90.6,
+      "x": 221.3,
+      "y": -163.1,
       "z": 282
     },
     {
@@ -2490,8 +2492,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 138.7,
-      "y": -68.4,
+      "x": 201.6,
+      "y": -140.9,
       "z": 282
     },
     {
@@ -2516,8 +2518,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 111,
-      "y": -57.8,
+      "x": 173.8,
+      "y": -130.4,
       "z": 282
     },
     {
@@ -2538,8 +2540,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 81.5,
-      "y": -61.4,
+      "x": 144.4,
+      "y": -134,
       "z": 282
     },
     {
@@ -2560,8 +2562,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": 57.1,
-      "y": -78.3,
+      "x": 120,
+      "y": -150.8,
       "z": 282
     },
     {
@@ -2582,8 +2584,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 43.3,
-      "y": -104.6,
+      "x": 106.2,
+      "y": -177.1,
       "z": 282
     },
     {
@@ -2604,8 +2606,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 43.3,
-      "y": -134.2,
+      "x": 106.2,
+      "y": -206.8,
       "z": 282
     },
     {
@@ -2626,8 +2628,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 57.1,
-      "y": -160.5,
+      "x": 120,
+      "y": -233,
       "z": 282
     },
     {
@@ -2648,8 +2650,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 81.5,
-      "y": -177.4,
+      "x": 144.4,
+      "y": -249.9,
       "z": 282
     },
     {
@@ -2670,8 +2672,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 111,
-      "y": -180.9,
+      "x": 173.8,
+      "y": -253.5,
       "z": 282
     },
     {
@@ -2700,8 +2702,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": 138.7,
-      "y": -170.4,
+      "x": 201.6,
+      "y": -243,
       "z": 282
     },
     {
@@ -2722,8 +2724,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 158.4,
-      "y": -148.2,
+      "x": 221.3,
+      "y": -220.7,
       "z": 282
     },
     {
@@ -2787,6 +2789,31 @@
       "z": 180
     },
     {
+      "id": "internal/primitive/activation",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package activation reads the sockets systemd passes a socket-activated service (sd_listen_fds(3)): LISTEN_PID must be this process, the LISTEN_FDS descriptors start at 3, LISTEN_FDNAMES names them (FileDescriptorName=, default the socket unit's name).",
+      "loc": 56,
+      "testLoc": 34,
+      "files": [
+        {
+          "name": "activation.go",
+          "loc": 56
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 154,
+      "y": 0,
+      "z": 270
+    },
+    {
       "id": "internal/primitive/clock",
       "layer": "L3a 原语",
       "level": 3,
@@ -2804,8 +2831,8 @@
       ],
       "imports": 0,
       "importedBy": 18,
-      "x": 58,
-      "y": 0,
+      "x": 146.9,
+      "y": 28.8,
       "z": 270
     },
     {
@@ -2829,8 +2856,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 50.2,
-      "y": 29,
+      "x": 127.2,
+      "y": 51,
       "z": 270
     },
     {
@@ -2854,8 +2881,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 29,
-      "y": 50.2,
+      "x": 99.5,
+      "y": 61.5,
       "z": 270
     },
     {
@@ -2875,8 +2902,8 @@
         }
       ],
       "imports": 1,
-      "importedBy": 10,
-      "x": 0,
+      "importedBy": 11,
+      "x": 70,
       "y": 58,
       "z": 270
     },
@@ -2909,8 +2936,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -29,
-      "y": 50.2,
+      "x": 45.6,
+      "y": 41.1,
       "z": 270
     },
     {
@@ -2953,8 +2980,8 @@
       ],
       "imports": 1,
       "importedBy": 14,
-      "x": -50.2,
-      "y": 29,
+      "x": 31.8,
+      "y": 14.8,
       "z": 270
     },
     {
@@ -2978,8 +3005,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -58,
-      "y": 0,
+      "x": 31.8,
+      "y": -14.8,
       "z": 270
     },
     {
@@ -3003,8 +3030,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -50.2,
-      "y": -29,
+      "x": 45.6,
+      "y": -41.1,
       "z": 270
     },
     {
@@ -3025,8 +3052,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -29,
-      "y": -50.2,
+      "x": 70,
+      "y": -58,
       "z": 270
     },
     {
@@ -3047,8 +3074,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": -0,
-      "y": -58,
+      "x": 99.5,
+      "y": -61.5,
       "z": 270
     },
     {
@@ -3091,8 +3118,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 29,
-      "y": -50.2,
+      "x": 127.2,
+      "y": -51,
       "z": 270
     },
     {
@@ -3135,8 +3162,37 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 50.2,
-      "y": -29,
+      "x": 146.9,
+      "y": -28.8,
+      "z": 270
+    },
+    {
+      "id": "internal/sandbox",
+      "layer": "L3a 沙箱",
+      "level": 3,
+      "sub": 0,
+      "group": "sandbox",
+      "module": "sandbox",
+      "doc": "Package sandbox confines a program the CTL service runs as its child (the gateway program): a Policy says only what the program needs — what it may execute, read and write, and whether it may bind a TCP port — and nothing of how that is enforced.",
+      "loc": 180,
+      "testLoc": 127,
+      "files": [
+        {
+          "name": "ptr.go",
+          "loc": 6
+        },
+        {
+          "name": "sandbox.go",
+          "loc": 174
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 2,
+      "importedBy": 1,
+      "x": -92,
+      "y": 0,
       "z": 270
     },
     {
@@ -3733,6 +3789,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/primitive/retry"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/sandbox"
     },
     {
       "from": "cmd/airctl",
@@ -5336,6 +5396,10 @@
     },
     {
       "from": "internal/daemon",
+      "to": "internal/primitive/activation"
+    },
+    {
+      "from": "internal/daemon",
       "to": "internal/primitive/clock"
     },
     {
@@ -5571,6 +5635,14 @@
       "to": "internal/primitive/clock"
     },
     {
+      "from": "internal/sandbox",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/sandbox",
+      "to": "internal/primitive/execx"
+    },
+    {
       "from": "internal/secretref",
       "to": "internal/validate"
     },
@@ -5768,10 +5840,10 @@
     }
   ],
   "stats": {
-    "packages": 121,
-    "loc": 48076,
-    "testLoc": 17109,
-    "edges": 553,
+    "packages": 123,
+    "loc": 48350,
+    "testLoc": 17270,
+    "edges": 557,
     "violations": 0,
     "unassigned": 0
   }

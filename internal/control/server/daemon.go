@@ -64,7 +64,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision
 		params = json.RawMessage("{}")
 	}
 	var last api.Response
-	err = cl.StreamAs(apiclient.Envelope{Acting: acting(c, g), Confirm: req.Confirm}, req.Op, params, func(raw json.RawMessage, more bool) error {
+	err = cl.StreamAs(apiclient.Envelope{Acting: acting(c, g)}, req.Op, params, func(raw json.RawMessage, more bool) error {
 		r := api.Response{OK: true, Result: append(json.RawMessage(nil), raw...), More: more}
 		if more {
 			if !send(r) {

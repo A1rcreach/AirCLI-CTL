@@ -156,7 +156,7 @@ func irreversible(e Executor, s api.Step) (Finality, bool) {
 // confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.apply,
+		{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apply,
 			Recover: journal.Recoverer{Verify: m.verify}},
 	}
 }

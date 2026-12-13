@@ -3,7 +3,6 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -42,8 +41,6 @@ func (d *Dispatcher) acting(conn access.Subject, s *Session, req api.Request) (a
 	}
 	return subj, d.annotate(&subj, a.Via)
 }
-
-func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
 
 var scopes = map[string]access.Scope{api.ScopeFull: access.ScopeFull, api.ScopeOwn: access.ScopeOwn, api.ScopePublic: access.ScopePublic}
 

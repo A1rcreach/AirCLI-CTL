@@ -38,11 +38,11 @@ func TestTablesSelfCheck(t *testing.T) {
 			"recoverer on a non-journaled op"},
 		{"control plane", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}},
 			"control-plane op defined in the daemon: identity.whoami"},
-		// upstream is bound both ways to its class
-		{"upstream on an admin write", []module.OpDef{{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream,
-			Resource: module.NoResource, Handler: handler}}, "confirmation tier upstream is for link-only writes"},
-		{"link-only write clicked", []module.OpDef{{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmClick,
-			Resource: module.NoResource, Handler: handler}}, "confirmation tier upstream is for link-only writes"},
+		// the exported tier is bound both ways to writes an account can send
+		{"admin write without a tier", []module.OpDef{{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled,
+			Resource: module.NoResource, Handler: handler}}, "confirmation tier none does not fit effect journaled"},
+		{"link-only write with a tier", []module.OpDef{{Op: api.OpSystemCTLRestart, Class: access.LinkOnly, Effect: module.Journaled,
+			Resource: module.NoResource, Handler: handler}}, "confirmation tier hold does not fit effect journaled"},
 		{"unknown", []module.OpDef{{Op: "nope.nope", Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "unknown op: nope.nope"},
 	}
 	for _, c := range bad {

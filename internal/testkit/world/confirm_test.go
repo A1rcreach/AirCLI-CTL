@@ -1,14 +1,15 @@
 package world
 
 import (
+	"context"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 )
 
 // highRisk is the reviewed list of operations a web request must
@@ -41,9 +42,12 @@ func TestConfirmTable(t *testing.T) {
 			t.Errorf("%s: confirmation does not fit its effect", op)
 		}
 	}
-	// the daemon's operations and the control plane's
+	// the daemon's operations export their tier in the operation table
+	// (link-only writes, which no account sends, have none); the control
+	// plane's declare it in their definitions
 	for op, def := range w.App.Ops {
-		check(string(op), def.Confirm == module.ConfirmHold, def.Effect.Write(), def.Confirm != module.ConfirmNone)
+		c := api.Ops[op].Confirm
+		check(string(op), c == api.ConfirmHold, def.Effect.Write() && def.Class != access.LinkOnly, c != api.ConfirmNone)
 	}
 	for op, def := range w.CTL.Dispatcher.Ops {
 		check(string(op), def.Confirm == ctlmodule.ConfirmHold, def.Effect == ctlmodule.Write, def.Confirm != ctlmodule.ConfirmNone)
@@ -52,4 +56,45 @@ func TestConfirmTable(t *testing.T) {
 	if !slices.Equal(got, highRisk) {
 		t.Fatalf("confirmed ops\n got %v\nwant %v", got, highRisk)
 	}
+}
+
+// TestReadOnlyWebOnly: the control plane enforces the read-only mode and
+// the confirmation tiers on web requests of signed-in accounts, for its
+// own operations and the daemon's it forwards alike; the CLI is bound by
+// neither.
+func TestReadOnlyWebOnly(t *testing.T) {
+	w := New(t)
+	admin := ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}
+	call := func(op api.Op, confirm string) *api.Error {
+		var last api.Response
+		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte("{}"), Confirm: confirm}, func(r api.Response) bool {
+			last = r
+			return true
+		})
+		return last.Error
+	}
+	// a forwarded daemon write needs its exported tier, a CTL write its own
+	if e := call(api.OpMonitorScan, ""); Code(e) != api.CodeInvalid {
+		t.Fatalf("forwarded web write without confirmation: %+v", e)
+	}
+	if e := call(api.OpMonitorScan, "click:"+string(api.OpMonitorScan)); e != nil {
+		t.Fatalf("confirmed forwarded web write: %+v", e)
+	}
+	if e := call(api.OpNotifyReadAll, "click:"+string(api.OpNotifyReadAll)); e != nil {
+		t.Fatalf("confirmed web write: %+v", e)
+	}
+	w.CTL.Dispatcher.WebReadOnly = true
+	for _, op := range []api.Op{api.OpMonitorScan, api.OpNotifyReadAll} {
+		if e := call(op, "click:"+string(op)); Code(e) != api.CodeDenied {
+			t.Errorf("web write %s in read-only mode: %+v", op, e)
+		}
+	}
+	if e := call(api.OpNotifyCount, ""); e != nil {
+		t.Errorf("web read in read-only mode: %+v", e)
+	}
+	if e := call(api.OpGatewayStatus, ""); e != nil {
+		t.Errorf("forwarded web read in read-only mode: %+v", e)
+	}
+	w.Must("alice", api.OpMonitorScan, api.Empty{}, nil)
+	w.Must("alice", api.OpNotifyReadAll, api.Empty{}, nil)
 }

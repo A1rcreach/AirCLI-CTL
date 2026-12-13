@@ -151,6 +151,10 @@ type Spec struct {
 	// Sensitive params carry a secret value: they implement Redactor and
 	// only their redacted form is ever hashed, logged or journaled.
 	Sensitive bool
+	// Confirm is the web confirmation tier of a daemon operation, which
+	// the CTL service forwards and enforces (the CTL service's own
+	// operations declare theirs in their definitions).
+	Confirm Confirm
 }
 
 func p[T any]() func() any { return func() any { return new(T) } }
@@ -232,7 +236,7 @@ var Ops = map[Op]Spec{
 
 	OpMonitorItems:    {New: p[MonitorItemsParams]()},
 	OpMonitorFindings: {New: p[MonitorFindingsParams]()},
-	OpMonitorScan:     {New: p[Empty]()},
+	OpMonitorScan:     {New: p[Empty](), Confirm: ConfirmClick},
 	OpMonitorCheck:    {New: p[MonitorCheckParams]()},
 
 	OpUserCreate:     {New: p[UserCreateParams]()},
@@ -282,10 +286,10 @@ var Ops = map[Op]Spec{
 	OpGatewayInstall:    {New: p[Empty]()},
 
 	OpSystemLinkStatus:      {New: p[LinkParams]()},
-	OpSystemCTLRestart:      {New: p[Empty]()},
-	OpSystemCTLRekey:        {New: p[Empty]()},
+	OpSystemCTLRestart:      {New: p[Empty](), Confirm: ConfirmHold},
+	OpSystemCTLRekey:        {New: p[Empty](), Confirm: ConfirmHold},
 	OpSystemCTLRekeyPromote: {New: p[Empty]()},
-	OpSystemLinkRotate:      {New: p[LinkParams]()},
+	OpSystemLinkRotate:      {New: p[LinkParams](), Confirm: ConfirmHold},
 	OpSystemSettingsShow:    {New: p[Empty]()},
 	OpSystemSettingsSet:     {New: p[SettingSetParams]()},
 	OpSystemDaemonSettings:  {New: p[Empty]()},
@@ -303,7 +307,7 @@ var Ops = map[Op]Spec{
 	OpCertRenew:        {New: p[NameParams]()},
 	OpCertACME:         {New: p[CertACMEParams]()},
 
-	OpAptInstall:     {New: p[AptInstallParams]()},
+	OpAptInstall:     {New: p[AptInstallParams](), Confirm: ConfirmClick},
 	OpPlanQuery:      {New: p[PlanQueryParams]()},
 	OpPlanApply:      {New: p[Plan](), Sensitive: true},
 	OpAccessDescribe: {New: p[DescribeParams]()},

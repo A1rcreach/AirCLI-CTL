@@ -126,8 +126,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			break
 		}
 		var err error
+		// the web confirmation tier: the definition's for the CTL
+		// service's operations, the operation table's for the daemon's
+		tier, confirm := spec.Confirm.String(), spec.Confirm.Token(req.Op)
+		write = spec.Confirm != api.ConfirmNone
 		if local {
 			class, write = def.Class, def.Effect == module.Write
+			tier, confirm = def.Confirm.String(), def.Confirm.Token(req.Op)
 			res, err = def.Resource(ctx, caller, params)
 		} else if d.Daemon == nil {
 			err = api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
@@ -152,11 +157,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		// the read-only mode and the confirmation tiers bind requests of
 		// signed-in accounts; an entry's anonymous forms (login, logout,
 		// the OIDC token endpoint) are the user's explicit action already
-		case local && write && web(caller.Via) && caller.User != "" && d.WebReadOnly:
+		case write && web(caller.Via) && caller.User != "" && d.WebReadOnly:
 			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
-		case local && web(caller.Via) && caller.User != "" && req.Confirm != def.Confirm.Token(req.Op):
-			want := def.Confirm.Token(req.Op)
-			intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)
+		case web(caller.Via) && caller.User != "" && req.Confirm != confirm:
+			intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, tier, confirm)
 		}
 		if decideErr == nil {
 			intent.Reason = dec.Reason

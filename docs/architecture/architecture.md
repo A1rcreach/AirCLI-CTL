@@ -457,7 +457,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 > 状态：**设计，未实现**。细节在 `modules.md` §13；视觉与品牌在前端仓库 `AirCLI-Web/docs/design/`。
 >
-> 已被 §15 取代的部分：网关模式的信任条件改为“互信凭证 + `Remote-User` 映射到主机账号”（unix socket 只作备选）；不再有 `AdminConsole` 类别，网页可执行全部正常操作，敏感操作改为轻量确认（`OpDef.Confirm`）；网关不再是“仓库外、无 op”，数据模型进守护进程。以 §15 为准，实施时改写本节。
+> 已被 §15 取代的部分：网关模式的信任条件改为“互信凭证 + `Remote-User` 映射到主机账号”（unix socket 只作备选）；不再有 `AdminConsole` 类别，网页可执行全部正常操作，敏感操作改为轻量确认（确认档）；网关不再是“仓库外、无 op”，数据模型进守护进程。以 §15 为准，实施时改写本节。
 
 ### 13.1 位置
 
@@ -572,7 +572,7 @@ graph LR
    - 默认 unix socket：`api.sock` 上 SO_PEERCRED 认出 CTL 服务账号。
    - 备选 TCP：只能监听回环；连接的第一帧 `LinkHello{version, proof}` 是某个版本链路密钥的十六进制，守护进程按版本常量时间比较，失败即断开。密钥放在独立的密钥文件里（root:CTL 服务主组，不宽于 0640，加载时校验属主与模式），两端用 inotify 热加载；`airctl system link rotate ctl` 原子写入下一版本（远程 CLI 的密钥用同一实现：`airctl system link rotate remote`），旧版本再有效 30 秒，已建立的连接不受影响（详见 modules.md §13.7 "链路密钥"）。
    - 传输必须在配置里显式选择；选 TCP 却没有选信任方式拒绝启动。双向 TLS 由第 2 项证书模块在同一抽象下加一个实现，本项不放空实现，配置里写 `mutual_tls` 会被拒绝。
-5. **两档确认**：`OpDef.Confirm` 取 `hold`（按住确认：删用户、改 root 策略、重启/删除服务、sudo 授权、sshd、密钥删除等高风险操作）或 `click`（点击加确认气泡：其余写操作）；读操作为 `none`。每个写 op 都必须标档（`wiring` 启动校验）。经网页的请求必须带 `confirm = "<档>:<op>"`，与 op 表一致才执行，否则 `AIR-INVALID`；CLI 照旧 `[y/N]`。
+5. **两档确认**：确认档取 `hold`（按住确认：删用户、改 root 策略、重启/删除服务、sudo 授权、sshd、密钥删除等高风险操作）或 `click`（点击加确认气泡：其余写操作）；读操作为 `none`。CTL 服务自己的操作在 `control/app/module.OpDef.Confirm` 标档，守护进程的操作在操作表 `api.Ops` 的 `Spec.Confirm` 导出档位；账号能发的每个写 op 都必须标档（两侧 `wiring` 启动校验）。确认档和只读模式只在控制面检查：已登录账号经网页的请求必须带 `confirm = "<档>:<op>"`，与档位一致才执行或转发，否则 `AIR-INVALID`；只读模式下网页写操作一律 `AIR-DENIED`。守护进程不再检查确认档；CLI 照旧 `[y/N]`。
 6. **只读开关**：`web.read_only`（必填）。只读只用于内部测试，正式发布读写都开；同一代码路径，由调度器拒绝委托连接上的写操作并审计。
 7. **网关模块与 Caddy**：网关模型渲染出的配置里，控制台路由是到 CTL 服务（unix socket 默认，或回环地址）的普通反向代理，不含 forward_auth、证明头或客户端证书。Caddy 的启停与 reload 走 `port.Backend`（D-Bus）。
 8. **审计**：审计表与 `audit.Entry` 有 `delegate`、`via` 两列；`access.Subject` 有 `Delegate`、`Via`。

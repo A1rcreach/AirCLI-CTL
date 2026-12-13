@@ -34,7 +34,7 @@ type Module struct {
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpEventsFetch, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.fetch},
-		{Op: api.OpEventsAck, Class: access.LinkOnly, Effect: module.Local, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ack},
+		{Op: api.OpEventsAck, Class: access.LinkOnly, Effect: module.Local, Resource: module.SystemResource, Handler: m.ack},
 	}
 }
 

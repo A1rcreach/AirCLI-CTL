@@ -87,7 +87,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
 		{Op: api.OpSystemDaemonSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
 		{Op: api.OpSystemLinkStatus, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkStatus},
-		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRotate,
+		{Op: api.OpSystemLinkRotate, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.linkRotate,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				// a rotation cannot be undone: it happened if the file holds a
 				// newer version than the one the operation started from
@@ -104,20 +104,20 @@ func (m *Module) Ops() []module.OpDef {
 			}}},
 		// the receipt commits before the restart, which follows the reply
 		// (a crash before the commit rolls back: nothing was restarted)
-		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRestart,
+		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
 			Recover: journal.Recoverer{}},
 		// a master key rotation and its promotion roll back whole (the
 		// undo restores the key files and the drop-in, then reloads); the
 		// CTL service restarts only after the commit
-		{Op: api.OpSystemCTLRekey, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.ctlRekey,
+		{Op: api.OpSystemCTLRekey, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekey,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
+		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemRemoteCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteCerts},
 		{Op: api.OpSystemCertKeygen, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
 		{Op: api.OpSystemRemoteVerify, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
-		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
+		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)
 				return err == nil && ok, journal.Change{}, err

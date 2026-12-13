@@ -317,11 +317,10 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			if d.Effect.String() == "invalid" {
 				problems = append(problems, "no effect: "+string(d.Op))
 			}
-			if d.Effect.Write() != (d.Confirm != module.ConfirmNone) || d.Confirm.String() == "invalid" {
-				problems = append(problems, "confirmation tier "+d.Confirm.String()+" does not fit effect "+d.Effect.String()+": "+string(d.Op))
-			}
-			if (d.Confirm == module.ConfirmUpstream) != (d.Class == access.LinkOnly && d.Effect.Write()) {
-				problems = append(problems, "confirmation tier upstream is for link-only writes, and link-only writes take it: "+string(d.Op))
+			// the operation table exports the web confirmation tier: every
+			// write an account can send has one, nothing else does
+			if c := api.Ops[d.Op].Confirm; (d.Effect.Write() && d.Class != access.LinkOnly) != (c != api.ConfirmNone) || c.String() == "invalid" {
+				problems = append(problems, "confirmation tier "+c.String()+" does not fit effect "+d.Effect.String()+" and class "+d.Class.String()+": "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

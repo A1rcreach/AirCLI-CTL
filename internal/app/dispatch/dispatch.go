@@ -189,7 +189,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if req.Op == api.OpAccessClasses {
 		return d.classes(ctx, subj, req, raw, send)
 	}
-	def, ok := d.defs[req.Op]
+	_, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")})
@@ -213,9 +213,6 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if p, ok := params.(api.Plaintext); ok && s.peer.TCP && p.CarriesPlaintext() {
 		e := api.Errorf(api.CodeUnsafe, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "plaintext over tcp"}, "deny", e, "")})
-	}
-	if err := confirmed(def, subj, req); err != nil {
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unconfirmed"}, "invalid", err, "")})
 	}
 	alive = true
 	var emit func(any) error
@@ -254,18 +251,6 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		go then(context.WithoutCancel(ctx))
 	}
 	return sent && alive
-}
-
-// confirmed enforces the confirmation tier of an operation on requests
-// the CTL service presents for the web: confirm must be "<tier>:<op>"
-// for the op's tier (click for ordinary writes, hold for high-risk ones).
-// The CLI, local or remote, confirms on the client ([y/N]).
-func confirmed(def module.OpDef, s access.Subject, req api.Request) *api.Error {
-	want := def.Confirm.Token(req.Op)
-	if s.Delegate != access.CTLService || req.Acting != nil && !web(req.Acting.Via) || req.Confirm == want {
-		return nil
-	}
-	return api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, def.Confirm, want)
 }
 
 // redacted is what a Sensitive request is audited as: the operation and

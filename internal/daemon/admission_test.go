@@ -58,7 +58,7 @@ func TestSharedSecretAdmission(t *testing.T) {
 			srv, cli := net.Pipe()
 			defer srv.Close()
 			go c.send(cli)
-			p, err := adm.Admit(srv)
+			_, p, err := adm.Admit(srv)
 			if c.ok != (err == nil) {
 				t.Fatalf("err=%v", err)
 			}
@@ -93,13 +93,13 @@ func TestPeerCredAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	p, err := PeerCredAdmission{}.Admit(c)
+	_, p, err := PeerCredAdmission{}.Admit(c)
 	if err != nil || p.PID == 0 {
 		t.Fatalf("peer %+v err %v", p, err)
 	}
 	srv, cli := net.Pipe()
 	defer cli.Close()
-	if _, err := (PeerCredAdmission{}).Admit(srv); err == nil {
+	if _, _, err := (PeerCredAdmission{}).Admit(srv); err == nil {
 		t.Error("a non-unix connection was admitted by peer credentials")
 	}
 }

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 9,
-      "loc": 3683
+      "loc": 3709
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3387
+      "loc": 3392
     },
     {
       "level": 1,
@@ -37,7 +37,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 4559
+      "loc": 4562
     },
     {
       "level": 2,
@@ -48,7 +48,7 @@
       ],
       "z": 180,
       "packages": 2,
-      "loc": 1476
+      "loc": 1479
     },
     {
       "level": 3,
@@ -59,8 +59,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 38,
-      "loc": 7690
+      "packages": 39,
+      "loc": 7752
     },
     {
       "level": 4,
@@ -76,8 +76,8 @@
         "控制面 L4.3 装配"
       ],
       "z": 360,
-      "packages": 35,
-      "loc": 16515
+      "packages": 36,
+      "loc": 16907
     },
     {
       "level": 5,
@@ -87,7 +87,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 340
+      "loc": 375
     },
     {
       "level": 6,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3504
+      "loc": 3555
     },
     {
       "level": 7,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 950
+      "loc": 979
     }
   ],
   "nodes": [
@@ -120,8 +120,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 805,
-      "testLoc": 107,
+      "loc": 834,
+      "testLoc": 272,
       "files": [
         {
           "name": "admin.go",
@@ -141,7 +141,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 347
+          "loc": 376
         },
         {
           "name": "local.go",
@@ -155,7 +155,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 50,
+      "imports": 51,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -620,12 +620,12 @@
       "group": "adapter",
       "module": "adapter/systemdcreds",
       "doc": "Package systemdcreds encrypts secrets with systemd-creds.",
-      "loc": 57,
+      "loc": 66,
       "testLoc": 0,
       "files": [
         {
           "name": "systemdcreds.go",
-          "loc": 57
+          "loc": 66
         }
       ],
       "imports": 2,
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2593,
+      "loc": 2598,
       "testLoc": 135,
       "files": [
         {
@@ -733,7 +733,7 @@
         },
         {
           "name": "link.go",
-          "loc": 52
+          "loc": 57
         },
         {
           "name": "oidc.go",
@@ -761,7 +761,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 38,
+      "importedBy": 39,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -873,12 +873,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 834,
-      "testLoc": 303,
+      "loc": 854,
+      "testLoc": 313,
       "files": [
         {
           "name": "config.go",
-          "loc": 350
+          "loc": 370
         },
         {
           "name": "errors.go",
@@ -895,8 +895,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 93.7,
-      "y": 137,
+      "x": 100.1,
+      "y": 132.4,
       "z": 372
     },
     {
@@ -932,6 +932,32 @@
       "x": -19,
       "y": 32.9,
       "z": 360
+    },
+    {
+      "id": "internal/app/linkca",
+      "layer": "L4.1 用例模块",
+      "level": 4,
+      "sub": 1,
+      "group": "app",
+      "module": "app/linkca",
+      "doc": "Package linkca is the daemon's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the daemon's server certificate.",
+      "loc": 372,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "link.go",
+          "loc": 66
+        },
+        {
+          "name": "linkca.go",
+          "loc": 306
+        }
+      ],
+      "imports": 3,
+      "importedBy": 1,
+      "x": 20.5,
+      "y": 164.7,
+      "z": 372
     },
     {
       "id": "internal/app/module",
@@ -1001,8 +1027,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 4.7,
-      "y": 165.9,
+      "x": -64.6,
+      "y": 152.9,
       "z": 372
     },
     {
@@ -1027,8 +1053,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -85.7,
-      "y": 142.1,
+      "x": -132.4,
+      "y": 100.1,
       "z": 372
     },
     {
@@ -1049,8 +1075,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -149,
-      "y": 73.2,
+      "x": -164.7,
+      "y": 20.5,
       "z": 372
     },
     {
@@ -1071,8 +1097,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -164.9,
-      "y": -18.9,
+      "x": -152.9,
+      "y": -64.6,
       "z": 372
     },
     {
@@ -1125,8 +1151,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -128.5,
-      "y": -105.1,
+      "x": -100.1,
+      "y": -132.4,
       "z": 372
     },
     {
@@ -1147,8 +1173,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -51.3,
-      "y": -157.9,
+      "x": -20.5,
+      "y": -164.7,
       "z": 372
     },
     {
@@ -1169,8 +1195,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 42.2,
-      "y": -160.5,
+      "x": 64.6,
+      "y": -152.9,
       "z": 372
     },
     {
@@ -1199,8 +1225,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 122.3,
-      "y": -112.2,
+      "x": 132.4,
+      "y": -100.1,
       "z": 372
     },
     {
@@ -1241,12 +1267,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 598,
-      "testLoc": 544,
+      "loc": 616,
+      "testLoc": 545,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 368
+          "loc": 386
         },
         {
           "name": "layers.go",
@@ -1551,8 +1577,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 253.6,
-      "y": -28.3,
+      "x": 254.7,
+      "y": -20.5,
       "z": 372
     },
     {
@@ -1577,8 +1603,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": 249.2,
-      "y": -0.5,
+      "x": 250.3,
+      "y": 7.3,
       "z": 372
     },
     {
@@ -1599,8 +1625,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 236.4,
-      "y": 24.6,
+      "x": 237.5,
+      "y": 32.4,
       "z": 372
     },
     {
@@ -1625,8 +1651,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 216.5,
-      "y": 44.5,
+      "x": 217.6,
+      "y": 52.3,
       "z": 384
     },
     {
@@ -1647,8 +1673,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 191.4,
-      "y": 57.3,
+      "x": 192.5,
+      "y": 65.1,
       "z": 372
     },
     {
@@ -1669,8 +1695,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 163.6,
-      "y": 61.7,
+      "x": 164.7,
+      "y": 69.5,
       "z": 372
     },
     {
@@ -1691,8 +1717,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 135.8,
-      "y": 57.3,
+      "x": 136.9,
+      "y": 65.1,
       "z": 372
     },
     {
@@ -1725,8 +1751,8 @@
       ],
       "imports": 9,
       "importedBy": 3,
-      "x": 110.7,
-      "y": 44.5,
+      "x": 111.8,
+      "y": 52.3,
       "z": 372
     },
     {
@@ -1747,8 +1773,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 90.8,
-      "y": 24.6,
+      "x": 91.9,
+      "y": 32.4,
       "z": 372
     },
     {
@@ -1777,8 +1803,8 @@
       ],
       "imports": 4,
       "importedBy": 20,
-      "x": 78,
-      "y": -0.5,
+      "x": 79.1,
+      "y": 7.3,
       "z": 360
     },
     {
@@ -1799,8 +1825,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 73.6,
-      "y": -28.3,
+      "x": 74.7,
+      "y": -20.5,
       "z": 372
     },
     {
@@ -1821,8 +1847,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 78,
-      "y": -56.1,
+      "x": 79.1,
+      "y": -48.3,
       "z": 372
     },
     {
@@ -1843,8 +1869,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 90.8,
-      "y": -81.2,
+      "x": 91.9,
+      "y": -73.4,
       "z": 372
     },
     {
@@ -1889,8 +1915,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 110.7,
-      "y": -101.1,
+      "x": 111.8,
+      "y": -93.3,
       "z": 372
     },
     {
@@ -1919,8 +1945,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 135.8,
-      "y": -113.9,
+      "x": 136.9,
+      "y": -106.1,
       "z": 372
     },
     {
@@ -1965,8 +1991,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 163.6,
-      "y": -118.3,
+      "x": 164.7,
+      "y": -110.5,
       "z": 372
     },
     {
@@ -1987,8 +2013,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 191.4,
-      "y": -113.9,
+      "x": 192.5,
+      "y": -106.1,
       "z": 372
     },
     {
@@ -2009,8 +2035,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 216.5,
-      "y": -101.1,
+      "x": 217.6,
+      "y": -93.3,
       "z": 372
     },
     {
@@ -2039,8 +2065,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 236.4,
-      "y": -81.2,
+      "x": 237.5,
+      "y": -73.4,
       "z": 372
     },
     {
@@ -2073,8 +2099,8 @@
       ],
       "imports": 23,
       "importedBy": 2,
-      "x": 249.2,
-      "y": -56.1,
+      "x": 250.3,
+      "y": -48.3,
       "z": 396
     },
     {
@@ -2471,12 +2497,12 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1167,
-      "testLoc": 456,
+      "loc": 1218,
+      "testLoc": 461,
       "files": [
         {
           "name": "config.go",
-          "loc": 240
+          "loc": 255
         },
         {
           "name": "daemon.go",
@@ -2484,7 +2510,7 @@
         },
         {
           "name": "link.go",
-          "loc": 103
+          "loc": 139
         },
         {
           "name": "local.go",
@@ -2503,7 +2529,7 @@
           "loc": 210
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -2517,16 +2543,16 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 340,
+      "loc": 375,
       "testLoc": 270,
       "files": [
         {
           "name": "admission.go",
-          "loc": 72
+          "loc": 104
         },
         {
           "name": "server.go",
-          "loc": 129
+          "loc": 132
         },
         {
           "name": "transport.go",
@@ -2624,12 +2650,12 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 65,
+      "loc": 68,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 65
+          "loc": 68
         }
       ],
       "imports": 0,
@@ -2763,7 +2789,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 48,
+      "importedBy": 49,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2798,7 +2824,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares what the application layer needs from the outside world: repositories, systemd, files, accounts, processes.",
-      "loc": 729,
+      "loc": 732,
       "testLoc": 0,
       "files": [
         {
@@ -2815,7 +2841,7 @@
         },
         {
           "name": "creds.go",
-          "loc": 16
+          "loc": 19
         },
         {
           "name": "doc.go",
@@ -2871,7 +2897,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 38,
+      "importedBy": 39,
       "x": -30,
       "y": 0,
       "z": 180
@@ -2897,7 +2923,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 46,
+      "x": 50,
       "y": 0,
       "z": 270
     },
@@ -2922,8 +2948,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 35.2,
-      "y": 29.6,
+      "x": 40.5,
+      "y": 29.4,
       "z": 270
     },
     {
@@ -2944,8 +2970,8 @@
       ],
       "imports": 1,
       "importedBy": 10,
-      "x": 8,
-      "y": 45.3,
+      "x": 15.5,
+      "y": 47.6,
       "z": 270
     },
     {
@@ -2977,8 +3003,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": -23,
-      "y": 39.8,
+      "x": -15.5,
+      "y": 47.6,
       "z": 270
     },
     {
@@ -3002,8 +3028,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -43.2,
-      "y": 15.7,
+      "x": -40.5,
+      "y": 29.4,
       "z": 270
     },
     {
@@ -3024,8 +3050,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": -43.2,
-      "y": -15.7,
+      "x": -50,
+      "y": 0,
       "z": 270
     },
     {
@@ -3049,8 +3075,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -23,
-      "y": -39.8,
+      "x": -40.5,
+      "y": -29.4,
       "z": 270
     },
     {
@@ -3071,8 +3097,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 8,
-      "y": -45.3,
+      "x": -15.5,
+      "y": -47.6,
       "z": 270
     },
     {
@@ -3115,8 +3141,30 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 35.2,
-      "y": -29.6,
+      "x": 15.5,
+      "y": -47.6,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/tlsbundle",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package tlsbundle reads a mutual TLS link's client bundle: PEM with the client certificate, its private key and the CA certificate, in that order (written by the daemon's link CA in one atomic write).",
+      "loc": 53,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "tlsbundle.go",
+          "loc": 53
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 40.5,
+      "y": -29.4,
       "z": 270
     },
     {
@@ -3215,7 +3263,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1449,
+      "loc": 1457,
       "testLoc": 0,
       "files": [
         {
@@ -3228,7 +3276,7 @@
         },
         {
           "name": "creds.go",
-          "loc": 52
+          "loc": 60
         },
         {
           "name": "dropped.go",
@@ -3495,6 +3543,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/app/install"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/app/linkca"
     },
     {
       "from": "cmd/airctl",
@@ -3958,6 +4010,18 @@
     },
     {
       "from": "internal/app/journal",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/app/linkca",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/app/linkca",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/linkca",
       "to": "internal/port"
     },
     {
@@ -5085,6 +5149,10 @@
       "to": "internal/primitive/peercred"
     },
     {
+      "from": "internal/control/server",
+      "to": "internal/primitive/tlsbundle"
+    },
+    {
       "from": "internal/daemon",
       "to": "internal/api"
     },
@@ -5366,10 +5434,10 @@
     }
   ],
   "stats": {
-    "packages": 117,
-    "loc": 42104,
-    "testLoc": 14014,
-    "edges": 494,
+    "packages": 119,
+    "loc": 42710,
+    "testLoc": 14195,
+    "edges": 499,
     "violations": 0,
     "unassigned": 0
   }

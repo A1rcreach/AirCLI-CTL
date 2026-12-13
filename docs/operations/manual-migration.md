@@ -282,3 +282,7 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 ### 7.11 网关改由 `airctl gateway install` 安装
 
 守护进程配置的 `gateway` 段新增 `program`（网关程序，默认 `/usr/bin/caddy`）和 `user`（运行账号，默认 `caddy`）；`admin_socket` 必须放在 `/run/<目录>/<socket>`（该目录由网关 unit 的 RuntimeDirectory 创建）。程序从 `/` 起的每一级目录和程序本身都必须 root 所有、组和其他人不可写，否则守护进程拒绝启动。升级后手工删掉以前自己写的网关 unit 文件（`/etc/systemd/system/gateway-caddy.service`，不是 airctl 底座时 install 会以 `AIR-CONFLICT` 拒绝），然后执行 `airctl gateway install --yes`，再 `airctl gateway apply --yes`（第一次 apply 启动网关）。`airctl gateway restart` 现在先返回回执再重启。
+
+### 7.12 CTL 链路可选双向 TLS（可选，无 schema 变更）
+
+要让 CTL 服务经非回环地址连到守护进程：守护进程配置 `web.link` 写 `{"mode":"tcp","listen":"<地址:端口>","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}`，CTL 服务配置 `daemon` 写 `{"mode":"tcp","addr":"<守护进程主机:端口>","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}`（`cert_file` 不能同时写 `key_file`）。不需要手工生成任何东西：守护进程启动时在 `<state>/linkca/` 建链路 CA（私钥经 systemd-creds 封存），并把 CTL 的证书包写到 `cert_file`（root:<CTL 服务账号主组> 0640）。CTL 服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；轮换（`airctl system link rotate ctl`）后要重新复制。shared_secret 仍只能用回环地址。

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"path/filepath"
 	"regexp"
@@ -97,6 +98,7 @@ const (
 	ModeUnix          = "unix"
 	ModeTCP           = "tcp"
 	TrustSharedSecret = "shared_secret"
+	TrustMutualTLS    = "mutual_tls"
 )
 
 // ListenConfig is the gateway-facing listener: a unix socket (mode 0660,
@@ -108,15 +110,17 @@ type ListenConfig struct {
 	Addr  string `json:"addr,omitempty"`
 }
 
-// LinkConfig is the daemon link: api.sock (default) or loopback TCP with
-// a trust strategy (shared_secret now; mutual TLS comes with the
-// certificate module).
+// LinkConfig is the daemon link: api.sock (default) or TCP with a trust
+// strategy: shared_secret (loopback only, the link key file) or
+// mutual_tls (any address; cert_file is the bundle the daemon's link CA
+// issues: client certificate, key and CA certificate).
 type LinkConfig struct {
-	Mode    string `json:"mode"`
-	Socket  string `json:"socket,omitempty"`
-	Addr    string `json:"addr,omitempty"`
-	Trust   string `json:"trust,omitempty"`
-	KeyFile string `json:"key_file,omitempty"`
+	Mode     string `json:"mode"`
+	Socket   string `json:"socket,omitempty"`
+	Addr     string `json:"addr,omitempty"`
+	Trust    string `json:"trust,omitempty"`
+	KeyFile  string `json:"key_file,omitempty"`
+	CertFile string `json:"cert_file,omitempty"`
 }
 
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$`)
@@ -181,25 +185,36 @@ func (c Config) Validate() error {
 		if !absPath(d.Socket) {
 			bad("daemon.socket", "want an absolute clean path")
 		}
-		if d.Addr != "" || d.Trust != "" || d.KeyFile != "" {
-			bad("daemon", "addr, trust and key_file are set only with mode tcp")
+		if d.Addr != "" || d.Trust != "" || d.KeyFile != "" || d.CertFile != "" {
+			bad("daemon", "addr, trust, key_file and cert_file are set only with mode tcp")
 		}
 	case ModeTCP:
-		if !loopback(d.Addr) {
-			bad("daemon.addr", "want a loopback address:port")
-		}
 		if d.Socket != "" {
 			bad("daemon.socket", "set only with mode unix")
 		}
 		switch d.Trust {
 		case TrustSharedSecret:
+			if !loopback(d.Addr) {
+				bad("daemon.addr", "want a loopback address:port (mutual_tls for others)")
+			}
 			if !absPath(d.KeyFile) {
 				bad("daemon.key_file", "want an absolute clean path")
 			}
-		case "mutual_tls":
-			bad("daemon.trust", "mutual_tls arrives with the certificate module; use shared_secret")
+			if d.CertFile != "" {
+				bad("daemon.cert_file", "set only with mutual_tls")
+			}
+		case TrustMutualTLS:
+			if h, p, err := net.SplitHostPort(d.Addr); err != nil || h == "" || p == "" || p == "0" {
+				bad("daemon.addr", "want host:port")
+			}
+			if !absPath(d.CertFile) {
+				bad("daemon.cert_file", "want an absolute clean path")
+			}
+			if d.KeyFile != "" {
+				bad("daemon.key_file", "set only with shared_secret")
+			}
 		default:
-			bad("daemon.trust", "required with mode tcp: shared_secret")
+			bad("daemon.trust", "required with mode tcp: shared_secret or mutual_tls")
 		}
 	default:
 		bad("daemon.mode", "choose unix or tcp (no default)")

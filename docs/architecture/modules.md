@@ -1521,9 +1521,17 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 |---|---|---|---|
 | unix（默认） | `{"mode":"unix"}` | `{"mode":"unix","socket":"/run/airctl/api.sock"}` | SO_PEERCRED 认出 CTL 服务账号 |
 | tcp + 共享密钥 | `{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}` | `{"mode":"tcp","addr":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}` | 第一帧 `LinkHello{version, proof}`（该版本密钥的十六进制），按版本常量时间比较；见下"链路密钥" |
-| tcp + 双向 TLS | 第 2 项证书模块实现；现在配置会被拒绝 | 同左 | 链路 CA 签发的两端证书 |
+| tcp + 双向 TLS | `{"mode":"tcp","listen":"0.0.0.0:7443","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}` | `{"mode":"tcp","addr":"ctl-host:7443","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}` | TLS 1.3 双向认证：客户端证书须由守护进程的链路 CA 签发、CN 为 `airctl-link-ctl`、序列号是该链路当前未吊销的那张；守护进程证书按名字 `airctld` 校验 |
 
-传输必须显式选择；选 tcp 不写信任方式拒绝启动；tcp 只能是回环地址。
+传输必须显式选择；选 tcp 不写信任方式拒绝启动；shared_secret 只能是回环地址，mutual_tls 可以监听任意地址。
+
+**链路 CA**（`internal/app/linkca`，只在守护进程）：
+
+- **材料**：`<state>/linkca/` 下 `ca.pem`（CA 证书，ECDSA P-256，十年）、`ca.key.cred`（CA 私钥，经 systemd-creds 封存；只有 `linkca` 调用 `port.Creds.Open`，archtest 规则 `creds-open`）、`issued.json`（签发与吊销记录，root 0600）。签发记录不进 airctl.db：恢复数据库不能把吊销的证书恢复成有效。
+- **客户端证书包**：`cert_file` 是一个文件，依次为客户端证书、`EC PRIVATE KEY`、CA 证书，root:<CTL 组> 0640，原子写，证书与私钥不会错配；必须在 `/etc/airctl` 下。启动时没有包或 7 天内到期就签发（90 天有效），之后每小时检查一次续期。CTL 服务每次拨号重新读包，轮换与续期对下一次拨号生效。
+- **轮换**：`system.link.rotate ctl` 签发新证书包并立即吊销旧证书；已建立的连接不受影响，新连接只认新证书。`system.link` 状态里的版本号是证书的签发代数。
+- **服务端证书**：只在内存里，30 天有效，到期前 7 天换新。
+- 带明文的 plan 仍然只走本机 unix 链路：双向 TLS 链路的 `Private()` 为 false，守护进程对任何 TCP 对端都拒绝。
 
 **链路密钥**（`internal/primitive/keyring`，两端同一份实现）：
 

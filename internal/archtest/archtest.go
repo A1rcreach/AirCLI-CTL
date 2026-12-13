@@ -61,6 +61,21 @@ var thirdParty = map[string][]string{
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 }
 
+// credsOpeners may call port.Creds.Open: the link CA (the daemon's own
+// key), the adapter and the fake that implement it.
+var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/adapter/systemdcreds": true, "internal/testkit/fakes": true}
+
+// credsValue reports whether e names a port.Creds value (creds, c.Creds).
+func credsValue(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return strings.HasSuffix(strings.ToLower(x.Name), "creds")
+	case *ast.SelectorExpr:
+		return strings.HasSuffix(strings.ToLower(x.Sel.Name), "creds")
+	}
+	return false
+}
+
 // randomPkgs build random values; identifiers come from port.IDs.
 var randomPkgs = map[string]bool{"crypto/rand": true, "math/rand": true, "math/rand/v2": true}
 
@@ -292,6 +307,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
 				add("policy-entry", "only control/app/authz may call Evaluate (single policy entry)")
+			}
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] {
+				add("creds-open", "only internal/app/linkca opens a sealed credential (port.Creds.Open): the link CA key")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

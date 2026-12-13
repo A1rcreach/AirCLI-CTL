@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"time"
 
@@ -12,25 +14,26 @@ import (
 )
 
 // Admission establishes who is at the other end of an accepted
-// connection (strategy). The default is the kernel's word on api.sock
-// (SO_PEERCRED); the alternative for the CTL service is loopback TCP
-// whose first frame proves the shared link secret. Mutual TLS will be a
-// third Admission (its handshake proves the peer) when the certificate
-// module exists.
+// connection (strategy) and returns the connection to serve it on. The
+// default is the kernel's word on api.sock (SO_PEERCRED); the
+// alternatives for the CTL service are loopback TCP whose first frame
+// proves the shared link secret, and mutual TLS on any address (the
+// handshake proves the peer against the daemon's link CA).
 type Admission interface {
-	Admit(c net.Conn) (access.Peer, error)
+	Admit(c net.Conn) (net.Conn, access.Peer, error)
 }
 
 // PeerCredAdmission reads SO_PEERCRED from a unix connection.
 type PeerCredAdmission struct{}
 
 // Admit returns the kernel-reported peer.
-func (PeerCredAdmission) Admit(c net.Conn) (access.Peer, error) {
+func (PeerCredAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
-		return access.Peer{}, errors.New("peer credentials need a unix connection")
+		return nil, access.Peer{}, errors.New("peer credentials need a unix connection")
 	}
-	return PeerCred(uc)
+	p, err := PeerCred(uc)
+	return c, p, err
 }
 
 // SharedSecretAdmission admits a TCP link connection: its first frame
@@ -51,7 +54,7 @@ type SharedSecretAdmission struct {
 var ErrLinkProof = errors.New("link proof missing or wrong")
 
 // Admit reads and checks the hello frame.
-func (a SharedSecretAdmission) Admit(c net.Conn) (access.Peer, error) {
+func (a SharedSecretAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	t := a.Timeout
 	if t == 0 {
 		t = 5 * time.Second
@@ -60,13 +63,42 @@ func (a SharedSecretAdmission) Admit(c net.Conn) (access.Peer, error) {
 	defer c.SetReadDeadline(time.Time{})
 	raw, err := api.ReadFrame(c)
 	if err != nil {
-		return access.Peer{}, ErrLinkProof
+		return nil, access.Peer{}, ErrLinkProof
 	}
 	var h api.LinkHello
 	if api.DecodeStrict(raw, &h) != nil || !a.Keys.Verify(h.Version, h.Proof) {
-		return access.Peer{}, ErrLinkProof
+		return nil, access.Peer{}, ErrLinkProof
 	}
 	p := a.Peer
 	p.TCP = true
-	return p, nil
+	return c, p, nil
+}
+
+// MutualTLSAdmission admits a link connection by its TLS handshake:
+// Config (linkca.CA.ServerConfig) requires a client certificate of the
+// daemon's link CA, of the link's name, issued and not revoked. The
+// connection then counts as Peer; it is served over TLS.
+type MutualTLSAdmission struct {
+	Config *tls.Config
+	Peer   access.Peer
+	Clock  port.Clock
+	// Timeout bounds the handshake (0 = 5s).
+	Timeout time.Duration
+}
+
+// Admit runs the handshake.
+func (a MutualTLSAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
+	t := a.Timeout
+	if t == 0 {
+		t = 5 * time.Second
+	}
+	tc := tls.Server(c, a.Config)
+	_ = c.SetDeadline(a.Clock.Now().Add(t))
+	if err := tc.Handshake(); err != nil {
+		return nil, access.Peer{}, fmt.Errorf("mutual TLS: %w", err)
+	}
+	_ = c.SetDeadline(time.Time{})
+	p := a.Peer
+	p.TCP = true
+	return tc, p, nil
 }

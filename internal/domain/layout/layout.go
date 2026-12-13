@@ -34,6 +34,9 @@ func (l Layout) System() string { return path.Join(l.Root, ".system") }
 // State is the root-only state directory.
 func (l Layout) State() string { return path.Join(l.System(), "state") }
 
+// LinkCA holds the daemon's link CA (app/linkca).
+func (l Layout) LinkCA() string { return path.Join(l.State(), "linkca") }
+
 // DB is the SQLite database.
 func (l Layout) DB() string { return path.Join(l.State(), "airctl.db") }
 

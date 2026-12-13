@@ -618,7 +618,7 @@ flowchart TD
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
-| `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` |
+| `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` | 已完成（见 modules.md“链路 CA”） |
 | `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs` | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒 |
 | `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`（inline 来源，本任务与 secret 批次谁先用谁实现，见 [15.12](#t-credseal)）、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"os"
@@ -11,12 +12,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
 // Link opens connections to the daemon and presents the mutual
 // credential of the CTL service (strategy). The daemon verifies it
-// (daemon.Admission); mutual TLS will be a further Link with the
-// certificate module.
+// (daemon.Admission).
 type Link interface {
 	Dial() (*apiclient.Client, error)
 	// Private reports whether the link may carry secret plaintext (the
@@ -59,6 +60,38 @@ func (l SharedSecretLink) Dial() (*apiclient.Client, error) {
 	return apiclient.Wrap(c), nil
 }
 
+// MutualTLSLink dials the daemon over TLS 1.3 with the client bundle the
+// daemon's link CA issued (read again for every connection, so a
+// rotation or renewal takes effect for the next dial) and verifies the
+// daemon's certificate against the bundle's CA, by its link name.
+type MutualTLSLink struct {
+	Addr   string
+	Bundle string
+}
+
+// Private is false: a plan carrying plaintext travels only over the local
+// unix socket (the daemon refuses it on any TCP peer), whatever the
+// transport's own encryption.
+func (MutualTLSLink) Private() bool { return false }
+
+// Dial connects and completes the handshake.
+func (l MutualTLSLink) Dial() (*apiclient.Client, error) {
+	b, err := os.ReadFile(l.Bundle)
+	if err != nil {
+		return nil, &apiclient.UnavailableError{Err: err}
+	}
+	cfg, err := tlsbundle.ClientConfig(b, api.LinkServerName)
+	clear(b)
+	if err != nil {
+		return nil, &apiclient.UnavailableError{Err: err}
+	}
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", l.Addr, cfg)
+	if err != nil {
+		return nil, &apiclient.UnavailableError{Err: err}
+	}
+	return apiclient.Wrap(c), nil
+}
+
 // NewLink builds the link the configuration selects (factory); open loads
 // the link key file (with its owner/mode policy and inotify watch).
 func NewLink(c LinkConfig, open func(path string) (*keyring.Ring, error)) (Link, error) {
@@ -66,6 +99,9 @@ func NewLink(c LinkConfig, open func(path string) (*keyring.Ring, error)) (Link,
 	case ModeUnix:
 		return UnixLink{Socket: c.Socket}, nil
 	case ModeTCP:
+		if c.Trust == TrustMutualTLS {
+			return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile}, nil
+		}
 		r, err := open(c.KeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("daemon.key_file: %w", err)

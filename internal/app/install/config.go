@@ -118,6 +118,10 @@ const (
 	// TrustSharedSecret: the CTL service presents a shared secret in its
 	// first frame (systemd credential from a secret:// reference).
 	TrustSharedSecret = "shared_secret"
+	// TrustMutualTLS: the daemon's link CA issues the CTL service a client
+	// certificate (the bundle at cert_file) and admits by the TLS
+	// handshake; the listener may be on any address.
+	TrustMutualTLS = "mutual_tls"
 )
 
 // LinkConfig is the CTL service → daemon link. The mode has no default;
@@ -127,6 +131,9 @@ type LinkConfig struct {
 	Listen  string `json:"listen,omitempty"`
 	Trust   string `json:"trust,omitempty"`
 	KeyFile string `json:"key_file,omitempty"`
+	// CertFile is where the link CA writes the CTL service's bundle
+	// (mutual_tls; under /etc/airctl).
+	CertFile string `json:"cert_file,omitempty"`
 }
 
 // LogConfig is the log section.
@@ -186,20 +193,33 @@ func (c Config) Validate() error {
 		l := w.Link
 		switch l.Mode {
 		case LinkUnix:
-			if l.Listen != "" || l.Trust != "" || l.KeyFile != "" {
-				bad("web.link", fmt.Errorf("mode unix takes no listen, trust or key_file"))
+			if l.Listen != "" || l.Trust != "" || l.KeyFile != "" || l.CertFile != "" {
+				bad("web.link", fmt.Errorf("mode unix takes no listen, trust, key_file or cert_file"))
 			}
 		case LinkTCP:
-			if ap, err := netip.ParseAddrPort(l.Listen); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
-				bad("web.link.listen", fmt.Errorf("want a loopback address:port"))
+			ap, err := netip.ParseAddrPort(l.Listen)
+			if err != nil || ap.Port() == 0 {
+				bad("web.link.listen", fmt.Errorf("want address:port"))
 			}
 			switch l.Trust {
 			case TrustSharedSecret:
+				if err == nil && !ap.Addr().IsLoopback() {
+					bad("web.link.listen", fmt.Errorf("the shared secret is for a loopback address only (mutual_tls for others)"))
+				}
 				bad("web.link.key_file", validate.AbsPath(l.KeyFile))
-			case "mutual_tls":
-				bad("web.link.trust", fmt.Errorf("mutual_tls arrives with the certificate module; use shared_secret"))
+				if l.CertFile != "" {
+					bad("web.link.cert_file", fmt.Errorf("set only with mutual_tls"))
+				}
+			case TrustMutualTLS:
+				bad("web.link.cert_file", validate.AbsPath(l.CertFile))
+				if !validate.Within(EtcDir, l.CertFile) || l.CertFile == EtcDir {
+					bad("web.link.cert_file", fmt.Errorf("want a file under %s", EtcDir))
+				}
+				if l.KeyFile != "" {
+					bad("web.link.key_file", fmt.Errorf("set only with shared_secret"))
+				}
 			default:
-				bad("web.link.trust", fmt.Errorf("required with mode tcp: shared_secret"))
+				bad("web.link.trust", fmt.Errorf("required with mode tcp: shared_secret or mutual_tls"))
 			}
 		default:
 			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))

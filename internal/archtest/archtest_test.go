@@ -49,6 +49,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/control/domain/y/bad.go:pure":         false, // control domain is pure too
 		"internal/app/svc4/bad.go:daemon-imports":       false, // the daemon reaches into the control plane
 		"internal/control/app/x/seal.go:sealed":         false, // a sealed table the rekey does not know
+		"internal/app/svc5/creds.go:creds-open":         false, // a credential opened outside the link CA
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

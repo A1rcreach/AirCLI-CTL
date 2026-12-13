@@ -50,3 +50,8 @@ type RestartReceipt struct {
 	Unit    string `json:"unit"`
 	Message string `json:"message"`
 }
+
+// LinkServerName is the name in the daemon's server certificate on a
+// mutual TLS link: the client verifies the daemon by it, whatever address
+// it dials.
+const LinkServerName = "airctld"

@@ -38,6 +38,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/adapter/unitfile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
@@ -64,9 +65,8 @@ type app struct {
 	core   *wiring.App
 	units  *systemdbus.Manager
 	db     *sqlite.DB
-	link   *linkkey.Keys
+	link   *linkEnd
 	remote *linkkey.Keys
-	peer   access.Peer
 }
 
 func wire(cfg install.Config, log *slog.Logger) (*app, error) {
@@ -126,7 +126,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
 	}
 	// the watch lives as long as the process
-	keys, peer, err := linkKeys(context.Background(), cfg, gen, log)
+	link, err := linkKeys(context.Background(), cfg, fs, creds, l, gen, log)
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +135,8 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	deps.Links = map[string]port.LinkKeys{}
-	if keys != nil {
-		deps.Links[api.LinkCTL] = keys
+	if link != nil {
+		deps.Links[api.LinkCTL] = link.keys
 	}
 	if remote != nil {
 		deps.Links[api.LinkRemote] = remote
@@ -158,7 +158,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
-	return &app{server: srv, core: a, units: units, db: db, link: keys, remote: remote, peer: peer}, nil
+	return &app{server: srv, core: a, units: units, db: db, link: link, remote: remote}, nil
 }
 
 func runDaemon(configPath, listen string) error {
@@ -213,7 +213,7 @@ func runDaemon(configPath, listen string) error {
 		log.Info("watchdog heartbeat", "every", every.String())
 	}
 	log.Info("airctld serving", "version", version, "root", cfg.Root)
-	if err := serveLink(ctx, a, cfg, a.link, a.peer, log); err != nil {
+	if err := serveLink(ctx, a, cfg, log); err != nil {
 		return err
 	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
@@ -257,23 +257,51 @@ func ctlAccount(cfg install.Config) (uint32, string, error) {
 	return u.UID, u.Name, nil
 }
 
-// linkKeys opens the link key when the web section chooses the TCP link:
-// owned by root, group of the CTL service account, mode 0640 at most;
-// the same rule both ends apply. Rotation writes it the same way.
-func linkKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.Logger) (*linkkey.Keys, access.Peer, error) {
+// linkEnd is the daemon's end of the CTL service's TCP link: its
+// credential (rotated by system.link.rotate ctl), how a connection is
+// admitted, and what keeps it fresh (mutual TLS: the certificate's
+// renewals).
+type linkEnd struct {
+	keys  port.LinkKeys
+	admit daemon.Admission
+	run   func(ctx context.Context)
+}
+
+// linkKeys opens the CTL link's credential when the web section chooses
+// the TCP link. shared_secret: the link key file, owned by root, group of
+// the CTL service account, mode 0640 at most, hot-reloaded; mutual_tls:
+// the daemon's link CA (<state>/linkca) issues the CTL service's bundle
+// (root:<CTL group> 0640) when it has none or it nears expiry, and admits
+// by the TLS handshake.
+func linkKeys(ctx context.Context, cfg install.Config, fs port.Files, creds port.Creds, l layout.Layout, ids port.IDs, log *slog.Logger) (*linkEnd, error) {
 	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
-		return nil, access.Peer{}, nil
+		return nil, nil
 	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
-		return nil, access.Peer{}, fmt.Errorf("web.delegate_user: %w", err)
+		return nil, fmt.Errorf("web.delegate_user: %w", err)
+	}
+	peer := access.Peer{UID: u.UID, GID: u.GID}
+	if cfg.Web.Link.Trust == install.TrustMutualTLS {
+		ca := &linkca.CA{Creds: creds, Files: fs, Clock: clock.System{}, IDs: ids, Dir: l.LinkCA()}
+		if err := ca.Open(ctx); err != nil {
+			return nil, fmt.Errorf("link CA: %w", err)
+		}
+		link := &linkca.Link{CA: ca, Name: api.LinkCTL, File: cfg.Web.Link.CertFile, GID: int(u.GID)}
+		if err := link.Ensure(); err != nil {
+			return nil, fmt.Errorf("web.link.cert_file: %w", err)
+		}
+		return &linkEnd{keys: link, admit: daemon.MutualTLSAdmission{Config: ca.ServerConfig(api.LinkCTL), Peer: peer, Clock: clock.System{}},
+			run: func(ctx context.Context) {
+				link.Renewals(ctx, func(err error) { log.Error("ctl link certificate renewal", "err", err) })
+			}}, nil
 	}
 	ring, err := openKeys(ctx, cfg.Web.Link.KeyFile, u.GID, linkKeyMode, log)
 	if err != nil {
-		return nil, access.Peer{}, fmt.Errorf("web.link.key_file: %w", err)
+		return nil, fmt.Errorf("web.link.key_file: %w", err)
 	}
-	return &linkkey.Keys{Ring: ring, Path: cfg.Web.Link.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids},
-		access.Peer{UID: u.UID, GID: u.GID}, nil
+	return &linkEnd{keys: &linkkey.Keys{Ring: ring, Path: cfg.Web.Link.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids},
+		admit: daemon.SharedSecretAdmission{Keys: ring, Peer: peer, Clock: clock.System{}}, run: func(context.Context) {}}, nil
 }
 
 // remoteKeys opens the remote CLI entry's link key when remote_cli is
@@ -318,19 +346,20 @@ func openKeys(ctx context.Context, path string, gid uint32, mode fs.FileMode, lo
 	return ring, err
 }
 
-// serveLink serves the TCP link of the CTL service: loopback only, every
-// connection admitted by the hot-reloaded link key and counted as peer.
-func serveLink(ctx context.Context, a *app, cfg install.Config, keys *linkkey.Keys, peer access.Peer, log *slog.Logger) error {
-	if keys == nil {
+// serveLink serves the TCP link of the CTL service (loopback with the
+// shared secret, any address with mutual TLS), every connection admitted
+// by the link's strategy and counted as the CTL service.
+func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+	if a.link == nil {
 		return nil
 	}
 	tl, err := net.Listen("tcp", cfg.Web.Link.Listen)
 	if err != nil {
 		return err
 	}
-	adm := daemon.SharedSecretAdmission{Keys: keys.Ring, Peer: peer, Clock: clock.System{}}
+	go a.link.run(ctx)
 	go func() {
-		if err := a.server.Serve(ctx, tl, adm); err != nil {
+		if err := a.server.Serve(ctx, tl, a.link.admit); err != nil {
 			log.Error("ctl link", "err", err)
 		}
 	}()

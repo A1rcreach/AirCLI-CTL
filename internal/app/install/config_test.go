@@ -63,6 +63,12 @@ func TestWebSection(t *testing.T) {
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
 	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"}}`
+	mtls := strings.Replace(tcp, `"127.0.0.1:7443","trust":"shared_secret","key_file":"/etc/airctl/link.key"`, `"0.0.0.0:7443","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"`, 1)
+	if c, err := ParseConfig([]byte(full + mtls + "}")); err != nil {
+		t.Errorf("mutual_tls link refused: %v", err)
+	} else if c.Web.Link.CertFile != "/etc/airctl/link.pem" {
+		t.Errorf("cert_file %q", c.Web.Link.CertFile)
+	}
 	for w, unit := range map[string]string{unix: DefaultCTLUnit, tcp: "airctl-ctl.service"} {
 		c, err := ParseConfig([]byte(full + w + "}"))
 		if err != nil {
@@ -76,7 +82,11 @@ func TestWebSection(t *testing.T) {
 	}
 	for name, w := range map[string]string{
 		"tcp without trust": strings.Replace(tcp, `,"trust":"shared_secret"`, "", 1),
-		"tcp mutual tls":    strings.Replace(tcp, `"shared_secret"`, `"mutual_tls"`, 1),
+		"mtls without cert": strings.Replace(tcp, `"shared_secret"`, `"mutual_tls"`, 1),
+		"mtls with key":     strings.Replace(mtls, `"cert_file"`, `"key_file":"/etc/airctl/link.key","cert_file"`, 1),
+		"mtls cert outside": strings.Replace(mtls, `"/etc/airctl/link.pem"`, `"/tmp/link.pem"`, 1),
+		"secret with cert":  strings.Replace(tcp, `"key_file"`, `"cert_file":"/etc/airctl/link.pem","key_file"`, 1),
+		"unix with cert":    strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/etc/airctl/link.pem"`, 1),
 		"tcp public listen": strings.Replace(tcp, "127.0.0.1", "0.0.0.0", 1),
 		"unix with listen":  strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
 		"no link mode":      strings.Replace(unix, `"mode":"unix"`, "", 1),

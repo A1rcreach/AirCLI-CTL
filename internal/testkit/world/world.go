@@ -355,7 +355,7 @@ func (p ctlPeer) ResolveUID(ctx context.Context, _ uint32) (ctlmodule.Caller, er
 // fixedPeer admits every connection as one peer (the link socket).
 type fixedPeer struct{ p access.Peer }
 
-func (f fixedPeer) Admit(net.Conn) (access.Peer, error) { return f.p, nil }
+func (f fixedPeer) Admit(c net.Conn) (net.Conn, access.Peer, error) { return c, f.p, nil }
 
 // Sock is the daemon's socket path.
 func (w *World) Sock() string { return w.sock }
@@ -370,9 +370,9 @@ func (w *World) Pass(ctx context.Context) { w.CTL.Reconcile.Pass(ctx) }
 // standing in for the kernel peer credentials of a real client.
 type asUID struct{ w *World }
 
-func (a asUID) Admit(net.Conn) (access.Peer, error) {
+func (a asUID) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	uid := a.w.uid.Load()
-	return access.Peer{UID: uid, GID: uid}, nil
+	return c, access.Peer{UID: uid, GID: uid}, nil
 }
 
 // Stop stops the daemon (idempotent).

@@ -43,6 +43,14 @@ func (c *Creds) Check(_ context.Context, ciphertext []byte) error {
 	return nil
 }
 
+// Open implements port.Creds.
+func (c *Creds) Open(_ context.Context, ciphertext []byte) ([]byte, error) {
+	if !bytes.HasPrefix(ciphertext, credHeader) {
+		return nil, errors.New("credential does not decrypt")
+	}
+	return xor(bytes.TrimPrefix(ciphertext, credHeader)), nil
+}
+
 // Decrypt returns the value (tests only).
 func (c *Creds) Decrypt(ciphertext []byte) []byte {
 	return xor(bytes.TrimPrefix(ciphertext, credHeader))

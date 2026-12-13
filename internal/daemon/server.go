@@ -82,12 +82,15 @@ func (s *Server) Serve(ctx context.Context, l net.Listener, adm Admission) error
 
 func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	defer c.Close()
-	peer, err := adm.Admit(c)
+	conn, peer, err := adm.Admit(c)
 	if err != nil {
 		s.Log.Error("admission", "remote", c.RemoteAddr().String(), "err", err)
 		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.Errorf(api.CodeDenied, "connection not admitted")})
 		return
 	}
+	// served on what admission returned (TLS for a mutual TLS link)
+	defer conn.Close()
+	c = conn
 	sess, err := s.Dispatcher.Open(ctx, peer)
 	if err != nil {
 		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.AsError(err)})

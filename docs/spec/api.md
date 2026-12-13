@@ -92,6 +92,7 @@
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
+| `gateway.install` | admin-only | 写 | `{}` |
 | `gateway.restart` | admin-only | 写 | `{}` |
 | `gateway.site.delete` | admin-only | 写 | `{name}` |
 | `gateway.site.list` | public-read |  | `{}` |

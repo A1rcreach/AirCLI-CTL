@@ -3,6 +3,8 @@ package port
 import (
 	"context"
 	"io"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // Cred identifies a process identity for privilege drop.
@@ -47,6 +49,9 @@ type Files interface {
 	List(abs string) ([]string, error)
 	// Symlink atomically points link at target (never followed).
 	Symlink(target, link string) error
+	// Lstat reports one path as it is (a symlink is not followed); it
+	// reads anywhere (the gateway program's chain, CheckTrustedProgram).
+	Lstat(abs string) (machine.PathEntry, error)
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
 }

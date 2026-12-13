@@ -368,10 +368,14 @@ func (e *env) gatewayCmd() *cobra.Command {
 			if err := e.confirm("restart the gateway? Every site, the console included, drops its connections."); err != nil {
 				return err
 			}
-			var r api.OpResult
+			var r api.RestartReceipt
 			return e.call(api.OpGatewayRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
-	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status, restart)
+	install := e.yesFlag(&cobra.Command{Use: "install", Short: "install the gateway: base unit from the daemon configuration and hardening drop-in (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return e.write(api.OpGatewayInstall, api.Empty{}, "install the gateway unit (account, program and files from the daemon configuration)?")
+		}})
+	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), install, apply, status, restart)
 }
 
 func (e *env) aptCmd() *cobra.Command {

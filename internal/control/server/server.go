@@ -176,7 +176,7 @@ func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, para
 // statuses maps API codes to HTTP statuses (the one place it happens).
 var statuses = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeDenied: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound,
-	api.CodeConflict: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
+	api.CodeConflict: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeNotInstalled: http.StatusConflict, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
 	api.CodeUnit: http.StatusBadGateway, api.CodeExec: http.StatusBadGateway, api.CodeInternal: http.StatusInternalServerError,
 }
 

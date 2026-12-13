@@ -142,8 +142,14 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		deps.Links[api.LinkRemote] = remote
 	}
 	if g := cfg.Gateway; g != nil {
+		if err := install.CheckGatewayProgram(fs, g.Program); err != nil {
+			units.Close()
+			db.Close()
+			return nil, err
+		}
 		deps.GatewayRuntime = &caddy.Runtime{Admin: g.AdminSocket, Config: g.Config, Files: fs}
-		deps.GatewayUnit = g.Unit
+		spec := g.Spec()
+		deps.Gateway = &spec
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

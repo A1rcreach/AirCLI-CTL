@@ -270,6 +270,7 @@ var Ops = map[Op]Spec{
 	OpGatewayApply:      {New: p[Empty]()},
 	OpGatewayStatus:     {New: p[Empty]()},
 	OpGatewayRestart:    {New: p[Empty]()},
+	OpGatewayInstall:    {New: p[Empty]()},
 
 	OpSystemLinkStatus:      {New: p[LinkParams]()},
 	OpSystemCTLRestart:      {New: p[Empty]()},

@@ -21,7 +21,7 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger", "audit.chain"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan", "gateway"}, Requires: []module.Name{"owned.ledger", "audit.chain"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan
@@ -50,6 +50,21 @@ type Executor interface {
 type Finality interface {
 	Irreversible(i api.Intent) bool
 	Done(ctx context.Context, s api.Step) (bool, error)
+}
+
+// Deferred is implemented by an Executor with an intent that acts after
+// the reply: the receipt-first restart of a unit that carries the reply
+// (module.SelfRestart). Its plan holds it alone; the operation commits as
+// the receipt and the returned function runs once the reply is out.
+type Deferred interface {
+	After(s api.Step, opID string) (func(ctx context.Context), bool)
+}
+
+func deferred(e Executor, s api.Step, opID string) (func(ctx context.Context), bool) {
+	if d, ok := e.(Deferred); ok {
+		return d.After(s, opID)
+	}
+	return nil, false
 }
 
 // Module is the plan executor.
@@ -135,6 +150,9 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		if _, ok := irreversible(e, s); ok && len(p.Steps) != 1 {
 			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
 		}
+		if _, ok := deferred(e, s, ""); ok && len(p.Steps) != 1 {
+			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) acts after the reply; it must be the plan's only step", i, s.Intent, s.Target)
+		}
 	}
 	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p.Redacted(), nil)
 	if err != nil {
@@ -177,6 +195,9 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	}
 	st := Status(op.Record())
 	st.Steps = steps
+	if then, ok := deferred(by[p.Steps[0].Intent], p.Steps[0], op.ID()); ok {
+		return module.Receipt{Result: st, Then: then}, nil
+	}
 	return st, nil
 }
 

@@ -939,19 +939,19 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 ### 7.8 网关 `internal/control/app/gateway`（CTL 服务，15.16 后）
 
-- 契约：拥有 ctl.db 表 `gateway_sites`（`control/port.GatewayRepo`）；渲染端口 `control/port.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`、`gateway.restarted`）。
+- 契约：拥有 ctl.db 表 `gateway_sites`（`control/port.GatewayRepo`）；渲染端口 `control/port.GatewayRenderer`，唯一实现 `control/adapter/caddy.Renderer`；发出 `gateway` 事件（`gateway.site.set`、`gateway.site.delete`、`gateway.applied`）；重启结果 `gateway.restarted`、`gateway.restart_failed` 由守护进程发出。
 - 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向 CTL 服务自己的监听：unix socket 或回环地址，来自 CTL 配置 `listen`）。模型和渲染结果都不含任何凭证，也没有 admin 或全局块。
-- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）。站点增删改只改 ctl.db；`apply` 渲染全部站点并发一个 `proxy.apply` 计划。
-- 机器侧（守护进程）：`app/plan.Proxy` 执行 `proxy.apply`（底线见 daemon-spi 7.2），经 `port.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`），实现是 `adapter/caddy.Runtime`，不执行 caddy 程序。
-- 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 发 `unit.restart` 计划（D-Bus，无撤销），unit 以新进程运行后回复 `OpResult`。应用配置从不需要重启。
-- 配置：守护进程配置的 `gateway` 段（`admin_socket`、`config`、`unit`）；没有该段时站点仍可登记，`apply` 被守护进程以 `AIR-UNSUPPORTED` 拒绝，`status`、`restart` 返回 `AIR-UNSUPPORTED`。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead）、`gateway.restart`（AdminOnly，hold）、`gateway.install`（AdminOnly，hold）。站点增删改只改 ctl.db；`install` 发一个三步计划（`gateway.register`、`gateway.base`、`gateway.dropin`，CTL 只提供加固 drop-in `control/domain/unit.GatewayDropIn`）；`apply` 渲染全部站点并发一个 `proxy.apply` 计划，网关没安装时守护进程返回 `AIR-NOT-INSTALLED`，第一次 apply 启动网关。
+- 机器侧（守护进程）：`app/plan.Gateway` 执行 `gateway.*` 与 `proxy.apply`（底线见 daemon-spi 7.2），规格 `domain/machine.Gateway` 来自守护进程配置；经 `port.GatewayRuntime`（`Compose` 固定 admin 头、`Validate`=`/adapt`、`Install`、`Load`=`/load`、`ConfigPath`，实现 `adapter/caddy.Runtime`）驱动管理接口，网关程序由底座 unit 经 systemd 运行，守护进程从不直接执行它。
+- 网关程序：`gateway.status` 的 unit 来自 `state.host` 的 `Units["gateway"]`，状态经 `state.units`；`gateway.restart` 先回执再重启：CTL 授权并审计后发 `gateway.restart` 计划，守护进程提交即回执（`RestartReceipt`，与 `system.ctl.restart` 同格式），回复发出后经 D-Bus 重启。应用配置从不需要重启。
+- 配置：守护进程配置的 `gateway` 段：`admin_socket`（必须是 `/run/<dir>/<socket>`，`<dir>` 即底座的 RuntimeDirectory）、`config`、`unit`（默认 `gateway-caddy.service`）、`program`（底座 ExecStart 的程序，默认 `/usr/bin/caddy`；整条目录链必须 root 所有、组和其他人不可写，守护进程启动时和每次写底座前检查，不通过拒绝）、`user`（运行账号，默认 `caddy`；不能是 root 或 ops）。三个路径里不许有空白、引号、`%`、`$`、反斜杠（会写进底座）。没有该段时站点仍可登记，`install`、`apply` 被守护进程以 `AIR-UNSUPPORTED` 拒绝，`status`、`restart` 返回 `AIR-UNSUPPORTED`。
 
 ### 7.8.1 内置服务管理（两层）
 
 airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理：
 - 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，PublicRead）把它们并排列出（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单由组装层按配置生成（`web.ctl_unit` → `ctl`，`gateway.unit` → `gateway`），作为 `service.Builtin` 注入。
-- 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.status`、`gateway.restart`，后者是 `unit.restart` 计划）。
-- 验收：world 与真机 harness（Caddy 管理接口由 testkit/fakecaddy 扮演）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
+- 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.install`、`gateway.status`、`gateway.restart`，后者是先回执再重启的 `gateway.restart` 计划）。
+- 验收：world 与真机 harness（harness 里 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由底座 unit 经真 systemd 运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
 ### 7.9 事件读取与合并事件流（CTL `control/app/feed`、`control/app/events`）
 

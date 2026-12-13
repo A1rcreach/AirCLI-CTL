@@ -3,11 +3,13 @@ package world
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
 func site(name string, hosts []string, routes ...api.GatewayRoute) api.GatewaySiteSetParams {
@@ -50,6 +52,18 @@ func TestGatewayApply(t *testing.T) {
 	if err := w.As("bob", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob applied: %v", err)
 	}
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeNotInstalled {
+		t.Fatalf("apply before install: %v", err)
+	}
+	if err := w.As("bob", api.OpGatewayInstall, api.Empty{}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob installed: %v", err)
+	}
+	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
+	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
+	if !slices.Contains(w.Units.CallLog(), "start "+GatewayUnit) {
+		t.Fatalf("the first apply did not start the gateway: %v", w.Units.CallLog())
+	}
+	// a running gateway loads the configuration in place
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	conf, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
 	if err != nil {
@@ -58,18 +72,29 @@ func TestGatewayApply(t *testing.T) {
 	if !strings.Contains(string(conf), "reverse_proxy unix/"+ConsoleSocket) || fi.UID != GatewayUID || fi.Mode != 0o640 {
 		t.Fatalf("installed %o uid %d:\n%s", fi.Mode, fi.UID, conf)
 	}
-	if w.Caddy.Current() != string(conf) {
-		t.Fatalf("caddy runs %q", w.Caddy.Current())
-	}
+	w.caddyRuns(t, conf)
 	// Caddy refuses the load: the file goes back to the previous one.
-	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org", "www.example.org"}, consoleRoute), nil)
-	w.Caddy.SetFail(true)
+	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org", fakecaddy.LoadRefusedHost}, consoleRoute), nil)
 	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
 		t.Fatalf("apply with a failing load: %v", err)
 	}
 	after, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if string(after) != string(conf) || w.Caddy.Current() != string(conf) {
+	if string(after) != string(conf) {
 		t.Fatalf("configuration not restored:\n%s", after)
+	}
+	w.caddyRuns(t, conf)
+}
+
+// caddyRuns checks through Caddy's admin API that it runs conf.
+func (w *World) caddyRuns(t *testing.T, conf []byte) {
+	t.Helper()
+	running, err := fakecaddy.Running(w.Caddy.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := fakecaddy.Adapted(w.Caddy.Socket, string(conf))
+	if err != nil || running != want {
+		t.Fatalf("caddy runs %s, want %s (%v)", running, want, err)
 	}
 }
 
@@ -95,6 +120,7 @@ func TestProxyApplyFloor(t *testing.T) {
 	if _, _, err := w.Files.ReadFile(GatewayConfig, 1<<20); err == nil {
 		t.Fatal("a refused step installed a configuration")
 	}
+	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	conf, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)

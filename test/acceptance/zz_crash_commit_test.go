@@ -461,7 +461,6 @@ func TestCR_CTLGatewayCrash(t *testing.T) {
 		for _, point := range []string{"before", "after"} {
 			t.Run("gateway.apply/"+point, func(t *testing.T) {
 				committed := point == "after"
-				gwCaddy.SetFail(false)
 				_ = os.Remove(gwConfig)
 				host := "crctlg-" + point + ".example.org"
 				q("gateway", "site", "set", "crctlg", "--host", host, "--route", "/=console")
@@ -479,7 +478,7 @@ func TestCR_CTLGatewayCrash(t *testing.T) {
 					return d.Op == string(api.OpGatewayApply) && d.User == "adm1"
 				}), committed)
 				cur, _ := os.ReadFile(gwConfig)
-				if strings.Contains(string(cur), host) != committed || (committed && gwCaddy.Current() != string(cur)) {
+				if strings.Contains(string(cur), host) != committed || (committed && !caddyRuns(string(cur))) {
 					t.Fatalf("configuration %q, committed=%v", cur, committed)
 				}
 			})

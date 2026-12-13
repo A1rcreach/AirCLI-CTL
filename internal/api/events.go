@@ -76,5 +76,4 @@ const (
 	EventGatewaySiteSet    = "gateway.site.set"
 	EventGatewaySiteDelete = "gateway.site.delete"
 	EventGatewayApplied    = "gateway.applied"
-	EventGatewayRestarted  = "gateway.restarted"
 )

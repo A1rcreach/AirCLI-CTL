@@ -14,8 +14,14 @@ const (
 	OpGatewayApply Op = "gateway.apply"
 	// OpGatewayStatus shows the gateway program's unit state.
 	OpGatewayStatus Op = "gateway.status"
-	// OpGatewayRestart restarts the gateway program, receipt first.
+	// OpGatewayRestart restarts the gateway program, receipt first
+	// (RestartReceipt; the outcome is gateway.restarted or
+	// gateway.restart_failed).
 	OpGatewayRestart Op = "gateway.restart"
+	// OpGatewayInstall installs the gateway: one plan checks its account and
+	// program, writes the base unit the daemon renders from its
+	// configuration and the hardening drop-in.
+	OpGatewayInstall Op = "gateway.install"
 )
 
 // GatewayStatusResult is the gateway program's unit state and how many

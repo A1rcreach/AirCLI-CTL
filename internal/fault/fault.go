@@ -24,6 +24,9 @@ const (
 	Unsupported Kind = "not supported"
 	Unit        Kind = "unit failed"
 	Exec        Kind = "command failed"
+	// NotInstalled: what the request acts on has to be installed first
+	// (the gateway before gateway apply).
+	NotInstalled Kind = "not installed"
 	// Internal is a fault of airctl itself (a recovered panic): never the
 	// caller's doing.
 	Internal Kind = "internal error"
@@ -31,7 +34,7 @@ const (
 
 // Kinds lists every kind, most specific first (KindOf reports the first
 // match).
-var Kinds = []Kind{Unsafe, Invalid, Denied, NotFound, Conflict, Unsupported, Unit, Exec, Internal}
+var Kinds = []Kind{Unsafe, Invalid, Denied, NotFound, Conflict, Unsupported, NotInstalled, Unit, Exec, Internal}
 
 type kinded struct {
 	kind Kind

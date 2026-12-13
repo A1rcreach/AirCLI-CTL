@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	ctlunit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
@@ -138,6 +140,18 @@ var crashFrames = map[string]crashFrame{
 		b, _ := json.Marshal(api.ProxyApply{Content: "\n" + crashProxyHost + " {\n\treverse_proxy 127.0.0.1:3000\n}\n"})
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b})
 	}},
+	"gateway-register": {api.IntentGatewayRegister, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"})
+	}},
+	"gateway-base": {api.IntentGatewayBase, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayBase, Target: "gateway"})
+	}},
+	"gateway-dropin": {api.IntentGatewayDropin, func(state string) string {
+		return rawPlan(state, "gateway", gatewayDropInStep())
+	}},
+	"gateway-restart": {api.IntentGatewayRestart, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRestart, Target: "gateway"})
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -228,6 +242,38 @@ const (
 	crdropFile = "/etc/systemd/system/crdrop.service.d/50-airctl.conf"
 	sshdDropIn = "/etc/ssh/sshd_config.d/10-airctl.conf"
 )
+
+// gatewayDropInStep is the gateway.dropin step of gateway install.
+func gatewayDropInStep() api.Step {
+	b, _ := json.Marshal(api.UnitDropin{Content: ctlunit.GatewayDropIn()})
+	return api.Step{Intent: api.IntentGatewayDropin, Target: "gateway", Payload: b}
+}
+
+// The gateway frames' files and the marks their setups leave: a base unit
+// or drop-in carrying the mark is the setup's, not the plan's.
+const (
+	gwBase     = "/etc/systemd/system/" + gwUnit
+	gwDropIn   = "/etc/systemd/system/" + gwUnit + ".d/50-airctl.conf"
+	crashGwTag = "# crash setup\n"
+)
+
+// gatewayReinstall puts the installed gateway back (gateway install's
+// plan), then marks file with crashGwTag.
+func gatewayReinstall(t *testing.T, file string) {
+	t.Helper()
+	rawOK(t, rawPlan("setup", "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"},
+		api.Step{Intent: api.IntentGatewayBase, Target: "gateway"}, gatewayDropInStep()))
+	if file == "" {
+		return
+	}
+	cur, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, append(cur, crashGwTag...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // crashProxyHost is the site the last proxy frame installed.
 var crashProxyHost string
@@ -601,13 +647,41 @@ func crashCases(t *testing.T) []crashCase {
 		}},
 		// proxy.apply: a rolled-back plan leaves no configuration (the file
 		// was absent before); a committed one is the file Caddy runs
-		{api.OpPlanApply, func(t *testing.T) { gwCaddy.SetFail(false); _ = os.Remove(gwConfig) }, []string{"%raw", "proxy"},
+		{api.OpPlanApply, func(t *testing.T) { _ = os.Remove(gwConfig) }, []string{"%raw", "proxy"},
 			func(t *testing.T, c bool) {
 				cur, _ := os.ReadFile(gwConfig)
-				if strings.Contains(string(cur), crashProxyHost) != c || (c && gwCaddy.Current() != string(cur)) {
-					t.Errorf("gateway configuration %q (caddy %q), committed=%v", cur, gwCaddy.Current(), c)
+				if strings.Contains(string(cur), crashProxyHost) != c || (c && !caddyRuns(string(cur))) {
+					t.Errorf("gateway configuration %q (caddy runs it: %v), committed=%v", cur, caddyRuns(string(cur)), c)
 				}
 			}},
+		// gateway install's steps: register writes nothing; base and
+		// drop-in replace the marked file exactly when the plan committed
+		// and leave the gateway unit loaded either way; a restart's plan is
+		// its receipt (the restart follows the reply, which a crash never
+		// sent) and the gateway keeps running
+		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-register"}, func(t *testing.T, c bool) {
+			if !strings.Contains(readFile(t, gwBase), "ExecStart="+gwProgram) {
+				t.Error("gateway base unit changed by gateway.register")
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, gwBase) }, []string{"%raw", "gateway-base"}, func(t *testing.T, c bool) {
+			if strings.Contains(readFile(t, gwBase), crashGwTag) == c {
+				t.Errorf("gateway base unit %q, committed=%v", readFile(t, gwBase), c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, gwDropIn) }, []string{"%raw", "gateway-dropin"}, func(t *testing.T, c bool) {
+			if strings.Contains(readFile(t, gwDropIn), crashGwTag) == c {
+				t.Errorf("gateway drop-in %q, committed=%v", readFile(t, gwDropIn), c)
+			}
+			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
+				t.Errorf("%s %+v %v", gwUnit, st, err)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-restart"}, func(t *testing.T, c bool) {
+			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
+				t.Errorf("%s %+v %v", gwUnit, st, err)
+			}
+		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {
 			cur, _ := os.ReadFile(sshdDropIn)
 			if strings.Contains(string(cur), "MaxAuthTries "+crashMaxAuth+"\n") != c {

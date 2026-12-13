@@ -9,7 +9,7 @@ import (
 )
 
 func TestAdminValidateAndLoad(t *testing.T) {
-	a, err := fakecaddy.Serve(t.TempDir() + "/admin.sock")
+	a, err := fakecaddy.Serve(t.TempDir()+"/admin.sock", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,11 +22,17 @@ func TestAdminValidateAndLoad(t *testing.T) {
 	if err := r.Validate(ctx, []byte("ok {\n\tinvalid-directive\n}\n")); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("invalid configuration: %v", err)
 	}
-	if err := r.Load(ctx, []byte("ok {\n}\n")); err != nil || a.Current() != "ok {\n}\n" {
-		t.Fatalf("load: %v %q", err, a.Current())
+	running := func() string {
+		s, err := fakecaddy.Running(a.Socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	a.SetFail(true)
-	if err := r.Load(ctx, []byte("next {\n}\n")); fault.KindOf(err) != fault.Unit {
+	if err := r.Load(ctx, []byte("ok {\n}\n")); err != nil || running() != string(fakecaddy.Adapt("ok {\n}\n")) {
+		t.Fatalf("load: %v %s", err, running())
+	}
+	if err := r.Load(ctx, []byte(fakecaddy.LoadRefusedHost+" {\n}\n")); fault.KindOf(err) != fault.Unit || running() != string(fakecaddy.Adapt("ok {\n}\n")) {
 		t.Fatalf("failed load: %v", err)
 	}
 	if err := (&Runtime{Admin: a.Socket + ".missing"}).Load(ctx, nil); fault.KindOf(err) != fault.Unit {

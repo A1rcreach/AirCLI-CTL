@@ -8,9 +8,12 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"path"
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -67,10 +70,24 @@ type RemoteCLIConfig struct {
 type GatewayConfig struct {
 	AdminSocket string `json:"admin_socket"`
 	Config      string `json:"config"`
-	// Unit is the gateway program's systemd unit (state.host reports it to
-	// the CTL service, which restarts it with unit.restart); default
-	// DefaultGatewayUnit.
+	// Unit is the gateway's systemd unit, a unit of the daemon's own kind
+	// (gateway.install writes its base unit and drop-in; state.host
+	// reports it); default DefaultGatewayUnit.
 	Unit string `json:"unit"`
+	// Program is the gateway program the base unit runs (ExecStart=): its
+	// whole chain must be root's (CheckGatewayProgram, when the daemon
+	// starts and before every base unit write); default
+	// DefaultGatewayProgram.
+	Program string `json:"program"`
+	// User is the account the gateway runs as: an existing non-root system
+	// account, neither ops nor the account of a registered service
+	// (checked by gateway.install); default DefaultGatewayUser.
+	User string `json:"user"`
+}
+
+// Spec is the gateway as the daemon runs it.
+func (g *GatewayConfig) Spec() machine.Gateway {
+	return machine.Gateway{Unit: g.Unit, Program: g.Program, Config: g.Config, AdminSocket: g.AdminSocket, User: g.User}
 }
 
 // WebConfig is the web section: the CTL service's account, the session
@@ -126,6 +143,10 @@ var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.Lev
 const (
 	DefaultCTLUnit     = "airctl.service"
 	DefaultGatewayUnit = "gateway-caddy.service"
+	// DefaultGatewayProgram is the distribution's caddy.
+	DefaultGatewayProgram = "/usr/bin/caddy"
+	// DefaultGatewayUser is the distribution's caddy account.
+	DefaultGatewayUser = "caddy"
 )
 
 // DefaultConfig is used by admin install for a fresh configuration.
@@ -194,6 +215,19 @@ func (c Config) Validate() error {
 		bad("gateway.admin_socket", validate.AbsPath(g.AdminSocket))
 		bad("gateway.config", validate.AbsPath(g.Config))
 		bad("gateway.unit", validate.UnitName(g.Unit))
+		bad("gateway.program", validate.AbsPath(g.Program))
+		bad("gateway.user", validate.UserName(g.User, "gateway.user"))
+		for k, v := range map[string]string{"gateway.program": g.Program, "gateway.config": g.Config, "gateway.admin_socket": g.AdminSocket} {
+			if strings.ContainsAny(v, " \t\n\"'\\%$") {
+				bad(k, fmt.Errorf("%q: no blanks, quotes, %%, $ or backslashes (it goes into the base unit)", v))
+			}
+		}
+		if d := path.Dir(g.AdminSocket); path.Dir(d) != "/run" || d == "/run" {
+			bad("gateway.admin_socket", fmt.Errorf("%q must be /run/<directory>/<socket> (the base unit's RuntimeDirectory)", g.AdminSocket))
+		}
+		if g.User == c.OpsUser || g.User == "root" {
+			bad("gateway.user", fmt.Errorf("the gateway runs as its own account, not %s", g.User))
+		}
 	}
 	seen := map[string]bool{}
 	for _, name := range c.PrivilegedServices {
@@ -261,6 +295,12 @@ func ParseConfig(b []byte) (Config, error) {
 	if c.Gateway != nil && c.Gateway.Unit == "" {
 		c.Gateway.Unit = DefaultGatewayUnit
 	}
+	if c.Gateway != nil && c.Gateway.Program == "" {
+		c.Gateway.Program = DefaultGatewayProgram
+	}
+	if c.Gateway != nil && c.Gateway.User == "" {
+		c.Gateway.User = DefaultGatewayUser
+	}
 	return c, c.Validate()
 }
 
@@ -298,4 +338,13 @@ func topLevelKeys(b []byte) (map[string]bool, error) {
 		return nil, fmt.Errorf("trailing data after the JSON object")
 	}
 	return keys, nil
+}
+
+// CheckGatewayProgram holds the gateway program to its trust rule
+// (machine.CheckTrustedProgram): the base unit runs it as ExecStart.
+func CheckGatewayProgram(fs port.Files, program string) error {
+	if err := machine.CheckTrustedProgram(program, fs.Lstat); err != nil {
+		return fault.New(fault.Unsafe, "gateway.program: %v", err)
+	}
+	return nil
 }

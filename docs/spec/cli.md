@@ -26,6 +26,7 @@
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |
 | `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
+| `airctl gateway install [flags]` | --yes | install the gateway: base unit from the daemon configuration and hardening drop-in (admin) |
 | `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
 | `airctl gateway site delete NAME [flags]` | --yes | delete a gateway site (admin) |
 | `airctl gateway site list [flags]` |  | stored gateway sites |

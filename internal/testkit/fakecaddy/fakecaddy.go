@@ -1,62 +1,152 @@
-// Package fakecaddy is Caddy's admin API on a unix socket for tests:
-// POST /adapt refuses a Caddyfile containing the word "invalid-directive",
-// POST /load records the configuration (or fails while SetFail is on).
+// Package fakecaddy is a stand-in for the caddy program in tests: the
+// harness points gateway.program at the airctl-fakecaddy binary built
+// from cmd/airctl-fakecaddy, and the base unit runs it like caddy
+// ("run --config FILE --adapter caddyfile"). It serves Caddy's admin API
+// on the unix socket the configuration's admin directive names:
+//
+//   - POST /adapt refuses a Caddyfile containing "invalid-directive" and
+//     otherwise answers {"result": <adapted>};
+//   - POST /load refuses a Caddyfile naming the host LoadRefusedHost and
+//     otherwise makes it the running configuration;
+//   - GET /config/ answers the running configuration, adapted.
+//
+// The adapted form of a Caddyfile is {"@caddyfile": text}: a test compares
+// GET /config/ with POST /adapt of the file on disk, as it would with the
+// real caddy.
 package fakecaddy
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
-// Admin is a running fake admin endpoint.
-type Admin struct {
-	Socket string
-	mu     sync.Mutex
-	loaded []string
-	fail   bool
-	srv    *http.Server
+// LoadRefusedHost makes a load fail (a configuration Caddy cannot run).
+const LoadRefusedHost = "load-refused.example.org"
+
+// Adapt is the adapted form of a Caddyfile.
+func Adapt(caddyfile string) json.RawMessage {
+	b, _ := json.Marshal(map[string]string{"@caddyfile": caddyfile})
+	return b
 }
 
-// Serve listens on socket and serves until Close.
-func Serve(socket string) (*Admin, error) {
+// AdminSocket is the unix socket a Caddyfile's admin directive names
+// ("admin unix/<path>"), "" when it names none.
+func AdminSocket(caddyfile string) string {
+	for _, l := range strings.Split(caddyfile, "\n") {
+		if p, ok := strings.CutPrefix(strings.TrimSpace(l), "admin unix/"); ok {
+			return strings.TrimSpace(p)
+		}
+	}
+	return ""
+}
+
+// Admin is the admin endpoint of a running stand-in.
+type Admin struct {
+	// Socket is the unix socket it serves on.
+	Socket  string
+	mu      sync.Mutex
+	current string
+	srv     *http.Server
+	done    chan error
+}
+
+// Serve serves the admin API on socket, running initial, until Close.
+func Serve(socket, initial string) (*Admin, error) {
 	_ = os.Remove(socket)
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		return nil, err
 	}
-	a := &Admin{Socket: socket}
+	if err := os.Chmod(socket, 0o660); err != nil {
+		l.Close()
+		return nil, err
+	}
+	a := &Admin{Socket: socket, current: initial, done: make(chan error, 1)}
 	a.srv = &http.Server{Handler: a}
-	go func() { _ = a.srv.Serve(l) }()
+	go func() { a.done <- a.srv.Serve(l) }()
 	return a, nil
 }
 
 // Close stops serving.
 func (a *Admin) Close() error { return a.srv.Close() }
 
-// SetFail makes /load fail (true) or succeed (false).
-func (a *Admin) SetFail(on bool) { a.mu.Lock(); a.fail = on; a.mu.Unlock() }
-
-// Loaded returns every configuration loaded so far.
-func (a *Admin) Loaded() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]string(nil), a.loaded...)
+// Run starts like caddy run with the Caddyfile at config and serves its
+// admin API until it fails.
+func Run(config string) error {
+	b, err := os.ReadFile(config)
+	if err != nil {
+		return err
+	}
+	sock := AdminSocket(string(b))
+	if sock == "" {
+		return errors.New("the configuration names no admin unix socket")
+	}
+	a, err := Serve(sock, string(b))
+	if err != nil {
+		return err
+	}
+	return <-a.done
 }
 
-// Current is the live configuration ("" before the first load).
-func (a *Admin) Current() string {
-	l := a.Loaded()
-	if len(l) == 0 {
-		return ""
+// client talks HTTP to the admin API on socket.
+func client(socket string) *http.Client {
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}}
+}
+
+// Running reads the running configuration through the admin API (GET
+// /config/), as with the real caddy.
+func Running(socket string) (string, error) {
+	resp, err := client(socket).Get("http://caddy/config/")
+	if err != nil {
+		return "", err
 	}
-	return l[len(l)-1]
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET /config/: %s", resp.Status)
+	}
+	return string(b), err
+}
+
+// Adapted adapts a Caddyfile through the admin API (POST /adapt) and
+// returns the result, comparable with Running.
+func Adapted(socket, caddyfile string) (string, error) {
+	resp, err := client(socket).Post("http://caddy/adapt", "text/caddyfile", strings.NewReader(caddyfile))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("POST /adapt: %s", resp.Status)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", err
+	}
+	return string(out.Result), nil
 }
 
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/config/" {
+		a.mu.Lock()
+		cur := a.current
+		a.mu.Unlock()
+		_, _ = w.Write(Adapt(cur))
+		return
+	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "text/caddyfile" {
 		http.Error(w, "want POST text/caddyfile", http.StatusBadRequest)
@@ -68,15 +158,16 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "adapting config: unrecognized directive", http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte("{\"result\":{}}"))
+		out, _ := json.Marshal(map[string]json.RawMessage{"result": Adapt(string(b))})
+		_, _ = w.Write(out)
 	case "/load":
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.fail {
+		if strings.Contains(string(b), LoadRefusedHost) {
 			http.Error(w, "loading new config: listener busy", http.StatusInternalServerError)
 			return
 		}
-		a.loaded = append(a.loaded, string(b))
+		a.mu.Lock()
+		a.current = string(b)
+		a.mu.Unlock()
 	default:
 		http.NotFound(w, r)
 	}

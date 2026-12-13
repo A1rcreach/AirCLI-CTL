@@ -1,0 +1,375 @@
+package plan
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+)
+
+// Gateway is the machine module of the gateway, a fixed component of the
+// daemon (not a registered service): its unit, program, configuration
+// file, admin socket and account come from the daemon's configuration
+// (Spec), never from the plan. Every step targets GatewayTarget.
+//
+//   - gateway.register checks the definition before anything is written:
+//     the account exists, is a non-root system account, neither ops nor
+//     the account of a registered service; the program's chain is root's.
+//   - gateway.base writes the base unit the daemon renders (Spec.Base),
+//     the program checked again first; an admin unit file is refused.
+//   - gateway.dropin writes the CTL's drop-in, hardening only
+//     (machine.CheckGatewayDropIn), on top of that base, and enables the
+//     unit.
+//   - proxy.apply validates, installs and loads the configuration; a
+//     gateway that is not running is started from it. A gateway that is
+//     not installed refuses it (AIR-NOT-INSTALLED).
+//   - gateway.restart is receipt-first (Deferred): the plan commits as
+//     the receipt and the restart follows the reply over D-Bus.
+type Gateway struct {
+	Spec      *machine.Gateway // nil: no gateway configured
+	Runtime   port.GatewayRuntime
+	Files     port.Files
+	UnitFiles port.UnitFiles
+	Units     port.UnitControl
+	Directory port.Directory
+	Store     port.UnitOfWork[port.RegistryRepo]
+	OpsUser   string
+	// Env publishes the restart's outcome (gateway.restarted /
+	// gateway.restart_failed).
+	Env module.Env
+}
+
+// GatewayTarget is the only target of a gateway step: what it acts on is
+// the daemon's configuration, never named by the plan.
+const GatewayTarget = "gateway"
+
+const (
+	undoProxyReload = "plan.proxy.reload"
+	// gatewayReady bounds the wait for a started gateway's admin API.
+	gatewayReady = 15 * time.Second
+	// maxSystemUID is the last system account uid (Debian's SYS_UID_MAX).
+	maxSystemUID = 999
+)
+
+// Intents names the intents the module performs.
+func (g *Gateway) Intents() []api.Intent {
+	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentProxyApply, api.IntentGatewayRestart}
+}
+
+// Check is the floor of a gateway step: the fixed target, no expect; a
+// drop-in of hardening only; a proxy configuration of bounded site blocks
+// only (no global options, no admin endpoint: the daemon fixes it).
+func (g *Gateway) Check(s api.Step) error {
+	if s.Target != GatewayTarget {
+		return fmt.Errorf("%s: the target is %q", s.Intent, GatewayTarget)
+	}
+	if s.Expect != "" {
+		return fmt.Errorf("%s carries no expect", s.Intent)
+	}
+	switch s.Intent {
+	case api.IntentGatewayDropin:
+		p, err := dropIn(s)
+		if err != nil {
+			return err
+		}
+		return machine.CheckGatewayDropIn(p.Content)
+	case api.IntentProxyApply:
+		var c api.ProxyApply
+		if err := decodeStrict(s.Payload, &c); err != nil {
+			return fmt.Errorf("proxy.apply: %v", err)
+		}
+		if len(c.Content) > api.ProxyMaxContent {
+			return fmt.Errorf("proxy.apply: the configuration exceeds %d bytes", api.ProxyMaxContent)
+		}
+		for _, l := range strings.Split(c.Content, "\n") {
+			t := strings.TrimSpace(l)
+			if strings.HasPrefix(l, "{") || t == "admin" || strings.HasPrefix(t, "admin ") {
+				return fmt.Errorf("proxy.apply: only site blocks are accepted (no global options, no admin endpoint)")
+			}
+		}
+		return nil
+	}
+	if len(s.Payload) != 0 {
+		return fmt.Errorf("%s takes no payload", s.Intent)
+	}
+	return nil
+}
+
+// Run performs one gateway step.
+func (g *Gateway) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
+	if g.Spec == nil {
+		return nil, fault.New(fault.Unsupported, "the gateway is not configured (gateway section of the daemon configuration)")
+	}
+	switch s.Intent {
+	case api.IntentGatewayRegister:
+		if err := g.account(ctx); err != nil {
+			return nil, err
+		}
+		return nil, g.program()
+	case api.IntentGatewayBase:
+		return g.base(ctx, op)
+	case api.IntentGatewayDropin:
+		return g.dropIn(ctx, op, s)
+	case api.IntentProxyApply:
+		return g.apply(ctx, op, s)
+	default: // gateway.restart: After restarts once the reply is out
+		return nil, g.installed()
+	}
+}
+
+// After is the restart of a gateway.restart step, run once the receipt is
+// out (the console route itself goes through the gateway).
+func (g *Gateway) After(s api.Step, opID string) (func(ctx context.Context), bool) {
+	if s.Intent != api.IntentGatewayRestart || g.Spec == nil {
+		return nil, false
+	}
+	r := module.SelfRestart{Units: g.Units, Unit: g.Spec.Unit, Event: "gateway", Title: "gateway restart failed"}
+	return r.After(g.Env, opID), true
+}
+
+// account holds the gateway's account to its rule.
+func (g *Gateway) account(ctx context.Context) error {
+	name := g.Spec.User
+	u, err := g.Directory.User(name)
+	if err != nil {
+		return fault.New(fault.Unsafe, "gateway account %s: %v", name, err)
+	}
+	if u.UID == 0 || u.UID > maxSystemUID || name == g.OpsUser {
+		return fault.New(fault.Unsafe, "gateway account %s must be a non-root system account other than %s (uid %d)", name, g.OpsUser, u.UID)
+	}
+	var regs []machine.Service
+	if err := g.Store.Read(ctx, func(tx port.RegistryRepo) error {
+		regs, err = tx.Registrations()
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, r := range regs {
+		if r.RunUser == name {
+			return fault.New(fault.Unsafe, "gateway account %s is the account of the registered service %s", name, r.Name)
+		}
+	}
+	return nil
+}
+
+// program holds the gateway program to its trust rule.
+func (g *Gateway) program() error {
+	if err := machine.CheckTrustedProgram(g.Spec.Program, g.Files.Lstat); err != nil {
+		return fault.New(fault.Unsafe, "gateway.program: %v", err)
+	}
+	return nil
+}
+
+func (g *Gateway) basePath() string { return path.Join(g.UnitFiles.Dir(), g.Spec.Unit) }
+
+// base writes the base unit; the undo restores the previous one (none:
+// removed) and reloads.
+func (g *Gateway) base(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
+	if err := g.program(); err != nil {
+		return nil, err
+	}
+	file := g.basePath()
+	cur, _, err := g.Files.ReadFile(file, 1<<20)
+	if err != nil && !notExist(err) {
+		return nil, err
+	}
+	if cur != nil && !strings.HasPrefix(string(cur), machine.BaseMarker) {
+		return nil, fault.New(fault.Conflict, "%s is not airctl's base unit (an administrator's unit file): the gateway unit is the daemon's own", file)
+	}
+	restore, err := op.BackupFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore); err != nil {
+		return nil, err
+	}
+	text := g.Spec.Base()
+	if err := g.Files.WriteFile(file, text, 0o644, 0, 0); err != nil {
+		return nil, err
+	}
+	return []machine.Owned{machine.Wrote(machine.KindBaseUnit, file, "", text)}, g.Units.DaemonReload(ctx)
+}
+
+// dropIn writes the hardening drop-in on top of the daemon's base unit,
+// checks the unit loads and enables it.
+func (g *Gateway) dropIn(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
+	p, err := dropIn(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := machine.CheckGatewayDropIn(p.Content); err != nil {
+		return nil, fault.New(fault.Unsafe, "gateway drop-in: %v", err)
+	}
+	if err := g.baseCurrent(); err != nil {
+		return nil, err
+	}
+	unit := g.Spec.Unit
+	if err := g.UnitFiles.Verify(ctx, unit, "", []byte(p.Content)); err != nil {
+		return nil, fault.New(fault.Invalid, "gateway drop-in does not verify: %v", err)
+	}
+	file := g.UnitFiles.DropInPath(unit)
+	restore, err := op.BackupFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, journal.NewStep(undoDropInDir, path.Dir(file))); err != nil {
+		return nil, err
+	}
+	if err := g.UnitFiles.Write(unit, []byte(p.Content), false); err != nil {
+		return nil, err
+	}
+	if err := g.Units.DaemonReload(ctx); err != nil {
+		return nil, err
+	}
+	st, err := g.Units.Status(ctx, unit)
+	if err != nil {
+		return nil, err
+	}
+	if st.LoadState != "loaded" {
+		return nil, fault.New(fault.Unit, "unit %s did not load (%s)", unit, st.LoadState)
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoUnitDisable, unit)); err != nil {
+		return nil, err
+	}
+	if err := g.Units.Enable(ctx, unit); err != nil {
+		return nil, err
+	}
+	return []machine.Owned{machine.Wrote(machine.KindDropIn, file, "", []byte(p.Content))}, nil
+}
+
+// baseCurrent fails unless the base unit is the one the configuration
+// renders now.
+func (g *Gateway) baseCurrent() error {
+	cur, _, err := g.Files.ReadFile(g.basePath(), 1<<20)
+	if notExist(err) {
+		return fault.New(fault.NotInstalled, "the gateway is not installed (run gateway install)")
+	}
+	if err != nil {
+		return err
+	}
+	if string(cur) != string(g.Spec.Base()) {
+		return fault.New(fault.NotInstalled, "the gateway's base unit does not match the daemon configuration (run gateway install)")
+	}
+	return nil
+}
+
+// installed fails unless the base unit is current and the drop-in is
+// there.
+func (g *Gateway) installed() error {
+	if err := g.baseCurrent(); err != nil {
+		return err
+	}
+	if _, _, err := g.UnitFiles.Read(g.Spec.Unit); errors.Is(err, fault.NotFound) {
+		return fault.New(fault.NotInstalled, "the gateway has no drop-in (run gateway install)")
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// active reports whether the gateway runs.
+func (g *Gateway) active(ctx context.Context) (bool, error) {
+	st, err := g.Units.Status(ctx, g.Spec.Unit)
+	if err != nil {
+		return false, err
+	}
+	return st.ActiveState == "active" || st.ActiveState == "reloading", nil
+}
+
+// apply validates first, records the undo, then replaces and loads; a
+// gateway that is not running starts from the new file and validates it
+// once its admin API answers (the undo stops it again).
+func (g *Gateway) apply(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
+	if err := g.installed(); err != nil {
+		return nil, err
+	}
+	var c api.ProxyApply
+	if err := decodeStrict(s.Payload, &c); err != nil {
+		return nil, err
+	}
+	conf := g.Runtime.Compose([]byte(c.Content))
+	running, err := g.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if running {
+		if err := g.Runtime.Validate(ctx, conf); err != nil {
+			return nil, err
+		}
+	}
+	restore, err := op.BackupFile(g.Runtime.ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	// replayed in reverse: the file comes back first, then it is loaded
+	if err := op.Undo(ctx, journal.NewStep(undoProxyReload, ""), restore); err != nil {
+		return nil, err
+	}
+	if err := g.Runtime.Install(conf); err != nil {
+		return nil, err
+	}
+	owned := []machine.Owned{machine.Wrote(machine.KindProxyConfig, g.Runtime.ConfigPath(), "", conf)}
+	if running {
+		return owned, g.Runtime.Load(ctx, conf)
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoUnitStop, g.Spec.Unit)); err != nil {
+		return nil, err
+	}
+	if _, err := g.Units.Start(ctx, g.Spec.Unit); err != nil {
+		return nil, err
+	}
+	return owned, g.ready(ctx, conf)
+}
+
+// ready waits for a started gateway's admin API and has it validate conf.
+func (g *Gateway) ready(ctx context.Context, conf []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, gatewayReady)
+	defer cancel()
+	for {
+		err := g.Runtime.Validate(ctx, conf)
+		if err == nil || fault.KindOf(err) != fault.Unit {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fault.New(fault.Unit, "%s started but its admin API does not answer: %v", g.Spec.Unit, err)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// RegisterCompensators registers the reload of the restored file, when
+// the gateway runs (a stopped one starts from the file).
+func (g *Gateway) RegisterCompensators(j *journal.Journal) {
+	journal.Compensate(j, undoProxyReload, func(ctx context.Context, _ string) error {
+		if g.Spec == nil {
+			return nil
+		}
+		if running, err := g.active(ctx); err != nil || !running {
+			return err
+		}
+		conf, _, err := g.Files.ReadFile(g.Runtime.ConfigPath(), api.ProxyMaxContent+4096)
+		if notExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return g.Runtime.Load(ctx, conf)
+	})
+}
+
+// notExist reports a missing file.
+func notExist(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fault.NotFound)
+}

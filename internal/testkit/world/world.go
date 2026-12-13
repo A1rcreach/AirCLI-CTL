@@ -52,6 +52,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
@@ -135,9 +136,11 @@ type Options struct {
 // test's directory; the configuration directory belongs to the gateway
 // account.
 const (
-	GatewayConfig = "/etc/caddy/airctl.caddyfile"
-	GatewayUID    = 997
-	ConsoleSocket = "/run/airctl-ctl/http.sock"
+	GatewayConfig  = "/etc/caddy/airctl.caddyfile"
+	GatewayUID     = 997
+	GatewayUser    = "caddy"
+	GatewayProgram = "/usr/bin/caddy"
+	ConsoleSocket  = "/run/airctl-ctl/http.sock"
 )
 
 // New starts a world with an admin user "alice" (sudo) and a plain user
@@ -153,12 +156,15 @@ func NewWith(t *testing.T, o Options) *World {
 	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
 	w.Files = fakes.NewFiles(Root, w.Layout.OpBackups(), w.Layout.Keys(), w.Layout.Scratch(),
 		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
-		"/home/ops", "/home/alice", "/home/bob")
+		"/home/ops", "/home/alice", "/home/bob", "/usr/bin")
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
 		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
 	}
 	_ = w.Files.EnsureDir("/etc/caddy", 0o750, GatewayUID, GatewayUID)
 	w.Accounts = fakes.NewAccounts(w.Files)
+	w.Accounts.Users_[GatewayUser] = account.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
+	w.Accounts.Groups_[GatewayUser] = &account.Group{Name: GatewayUser, GID: GatewayUID}
+	_ = w.Files.WriteFile(GatewayProgram, []byte("caddy"), 0o755, 0, 0)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
 	w.ctl = w.Accounts.AddUser("airctl-ctl")
@@ -194,7 +200,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.sock = filepath.Join(dir, "api.sock")
 	w.link = filepath.Join(dir, "link.sock")
 	w.ctlSock = filepath.Join(dir, "ctl.sock")
-	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"))
+	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +227,9 @@ func (w *World) start() {
 		Packages: w.Packages, Sink: &fakes.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
-		GatewayRuntime: &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
-		GatewayUnit:    GatewayUnit, PrivilegedServices: w.Opts.PrivilegedServices,
+		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
+		Gateway:            &machine.Gateway{Unit: GatewayUnit, Program: GatewayProgram, Config: GatewayConfig, AdminSocket: "/run/caddy/admin.sock", User: GatewayUser},
+		PrivilegedServices: w.Opts.PrivilegedServices,
 	})
 	if err != nil {
 		t.Fatal(err)

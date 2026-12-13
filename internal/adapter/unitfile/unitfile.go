@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
@@ -28,7 +29,7 @@ const DropIn = "50-airctl.conf"
 
 // baseMarker opens every base unit airctl writes; Remove deletes a unit
 // file only when it starts with it.
-const baseMarker = "# airctl base unit"
+const baseMarker = machine.BaseMarker
 
 // Base is the minimal base unit of a unit without a fragment of its own:
 // systemd does not load a unit that has drop-ins only (verified on the

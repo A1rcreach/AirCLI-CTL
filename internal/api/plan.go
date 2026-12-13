@@ -53,6 +53,10 @@ const (
 	IntentCredSeal         Intent = "cred.seal"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
 	IntentProxyApply       Intent = "proxy.apply"
+	IntentGatewayRegister  Intent = "gateway.register"
+	IntentGatewayBase      Intent = "gateway.base"
+	IntentGatewayDropin    Intent = "gateway.dropin"
+	IntentGatewayRestart   Intent = "gateway.restart"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -60,7 +64,8 @@ const (
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
-	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply}
+	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
+	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64

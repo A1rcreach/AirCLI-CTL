@@ -395,7 +395,7 @@ internal/
   app/{cert,identity}/                  L4.1：证书模块、身份解析（从 app/policy 拆出，§15）
   adapter/caddy/                        L3b：proxy.apply 的 Caddy 适配器（固定 admin 头、/adapt、/load）
   control/domain/gateway/               网关路由/上游/站点模型（CTL，refactor-plan 15.16）
-  control/app/gateway/                  CTL 网关模块：gateway_sites、渲染、proxy.apply / unit.restart 计划
+  control/app/gateway/                  CTL 网关模块：gateway_sites、渲染、gateway.install / proxy.apply / gateway.restart 计划
   control/adapter/caddy/                CTL 网关模块的站点块渲染（不含 admin、凭据）
   adapter/argon2id/                     L3b：口令哈希（§15）
   webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物

@@ -279,3 +279,6 @@ CTL 服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段�
 
 airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/system/airctl.socket`、`airctl.service`（`systemctl disable --now airctl.socket airctl.service` 后删除两个文件、`systemctl daemon-reload`），再执行 `airctl admin install` 写入 `airctld.socket`/`airctld.service`；之后 `airctl.service` 这个名字归 CTL 服务。
 
+### 7.11 网关改由 `airctl gateway install` 安装
+
+守护进程配置的 `gateway` 段新增 `program`（网关程序，默认 `/usr/bin/caddy`）和 `user`（运行账号，默认 `caddy`）；`admin_socket` 必须放在 `/run/<目录>/<socket>`（该目录由网关 unit 的 RuntimeDirectory 创建）。程序从 `/` 起的每一级目录和程序本身都必须 root 所有、组和其他人不可写，否则守护进程拒绝启动。升级后手工删掉以前自己写的网关 unit 文件（`/etc/systemd/system/gateway-caddy.service`，不是 airctl 底座时 install 会以 `AIR-CONFLICT` 拒绝），然后执行 `airctl gateway install --yes`，再 `airctl gateway apply --yes`（第一次 apply 启动网关）。`airctl gateway restart` 现在先返回回执再重启。

@@ -2,9 +2,14 @@
 // sites (host names, routes, upstreams) in ctl.db, renders them with the
 // console route (port.GatewayRenderer; Caddy is the one adapter) and
 // sends the result to the daemon as a plan (proxy.apply), which validates,
-// installs and loads it or rolls the previous configuration back. A
-// restart is a plan too (unit.restart over D-Bus, no undo). The gateway
-// holds no credential: the CTL service and the daemon authenticate.
+// installs and loads it or rolls the previous configuration back.
+// gateway.install is one plan too (gateway.register, gateway.base,
+// gateway.dropin): the daemon takes the unit, program, files and account
+// from its own configuration, the CTL contributes the hardening drop-in
+// only. A restart is the plan gateway.restart, receipt first: the daemon
+// commits it as the receipt and restarts over D-Bus after the reply. The
+// gateway holds no credential: the CTL service and the daemon
+// authenticate.
 package gateway
 
 import (
@@ -16,6 +21,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -73,6 +79,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
 		{Op: api.OpGatewayStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
 		{Op: api.OpGatewayRestart, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.restart},
+		{Op: api.OpGatewayInstall, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.install},
 	}
 }
 
@@ -182,7 +189,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: payload})
+	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentProxyApply, Target: target, Payload: payload})
 	if err != nil {
 		return nil, err
 	}
@@ -224,18 +231,35 @@ func (m *Module) status(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// restart restarts the gateway as a plan (unit.restart over D-Bus; no
-// undo). The CTL service's link to the daemon does not pass through the
-// gateway, so the reply follows the restart.
+// target is the target of every gateway step: the daemon decides what it
+// is from its configuration.
+const target = "gateway"
+
+// install sends gateway.install as one plan.
+func (m *Module) install(c *module.Call) (any, error) {
+	payload, err := json.Marshal(api.UnitDropin{Content: unit.GatewayDropIn()})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewayRegister, Target: target},
+		api.Step{Intent: api.IntentGatewayBase, Target: target}, api.Step{Intent: api.IntentGatewayDropin, Target: target, Payload: payload})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: st.OpID, Message: "gateway installed (run gateway apply to start it with the stored sites)"}, nil
+}
+
+// restart sends gateway.restart: the daemon commits it as the receipt and
+// restarts the gateway after its reply, since the console route itself
+// goes through the gateway.
 func (m *Module) restart(c *module.Call) (any, error) {
 	unit, err := m.unit(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentUnitRestart, Target: unit})
+	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewayRestart, Target: target})
 	if err != nil {
 		return nil, err
 	}
-	m.publish(c.Ctx, api.EventGatewayRestarted, unit)
-	return api.OpResult{OpID: st.OpID, Message: unit + " restarted"}, nil
+	return api.RestartReceipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"}, nil
 }

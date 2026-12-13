@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/observe"
@@ -67,7 +68,10 @@ type Deps struct {
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
 	Links map[string]port.LinkKeys
-	Creds port.Creds
+	// LinkCA is the daemon's link CA (nil: no link or remote CLI entry
+	// chooses mutual_tls).
+	LinkCA *linkca.CA
+	Creds  port.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
@@ -164,6 +168,7 @@ func Build(d Deps) (*App, error) {
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway))},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
+					&plan.LinkCA{CA: certAuthority(d.LinkCA)},
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway)), Privileged: d.PrivilegedServices},
@@ -176,7 +181,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				AptGet: d.AptGet, Links: d.Links,
+				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA),
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
@@ -378,4 +383,20 @@ func protected(units ...string) []string {
 		}
 	}
 	return out
+}
+
+// certAuthority and remoteCerts hand the link CA to its users as an
+// interface, nil when there is none.
+func certAuthority(ca *linkca.CA) plan.CertAuthority {
+	if ca == nil {
+		return nil
+	}
+	return ca
+}
+
+func remoteCerts(ca *linkca.CA) system.RemoteCerts {
+	if ca == nil {
+		return nil
+	}
+	return ca
 }

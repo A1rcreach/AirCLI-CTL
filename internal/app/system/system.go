@@ -59,6 +59,15 @@ type Module struct {
 	CTL CTLService
 	// Settings are the daemon's configured settings (read at start).
 	Settings api.DaemonSettings
+	// Remote is the link CA's record of remote CLI certificates (nil: no
+	// link CA).
+	Remote RemoteCerts
+}
+
+// RemoteCerts reads the link CA's remote CLI certificates (app/linkca).
+type RemoteCerts interface {
+	RemoteCerts() ([]api.RemoteCert, error)
+	VerifyRemote(serial, commonName string) (string, error)
 }
 
 // Ops is the module's operation table. apt installs cannot be
@@ -95,6 +104,8 @@ func (m *Module) Ops() []module.OpDef {
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Confirm: module.ConfirmUpstream, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
+		{Op: api.OpSystemRemoteCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteCerts},
+		{Op: api.OpSystemRemoteVerify, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
@@ -280,4 +291,34 @@ func (m *Module) daemonSettings(c *module.Call) (any, error) {
 		}
 	}
 	return res, nil
+}
+
+func (m *Module) remote() (RemoteCerts, error) {
+	if m.Remote == nil {
+		return nil, fault.New(fault.Unsupported, "no link CA: the remote CLI entry is not mutual_tls (remote_cli.trust)")
+	}
+	return m.Remote, nil
+}
+
+// remoteCerts is the record of remote CLI certificates (the CTL service's
+// cert module reads it).
+func (m *Module) remoteCerts(*module.Call) (any, error) {
+	r, err := m.remote()
+	if err != nil {
+		return nil, err
+	}
+	certs, err := r.RemoteCerts()
+	return api.RemoteCertsResult{Certs: certs}, err
+}
+
+// remoteVerify admits a presented remote CLI certificate (the CTL
+// service's remote entry asks for every connection).
+func (m *Module) remoteVerify(c *module.Call) (any, error) {
+	r, err := m.remote()
+	if err != nil {
+		return nil, err
+	}
+	p := c.Params.(*api.RemoteVerifyParams)
+	name, err := r.VerifyRemote(p.Serial, p.CommonName)
+	return api.RemoteVerifyResult{Name: name}, err
 }

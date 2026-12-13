@@ -286,3 +286,7 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 ### 7.12 CTL 链路可选双向 TLS（可选，无 schema 变更）
 
 要让 CTL 服务经非回环地址连到守护进程：守护进程配置 `web.link` 写 `{"mode":"tcp","listen":"<地址:端口>","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}`，CTL 服务配置 `daemon` 写 `{"mode":"tcp","addr":"<守护进程主机:端口>","trust":"mutual_tls","cert_file":"/etc/airctl/link.pem"}`（`cert_file` 不能同时写 `key_file`）。不需要手工生成任何东西：守护进程启动时在 `<state>/linkca/` 建链路 CA（私钥经 systemd-creds 封存），并把 CTL 的证书包写到 `cert_file`（root:<CTL 服务账号主组> 0640）。CTL 服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；轮换（`airctl system link rotate ctl`）后要重新复制。shared_secret 仍只能用回环地址。
+
+### 7.13 `remote_cli.trust` 必填；远程 CLI 可选双向 TLS（无 schema 变更）
+
+两份配置的 `remote_cli` 都要写 `"trust"`：沿用链路密钥就在守护进程配置写 `"trust":"shared_secret"`、CTL 配置也写 `"trust":"shared_secret"`（监听仍只能回环）。改用双向 TLS：守护进程配置 `"remote_cli":{"trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem"}`，CTL 配置 `"remote_cli":{"listen":"<地址:端口>","trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，去掉两边的 `key_file`，重启守护进程再重启 CTL 服务；入口的证书包由守护进程生成。每台远端主机：`airctl cert remote request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --link-key ~/.config/airctl/remote.key --link-cert remote.crt`（或 `AIRCTL_LINK_KEY`/`AIRCTL_LINK_CERT`）。旧的 `/etc/airctl/remote.key` 不再使用，可以删掉。

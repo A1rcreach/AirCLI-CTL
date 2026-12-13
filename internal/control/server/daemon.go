@@ -282,3 +282,17 @@ func (d *Daemon) AuthKeys(_ context.Context, user string) (api.StateAuthKeysResu
 	var out api.StateAuthKeysResult
 	return out, d.own(api.OpStateAuthKeys, api.UserParams{User: user}, &out)
 }
+
+// RemoteCerts reads the link CA's remote CLI certificates
+// (system.remote.certs).
+func (d *Daemon) RemoteCerts(_ context.Context) (api.RemoteCertsResult, error) {
+	var out api.RemoteCertsResult
+	return out, d.own(api.OpSystemRemoteCerts, api.Empty{}, &out)
+}
+
+// VerifyRemote asks the link CA whether a presented remote CLI
+// certificate is current (system.remote.verify); it returns its name.
+func (d *Daemon) VerifyRemote(_ context.Context, serial, commonName string) (string, error) {
+	var out api.RemoteVerifyResult
+	return out.Name, d.own(api.OpSystemRemoteVerify, api.RemoteVerifyParams{Serial: serial, CommonName: commonName}, &out)
+}

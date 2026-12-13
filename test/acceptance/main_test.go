@@ -97,7 +97,6 @@ func setup() {
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", gwUser)
 	must("chown", gwUser+":"+gwUser, gwDir)
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", linkUser)
-	writeLinkKey(nil, 1, 0o640)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakecaddy"), gwProgram)
 	// apt-get stand-in: records argv, fails for "failpkg".
 	if err := os.WriteFile(fakeApt, []byte("#!/bin/bash\necho \"$*\" >> "+aptLog+"\n[ \"${@: -1}\" != failpkg ]\n"), 0o755); err != nil {
@@ -108,9 +107,8 @@ func setup() {
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"gateway": map[string]any{"admin_socket": gwAdmin, "config": gwConfig, "program": gwProgram, "user": gwUser},
 		"web": map[string]any{"delegate_user": linkUser,
-			"link": map[string]any{"mode": "tcp", "listen": linkAddr, "trust": "shared_secret", "key_file": linkKey}}}
-	cfg["remote_cli"] = map[string]any{"key_file": remoteKey}
-	writeRemoteKey()
+			"link": map[string]any{"mode": "tcp", "listen": linkListen, "trust": "mutual_tls", "cert_file": linkBundle}}}
+	cfg["remote_cli"] = map[string]any{"trust": "mutual_tls", "cert_file": remoteBundle}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o600); err != nil {
 		panic(err)
@@ -142,6 +140,8 @@ func setup() {
 	// the gateway: its base unit runs gateway.program (airctl-fakecaddy);
 	// the first gateway apply starts it
 	fmt.Print(must(a, "gateway", "install", "--yes"))
+	// the remote user's certificate for the remote CLI entry
+	issueRemoteCert(remoteCertName, remoteClientKey, remoteClientCert)
 }
 
 // rulesFile writes a role's rules (JSON) to a file for --rules.

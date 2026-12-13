@@ -98,12 +98,13 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the CTL service's "+apiclient.CTLSocket+"; root's machine-side requests: the daemon's "+apiclient.DefaultSocket+")")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
 	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote CTL service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
-	root.PersistentFlags().StringVar(&e.remote.keyFile, "link-key", os.Getenv("AIRCTL_LINK_KEY"), "link key file admitting --remote connections (default AIRCTL_LINK_KEY; yours, mode 0600)")
+	root.PersistentFlags().StringVar(&e.remote.keyFile, "link-key", os.Getenv("AIRCTL_LINK_KEY"), "--remote credential (default AIRCTL_LINK_KEY; yours, mode 0600): the shared link key file, or with --link-cert your private key")
+	root.PersistentFlags().StringVar(&e.remote.certFile, "link-cert", os.Getenv("AIRCTL_LINK_CERT"), "your remote CLI certificate (from cert remote issue; default AIRCTL_LINK_CERT): connect with mutual TLS")
 	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
 		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.accountCmd(), e.oidcCmd()), e.status(), e.health(), e.events(),
-		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.systemCmd(),
+		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.certCmd(), e.systemCmd(),
 		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(),
 	)
 	return root

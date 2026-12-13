@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -12,19 +14,23 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 	"github.com/spf13/cobra"
 )
 
 // ViaRemote is the channel of a remote CLI's requests.
 const ViaRemote = "cli-remote"
 
-// remote is how this CLI reaches a daemon on another host: the daemon's
-// remote CLI listener (reached through an SSH tunnel; loopback only on
-// the daemon), the link key file that admits the connection (owned by
-// the caller, mode 0600) and the file holding the session token of the
-// account signed in with "identity login".
+// remote is how this CLI reaches a CTL service on another host: its
+// remote CLI entry, the credential that admits the connection and the
+// file holding the session token of the account signed in with "identity
+// login". The credential is the shared link key file (the entry is on
+// loopback, reached through an SSH tunnel) or, with certFile, mutual TLS:
+// the certificate the link CA issued (certificate, then CA certificate)
+// and the private key that never left this host. Key files are the
+// caller's, mode 0600.
 type remote struct {
-	addr, keyFile, sessionFile string
+	addr, keyFile, certFile, sessionFile string
 }
 
 func (r remote) on() bool { return r.addr != "" }
@@ -37,11 +43,14 @@ func defaultSessionFile() string {
 	return ""
 }
 
-// dial connects to the remote listener and presents the current version
-// of the link key in the first frame.
+// dial connects to the remote entry: mutual TLS with a certificate, or
+// the current version of the link key in the first frame.
 func (r remote) dial() (*apiclient.Client, error) {
 	if r.keyFile == "" {
 		return nil, usagef("--remote needs --link-key (or AIRCTL_LINK_KEY)")
+	}
+	if r.certFile != "" {
+		return r.dialTLS()
 	}
 	// the client only presents the current version: the grace period
 	// (the only use of the clock) is the daemon's
@@ -167,4 +176,30 @@ func (e *env) logout() *cobra.Command {
 			fmt.Fprintln(e.out, "signed out")
 			return nil
 		}}
+}
+
+// dialTLS connects with mutual TLS 1.3 and verifies the entry by its
+// name (api.RemoteServerName) against the CA in the certificate file.
+func (r remote) dialTLS() (*apiclient.Client, error) {
+	der, err := readOwnKey(r.keyFile)
+	if err != nil {
+		return nil, err
+	}
+	certs, err := os.ReadFile(r.certFile)
+	if err != nil {
+		clear(der)
+		return nil, err
+	}
+	bundle := append(certs, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})...)
+	clear(der)
+	cfg, err := tlsbundle.ClientConfig(bundle, api.RemoteServerName)
+	clear(bundle)
+	if err != nil {
+		return nil, fmt.Errorf("--link-cert %s with --link-key: %w", r.certFile, err)
+	}
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", r.addr, cfg)
+	if err != nil {
+		return nil, &apiclient.UnavailableError{Err: err}
+	}
+	return apiclient.Wrap(c), nil
 }

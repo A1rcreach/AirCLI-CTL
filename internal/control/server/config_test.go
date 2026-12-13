@@ -35,19 +35,31 @@ func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
 	}
 }
 
-// The remote CLI listener is loopback only until mutual TLS arrives:
-// remote hosts reach it through an SSH tunnel.
-func TestRemoteListenLoopbackOnly(t *testing.T) {
-	cfg := func(listen string) string {
-		return `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"remote_cli":{"listen":"` + listen + `","key_file":"/etc/airctl/remote.key","session_ttl_seconds":3600}}`
+// The remote CLI listener: the shared secret is for loopback only
+// (remote hosts reach it through an SSH tunnel); mutual TLS listens on
+// any address, with the entry's server bundle and no key file.
+func TestRemoteListen(t *testing.T) {
+	cfg := func(remote string) string {
+		return `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"remote_cli":{` + remote + `,"session_ttl_seconds":3600}}`
 	}
-	for _, ok := range []string{"127.0.0.1:7444", "[::1]:7444"} {
-		if _, err := Parse([]byte(cfg(ok))); err != nil {
+	secret := func(listen string) string {
+		return cfg(`"listen":"` + listen + `","trust":"shared_secret","key_file":"/etc/airctl/remote.key"`)
+	}
+	mtls := func(listen string) string {
+		return cfg(`"listen":"` + listen + `","trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem"`)
+	}
+	for _, ok := range []string{secret("127.0.0.1:7444"), secret("[::1]:7444"), mtls("0.0.0.0:7444"), mtls("[::]:7444"), mtls("192.0.2.10:7444"), mtls(":7444")} {
+		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("%s refused: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"0.0.0.0:7444", "[::]:7444", "192.0.2.10:7444", "ctl.example:7444", ":7444"} {
-		if _, err := Parse([]byte(cfg(bad))); err == nil {
+	for _, bad := range []string{secret("0.0.0.0:7444"), secret("[::]:7444"), secret("192.0.2.10:7444"), secret("ctl.example:7444"), secret(":7444"),
+		mtls("192.0.2.10"), mtls("ctl.example:7444"), mtls("0.0.0.0:0"),
+		cfg(`"listen":"0.0.0.0:7444","trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem","key_file":"/etc/airctl/remote.key"`),
+		cfg(`"listen":"127.0.0.1:7444","trust":"shared_secret","key_file":"/etc/airctl/remote.key","cert_file":"/etc/airctl/remote.pem"`),
+		cfg(`"listen":"127.0.0.1:7444","key_file":"/etc/airctl/remote.key"`),
+		cfg(`"listen":"0.0.0.0:7444","trust":"mutual_tls","cert_file":"remote.pem"`)} {
+		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
 	}

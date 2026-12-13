@@ -97,7 +97,7 @@ func ctlServiceCmd() *cobra.Command {
 					log.Error("local socket", "err", err)
 				}
 			}()
-			if err := serveRemote(ctx, cfg, ctl, log); err != nil {
+			if err := serveRemote(ctx, cfg, ctl, daemon, log); err != nil {
 				return err
 			}
 			l, err := ctlserver.Listen(cfg.Listen)

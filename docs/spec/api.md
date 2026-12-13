@@ -78,6 +78,8 @@
 | `system.health` | public-read |  | `{}` |
 | `system.link.rotate` | admin-only | 写（journal） | `{link}` |
 | `system.link.status` | admin-only |  | `{link}` |
+| `system.remote.certs` | link-only |  | `{}` |
+| `system.remote.verify` | link-only |  | `{serial, common_name}` |
 <!-- ops:end -->
 
 另有两个守护进程内部操作只对 CTL 服务链路开放、不进上表：`access.describe`（返回某个守护进程操作的类别与资源，供 CTL 授权）、`access.classes`（列出全部守护进程操作的类别，供 CTL 校验策略授权）。
@@ -91,6 +93,9 @@
 |---|---|---|---|
 | `audit.authz.list` | admin-only |  | `{limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
+| `cert.remote.issue` | admin-only | 写 | `{name, csr}` |
+| `cert.remote.list` | admin-only |  | `{}` |
+| `cert.remote.revoke` | admin-only | 写 | `{name}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
 | `gateway.install` | admin-only | 写 | `{}` |
 | `gateway.restart` | admin-only | 写 | `{}` |

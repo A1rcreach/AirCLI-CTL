@@ -80,7 +80,7 @@ var Layers = []Layer{
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
-	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/keyring"}},
+	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/keyring", "internal/primitive/tlsbundle"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},

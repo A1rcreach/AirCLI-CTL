@@ -66,7 +66,7 @@ type app struct {
 	units  *systemdbus.Manager
 	db     *sqlite.DB
 	link   *linkEnd
-	remote *linkkey.Keys
+	remote *remoteEnd
 }
 
 func wire(cfg install.Config, log *slog.Logger) (*app, error) {
@@ -76,6 +76,13 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	allowed := []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}
 	if cfg.Gateway != nil {
 		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
+	}
+	// the bundles the link CA issues: exactly these files under /etc/airctl
+	if w := cfg.Web; w != nil && w.Link.CertFile != "" {
+		allowed = append(allowed, w.Link.CertFile)
+	}
+	if r := cfg.RemoteCLI; r != nil && r.CertFile != "" {
+		allowed = append(allowed, r.CertFile)
 	}
 	fs := &file.Root{Allowed: allowed}
 	for _, d := range []string{l.OpBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
@@ -126,11 +133,16 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
 	}
 	// the watch lives as long as the process
-	link, err := linkKeys(context.Background(), cfg, fs, creds, l, gen, log)
+	ca, err := openCA(context.Background(), cfg, fs, creds, l, gen)
 	if err != nil {
 		return nil, err
 	}
-	remote, err := remoteKeys(context.Background(), cfg, gen, log)
+	deps.LinkCA = ca
+	link, err := linkKeys(context.Background(), cfg, ca, gen, log)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := remoteKeys(context.Background(), cfg, ca, gen, log)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +151,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		deps.Links[api.LinkCTL] = link.keys
 	}
 	if remote != nil {
-		deps.Links[api.LinkRemote] = remote
+		deps.Links[api.LinkRemote] = remote.keys
 	}
 	if g := cfg.Gateway; g != nil {
 		if err := install.CheckGatewayProgram(fs, g.Program); err != nil {
@@ -273,7 +285,7 @@ type linkEnd struct {
 // the daemon's link CA (<state>/linkca) issues the CTL service's bundle
 // (root:<CTL group> 0640) when it has none or it nears expiry, and admits
 // by the TLS handshake.
-func linkKeys(ctx context.Context, cfg install.Config, fs port.Files, creds port.Creds, l layout.Layout, ids port.IDs, log *slog.Logger) (*linkEnd, error) {
+func linkKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.IDs, log *slog.Logger) (*linkEnd, error) {
 	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
 		return nil, nil
 	}
@@ -283,10 +295,6 @@ func linkKeys(ctx context.Context, cfg install.Config, fs port.Files, creds port
 	}
 	peer := access.Peer{UID: u.UID, GID: u.GID}
 	if cfg.Web.Link.Trust == install.TrustMutualTLS {
-		ca := &linkca.CA{Creds: creds, Files: fs, Clock: clock.System{}, IDs: ids, Dir: l.LinkCA()}
-		if err := ca.Open(ctx); err != nil {
-			return nil, fmt.Errorf("link CA: %w", err)
-		}
 		link := &linkca.Link{CA: ca, Name: api.LinkCTL, File: cfg.Web.Link.CertFile, GID: int(u.GID)}
 		if err := link.Ensure(); err != nil {
 			return nil, fmt.Errorf("web.link.cert_file: %w", err)
@@ -304,12 +312,36 @@ func linkKeys(ctx context.Context, cfg install.Config, fs port.Files, creds port
 		admit: daemon.SharedSecretAdmission{Keys: ring, Peer: peer, Clock: clock.System{}}, run: func(context.Context) {}}, nil
 }
 
-// remoteKeys opens the remote CLI entry's link key when remote_cli is
-// configured: root:<CTL service group>, mode 0640 at most (the CTL
-// service, which runs the entry, reads it). The daemon keeps it like the
-// CTL link's key: the same status and rotation (system.link.* with link
-// "remote").
-func remoteKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog.Logger) (*linkkey.Keys, error) {
+// openCA opens the daemon's link CA (<state>/linkca) when a link or the
+// remote CLI entry chooses mutual_tls (nil otherwise).
+func openCA(ctx context.Context, cfg install.Config, fs port.Files, creds port.Creds, l layout.Layout, ids port.IDs) (*linkca.CA, error) {
+	mtls := cfg.Web != nil && cfg.Web.Link.Mode == install.LinkTCP && cfg.Web.Link.Trust == install.TrustMutualTLS
+	if r := cfg.RemoteCLI; r != nil && r.Trust == install.TrustMutualTLS {
+		mtls = true
+	}
+	if !mtls {
+		return nil, nil
+	}
+	ca := &linkca.CA{Creds: creds, Files: fs, Clock: clock.System{}, IDs: ids, Dir: l.LinkCA()}
+	if err := ca.Open(ctx); err != nil {
+		return nil, fmt.Errorf("link CA: %w", err)
+	}
+	return ca, nil
+}
+
+// remoteEnd is the remote CLI entry's credential as the daemon keeps it.
+type remoteEnd struct {
+	keys port.LinkKeys
+	run  func(ctx context.Context)
+}
+
+// remoteKeys opens the remote CLI entry's credential when remote_cli is
+// configured, root:<CTL service group>, mode 0640 at most (the CTL
+// service, which runs the entry, reads it): the link key file
+// (shared_secret), or the entry's server bundle the link CA issues and
+// renews (mutual_tls). The daemon keeps it like the CTL link's: the same
+// status and rotation (system.link.* with link "remote").
+func remoteKeys(ctx context.Context, cfg install.Config, ca *linkca.CA, ids port.IDs, log *slog.Logger) (*remoteEnd, error) {
 	if cfg.RemoteCLI == nil {
 		return nil, nil
 	}
@@ -317,11 +349,20 @@ func remoteKeys(ctx context.Context, cfg install.Config, ids port.IDs, log *slog
 	if err != nil {
 		return nil, fmt.Errorf("web.delegate_user: %w", err)
 	}
+	if cfg.RemoteCLI.Trust == install.TrustMutualTLS {
+		link := &linkca.Link{CA: ca, Name: api.LinkRemote, File: cfg.RemoteCLI.CertFile, GID: int(u.GID), Server: true, ServerName: api.RemoteServerName}
+		if err := link.Ensure(); err != nil {
+			return nil, fmt.Errorf("remote_cli.cert_file: %w", err)
+		}
+		return &remoteEnd{keys: link, run: func(ctx context.Context) {
+			link.Renewals(ctx, func(err error) { log.Error("remote CLI entry certificate renewal", "err", err) })
+		}}, nil
+	}
 	ring, err := openKeys(ctx, cfg.RemoteCLI.KeyFile, u.GID, linkKeyMode, log)
 	if err != nil {
 		return nil, fmt.Errorf("remote_cli.key_file: %w", err)
 	}
-	return &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids}, nil
+	return &remoteEnd{keys: &linkkey.Keys{Ring: ring, Path: cfg.RemoteCLI.KeyFile, UID: 0, GID: int(u.GID), Mode: linkKeyMode, IDs: ids}, run: func(context.Context) {}}, nil
 }
 
 // linkKeyMode is the widest mode a link key file (the CTL link's, the
@@ -350,6 +391,9 @@ func openKeys(ctx context.Context, path string, gid uint32, mode fs.FileMode, lo
 // shared secret, any address with mutual TLS), every connection admitted
 // by the link's strategy and counted as the CTL service.
 func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+	if a.remote != nil {
+		go a.remote.run(ctx)
+	}
 	if a.link == nil {
 		return nil
 	}

@@ -449,7 +449,7 @@
 | 6 | 两档确认只用于网页，CLI 统一 y/N（`fc4b936`） | **用户当场确认** | [7.2](#d7) | `T-71`、`T-72` |
 | 7 | OIDC 签名只支持 EdDSA（`78dc737`） | **改为** EdDSA / ES256 / RS256 | [4.1](#d4-1) | `T-40` |
 | 8 | 旧签名密钥验证 10 分钟（硬编码） | **改为**可配：默认 10 分钟，最小 1 分钟，热生效 | [4.2](#d4-2) | `T-41` |
-| 9 | 远程 CLI 只监听回环，跨机器走 SSH 隧道（`fc4b936`） | **沿用**；证书模块双向 TLS 落地后再开放跨网络 | [1](#d1)、[8.1](#d8) | `T-09`、`T-82` |
+| 9 | 远程 CLI 只监听回环，跨机器走 SSH 隧道（`fc4b936`） | **已放开**：`remote_cli.trust` 为 mutual_tls 时任意地址（远端自带私钥与证书请求，链路 CA 签发，CTL 经守护进程查吊销）；shared_secret 仍只回环 | [1](#d1)、[8.1](#d8) | `T-09`、`T-82` |
 | 10 | TOTP 密钥只靠数据库文件权限保护，5 次锁 15 分钟（`fe17636`） | **改为** systemd-creds 体系加密（4.3），锁定规则可配，提示模糊 | [4.4](#d4-4) | `T-50`～`T-52` |
 | 11 | 原生服务给最小底座 unit（`48d30ce`） | **纳入** systemd 三统一 | [6.1](#d6) | `T-60` |
 | 12 | 卸载收编服务总是重启（`48d30ce`、`5d10c47`） | **改为**勾选式确认是否重启 | [7.1](#d7) | `T-70` |
@@ -619,6 +619,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-80` 链路 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` | 已完成（见 modules.md“链路 CA”） |
+| `T-80b` 远程 CLI 双向 TLS | D-13、条目 9 | `control/app/cert`（`cert.remote.*`）、意图 `linkca.issue`/`linkca.revoke`、守护进程 `system.remote.certs`/`system.remote.verify`、`server.TLSAdmission`、CLI `--link-cert` 与 `cert remote request` | 远程 CLI “只能回环”的校验（mutual_tls 下） | `TestCertRemoteIssueRevoke`、`TestRemoteEntryMutualTLS`；harness：CTL 链路与远程 CLI 全走双向 TLS，崩溃帧覆盖两个新意图 | 已完成 |
 | `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs` | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒 |
 | `T-82` 证书落盘与 Caddy 重载 | D-13、条目 9 | 意图 `cred.seal`（inline 来源，本任务与 secret 批次谁先用谁实现，见 [15.12](#t-credseal)）、`file.put`、`unit.dropin.apply`、`proxy.apply` 的组合 | — | harness：导入证书后 Caddy 经管理接口热加载、站点可 TLS 访问；双向 TLS 落地后远程 CLI 与链路可配置非回环监听 |
 

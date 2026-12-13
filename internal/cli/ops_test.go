@@ -18,8 +18,15 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateHost: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpAccessDescribe: true,
 	// the CTL service asks these over the link (no user command)
 	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true,
+	// the CTL service's cert module reads the link CA's record, and its
+	// remote CLI entry checks every client certificate
+	api.OpSystemRemoteCerts: true, api.OpSystemRemoteVerify: true,
 	// the CTL service asks for the promotion after resealing at its start
 	api.OpSystemCTLRekeyPromote: true}
+
+// localCommands run on this host alone, without an operation: the
+// remote host makes its key and certificate request.
+var localCommands = map[string]bool{"cert remote request": true}
 
 // opOf maps a command path to its operation name: the path joined by ".",
 // "-" written "_", and top-level commands under "system.".
@@ -41,6 +48,9 @@ func TestCommandsMatchOperations(t *testing.T) {
 			p := append(append([]string{}, path...), k.Name())
 			if k.HasSubCommands() {
 				walk(k, p)
+				continue
+			}
+			if localCommands[strings.Join(p, " ")] {
 				continue
 			}
 			op := opOf(p)

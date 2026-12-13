@@ -53,14 +53,19 @@ type Config struct {
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
 }
 
-// RemoteCLIConfig is the remote CLI entry: a loopback TCP listener
-// (remote hosts reach it through an SSH tunnel), the link key file that
-// admits a connection (root:<CTL group>, at most 0640; the remote user
-// keeps a copy of their own) and the lifetime of a session opened with
-// "identity login --remote".
+// RemoteCLIConfig is the remote CLI entry, by trust: shared_secret, a
+// loopback TCP listener (remote hosts reach it through an SSH tunnel) and
+// the link key file that admits a connection (root:<CTL group>, at most
+// 0640; the remote user keeps a copy of their own); mutual_tls, a
+// listener on any address and the entry's server bundle the daemon's
+// link CA issues (cert_file), admitting a remote certificate the link CA
+// signed and has not revoked (the daemon checks every connection). Both
+// carry the lifetime of a session opened with "identity login --remote".
 type RemoteCLIConfig struct {
 	Listen     string `json:"listen"`
-	KeyFile    string `json:"key_file"`
+	Trust      string `json:"trust"`
+	KeyFile    string `json:"key_file,omitempty"`
+	CertFile   string `json:"cert_file,omitempty"`
 	SessionTTL int    `json:"session_ttl_seconds"`
 }
 
@@ -237,11 +242,29 @@ func (c Config) Validate() error {
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
-		if !loopback(r.Listen) {
-			bad("remote_cli.listen", "want a loopback address:port")
-		}
-		if !absPath(r.KeyFile) {
-			bad("remote_cli.key_file", "want an absolute clean path")
+		switch r.Trust {
+		case TrustSharedSecret:
+			if !loopback(r.Listen) {
+				bad("remote_cli.listen", "want a loopback address:port (mutual_tls for others)")
+			}
+			if !absPath(r.KeyFile) {
+				bad("remote_cli.key_file", "want an absolute clean path")
+			}
+			if r.CertFile != "" {
+				bad("remote_cli.cert_file", "set only with mutual_tls")
+			}
+		case TrustMutualTLS:
+			if h, p, err := net.SplitHostPort(r.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
+				bad("remote_cli.listen", "want address:port")
+			}
+			if !absPath(r.CertFile) {
+				bad("remote_cli.cert_file", "want an absolute clean path")
+			}
+			if r.KeyFile != "" {
+				bad("remote_cli.key_file", "set only with shared_secret")
+			}
+		default:
+			bad("remote_cli.trust", "required: shared_secret or mutual_tls")
 		}
 		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
 			bad("remote_cli.session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", r.SessionTTL))

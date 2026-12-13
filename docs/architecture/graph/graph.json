@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 9,
-      "loc": 3709
+      "loc": 3721
     },
     {
       "level": 0,
@@ -26,7 +26,7 @@
       ],
       "z": 0,
       "packages": 7,
-      "loc": 3392
+      "loc": 3477
     },
     {
       "level": 1,
@@ -60,7 +60,7 @@
       ],
       "z": 270,
       "packages": 39,
-      "loc": 7752
+      "loc": 7775
     },
     {
       "level": 4,
@@ -76,8 +76,8 @@
         "控制面 L4.3 装配"
       ],
       "z": 360,
-      "packages": 36,
-      "loc": 16907
+      "packages": 37,
+      "loc": 17399
     },
     {
       "level": 5,
@@ -98,7 +98,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3555
+      "loc": 3849
     },
     {
       "level": 7,
@@ -108,7 +108,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 979
+      "loc": 1025
     }
   ],
   "nodes": [
@@ -120,8 +120,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 834,
-      "testLoc": 272,
+      "loc": 880,
+      "testLoc": 374,
       "files": [
         {
           "name": "admin.go",
@@ -129,7 +129,7 @@
         },
         {
           "name": "control.go",
-          "loc": 155
+          "loc": 164
         },
         {
           "name": "credexec.go",
@@ -141,7 +141,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 376
+          "loc": 413
         },
         {
           "name": "local.go",
@@ -708,7 +708,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2598,
+      "loc": 2683,
       "testLoc": 135,
       "files": [
         {
@@ -741,15 +741,19 @@
         },
         {
           "name": "ops.go",
-          "loc": 1321
+          "loc": 1327
         },
         {
           "name": "plan.go",
-          "loc": 402
+          "loc": 404
         },
         {
           "name": "plane.go",
           "loc": 21
+        },
+        {
+          "name": "remotecert.go",
+          "loc": 77
         },
         {
           "name": "settings.go",
@@ -761,7 +765,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 39,
+      "importedBy": 40,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -806,8 +810,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 152.9,
-      "y": 64.6,
+      "x": 156.6,
+      "y": 66.2,
       "z": 372
     },
     {
@@ -835,8 +839,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 204.8,
-      "y": 210.9,
+      "x": 210.4,
+      "y": 216.6,
       "z": 384
     },
     {
@@ -873,12 +877,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 854,
-      "testLoc": 313,
+      "loc": 876,
+      "testLoc": 338,
       "files": [
         {
           "name": "config.go",
-          "loc": 370
+          "loc": 392
         },
         {
           "name": "errors.go",
@@ -895,8 +899,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 100.1,
-      "y": 132.4,
+      "x": 102.5,
+      "y": 135.6,
       "z": 372
     },
     {
@@ -941,22 +945,22 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the daemon's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the daemon's server certificate.",
-      "loc": 372,
+      "loc": 543,
       "testLoc": 0,
       "files": [
         {
           "name": "link.go",
-          "loc": 66
+          "loc": 71
         },
         {
           "name": "linkca.go",
-          "loc": 306
+          "loc": 472
         }
       ],
       "imports": 3,
-      "importedBy": 1,
-      "x": 20.5,
-      "y": 164.7,
+      "importedBy": 3,
+      "x": 21,
+      "y": 168.7,
       "z": 372
     },
     {
@@ -1027,8 +1031,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -64.6,
-      "y": 152.9,
+      "x": -66.2,
+      "y": 156.6,
       "z": 372
     },
     {
@@ -1053,8 +1057,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": -132.4,
-      "y": 100.1,
+      "x": -135.6,
+      "y": 102.5,
       "z": 372
     },
     {
@@ -1075,8 +1079,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -164.7,
-      "y": 20.5,
+      "x": -168.7,
+      "y": 21,
       "z": 372
     },
     {
@@ -1097,8 +1101,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -152.9,
-      "y": -64.6,
+      "x": -156.6,
+      "y": -66.2,
       "z": 372
     },
     {
@@ -1109,7 +1113,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2235,
+      "loc": 2345,
       "testLoc": 0,
       "files": [
         {
@@ -1133,6 +1137,10 @@
           "loc": 241
         },
         {
+          "name": "linkca.go",
+          "loc": 110
+        },
+        {
           "name": "plan.go",
           "loc": 221
         },
@@ -1151,8 +1159,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -100.1,
-      "y": -132.4,
+      "x": -102.5,
+      "y": -135.6,
       "z": 372
     },
     {
@@ -1173,8 +1181,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -20.5,
-      "y": -164.7,
+      "x": -21,
+      "y": -168.7,
       "z": 372
     },
     {
@@ -1195,8 +1203,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 64.6,
-      "y": -152.9,
+      "x": 66.2,
+      "y": -156.6,
       "z": 372
     },
     {
@@ -1207,7 +1215,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 490,
+      "loc": 531,
       "testLoc": 0,
       "files": [
         {
@@ -1220,13 +1228,13 @@
         },
         {
           "name": "system.go",
-          "loc": 283
+          "loc": 324
         }
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 132.4,
-      "y": -100.1,
+      "x": 135.6,
+      "y": -102.5,
       "z": 372
     },
     {
@@ -1237,7 +1245,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 585,
+      "loc": 606,
       "testLoc": 258,
       "files": [
         {
@@ -1250,10 +1258,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 381
+          "loc": 402
         }
       ],
-      "imports": 19,
+      "imports": 20,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -1319,9 +1327,13 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2192,
-      "testLoc": 124,
+      "loc": 2373,
+      "testLoc": 134,
       "files": [
+        {
+          "name": "cert.go",
+          "loc": 145
+        },
         {
           "name": "commands.go",
           "loc": 837
@@ -1344,11 +1356,11 @@
         },
         {
           "name": "remote.go",
-          "loc": 170
+          "loc": 205
         },
         {
           "name": "root.go",
-          "loc": 295
+          "loc": 296
         },
         {
           "name": "secret.go",
@@ -1363,7 +1375,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
       "x": 70,
       "y": 29.6,
@@ -1577,8 +1589,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 254.7,
-      "y": -20.5,
+      "x": 262.7,
+      "y": -21,
       "z": 372
     },
     {
@@ -1603,8 +1615,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": 250.3,
-      "y": 7.3,
+      "x": 258.5,
+      "y": 6.7,
       "z": 372
     },
     {
@@ -1625,8 +1637,30 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 237.5,
-      "y": 32.4,
+      "x": 246.4,
+      "y": 32,
+      "z": 372
+    },
+    {
+      "id": "internal/control/app/cert",
+      "layer": "控制面 L4.1 用例",
+      "level": 4,
+      "sub": 1,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package cert is the CTL service's certificate module.",
+      "loc": 124,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "cert.go",
+          "loc": 124
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": 227.3,
+      "y": 52.5,
       "z": 372
     },
     {
@@ -1651,8 +1685,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 217.6,
-      "y": 52.3,
+      "x": 203,
+      "y": 66.5,
       "z": 384
     },
     {
@@ -1673,8 +1707,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 192.5,
-      "y": 65.1,
+      "x": 175.7,
+      "y": 72.8,
       "z": 372
     },
     {
@@ -1695,8 +1729,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 164.7,
-      "y": 69.5,
+      "x": 147.8,
+      "y": 70.7,
       "z": 372
     },
     {
@@ -1717,8 +1751,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 136.9,
-      "y": 65.1,
+      "x": 121.7,
+      "y": 60.4,
       "z": 372
     },
     {
@@ -1751,8 +1785,8 @@
       ],
       "imports": 9,
       "importedBy": 3,
-      "x": 111.8,
-      "y": 52.3,
+      "x": 99.8,
+      "y": 43,
       "z": 372
     },
     {
@@ -1773,8 +1807,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 91.9,
-      "y": 32.4,
+      "x": 84,
+      "y": 19.8,
       "z": 372
     },
     {
@@ -1802,9 +1836,9 @@
         }
       ],
       "imports": 4,
-      "importedBy": 20,
-      "x": 79.1,
-      "y": 7.3,
+      "importedBy": 21,
+      "x": 75.8,
+      "y": -6.9,
       "z": 360
     },
     {
@@ -1825,8 +1859,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 74.7,
-      "y": -20.5,
+      "x": 75.8,
+      "y": -35,
       "z": 372
     },
     {
@@ -1847,8 +1881,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 79.1,
-      "y": -48.3,
+      "x": 84,
+      "y": -61.7,
       "z": 372
     },
     {
@@ -1869,8 +1903,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 91.9,
-      "y": -73.4,
+      "x": 99.8,
+      "y": -84.9,
       "z": 372
     },
     {
@@ -1915,8 +1949,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 111.8,
-      "y": -93.3,
+      "x": 121.7,
+      "y": -102.4,
       "z": 372
     },
     {
@@ -1945,8 +1979,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 136.9,
-      "y": -106.1,
+      "x": 147.8,
+      "y": -112.6,
       "z": 372
     },
     {
@@ -1991,8 +2025,8 @@
       ],
       "imports": 9,
       "importedBy": 1,
-      "x": 164.7,
-      "y": -110.5,
+      "x": 175.7,
+      "y": -114.7,
       "z": 372
     },
     {
@@ -2013,8 +2047,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 192.5,
-      "y": -106.1,
+      "x": 203,
+      "y": -108.5,
       "z": 372
     },
     {
@@ -2035,8 +2069,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 217.6,
-      "y": -93.3,
+      "x": 227.3,
+      "y": -94.5,
       "z": 372
     },
     {
@@ -2065,8 +2099,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 237.5,
-      "y": -73.4,
+      "x": 246.4,
+      "y": -73.9,
       "z": 372
     },
     {
@@ -2077,12 +2111,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 318,
+      "loc": 321,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 220
+          "loc": 223
         },
         {
           "name": "classes.go",
@@ -2097,10 +2131,10 @@
           "loc": 34
         }
       ],
-      "imports": 23,
+      "imports": 24,
       "importedBy": 2,
-      "x": 250.3,
-      "y": -48.3,
+      "x": 258.5,
+      "y": -48.7,
       "z": 396
     },
     {
@@ -2246,7 +2280,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 22,
+      "importedBy": 23,
       "x": 30.8,
       "y": 63.3,
       "z": 102
@@ -2497,16 +2531,16 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1218,
-      "testLoc": 461,
+      "loc": 1331,
+      "testLoc": 474,
       "files": [
         {
           "name": "config.go",
-          "loc": 255
+          "loc": 278
         },
         {
           "name": "daemon.go",
-          "loc": 284
+          "loc": 298
         },
         {
           "name": "link.go",
@@ -2522,7 +2556,7 @@
         },
         {
           "name": "remote.go",
-          "loc": 120
+          "loc": 196
         },
         {
           "name": "server.go",
@@ -2789,7 +2823,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 49,
+      "importedBy": 50,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3152,17 +3186,17 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package tlsbundle reads a mutual TLS link's client bundle: PEM with the client certificate, its private key and the CA certificate, in that order (written by the daemon's link CA in one atomic write).",
-      "loc": 53,
+      "doc": "Package tlsbundle reads a mutual TLS bundle: PEM with a certificate (a link's client, or the remote CLI entry's server), its private key and the CA certificate (written by the daemon's link CA in one atomic write).",
+      "loc": 76,
       "testLoc": 0,
       "files": [
         {
           "name": "tlsbundle.go",
-          "loc": 53
+          "loc": 76
         }
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 40.5,
       "y": -29.4,
       "z": 270
@@ -3368,15 +3402,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 546,
-      "testLoc": 4796,
+      "loc": 558,
+      "testLoc": 4886,
       "files": [
         {
           "name": "world.go",
-          "loc": 546
+          "loc": 558
         }
       ],
-      "imports": 32,
+      "imports": 33,
       "importedBy": 0,
       "x": 17,
       "y": 34.6,
@@ -4330,6 +4364,10 @@
     },
     {
       "from": "internal/app/wiring",
+      "to": "internal/app/linkca"
+    },
+    {
+      "from": "internal/app/wiring",
       "to": "internal/app/module"
     },
     {
@@ -4403,6 +4441,10 @@
     {
       "from": "internal/cli",
       "to": "internal/primitive/keyring"
+    },
+    {
+      "from": "internal/cli",
+      "to": "internal/primitive/tlsbundle"
     },
     {
       "from": "internal/control/adapter/argon2id",
@@ -4550,6 +4592,22 @@
     },
     {
       "from": "internal/control/app/authz",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/cert",
       "to": "internal/fault"
     },
     {
@@ -4970,6 +5028,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/cert"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/dispatch"
     },
     {
@@ -5338,6 +5400,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/app/linkca"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/app/wiring"
     },
     {
@@ -5434,10 +5500,10 @@
     }
   ],
   "stats": {
-    "packages": 119,
-    "loc": 42710,
-    "testLoc": 14195,
-    "edges": 499,
+    "packages": 120,
+    "loc": 43662,
+    "testLoc": 14435,
+    "edges": 507,
     "violations": 0,
     "unassigned": 0
   }

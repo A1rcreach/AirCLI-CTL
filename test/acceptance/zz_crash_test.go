@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,7 +23,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -43,8 +43,8 @@ type crashCase struct {
 	check func(t *testing.T, committed bool)
 }
 
-// linkFrom is the key version before a crashed rotation.
-var linkFrom int
+// linkFrom is the CTL link's bundle before a crashed rotation.
+var linkFrom []byte
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
 
@@ -140,6 +140,8 @@ var crashFrames = map[string]crashFrame{
 		b, _ := json.Marshal(api.ProxyApply{Content: "\n" + crashProxyHost + " {\n\treverse_proxy 127.0.0.1:3000\n}\n"})
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b})
 	}},
+	"linkca-issue":  {api.IntentLinkCAIssue, linkCAIssueFrame},
+	"linkca-revoke": {api.IntentLinkCARevoke, linkCARevokeFrame},
 	"gateway-register": {api.IntentGatewayRegister, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"})
 	}},
@@ -435,10 +437,10 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
-		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom, _ = keyring.Peek(linkKey) }, []string{"system", "link", "rotate", "ctl"},
+		{api.OpSystemLinkRotate, func(t *testing.T) { linkFrom = readBundle(t) }, []string{"system", "link", "rotate", "ctl"},
 			func(t *testing.T, c bool) {
-				if v, _ := keyring.Peek(linkKey); (v > linkFrom) != c {
-					t.Errorf("key file version %d after %d, committed=%v", v, linkFrom, c)
+				if changed := !bytes.Equal(readBundle(t), linkFrom); changed != c {
+					t.Errorf("link bundle changed=%v, committed=%v", changed, c)
 				}
 			}},
 		// receipt-first restarts: a crash before the receipt commits rolls
@@ -680,6 +682,18 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-restart"}, func(t *testing.T, c bool) {
 			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
 				t.Errorf("%s %+v %v", gwUnit, st, err)
+			}
+		}},
+		// remote certificates: the record holds the new certificate (or
+		// the revocation) exactly when the plan committed
+		{api.OpPlanApply, func(t *testing.T) { ensureCrashRemote() }, []string{"%raw", "linkca-issue"}, func(t *testing.T, c bool) {
+			if changed := remoteSerial(crashRemote) != crashRemoteFrom; changed != c {
+				t.Errorf("remote certificate changed=%v, committed=%v", changed, c)
+			}
+		}},
+		{api.OpPlanApply, func(t *testing.T) { ensureCrashRemote() }, []string{"%raw", "linkca-revoke"}, func(t *testing.T, c bool) {
+			if revoked := remoteSerial(crashRemote) == ""; revoked != c {
+				t.Errorf("remote certificate revoked=%v, committed=%v", revoked, c)
 			}
 		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
@@ -47,6 +48,7 @@ type Daemon interface {
 	account.Machine
 	sshkey.Machine
 	gateway.Machine
+	cert.Machine
 }
 
 // Deps are the adapters and settings the control plane runs on.
@@ -175,7 +177,8 @@ func Build(d Deps) (*App, error) {
 		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
-		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon)
+		&gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Renderer: d.Renderer, Console: d.Console}, mon,
+		&cert.Module{Env: env, Planner: planner, Machine: d.Daemon})
 	if err != nil {
 		return nil, err
 	}

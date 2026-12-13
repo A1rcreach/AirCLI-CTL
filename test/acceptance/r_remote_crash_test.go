@@ -1,0 +1,79 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"os"
+	"slices"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+)
+
+// The link CA's record and the remote certificate the linkca.* crash
+// frames change directly in the daemon (no CTL request).
+const (
+	linkCARecord = root + "/.system/state/linkca/issued.json"
+	crashRemote  = "crca"
+)
+
+// crashRemoteFrom is the current serial of crashRemote before a crashed
+// plan ("" none).
+var crashRemoteFrom string
+
+// remoteSerial is the current serial of the remote certificate name in
+// the link CA's record ("" none).
+func remoteSerial(name string) string {
+	raw, err := os.ReadFile(linkCARecord)
+	if err != nil {
+		return ""
+	}
+	var recs []struct {
+		Link      string `json:"link"`
+		Serial    string `json:"serial"`
+		RevokedAt int64  `json:"revoked_at"`
+	}
+	if json.Unmarshal(raw, &recs) != nil {
+		return ""
+	}
+	for _, r := range slices.Backward(recs) {
+		if r.Link == "remote/"+name && r.RevokedAt == 0 {
+			return r.Serial
+		}
+	}
+	return ""
+}
+
+// crashRequest is a fresh certificate request (its key is thrown away).
+func crashRequest() string {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
+	der, _ := x509.CreateCertificateRequest(nil, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "crash"}}, k)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+}
+
+// ensureCrashRemote gives crashRemote a current certificate and records
+// its serial.
+func ensureCrashRemote() {
+	if remoteSerial(crashRemote) == "" {
+		f := "/tmp/airctl-crca.csr"
+		if err := os.WriteFile(f, []byte(crashRequest()), 0o644); err != nil {
+			panic(err)
+		}
+		must("/usr/local/bin/airctl", "cert", "remote", "issue", crashRemote, "--csr", f, "--yes")
+	}
+	crashRemoteFrom = remoteSerial(crashRemote)
+}
+
+func linkCAIssueFrame(state string) string {
+	b, _ := json.Marshal(api.LinkCAIssue{CSR: crashRequest()})
+	return rawPlan(state, crashRemote, api.Step{Intent: api.IntentLinkCAIssue, Target: "remote/" + crashRemote, Expect: crashRemoteFrom, Payload: b})
+}
+
+func linkCARevokeFrame(state string) string {
+	return rawPlan(state, crashRemote, api.Step{Intent: api.IntentLinkCARevoke, Target: "remote/" + crashRemote, Expect: crashRemoteFrom})
+}

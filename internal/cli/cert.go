@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"syscall"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/spf13/cobra"
+)
+
+// certCmd is the certificate module: the remote CLI certificates of the
+// mutual TLS remote CLI entry.
+func (e *env) certCmd() *cobra.Command {
+	var keyFile string
+	request := &cobra.Command{Use: "request", Short: "on the remote host: make (or reuse) your private key and print a certificate request for an administrator", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if keyFile == "" {
+				return usagef("request needs --key FILE")
+			}
+			csr, err := certRequest(keyFile)
+			if err != nil {
+				return err
+			}
+			_, err = e.out.Write(csr)
+			return err
+		}}
+	request.Flags().StringVar(&keyFile, "key", "", "your private key file (made with mode 0600 if absent; it never leaves this host)")
+	list := &cobra.Command{Use: "list", Short: "remote CLI certificates (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.RemoteCertsResult
+			return e.call(api.OpCertRemoteList, api.Empty{}, &r, func() {
+				for _, c := range r.Certs {
+					state := "current"
+					if c.RevokedAt != 0 {
+						state = "revoked " + time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)
+					}
+					fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s\n", c.Name, c.Generation, c.Serial, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), state)
+				}
+			})
+		}}
+	var csrFile, out string
+	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the link CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if csrFile == "" {
+				return usagef("issue needs --csr FILE")
+			}
+			csr, err := os.ReadFile(csrFile)
+			if err != nil {
+				return err
+			}
+			if err := e.confirm(fmt.Sprintf("issue remote certificate %s (any certificate of %s before it is revoked)?", a[0], a[0])); err != nil {
+				return err
+			}
+			var r api.CertRemoteIssueResult
+			return e.call(api.OpCertRemoteIssue, api.CertRemoteIssueParams{Name: a[0], CSR: string(csr)}, &r, func() {
+				if out != "" {
+					if err := os.WriteFile(out, []byte(r.Cert.Certificate), 0o644); err != nil {
+						fmt.Fprintln(e.out, "write", out+":", err)
+						return
+					}
+					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", r.Cert.Name, r.Cert.Serial, out)
+					return
+				}
+				fmt.Fprint(e.out, r.Cert.Certificate)
+			})
+		}})
+	issue.Flags().StringVar(&csrFile, "csr", "", "the certificate request (from airctl cert remote request)")
+	issue.Flags().StringVar(&out, "out", "", "write the certificate (and the CA certificate) to this file instead of stdout")
+	revoke := e.yesFlag(&cobra.Command{Use: "revoke NAME", Short: "revoke a remote host's current certificate (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpCertRemoteRevoke, api.NameParams{Name: a[0]}, fmt.Sprintf("revoke remote certificate %s? Its next connection is refused.", a[0]))
+		}})
+	return group("cert", "certificates", group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
+}
+
+// certRequest makes the ECDSA P-256 key in path (mode 0600, created
+// exclusively) unless it is there, and returns a PEM certificate request
+// signed with it. The key is never printed.
+func certRequest(path string) ([]byte, error) {
+	der, err := readOwnKey(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		k, gerr := ecdsa.GenerateKey(elliptic.P256(), nil)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if der, err = x509.MarshalECPrivateKey(k); err != nil {
+			return nil, err
+		}
+		f, oerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if oerr != nil {
+			return nil, oerr
+		}
+		_, werr := f.Write(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return nil, werr
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	defer clear(der)
+	k, err := x509.ParseECPrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	csr, err := x509.CreateCertificateRequest(nil, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "airctl remote"}}, k)
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}), nil
+}
+
+// readOwnKey reads a private key file (one EC PRIVATE KEY block) that
+// must be the caller's, mode 0600 at most and not a symbolic link.
+func readOwnKey(path string) ([]byte, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || !ok || st.Uid != uint32(os.Getuid()) {
+		return nil, fmt.Errorf("%s: a private key file must be yours, a regular file, mode 0600 at most", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	b, _ := pem.Decode(raw)
+	if b == nil || b.Type != "EC PRIVATE KEY" {
+		return nil, fmt.Errorf("%s: want one PEM EC PRIVATE KEY", path)
+	}
+	return append([]byte(nil), b.Bytes...), nil
+}

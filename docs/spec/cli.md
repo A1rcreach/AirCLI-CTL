@@ -24,6 +24,10 @@
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
 | `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
+| `airctl cert remote issue NAME [flags]` | --csr --out --yes | sign a remote host's certificate request with the link CA; the one before is revoked (admin) |
+| `airctl cert remote list [flags]` |  | remote CLI certificates (admin) |
+| `airctl cert remote request [flags]` | --key | on the remote host: make (or reuse) your private key and print a certificate request for an administrator |
+| `airctl cert remote revoke NAME [flags]` | --yes | revoke a remote host's current certificate (admin) |
 | `airctl events [flags]` | --follow --limit --since | unit state changes, drift and operation events |
 | `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
 | `airctl gateway install [flags]` | --yes | install the gateway: base unit from the daemon configuration and hardening drop-in (admin) |

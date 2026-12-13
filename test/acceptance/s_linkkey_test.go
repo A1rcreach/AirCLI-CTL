@@ -3,67 +3,68 @@
 package acceptance
 
 import (
+	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
-// The TCP link of the acceptance config: the CTL service account ctlacc
-// and its key file (root:ctlacc 0640), hot-reloaded by the daemon.
+// The CTL link of the acceptance config is mutual TLS on every address:
+// the CTL service account ctlacc and the client bundle the daemon's link
+// CA issues to it (root:ctlacc 0640). The CTL service itself talks to the
+// daemon on api.sock (plans with plaintext travel only there); these tests
+// dial the TCP link directly, over a non-loopback address when the host
+// has one.
 const (
-	linkUser = "ctlacc"
-	linkKey  = "/etc/airctl/link.key"
-	linkAddr = "127.0.0.1:7443"
+	linkUser   = "ctlacc"
+	linkBundle = "/etc/airctl/link.pem"
+	linkListen = "0.0.0.0:7443"
 )
 
-// writeLinkKey writes a key version as the rotation would (or with a
-// wrong mode to see it refused).
-func writeLinkKey(t testing.TB, v int, mode os.FileMode) {
-	gid := linkGID()
-	secret := make([]byte, 32)
-	for i := range secret {
-		secret[i] = byte(v*31 + i)
-	}
-	if err := keyring.Write(linkKey, keyring.Key{Version: v, Secret: secret}, 0, gid, mode); err != nil {
-		if t == nil {
-			panic(err)
+// linkAddr is where the tests dial the CTL link.
+var linkAddr = net.JoinHostPort(hostIP(), "7443")
+
+// hostIP is the host's first non-loopback IPv4 address (127.0.0.1 when
+// it has none).
+func hostIP() string {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+			return n.IP.String()
 		}
-		t.Fatal(err)
 	}
+	return "127.0.0.1"
 }
 
-// fileKey reads the key file's version and proof (never printed).
-func fileKey(t *testing.T) (int, string) {
-	b, err := os.ReadFile(linkKey)
+// readBundle reads the CTL link's client bundle (never printed).
+func readBundle(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(linkBundle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f struct {
-		Version int    `json:"version"`
-		Key     string `json:"key"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil {
-		t.Fatal("malformed key file")
-	}
-	return f.Version, f.Key
+	return b
 }
 
-// linkDial opens a TCP link connection presenting version/proof and
-// reports whether the daemon serves a request on it.
-func linkDial(t *testing.T, v int, proof string) (*apiclient.Client, bool) {
-	c, err := net.DialTimeout("tcp", linkAddr, 5*time.Second)
+// linkDial opens a TCP link connection with bundle and reports whether
+// the daemon serves a request on it.
+func linkDial(t *testing.T, bundle []byte) (*apiclient.Client, bool) {
+	t.Helper()
+	cfg, err := tlsbundle.ClientConfig(bundle, api.LinkServerName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := api.WriteFrame(c, api.LinkHello{Version: v, Proof: proof}); err != nil {
-		c.Close()
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", linkAddr, cfg)
+	if err != nil {
 		return nil, false
 	}
 	cl := apiclient.Wrap(c)
@@ -89,86 +90,50 @@ func linkCurrent(t *testing.T) api.LinkStatusResult {
 	return st
 }
 
-func waitVersion(t *testing.T, v int) {
-	deadline := time.Now().Add(10 * time.Second)
-	for linkCurrent(t).Current != v {
-		if time.Now().After(deadline) {
-			t.Fatalf("daemon did not hot-reload version %d", v)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-// Rotation hot-reloads without restart or disconnect: an established
-// connection keeps working, both versions are admitted for 30 seconds,
-// then only the new one. A key file with a loose mode is refused.
-func TestS_LinkKeyRotationWithoutDisconnect(t *testing.T) {
+// Rotation of the mutual TLS link without restart or disconnect: the
+// daemon issues the next certificate into the bundle (root:<CTL group>
+// 0640) and revokes the one before at once; an established connection
+// keeps working, a new connection with the old bundle is refused and one
+// with the new bundle admitted. A bundle without its certificate is
+// refused.
+func TestS_LinkCertRotationWithoutDisconnect(t *testing.T) {
 	deny(t, api.CodeDenied, "alice", "system", "link", "rotate", "ctl", "--yes")
-	oldVer, oldProof := fileKey(t)
-	old, alive := linkDial(t, oldVer, oldProof)
+	before := linkCurrent(t).Current
+	oldBundle := readBundle(t)
+	old, alive := linkDial(t, oldBundle)
 	if !alive {
-		t.Fatal("current key refused")
+		t.Fatal("current certificate refused")
 	}
 	defer old.Close()
-	if _, alive := linkDial(t, oldVer, strings.Repeat("0", len(oldProof))); alive {
-		t.Fatal("wrong proof admitted")
-	}
 	ok(t, "adm1", "system", "link", "rotate", "ctl", "--yes")
-	rotated := time.Now()
-	newVer, newProof := fileKey(t)
-	if newVer != oldVer+1 {
-		t.Fatalf("rotation wrote version %d after %d", newVer, oldVer)
+	if cur := linkCurrent(t).Current; cur != before+1 {
+		t.Fatalf("generation %d after %d", cur, before)
 	}
-	if fi, err := os.Stat(linkKey); err != nil || fi.Mode().Perm() != 0o640 {
-		t.Fatalf("rotated key file mode %v", fi.Mode())
+	newBundle := readBundle(t)
+	if bytes.Equal(oldBundle, newBundle) {
+		t.Fatal("the bundle did not change")
 	}
-	waitVersion(t, newVer)
+	fi, err := os.Stat(linkBundle)
+	if err != nil || fi.Mode().Perm() != 0o640 || fi.Sys().(*syscall.Stat_t).Uid != 0 || int(fi.Sys().(*syscall.Stat_t).Gid) != linkGID() {
+		t.Fatalf("bundle %v %v", fi.Mode(), err)
+	}
 	if !linkAlive(old) {
 		t.Fatal("established connection dropped by the rotation")
 	}
-	for _, k := range []struct {
-		v int
-		p string
-	}{{oldVer, oldProof}, {newVer, newProof}} {
-		c, alive := linkDial(t, k.v, k.p)
-		if !alive {
-			t.Fatalf("version %d refused during the grace period", k.v)
-		}
+	if c, alive := linkDial(t, oldBundle); alive {
 		c.Close()
+		t.Fatal("the revoked certificate admitted")
 	}
-	if st := linkCurrent(t); st.Previous != oldVer {
-		t.Fatalf("status previous %d", st.Previous)
+	c, alive := linkDial(t, newBundle)
+	if !alive {
+		t.Fatal("the new certificate refused")
 	}
-	time.Sleep(time.Until(rotated.Add(keyring.Grace + time.Second)))
-	if _, alive := linkDial(t, oldVer, oldProof); alive {
-		t.Fatal("old version admitted after the grace period")
+	c.Close()
+	// the key alone, without a certificate, is no credential
+	cut := newBundle[bytes.Index(newBundle, []byte("-----BEGIN EC PRIVATE KEY")):]
+	if _, err := tlsbundle.ClientConfig(cut, api.LinkServerName); err == nil {
+		t.Fatal("a bundle without the client certificate accepted")
 	}
-	if c, alive := linkDial(t, newVer, newProof); !alive {
-		t.Fatal("new version refused")
-	} else {
-		c.Close()
-	}
-	if !linkAlive(old) {
-		t.Fatal("established connection dropped after the grace period")
-	}
-	// a loose key file is refused and recorded; the current key stays
-	writeLinkKey(t, newVer+1, 0o644)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		st := linkCurrent(t)
-		if n := len(st.Reloads); n > 0 && st.Reloads[n-1].Error != "" {
-			if st.Current != newVer {
-				t.Fatalf("loose key file loaded: %d", st.Current)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("loose key file not refused")
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	writeLinkKey(t, newVer+1, 0o640)
-	waitVersion(t, newVer+1)
 }
 
 // linkGID is the CTL service account's primary gid.

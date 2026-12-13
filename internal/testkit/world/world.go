@@ -46,6 +46,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
@@ -80,8 +81,10 @@ type World struct {
 	Caddy    *fakecaddy.Admin
 	Creds    *fakes.Creds
 	// MasterKey is the CTL service's master key (random per world).
-	MasterKey  *masterkey.Key
-	Files      *fakes.Files
+	MasterKey *masterkey.Key
+	Files     *fakes.Files
+	// LinkCA is the daemon's link CA (Options.LinkCA; nil otherwise).
+	LinkCA     *linkca.CA
 	Accounts   *fakes.Accounts
 	UnitFiles  *fakes.UnitFiles
 	Units      *fakes.Units
@@ -130,6 +133,9 @@ type Options struct {
 	TCPLink bool
 	// PrivilegedServices are the daemon configuration's privileged_services.
 	PrivilegedServices []string
+	// LinkCA gives the daemon a link CA (World.LinkCA), as a mutual_tls
+	// remote CLI entry does.
+	LinkCA bool
 }
 
 // The world's gateway: Caddy's admin API is fakecaddy on a socket in the
@@ -217,6 +223,12 @@ func (w *World) start() {
 	db := teststore.Open(t, w.DBPath)
 	w.DB = db
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if w.Opts.LinkCA {
+		w.LinkCA = &linkca.CA{Creds: w.Creds, Files: w.Files, Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Dir: w.Layout.LinkCA()}
+		if err := w.LinkCA.Open(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
@@ -229,7 +241,7 @@ func (w *World) start() {
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		GatewayRuntime:     &caddy.Runtime{Admin: w.Caddy.Socket, Config: GatewayConfig, Files: w.Files},
 		Gateway:            &machine.Gateway{Unit: GatewayUnit, Program: GatewayProgram, Config: GatewayConfig, AdminSocket: "/run/caddy/admin.sock", User: GatewayUser},
-		PrivilegedServices: w.Opts.PrivilegedServices,
+		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA,
 	})
 	if err != nil {
 		t.Fatal(err)

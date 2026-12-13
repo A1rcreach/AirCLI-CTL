@@ -3,47 +3,55 @@
 package acceptance
 
 import (
-	"bytes"
+	"net"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyring"
 )
 
+// The remote CLI entry of the acceptance config is mutual TLS on every
+// address: the daemon's link CA issues the entry's server bundle; the
+// remote user (root here) makes its own key and certificate request and
+// an administrator has it signed (cert remote issue).
 const (
-	remoteAddr    = "127.0.0.1:7445"
-	remoteKey     = "/etc/airctl/remote.key"
+	remoteListen  = "0.0.0.0:7445"
+	remoteBundle  = "/etc/airctl/remote.pem"
 	remoteSession = "/root/.config/airctl/remote-session"
-	// remoteClientKey is the remote user's own copy of the link key
-	// (theirs, mode 0600, as the CLI requires).
-	remoteClientKey = "/root/.config/airctl/remote.key"
+	// remoteClientKey is the remote user's own private key (theirs, mode
+	// 0600, as the CLI requires) and remoteClientCert the certificate the
+	// link CA signed for it, with the CA certificate.
+	remoteClientKey  = "/root/.config/airctl/remote.key"
+	remoteClientCert = "/root/.config/airctl/remote.crt"
+	remoteCertName   = "acc"
 )
 
-// copyRemoteKey gives the remote user a copy of the current link key.
-func copyRemoteKey() {
-	must("mkdir", "-p", "/root/.config/airctl")
-	must("install", "-m", "0600", "-o", "root", "-g", "root", remoteKey, remoteClientKey)
-}
+// remoteAddr is where the remote CLI dials the entry (a non-loopback
+// address when the host has one).
+var remoteAddr = net.JoinHostPort(hostIP(), "7445")
 
-// writeRemoteKey writes the remote CLI entry's link key (root:<CTL
-// service group> 0640: the daemon rotates it, the CTL service reads it)
-// before the daemon starts.
-func writeRemoteKey() {
-	if err := keyring.Write(remoteKey, keyring.Key{Version: 1, Secret: bytes.Repeat([]byte{0x5c}, 32)}, 0, linkGID(), 0o640); err != nil {
+// issueRemoteCert makes key (when absent) and a certificate request, and
+// has the link CA sign it as name into cert.
+func issueRemoteCert(name, key, cert string) {
+	must("mkdir", "-p", "/root/.config/airctl")
+	csr := must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", key)
+	f := "/tmp/airctl-" + name + ".csr"
+	if err := os.WriteFile(f, []byte(csr), 0o644); err != nil {
 		panic(err)
 	}
-	copyRemoteKey()
+	must("/usr/local/bin/airctl", "cert", "remote", "issue", name, "--csr", f, "--out", cert, "--yes")
 }
 
 func remote(args ...string) []string {
-	return append([]string{"--remote", remoteAddr, "--link-key", remoteClientKey, "--session-file", remoteSession}, args...)
+	return append([]string{"--remote", remoteAddr, "--link-key", remoteClientKey, "--link-cert", remoteClientCert, "--session-file", remoteSession}, args...)
 }
 
 // R-CLI: a remote airctl reaches the CTL service's remote CLI entry with
-// the link key, signs an account in and acts exactly as that account;
-// without the key or a session it gets nothing.
+// its certificate, signs an account in and acts exactly as that account;
+// without a valid certificate or a session it gets nothing, and a revoked
+// certificate is refused from its next connection on.
 func TestR_RemoteCLI(t *testing.T) {
 	const pw = "a long remote password"
 	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
@@ -64,13 +72,48 @@ func TestR_RemoteCLI(t *testing.T) {
 	}
 	// bob's rights, not root's (the local caller): admin operations are refused
 	deny(t, api.CodeDenied, "root", remote("identity", "account", "list")...)
-	// a remote session token is no use on the local socket of another uid,
-	// and a wrong link key is refused before any request
-	if r := as("root", "--remote", remoteAddr, "--link-key", linkKey, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
-		t.Fatal("wrong link key admitted")
+	// a certificate with another key is refused before any request
+	other := "/root/.config/airctl/other.key"
+	must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", other)
+	if r := as("root", "--remote", remoteAddr, "--link-key", other, "--link-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
+		t.Fatal("a certificate with another key admitted")
 	}
 	ok(t, "root", remote("identity", "logout")...)
 	if r := as("root", remote("identity", "whoami")...); r.Code == 0 {
 		t.Fatal("whoami after logout")
+	}
+
+	// a second remote host: only an administrator issues and revokes;
+	// once revoked, its next connection is refused
+	tmpKey, tmpCert, tmpSession := "/root/.config/airctl/tmp.key", "/root/.config/airctl/tmp.crt", "/root/.config/airctl/tmp-session"
+	csr := must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", tmpKey)
+	if err := os.WriteFile("/tmp/airctl-tmp.csr", []byte(csr), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deny(t, api.CodeDenied, "bob", "cert", "remote", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes")
+	issued := decode[api.CertRemoteIssueResult](t, ok(t, "adm1", "cert", "remote", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes"))
+	if err := os.WriteFile(tmpCert, []byte(issued.Cert.Certificate), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmp := func(args ...string) []string {
+		return append([]string{"--remote", remoteAddr, "--link-key", tmpKey, "--link-cert", tmpCert, "--session-file", tmpSession}, args...)
+	}
+	if r := asIn("root", pw+"\n", tmp("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
+		t.Fatalf("login with the second certificate: %s", r)
+	}
+	deny(t, api.CodeDenied, "bob", "cert", "remote", "revoke", "tmp", "--yes")
+	ok(t, "adm1", "cert", "remote", "revoke", "tmp", "--yes")
+	if r := as("root", tmp("identity", "whoami")...); r.Code == 0 {
+		t.Fatal("a revoked certificate admitted")
+	}
+	list := decode[api.RemoteCertsResult](t, ok(t, "adm1", "cert", "remote", "list"))
+	var revoked bool
+	for _, c := range list.Certs {
+		if c.Name == "tmp" && c.Serial == issued.Cert.Serial {
+			revoked = c.RevokedAt != 0
+		}
+	}
+	if !revoked {
+		t.Fatalf("list %+v", list.Certs)
 	}
 }

@@ -39,11 +39,11 @@ func startCTLService() {
 		"listen": map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
 		// the CTL service reaches the daemon on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The daemon still
-		// serves the TCP link (link key tests dial it directly).
+		// serves the mutual TLS link (the link tests dial it directly).
 		"daemon":       map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
 		"local_socket": ctlSock, "database": ctlDB,
 		"session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
-		"remote_cli": map[string]any{"listen": remoteAddr, "key_file": remoteKey, "session_ttl_seconds": 3600}}
+		"remote_cli": map[string]any{"listen": remoteListen, "trust": "mutual_tls", "cert_file": remoteBundle, "session_ttl_seconds": 3600}}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(ctlServiceConfig, b, 0o640); err != nil {
 		panic(err)

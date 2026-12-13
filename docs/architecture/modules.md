@@ -1544,6 +1544,19 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 **系统分区**：守护进程与 CTL 服务自身的设置归在 system 组：`airctl system settings show`（op `system.settings.show`，仅管理员）按分区列出守护进程（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、CTL 服务（unit、委托账号、会话期、只读开关、链路方式与监听、OIDC issuer）和各已配置链路的密钥版本；不含任何密钥材料；同一个结果还列出全部运行时设置（键、当前值、默认值、允许范围）。同组还有 `system link status|rotate` 与 `system ctl restart`。上述守护进程与 CTL 服务的设置来自配置文件（组装层生成后注入），改它们仍是改配置文件并重启守护进程；运行时设置由 `airctl system settings set KEY VALUE`（op `system.settings.set`，仅管理员、网页上按住确认）修改，当前只有 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥的验证宽限期，默认 600 秒，范围 60..86400）。
 **远程 CLI**（另一台机器上的 airctl）：入口在 CTL 服务。CTL 配置 `remote_cli` 段 `{"listen":"127.0.0.1:7445","key_file":"/etc/airctl/remote.key","session_ttl_seconds":28800}` 后多开一个回环 TCP 监听（`control/server.Remote`），第一帧 `LinkHello` 证明链路密钥（同一套 `keyring` 文件格式、热加载与宽限期，常量时间比较、不记日志）。密钥文件 `root:<CTL 服务主组>`、模式不宽于 `0640`（守护进程以 root 轮换，CTL 服务只读；客户端保存一份属于自己、模式 `0600` 的副本）；守护进程配置的 `remote_cli` 段只剩 `key_file`（轮换与版本查询用，要求有 `web` 段）。准入后每个请求必须 `via=cli-remote`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，守护进程操作照常经链路转发。会话有效期取 CTL 的 `remote_cli.session_ttl_seconds`。监听只能是回环地址，远程机器用 SSH 隧道（`ssh -L 7445:127.0.0.1:7445 主机`）到达。客户端：`airctl --remote 127.0.0.1:7445 --link-key ~/.config/airctl/remote.key identity login 账号`，令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。轮换：`airctl system link rotate remote`（守护进程写新版本，守护进程与 CTL 服务都经 inotify 热加载，旧版本 30 秒宽限），再把新副本交给远程用户。
 
+**远程 CLI 的两种信任方式**（守护进程配置与 CTL 配置的 `remote_cli.trust` 必须一致，必填）：
+
+| 方式 | 守护进程 `remote_cli` | CTL `remote_cli` | 客户端 |
+|---|---|---|---|
+| shared_secret | `{"trust":"shared_secret","key_file":"/etc/airctl/remote.key"}` | `{"listen":"127.0.0.1:7445","trust":"shared_secret","key_file":"/etc/airctl/remote.key",...}`，只能回环（经 SSH 隧道） | `--link-key` 指向自己那份密钥（0600） |
+| mutual_tls | `{"trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem"}` | `{"listen":"0.0.0.0:7445","trust":"mutual_tls","cert_file":"/etc/airctl/remote.pem",...}`，任意地址 | `--link-key` 自己的私钥（0600）+ `--link-cert` 链路 CA 签的证书 |
+
+- mutual_tls 下，守护进程的链路 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<CTL 组> 0640，30 天，到期前 7 天换新；`system.link.rotate remote` 立即换新）。CTL 服务每次握手重读这个包。
+- 远端主机：`airctl cert remote request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
+- 管理员：`airctl cert remote issue NAME --csr FILE [--out FILE]`（op `cert.remote.issue`，仅管理员，点击确认）由 CTL 的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），守护进程签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote revoke NAME`（`cert.remote.revoke`，按住确认，意图 `linkca.revoke`）；`cert remote list`（`cert.remote.list`）。签发记录只在守护进程的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
+- 准入：TLS 1.3，客户端证书须由链路 CA 签发；CTL 服务对每个连接经链路问守护进程 `system.remote.verify`（仅链路），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个连接起生效；守护进程不可达时拒绝。
+- 会话与之前一样：连接准入之后仍要 `identity login --remote` 拿会话令牌，证书只决定能不能连上。
+
 **重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）。
 
 **谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；链路密钥由 `airctl system link rotate` 生成，出示在 CTL 服务，验证在守护进程；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。

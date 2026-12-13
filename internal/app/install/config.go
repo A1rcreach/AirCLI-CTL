@@ -39,7 +39,7 @@ type Config struct {
 	// Web enables the web console: the CTL service may present delegation
 	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
-	// RemoteCLI is the remote CLI entry's link key, which the daemon
+	// RemoteCLI is the remote CLI entry's credential, which the daemon
 	// keeps and rotates (absent: no remote CLI entry). The entry itself
 	// (listener, sessions) is the CTL service's.
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
@@ -53,13 +53,19 @@ type Config struct {
 	PrivilegedServices []string `json:"privileged_services,omitempty"`
 }
 
-// RemoteCLIConfig is the remote CLI section of the daemon: the link key
-// file admitting the CTL service's remote CLI entry (root:<CTL service
-// group>, at most 0640, like the CTL link's key; the remote user keeps a
-// copy of their own, mode 0600). The daemon only rotates it and reports
-// its versions (system.link.* with link "remote").
+// RemoteCLIConfig is the remote CLI section of the daemon, by trust:
+// shared_secret, the link key file admitting the CTL service's remote CLI
+// entry (root:<CTL service group>, at most 0640, like the CTL link's key;
+// the remote user keeps a copy of their own, mode 0600); mutual_tls, the
+// entry's server bundle the link CA issues (certificate named
+// api.RemoteServerName, its key, the CA certificate; root:<CTL service
+// group> 0640), while remote hosts present certificates the link CA
+// signed (cert.remote.issue). The daemon rotates it and reports its
+// versions (system.link.* with link "remote").
 type RemoteCLIConfig struct {
-	KeyFile string `json:"key_file"`
+	Trust    string `json:"trust"`
+	KeyFile  string `json:"key_file,omitempty"`
+	CertFile string `json:"cert_file,omitempty"`
 }
 
 // GatewayConfig is the gateway section. Caddy is built in: AdminSocket
@@ -226,7 +232,23 @@ func (c Config) Validate() error {
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
-		bad("remote_cli.key_file", validate.AbsPath(r.KeyFile))
+		switch r.Trust {
+		case TrustSharedSecret:
+			bad("remote_cli.key_file", validate.AbsPath(r.KeyFile))
+			if r.CertFile != "" {
+				bad("remote_cli.cert_file", fmt.Errorf("set only with mutual_tls"))
+			}
+		case TrustMutualTLS:
+			bad("remote_cli.cert_file", validate.AbsPath(r.CertFile))
+			if !validate.Within(EtcDir, r.CertFile) || r.CertFile == EtcDir {
+				bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", EtcDir))
+			}
+			if r.KeyFile != "" {
+				bad("remote_cli.key_file", fmt.Errorf("set only with shared_secret"))
+			}
+		default:
+			bad("remote_cli.trust", fmt.Errorf("required: shared_secret or mutual_tls"))
+		}
 		if c.Web == nil {
 			bad("remote_cli", fmt.Errorf("the remote CLI entry is the CTL service's: it needs the web section"))
 		}

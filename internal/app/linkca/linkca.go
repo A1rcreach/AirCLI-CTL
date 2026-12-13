@@ -8,6 +8,7 @@
 package linkca
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -23,6 +24,7 @@ import (
 	"math/big"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,14 +53,22 @@ const (
 	issuedFile = "issued.json"
 )
 
-// Issued is one client certificate the CA issued.
+// Issued is one certificate the CA issued. Link is the link a link
+// client certificate belongs to (api.LinkCTL), the remote CLI entry's
+// server certificate (api.LinkRemote) or a remote CLI certificate
+// ("remote/<name>", RemotePrefix).
 type Issued struct {
 	Link       string `json:"link"`
 	Generation int    `json:"generation"`
 	Serial     string `json:"serial"`
 	NotAfter   int64  `json:"not_after"`
 	RevokedAt  int64  `json:"revoked_at,omitempty"`
+	// Cert is the certificate (PEM; public).
+	Cert string `json:"cert"`
 }
+
+// RemotePrefix starts the link of a remote CLI certificate.
+const RemotePrefix = "remote/"
 
 // CA is the link CA.
 type CA struct {
@@ -72,8 +82,36 @@ type CA struct {
 	cert   *x509.Certificate
 	der    []byte
 	key    crypto.Signer
-	issued []Issued
 	server *tls.Certificate
+}
+
+// IssuedPath is the record of issued certificates (root 0600). It is read
+// for every question, never cached: a plan's undo restores the file.
+func (c *CA) IssuedPath() string { return path.Join(c.Dir, issuedFile) }
+
+// records reads the record (none yet: empty); the caller holds mu.
+func (c *CA) records() ([]Issued, error) {
+	raw, _, err := c.Files.ReadFile(c.IssuedPath(), 1<<22)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Issued
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("link CA record: %w", err)
+	}
+	return out, nil
+}
+
+// save writes the record atomically; the caller holds mu.
+func (c *CA) save(recs []Issued) error {
+	raw, err := json.Marshal(recs)
+	if err != nil {
+		return err
+	}
+	return c.Files.WriteFile(c.IssuedPath(), raw, 0o600, 0, 0)
 }
 
 // Open loads the CA from Dir, creating it on first use.
@@ -112,14 +150,8 @@ func (c *CA) Open(ctx context.Context) error {
 		return err
 	}
 	c.cert, c.der, c.key = cert, b.Bytes, k
-	raw, _, err := c.Files.ReadFile(path.Join(c.Dir, issuedFile), 1<<22)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, &c.issued)
+	_, err = c.records()
+	return err
 }
 
 func (c *CA) create(ctx context.Context) error {
@@ -154,7 +186,7 @@ func (c *CA) create(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.cert, c.der, c.key, c.issued = cert, der, k, nil
+	c.cert, c.der, c.key = cert, der, k
 	return nil
 }
 
@@ -178,23 +210,65 @@ func pemBlock(kind string, der []byte) []byte {
 // ClientName is the common name of a link's client certificate.
 func ClientName(link string) string { return "airctl-link-" + link }
 
-// Issue makes the next client certificate of link and revokes the ones
-// before it. The bundle (certificate, its key, the CA certificate, PEM)
-// goes to file, root:gid 0640, in one atomic write: the client re-reads
-// it for every connection. The key exists only in that file.
-func (c *CA) Issue(link, file string, gid int) (Issued, error) {
+// RemoteName is the common name of a remote CLI certificate.
+func RemoteName(name string) string { return "airctl-remote-" + name }
+
+// CAPEM is the CA certificate (PEM).
+func (c *CA) CAPEM() string { return string(pemBlock("CERTIFICATE", c.der)) }
+
+// sign makes a certificate for pub under tmpl's subject and usage and
+// records it as the next generation of link, revoking the ones before.
+// The record is written before anything else: a certificate the record
+// does not know is never valid. The caller holds mu.
+func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Duration) (Issued, []byte, error) {
+	recs, err := c.records()
+	if err != nil {
+		return Issued{}, nil, err
+	}
+	now := c.Clock.Now()
+	tmpl.SerialNumber = c.serial()
+	tmpl.NotBefore, tmpl.NotAfter = now.Add(-time.Hour), now.Add(life)
+	tmpl.KeyUsage = x509.KeyUsageDigitalSignature
+	der, err := x509.CreateCertificate(random{c.IDs}, tmpl, c.cert, pub, c.key)
+	if err != nil {
+		return Issued{}, nil, err
+	}
+	gen := 1
+	for j := range recs {
+		if recs[j].Link == link {
+			gen = max(gen, recs[j].Generation+1)
+			if recs[j].RevokedAt == 0 {
+				recs[j].RevokedAt = now.Unix()
+			}
+		}
+	}
+	rec := Issued{Link: link, Generation: gen, Serial: tmpl.SerialNumber.Text(16), NotAfter: tmpl.NotAfter.Unix(), Cert: string(pemBlock("CERTIFICATE", der))}
+	if err := c.save(append(recs, rec)); err != nil {
+		return Issued{}, nil, err
+	}
+	return rec, der, nil
+}
+
+// Issue makes the next certificate of link with a fresh key and revokes
+// the ones before it: a client certificate (named ClientName(link)), or
+// with server the certificate of a listener named serverName. The bundle
+// (certificate, its key, the CA certificate, PEM) goes to file, root:gid
+// 0640, in one atomic write: its holder re-reads it for every connection.
+// The key exists only in that file.
+func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (Issued, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), nil)
 	if err != nil {
 		return Issued{}, err
 	}
-	now := c.Clock.Now()
-	sn := c.serial()
-	tmpl := &x509.Certificate{SerialNumber: sn, Subject: pkix.Name{CommonName: ClientName(link)},
-		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(clientLifetime), KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, err := x509.CreateCertificate(random{c.IDs}, tmpl, c.cert, &k.PublicKey, c.key)
+	tmpl := &x509.Certificate{Subject: pkix.Name{CommonName: ClientName(link)}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	life := clientLifetime
+	if server {
+		tmpl = &x509.Certificate{Subject: pkix.Name{CommonName: serverName}, DNSNames: []string{serverName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		life = serverLifetime
+	}
+	rec, der, err := c.sign(link, tmpl, &k.PublicKey, life)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -204,40 +278,72 @@ func (c *CA) Issue(link, file string, gid int) (Issued, error) {
 	}
 	bundle := append(append(pemBlock("CERTIFICATE", der), pemBlock("EC PRIVATE KEY", kder)...), pemBlock("CERTIFICATE", c.der)...)
 	clear(kder)
-	gen := 1
-	for _, i := range c.issued {
-		if i.Link == link && i.Generation >= gen {
-			gen = i.Generation + 1
-		}
-	}
-	rec := Issued{Link: link, Generation: gen, Serial: sn.Text(16), NotAfter: tmpl.NotAfter.Unix()}
-	next := slices.Clone(c.issued)
-	for j := range next {
-		if next[j].Link == link && next[j].RevokedAt == 0 {
-			next[j].RevokedAt = now.Unix()
-		}
-	}
-	next = append(next, rec)
-	raw, err := json.Marshal(next)
-	if err != nil {
-		return Issued{}, err
-	}
-	// the record first: a bundle the record does not know is never valid
-	if err := c.Files.WriteFile(path.Join(c.Dir, issuedFile), raw, 0o600, 0, 0); err != nil {
-		return Issued{}, err
-	}
-	c.issued = next
+	defer clear(bundle)
 	if err := c.Files.WriteFile(file, bundle, 0o640, 0, gid); err != nil {
 		return Issued{}, err
 	}
 	return rec, nil
 }
 
-// Current is the newest unrevoked certificate of link (ok false: none).
-func (c *CA) Current(link string) (Issued, bool) {
+// SignRemote signs a remote host's request as the next certificate of
+// remote CLI name and revokes the ones before. The remote key never
+// leaves the remote host.
+func (c *CA) SignRemote(name, csrPEM string) error {
+	_, err := c.signRemote(name, csrPEM)
+	return err
+}
+
+func (c *CA) signRemote(name, csrPEM string) (Issued, error) {
+	req, err := CheckRequest(csrPEM)
+	if err != nil {
+		return Issued{}, fault.New(fault.Invalid, "certificate request: %v", err)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, i := range slices.Backward(c.issued) {
+	rec, _, err := c.sign(RemotePrefix+name, &x509.Certificate{Subject: pkix.Name{CommonName: RemoteName(name)},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, req.PublicKey, clientLifetime)
+	return rec, err
+}
+
+// Revoke revokes the current certificate of link (ok false: it had none).
+func (c *CA) Revoke(link string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	recs, err := c.records()
+	if err != nil {
+		return false, err
+	}
+	done := false
+	for j := range recs {
+		if recs[j].Link == link && recs[j].RevokedAt == 0 {
+			recs[j].RevokedAt, done = c.Clock.Now().Unix(), true
+		}
+	}
+	if !done {
+		return false, nil
+	}
+	return true, c.save(recs)
+}
+
+// Records are every issued certificate whose link starts with prefix,
+// oldest first.
+func (c *CA) Records(prefix string) ([]Issued, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	recs, err := c.records()
+	var out []Issued
+	for _, r := range recs {
+		if strings.HasPrefix(r.Link, prefix) {
+			out = append(out, r)
+		}
+	}
+	return out, err
+}
+
+// Current is the newest unrevoked certificate of link (ok false: none).
+func (c *CA) Current(link string) (Issued, bool) {
+	recs, _ := c.Records(link)
+	for _, i := range slices.Backward(recs) {
 		if i.Link == link && i.RevokedAt == 0 {
 			return i, true
 		}
@@ -245,16 +351,30 @@ func (c *CA) Current(link string) (Issued, bool) {
 	return Issued{}, false
 }
 
-// valid reports whether serial is an unrevoked certificate of link.
-func (c *CA) valid(link, serial string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, i := range c.issued {
+// Valid reports whether serial is an unrevoked, unexpired certificate of
+// link.
+func (c *CA) Valid(link, serial string) bool {
+	recs, err := c.Records(link)
+	if err != nil {
+		return false
+	}
+	for _, i := range recs {
 		if i.Serial == serial {
-			return i.Link == link && i.RevokedAt == 0
+			return i.Link == link && i.RevokedAt == 0 && c.Clock.Now().Unix() < i.NotAfter
 		}
 	}
 	return false
+}
+
+// VerifyRemote checks a presented remote CLI certificate (its chain was
+// verified by the TLS handshake): the common name of a remote
+// certificate whose serial is current. It returns the remote name.
+func (c *CA) VerifyRemote(serial, commonName string) (string, error) {
+	name, ok := strings.CutPrefix(commonName, "airctl-remote-")
+	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(RemotePrefix+name, serial) {
+		return "", fault.New(fault.Denied, "remote certificate %s (%s) is not valid", serial, commonName)
+	}
+	return name, nil
 }
 
 // serverCert is the daemon's server certificate, made in memory and
@@ -298,9 +418,55 @@ func (c *CA) ServerConfig(link string) *tls.Config {
 				return fault.New(fault.Denied, "no client certificate")
 			}
 			leaf := cs.PeerCertificates[0]
-			if leaf.Subject.CommonName != ClientName(link) || !c.valid(link, leaf.SerialNumber.Text(16)) {
+			if leaf.Subject.CommonName != ClientName(link) || !c.Valid(link, leaf.SerialNumber.Text(16)) {
 				return fault.New(fault.Denied, "client certificate %s (%s) is not a valid %s link certificate", leaf.SerialNumber.Text(16), leaf.Subject.CommonName, link)
 			}
 			return nil
 		}}
+}
+
+// CurrentSerial is the serial of link's current certificate ("" none).
+func (c *CA) CurrentSerial(link string) string {
+	cur, _ := c.Current(link)
+	return cur.Serial
+}
+
+// RemoteCerts are the remote CLI certificates, oldest first, each with
+// the CA certificate after it.
+func (c *CA) RemoteCerts() ([]api.RemoteCert, error) {
+	recs, err := c.Records(RemotePrefix)
+	out := []api.RemoteCert{}
+	for _, r := range recs {
+		out = append(out, api.RemoteCert{Name: strings.TrimPrefix(r.Link, RemotePrefix), Generation: r.Generation, Serial: r.Serial,
+			NotAfter: r.NotAfter, RevokedAt: r.RevokedAt, Certificate: r.Cert + c.CAPEM()})
+	}
+	return out, err
+}
+
+// CheckRequest parses a remote host's certificate request (PEM): its
+// signature must verify and its key must be ECDSA P-256. The request's
+// own subject is ignored; the CA names the certificate.
+func CheckRequest(csrPEM string) (*x509.CertificateRequest, error) {
+	b, rest := pem.Decode([]byte(csrPEM))
+	if b == nil || b.Type != "CERTIFICATE REQUEST" || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, errors.New("want one PEM CERTIFICATE REQUEST")
+	}
+	req, err := x509.ParseCertificateRequest(b.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := req.CheckSignature(); err != nil {
+		return nil, err
+	}
+	if k, ok := req.PublicKey.(*ecdsa.PublicKey); !ok || k.Curve != elliptic.P256() {
+		return nil, errors.New("the request's key must be ECDSA P-256")
+	}
+	return req, nil
+}
+
+// CheckRequest checks a remote host's certificate request (CheckRequest)
+// for the plan's machine safety floor.
+func (c *CA) CheckRequest(csrPEM string) error {
+	_, err := CheckRequest(csrPEM)
+	return err
 }

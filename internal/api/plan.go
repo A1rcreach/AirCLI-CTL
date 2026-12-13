@@ -57,6 +57,8 @@ const (
 	IntentGatewayBase      Intent = "gateway.base"
 	IntentGatewayDropin    Intent = "gateway.dropin"
 	IntentGatewayRestart   Intent = "gateway.restart"
+	IntentLinkCAIssue      Intent = "linkca.issue"
+	IntentLinkCARevoke     Intent = "linkca.revoke"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -65,7 +67,7 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
-	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart}
+	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart, IntentLinkCAIssue, IntentLinkCARevoke}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64

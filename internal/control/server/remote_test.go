@@ -33,7 +33,8 @@ func TestRemoteEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []module.Caller
-	r := &Remote{Keys: ring, Now: time.Now, NewID: func() string { return "rid" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	adm := HelloAdmission{Keys: ring, Now: time.Now}
+	r := &Remote{Admission: adm, NewID: func() string { return "rid" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Bearer: func(_ context.Context, token, delegate, via string) (module.Caller, error) {
 			if token != "good" {
 				return module.Caller{}, api.Errorf(api.CodeDenied, "the session is not valid")
@@ -44,13 +45,13 @@ func TestRemoteEntry(t *testing.T) {
 			seen = append(seen, c)
 			send(api.Response{ID: req.ID, OK: true, Result: json.RawMessage("{}")})
 		}}
-	l, err := ListenRemote("127.0.0.1:0")
+	l, err := ListenRemote("127.0.0.1:0", adm)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
 	go r.Serve(context.Background(), l)
-	if _, err := ListenRemote("0.0.0.0:0"); err == nil {
+	if _, err := ListenRemote("0.0.0.0:0", adm); err == nil {
 		t.Fatal("a non-loopback listener was accepted")
 	}
 

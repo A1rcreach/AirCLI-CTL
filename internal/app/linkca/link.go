@@ -7,15 +7,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
 
-// Link is one mutual TLS link's client certificate as port.LinkKeys: the
-// version is the certificate's generation, a rotation issues the next one
-// (the previous is revoked at once; established connections stay, the
-// client reads the new bundle for its next connection).
+// Link is one mutual TLS link's certificate as port.LinkKeys: the CTL
+// link's client certificate, or (Server) the remote CLI entry's server
+// certificate. The version is the certificate's generation, a rotation
+// issues the next one (the previous is revoked at once; established
+// connections stay, the holder reads the new bundle for its next
+// connection).
 type Link struct {
 	CA   *CA
 	Name string // api.LinkCTL, api.LinkRemote
-	File string // the client's bundle
-	GID  int    // the client account's group (reads the bundle)
+	File string // the holder's bundle
+	GID  int    // the holder account's group (reads the bundle)
+	// Server makes a server certificate named ServerName.
+	Server     bool
+	ServerName string
 }
 
 var _ port.LinkKeys = (*Link)(nil)
@@ -34,7 +39,7 @@ func (l *Link) FileVersion() (int, error) {
 
 // Rotate issues the next generation.
 func (l *Link) Rotate() (int, error) {
-	i, err := l.CA.Issue(l.Name, l.File, l.GID)
+	i, err := l.CA.Issue(l.Name, l.File, l.GID, l.Server, l.ServerName)
 	return i.Generation, err
 }
 

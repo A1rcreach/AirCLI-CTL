@@ -126,8 +126,12 @@ func (l *Log) log() *slog.Logger {
 }
 
 func (l *Log) since(ctx context.Context, seq int64, limit int) ([]api.Event, error) {
+	return l.list(ctx, func(r port.EventRepo) ([]port.Event, error) { return r.ListEvents(seq, limit) })
+}
+
+func (l *Log) list(ctx context.Context, read func(port.EventRepo) ([]port.Event, error)) ([]api.Event, error) {
 	var es []port.Event
-	err := l.Store.Read(ctx, func(r port.EventRepo) (err error) { es, err = r.ListEvents(seq, limit); return })
+	err := l.Store.Read(ctx, func(r port.EventRepo) (err error) { es, err = read(r); return })
 	out := make([]api.Event, 0, len(es))
 	for _, e := range es {
 		out = append(out, api.Event{Seq: e.Seq, TS: e.TS, Source: e.Source, Kind: e.Kind, Subject: e.Subject, Data: e.Data})
@@ -143,7 +147,7 @@ func (l *Log) events(c *module.Call) (any, error) {
 		limit = 100
 	}
 	if !p.Follow {
-		return l.since(c.Ctx, p.Since, limit)
+		return l.list(c.Ctx, func(r port.EventRepo) ([]port.Event, error) { return r.LatestEvents(p.Since, p.Before, limit) })
 	}
 	seq := p.Since
 	for {

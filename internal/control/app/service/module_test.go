@@ -110,10 +110,11 @@ func (r *repo) DeleteRedelivery(q port.Redelivery) error {
 	delete(r.queue, q)
 	return nil
 }
-func (r *repo) AppendEvent(port.Event) (bool, error)               { return true, nil }
-func (r *repo) ListEvents(int64, int) ([]port.Event, error)        { return nil, nil }
-func (r *repo) Read(_ context.Context, fn func(Repo) error) error  { return fn(r) }
-func (r *repo) Write(_ context.Context, fn func(Repo) error) error { return fn(r) }
+func (r *repo) AppendEvent(port.Event) (bool, error)                 { return true, nil }
+func (r *repo) ListEvents(int64, int) ([]port.Event, error)          { return nil, nil }
+func (r *repo) LatestEvents(int64, int64, int) ([]port.Event, error) { return nil, nil }
+func (r *repo) Read(_ context.Context, fn func(Repo) error) error    { return fn(r) }
+func (r *repo) Write(_ context.Context, fn func(Repo) error) error   { return fn(r) }
 
 // planner follows control/app/machine.Planner.Change: pending first, then
 // the plan; a rolled-back plan drops the pending change, a committed one

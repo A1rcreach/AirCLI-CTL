@@ -101,3 +101,60 @@ func TestOutboxCursorResume(t *testing.T) {
 		t.Fatal("replay lost or added events")
 	}
 }
+
+// system.events without follow answers the newest Limit events, oldest
+// first, like tail; Before pages back and Since bounds from below. The
+// pages together are the whole stream, each event once.
+func TestEventsNewestFirstPaging(t *testing.T) {
+	w := New(t)
+	for range 12 {
+		w.Must("alice", api.OpGatewayStatus, api.Empty{}, nil)
+		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
+		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "5"}, nil)
+	}
+	page := func(p api.EventsParams) []api.Event {
+		t.Helper()
+		var evs []api.Event
+		w.Must("bob", api.OpSystemEvents, p, &evs)
+		return evs
+	}
+	all := page(api.EventsParams{Limit: 1000})
+	if len(all) < 8 {
+		t.Fatalf("only %d events", len(all))
+	}
+	for i := 1; i < len(all); i++ {
+		if all[i].Seq <= all[i-1].Seq {
+			t.Fatalf("not oldest first at %d: %d after %d", i, all[i].Seq, all[i-1].Seq)
+		}
+	}
+	newest := page(api.EventsParams{Limit: 3})
+	if len(newest) != 3 || newest[2].Seq != all[len(all)-1].Seq || newest[0].Seq != all[len(all)-3].Seq {
+		t.Fatalf("newest 3: %+v of %d events", newest, len(all))
+	}
+	// pages back through the stream, three at a time
+	var got []api.Event
+	var before int64
+	for {
+		p := page(api.EventsParams{Limit: 3, Before: before})
+		if len(p) == 0 {
+			break
+		}
+		got = append(append([]api.Event{}, p...), got...)
+		before = p[0].Seq
+	}
+	if len(got) != len(all) {
+		t.Fatalf("pages hold %d events, the stream %d", len(got), len(all))
+	}
+	for i := range all {
+		if got[i].Seq != all[i].Seq {
+			t.Fatalf("page order differs at %d", i)
+		}
+	}
+	// since bounds from below and keeps the newest
+	if s := page(api.EventsParams{Since: all[len(all)-5].Seq, Limit: 2}); len(s) != 2 || s[1].Seq != all[len(all)-1].Seq {
+		t.Fatalf("since: %+v", s)
+	}
+	if s := page(api.EventsParams{Since: all[len(all)-1].Seq, Limit: 2}); len(s) != 0 {
+		t.Fatalf("since the newest: %+v", s)
+	}
+}

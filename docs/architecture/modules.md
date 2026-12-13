@@ -998,7 +998,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - **契约：处理器必须幂等。** 注册形式是 `feed.Handler{Kind, Apply(ctx, e, key)}`，`key` 为 `daemon.events:<seq>`。处理器要么用 key 跳过已做过的（通知草稿：`notification_events` 每个 key 只记一次，重复不累计、不重投），要么效果本身可重复（解绑已删用户：重复时找不到仍绑定的账号）。无法处理的事件记日志后跳过，不无限重试。
 - 约束：世界测试 `TestFeedHandlersIdempotent` 遍历读取器注册的每个 kind，必须有重放夹具（发事件、快照、对同一事件再跑一次处理器、快照不变）；新增处理器没有夹具测试就失败。
 - 守护进程不可用时按指数退避重试（1 秒起、翻倍、上限 30 秒，成功即复位）；日志在连续第 1、2、4、8… 次失败时记，恢复时记一条。
-- CTL 业务事件（如 `sshd.set`）在业务操作提交后追加进 `event_stream`（`source=ctl`）；`system.events` 与 `airctl events --follow` 读合并流。
+- CTL 业务事件（如 `sshd.set`）在业务操作提交后追加进 `event_stream`（`source=ctl`）；`system.events` 与 `airctl events --follow` 读合并流。不跟随时 `system.events` 与 `airctl events -n N` 的语义同 `tail`、`journalctl -n`：返回最新的 N 条（默认 100，至多 1000），按时间正序；`since` 是下界（只要 seq 大于它的），`before` 是游标（只要 seq 小于它的），翻页时把上一页第一条的 seq 作为 `before` 取更早一页，空页即到头。跟随（`follow`）从 `since` 之后开始（0 为从头）持续推送，不受 `before` 与 `limit` 影响。守护进程发件箱的 `events.fetch` 仍按序号从旧到新取件（CTL 依游标消费），不在此列。
 
 ## 8. L3 适配器清单（现状，实现哪个端口）
 

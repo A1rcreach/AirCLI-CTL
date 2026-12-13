@@ -116,23 +116,24 @@ func (e *env) follow(since int64) error {
 }
 
 func (e *env) events() *cobra.Command {
-	var since int64
+	var since, before int64
 	var limit int
 	var follow bool
-	c := &cobra.Command{Use: "events", Short: "unit state changes, drift and operation events", Args: cobra.NoArgs,
+	c := &cobra.Command{Use: "events", Short: "unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow streams new ones)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if follow {
 				return e.follow(since)
 			}
 			var evs []api.Event
-			return e.call(api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit}, &evs, func() {
+			return e.call(api.OpSystemEvents, api.EventsParams{Since: since, Before: before, Limit: limit}, &evs, func() {
 				for _, ev := range evs {
 					e.printEvent(ev)
 				}
 			})
 		}}
-	c.Flags().Int64Var(&since, "since", 0, "only events after this sequence number")
-	c.Flags().IntVarP(&limit, "limit", "n", 100, "maximum events")
+	c.Flags().Int64Var(&since, "since", 0, "only events after this sequence number (with --follow: where the stream starts)")
+	c.Flags().Int64Var(&before, "before", 0, "only events before this sequence number: the page before one whose first event is SEQ")
+	c.Flags().IntVarP(&limit, "limit", "n", 100, "the newest N events (at most 1000)")
 	c.Flags().BoolVarP(&follow, "follow", "f", false, "stream new events")
 	return c
 }

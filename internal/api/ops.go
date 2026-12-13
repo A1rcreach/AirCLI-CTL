@@ -365,8 +365,14 @@ type EventsAckParams struct {
 	Through int64 `json:"through"`
 }
 
+// EventsParams selects events of the merged stream. Without Follow the
+// answer is the newest Limit events with Since < seq < Before (Before 0:
+// no upper bound), oldest first, like tail: to page back, send the first
+// seq of the page as Before. With Follow the stream starts after Since
+// (0: the beginning) and never ends; Before and Limit do not apply.
 type EventsParams struct {
 	Since  int64 `json:"since"`
+	Before int64 `json:"before"`
 	Limit  int   `json:"limit"`
 	Follow bool  `json:"follow"`
 }

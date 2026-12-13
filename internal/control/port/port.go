@@ -80,6 +80,9 @@ type EventRepo interface {
 	AppendEvent(e Event) (bool, error)
 	// ListEvents returns up to limit events after seq.
 	ListEvents(since int64, limit int) ([]Event, error)
+	// LatestEvents returns the newest limit events with since < seq <
+	// before (before 0: no upper bound), oldest first.
+	LatestEvents(since, before int64, limit int) ([]Event, error)
 }
 
 // AuditRepo is the audit chain's table.

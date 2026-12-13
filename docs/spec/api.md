@@ -201,7 +201,7 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写 | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写 | `{user, old_fingerprint, public_key}` |
-| `system.events` | public-read | 流式 | `{since, limit, follow}` |
+| `system.events` | public-read | 流式 | `{since, before, limit, follow}` |
 | `system.settings.set` | admin-only | 写 | `{key, value}` |
 | `system.settings.show` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |

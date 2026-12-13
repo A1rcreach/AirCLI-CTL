@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,52 +70,34 @@ func stays(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// allEvents lists every recorded event, page by page.
+// allEvents lists every recorded event, oldest first: the newest page,
+// then the pages before it.
 func allEvents(t *testing.T) []api.Event {
 	t.Helper()
 	var all []api.Event
-	var since int64
+	var before int64
 	for {
-		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--since", fmt.Sprint(since), "-n", "1000"))
+		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--before", fmt.Sprint(before), "-n", "1000"))
 		if len(evs) == 0 {
 			return all
 		}
-		all = append(all, evs...)
-		since = evs[len(evs)-1].Seq
+		all = append(slices.Clone(evs), all...)
+		before = evs[0].Seq
 	}
 }
 
 func eventSeen(t *testing.T, kind, subject string) bool {
-	var since int64
-	for {
-		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--since", fmt.Sprint(since), "-n", "1000"))
-		if len(evs) == 0 {
-			return false
-		}
-		for _, e := range evs {
-			if e.Kind == kind && e.Subject == subject {
-				return true
-			}
-		}
-		since = evs[len(evs)-1].Seq
-	}
+	return eventCount(t, kind, subject) > 0
 }
 
 func eventCount(t *testing.T, kind, subject string) int {
-	var since int64
 	n := 0
-	for {
-		evs := decode[[]api.Event](t, ok(t, "adm1", "events", "--since", fmt.Sprint(since), "-n", "1000"))
-		if len(evs) == 0 {
-			return n
+	for _, e := range allEvents(t) {
+		if e.Kind == kind && e.Subject == subject {
+			n++
 		}
-		for _, e := range evs {
-			if e.Kind == kind && e.Subject == subject {
-				n++
-			}
-		}
-		since = evs[len(evs)-1].Seq
 	}
+	return n
 }
 
 func removeSvc(t *testing.T, name string) {

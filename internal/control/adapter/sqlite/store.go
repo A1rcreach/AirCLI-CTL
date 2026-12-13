@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
@@ -100,7 +101,17 @@ func (t *txn) AppendEvent(e port.Event) (bool, error) {
 }
 
 func (t *txn) ListEvents(since int64, limit int) ([]port.Event, error) {
-	rows, err := t.tx.Query(`SELECT seq,ts,source,source_seq,kind,subject,data FROM event_stream WHERE seq>? ORDER BY seq LIMIT ?`, since, limit)
+	return t.events(`SELECT seq,ts,source,source_seq,kind,subject,data FROM event_stream WHERE seq>? ORDER BY seq LIMIT ?`, since, limit)
+}
+
+func (t *txn) LatestEvents(since, before int64, limit int) ([]port.Event, error) {
+	es, err := t.events(`SELECT seq,ts,source,source_seq,kind,subject,data FROM event_stream WHERE seq>? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?`, since, before, before, limit)
+	slices.Reverse(es)
+	return es, err
+}
+
+func (t *txn) events(query string, args ...any) ([]port.Event, error) {
+	rows, err := t.tx.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

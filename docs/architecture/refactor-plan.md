@@ -349,7 +349,7 @@
 - 网页：高危操作按住确认（`hold`），普通写操作点击加确认气泡（`click`），读操作 `none`。网页请求必须带 `confirm = "<档>:<操作>"`，与操作表一致才执行。
 - CLI（本地和远程）：所有写操作统一 `[y/N]`，`--yes` 跳过；不套用网页的两档，也不要求输入操作名。
 - 只读模式 `web.read_only` 只对网页请求生效。
-- 主工作目录的 `fc4b936` 已经是这个行为；执行任务是验证并保留，并把它迁到 CTL 服务（确认档的校验点从守护进程分派器移到 CTL 服务）。
+- 确认档与只读模式只在 CTL 服务检查：CTL 自己的操作在定义里标档，守护进程的操作由操作表（`api.Spec.Confirm`）导出档位，转发前统一检查；守护进程分派器不再有确认档（`T-71`、`T-72`）。
 
 ---
 
@@ -394,7 +394,7 @@
 | 事件发件箱 | 守护进程 `events` + CTL 服务的取件游标（`event_cursor`） | 状态变化与事件写在同一个事务里，不会出现“改了但没通知”；CTL 服务宕机后按游标补取，不丢事件 |
 | 工作单元（`UnitOfWork`） | 两个库的应用层都只拿到作用域化的工作单元（`port.UnitOfWork[R]`），看不到整库 | 模块只能改自己拥有的表；跨表原子提交在一个事务里 |
 | 日志与恢复（`operations` + `Recoverer`） | 守护进程的每个机器改动：先写计划，副作用之前先写撤销步骤 | kill -9 后启动即可恢复到一致状态；崩溃测试按操作 × 状态点覆盖 |
-| 先回执再重启（`SelfRestart`） | `system.ctl.restart`、`gateway.restart`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
+| 先回执再动作（`SelfRestart`、`plan.Deferred`） | `system.ctl.restart`、`gateway.restart`、`gateway.uninstall`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
 | 命令对象（`journal.Change`，改名后在 `app/oplog`） | 跨对象的原子改动（删服务连带删审批对应的 drop-in） | 一次提交、一次恢复 |
 | 幂等键 + 期望摘要（乐观并发） | plan（一组意图整组原子执行，幂等键查重，`plan.query` 补查）；角色版本的 `expect_version` | CTL 服务重试不会做两遍；并发修改不会互相覆盖 |
 
@@ -609,13 +609,15 @@ flowchart TD
 | `T-62` 内置 unit 默认值 | 条目 13 | `internal/app/install/config.go`（`WebConfig.CTLUnit`、`GatewayConfig.Unit`）→ 新配置位置；`internal/app/service/builtin.go` | “缺了拒绝启动”的校验 | `TestWebSection`、`TestGatewaySection` 改为断言默认 `airctl.service`、`gateway-caddy.service` |
 | `T-63` 网关底座 unit | 6.2 | `internal/app/gateway/unit.go` → 控制面渲染 + 意图 `unit.dropin.apply`（带底座） | — | `TestGatewayBaseUnitRender`；harness：`gateway.restart` 先回执再重启 |
 
-### 15.6 卸载勾选与确认（排期 ⑥）
+### 15.6 卸载与确认（排期 ⑥）
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-70` 卸载勾选是否重启 | 条目 12；7.1 | `internal/control/app/service/lifecycle.go`（`service.uninstall {name, restart}`）；`internal/cli/service.go`（`--restart`/`--no-restart` 与终端提问）；i18n `cli.cmd.airctl.service.uninstall`、`cli.service.uninstall.*` | “收编单元卸载总是重启”的代码与文案 | `TestUninstallRestartChoice`（CTL 单元）、world `TestUninstallAdoptedRestartChoice`（MainPID 变或不变、缺选择时 `AIR-INVALID`）；harness `TestF_SVC_5_AdoptOverridesWithDropIn`（非终端缺参数退出码 2，`--restart` 后 MainPID 变）、`TestSEC_C2_VendorUnitNeverWritten`（`--no-restart` 后 MainPID 不变） | 已完成 |
 | `T-71` CLI 统一 Y/N | 条目 6；7.2 | `internal/cli/commands.go`、`secret.go`；本地与 `--remote` 共用同一套命令与 `e.confirm` | 任何“输入操作名”的确认；`secret set` 不经确认直接写入 | `cmd/airctl/confirm_test.go` `TestEveryWriteOpPromptsYN`：控制面每个写操作的命令（本地与 `--remote`）在发送前问 `[y/N]`，回答非 y 时什么都不发；先读后问的（预览 dry_run、读当前状态）停在第一次读取；不提问的只有会话登录/登出、标记自己的通知已读/未读，以及必须显式 `--yes` 的 `sshkey generate`；`--from-stdin` 时 stdin 承载值，确认只能用 `--yes` | 已完成 |
 | `T-72` 网页两档与只读（迁到控制面） | 条目 6；7.2 | 守护进程操作的确认档由操作表导出（`api.Confirm`、`api.Spec.Confirm`）；`internal/control/app/dispatch` 对本地与转发的操作统一检查确认串与只读模式；守护进程装配检查账号能发的写操作必有导出档 | 守护进程的 `module.OpDef.Confirm`、`module.Confirm`（含 `upstream` 档）、分派器 `confirmed()`、`apiclient.Envelope.Confirm` 转发 | `TestConfirmTable`（守护进程侧读导出档）；新增 world `TestReadOnlyWebOnly`（转发的守护进程写操作也要确认串、只读模式下网页写操作被拒、CLI 不受限）；`TestTablesSelfCheck` 检查导出档与写操作双向一致 | 已完成 |
+| `T-73` 网关卸载（先回执后执行） | 用户追加（⑥ 的网关部分） | 意图 `gateway.uninstall`（`plan.Deferred`）及其四步 `gateway.sites.remove`、`gateway.stop`、`gateway.dropin.remove`、`gateway.base.remove`；op `gateway.uninstall`（AdminOnly、hold）；`api.Receipt`（原 `RestartReceipt`）；`plan.Module.Execute`；`plan.after` 与 `journal.Recoverer.Settle`（回执之后崩溃补报 `gateway.uninstall_failed` / `gateway.restart_failed`）；CLI `airctl gateway uninstall` | `RestartReceipt` 旧名 | world `TestGatewayUninstall`、`TestGatewayUninstallRollsBack`；harness `TestG_GatewayUninstall`、`TestCR_CrashAfterReceipt`；崩溃矩阵含回执计划与四个意图 | 已完成 |
+| `T-74` 事件列表取最新 N 条 | 用户追加 | `system.events` 不跟随时返回最新 N 条、按时间正序，`before` 游标翻页（`api.EventsParams.Before`、`EventRepo.LatestEvents`）；CLI `airctl events -n N [--before SEQ]` | 取最早 N 条的语义 | world `TestEventsNewestFirstPaging`；harness 的 `allEvents` 用 `--before` 翻页 | 已完成 |
 
 ### 15.7 证书模块（排期 ⑤ 之后、⑥ 之前，记为 ⑤′）
 
@@ -872,7 +874,7 @@ graph LR
 | ⑤ systemd | `T-60`～`T-63` | ① | 2 次：三统一；改名与默认值 | `check.sh`；harness：`admin install`、三个内置 unit |
 | ⑤′ 证书 | `T-80`～`T-82` | ⑤（网关底座 unit 与管理接口）、③（主密钥机制）。放在 ⑥ 之前，因为网页写入口要在站点 TLS 与双向 TLS 链路之后才对外开放；放在 ⑤ 之后，因为证书落位依赖网关底座的 RuntimeDirectory 与管理接口 | 3 次 | `check.sh`；harness：链路双向 TLS、站点证书热加载 |
 | 两层审计 | `T-12`、`T-13`（在 ① 内） | — | — | 放在 ①：两张审计表（`exec_log`、CTL `audit`）在 ① 里新建，一次设计到位；且必须早于任何网页写入口 |
-| ⑥ 卸载与确认 | `T-70`～`T-72` | ①、⑤ | 2 次 | `check.sh`；harness：卸载两种选择 |
+| ⑥ 卸载与确认 | `T-70`～`T-74` | ①、⑤ | 7 次 | `check.sh`；harness：卸载两种选择、网关卸载与回执之后崩溃 |
 | ⑦ 跳过核对 fixup | `T-100`、`T-101` | 无代码依赖（改写的是 `c93f1a7`、`4a0c221`）；若主工作目录已先完成，本步只做核实 | 历史改写，不新增提交 | 被改写的每个提交单独检出通过崩溃覆盖检查与 `go test`；新旧哈希对照 |
 | ⑧ SPI 对齐 | `T-90`～`T-92` | ①～⑥ | 3 次 | `check.sh`；`spitest`；harness 全绿 |
 | 自审 | — | ⑧ | 每轮发现单独提交 | 两轮：第一轮对照第 13 章硬约束与第 18 章逐条核对；第二轮从信任边界（第 14 章）找越权路径 |

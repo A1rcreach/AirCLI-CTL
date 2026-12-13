@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -206,24 +205,6 @@ func knownIntent(i Intent) bool {
 		}
 	}
 	return false
-}
-
-// DecodePlan decodes a plan strictly: unknown fields, unknown intents, a
-// bad key, no steps or too many steps, or trailing data refuse it.
-func DecodePlan(raw []byte) (Plan, error) {
-	var p Plan
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&p); err != nil {
-		return Plan{}, fmt.Errorf("plan: %w", err)
-	}
-	if d.More() {
-		return Plan{}, fmt.Errorf("plan: trailing data")
-	}
-	if err := p.Check(); err != nil {
-		return Plan{}, err
-	}
-	return p, nil
 }
 
 // Check validates a decoded plan: a good key, a request and a subject,

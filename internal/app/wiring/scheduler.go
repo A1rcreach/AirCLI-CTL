@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -48,12 +47,12 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 		s.Log.Warn("recovered unfinished operations", "committed", rep.Committed, "rolled_back", rep.RolledBack, "failed", rep.Failed)
 		summary := fmt.Sprintf("committed=%d rolled_back=%d failed=%d", len(rep.Committed), len(rep.RolledBack), len(rep.Failed))
 		s.Daemon.Publish(ctx, "daemon.recovered", "journal", summary)
-		sev := dn.Warn
+		sev := api.NotifyWarn
 		if len(rep.Failed) > 0 {
-			sev = dn.Error
+			sev = api.NotifyError
 		}
-		s.Notify.Notify(ctx, dn.Draft{Topic: "journal.recovered", Severity: sev, Subject: "journal",
-			Title: "unfinished operations recovered at startup", Body: summary, Audience: dn.Audience{Kind: dn.Admins}})
+		s.Notify.Notify(ctx, api.NotifyDraft{Topic: "journal.recovered", Severity: sev, Subject: "journal",
+			Title: "unfinished operations recovered at startup", Body: summary, Audience: api.NotifyAudience{Kind: api.NotifyAdmins}})
 	}
 	return nil
 }

@@ -252,7 +252,7 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
 ```
 
 - **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`service.register`、`unit.start` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
-- **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodePlan`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
+- **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodeStrict` 后 `Plan.Check`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
 - **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
 - **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。守护进程执行后写审计，取的就是那条记录。没有这个键返回 `AIR-NOTFOUND`。
 - **期望摘要**：每一步对 owned 对象的改动带上 CTL 服务认为的当前摘要（新对象为空），任何一步不符，整个 plan 返回 `AIR-CONFLICT`，什么都不做；这样既避免两个请求互相覆盖，也能发现机器上被人手改过。
@@ -312,7 +312,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 这样，即使 CTL 服务被攻破，最坏也只能在底线以内改服务，拿不到 root。
 
-底线的实现：sshd 片段（`domain/sshd.CheckDropIn`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则守护进程拒绝启动（`install.LoadConfig`）。
+底线的实现：sshd 片段（`sshdconf.CheckDropIn`，允许表与 CTL 渲染共用 L0 `internal/sshdconf`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则守护进程拒绝启动（`install.LoadConfig`）。
 
 ---
 

@@ -107,3 +107,31 @@ const (
 	EventGatewayUninstalled     = "gateway.uninstalled"
 	EventGatewayUninstallFailed = "gateway.uninstall_failed"
 )
+
+// NotifyDraft is the wire form of a notification the daemon hands to the
+// CTL service (the data of an EventNotifyDraft event). The CTL service
+// validates it (control/domain/notify) before it enters the inbox.
+type NotifyDraft struct {
+	Topic     string         `json:"topic"`
+	Severity  string         `json:"severity"` // NotifyInfo|NotifyWarn|NotifyError
+	Subject   string         `json:"subject"`
+	Title     string         `json:"title"`
+	Body      string         `json:"body"`
+	Audience  NotifyAudience `json:"audience"`
+	DedupeKey string         `json:"dedupe_key,omitempty"` // empty = never merged
+}
+
+// NotifyAudience is who a draft is for: Kind NotifyAdmins (no Name), or
+// "user" / "role" with the account or role name in Name.
+type NotifyAudience struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+}
+
+// Severities and the administrators' audience of a NotifyDraft.
+const (
+	NotifyInfo   = "info"
+	NotifyWarn   = "warn"
+	NotifyError  = "error"
+	NotifyAdmins = "admins"
+)

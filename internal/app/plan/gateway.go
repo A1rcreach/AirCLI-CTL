@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -253,8 +252,8 @@ func (g *Gateway) Interrupted(ctx context.Context, s api.Step, opID, work string
 		why = "the daemon stopped while carrying it out; it was rolled back, nothing was changed"
 	}
 	g.Env.Events.Publish(ctx, api.EventGatewayUninstallFailed, unit, opID)
-	g.Env.Notify(ctx, notify.Draft{Topic: api.EventGatewayUninstallFailed, Severity: notify.Error, Subject: unit, Title: "gateway uninstall failed",
-		Audience: notify.Audience{Kind: notify.Admins}, Body: "uninstall of " + unit + " (operation " + opID + "): " + why})
+	g.Env.Notify(ctx, api.NotifyDraft{Topic: api.EventGatewayUninstallFailed, Severity: api.NotifyError, Subject: unit, Title: "gateway uninstall failed",
+		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "uninstall of " + unit + " (operation " + opID + "): " + why})
 }
 
 // restart is the gateway's receipt-first restart.
@@ -276,8 +275,8 @@ func (g *Gateway) uninstall(ctx context.Context, opID string) {
 		return
 	}
 	g.Env.Events.Publish(ctx, api.EventGatewayUninstallFailed, unit, opID)
-	g.Env.Notify(ctx, notify.Draft{Topic: api.EventGatewayUninstallFailed, Severity: notify.Error, Subject: unit, Title: "gateway uninstall failed",
-		Audience: notify.Audience{Kind: notify.Admins}, Body: "uninstall of " + unit + " (operation " + opID + ") failed and was rolled back; the gateway is installed as before: " + err.Error()})
+	g.Env.Notify(ctx, api.NotifyDraft{Topic: api.EventGatewayUninstallFailed, Severity: api.NotifyError, Subject: unit, Title: "gateway uninstall failed",
+		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "uninstall of " + unit + " (operation " + opID + ") failed and was rolled back; the gateway is installed as before: " + err.Error()})
 }
 
 // account holds the gateway's account to its rule.

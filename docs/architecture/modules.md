@@ -572,7 +572,7 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，click，Sensiti
 | 包 | 层 |
 |---|---|
 | `internal/control/domain/notify` | 控制面 L1：草稿、受众、校验 |
-| `internal/domain/notify` | 守护进程 L1：守护进程侧的草稿类型（经 `notify.draft` 事件送出） |
+| `internal/api` 的 `NotifyDraft` | 守护进程送来的草稿的线格式（事件 `notify.draft` 的数据，带 json 名）；CTL 的 feed 转成 `control/domain/notify.Draft` 后由收件箱校验，守护进程没有自己的通知模型 |
 | `internal/control/port`（`NotificationRepo`、`NotifyChannel`） | 控制面端口 |
 | `internal/control/app/notify` | 控制面 L4.1：用例、收件箱、通道投递、清理 |
 | `internal/control/adapter/channel/email` | 空实现，`Deliver` 返回 `fault.Unsupported` |
@@ -719,7 +719,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 |---|---|---|
 | `control/app/account`（CTL；机器侧为 `app/plan` 的 `host.*` 执行器） | `user.*`、`group.*` | ctl.db `host_users`、`host_groups` 记 airctl 建的账号与组；`user create --kind human|bot|system`（system = 系统账号，供 komari-agent 这类服务用） |
 | `control/app/sshkey`（CTL；机器侧为 `ssh.keys.*` 执行器） | `sshkey.*` | 记录在 ctl.db `sshkeys`；authorized_keys 由守护进程以用户身份读写（`state.authkeys`、`ssh.keys.apply`）；`sshkey generate` 的私钥由守护进程在 journal 步骤里生成并留在 `state/generated-keys`，回滚即删除 |
-| `app/sshd`（守护进程）与 `control/app/sshd`（CTL） | `state.sshd`（link-only 读）、意图 `sshd.fragment.apply`；`sshd.show`、`sshd.set` | CTL 校验（`control/domain/sshd`）并渲染 `10-airctl.conf`，经 `plan.apply` 下发；守护进程的底线（`domain/sshd.CheckDropIn`）要求每行都是允许项且值合规，写入前备份，`sshd -t` 失败或崩溃即还原 |
+| `app/sshd`（守护进程）与 `control/app/sshd`（CTL） | `state.sshd`（link-only 读）、意图 `sshd.fragment.apply`；`sshd.show`、`sshd.set` | CTL 校验（`sshdconf.Normalize`）并渲染 `10-airctl.conf`，经 `plan.apply` 下发；守护进程的底线（`sshdconf.CheckDropIn`，与 CTL 用同一张允许表）要求每行都是允许项且值合规，写入前备份，`sshd -t` 失败或崩溃即还原 |
 | `control/app/settings`（CTL） | `system.settings.show`、`system.settings.set` | 运行时设置：键、默认值、取值范围在 `control/domain/setting` 登记；`set` 校验范围、写入并审计，立即生效；使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项。守护进程自己的配置由 `system.daemon.settings` 只读给出 |
 | `app/system`（守护进程） | `system.health`、`system.link.status/rotate`、`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`、`system.remote.certs/verify`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
 | `app/audit`（守护进程）与 `control/app/audit`（CTL） | `audit.exec.*`、`audit.authz.*` | 见 §9 |

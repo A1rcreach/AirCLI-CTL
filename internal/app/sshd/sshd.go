@@ -18,9 +18,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 )
 
 // Contract declares the module to the composition root.

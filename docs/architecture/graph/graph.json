@@ -10,12 +10,13 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4644
+      "loc": 4645
     },
     {
       "level": 0,
       "label": "L0 契约 api",
       "names": [
+        "L0 sshd 托管项语法",
         "L0 公钥与 authorized_keys 语法",
         "L0 契约",
         "L0 消息目录",
@@ -25,8 +26,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 7,
-      "loc": 3817
+      "packages": 8,
+      "loc": 3955
     },
     {
       "level": 1,
@@ -36,8 +37,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 21,
-      "loc": 4649
+      "packages": 18,
+      "loc": 4396
     },
     {
       "level": 2,
@@ -79,7 +80,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 20430
+      "loc": 20432
     },
     {
       "level": 5,
@@ -248,8 +249,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3030,
-      "testLoc": 135,
+      "loc": 3039,
+      "testLoc": 144,
       "files": [
         {
           "name": "builtin.go",
@@ -261,7 +262,7 @@
         },
         {
           "name": "events.go",
-          "loc": 109
+          "loc": 137
         },
         {
           "name": "forward.go",
@@ -289,7 +290,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 424
+          "loc": 405
         },
         {
           "name": "plane.go",
@@ -551,7 +552,7 @@
           "loc": 73
         }
       ],
-      "imports": 12,
+      "imports": 11,
       "importedBy": 13,
       "x": -38,
       "y": 0,
@@ -565,7 +566,7 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies and reports each scan's findings to the control plane (event fs.scanned; control/app/monitor keeps them), and runs post-deploy health checks.",
-      "loc": 684,
+      "loc": 683,
       "testLoc": 0,
       "files": [
         {
@@ -582,10 +583,10 @@
         },
         {
           "name": "scan.go",
-          "loc": 329
+          "loc": 328
         }
       ],
-      "imports": 10,
+      "imports": 9,
       "importedBy": 1,
       "x": -66.2,
       "y": 156.6,
@@ -691,7 +692,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3212,
+      "loc": 3211,
       "testLoc": 96,
       "files": [
         {
@@ -704,7 +705,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 494
+          "loc": 493
         },
         {
           "name": "hosts.go",
@@ -739,7 +740,7 @@
           "loc": 110
         }
       ],
-      "imports": 17,
+      "imports": 16,
       "importedBy": 1,
       "x": -102.5,
       "y": -135.6,
@@ -827,7 +828,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 652,
+      "loc": 650,
       "testLoc": 258,
       "files": [
         {
@@ -836,14 +837,14 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 78
+          "loc": 77
         },
         {
           "name": "wiring.go",
-          "loc": 448
+          "loc": 447
         }
       ],
-      "imports": 24,
+      "imports": 23,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -857,7 +858,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 754,
+      "loc": 755,
       "testLoc": 564,
       "files": [
         {
@@ -866,7 +867,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 129
+          "loc": 130
         },
         {
           "name": "sealed.go",
@@ -897,8 +898,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 0,
-      "y": 0,
+      "x": -196.1,
+      "y": 179.7,
       "z": 72
     },
     {
@@ -1350,12 +1351,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
-      "loc": 266,
+      "loc": 272,
       "testLoc": 30,
       "files": [
         {
           "name": "feed.go",
-          "loc": 266
+          "loc": 272
         }
       ],
       "imports": 4,
@@ -1794,8 +1795,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": 146.7,
-      "y": 35.8,
+      "x": 139.1,
+      "y": 34.3,
       "z": 102
     },
     {
@@ -1816,8 +1817,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 139.6,
-      "y": 64.6,
+      "x": 131.3,
+      "y": 63.3,
       "z": 102
     },
     {
@@ -1838,8 +1839,8 @@
       ],
       "imports": 1,
       "importedBy": 8,
-      "x": 120,
-      "y": 86.9,
+      "x": 110.1,
+      "y": 84.5,
       "z": 102
     },
     {
@@ -1864,8 +1865,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 92.2,
-      "y": 97.4,
+      "x": 81.1,
+      "y": 92.3,
       "z": 102
     },
     {
@@ -1886,8 +1887,8 @@
       ],
       "imports": 1,
       "importedBy": 12,
-      "x": 62.8,
-      "y": 93.8,
+      "x": 52.1,
+      "y": 84.5,
       "z": 102
     },
     {
@@ -1912,8 +1913,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 38.3,
-      "y": 76.9,
+      "x": 30.8,
+      "y": 63.3,
       "z": 102
     },
     {
@@ -1942,8 +1943,8 @@
       ],
       "imports": 0,
       "importedBy": 23,
-      "x": 24.5,
-      "y": 50.7,
+      "x": 23.1,
+      "y": 34.3,
       "z": 102
     },
     {
@@ -1964,8 +1965,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 24.5,
-      "y": 21,
+      "x": 30.8,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -1986,8 +1987,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 38.3,
-      "y": -5.3,
+      "x": 52.1,
+      "y": -16,
       "z": 102
     },
     {
@@ -2020,8 +2021,8 @@
       ],
       "imports": 3,
       "importedBy": 5,
-      "x": 62.8,
-      "y": -22.1,
+      "x": 81.1,
+      "y": -23.7,
       "z": 102
     },
     {
@@ -2042,30 +2043,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 92.2,
-      "y": -25.7,
-      "z": 102
-    },
-    {
-      "id": "internal/control/domain/sshd",
-      "layer": "控制面 L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "control",
-      "module": "control/domain",
-      "doc": "Package sshd holds the CTL service's side of the allow-listed sshd settings: validating a requested setting and rendering airctl's drop-in.",
-      "loc": 73,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "sshd.go",
-          "loc": 73
-        }
-      ],
-      "imports": 1,
-      "importedBy": 1,
-      "x": 120,
-      "y": -15.2,
+      "x": 110.1,
+      "y": -16,
       "z": 102
     },
     {
@@ -2094,8 +2073,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 139.6,
-      "y": 7,
+      "x": 131.3,
+      "y": 5.3,
       "z": 102
     },
     {
@@ -2293,8 +2272,8 @@
       ],
       "imports": 0,
       "importedBy": 15,
-      "x": 41.9,
-      "y": 81.9,
+      "x": 23.7,
+      "y": 84.7,
       "z": 102
     },
     {
@@ -2315,8 +2294,8 @@
       ],
       "imports": 2,
       "importedBy": 4,
-      "x": -20.6,
-      "y": 89.7,
+      "x": -51.4,
+      "y": 71.4,
       "z": 102
     },
     {
@@ -2337,8 +2316,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": -73.4,
-      "y": 55.5,
+      "x": -87.9,
+      "y": 4.3,
       "z": 102
     },
     {
@@ -2359,8 +2338,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": -91.9,
-      "y": -4.7,
+      "x": -58.2,
+      "y": -66,
       "z": 102
     },
     {
@@ -2397,8 +2376,8 @@
       ],
       "imports": 3,
       "importedBy": 16,
-      "x": -67.4,
-      "y": -62.6,
+      "x": 15.4,
+      "y": -86.6,
       "z": 102
     },
     {
@@ -2423,52 +2402,8 @@
       ],
       "imports": 2,
       "importedBy": 3,
-      "x": -11.3,
-      "y": -91.3,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/notify",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/notify",
-      "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 93,
-      "testLoc": 30,
-      "files": [
-        {
-          "name": "notify.go",
-          "loc": 93
-        }
-      ],
-      "imports": 1,
-      "importedBy": 4,
-      "x": 50,
-      "y": -77.2,
-      "z": 102
-    },
-    {
-      "id": "internal/domain/sshd",
-      "layer": "L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "domain",
-      "module": "domain/sshd",
-      "doc": "Package sshd holds the daemon's side of the allow-listed sshd settings: the safety floor a rendered drop-in must pass and the parsers of what the machine has.",
-      "loc": 87,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "sshd.go",
-          "loc": 87
-        }
-      ],
-      "imports": 0,
-      "importedBy": 2,
-      "x": 87.9,
-      "y": -27,
+      "x": 77.3,
+      "y": -42,
       "z": 102
     },
     {
@@ -3155,7 +3090,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 4,
+      "importedBy": 3,
       "x": 55.1,
       "y": 141.7,
       "z": 36
@@ -3309,6 +3244,28 @@
       "x": 34,
       "y": 58.9,
       "z": -90
+    },
+    {
+      "id": "internal/sshdconf",
+      "layer": "L0 sshd 托管项语法",
+      "level": 0,
+      "sub": 7,
+      "group": "sshdconf",
+      "module": "sshdconf",
+      "doc": "Package sshdconf is the syntax of airctl's sshd drop-in, shared by both planes: the allow list of managed settings, normalizing a requested setting and rendering the drop-in (the CTL service), and the safety floor every rendered drop-in must pass plus the parsers of what the machine has (the daemon).",
+      "loc": 129,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "sshdconf.go",
+          "loc": 129
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 0,
+      "y": 0,
+      "z": 84
     },
     {
       "id": "internal/testkit/ctlstore",
@@ -3512,7 +3469,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 615,
-      "testLoc": 6191,
+      "testLoc": 6185,
       "files": [
         {
           "name": "world.go",
@@ -3719,10 +3676,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/domain/sshd"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/host/creds"
     },
     {
@@ -3796,6 +3749,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/spi"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/sshdconf"
     },
     {
       "from": "cmd/airctl/credexec",
@@ -4015,10 +3972,6 @@
     },
     {
       "from": "internal/app/module",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/module",
       "to": "internal/port"
     },
     {
@@ -4052,10 +4005,6 @@
     {
       "from": "internal/app/monitor",
       "to": "internal/domain/monitor"
-    },
-    {
-      "from": "internal/app/monitor",
-      "to": "internal/domain/notify"
     },
     {
       "from": "internal/app/monitor",
@@ -4199,10 +4148,6 @@
     },
     {
       "from": "internal/app/plan",
-      "to": "internal/domain/notify"
-    },
-    {
-      "from": "internal/app/plan",
       "to": "internal/fault"
     },
     {
@@ -4275,15 +4220,15 @@
     },
     {
       "from": "internal/app/sshd",
-      "to": "internal/domain/sshd"
-    },
-    {
-      "from": "internal/app/sshd",
       "to": "internal/fault"
     },
     {
       "from": "internal/app/sshd",
       "to": "internal/spi"
+    },
+    {
+      "from": "internal/app/sshd",
+      "to": "internal/sshdconf"
     },
     {
       "from": "internal/app/system",
@@ -4404,10 +4349,6 @@
     {
       "from": "internal/app/wiring",
       "to": "internal/domain/machine"
-    },
-    {
-      "from": "internal/app/wiring",
-      "to": "internal/domain/notify"
     },
     {
       "from": "internal/app/wiring",
@@ -5071,7 +5012,7 @@
     },
     {
       "from": "internal/control/app/sshd",
-      "to": "internal/control/domain/sshd"
+      "to": "internal/sshdconf"
     },
     {
       "from": "internal/control/app/sshkey",
@@ -5242,10 +5183,6 @@
       "to": "internal/fault"
     },
     {
-      "from": "internal/control/domain/sshd",
-      "to": "internal/fault"
-    },
-    {
       "from": "internal/control/domain/unit",
       "to": "internal/control/domain/service"
     },
@@ -5368,10 +5305,6 @@
     {
       "from": "internal/domain/monitor",
       "to": "internal/validate"
-    },
-    {
-      "from": "internal/domain/notify",
-      "to": "internal/primitive/redact"
     },
     {
       "from": "internal/host/creds",
@@ -5590,6 +5523,10 @@
       "to": "internal/spi"
     },
     {
+      "from": "internal/sshdconf",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/testkit/ctlstore",
       "to": "internal/control/adapter/sqlite"
     },
@@ -5767,10 +5704,10 @@
     }
   ],
   "stats": {
-    "packages": 123,
-    "loc": 49025,
-    "testLoc": 17334,
-    "edges": 541,
+    "packages": 121,
+    "loc": 48913,
+    "testLoc": 17307,
+    "edges": 536,
     "violations": 0,
     "unassigned": 0
   }

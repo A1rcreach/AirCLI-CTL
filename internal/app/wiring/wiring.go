@@ -32,7 +32,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
@@ -381,7 +380,7 @@ func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 // is a "notify" event the CTL service reads (event_cursor) into its inbox.
 type notices struct{ pub event.Publisher }
 
-func (n notices) Notify(ctx context.Context, d dn.Draft) {
+func (n notices) Notify(ctx context.Context, d api.NotifyDraft) {
 	b, err := json.Marshal(d)
 	if err != nil {
 		return

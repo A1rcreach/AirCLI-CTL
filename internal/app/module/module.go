@@ -8,10 +8,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -64,7 +64,7 @@ func SystemResource(context.Context, access.Subject, any) (access.Resource, erro
 // Notifier is how any module produces a notification (implemented by
 // app/notify and injected by core; modules never import app/notify).
 type Notifier interface {
-	Notify(ctx context.Context, d notify.Draft)
+	Notify(ctx context.Context, d api.NotifyDraft)
 }
 
 // Env is configuration shared by the use-case modules.
@@ -85,7 +85,7 @@ type Env struct {
 func (e Env) Now() time.Time { return e.Clock.Now() }
 
 // Notify hands a draft to the notifier, if one is wired.
-func (e Env) Notify(ctx context.Context, d notify.Draft) {
+func (e Env) Notify(ctx context.Context, d api.NotifyDraft) {
 	if e.Notifier != nil {
 		e.Notifier.Notify(ctx, d)
 	}

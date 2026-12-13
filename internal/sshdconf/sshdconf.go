@@ -1,8 +1,9 @@
-// Package sshd holds the CTL service's side of the allow-listed sshd
-// settings: validating a requested setting and rendering airctl's
-// drop-in. The daemon checks the rendered drop-in against its own copy of
-// the allow list (its safety floor, domain/sshd).
-package sshd
+// Package sshdconf is the syntax of airctl's sshd drop-in, shared by both
+// planes: the allow list of managed settings, normalizing a requested
+// setting and rendering the drop-in (the CTL service), and the safety
+// floor every rendered drop-in must pass plus the parsers of what the
+// machine has (the daemon). One table, so the two can never disagree.
+package sshdconf
 
 import (
 	"fmt"
@@ -70,4 +71,59 @@ func Render(settings map[string]string) string {
 		fmt.Fprintf(&b, "%s %s\n", Allowed[k].Name, settings[k])
 	}
 	return b.String()
+}
+
+// CheckDropIn is the machine safety floor of a rendered drop-in: every
+// line is blank, a comment, or "Name value" with an allow-listed key and
+// a value its rule accepts. PubkeyAuthentication is never allow-listed
+// (lockout guard), nor PermitRootLogin yes.
+func CheckDropIn(content string) error {
+	for i, l := range strings.Split(content, "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		f := strings.Fields(t)
+		if len(f) != 2 {
+			return fmt.Errorf("line %d: want a name and a value", i+1)
+		}
+		a, ok := Allowed[strings.ToLower(f[0])]
+		if !ok {
+			return fmt.Errorf("line %d: %s is not allow-listed", i+1, f[0])
+		}
+		if !a.Re.MatchString(strings.ToLower(f[1])) {
+			return fmt.Errorf("line %d: invalid value %q for %s", i+1, f[1], a.Name)
+		}
+	}
+	return nil
+}
+
+// ParseDropIn reads managed settings back from drop-in content.
+func ParseDropIn(content string) map[string]string {
+	out := map[string]string{}
+	for _, l := range strings.Split(content, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 2 && !strings.HasPrefix(f[0], "#") {
+			if _, ok := Allowed[strings.ToLower(f[0])]; ok {
+				out[strings.ToLower(f[0])] = strings.ToLower(f[1])
+			}
+		}
+	}
+	return out
+}
+
+// ParseEffective parses `sshd -T` output (lowercase "key value" lines),
+// keeping only allow-listed keys plus pubkeyauthentication.
+func ParseEffective(out string) map[string]string {
+	res := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.SplitN(strings.TrimSpace(l), " ", 2)
+		if len(f) != 2 {
+			continue
+		}
+		if _, ok := Allowed[f[0]]; ok || f[0] == "pubkeyauthentication" {
+			res[f[0]] = f[1]
+		}
+	}
+	return res
 }

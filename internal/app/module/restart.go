@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -49,8 +49,8 @@ func (r SelfRestart) After(opID string) func(ctx context.Context) {
 			reason = err.Error()
 		}
 		env.Events.Publish(ctx, event.Kind(r.Event+".restart_failed"), r.Unit, opID)
-		env.Notify(ctx, notify.Draft{Topic: r.Event + ".restart_failed", Severity: notify.Error, Subject: r.Unit, Title: r.Title,
-			Audience: notify.Audience{Kind: notify.Admins}, Body: "restart of " + r.Unit + " (operation " + opID + ") failed: " + reason})
+		env.Notify(ctx, api.NotifyDraft{Topic: r.Event + ".restart_failed", Severity: api.NotifyError, Subject: r.Unit, Title: r.Title,
+			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "restart of " + r.Unit + " (operation " + opID + ") failed: " + reason})
 	}
 }
 
@@ -68,6 +68,6 @@ func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID st
 		state = r.Unfinished
 	}
 	r.Env.Events.Publish(ctx, event.Kind(r.Event+".restart_failed"), r.Unit, opID)
-	r.Env.Notify(ctx, notify.Draft{Topic: r.Event + ".restart_failed", Severity: notify.Error, Subject: r.Unit, Title: r.Title,
-		Audience: notify.Audience{Kind: notify.Admins}, Body: "restart of " + r.Unit + " (operation " + opID + "): the daemon stopped before carrying it out; " + state + " (restart it with " + r.Retry + ")"})
+	r.Env.Notify(ctx, api.NotifyDraft{Topic: r.Event + ".restart_failed", Severity: api.NotifyError, Subject: r.Unit, Title: r.Title,
+		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "restart of " + r.Unit + " (operation " + opID + "): the daemon stopped before carrying it out; " + state + " (restart it with " + r.Retry + ")"})
 }

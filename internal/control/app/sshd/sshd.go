@@ -11,7 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/sshd"
+	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 )
 
 // State reads what the machine has (the daemon's state.sshd).

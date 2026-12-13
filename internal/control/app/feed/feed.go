@@ -89,13 +89,13 @@ type Scans interface {
 func Handlers(n Notifier, r Reconciler, s Scans, log *slog.Logger) []Handler {
 	hs := []Handler{
 		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
-			var d dn.Draft
+			var d api.NotifyDraft
 			if err := json.Unmarshal([]byte(e.Data), &d); err != nil {
 				// a malformed draft is skipped, not retried forever
 				log.Error("notification draft unreadable", "seq", e.Seq, "err", err)
 				return nil
 			}
-			return n.Notify(ctx, d, key)
+			return n.Notify(ctx, draft(d), key)
 		}},
 		{Kind: KindScan, Apply: s.Ingest},
 	}
@@ -263,4 +263,10 @@ func (r *Reader) Run(ctx context.Context) {
 		case <-time.After(d):
 		}
 	}
+}
+
+// draft is the inbox's form of a daemon draft (validated by the inbox).
+func draft(d api.NotifyDraft) dn.Draft {
+	return dn.Draft{Topic: d.Topic, Severity: dn.Severity(d.Severity), Subject: d.Subject, Title: d.Title, Body: d.Body,
+		Audience: dn.Audience{Kind: dn.AudienceKind(d.Audience.Kind), Value: d.Audience.Name}, DedupeKey: d.DedupeKey}
 }

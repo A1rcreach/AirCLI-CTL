@@ -10,7 +10,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -292,17 +291,17 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	}
 	m.Env.Events.Publish(ctx, api.EventFsScanned, m.Env.Layout.Root, string(b))
 	if info.Mode == ModeFull && !info.Complete {
-		m.Env.Notify(ctx, notify.Draft{Topic: "monitor.incomplete", Severity: notify.Warn, Subject: m.Env.Layout.Root,
+		m.Env.Notify(ctx, api.NotifyDraft{Topic: "monitor.incomplete", Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
 			Title: "monitor scan stopped at a limit", Body: fmt.Sprintf("%d entries seen; some of the tree was not scanned", info.Entries),
-			Audience: notify.Audience{Kind: notify.Admins}, DedupeKey: "monitor.incomplete"})
+			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: "monitor.incomplete"})
 	}
 	return info, nil
 }
 
 // overflow handles lost tree events: a full scan and a warning.
 func (m *Module) overflow(ctx context.Context) {
-	m.Env.Notify(ctx, notify.Draft{Topic: "monitor.overflow", Severity: notify.Warn, Subject: m.Env.Layout.Root,
-		Title: "monitor lost file events; rescanning", Audience: notify.Audience{Kind: notify.Admins}, DedupeKey: "monitor.overflow"})
+	m.Env.Notify(ctx, api.NotifyDraft{Topic: "monitor.overflow", Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
+		Title: "monitor lost file events; rescanning", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: "monitor.overflow"})
 	m.full(ctx)
 }
 

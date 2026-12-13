@@ -11,7 +11,7 @@ import (
 	"path"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/domain/sshd"
+	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 
 	"syscall"
 

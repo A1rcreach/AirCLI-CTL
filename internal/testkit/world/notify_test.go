@@ -10,12 +10,11 @@ import (
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/domain/notify"
 )
 
 func notifyAdmins(w *World, key string) {
-	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "test.topic", Severity: dn.Warn, Subject: "s",
-		Title: "something happened", Body: "details", Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key})
+	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "test.topic", Severity: api.NotifyWarn, Subject: "s",
+		Title: "something happened", Body: "details", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: key})
 }
 
 func unread(t *testing.T, w *World, user string) int64 {
@@ -85,8 +84,8 @@ func TestNotifyInbox(t *testing.T) {
 	}
 
 	// user and group audiences
-	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "for bob",
-		Audience: dn.Audience{Kind: dn.User, Value: "bob"}})
+	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: "for bob",
+		Audience: api.NotifyAudience{Kind: string(ctldn.User), Name: "bob"}})
 	if l := list(t, w, "bob"); len(l) != 1 || l[0].Audience != "user:bob" {
 		t.Fatalf("user audience: %+v", l)
 	}
@@ -94,8 +93,8 @@ func TestNotifyInbox(t *testing.T) {
 		t.Fatal("a user's notification is not the admins'")
 	}
 	// secrets never get in
-	w.App.Scheduler.Notify.Notify(context.Background(), dn.Draft{Topic: "t", Severity: dn.Info, Title: "x",
-		Body: "password=hunter2hunter2", Audience: dn.Audience{Kind: dn.Admins}})
+	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: "x",
+		Body: "password=hunter2hunter2", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}})
 	if strings.Contains(listTitles(list(t, w, "alice")), "x|") {
 		t.Fatal("secret-looking notification stored")
 	}

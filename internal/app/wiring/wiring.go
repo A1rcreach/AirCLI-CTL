@@ -169,6 +169,7 @@ func Build(d Deps) (*App, error) {
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					&plan.LinkCA{CA: certAuthority(d.LinkCA)},
+					&plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout},
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit, gatewayUnit(d.Gateway)), Privileged: d.PrivilegedServices},

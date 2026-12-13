@@ -59,6 +59,10 @@ const (
 	IntentGatewayRestart   Intent = "gateway.restart"
 	IntentLinkCAIssue      Intent = "linkca.issue"
 	IntentLinkCARevoke     Intent = "linkca.revoke"
+	IntentCertKeyGenerate  Intent = "cert.key.generate"
+	IntentCertKeyImport    Intent = "cert.key.import"
+	IntentCertInstall      Intent = "cert.install"
+	IntentCertRemove       Intent = "cert.remove"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -67,7 +71,8 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
-	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart, IntentLinkCAIssue, IntentLinkCARevoke}
+	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart, IntentLinkCAIssue, IntentLinkCARevoke,
+	IntentCertKeyGenerate, IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
@@ -97,12 +102,13 @@ type Plan struct {
 }
 
 // CarriesPlaintext reports whether the plan holds secret plaintext (the
-// value of a secret.version.seal step): it may travel only on the unix
+// value of a secret.version.seal step, the key of a cert.key.import
+// step): it may travel only on the unix
 // link, whose peer the kernel vouches for (mutual TLS joins with the
 // certificate module); TCP with the shared secret is refused.
 func (p *Plan) CarriesPlaintext() bool {
 	for _, s := range p.Steps {
-		if s.Intent == IntentSecretSeal {
+		if s.Intent == IntentSecretSeal || s.Intent == IntentCertKeyImport {
 			return true
 		}
 	}
@@ -113,7 +119,8 @@ func (p *Plan) CarriesPlaintext() bool {
 type Plaintext interface{ CarriesPlaintext() bool }
 
 // Redacted is the form of a plan that is persisted and hashed into the
-// audit log: the value of every secret.version.seal step is gone (no
+// audit log: the value of every secret.version.seal step and the key of
+// every cert.key.import step are gone (no
 // digest of it either: a low-entropy value could be guessed from one).
 func (p *Plan) Redacted() any {
 	out := *p
@@ -123,6 +130,9 @@ func (p *Plan) Redacted() any {
 			var v SecretSeal
 			_ = json.Unmarshal(s.Payload, &v)
 			s.Payload, _ = json.Marshal(SecretSeal{Version: v.Version})
+		}
+		if s.Intent == IntentCertKeyImport {
+			s.Payload, _ = json.Marshal(CertKeyImport{})
 		}
 		out.Steps[i] = s
 	}

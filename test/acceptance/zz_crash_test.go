@@ -142,6 +142,10 @@ var crashFrames = map[string]crashFrame{
 	}},
 	"linkca-issue":  {api.IntentLinkCAIssue, linkCAIssueFrame},
 	"linkca-revoke": {api.IntentLinkCARevoke, linkCARevokeFrame},
+	"cert-generate": {api.IntentCertKeyGenerate, siteGenerateFrame},
+	"cert-import":   {api.IntentCertKeyImport, siteImportFrame},
+	"cert-install":  {api.IntentCertInstall, siteInstallFrame},
+	"cert-remove":   {api.IntentCertRemove, siteRemoveFrame},
 	"gateway-register": {api.IntentGatewayRegister, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"})
 	}},
@@ -711,7 +715,7 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	seen := map[api.Op]bool{}
 	hit := 0
 	covered := map[api.Intent]bool{}
-	for i, c := range crashCases(t) {
+	for i, c := range append(crashCases(t), siteCrashCases()...) {
 		seen[c.op] = true
 		if len(c.run) == 2 && c.run[0] == "%raw" {
 			covered[crashFrames[c.run[1]].intent] = true

@@ -954,7 +954,7 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
 - 专属操作在所属模块：CTL 服务归系统模块（`system.ctl.restart`，先回执后重启，`app/module` 的 `SelfRestart`），网关归 CTL 的网关模块（`gateway.install`、`gateway.status`、`gateway.restart`，后者是先回执再重启的 `gateway.restart` 计划）。
 - 验收：world 与真机 harness（harness 里 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由底座 unit 经真 systemd 运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、安装属主与权限、加载、加载失败回滚与崩溃恢复。
 
-### 7.8.2 站点证书（设计，`T-81`/`T-82`）
+### 7.8.2 站点证书（`T-81`/`T-82`；守护进程四个意图已实现，CTL 模块与落位待做）
 
 职责划分（refactor-plan D-13）：CTL 服务的 `control/app/cert` 管元数据、ACME 网络交互与到期提醒；守护进程管私钥的生成、封存、证书链落盘与运行时落位。
 
@@ -964,13 +964,15 @@ airctl 自带的服务——CTL 服务与网关（Caddy）——分两层管理�
   - `cert.key.import {key: base64}`：带明文（`Plan.CarriesPlaintext`，只走 unix 链路），字段敏感、写 `operations`/`exec_log`/CTL 待提交记录/审计哈希前脱敏；封存为 `next.cred`，结果只给公钥指纹与密文 sha256。
   - `cert.install {chain}`（`expect` 为当前 `chain.pem` 的 sha256，空表示新建）：核对叶子证书的公钥等于 `next.pub`，把 `next` 换成当前、写 `chain.pem`；撤销恢复旧文件。
   - `cert.remove`：删除整个目录；当前网关配置仍引用该证书时守护进程拒绝（底线），CTL 服务先按站点引用拒绝。
+- **ACME 挑战应答**：网关只为 ACME 站点在 80 端口渲染一条路由，只匹配 `/.well-known/acme-challenge/*` 这一个前缀，转给 CTL 服务；控制台的其它路径不出现在 80 端口。CTL 的应答处理只认当前进行中订单的 token，其余一律 404；它不走会话认证，也不暴露任何其它接口（测试覆盖：未知 token、订单结束后的 token、前缀以外的路径都是 404）。
 - **ACME**：CTL 服务发 `cert.key.generate` 拿 CSR，`control/adapter/acme`（唯一可引入 `x/crypto/acme` 的包）用 CSR 下单（`CreateOrderCert`），HTTP-01 挑战由 CTL 服务在 `/.well-known/acme-challenge/` 应答（网关为 ACME 站点的 80 端口渲染到控制台上游的这条路由），拿到证书链后发 `cert.install`。账号私钥在 ctl.db 表 `acme_account`，`port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。测试用 testkit 里自写的假 ACME 服务器，不连外网。
 - **表 `certs`**（ctl.db，只存公开信息）：名字、域名、来源（`import`/`acme`）、签发者、`not_before`/`not_after`、叶子指纹、证书链、已提醒的 `not_after`。
 - **到期提醒**：复用 monitor 的定时扫描与 notify；剩余天数低于设置 `cert.notice_days`（默认 21）时每个 `not_after` 提醒一次；ACME 证书在剩余三分之一有效期时自动续期，失败也提醒。时间来自 `port.Clock`。
 - **落位与加载（`T-82`）**：
   - 明文只在网关运行期间存在：守护进程用 `port.Creds` 解封被引用证书的私钥，写到网关底座 RuntimeDirectory（`/run/<dir>/`，tmpfs）下的 `certs/<name>.key`（0600）与 `certs/<name>.crt`，目录 `certs/` 0700，都归网关账号；未被引用的文件删除。网关停止时 systemd 删掉 RuntimeDirectory，明文随之消失；从不落到持久盘。
-  - Caddy 配置只引用这些路径。网关启动所用的配置文件（`gateway.config`）只含守护进程固定的管理端点，没有站点；完整站点配置存守护进程状态目录（无秘密），由守护进程先落位私钥、再经管理接口 `/load` 热加载，所以 Caddy 加载站点之前私钥一定已经就位。
+  - Caddy 配置只引用这些路径。网关启动所用的配置文件（`gateway.config`）只含守护进程固定的管理端点，并关掉 Caddy 的 autosave（`admin.config.persist: false`，Caddyfile 全局选项写作 `persist_config off`），没有站点：守护进程才是唯一可信来源，Caddy 不往持久盘写配置副本；完整站点配置存守护进程状态目录（无秘密），由守护进程先落位私钥、再经管理接口 `/load` 热加载，所以 Caddy 加载站点之前私钥一定已经就位。
   - 触发统一落位并加载的时机：`proxy.apply`、被引用证书的 `cert.install`、守护进程启动、网关 unit 变为 active（D-Bus 单元事件，覆盖开机、systemd 自动重启与管理员手工启动）、`gateway.restart`。网关先于守护进程起来时只提供管理端点，不会带着缺失的私钥加载站点。
+  - 网关 unit 变为 active 触发的落位要防抖（事件后等一小段静默期再跑），且同一时间只有一次“落位加加载”在跑：运行中再来的触发只合并成一次补跑，systemd 连续自动重启时不会互相打架。
   - 不用 `load_pem`：私钥会进 Caddy 配置，经 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘、还会进 `proxy.apply` 载荷与审计。不用 `LoadCredentialEncrypted`：它只在 unit 启动时解密，换证书就得重启网关。
 
 ### 7.9 事件读取与合并事件流（CTL `control/app/feed`、`control/app/events`）

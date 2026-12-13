@@ -37,6 +37,9 @@ func (l Layout) State() string { return path.Join(l.System(), "state") }
 // LinkCA holds the daemon's link CA (app/linkca).
 func (l Layout) LinkCA() string { return path.Join(l.State(), "linkca") }
 
+// Certs holds a directory per site certificate (sealed key, chain).
+func (l Layout) Certs() string { return path.Join(l.State(), "certs") }
+
 // DB is the SQLite database.
 func (l Layout) DB() string { return path.Join(l.State(), "airctl.db") }
 

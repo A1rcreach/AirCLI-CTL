@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"path"
 	"strings"
@@ -186,6 +188,37 @@ func (p *Placement) place(ctx context.Context, sites []byte) error {
 			}
 		}
 	}
+	return nil
+}
+
+// Clear removes every placed certificate file; a running gateway loads
+// its startup file (no site) first, so nothing it runs names them.
+func (p *Placement) Clear(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, err := p.Units.Status(ctx, p.Spec.Unit)
+	if err != nil {
+		return err
+	}
+	if st.ActiveState == "active" || st.ActiveState == "reloading" {
+		if err := p.Runtime.Load(ctx, p.Runtime.Startup()); err != nil {
+			return err
+		}
+	}
+	dir := p.Spec.CertDir()
+	files, err := p.Files.List(dir)
+	if errors.Is(err, fault.NotFound) || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := p.Files.Remove(path.Join(dir, f)); err != nil {
+			return err
+		}
+	}
+	p.placedPID = 0
 	return nil
 }
 

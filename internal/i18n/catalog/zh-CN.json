@@ -193,6 +193,7 @@
  "cli.cmd.airctl.gateway.status": "网关程序的 unit 状态",
  "cli.cmd.airctl.gateway.install": "安装网关：按守护进程配置写底座 unit，再写加固 drop-in（管理员）",
  "cli.cmd.airctl.gateway.restart": "重启网关程序：先返回回执，随后重启（管理员）",
+ "cli.cmd.airctl.gateway.uninstall": "卸载网关：删除存储的站点与落位证书、停用单元、删除 drop-in 与基础 unit；还有站点时拒绝（管理员）",
  "cli.cmd.airctl.service.builtin.list": "airctl 自带的服务（CTL 服务、网关）及管理它们的命令",
  "cli.cmd.airctl.service.builtin": "airctl 自带的服务",
  "cli.cmd.airctl.system.settings": "系统分区的设置",

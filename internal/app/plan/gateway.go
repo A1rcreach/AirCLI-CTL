@@ -38,6 +38,13 @@ import (
 //     gateway that is not installed refuses it (AIR-NOT-INSTALLED).
 //   - gateway.restart is receipt-first (Deferred): the plan commits as
 //     the receipt and the restart follows the reply over D-Bus.
+//   - uninstall, the reverse of install: gateway.sites.remove deletes the
+//     stored sites and the placed certificates (a running gateway loads
+//     its startup file first); gateway.stop stops and disables the unit;
+//     gateway.dropin.remove and gateway.base.remove delete the drop-in,
+//     then the base unit and the startup file. Every step backs up what
+//     it deletes except the placed keys (never copied to disk: the undo
+//     places them again from the sealed files).
 type Gateway struct {
 	Spec      *machine.Gateway // nil: no gateway configured
 	Runtime   port.GatewayRuntime
@@ -67,7 +74,8 @@ const (
 
 // Intents names the intents the module performs.
 func (g *Gateway) Intents() []api.Intent {
-	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentProxyApply, api.IntentGatewayRestart}
+	return []api.Intent{api.IntentGatewayRegister, api.IntentGatewayBase, api.IntentGatewayDropin, api.IntentProxyApply, api.IntentGatewayRestart,
+		api.IntentGatewaySitesRemove, api.IntentGatewayStop, api.IntentGatewayDropinRemove, api.IntentGatewayBaseRemove}
 }
 
 // Check is the floor of a gateway step: the fixed target, no expect; a
@@ -123,9 +131,108 @@ func (g *Gateway) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		return g.dropIn(ctx, op, s)
 	case api.IntentProxyApply:
 		return g.apply(ctx, op, s)
+	case api.IntentGatewaySitesRemove:
+		return g.sitesRemove(ctx, op)
+	case api.IntentGatewayStop:
+		return nil, g.stop(ctx, op)
+	case api.IntentGatewayDropinRemove:
+		return g.dropInRemove(ctx, op)
+	case api.IntentGatewayBaseRemove:
+		return g.baseRemove(ctx, op)
 	default: // gateway.restart: After restarts once the reply is out
 		return nil, g.installed()
 	}
+}
+
+// sitesRemove deletes the stored sites and the placed certificates; the
+// undo restores the sites file and places and loads it again.
+func (g *Gateway) sitesRemove(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
+	file := g.Placement.Layout.GatewaySites()
+	restore, err := op.BackupFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoProxyReload, ""), restore); err != nil {
+		return nil, err
+	}
+	if err := g.Files.Remove(file); err != nil && !notExist(err) {
+		return nil, err
+	}
+	return []machine.Owned{machine.Removed(machine.KindProxyConfig, file)}, g.Placement.Clear(ctx)
+}
+
+// stop stops and disables the gateway unit; the undo enables and starts
+// it again as it was.
+func (g *Gateway) stop(ctx context.Context, op *journal.Op) error {
+	unit := g.Spec.Unit
+	st, err := g.Units.Status(ctx, unit)
+	if err != nil {
+		return err
+	}
+	if st.UnitFileState == "enabled" {
+		if err := op.Undo(ctx, journal.NewStep(undoUnitEnable, unit)); err != nil {
+			return err
+		}
+	}
+	if st.ActiveState == "active" || st.ActiveState == "reloading" || st.ActiveState == "activating" {
+		if err := op.Undo(ctx, journal.NewStep(undoUnitStart, unit)); err != nil {
+			return err
+		}
+	}
+	if _, err := g.Units.Stop(ctx, unit); err != nil {
+		return err
+	}
+	return g.Units.Disable(ctx, unit)
+}
+
+// dropInRemove deletes the hardening drop-in (and its directory once
+// empty); the undo restores it.
+func (g *Gateway) dropInRemove(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
+	file := g.UnitFiles.DropInPath(g.Spec.Unit)
+	restore, err := op.BackupFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, journal.NewStep(undoDropInDir, path.Dir(file))); err != nil {
+		return nil, err
+	}
+	if err := g.Files.Remove(file); err != nil && !notExist(err) {
+		return nil, err
+	}
+	if err := g.Files.RemoveEmptyDir(path.Dir(file)); err != nil && !notExist(err) {
+		return nil, err
+	}
+	return []machine.Owned{machine.Removed(machine.KindDropIn, file)}, g.Units.DaemonReload(ctx)
+}
+
+// baseRemove deletes the base unit (only airctl's) and the startup file;
+// the undo restores both.
+func (g *Gateway) baseRemove(ctx context.Context, op *journal.Op) ([]machine.Owned, error) {
+	file := g.basePath()
+	cur, _, err := g.Files.ReadFile(file, 1<<20)
+	if err != nil && !notExist(err) {
+		return nil, err
+	}
+	if cur != nil && !strings.HasPrefix(string(cur), machine.BaseMarker) {
+		return nil, fault.New(fault.Conflict, "%s is not airctl's base unit (an administrator's unit file): left alone", file)
+	}
+	restore, err := op.BackupFile(file)
+	if err != nil {
+		return nil, err
+	}
+	restoreStartup, err := op.BackupFile(g.Runtime.ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreStartup); err != nil {
+		return nil, err
+	}
+	for _, f := range []string{file, g.Runtime.ConfigPath()} {
+		if err := g.Files.Remove(f); err != nil && !notExist(err) {
+			return nil, err
+		}
+	}
+	return []machine.Owned{machine.Removed(machine.KindBaseUnit, file), machine.Removed(machine.KindProxyConfig, g.Runtime.ConfigPath())}, g.Units.DaemonReload(ctx)
 }
 
 // After is the restart of a gateway.restart step, run once the receipt is

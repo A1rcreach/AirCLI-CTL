@@ -110,6 +110,7 @@
 | `gateway.site.list` | public-read |  | `{}` |
 | `gateway.site.set` | admin-only | 写 | `{site}` |
 | `gateway.status` | public-read |  | `{}` |
+| `gateway.uninstall` | admin-only | 写 | `{}` |
 | `group.add_member` | admin-only | 写 | `{group, user}` |
 | `group.create` | admin-only | 写 | `{name}` |
 | `group.delete` | admin-only | 写 | `{name}` |

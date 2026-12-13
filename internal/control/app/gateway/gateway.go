@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -82,6 +83,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
 		{Op: api.OpGatewayStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
 		{Op: api.OpGatewayRestart, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.restart},
+		{Op: api.OpGatewayUninstall, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.uninstall},
 		{Op: api.OpGatewayInstall, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.install},
 	}
 }
@@ -270,4 +272,29 @@ func (m *Module) restart(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.RestartReceipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"}, nil
+}
+
+// uninstall removes the gateway in one plan, the reverse of install. It
+// fails closed while sites are defined (AIR-CONFLICT: delete them, so
+// nothing still expects to be served); the certificates stay, a separate
+// cert delete removes them once nothing references them.
+func (m *Module) uninstall(c *module.Call) (any, error) {
+	sites, err := m.sites(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(sites) > 0 {
+		names := make([]string, len(sites))
+		for i, s := range sites {
+			names[i] = s.Name
+		}
+		return nil, fault.New(fault.Conflict, "the gateway still has sites (%s): delete them first (gateway site delete)", strings.Join(names, ", "))
+	}
+	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewaySitesRemove, Target: target},
+		api.Step{Intent: api.IntentGatewayStop, Target: target}, api.Step{Intent: api.IntentGatewayDropinRemove, Target: target},
+		api.Step{Intent: api.IntentGatewayBaseRemove, Target: target})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: st.OpID, Message: "gateway uninstalled (certificates kept)"}, nil
 }

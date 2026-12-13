@@ -193,6 +193,7 @@
  "cli.cmd.airctl.gateway.status": "the gateway program's unit state",
  "cli.cmd.airctl.gateway.install": "install the gateway: base unit from the daemon configuration and hardening drop-in (admin)",
  "cli.cmd.airctl.gateway.restart": "restart the gateway program: the receipt comes back first, the restart follows it (admin)",
+ "cli.cmd.airctl.gateway.uninstall": "uninstall the gateway: stored sites and placed certificates, unit, drop-in and base unit; refused while sites are defined (admin)",
  "cli.cmd.airctl.service.builtin.list": "airctl's own services (CTL service, gateway) and the commands that manage them",
  "cli.cmd.airctl.service.builtin": "airctl's own services",
  "cli.cmd.airctl.system.settings": "the System section's settings",

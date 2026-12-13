@@ -375,7 +375,11 @@ func (e *env) gatewayCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpGatewayInstall, api.Empty{}, "install the gateway unit (account, program and files from the daemon configuration)?")
 		}})
-	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), install, apply, status, restart)
+	uninstall := e.yesFlag(&cobra.Command{Use: "uninstall", Short: "uninstall the gateway: stored sites and placed certificates, unit, drop-in and base unit; refused while sites are defined (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return e.write(api.OpGatewayUninstall, api.Empty{}, "uninstall the gateway? It stops; every site, the console included, is no longer served.")
+		}})
+	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), install, apply, status, restart, uninstall)
 }
 
 func (e *env) aptCmd() *cobra.Command {

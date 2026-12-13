@@ -154,6 +154,18 @@ var crashFrames = map[string]crashFrame{
 	"gateway-dropin": {api.IntentGatewayDropin, func(state string) string {
 		return rawPlan(state, "gateway", gatewayDropInStep())
 	}},
+	"gateway-sites-remove": {api.IntentGatewaySitesRemove, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewaySitesRemove, Target: "gateway"})
+	}},
+	"gateway-stop": {api.IntentGatewayStop, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayStop, Target: "gateway"})
+	}},
+	"gateway-dropin-remove": {api.IntentGatewayDropinRemove, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayDropinRemove, Target: "gateway"})
+	}},
+	"gateway-base-remove": {api.IntentGatewayBaseRemove, func(state string) string {
+		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayBaseRemove, Target: "gateway"})
+	}},
 	"gateway-restart": {api.IntentGatewayRestart, func(state string) string {
 		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRestart, Target: "gateway"})
 	}},
@@ -261,6 +273,15 @@ const (
 	gwDropIn   = "/etc/systemd/system/" + gwUnit + ".d/50-airctl.conf"
 	crashGwTag = "# crash setup\n"
 )
+
+// gatewayRunning installs the gateway and has it run with stored sites
+// (an empty site configuration).
+func gatewayRunning(t *testing.T) {
+	t.Helper()
+	gatewayReinstall(t, "")
+	b, _ := json.Marshal(api.ProxyApply{Content: "\n"})
+	rawOK(t, rawPlan("setup", "gateway", api.Step{Intent: api.IntentProxyApply, Target: "gateway", Payload: b}))
+}
 
 // gatewayReinstall puts the installed gateway back (gateway install's
 // plan), then marks file with crashGwTag.
@@ -681,6 +702,30 @@ func crashCases(t *testing.T) []crashCase {
 			}
 			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
 				t.Errorf("%s %+v %v", gwUnit, st, err)
+			}
+		}},
+		// gateway uninstall's steps (the gateway installed and running with
+		// stored sites first): each one's effect is there exactly when the
+		// plan committed; a rolled back one leaves the gateway as it was.
+		// The restart case after them installs the gateway again.
+		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-sites-remove"}, func(t *testing.T, c bool) {
+			if exists(gwSites) == c {
+				t.Errorf("stored sites present=%v, committed=%v", exists(gwSites), c)
+			}
+		}},
+		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-stop"}, func(t *testing.T, c bool) {
+			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || (st.ActiveState == "active") == c {
+				t.Errorf("%s %+v %v, committed=%v", gwUnit, st, err, c)
+			}
+		}},
+		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-dropin-remove"}, func(t *testing.T, c bool) {
+			if exists(gwDropIn) == c {
+				t.Errorf("gateway drop-in present=%v, committed=%v", exists(gwDropIn), c)
+			}
+		}},
+		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-base-remove"}, func(t *testing.T, c bool) {
+			if exists(gwBase) == c || exists(gwConfig) == c {
+				t.Errorf("gateway base unit present=%v startup file present=%v, committed=%v", exists(gwBase), exists(gwConfig), c)
 			}
 		}},
 		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-restart"}, func(t *testing.T, c bool) {

@@ -22,6 +22,11 @@ const (
 	// program, writes the base unit the daemon renders from its
 	// configuration and the hardening drop-in.
 	OpGatewayInstall Op = "gateway.install"
+	// OpGatewayUninstall uninstalls the gateway in one plan, the reverse
+	// of install: stored sites and placed certificates, unit stopped and
+	// disabled, drop-in, base unit and startup file. Refused while sites
+	// are defined (AIR-CONFLICT); certificates stay (cert delete).
+	OpGatewayUninstall Op = "gateway.uninstall"
 )
 
 // GatewayStatusResult is the gateway program's unit state and how many

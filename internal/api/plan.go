@@ -57,11 +57,18 @@ const (
 	IntentGatewayBase      Intent = "gateway.base"
 	IntentGatewayDropin    Intent = "gateway.dropin"
 	IntentGatewayRestart   Intent = "gateway.restart"
-	IntentLinkCAIssue      Intent = "linkca.issue"
-	IntentLinkCARevoke     Intent = "linkca.revoke"
-	IntentCertKeyImport    Intent = "cert.key.import"
-	IntentCertInstall      Intent = "cert.install"
-	IntentCertRemove       Intent = "cert.remove"
+	// gateway uninstall, in this order (the reverse of install):
+	// stored sites and placed certificates, the unit stopped and
+	// disabled, the drop-in, the base unit and startup file
+	IntentGatewaySitesRemove  Intent = "gateway.sites.remove"
+	IntentGatewayStop         Intent = "gateway.stop"
+	IntentGatewayDropinRemove Intent = "gateway.dropin.remove"
+	IntentGatewayBaseRemove   Intent = "gateway.base.remove"
+	IntentLinkCAIssue         Intent = "linkca.issue"
+	IntentLinkCARevoke        Intent = "linkca.revoke"
+	IntentCertKeyImport       Intent = "cert.key.import"
+	IntentCertInstall         Intent = "cert.install"
+	IntentCertRemove          Intent = "cert.remove"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -70,7 +77,8 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment, IntentProxyApply,
-	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart, IntentLinkCAIssue, IntentLinkCARevoke,
+	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart,
+	IntentGatewaySitesRemove, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
 	IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.

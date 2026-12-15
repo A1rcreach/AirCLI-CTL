@@ -384,6 +384,11 @@ func credStep(name string) api.Step {
 // promotion crash case.
 var crashKeyDigest string
 
+// crashCTLPID is the CTL service's main pid before a restart case runs:
+// a restart that reached no crash point answered with its receipt while
+// the old process may still answer, so the case waits for the new one.
+var crashCTLPID uint32
+
 func digestOf(t *testing.T, p string) string {
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -567,11 +572,17 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
-		{api.OpSystemCTLRestart, nil, []string{"system", "ctl", "restart"}, nil},
+		{api.OpSystemCTLRestart, func(t *testing.T) {
+			st, err := units(t).Status(context.Background(), ctlServiceUnit)
+			if err != nil || st.MainPID == 0 {
+				t.Fatalf("%s %+v %v", ctlServiceUnit, st, err)
+			}
+			crashCTLPID = st.MainPID
+		}, []string{"system", "ctl", "restart"}, nil},
 		// a rotation that crashed rolls back whole: no next key, the
 		// drop-in loads the current key alone (the CTL service is not
-		// restarted before the commit); the restart case before it leaves
-		// the CTL service coming back up, the CLI needs it answering
+		// restarted before the commit); the restart case before it waited
+		// for the new CTL process, the CLI needs it answering
 		{api.OpSystemCTLRekey, func(t *testing.T) {
 			if !ctlAnswers() {
 				t.Fatal("ctl service does not answer")
@@ -954,6 +965,9 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 				if !crashed {
 					if r.Code != 0 {
 						t.Fatalf("operation failed before reaching %s: %s", state, r)
+					}
+					if c.op == api.OpSystemCTLRestart {
+						restartedAfterReceipt(t, units(t), ctlServiceUnit, crashCTLPID, r)
 					}
 					t.Skipf("%s has no %s step (database-only operation)", c.op, state)
 				}

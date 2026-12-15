@@ -128,12 +128,12 @@ func (t *txn) events(query string, args ...any) ([]port.Event, error) {
 	return out, rows.Err()
 }
 
-const auditCols = `seq,ts,phase,request_id,user,via,op,request_sha256,decision,rule,reason,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
+const auditCols = `seq,ts,phase,request_id,user,via,op,target,request_sha256,decision,rule,reason,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
 	var r audit.Record
 	var roles string
-	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.User, &r.Via, &r.Op, &r.Request, &r.Decision, &r.Rule, &r.Reason,
+	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.User, &r.Via, &r.Op, &r.Target, &r.Request, &r.Decision, &r.Rule, &r.Reason,
 		&r.Outcome, &r.Code, &r.ExecSeq, &r.ReasonCode, &roles, &r.AuthzRevision, &r.PrevHash, &r.Hash)
 	if err == nil {
 		err = json.Unmarshal([]byte(roles), &r.Roles)
@@ -150,8 +150,8 @@ func (t *txn) LastAudit() (audit.Record, error) {
 }
 
 func (t *txn) InsertAudit(r audit.Record) error {
-	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.Seq, r.TS, r.Phase, r.RequestID, r.User, r.Via, r.Op, r.Request, r.Decision, r.Rule, r.Reason, r.Outcome, r.Code, r.ExecSeq,
+	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.Seq, r.TS, r.Phase, r.RequestID, r.User, r.Via, r.Op, r.Target, r.Request, r.Decision, r.Rule, r.Reason, r.Outcome, r.Code, r.ExecSeq,
 		r.ReasonCode, rolesJSON(r.Roles), r.AuthzRevision, r.PrevHash, r.Hash)
 	if err != nil || r.Phase != audit.Result {
 		return err
@@ -190,6 +190,7 @@ func (t *txn) QueryAudit(f port.AuditFilter) ([]audit.Record, error) {
 // auditWhere is the condition of an audit filter.
 func auditWhere(f port.AuditFilter) (string, []any) {
 	w := (&sqlwhere.Where{}).Eq("phase", f.Phase).Eq("user", f.User).AnyEq(f.Outcome, "decision", "outcome").
+		Eq("target", f.Target).Scoped("via", f.Via).Eq("request_id", f.RequestID).
 		Cmp("ts", ">=", f.Since).Cmp("ts", "<", f.Until).Cmp("seq", "<", f.Before)
 	if f.OpPrefix {
 		w.Prefix("op", f.Op)
@@ -242,7 +243,7 @@ func (t *txn) OpenIntents(upTo int64) ([]audit.Record, error) {
 func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
 	var st reconcile.State
 	var raw string
-	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt); err != nil {
+	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt, &st.Phase, &st.PhaseSince); err != nil {
 		return st, err
 	}
 	if err := json.Unmarshal([]byte(raw), &st.Drift); err != nil {
@@ -252,7 +253,7 @@ func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
 }
 
 func (t *txn) ListDrift() ([]reconcile.State, error) {
-	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at FROM reconcile_drift ORDER BY service`)
+	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at,phase,phase_since FROM reconcile_drift ORDER BY service`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,9 +277,10 @@ func (t *txn) PutDrift(st reconcile.State) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.exec(`INSERT INTO reconcile_drift(service,fingerprint,drift,since,checked_at) VALUES(?,?,?,?,?)
-		ON CONFLICT(service) DO UPDATE SET fingerprint=excluded.fingerprint, drift=excluded.drift, since=excluded.since, checked_at=excluded.checked_at`,
-		st.Service, st.Fingerprint, string(b), st.Since, st.CheckedAt)
+	_, err = t.exec(`INSERT INTO reconcile_drift(service,fingerprint,drift,since,checked_at,phase,phase_since) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(service) DO UPDATE SET fingerprint=excluded.fingerprint, drift=excluded.drift, since=excluded.since, checked_at=excluded.checked_at,
+		phase=excluded.phase, phase_since=excluded.phase_since`,
+		st.Service, st.Fingerprint, string(b), st.Since, st.CheckedAt, st.Phase, st.PhaseSince)
 	return err
 }
 

@@ -16,3 +16,15 @@ func TestWhere(t *testing.T) {
 		t.Fatalf("got %q %v", q, args)
 	}
 }
+
+// Scoped matches a channel and its named channels, never a bare prefix.
+func TestScoped(t *testing.T) {
+	q, args := (&Where{}).Scoped("via", "").SQL()
+	if q != "" || args != nil {
+		t.Fatalf("empty: %q %v", q, args)
+	}
+	q, args = (&Where{}).Scoped("via", "web").SQL()
+	if q != " WHERE (via=? OR substr(via,1,?)=?)" || !reflect.DeepEqual(args, []any{"web", 4, "web:"}) {
+		t.Fatalf("got %q %v", q, args)
+	}
+}

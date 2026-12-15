@@ -3,10 +3,14 @@
 package acceptance
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
@@ -79,8 +83,17 @@ func TestA_Access(t *testing.T) {
 	if cst != http.StatusOK || json.Unmarshal(cbody, &served) != nil || served.Result.Fingerprint != contract.Fingerprint {
 		t.Fatalf("GET /api/contract %d %s", cst, cbody)
 	}
+	// cacheable by the fingerprint: the same tag again is 304, no body
+	creq, _ := http.NewRequest(http.MethodGet, "http://"+ctlHTTPAddr+"/api/contract", nil)
+	creq.Host = "ctl.test"
+	creq.Header.Set("If-None-Match", strconv.Quote(contract.Fingerprint))
+	if cresp, err := http.DefaultClient.Do(creq); err != nil || cresp.StatusCode != http.StatusNotModified || cresp.Header.Get("ETag") != strconv.Quote(contract.Fingerprint) {
+		t.Fatalf("GET /api/contract revalidated: %v %+v", err, cresp)
+	} else {
+		cresp.Body.Close()
+	}
 	for _, fp := range []string{"", "0000"} {
-		if st, out := ctlWeb(t, api.OpIdentityWhoami, tok1, api.Empty{}, map[string]string{"X-AirCreach-Contract": fp}); st != http.StatusConflict || !strings.Contains(out, "contract mismatch") {
+		if st, out := ctlWeb(t, api.OpIdentityWhoami, tok1, api.Empty{}, map[string]string{"X-AirCreach-Contract": fp}); st != http.StatusConflict || !strings.Contains(out, `"code":"AIR-CONTRACT"`) {
 			t.Fatalf("contract %q: %d %s", fp, st, out)
 		}
 	}
@@ -123,6 +136,39 @@ func TestA_Access(t *testing.T) {
 	ok(t, "adm1", "identity", "session", "revoke", adm.Sessions[0].ID, "--yes")
 	if st, _ := ctlWrite(t, api.OpIdentityWhoami, tok1, api.Empty{}, ""); st != http.StatusUnauthorized {
 		t.Fatalf("a token the admin revoked: %d", st)
+	}
+	// an administrator ends every session of an account at once
+	tok3, tok4 := ctlSession(t, "accusr", pw), ctlSession(t, "accusr", pw)
+	if r := as("accusr", "identity", "session", "revoke-all", "accusr", "--yes"); r.Code == 0 {
+		t.Fatalf("a non-administrator revoked all: %s", r)
+	}
+	// the push channel: the merged event stream as server-sent events,
+	// resuming after a seq (the daemon's start events are there by now)
+	ereq, _ := http.NewRequest(http.MethodGet, "http://"+ctlHTTPAddr+"/api/events?since=1&contract="+contract.Fingerprint, nil)
+	ereq.Host = "ctl.test"
+	ereq.AddCookie(&http.Cookie{Name: "airctl_session", Value: tok3})
+	ectx, ecancel := context.WithTimeout(context.Background(), 10*time.Second)
+	eresp, err := http.DefaultClient.Do(ereq.WithContext(ectx))
+	if err != nil || eresp.StatusCode != http.StatusOK || eresp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("GET /api/events: %v %+v", err, eresp)
+	}
+	sawEvent := false
+	for sc := bufio.NewScanner(eresp.Body); sc.Scan(); {
+		if strings.HasPrefix(sc.Text(), "id: ") {
+			sawEvent = true
+			break
+		}
+	}
+	eresp.Body.Close()
+	ecancel()
+	if !sawEvent {
+		t.Fatal("the event stream sent no event")
+	}
+	ok(t, "adm1", "identity", "session", "revoke-all", "accusr", "--yes")
+	for _, tok := range []string{tok3, tok4} {
+		if st, _ := ctlWrite(t, api.OpIdentityWhoami, tok, api.Empty{}, ""); st != http.StatusUnauthorized {
+			t.Fatalf("a token revoke-all ended: %d", st)
+		}
 	}
 	ok(t, "root", "identity", "account", "delete", "accusr", "--yes")
 }

@@ -34,13 +34,13 @@ func TestContractFingerprint(t *testing.T) {
 	}
 	for rid, fp := range map[string]string{"fp-none": "", "fp-other": "0000"} {
 		// params the current contract does not know: the mismatch comes first
-		if e := call(bob, rid, fp, `{"from_an_old_console":1}`); Code(e) != api.CodeConflict {
+		if e := call(bob, rid, fp, `{"from_an_old_console":1}`); Code(e) != api.CodeContract {
 			t.Fatalf("%s: %+v", rid, e)
 		}
 	}
 	plugin := bob
 	plugin.Via = "web:plugin:demo"
-	if e := call(plugin, "fp-plugin", "", "{}"); Code(e) != api.CodeConflict {
+	if e := call(plugin, "fp-plugin", "", "{}"); Code(e) != api.CodeContract {
 		t.Fatalf("a plugin's web request without the fingerprint: %+v", e)
 	}
 	for _, via := range []string{"oidc", "cli"} {

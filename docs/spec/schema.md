@@ -44,11 +44,12 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', 
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
 CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
-  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
+CREATE INDEX exec_log_target ON exec_log(target, seq);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
@@ -229,12 +230,13 @@ CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
-  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
   reason_code TEXT NOT NULL, roles TEXT NOT NULL, authz_revision INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
+CREATE INDEX audit_target ON audit(target, seq);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
@@ -246,7 +248,8 @@ CREATE TABLE reconcile_drift(
   service TEXT PRIMARY KEY,
   fingerprint TEXT NOT NULL,
   drift TEXT NOT NULL,
-  since INTEGER NOT NULL, checked_at INTEGER NOT NULL);
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL,
+  phase TEXT NOT NULL, phase_since INTEGER NOT NULL);
 ```
 <!-- schema:ctl:end -->
 

@@ -89,14 +89,20 @@ type Step struct {
 // the CTL service's request (written to the daemon's exec_log to match
 // the two audit layers); Key makes the plan idempotent; Revision is the
 // CTL service's version of the object the plan applies, stored by the
-// daemon and never interpreted.
+// daemon and never interpreted. Target is the resource the CTL request
+// was about (its audit target, "service:web"): the daemon's exec_log
+// records the plan under it.
 type Plan struct {
 	RequestID string `json:"request_id"`
 	Key       string `json:"idempotency_key"`
 	Subject   string `json:"subject"`
+	Target    string `json:"target,omitempty"`
 	Revision  int64  `json:"revision,omitempty"`
 	Steps     []Step `json:"steps"`
 }
+
+// AuditTarget is the target the daemon's audit records the plan under.
+func (p *Plan) AuditTarget() string { return p.Target }
 
 // CarriesPlaintext reports whether the plan holds secret plaintext (the
 // value of a secret.version.seal step, the key of a cert.key.import

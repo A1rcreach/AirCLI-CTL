@@ -151,7 +151,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	case !known:
 		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
 	case web(caller.Via) && caller.User != "" && req.Contract != d.Contract:
-		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeConflict, "contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract)
+		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeContract, "contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract)
 	default:
 		params = spec.New()
 		if err := api.DecodeStrict(req.Params, params); err != nil {
@@ -167,6 +167,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
+		intent.Target = res.Target()
 		dec, err := d.Authz.Authorize(ctx, caller, req.Op, class, res)
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err
@@ -323,7 +324,7 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome st
 		outcome = "ok"
 	}
 	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
-		Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
+		Target: intent.Target, Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
 	if err != nil {
 		// the real reason of a failure the caller is not told (a failed
 		// login) is recorded here only

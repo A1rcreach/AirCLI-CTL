@@ -111,6 +111,18 @@ type Resource struct {
 	Revision  int64
 }
 
+// Target names the resource as the audit records it: "kind:name", the
+// kind alone for an unnamed one, "" for a request about nothing.
+func (r Resource) Target() string {
+	switch {
+	case r.Kind == "" || r.Kind == None:
+		return ""
+	case r.Name == "":
+		return r.Kind
+	}
+	return r.Kind + ":" + r.Name
+}
+
 // Request is one decision to make.
 type Request struct {
 	Subject  Subject

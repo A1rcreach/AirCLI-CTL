@@ -26,10 +26,13 @@ type Record struct {
 	User      string `json:"user"`
 	Via       string `json:"via"`
 	Op        string `json:"op"`
-	Request   string `json:"request_sha256"`
-	Decision  string `json:"decision"` // allow|deny|invalid (intent)
-	Rule      string `json:"rule"`
-	Reason    string `json:"reason"`
+	// Target is the resource the request was about (policy
+	// Resource.Target: "service:web"; "" for none).
+	Target   string `json:"target"`
+	Request  string `json:"request_sha256"`
+	Decision string `json:"decision"` // allow|deny|invalid (intent)
+	Rule     string `json:"rule"`
+	Reason   string `json:"reason"`
 	// ReasonCode, Roles and AuthzRevision say what an intent was decided
 	// on: the reason as a fixed word, the role versions held and the
 	// authorization revision.

@@ -8,6 +8,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
 // Static paths of the console.
@@ -34,7 +36,7 @@ const pageCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe
 // /plugin-assets/ never fall back; nothing else answers.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if s.Site == nil {
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 		return
 	}
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -51,7 +53,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		!strings.HasPrefix(r.URL.Path, AssetsPrefix) && !strings.HasPrefix(r.URL.Path, PluginAssetsPrefix) && strings.Contains(r.Header.Get("Accept"), "text/html")
 	data, ok := file(s.Site, IndexPage)
 	if !page || !ok {
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 		return
 	}
 	w.Header().Set("Content-Security-Policy", pageCSP)

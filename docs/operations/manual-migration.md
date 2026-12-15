@@ -435,3 +435,61 @@ COMMIT;
 1. 守护进程配置可选新段 `"runtimes": {"kube": {"kubeconfig": "/etc/rancher/k3s/k3s.yaml", "namespaces": ["default"], "allow_remote": false}}`：`kubeconfig` 缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的位置；文件必须属 root 且组与其他人不可写；用 exec 凭据程序、tokenFile 或 basic auth 的 kubeconfig 不支持，要给 airctl 一份带 token 或客户端证书的；`namespaces` 空 = 除系统 namespace 外全部；指向非本机 API 要 `allow_remote` 且必须配置 `kubeconfig`。
 2. 收养或登记工作负载：`airctl service adopt --workload NS/KIND/NAME --name N --kind K`（先给出契约，确认后提交）或 `airctl service register N --kind K --workload NS/KIND/NAME`；Argo CD 或其他 GitOps 工具管理的只能登记。
 3. 链路与 API 的变化（脚本要改）：`RuntimeRef`/`RuntimeSpec`/`native` 多了 `kube`；`service.adopt` 的 `source` 多了 `workload`；候选多了 `source=workload` 与 `observed`；样本多了 `cpu_rate`（纳核，没有时为 -1，systemd 与 docker 一律 -1）；新扩展操作 `service.ext.kube.scale|pods|related|hpa|history|rollout.undo`；角色 user 的出厂模板加了四个 kube 只读扩展（管理员会收到出厂模板变化的提示）；漂移字段多了 `workload`、`workload.id`、`replicas`。
+
+
+### 7.18 S6 后补齐（B-1）：两条审计链加 `target`，`reconcile_drift` 加运行相位
+
+两条审计链的哈希都覆盖全部字段，新增 `target`（请求所针对的对象，如 `service:web`）后旧记录无法再按新字段校验，所以和 §7.1 一样：旧链归档、新链从 seq 1 重新开始。`reconcile_drift` 是上一轮对账的结果，可以直接删表重建，下一轮对账会重新填写（升级后第一轮会把现存漂移再通报一次）。airctl 不做迁移，按下面手工执行（root）：
+
+1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；然后 `airctl audit exec flush`，把执行审计送进 journald。
+2. 停 CTL 服务和守护进程，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-b1`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-b1`。
+3. 导出两条旧链：
+   - `sqlite3 -json /aircreach/.system/state/ctl.db 'SELECT * FROM audit ORDER BY seq' > /aircreach/backups/authz-audit-<日期>.json`
+   - `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM exec_log ORDER BY seq' > /aircreach/backups/exec-log-<日期>.json`
+4. CTL 服务的 `ctl.db`：
+```sql
+BEGIN;
+DROP TABLE audit;
+CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
+  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  exec_seq INTEGER NOT NULL DEFAULT 0,
+  reason_code TEXT NOT NULL, roles TEXT NOT NULL, authz_revision INTEGER NOT NULL,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX audit_request ON audit(request_id, phase);
+CREATE INDEX audit_target ON audit(target, seq);
+DELETE FROM request_commits;
+DROP TABLE reconcile_drift;
+CREATE TABLE reconcile_drift(
+  service TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL,
+  drift TEXT NOT NULL,
+  since INTEGER NOT NULL, checked_at INTEGER NOT NULL,
+  phase TEXT NOT NULL, phase_since INTEGER NOT NULL);
+COMMIT;
+```
+   （`request_commits` 只记录还没写审计结果的本地写；第 1 步之后应当为空，这里清掉是保证它不指向旧链的请求。）
+5. 守护进程的 `airctl.db`（journald 位置一并归零，否则新链的前若干条不会送进 journald）：
+```sql
+BEGIN;
+DROP TABLE exec_log;
+CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
+  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX exec_log_request ON exec_log(request_id, phase);
+CREATE INDEX exec_log_target ON exec_log(target, seq);
+DELETE FROM meta WHERE key='exec_log.journald_seq';
+COMMIT;
+```
+6. 两个库 `chmod 600`、属 root，先起守护进程再起 CTL 服务；`airctl audit exec verify` 与 `airctl audit authz verify` 都应为 `chain intact`。旧链的 `exec_seq` 只在归档文件里对得上。
+7. 证书 `kind`（叶子证书的密钥：`ecdsa-p256`、`rsa-2048`、`ed25519`……）读时从证书链算出，`certs` 表不变；会话的“全部吊销”（`identity.session.revoke_all`）也不改表。
+8. 链路与 API 的变化（脚本要改）：
+   - 审计记录多了 `target`，执行审计（`audit.exec.list`）多了 `delegate`、`via`；两个 list 的查询多了 `target`（精确）、`via`（渠道，`web` 也匹配 `web:<插件>`）、`request_id`；CLI `airctl audit authz|exec list` 多了 `--target`、`--via`、`--request-id`，表格多一列 TARGET。
+   - 守护进程收到的计划（`plan.apply`）多了可选的 `target`（CTL 请求的对象），执行审计按它记录对象。
+   - 网页错误信封 `error` 多了稳定的 `code`，`message` 不再以错误码开头；契约不一致改为新代码 `AIR-CONTRACT`（仍是 409），CLI 退出码 5。
+   - `GET /api/contract` 带 `ETag`（指纹）与 `Cache-Control: no-cache`，`If-None-Match` 命中时 304；它的 `authz_revision` 固定为 0。
+   - 新的 `GET /api/events`：合并事件流（与 `airctl events --follow` 相同）的 server-sent events。
+   - `service.adopt` 的网页确认档改为 hold；新操作 `identity.session.revoke_all`（管理员，hold）；新事件 `service.phase_changed`。

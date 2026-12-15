@@ -406,9 +406,9 @@ func (e *env) auditExecCmd() *cobra.Command {
 			return e.call(api.OpAuditExecList, q, &rs, func() {
 				var rows [][]string
 				for _, r := range rs.Records {
-					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.User, r.Op, r.Decision, r.Outcome, r.Code})
+					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.User, r.Op, r.Target, r.Decision, r.Outcome, r.Code})
 				}
-				e.table("SEQ\tTIME\tUSER\tOP\tDECISION\tOUTCOME\tCODE", rows)
+				e.table("SEQ\tTIME\tUSER\tOP\tTARGET\tDECISION\tOUTCOME\tCODE", rows)
 				e.nextPage(rs.NextCursor)
 			})
 		}}
@@ -808,10 +808,10 @@ func (e *env) auditAuthzCmd() *cobra.Command {
 			return e.call(api.OpAuditAuthzList, q, &rs, func() {
 				var rows [][]string
 				for _, r := range rs.Records {
-					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Phase, r.User, r.Via, r.Op,
+					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Phase, r.User, r.Via, r.Op, r.Target,
 						r.Decision, r.Rule, r.Outcome, r.Code, strconv.FormatInt(r.ExecSeq, 10)})
 				}
-				e.table("SEQ\tTIME\tPHASE\tUSER\tVIA\tOP\tDECISION\tRULE\tOUTCOME\tCODE\tEXEC", rows)
+				e.table("SEQ\tTIME\tPHASE\tUSER\tVIA\tOP\tTARGET\tDECISION\tRULE\tOUTCOME\tCODE\tEXEC", rows)
 				e.nextPage(rs.NextCursor)
 			})
 		}}
@@ -842,6 +842,9 @@ func (f *auditFilter) flags(c *cobra.Command) {
 	fl.StringVar(&f.q.Subject, "subject", "", "the account")
 	fl.StringVar(&f.q.Op, "op", "", "an operation, or every operation under a prefix ending in \".\"")
 	fl.StringVar(&f.q.Outcome, "outcome", "", "an intent's decision (allow, deny, invalid) or a result's outcome (ok, error)")
+	fl.StringVar(&f.q.Target, "target", "", "the resource a request was about (kind:name, e.g. service:web)")
+	fl.StringVar(&f.q.Via, "via", "", "the entry (web, oidc, cli-remote, ...; web also matches web:<plugin>)")
+	fl.StringVar(&f.q.RequestID, "request-id", "", "one request's records")
 	fl.StringVar(&f.since, "since", "", "from this time on (RFC 3339)")
 	fl.StringVar(&f.until, "until", "", "before this time (RFC 3339)")
 	fl.StringVar(&f.q.Cursor, "cursor", "", "the next page (the cursor the previous page printed)")

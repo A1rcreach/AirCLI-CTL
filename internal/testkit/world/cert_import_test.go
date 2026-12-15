@@ -31,7 +31,7 @@ func TestCertImportListDelete(t *testing.T) {
 	}
 	var res api.CertResult
 	w.Must("alice", api.OpCertImport, p, &res)
-	if res.OpID == "" || res.Cert.Source != "import" || strings.Join(res.Cert.Domains, ",") != "site.example.org" || res.Cert.Issuer != "test ca" || len(res.Cert.Fingerprint) != 64 {
+	if res.OpID == "" || res.Cert.Source != "import" || res.Cert.Kind != "ecdsa-p256" || strings.Join(res.Cert.Domains, ",") != "site.example.org" || res.Cert.Issuer != "test ca" || len(res.Cert.Fingerprint) != 64 {
 		t.Fatalf("imported %+v", res)
 	}
 	got, _, _ := w.Files.ReadFile("/aircreach/.system/state/certs/site/key.cred", 1<<20)
@@ -49,7 +49,7 @@ func TestCertImportListDelete(t *testing.T) {
 	w.Must("alice", api.OpCertImport, api.CertImportParams{Name: "site", Chain: signFor(t, k2.Public(), []string{"site.example.org"}), Key: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der2})}, nil)
 	var list api.CertListResult
 	w.Must("bob", api.OpCertList, api.Empty{}, &list)
-	if len(list.Certs) != 1 || list.Certs[0].Chain != "" {
+	if len(list.Certs) != 1 || list.Certs[0].Chain != "" || list.Certs[0].Kind == "" || list.Certs[0].Kind == "unknown" {
 		t.Fatalf("list %+v", list)
 	}
 	var show api.SiteCert

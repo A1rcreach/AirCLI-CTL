@@ -475,6 +475,10 @@ type State struct {
 	Drift       []Drift
 	Since       int64
 	CheckedAt   int64
+	// Phase is the runtime phase the pass observed and PhaseSince when
+	// it was first observed (the service's last runtime change).
+	Phase      string
+	PhaseSince int64
 }
 
 // DriftFingerprint identifies a drift report: reports with the same

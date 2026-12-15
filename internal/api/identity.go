@@ -9,9 +9,12 @@ const (
 	// OpIdentityLogout ends a delegation session (CTL service only).
 	OpIdentityLogout Op = "identity.logout"
 	// OpIdentitySessionList lists an account's login sessions (its own;
-	// an administrator anyone's); OpIdentitySessionRevoke ends one.
-	OpIdentitySessionList   Op = "identity.session.list"
-	OpIdentitySessionRevoke Op = "identity.session.revoke"
+	// an administrator anyone's); OpIdentitySessionRevoke ends one;
+	// OpIdentitySessionRevokeAll (an administrator's) ends every session
+	// of one account.
+	OpIdentitySessionList      Op = "identity.session.list"
+	OpIdentitySessionRevoke    Op = "identity.session.revoke"
+	OpIdentitySessionRevokeAll Op = "identity.session.revoke_all"
 	// OpIdentityPasswd sets an account's password (argon2id).
 	OpIdentityPasswd Op = "identity.passwd"
 	// OpIdentityTOTPBegin starts binding a TOTP second factor to the
@@ -145,6 +148,11 @@ type SessionListParams struct {
 // SessionRevokeParams names a session by its id.
 type SessionRevokeParams struct {
 	ID string `json:"id"`
+}
+
+// SessionRevokeAllParams names the account whose sessions all end.
+type SessionRevokeAllParams struct {
+	User string `json:"user"`
 }
 
 // SessionInfo is one login session; the token never leaves the CTL

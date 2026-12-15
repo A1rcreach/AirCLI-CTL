@@ -60,7 +60,9 @@ const (
 // when the install is taken back.
 const LabelService = "airctl.service"
 
-var signals = []string{"KILL", "TERM", "INT", "HUP", "QUIT", "USR1", "USR2"}
+// Signals are the signals kill sends (the contract lists the same,
+// api.ExtKillSignals; a world test holds them equal).
+var Signals = []string{"KILL", "TERM", "INT", "HUP", "QUIT", "USR1", "USR2"}
 
 // describeExt is what each object-scope extension needs of the
 // container's state now.
@@ -400,8 +402,8 @@ func (b *Backend) actObject(ctx context.Context, c spi.DockerRef, name string, p
 		if p.Signal == "" {
 			p.Signal = "KILL"
 		}
-		if !slices.Contains(signals, p.Signal) {
-			return nil, fault.New(fault.Invalid, "signal %q is not one of %s", p.Signal, strings.Join(signals, ", "))
+		if !slices.Contains(Signals, p.Signal) {
+			return nil, fault.New(fault.Invalid, "signal %q is not one of %s", p.Signal, strings.Join(Signals, ", "))
 		}
 		return nil, e.post(ctx, idPath(c.ID, "/kill?signal="+p.Signal))
 	case extLogsClear:

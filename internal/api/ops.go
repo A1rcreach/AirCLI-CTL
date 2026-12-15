@@ -236,6 +236,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpIdentityLogout:            {New: p[LogoutParams](), Sensitive: true, Result: res[OpResult]()},
 	OpIdentitySessionList:       {New: p[SessionListParams](), Resource: Target{Kind: ResourceSession, Field: "user"}, Result: res[SessionListResult]()},
 	OpIdentitySessionRevoke:     {New: p[SessionRevokeParams](), Resource: Target{Kind: ResourceSession, Field: "id"}, Result: res[OpResult]()},
+	OpIdentitySessionRevokeAll:  {New: p[SessionRevokeAllParams](), Resource: Target{Kind: ResourceSession, Field: "user"}, Result: res[OpResult]()},
 	OpIdentityPasswd:            {New: p[PasswdParams](), Sensitive: true, Resource: Target{Kind: ResourceAccount, Field: "user"}, Result: res[OpResult]()},
 	OpIdentityAccountList:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[[]AccountInfo]()},
 	OpIdentityAccountCreate:     {New: p[AccountCreateParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
@@ -780,6 +781,7 @@ type DecisionRecord struct {
 	User          string   `json:"user"`
 	Via           string   `json:"via"`
 	Op            string   `json:"op"`
+	Target        string   `json:"target"`
 	Request       string   `json:"request_sha256"`
 	Decision      string   `json:"decision"`
 	Rule          string   `json:"rule"`
@@ -884,15 +886,19 @@ type HealthResult struct {
 }
 
 type ServiceInfo struct {
-	Name       string     `json:"name"`
-	Kind       string     `json:"kind"`
-	Origin     string     `json:"origin"`
-	Runtime    string     `json:"runtime"`
-	Ref        RuntimeRef `json:"ref"`
-	Installed  bool       `json:"installed"`
-	Revision   int64      `json:"revision"`
-	RunAs      string     `json:"run_as"`
-	Privileged bool       `json:"privileged"`
+	Name      string     `json:"name"`
+	Kind      string     `json:"kind"`
+	Origin    string     `json:"origin"`
+	Runtime   string     `json:"runtime"`
+	Ref       RuntimeRef `json:"ref"`
+	Installed bool       `json:"installed"`
+	Revision  int64      `json:"revision"`
+	// ChangedAt is the service's last change (unix seconds): its record
+	// (create, update, install, desired state, ...) or the runtime phase
+	// the reconcile pass last saw change, whichever is later.
+	ChangedAt  int64  `json:"changed_at"`
+	RunAs      string `json:"run_as"`
+	Privileged bool   `json:"privileged"`
 	// Phase, Reason, Native and Capabilities are the live observation
 	// (absent when the daemon could not be asked); Capabilities fold in
 	// the record: a registration, or a managed service not installed, has
@@ -1565,7 +1571,10 @@ type AuditRecord struct {
 	UID       uint32 `json:"uid"`
 	PID       int32  `json:"pid"`
 	User      string `json:"user"`
+	Delegate  string `json:"delegate"`
+	Via       string `json:"via"`
 	Op        string `json:"op"`
+	Target    string `json:"target"`
 	Request   string `json:"request_sha256"`
 	Decision  string `json:"decision"`
 	Rule      string `json:"rule"`

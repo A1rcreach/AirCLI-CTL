@@ -21,7 +21,10 @@ const (
 // optional: Kind is the record's phase (intent, result); Subject the
 // account; Op an operation, or every operation under a prefix ending in
 // "."; Outcome an intent's decision (allow, deny, invalid) or a result's
-// outcome (ok, error, ...); Since and Until a time range in unix seconds
+// outcome (ok, error, ...); Target the resource a request was about
+// ("service:web", exact); Via the entry (a channel such as web, oidc,
+// cli-remote; "web" also matches its named channels "web:<plugin>");
+// RequestID one request's records; Since and Until a time range in unix seconds
 // (Since included, Until not). Cursor is the opaque next_cursor of the
 // previous page, valid only with the same filters.
 type AuditQuery struct {
@@ -29,10 +32,14 @@ type AuditQuery struct {
 	Subject string `json:"subject"`
 	Op      string `json:"op"`
 	Outcome string `json:"outcome"`
-	Since   int64  `json:"since"`
-	Until   int64  `json:"until"`
-	Cursor  string `json:"cursor"`
-	Limit   int    `json:"limit"`
+	Target  string `json:"target"`
+	Via     string `json:"via"`
+	// RequestID is a request's id (both its records).
+	RequestID string `json:"request_id"`
+	Since     int64  `json:"since"`
+	Until     int64  `json:"until"`
+	Cursor    string `json:"cursor"`
+	Limit     int    `json:"limit"`
 }
 
 // cursor is what a next_cursor carries: the seq the next page stays

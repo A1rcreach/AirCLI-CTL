@@ -44,7 +44,8 @@ func (l *Log) Query(ctx context.Context, q api.AuditQuery) ([]audit.Record, stri
 	if err != nil {
 		return nil, "", err
 	}
-	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome, Since: q.Since, Until: q.Until,
+	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome,
+		Target: q.Target, Via: q.Via, RequestID: q.RequestID, Since: q.Since, Until: q.Until,
 		Before: before, Limit: limit + 1}
 	var out []audit.Record
 	if err := l.Store.Read(ctx, func(tx port.AuditRepo) error { var err error; out, err = tx.QueryAudit(f); return err }); err != nil {
@@ -59,7 +60,7 @@ func (l *Log) Query(ctx context.Context, q api.AuditQuery) ([]audit.Record, stri
 }
 
 func decisionRecord(r audit.Record) api.DecisionRecord {
-	return api.DecisionRecord{Seq: r.Seq, TS: r.TS, Phase: r.Phase, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op,
+	return api.DecisionRecord{Seq: r.Seq, TS: r.TS, Phase: r.Phase, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Target: r.Target,
 		Request: r.Request, Decision: r.Decision, Rule: r.Rule, Reason: r.Reason, ReasonCode: r.ReasonCode, Roles: r.Roles, AuthzRevision: r.AuthzRevision, Outcome: r.Outcome, Code: r.Code,
 		ExecSeq: r.ExecSeq, PrevHash: r.PrevHash, Hash: r.Hash}
 }

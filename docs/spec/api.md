@@ -21,9 +21,10 @@
 ```
 
 - CTL 服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和守护进程自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
-- HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"message", "request_id"}, "authz_revision": n}`；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `policy.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
+- HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"code", "message", "request_id"}, "authz_revision": n}`（`code` 是稳定的错误码 `AIR-*`，客户端按它分支，`message` 只给人看、不带代码前缀；内部错误的 message 不含细节）；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `policy.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
+- 推送：`GET /api/events` 是合并事件流（`system.events` follow，与 `airctl events --follow` 同一条流、同样授权与审计）的 server-sent events：每个事件一条消息，`id` 为事件 seq、`data` 为 `api.Event` 的 JSON；EventSource 不能带头，契约指纹放查询参数 `?contract=`；断线重连带 `Last-Event-ID`（或 `?since=`）从该 seq 之后续传（最多 1000 条，丢得更多的页面自行重读），不带则从下一个新事件开始；空闲时每 25 秒一行注释保活；流打开之前的拒绝照常回 JSON 信封。服务的运行态变化是事件 `service.phase_changed`（data `{"phase","previous"}`），漂移是 `reconcile.drift`/`reconcile.converged`。
 - `/api/` 之外的 GET/HEAD 是网页控制台本身（`modules.md` §7.10）：存在的产物文件照原样提供，浏览器要页面的路径得到 `index.html`，其余 404。
-- 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`，`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONFLICT`（`contract mismatch: …`，在解析参数之前判定，审计为 `invalid`）；登录、登出、OIDC 端点与 Bearer 令牌、CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
+- 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`（信封的 `authz_revision` 固定为 0），按指纹可缓存：`ETag` 就是带引号的指纹、`Cache-Control: no-cache`，带 `If-None-Match` 且相同时 304、无正文（浏览器默认的 fetch 就会自己复用缓存）；`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，在解析参数之前判定，审计为 `invalid`）；登录、登出、OIDC 端点与 Bearer 令牌、CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
 - 可预览的写（`policy.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`policy.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
@@ -57,7 +58,7 @@
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
 | `audit.exec.flush` | admin-only |  | `{}` |
-| `audit.exec.list` | admin-only |  | `{kind, subject, op, outcome, since, until, cursor, limit}` |
+| `audit.exec.list` | admin-only |  | `{kind, subject, op, outcome, target, via, request_id, since, until, cursor, limit}` |
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
@@ -65,7 +66,7 @@
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
-| `plan.apply` | link-only | 写（journal） 敏感 | `{request_id, idempotency_key, subject, revision, steps}` |
+| `plan.apply` | link-only | 写（journal） 敏感 | `{request_id, idempotency_key, subject, target, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
 | `state.accounts` | link-only |  | `{}` |
 | `state.authkeys` | link-only |  | `{user}` |
@@ -104,7 +105,7 @@
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `audit.authz.list` | admin-only |  | `{kind, subject, op, outcome, since, until, cursor, limit}` |
+| `audit.authz.list` | admin-only |  | `{kind, subject, op, outcome, target, via, request_id, since, until, cursor, limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
 | `cert.acme` | admin-only | 写 | `{name, domains}` |
 | `cert.delete` | admin-only | 写 | `{name}` |
@@ -150,6 +151,7 @@
 | `identity.passwd` | self-or-admin | 写 敏感 | `{user, password}` |
 | `identity.session.list` | self-or-admin |  | `{user}` |
 | `identity.session.revoke` | self-or-admin | 写 | `{id}` |
+| `identity.session.revoke_all` | admin-only | 写 | `{user}` |
 | `identity.totp.begin` | self | 写 | `{}` |
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | self-or-admin | 写 敏感 | `{user, code}` |

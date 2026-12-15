@@ -114,7 +114,8 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 		return api.PlanStatus{}, err
 	}
 	crashpoint("before", kind)
-	st, err := p.Link.Apply(c.Ctx, api.Plan{RequestID: c.RequestID, Key: Key(c.RequestID), Subject: subject, Revision: revision, Steps: steps})
+	st, err := p.Link.Apply(c.Ctx, api.Plan{RequestID: c.RequestID, Key: Key(c.RequestID), Subject: subject, Target: c.Grant.Resource.Target(),
+		Revision: revision, Steps: steps})
 	if err != nil {
 		return st, err
 	}
@@ -163,7 +164,7 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 		return 0, err
 	}
 	for _, r := range rs {
-		res := audit.Record{Phase: audit.Result, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Request: r.Request}
+		res := audit.Record{Phase: audit.Result, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Target: r.Target, Request: r.Request}
 		st, qerr := link.Query(ctx, Key(r.RequestID))
 		switch {
 		case qerr == nil && st.State == "committed":

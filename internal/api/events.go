@@ -158,6 +158,18 @@ const (
 	EventGatewayUpgradeFailed = "gateway.upgrade_failed"
 )
 
+// The runtime phase of a reconciled service differs from the one the
+// last reconcile pass observed (control/app/reconcile; subject the
+// service, data ServicePhaseChange): a crash, a stop outside airctl, a
+// start after an install. The web console follows it on /api/events.
+const EventServicePhaseChanged = "service.phase_changed"
+
+// ServicePhaseChange is the data of EventServicePhaseChanged.
+type ServicePhaseChange struct {
+	Phase    string `json:"phase"`
+	Previous string `json:"previous"`
+}
+
 // The notice of user's new factory template (control/app/policy; subject
 // "user", data api.PolicyFactoryChanged): a new template is pending, or
 // an administrator dismissed it, or user was reset to it (adopted).

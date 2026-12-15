@@ -11,6 +11,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
+// phaseSince reads when the reconcile pass last saw each service's
+// runtime phase change.
+func (m *Module) phaseSince(ctx context.Context) (map[string]int64, error) {
+	out := map[string]int64{}
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		sts, err := tx.ListDrift()
+		for _, st := range sts {
+			out[st.Service] = st.PhaseSince
+		}
+		return err
+	})
+	return out, err
+}
+
 // records reads every record and its approvals.
 func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Approvals, error) {
 	var recs []svc.Record
@@ -45,10 +59,10 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 
 // info builds the API view of a record with its live state (ok false: the
 // daemon could not be asked).
-func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool) api.ServiceInfo {
+func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
-		Installed: r.Installed, Revision: r.Revision, Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
+		Installed: r.Installed, Revision: r.Revision, ChangedAt: max(r.UpdatedAt, phaseSince), Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
 		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
 	if r.Renders() {
 		si.Target = svc.TargetDir(root, s)
@@ -82,11 +96,15 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 	if err != nil {
 		return nil, nil, api.StateServiceResult{}, err
 	}
+	since, err := m.phaseSince(ctx)
+	if err != nil {
+		return nil, nil, api.StateServiceResult{}, err
+	}
 	obs, st, oerr := m.observed(ctx)
 	out := []api.ServiceInfo{}
 	for _, r := range recs {
 		o, ok := obs[r.Name()]
-		out = append(out, m.info(r, apps[r.Name()], ops, h.Root, o, ok && oerr == nil))
+		out = append(out, m.info(r, apps[r.Name()], ops, h.Root, o, ok && oerr == nil, since[r.Name()]))
 	}
 	return out, recs, st, nil
 }
@@ -123,9 +141,13 @@ func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Approvals) (a
 	if err != nil {
 		return api.ServiceInfo{}, api.ServiceObservation{}, err
 	}
+	since, err := m.phaseSince(ctx)
+	if err != nil {
+		return api.ServiceInfo{}, api.ServiceObservation{}, err
+	}
 	obs, _, oerr := m.observed(ctx, rec.Name())
 	o, ok := obs[rec.Name()]
-	return m.info(rec, apps, ops, h.Root, o, ok && oerr == nil), o, nil
+	return m.info(rec, apps, ops, h.Root, o, ok && oerr == nil, since[rec.Name()]), o, nil
 }
 
 func (m *Module) status(c *module.Call) (any, error) {

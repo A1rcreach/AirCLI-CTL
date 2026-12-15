@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ const (
 	ConfirmHeader = "X-AirCreach-Confirm"
 	// ContractHeader carries the fingerprint of the API contract the
 	// console was built against (internal/contract): a signed-in request
-	// for another contract is refused (409, AIR-CONFLICT).
+	// for another contract is refused (409, AIR-CONTRACT).
 	ContractHeader = "X-AirCreach-Contract"
 	// Via is the channel every forwarded request names.
 	Via = "web"
@@ -53,6 +54,9 @@ type Server struct {
 	Dispatch     Dispatch
 	Bearer       Bearer
 	NewID        func() string
+	// KeepAlive is how often an idle event stream sends a comment
+	// (DefaultKeepAlive when 0).
+	KeepAlive time.Duration
 	// Revision is the current authorization revision (authz.Policy.Revision).
 	Revision func(ctx context.Context) (int64, error)
 	// Challenge answers an ACME HTTP-01 token of an order in progress
@@ -77,14 +81,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(s.AllowedHosts, r.Host) {
-		s.fail(w, r, http.StatusForbidden, "wrong host", "")
+		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "wrong host", "")
 		return
 	}
 	if s.oidcRoute(w, r) {
 		return
 	}
 	if r.Method == http.MethodPost && (r.Header.Get(RequestHeader) != "1" || r.Header.Get("Content-Type") != "application/json") {
-		s.fail(w, r, http.StatusForbidden, "missing request header", "")
+		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "missing request header", "")
 		return
 	}
 	switch {
@@ -93,14 +97,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/logout" && r.Method == http.MethodPost:
 		s.logout(w, r)
 	case r.URL.Path == "/api/contract" && r.Method == http.MethodGet:
-		s.result(w, r, Contract{Fingerprint: contract.Fingerprint, Contract: contract.JSON})
+		s.contract(w, r)
+	case r.URL.Path == EventsPath && r.Method == http.MethodGet:
+		s.events(w, r)
 	case r.URL.Path == "/api/session" && r.Method == http.MethodGet:
 		s.forward(w, r, api.OpIdentityWhoami, json.RawMessage("{}"))
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:
 		op := api.Op(strings.TrimPrefix(r.URL.Path, "/api/op/"))
 		spec, ok := api.Ops[op]
 		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpIdentityOIDCToken {
-			s.fail(w, r, http.StatusNotFound, "unknown operation", "")
+			s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "unknown operation", "")
 			return
 		}
 		body, ok := s.readBody(w, r)
@@ -108,11 +114,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.forward(w, r, op, body)
 		}
 	case strings.HasPrefix(r.URL.Path, "/api/"):
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		s.static(w, r)
 	default:
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 	}
 }
 
@@ -123,10 +129,51 @@ type Contract struct {
 	Contract    json.RawMessage `json:"contract"`
 }
 
+// contractETag is the entity tag of GET /api/contract: the fingerprint,
+// a content hash of the contract, so it changes exactly when the answer
+// does.
+var contractETag = strconv.Quote(contract.Fingerprint)
+
+// contractBody is the answer of GET /api/contract, encoded once. Its
+// authz_revision is 0: the contract is the same for everyone, signed in
+// or not, and a cached copy must not carry a stale revision.
+var contractBody = func() []byte {
+	b, _ := json.Marshal(map[string]any{"result": Contract{Fingerprint: contract.Fingerprint, Contract: contract.JSON}, "authz_revision": 0})
+	return append(b, '\n')
+}()
+
+// contract answers GET /api/contract, revalidated by its fingerprint:
+// ETag is the fingerprint and Cache-Control no-cache, so a browser keeps
+// the answer and asks again with If-None-Match, which a matching build
+// answers 304 without a body.
+func (s *Server) contract(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-cache")
+	h.Set("ETag", contractETag)
+	if etagMatch(r.Header.Get("If-None-Match"), contractETag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", "application/json")
+	_, _ = w.Write(contractBody)
+}
+
+// etagMatch reports whether an If-None-Match header names tag (weak
+// comparison, RFC 9110 13.1.2).
+func etagMatch(header, tag string) bool {
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "W/")
+		if t == "*" || t == tag {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))
 	if err != nil || len(body) > MaxBody || !json.Valid(body) {
-		s.fail(w, r, http.StatusBadRequest, "bad request body", "")
+		s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, "bad request body", "")
 		return nil, false
 	}
 	return body, true
@@ -145,8 +192,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var res api.LoginResult
 	if err := s.call(r.Context(), anonymous(), api.OpIdentityLogin, body, nil, &res); err != nil {
-		status, msg, rid := mapError(err)
-		s.fail(w, r, status, msg, rid)
+		status, code, msg, rid := mapError(err)
+		s.fail(w, r, status, code, msg, rid)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: res.Token, Path: "/", HttpOnly: true, Secure: true,
@@ -163,28 +210,39 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.result(w, r, map[string]any{})
 }
 
-// forward runs one operation for the signed-in account (session cookie)
-// or the holder of an OIDC access token (Authorization: Bearer).
-func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, params json.RawMessage) {
+// caller resolves the request's session cookie or OIDC access token
+// (Authorization: Bearer) into its account; on false the refusal was
+// written.
+func (s *Server) caller(w http.ResponseWriter, r *http.Request) (module.Caller, bool) {
 	token, via := credential(r)
 	if token == "" {
-		s.fail(w, r, http.StatusUnauthorized, "not signed in", "")
-		return
+		s.fail(w, r, http.StatusUnauthorized, api.CodeDenied, "not signed in", "")
+		return module.Caller{}, false
 	}
 	caller, err := s.Bearer(r.Context(), token, did.CTLService, via)
 	if err != nil {
-		status, msg, rid := mapError(err)
+		status, code, msg, rid := mapError(err)
 		if status == http.StatusForbidden {
 			// an expired, signed out or revoked token: sign in again
 			status = http.StatusUnauthorized
 		}
-		s.fail(w, r, status, msg, rid)
+		s.fail(w, r, status, code, msg, rid)
+		return module.Caller{}, false
+	}
+	return caller, true
+}
+
+// forward runs one operation for the signed-in account (session cookie)
+// or the holder of an OIDC access token (Authorization: Bearer).
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, params json.RawMessage) {
+	caller, ok := s.caller(w, r)
+	if !ok {
 		return
 	}
 	var out json.RawMessage
 	if err := s.call(r.Context(), caller, op, params, r.Header, &out); err != nil {
-		status, msg, rid := mapError(err)
-		s.fail(w, r, status, msg, rid)
+		status, code, msg, rid := mapError(err)
+		s.fail(w, r, status, code, msg, rid)
 		return
 	}
 	s.result(w, r, out)
@@ -215,27 +273,27 @@ func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, para
 // statuses maps API codes to HTTP statuses (the one place it happens).
 var statuses = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeDenied: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound,
-	api.CodeConflict: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
+	api.CodeConflict: http.StatusConflict, api.CodeContract: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
 	api.CodeUnit: http.StatusBadGateway, api.CodeExec: http.StatusBadGateway, api.CodeInternal: http.StatusInternalServerError,
 }
 
 // mapError turns an error (an API error or a fault kind) into status,
-// message and request id.
+// code, message and request id.
 // Internal errors show only the request id (details stay in the journal).
-func mapError(err error) (int, string, string) {
+func mapError(err error) (int, api.Code, string, string) {
 	rid := ""
 	if m := requestIDRe.FindStringSubmatch(err.Error()); m != nil {
 		rid = m[1]
 	}
 	ae := module.APIError(err)
 	if ae.Code == api.CodeInternal {
-		return http.StatusInternalServerError, string(api.CodeInternal), rid
+		return http.StatusInternalServerError, api.CodeInternal, "internal error (the journal has its details under the request id)", rid
 	}
 	status, ok := statuses[ae.Code]
 	if !ok {
 		status = http.StatusInternalServerError
 	}
-	return status, string(ae.Code) + ": " + ae.Message, rid
+	return status, ae.Code, ae.Message, rid
 }
 
 // revision is the authorization revision every envelope carries: the
@@ -258,11 +316,12 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request, v any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"result": v, "authz_revision": s.revision(r)})
 }
 
-// fail writes an error envelope.
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, msg, rid string) {
+// fail writes an error envelope: the stable code (api.Codes; a client
+// branches on it, never on the message), the message and the request id.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code api.Code, msg, rid string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg, "request_id": rid}, "authz_revision": s.revision(r)})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": string(code), "message": msg, "request_id": rid}, "authz_revision": s.revision(r)})
 }
 
 // acmeChallenge answers the ACME server's HTTP-01 validation for any
@@ -270,12 +329,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, msg, r
 // in progress, 404 for anything else. No session, no other interface.
 func (s *Server) acmeChallenge(w http.ResponseWriter, r *http.Request, token string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead || token == "" || strings.Contains(token, "/") || s.Challenge == nil {
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 		return
 	}
 	ka, ok := s.Challenge(token)
 	if !ok {
-		s.fail(w, r, http.StatusNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")

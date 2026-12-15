@@ -2,11 +2,15 @@ package cert
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -29,7 +33,7 @@ type Repo interface {
 }
 
 func siteAPI(c dcert.Cert, chain bool) api.SiteCert {
-	out := api.SiteCert{Name: c.Name, Source: c.Source, Domains: c.Domains, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter, Fingerprint: c.Fingerprint}
+	out := api.SiteCert{Name: c.Name, Source: c.Source, Kind: leafKind(c.Chain), Domains: c.Domains, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter, Fingerprint: c.Fingerprint}
 	if chain {
 		out.Chain = c.Chain
 	}
@@ -266,4 +270,25 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 	}
 	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
 		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: sha256hex.Sum(leaf.Raw), Chain: chain}, nil
+}
+
+// leafKind names the key of a chain's leaf (api.SiteCert.Kind).
+func leafKind(chain string) string {
+	b, _ := pem.Decode([]byte(chain))
+	if b == nil {
+		return "unknown"
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return "unknown"
+	}
+	switch k := c.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		return "ecdsa-" + strings.ToLower(strings.ReplaceAll(k.Curve.Params().Name, "-", ""))
+	case *rsa.PublicKey:
+		return "rsa-" + strconv.Itoa(k.N.BitLen())
+	case ed25519.PublicKey:
+		return "ed25519"
+	}
+	return "unknown"
 }

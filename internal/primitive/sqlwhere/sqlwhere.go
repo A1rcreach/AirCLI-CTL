@@ -27,6 +27,16 @@ func (w *Where) Prefix(col, p string) *Where {
 	return w
 }
 
+// Scoped adds "col is v or starts with v:" unless v is empty: a channel
+// and every named channel under it ("web" matches "web" and "web:x").
+func (w *Where) Scoped(col, v string) *Where {
+	if v != "" {
+		p := v + ":"
+		w.conds, w.args = append(w.conds, "("+col+"=? OR substr("+col+",1,?)=?)"), append(w.args, v, len(p), p)
+	}
+	return w
+}
+
 // AnyEq adds (a = v OR b = v ...) unless v is empty.
 func (w *Where) AnyEq(v string, cols ...string) *Where {
 	if v == "" {

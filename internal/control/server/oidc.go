@@ -41,8 +41,8 @@ const ConsentPath = "/console/oidc/authorize"
 func (s *Server) oidcRead(w http.ResponseWriter, r *http.Request, op api.Op) {
 	var out json.RawMessage
 	if err := s.call(context.Background(), anonymous(), op, json.RawMessage("{}"), nil, &out); err != nil {
-		status, msg, rid := mapError(err)
-		s.fail(w, r, status, msg, rid)
+		status, code, msg, rid := mapError(err)
+		s.fail(w, r, status, code, msg, rid)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -76,8 +76,8 @@ func (s *Server) oidcToken(w http.ResponseWriter, r *http.Request) {
 			oauthFail(w, status, code)
 			return
 		}
-		status, msg, rid := mapError(err)
-		s.fail(w, r, status, msg, rid)
+		status, code, msg, rid := mapError(err)
+		s.fail(w, r, status, code, msg, rid)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

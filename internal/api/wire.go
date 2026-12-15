@@ -73,11 +73,14 @@ const (
 	// audit result written after its restart says so (the plan it sent,
 	// if any, rolled back or never reached the daemon).
 	CodeInterrupted Code = "AIR-INTERRUPTED"
+	// CodeContract: the web console was built for another API contract
+	// than the CTL service speaks (its fingerprint differs): reload it.
+	CodeContract Code = "AIR-CONTRACT"
 )
 
 // Codes lists every error code (the message catalog has an err.* text
 // for each, see MessageKey).
-var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted}
+var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted, CodeContract}
 
 // MessageKey is the catalog key of the code's user-facing title:
 // "err." + the code without its prefix, lower case.
@@ -94,7 +97,7 @@ func (c Code) ExitCode() int {
 		return 3
 	case CodeNotFound:
 		return 4
-	case CodeConflict:
+	case CodeConflict, CodeContract:
 		return 5
 	case CodeUnavailable:
 		return 6

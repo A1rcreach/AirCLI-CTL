@@ -1060,6 +1060,25 @@
     "ref": "OpResult"
    }
   },
+  "identity.session.revoke_all": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "session",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SessionRevokeAllParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "identity.totp.begin": {
    "class": "self",
    "effect": "write",
@@ -1956,7 +1975,7 @@
   "service.adopt": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "hold",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -3851,7 +3870,8 @@
    "name": "df",
    "scope": "runtime",
    "effect": "read",
-   "panel": "docker.disk"
+   "panel": "docker.disk",
+   "params": []
   },
   {
    "op": "runtime.ext.docker.image.prune",
@@ -3860,7 +3880,8 @@
    "scope": "runtime",
    "effect": "write",
    "danger": "high",
-   "undo": "final"
+   "undo": "final",
+   "params": []
   },
   {
    "op": "runtime.ext.docker.image.pull",
@@ -3869,7 +3890,19 @@
    "scope": "runtime",
    "effect": "write",
    "danger": "normal",
-   "long": true
+   "long": true,
+   "params": [
+    {
+     "name": "image",
+     "kind": "string",
+     "required": true
+    },
+    {
+     "name": "auth",
+     "kind": "secret_ref",
+     "required": false
+    }
+   ]
   },
   {
    "op": "runtime.ext.docker.image.remove",
@@ -3878,7 +3911,20 @@
    "scope": "runtime",
    "effect": "write",
    "danger": "high",
-   "undo": "final"
+   "undo": "final",
+   "params": [
+    {
+     "name": "image",
+     "kind": "string",
+     "required": true
+    },
+    {
+     "name": "force",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    }
+   ]
   },
   {
    "op": "runtime.ext.docker.image.tag",
@@ -3887,7 +3933,19 @@
    "scope": "runtime",
    "effect": "write",
    "danger": "normal",
-   "undo": "reversible"
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "image",
+     "kind": "string",
+     "required": true
+    },
+    {
+     "name": "tag",
+     "kind": "string",
+     "required": true
+    }
+   ]
   },
   {
    "op": "service.ext.docker.kill",
@@ -3896,7 +3954,24 @@
    "scope": "service",
    "effect": "write",
    "danger": "normal",
-   "undo": "final"
+   "undo": "final",
+   "params": [
+    {
+     "name": "signal",
+     "kind": "enum",
+     "required": false,
+     "values": [
+      "KILL",
+      "TERM",
+      "INT",
+      "HUP",
+      "QUIT",
+      "USR1",
+      "USR2"
+     ],
+     "default": "KILL"
+    }
+   ]
   },
   {
    "op": "service.ext.docker.logs.clear",
@@ -3905,7 +3980,8 @@
    "scope": "service",
    "effect": "write",
    "danger": "normal",
-   "undo": "final"
+   "undo": "final",
+   "params": []
   },
   {
    "op": "service.ext.docker.logs.export",
@@ -3913,7 +3989,8 @@
    "name": "logs.export",
    "scope": "service",
    "effect": "read",
-   "panel": "docker.logs"
+   "panel": "docker.logs",
+   "params": []
   },
   {
    "op": "service.ext.docker.pause",
@@ -3922,7 +3999,8 @@
    "scope": "service",
    "effect": "write",
    "danger": "normal",
-   "undo": "reversible"
+   "undo": "reversible",
+   "params": []
   },
   {
    "op": "service.ext.docker.purge",
@@ -3932,7 +4010,15 @@
    "effect": "write",
    "danger": "high",
    "undo": "final",
-   "replaces": true
+   "replaces": true,
+   "params": [
+    {
+     "name": "force",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    }
+   ]
   },
   {
    "op": "service.ext.docker.recreate",
@@ -3942,7 +4028,14 @@
    "effect": "write",
    "danger": "normal",
    "undo": "final",
-   "replaces": true
+   "replaces": true,
+   "params": [
+    {
+     "name": "image",
+     "kind": "string",
+     "required": false
+    }
+   ]
   },
   {
    "op": "service.ext.docker.remove",
@@ -3952,7 +4045,15 @@
    "effect": "write",
    "danger": "normal",
    "undo": "final",
-   "replaces": true
+   "replaces": true,
+   "params": [
+    {
+     "name": "force",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    }
+   ]
   },
   {
    "op": "service.ext.docker.top",
@@ -3960,7 +4061,8 @@
    "name": "top",
    "scope": "service",
    "effect": "read",
-   "panel": "docker.top"
+   "panel": "docker.top",
+   "params": []
   },
   {
    "op": "service.ext.docker.unpause",
@@ -3969,7 +4071,8 @@
    "scope": "service",
    "effect": "write",
    "danger": "normal",
-   "undo": "reversible"
+   "undo": "reversible",
+   "params": []
   },
   {
    "op": "service.ext.kube.history",
@@ -3977,7 +4080,8 @@
    "name": "history",
    "scope": "service",
    "effect": "read",
-   "panel": "kube.history"
+   "panel": "kube.history",
+   "params": []
   },
   {
    "op": "service.ext.kube.hpa",
@@ -3985,7 +4089,8 @@
    "name": "hpa",
    "scope": "service",
    "effect": "read",
-   "panel": "kube.hpa"
+   "panel": "kube.hpa",
+   "params": []
   },
   {
    "op": "service.ext.kube.pods",
@@ -3993,7 +4098,8 @@
    "name": "pods",
    "scope": "service",
    "effect": "read",
-   "panel": "kube.pods"
+   "panel": "kube.pods",
+   "params": []
   },
   {
    "op": "service.ext.kube.related",
@@ -4001,7 +4107,8 @@
    "name": "related",
    "scope": "service",
    "effect": "read",
-   "panel": "kube.related"
+   "panel": "kube.related",
+   "params": []
   },
   {
    "op": "service.ext.kube.rollout.undo",
@@ -4010,7 +4117,15 @@
    "scope": "service",
    "effect": "write",
    "danger": "high",
-   "undo": "final"
+   "undo": "final",
+   "params": [
+    {
+     "name": "revision",
+     "kind": "int",
+     "required": true,
+     "min": 1
+    }
+   ]
   },
   {
    "op": "service.ext.kube.scale",
@@ -4019,7 +4134,15 @@
    "scope": "service",
    "effect": "write",
    "danger": "normal",
-   "undo": "reversible"
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "replicas",
+     "kind": "int",
+     "required": true,
+     "min": 0
+    }
+   ]
   }
  ],
  "panels": [
@@ -4404,6 +4527,27 @@
     "optional": false
    },
    {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "request_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "since",
     "type": {
      "kind": "integer"
@@ -4469,7 +4613,28 @@
     "optional": false
    },
    {
+    "name": "delegate",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
     "type": {
      "kind": "string"
     },
@@ -5323,6 +5488,13 @@
    },
    {
     "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
     "type": {
      "kind": "string"
     },
@@ -8569,6 +8741,13 @@
     "optional": false
    },
    {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "revision",
     "type": {
      "kind": "integer"
@@ -10527,6 +10706,13 @@
     "optional": false
    },
    {
+    "name": "changed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
     "name": "run_as",
     "type": {
      "kind": "string"
@@ -11264,6 +11450,15 @@
     "optional": false
    }
   ],
+  "SessionRevokeAllParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "SessionRevokeParams": [
    {
     "name": "id",
@@ -11709,6 +11904,13 @@
    },
    {
     "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
     "type": {
      "kind": "string"
     },
@@ -12730,8 +12932,16 @@
    }
   ]
  },
+ "service_kinds": [
+  "agents",
+  "container",
+  "server",
+  "system",
+  "workspace"
+ ],
  "error_codes": [
   "AIR-CONFLICT",
+  "AIR-CONTRACT",
   "AIR-DENIED",
   "AIR-EXEC",
   "AIR-INTERNAL",

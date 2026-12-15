@@ -3,8 +3,10 @@ package world
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -254,12 +256,16 @@ func login(t *testing.T, w *World, user, password string) (string, ctlmodule.Cal
 	return res.Token, c
 }
 
+// webRequests numbers webCall's requests (a write's plan key is built
+// from the request id).
+var webRequests atomic.Int64
+
 // webCall runs op for a signed-in web caller with the confirmation its
 // definition needs and the contract fingerprint.
 func webCall(w *World, c ctlmodule.Caller, op api.Op, params, out any) *api.Error {
 	raw, _ := json.Marshal(params)
 	var last api.Response
-	w.CTL.Dispatcher.Dispatch(context.Background(), c, "web", api.Request{ID: "1", Op: op, Params: raw, Confirm: w.CTL.Dispatcher.Ops[op].Confirm.Token(op), Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
+	w.CTL.Dispatcher.Dispatch(context.Background(), c, fmt.Sprintf("web-%d", webRequests.Add(1)), api.Request{ID: "1", Op: op, Params: raw, Confirm: w.CTL.Dispatcher.Ops[op].Confirm.Token(op), Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 		last = r
 		return true
 	})

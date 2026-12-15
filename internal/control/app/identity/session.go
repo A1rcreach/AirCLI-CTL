@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -12,7 +13,7 @@ import (
 )
 
 // sessionOps list and revoke login sessions: an account its own, an
-// administrator anyone's.
+// administrator anyone's, and every session of one account at once.
 func (m *Module) sessionOps() []module.OpDef {
 	owner := func(_ context.Context, c module.Caller, params any) (policy.Resource, error) {
 		u := params.(*api.SessionListParams).User
@@ -35,9 +36,14 @@ func (m *Module) sessionOps() []module.OpDef {
 		r.Owner = s.User
 		return r, err
 	}
+	all := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+		u := params.(*api.SessionRevokeAllParams).User
+		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
+	}
 	return []module.OpDef{
 		{Op: api.OpIdentitySessionList, Class: policy.SelfOrAdmin, Effect: module.Read, Resource: owner, Handler: m.sessionList},
 		{Op: api.OpIdentitySessionRevoke, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: api.ConfirmClick, Resource: of, Handler: m.sessionRevoke},
+		{Op: api.OpIdentitySessionRevokeAll, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: all, Handler: m.sessionRevokeAll},
 	}
 }
 
@@ -80,4 +86,26 @@ func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.OpResult{Message: "session " + id + " revoked"}, nil
+}
+
+// sessionRevokeAll ends every session of an account (an administrator's
+// answer to a lost device or a leaked cookie): each token is refused from
+// the next request on; the account itself stays as it is.
+func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
+	u := c.Params.(*api.SessionRevokeAllParams).User
+	if u == "" {
+		return nil, fault.New(fault.Invalid, "name the account (user)")
+	}
+	var n int64
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		if _, err := r.Account(u); err != nil {
+			return err
+		}
+		var err error
+		n, err = r.DeleteSessionsOf(u)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: fmt.Sprintf("%d sessions of %s revoked", n, u), Detail: map[string]any{"revoked": n}}, nil
 }

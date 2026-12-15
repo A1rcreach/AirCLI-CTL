@@ -315,6 +315,10 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		e := toAPI(err)
 		return nil, d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")
 	}
+	dec.Target = r.Resource.Target()
+	if t, ok := params.(auditTargeter); ok && t.AuditTarget() != "" {
+		dec.Target = t.AuditTarget()
+	}
 	if !dec.Allow {
 		e := api.Errorf(api.CodeDenied, "%s: %s", op, dec.Reason)
 		return nil, d.audit(ctx, s, op, raw, dec, "deny", e, "")
@@ -387,6 +391,10 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	return res, nil
 }
 
+// auditTargeter is params that name the target their audit records
+// carry instead of the operation's resource (a plan: the CTL request's).
+type auditTargeter interface{ AuditTarget() string }
+
 // execSeqer is a result that reports the seq of its own audit record
 // (a plan's status: the CTL service records it as the exec_seq of the
 // request that sent the plan).
@@ -417,7 +425,7 @@ func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw
 		id = d.IDs.New() // a connection-level rejection has no request yet
 	}
 	entry := audit.Entry{
-		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op),
+		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op), Target: dec.Target,
 		Request: sha256hex.Sum(raw), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
 		Outcome: "ok", OpID: opID, RequestID: id, Delegate: s.Delegate, Via: s.Via,
 	}

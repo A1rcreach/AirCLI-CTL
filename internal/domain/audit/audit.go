@@ -11,12 +11,15 @@ import (
 type Entry struct {
 	Seq int64 `json:"seq"`
 	// Phase is intent (written before the handler runs) or result.
-	Phase    string `json:"phase"`
-	TS       int64  `json:"ts"`
-	UID      uint32 `json:"uid"`
-	PID      int32  `json:"pid"`
-	User     string `json:"user"`
-	Op       string `json:"op"`
+	Phase string `json:"phase"`
+	TS    int64  `json:"ts"`
+	UID   uint32 `json:"uid"`
+	PID   int32  `json:"pid"`
+	User  string `json:"user"`
+	Op    string `json:"op"`
+	// Target is the resource the request was about (access
+	// Resource.Target: "service:web"; "" for none).
+	Target   string `json:"target"`
 	Request  string `json:"request_sha256"`
 	Decision string `json:"decision"` // allow|deny|invalid
 	Rule     string `json:"rule"`     // policy rule that decided ("" for invalid requests)

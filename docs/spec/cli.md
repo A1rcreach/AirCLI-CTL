@@ -19,10 +19,10 @@
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
-| `airctl audit authz list [flags]` | --cursor --kind --limit --op --outcome --since --subject --until | records of the authorization audit, newest first (admin) |
+| `airctl audit authz list [flags]` | --cursor --kind --limit --op --outcome --request-id --since --subject --target --until --via | records of the authorization audit, newest first (admin) |
 | `airctl audit authz verify [flags]` |  | verify the authorization audit hash chain (admin) |
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
-| `airctl audit exec list [flags]` | --cursor --kind --limit --op --outcome --since --subject --until | records of the daemon's execution audit, newest first (admin) |
+| `airctl audit exec list [flags]` | --cursor --kind --limit --op --outcome --request-id --since --subject --target --until --via | records of the daemon's execution audit, newest first (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
 | `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin) |
 | `airctl cert delete NAME [flags]` | --yes | delete a site certificate no gateway site uses (admin) |
@@ -66,6 +66,7 @@
 | `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |
 | `airctl identity session list [flags]` | --user | login sessions (yours; an administrator's --user anyone's) |
 | `airctl identity session revoke ID [flags]` | --yes | end a session: its token is refused from the next request on |
+| `airctl identity session revoke-all USER [flags]` | --yes | end every session of an account (admin) |
 | `airctl identity totp begin [flags]` | --yes | start binding a TOTP second factor to your own account (shows the secret once) |
 | `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,6 +26,7 @@ import (
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 // Dir is where the contract lives, relative to the repository root.
@@ -167,18 +169,21 @@ type Doc struct {
 	Ops map[string]OpDoc `json:"ops"`
 	// Extensions are the runtimes' own operations (each also in Ops) and
 	// Panels the detail tabs their reads fill.
-	Extensions  []ExtDoc              `json:"extensions"`
-	Panels      []api.PanelDescriptor `json:"panels"`
-	Types       map[string][]Field    `json:"types"`
-	ErrorCodes  []string              `json:"error_codes"`
-	ReasonCodes []string              `json:"reason_codes"`
-	Settings    []Setting             `json:"settings"`
+	Extensions []ExtDoc              `json:"extensions"`
+	Panels     []api.PanelDescriptor `json:"panels"`
+	Types      map[string][]Field    `json:"types"`
+	// ServiceKinds are the kinds a service contract names (ServiceSpec.Kind).
+	ServiceKinds []string  `json:"service_kinds"`
+	ErrorCodes   []string  `json:"error_codes"`
+	ReasonCodes  []string  `json:"reason_codes"`
+	Settings     []Setting `json:"settings"`
 }
 
 // Generate renders the contract: contract.json (sorted keys and lists,
 // so the same input gives the same bytes) and contract.ts.
 func Generate(in Input) ([]byte, []byte, error) {
-	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes)}
+	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes),
+		ServiceKinds: slices.Sorted(maps.Keys(svc.Kinds))}
 	tr := &translator{types: doc.Types}
 	for op, o := range in.Ops {
 		if o.Spec.New == nil || o.Spec.Result == nil {
@@ -202,6 +207,9 @@ func Generate(in Input) ([]byte, []byte, error) {
 	sort.Slice(doc.Settings, func(i, j int) bool { return doc.Settings[i].Key < doc.Settings[j].Key })
 	for _, d := range api.Extensions {
 		if !d.PlanOnly {
+			if d.Params == nil {
+				d.Params = []api.ExtParam{}
+			}
 			doc.Extensions = append(doc.Extensions, ExtDoc{Op: string(d.Op()), ExtDescriptor: d})
 		}
 	}

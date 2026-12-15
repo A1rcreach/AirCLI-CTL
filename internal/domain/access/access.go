@@ -84,6 +84,18 @@ type Resource struct {
 	Revision  int64 // revision seen at authorization; writes CAS against it
 }
 
+// Target names the resource as the audit records it: "kind:name", the
+// kind alone for an unnamed one, "" for a request about nothing.
+func (r Resource) Target() string {
+	switch {
+	case r.Kind == "" || r.Kind == None:
+		return ""
+	case r.Name == "":
+		return string(r.Kind)
+	}
+	return string(r.Kind) + ":" + r.Name
+}
+
 // Request is one authorization question.
 type Request struct {
 	Subject  Subject
@@ -112,6 +124,9 @@ type Decision struct {
 	Rule   string
 	Reason string
 	Scope  Scope
+	// Target is the resource the decision was about, as the audit
+	// records it (Resource.Target).
+	Target string
 }
 
 // Grant is handed to the use case; it is the only proof of authorization.

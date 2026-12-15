@@ -13,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -98,6 +99,8 @@ func (r *repo) DeletePending(id string) error {
 func (r *repo) GetSecret(name string) (port.SecretMeta, error) {
 	return port.SecretMeta{Name: name, Current: 1}, nil
 }
+func (r *repo) ListDrift() ([]reconcile.State, error) { return nil, nil }
+
 func (r *repo) ListRedeliveries() ([]port.Redelivery, error) {
 	var out []port.Redelivery
 	for q := range r.queue {

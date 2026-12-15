@@ -136,7 +136,7 @@ func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
 }
 
 func toRecord(e audit.Entry) api.AuditRecord {
-	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, User: e.User, Op: e.Op,
+	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, User: e.User, Delegate: e.Delegate, Via: e.Via, Op: e.Op, Target: e.Target,
 		Request: e.Request, Decision: e.Decision, Rule: e.Rule, Reason: e.Reason, Outcome: e.Outcome, Code: e.Code,
 		OpID: e.OpID, RequestID: e.RequestID, Phase: e.Phase, PrevHash: e.PrevHash, Hash: e.Hash}
 }
@@ -147,7 +147,8 @@ func (m *Module) list(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome, Since: q.Since, Until: q.Until,
+	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome,
+		Target: q.Target, Via: q.Via, RequestID: q.RequestID, Since: q.Since, Until: q.Until,
 		Before: before, Limit: limit + 1}
 	var es []audit.Entry
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error { var err error; es, err = tx.QueryAudit(f); return err }); err != nil {

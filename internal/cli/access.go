@@ -92,5 +92,9 @@ func (e *env) sessionCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: a[0]}, "revoke session "+a[0]+"?")
 		}})
-	return group("session", "login sessions of the web console and the remote CLI", list, revoke)
+	revokeAll := e.yesFlag(&cobra.Command{Use: "revoke-all USER", Short: "end every session of an account (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: a[0]}, "revoke every session of "+a[0]+"?")
+		}})
+	return group("session", "login sessions of the web console and the remote CLI", list, revoke, revokeAll)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -38,6 +39,10 @@ type Repo interface {
 	// rotation fills (port.Redelivery).
 	ListRedeliveries() ([]port.Redelivery, error)
 	DeleteRedelivery(r port.Redelivery) error
+	// ListDrift reads what the last reconcile pass observed per service:
+	// when its runtime phase last changed (control/app/reconcile owns
+	// the table).
+	ListDrift() ([]reconcile.State, error)
 }
 
 // Machine reads what the daemon reports.
@@ -134,7 +139,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceCandidates, Class: admin, Effect: r, Resource: none, Handler: m.candidates},
 		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
-		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.adopt},
 		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.register},
 		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveRunAs},
 		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},

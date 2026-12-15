@@ -124,7 +124,8 @@ type DriftRepo interface {
 }
 
 // AuditFilter selects audit records, newest first: by Phase, User, Op
-// (OpPrefix: every operation under it), Outcome (an intent's decision
+// (OpPrefix: every operation under it), Target, Via, RequestID (see
+// below), Outcome (an intent's decision
 // or a result's outcome), Since <= ts < Until (0: open), seq < Before
 // (0: the newest), at most Limit.
 type AuditFilter struct {
@@ -133,8 +134,13 @@ type AuditFilter struct {
 	Op       string
 	OpPrefix bool
 	Outcome  string
-	Since    int64
-	Until    int64
-	Before   int64
-	Limit    int
+	// Target is the resource (exact), Via the channel and its named
+	// channels (via "web" matches "web:x" too), RequestID one request.
+	Target    string
+	Via       string
+	RequestID string
+	Since     int64
+	Until     int64
+	Before    int64
+	Limit     int
 }

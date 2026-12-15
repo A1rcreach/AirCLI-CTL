@@ -39,6 +39,10 @@ type ExtDescriptor struct {
 	// Replaces: the act replaces the object (created, recreated,
 	// removed): the service's identity changes with it.
 	Replaces bool `json:"replaces,omitempty"`
+	// Params are the fields a caller fills, in order (a service-scope
+	// extension's name is the service, never listed): what a form
+	// offers. Every field of the params type but that name is one.
+	Params []ExtParam `json:"params"`
 	// PlanOnly: a step airctl's own plans send (a managed container's
 	// install), not an operation of its own.
 	PlanOnly bool `json:"-"`
@@ -46,6 +50,37 @@ type ExtDescriptor struct {
 	// result type (OpResult for a write).
 	New    func() any   `json:"-"`
 	Result reflect.Type `json:"-"`
+}
+
+// Kinds of an extension's parameter (ExtParam.Kind).
+const (
+	ExtParamString    = "string"
+	ExtParamBool      = "bool"
+	ExtParamInt       = "int"
+	ExtParamEnum      = "enum"       // one of Values
+	ExtParamSecretRef = "secret_ref" // a secret:// reference
+)
+
+// ExtParam declares one parameter of an extension operation.
+type ExtParam struct {
+	Name     string `json:"name"` // the params field (its JSON name)
+	Kind     string `json:"kind"`
+	Required bool   `json:"required"`
+	// Values are an enum's choices; Default is the value an omitted
+	// field means (nil: none); Min bounds an int.
+	Values  []string `json:"values,omitempty"`
+	Default any      `json:"default,omitempty"`
+	Min     *int64   `json:"min,omitempty"`
+}
+
+// ExtKillSignals are the signals service.ext.docker.kill sends.
+var ExtKillSignals = []string{"KILL", "TERM", "INT", "HUP", "QUIT", "USR1", "USR2"}
+
+func minimum(n int64) *int64 { return &n }
+
+func withParams(d ExtDescriptor, ps ...ExtParam) ExtDescriptor {
+	d.Params = ps
+	return d
 }
 
 // Op is the operation of the extension: service.ext.<runtime>.<name> or
@@ -112,27 +147,36 @@ const (
 var Extensions = []ExtDescriptor{
 	extWrite[ExtServiceParams]("docker", ExtDockerPause, ExtScopeService, DangerNormal, UndoReversible),
 	extWrite[ExtServiceParams]("docker", ExtDockerUnpause, ExtScopeService, DangerNormal, UndoReversible),
-	extWrite[ExtKillParams]("docker", ExtDockerKill, ExtScopeService, DangerNormal, UndoFinal),
+	withParams(extWrite[ExtKillParams]("docker", ExtDockerKill, ExtScopeService, DangerNormal, UndoFinal),
+		ExtParam{Name: "signal", Kind: ExtParamEnum, Values: ExtKillSignals, Default: "KILL"}),
 	extRead[ExtServiceParams, ExtTopResult]("docker", ExtDockerTop, ExtScopeService, "docker.top"),
 	extRead[ExtServiceParams, ExtLogsExportResult]("docker", ExtDockerLogsExport, ExtScopeService, "docker.logs"),
 	extWrite[ExtServiceParams]("docker", ExtDockerLogsClear, ExtScopeService, DangerNormal, UndoFinal),
-	replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),
-	replacing(extWrite[ExtRemoveParams]("docker", ExtDockerPurge, ExtScopeService, DangerHigh, UndoFinal)),
-	replacing(extWrite[ExtRecreateParams]("docker", ExtDockerRecreate, ExtScopeService, DangerNormal, UndoFinal)),
+	withParams(replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),
+		ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
+	withParams(replacing(extWrite[ExtRemoveParams]("docker", ExtDockerPurge, ExtScopeService, DangerHigh, UndoFinal)),
+		ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
+	withParams(replacing(extWrite[ExtRecreateParams]("docker", ExtDockerRecreate, ExtScopeService, DangerNormal, UndoFinal)),
+		ExtParam{Name: "image", Kind: ExtParamString}),
 	{Runtime: "docker", Name: ExtDockerCreate, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerNormal, Undo: UndoReversible,
 		Replaces: true, PlanOnly: true, New: p[DockerCreate](), Result: res[OpResult]()},
 	extRead[Empty, ExtDFResult]("docker", ExtDockerDF, ExtScopeRuntime, "docker.disk"),
 	{Runtime: "docker", Name: ExtDockerImagePull, Scope: ExtScopeRuntime, Effect: ExtEffectWrite, Danger: DangerNormal, Long: true,
-		New: p[ExtImagePullParams](), Result: res[OpResult]()},
-	extWrite[ExtImageTagParams]("docker", ExtDockerImageTag, ExtScopeRuntime, DangerNormal, UndoReversible),
-	extWrite[ExtImageRemoveParams]("docker", ExtDockerImageRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
+		New: p[ExtImagePullParams](), Result: res[OpResult](),
+		Params: []ExtParam{{Name: "image", Kind: ExtParamString, Required: true}, {Name: "auth", Kind: ExtParamSecretRef}}},
+	withParams(extWrite[ExtImageTagParams]("docker", ExtDockerImageTag, ExtScopeRuntime, DangerNormal, UndoReversible),
+		ExtParam{Name: "image", Kind: ExtParamString, Required: true}, ExtParam{Name: "tag", Kind: ExtParamString, Required: true}),
+	withParams(extWrite[ExtImageRemoveParams]("docker", ExtDockerImageRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
+		ExtParam{Name: "image", Kind: ExtParamString, Required: true}, ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
 	extWrite[Empty]("docker", ExtDockerImagePrune, ExtScopeRuntime, DangerHigh, UndoFinal),
-	extWrite[ExtKubeScaleParams]("kube", ExtKubeScale, ExtScopeService, DangerNormal, UndoReversible),
+	withParams(extWrite[ExtKubeScaleParams]("kube", ExtKubeScale, ExtScopeService, DangerNormal, UndoReversible),
+		ExtParam{Name: "replicas", Kind: ExtParamInt, Required: true, Min: minimum(0)}),
 	extRead[ExtServiceParams, ExtKubePodsResult]("kube", ExtKubePods, ExtScopeService, "kube.pods"),
 	extRead[ExtServiceParams, ExtKubeRelatedResult]("kube", ExtKubeRelated, ExtScopeService, "kube.related"),
 	extRead[ExtServiceParams, ExtKubeHPAResult]("kube", ExtKubeHPA, ExtScopeService, "kube.hpa"),
 	extRead[ExtServiceParams, ExtKubeHistoryResult]("kube", ExtKubeHistory, ExtScopeService, "kube.history"),
-	extWrite[ExtKubeRollbackParams]("kube", ExtKubeRollback, ExtScopeService, DangerHigh, UndoFinal),
+	withParams(extWrite[ExtKubeRollbackParams]("kube", ExtKubeRollback, ExtScopeService, DangerHigh, UndoFinal),
+		ExtParam{Name: "revision", Kind: ExtParamInt, Required: true, Min: minimum(1)}),
 }
 
 // Panels is the complete set of runtime panels.
@@ -204,7 +248,7 @@ type ExtServiceParams struct {
 }
 
 // ExtKillParams: the signal sent to the container's main process
-// (KILL when empty; one of KILL, TERM, INT, HUP, QUIT, USR1, USR2).
+// (KILL when empty; one of ExtKillSignals).
 type ExtKillParams struct {
 	Name   string `json:"name"`
 	Signal string `json:"signal,omitempty"`

@@ -20,6 +20,7 @@ type subject struct {
 	target dr.Target
 	drift  []dr.Drift
 	fp     string
+	phase  string // the observed runtime phase
 }
 
 // reconciled: installed managed/adopted services, adopted containers and
@@ -98,7 +99,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 				}
 			}
 		}
-		out = append(out, subject{rec: r, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o)})
+		out = append(out, subject{rec: r, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o), phase: o.Phase})
 	}
 	return out, nil
 }

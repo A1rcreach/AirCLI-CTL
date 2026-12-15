@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 18,
-      "loc": 7784
+      "loc": 7795
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 5674
+      "loc": 5766
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 5239
+      "loc": 5276
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2128
+      "loc": 2140
     },
     {
       "level": 3,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 40,
-      "loc": 13811
+      "loc": 13829
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 41,
-      "loc": 23865
+      "loc": 23979
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 4927
+      "loc": 5142
     },
     {
       "level": 7,
@@ -227,7 +227,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 625,
+      "loc": 627,
       "testLoc": 189,
       "files": [
         {
@@ -240,7 +240,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 440
+          "loc": 442
         }
       ],
       "external": [
@@ -260,8 +260,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 4475,
-      "testLoc": 144,
+      "loc": 4567,
+      "testLoc": 201,
       "files": [
         {
           "name": "access.go",
@@ -269,7 +269,7 @@
         },
         {
           "name": "auditquery.go",
-          "loc": 104
+          "loc": 111
         },
         {
           "name": "builtin.go",
@@ -281,11 +281,11 @@
         },
         {
           "name": "events.go",
-          "loc": 200
+          "loc": 212
         },
         {
           "name": "ext.go",
-          "loc": 411
+          "loc": 455
         },
         {
           "name": "forward.go",
@@ -297,7 +297,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 166
+          "loc": 174
         },
         {
           "name": "link.go",
@@ -313,11 +313,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1882
+          "loc": 1891
         },
         {
           "name": "plan.go",
-          "loc": 388
+          "loc": 394
         },
         {
           "name": "plane.go",
@@ -337,11 +337,11 @@
         },
         {
           "name": "sitecert.go",
-          "loc": 178
+          "loc": 181
         },
         {
           "name": "wire.go",
-          "loc": 183
+          "loc": 186
         }
       ],
       "imports": 0,
@@ -380,12 +380,12 @@
       "group": "app",
       "module": "app/audit",
       "doc": "Package audit keeps the daemon's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
-      "loc": 254,
+      "loc": 255,
       "testLoc": 100,
       "files": [
         {
           "name": "audit.go",
-          "loc": 254
+          "loc": 255
         }
       ],
       "imports": 6,
@@ -401,12 +401,12 @@
       "sub": 2,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 638,
+      "loc": 646,
       "testLoc": 277,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 469
+          "loc": 477
         },
         {
           "name": "forward.go",
@@ -987,12 +987,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 3247,
+      "loc": 3254,
       "testLoc": 144,
       "files": [
         {
           "name": "access.go",
-          "loc": 96
+          "loc": 100
         },
         {
           "name": "cert.go",
@@ -1000,7 +1000,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 874
+          "loc": 877
         },
         {
           "name": "ext.go",
@@ -1251,7 +1251,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 2272,
+      "loc": 2276,
       "testLoc": 708,
       "files": [
         {
@@ -1300,7 +1300,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 286
+          "loc": 288
         },
         {
           "name": "sshkey.go",
@@ -1308,7 +1308,7 @@
         },
         {
           "name": "store.go",
-          "loc": 316
+          "loc": 318
         }
       ],
       "external": [
@@ -1362,7 +1362,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package audit writes and reads the CTL service's audit chain.",
-      "loc": 189,
+      "loc": 190,
       "testLoc": 0,
       "files": [
         {
@@ -1371,7 +1371,7 @@
         },
         {
           "name": "module.go",
-          "loc": 90
+          "loc": 91
         },
         {
           "name": "settings.go",
@@ -1414,8 +1414,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 1036,
-      "testLoc": 0,
+      "loc": 1061,
+      "testLoc": 37,
       "files": [
         {
           "name": "acme.go",
@@ -1439,7 +1439,7 @@
         },
         {
           "name": "site.go",
-          "loc": 269
+          "loc": 294
         }
       ],
       "imports": 12,
@@ -1456,7 +1456,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 528,
+      "loc": 529,
       "testLoc": 0,
       "files": [
         {
@@ -1465,7 +1465,7 @@
         },
         {
           "name": "dispatch.go",
-          "loc": 344
+          "loc": 345
         }
       ],
       "imports": 7,
@@ -1564,7 +1564,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1686,
+      "loc": 1714,
       "testLoc": 1085,
       "files": [
         {
@@ -1585,7 +1585,7 @@
         },
         {
           "name": "session.go",
-          "loc": 83
+          "loc": 111
         },
         {
           "name": "settings.go",
@@ -1606,12 +1606,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 248,
+      "loc": 249,
       "testLoc": 158,
       "files": [
         {
           "name": "machine.go",
-          "loc": 248
+          "loc": 249
         }
       ],
       "imports": 6,
@@ -1758,7 +1758,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 965,
+      "loc": 987,
       "testLoc": 0,
       "files": [
         {
@@ -1767,7 +1767,7 @@
         },
         {
           "name": "loop.go",
-          "loc": 241
+          "loc": 262
         },
         {
           "name": "module.go",
@@ -1775,7 +1775,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 173
+          "loc": 174
         },
         {
           "name": "plan.go",
@@ -1864,8 +1864,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 2960,
-      "testLoc": 646,
+      "loc": 2987,
+      "testLoc": 649,
       "files": [
         {
           "name": "approval.go",
@@ -1893,7 +1893,7 @@
         },
         {
           "name": "module.go",
-          "loc": 337
+          "loc": 342
         },
         {
           "name": "process.go",
@@ -1901,7 +1901,7 @@
         },
         {
           "name": "query.go",
-          "loc": 325
+          "loc": 347
         },
         {
           "name": "settings.go",
@@ -1912,7 +1912,7 @@
           "loc": 600
         }
       ],
-      "imports": 12,
+      "imports": 13,
       "importedBy": 1,
       "x": 198.1,
       "y": -114.7,
@@ -2038,12 +2038,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package audit is the CTL service's audit chain: every request gets an intent record before anything happens and a result record after; each record chains the hash of the one before it.",
-      "loc": 64,
+      "loc": 67,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 64
+          "loc": 67
         }
       ],
       "imports": 1,
@@ -2178,12 +2178,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 596,
+      "loc": 608,
       "testLoc": 328,
       "files": [
         {
           "name": "access.go",
-          "loc": 341
+          "loc": 353
         },
         {
           "name": "change.go",
@@ -2208,16 +2208,16 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
-      "loc": 487,
+      "loc": 491,
       "testLoc": 237,
       "files": [
         {
           "name": "reconcile.go",
-          "loc": 487
+          "loc": 491
         }
       ],
       "imports": 1,
-      "importedBy": 3,
+      "importedBy": 4,
       "x": 30.8,
       "y": 5.3,
       "z": 102
@@ -2281,7 +2281,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 5,
+      "importedBy": 6,
       "x": 81.1,
       "y": -23.7,
       "z": 102
@@ -2342,7 +2342,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 970,
+      "loc": 976,
       "testLoc": 0,
       "files": [
         {
@@ -2391,7 +2391,7 @@
         },
         {
           "name": "port.go",
-          "loc": 140
+          "loc": 146
         },
         {
           "name": "request.go",
@@ -2432,8 +2432,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1505,
-      "testLoc": 677,
+      "loc": 1713,
+      "testLoc": 855,
       "files": [
         {
           "name": "config.go",
@@ -2442,6 +2442,10 @@
         {
           "name": "daemon.go",
           "loc": 373
+        },
+        {
+          "name": "events.go",
+          "loc": 147
         },
         {
           "name": "link.go",
@@ -2461,11 +2465,11 @@
         },
         {
           "name": "server.go",
-          "loc": 283
+          "loc": 342
         },
         {
           "name": "static.go",
-          "loc": 77
+          "loc": 79
         }
       ],
       "imports": 9,
@@ -2516,12 +2520,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 151,
+      "loc": 166,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 124
+          "loc": 139
         },
         {
           "name": "class.go",
@@ -2564,12 +2568,12 @@
       "group": "domain",
       "module": "domain/audit",
       "doc": "Package audit defines the tamper-evident audit chain.",
-      "loc": 62,
+      "loc": 65,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 62
+          "loc": 65
         }
       ],
       "imports": 1,
@@ -2724,7 +2728,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 1966,
+      "loc": 1968,
       "testLoc": 874,
       "files": [
         {
@@ -2737,7 +2741,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 909
+          "loc": 911
         },
         {
           "name": "logs.go",
@@ -3058,7 +3062,7 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares the daemon's storage and its injected sources: the store and its repositories, the clock, ids, the exec sink and the release snapshots.",
-      "loc": 245,
+      "loc": 251,
       "testLoc": 0,
       "files": [
         {
@@ -3079,7 +3083,7 @@
         },
         {
           "name": "repo.go",
-          "loc": 158
+          "loc": 164
         }
       ],
       "imports": 3,
@@ -3477,12 +3481,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package sqlwhere builds the WHERE clause of a query from optional conditions: a condition with an empty (zero) value is left out.",
-      "loc": 58,
-      "testLoc": 18,
+      "loc": 68,
+      "testLoc": 30,
       "files": [
         {
           "name": "sqlwhere.go",
-          "loc": 58
+          "loc": 68
         }
       ],
       "imports": 0,
@@ -4002,7 +4006,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 878,
-      "testLoc": 8500,
+      "testLoc": 8760,
       "files": [
         {
           "name": "audit.go",
@@ -4101,19 +4105,19 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 419,
+      "loc": 430,
       "testLoc": 129,
       "files": [
         {
           "name": "main.go",
-          "loc": 315
+          "loc": 323
         },
         {
           "name": "ts.go",
-          "loc": 104
+          "loc": 107
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 0,
       "x": -71.1,
       "y": -51.6,
@@ -5777,6 +5781,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/control/domain/reconcile"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/control/domain/service"
     },
     {
@@ -6656,6 +6664,10 @@
       "to": "internal/control/domain/policy"
     },
     {
+      "from": "tools/apigen",
+      "to": "internal/control/domain/service"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     },
@@ -6666,9 +6678,9 @@
   ],
   "stats": {
     "packages": 139,
-    "loc": 64995,
-    "testLoc": 23015,
-    "edges": 618,
+    "loc": 65494,
+    "testLoc": 23562,
+    "edges": 620,
     "violations": 0,
     "unassigned": 0
   }

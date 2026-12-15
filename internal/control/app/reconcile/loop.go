@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -96,7 +97,9 @@ func (m *Module) fallback(ctx context.Context) time.Duration {
 }
 
 // Pass observes every reconciled service once, persists the drift found
-// (reconcile_drift), announces only a changed drift fingerprint
+// and the runtime phase observed (reconcile_drift), announces a phase
+// that differs from the last pass's (service.phase_changed), announces
+// only a changed drift fingerprint
 // (reconcile.drift / reconcile.converged event and notification) and
 // issues the corrections the auto policy permits within the rate budget.
 func (m *Module) Pass(ctx context.Context) {
@@ -109,8 +112,9 @@ func (m *Module) Pass(ctx context.Context) {
 	}
 	now := m.Env.Now().Unix()
 	var news []change
+	var phases []phaseChange
 	err = m.Store.Write(ctx, func(tx Repo) error {
-		news = nil
+		news, phases = nil, nil
 		prev, err := tx.ListDrift()
 		if err != nil {
 			return err
@@ -124,7 +128,13 @@ func (m *Module) Pass(ctx context.Context) {
 			fp := dr.DriftFingerprint(s.drift)
 			old, seen := known[name]
 			delete(known, name)
-			st := dr.State{Service: name, Fingerprint: fp, Drift: s.drift, Since: old.Since, CheckedAt: now}
+			st := dr.State{Service: name, Fingerprint: fp, Drift: s.drift, Since: old.Since, CheckedAt: now, Phase: s.phase, PhaseSince: old.PhaseSince}
+			if !seen || old.Phase != s.phase {
+				st.PhaseSince = now
+				if seen {
+					phases = append(phases, phaseChange{name: name, change: api.ServicePhaseChange{Phase: s.phase, Previous: old.Phase}})
+				}
+			}
 			if !seen || old.Fingerprint != fp {
 				st.Since = now
 				if fp != "" || (seen && old.Fingerprint != "") {
@@ -145,6 +155,10 @@ func (m *Module) Pass(ctx context.Context) {
 	if err != nil {
 		m.logErr("reconcile pass", "err", err)
 		return
+	}
+	for _, c := range phases {
+		b, _ := json.Marshal(c.change)
+		m.publish(ctx, api.EventServicePhaseChanged, c.name, string(b))
 	}
 	for _, c := range news {
 		m.announce(ctx, c)
@@ -169,6 +183,13 @@ func (m *Module) Pass(ctx context.Context) {
 			m.Log.Warn("automatic correction", "service", s.rec.Name, "err", err)
 		}
 	}
+}
+
+// phaseChange is a service whose runtime phase differs from the last
+// pass's (api.EventServicePhaseChanged).
+type phaseChange struct {
+	name   string
+	change api.ServicePhaseChange
 }
 
 type change struct {

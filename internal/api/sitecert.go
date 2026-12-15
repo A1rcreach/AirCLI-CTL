@@ -139,8 +139,11 @@ const (
 
 // SiteCert is a site certificate's public record.
 type SiteCert struct {
-	Name        string   `json:"name"`
-	Source      string   `json:"source"` // import | acme
+	Name   string `json:"name"`
+	Source string `json:"source"` // import | acme
+	// Kind is the leaf's key: ecdsa-p256, ecdsa-p384, ecdsa-p521,
+	// rsa-<bits> (rsa-2048, ...), ed25519; unknown when it does not parse.
+	Kind        string   `json:"kind"`
 	Domains     []string `json:"domains"`
 	Issuer      string   `json:"issuer"`
 	NotBefore   int64    `json:"not_before"`

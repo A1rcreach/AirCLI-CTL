@@ -73,7 +73,7 @@ func identity(r machine.Ref) string {
 // acts and verifies a start.
 func (l *Lifecycle) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	a := lifecycleAction[s.Intent]
-	reg, err := l.registration(ctx, s.Target)
+	reg, err := registered(ctx, l.Store, s.Target, string(s.Intent))
 	if err != nil {
 		return nil, err
 	}
@@ -120,15 +120,16 @@ func (l *Lifecycle) started(ctx context.Context, b spi.Backend, ref spi.Ref, nam
 	return nil
 }
 
-func (l *Lifecycle) registration(ctx context.Context, name string) (machine.Service, error) {
+// registered is the registered service a step of intent acts on.
+func registered(ctx context.Context, store port.UnitOfWork[port.RegistryRepo], name, intent string) (machine.Service, error) {
 	var r machine.Service
-	err := l.Store.Read(ctx, func(tx port.RegistryRepo) error {
+	err := store.Read(ctx, func(tx port.RegistryRepo) error {
 		var err error
 		r, err = tx.Registration(name)
 		return err
 	})
 	if err != nil {
-		return r, fault.New(fault.Unsafe, "service %s is not registered; register it in the same plan before its lifecycle step", name)
+		return r, fault.New(fault.Unsafe, "service %s is not registered; register it in the same plan before %s", name, intent)
 	}
 	return r, nil
 }

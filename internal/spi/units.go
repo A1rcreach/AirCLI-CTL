@@ -84,9 +84,23 @@ type UnitObserver interface {
 	Watch(ctx context.Context, units []string) (<-chan UnitEvent, error)
 }
 
-// TransientRunner runs a command as a transient unit (apt.install).
+// TransientRunner runs commands as transient units: RunTransient a
+// command to its end (apt.install), StartTransient a long-running one
+// (a process an adoption stopped, started again on rollback).
 type TransientRunner interface {
 	RunTransient(ctx context.Context, name string, argv []string, env []string) (JobResult, int32, error)
+	StartTransient(ctx context.Context, name string, s Transient) error
+}
+
+// Transient is a long-running transient unit: the command,
+// its directory and identity, its environment ("K=V") and the files its
+// output is appended to ("" = the journal).
+type Transient struct {
+	Argv           []string
+	Dir            string
+	UID, GID       uint32
+	Env            []string
+	Stdout, Stderr string
 }
 
 // Units is everything the systemd adapter implements; only the

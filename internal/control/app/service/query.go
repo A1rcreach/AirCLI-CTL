@@ -66,7 +66,8 @@ func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root s
 	case o.Error != "":
 		si.Phase, si.Reason = "unknown", o.Error
 	default:
-		si.Phase, si.Reason, si.Native, si.Capabilities = o.Phase, o.Reason, &o.Native, &o.Capabilities
+		caps := capabilities(r, o.Capabilities)
+		si.Phase, si.Reason, si.Native, si.Capabilities = o.Phase, o.Reason, &o.Native, &caps
 	}
 	return si
 }

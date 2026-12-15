@@ -3,8 +3,12 @@ package hostfake
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sort"
+	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -33,6 +37,12 @@ type Procs struct {
 	// exe/cwd/fd paths.
 	Extra []spi.ProcessInfo
 	Links map[uint32][]spi.ProcessPath
+	// Snaps are how Extra processes were started, Env their environments;
+	// Stopped lists the PIDs Stop stopped, FailStop makes it fail.
+	Snaps    map[uint32]spi.ProcessSnapshot
+	Env      map[uint32]map[string]string
+	Stopped  []uint32
+	FailStop error
 }
 
 // All returns unit main processes and Extra.
@@ -69,6 +79,50 @@ func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 
 // Listeners returns Listen.
 func (p *Procs) Listeners() ([]spi.Listener, error) { return p.Listen, nil }
+
+// Snapshot returns Snaps[pid] (its ProcessInfo is the Extra entry).
+func (p *Procs) Snapshot(pid uint32) (spi.ProcessSnapshot, error) {
+	pi, err := p.Process(pid)
+	if err != nil {
+		return spi.ProcessSnapshot{}, err
+	}
+	s := p.Snaps[pid]
+	s.ProcessInfo = pi
+	s.EnvNames = slices.Sorted(maps.Keys(p.Env[pid]))
+	return s, nil
+}
+
+// Environ returns Env[pid] while pid has the start time start.
+func (p *Procs) Environ(pid uint32, start uint64) (map[string]string, error) {
+	pi, err := p.Process(pid)
+	if err != nil {
+		return nil, err
+	}
+	if pi.Start != start {
+		return nil, fault.New(fault.Conflict, "process %d is another process now", pid)
+	}
+	return p.Env[pid], nil
+}
+
+// Stop removes the processes of ps from Extra (FailStop: it fails
+// instead) and records them in Stopped.
+func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duration) error {
+	if p.FailStop != nil {
+		return p.FailStop
+	}
+	for i, x := range ps {
+		j := slices.IndexFunc(p.Extra, func(e spi.ProcessInfo) bool { return e.PID == x.PID && e.Start == x.Start })
+		if j < 0 {
+			if i == 0 {
+				return fault.New(fault.Conflict, "process %d is another process now", x.PID)
+			}
+			continue
+		}
+		p.Extra = slices.Delete(p.Extra, j, j+1)
+		p.Stopped = append(p.Stopped, x.PID)
+	}
+	return nil
+}
 
 // Packages reports installed packages.
 type Packages struct{ Installed_ map[string]bool }
@@ -124,6 +178,7 @@ var (
 	_ spi.KeyGen    = (*KeyGen)(nil)
 	_ spi.Ports     = (*Ports)(nil)
 	_ spi.Processes = (*Procs)(nil)
+	_ spi.Signaler  = (*Procs)(nil)
 	_ spi.Packages  = (*Packages)(nil)
 	_ spi.Anchor    = (*ExecSink)(nil)
 	_ spi.Sshd      = (*Sshd)(nil)

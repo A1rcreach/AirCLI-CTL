@@ -273,6 +273,12 @@ func (d *Daemon) Object(_ context.Context, p api.StateObjectParams) (api.StateOb
 	return out, d.own(api.OpStateObject, p, &out)
 }
 
+// Process reads one live process (state.process).
+func (d *Daemon) Process(_ context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error) {
+	var out api.ProcessSnapshot
+	return out, d.own(api.OpStateProcess, p, &out)
+}
+
 // Runtimes probes every runtime's availability (state.runtimes).
 func (d *Daemon) Runtimes(context.Context) (api.RuntimeListResult, error) {
 	var out api.RuntimeListResult

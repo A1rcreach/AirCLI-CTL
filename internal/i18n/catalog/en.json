@@ -52,7 +52,7 @@
  "cli.cmd.airctl.secret.set": "store a new secret (value from the terminal or --from-stdin, never an argument)",
  "cli.cmd.airctl.secret.show": "one secret's metadata and versions",
  "cli.cmd.airctl.service": "managed services",
- "cli.cmd.airctl.service.adopt": "take over an external unit or a container (admin)",
+ "cli.cmd.airctl.service.adopt": "take over an external unit, a container or a process (admin)",
  "cli.cmd.airctl.service.backup": "archive the service directory as the service user",
  "cli.cmd.airctl.service.create": "create a managed service from its contract",
  "cli.cmd.airctl.service.delete": "delete the record (unit must be uninstalled; data kept)",

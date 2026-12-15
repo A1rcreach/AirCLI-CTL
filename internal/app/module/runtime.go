@@ -52,6 +52,15 @@ func DomainRef(r api.RuntimeRef) machine.Ref {
 // form).
 func short(id string) string { return id[:min(12, len(id))] }
 
+// MachineProcs are processes as the adoption rules see them.
+func MachineProcs(ps []spi.ProcessInfo) []machine.Proc {
+	out := make([]machine.Proc, len(ps))
+	for i, p := range ps {
+		out[i] = machine.Proc{PID: p.PID, PPID: p.PPID, Comm: p.Comm, Exe: p.Exe, Unit: p.Unit, Cgroup: p.Cgroup, Age: p.Age}
+	}
+	return out
+}
+
 // Phase is the phase of an observed object and, where the phase alone
 // does not say it, the reason.
 func Phase(o spi.Observation) (machine.Phase, string) {

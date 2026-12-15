@@ -369,21 +369,40 @@ func (e *env) serviceCmd() *cobra.Command {
 	var ap api.ServiceAdoptParams
 	var adoptDry bool
 	var adoptContainer string
-	adopt := e.yesFlag(&cobra.Command{Use: "adopt (UNIT | --container NAME)", Short: "take over an external unit or a container (admin): shows what is recorded, then asks", Args: cobra.MaximumNArgs(1),
+	var adoptProcess uint32
+	adopt := e.yesFlag(&cobra.Command{Use: "adopt (UNIT | --container NAME | --process PID [--env NAME]...)", Short: "take over an external unit, a container or a process (admin): shows what is recorded, then asks", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ap
 			var what string
+			n := 0
+			for _, given := range []bool{len(a) == 1, adoptContainer != "", adoptProcess != 0} {
+				if given {
+					n++
+				}
+			}
 			switch {
-			case (len(a) == 1) == (adoptContainer != ""):
-				return usagef("name exactly one of a unit and --container")
+			case n != 1:
+				return usagef("name exactly one of a unit, --container and --process")
+			case len(req.Env) > 0 && adoptProcess == 0:
+				return usagef("--env keeps a variable of an adopted process")
 			case len(a) == 1:
 				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
-			default:
+			case adoptContainer != "":
 				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
+			default:
+				req.Source, req.Process, what = "process", &api.ProcessRef{PID: adoptProcess}, fmt.Sprintf("process %d", adoptProcess)
 			}
 			var r api.ServiceAdoptResult
 			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, fmt.Sprintf("adopt %s as %s?", what, ap.Name), func(dry bool) {
 				fmt.Fprintln(e.out, r.Message)
+				if dry && r.Process != nil {
+					fmt.Fprintf(e.out, "process %d (%s:%s): %s in %s; descendants %v; ports %v\n", r.Process.Process.PID, r.Process.User,
+						r.Process.Group, strings.Join(r.Process.Argv, " "), r.Process.Cwd, r.Process.Tree, r.Process.Ports)
+					fmt.Fprintf(e.out, "unit:\n%s\n", r.Unit)
+				}
+				for _, n := range r.Notes {
+					fmt.Fprintln(e.out, "note:", n)
+				}
 				if !dry && r.OpID != "" {
 					fmt.Fprintln(e.out, "op:", r.OpID)
 				}
@@ -392,6 +411,8 @@ func (e *env) serviceCmd() *cobra.Command {
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
 	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
 	adopt.Flags().StringVar(&adoptContainer, "container", "", "adopt this docker container (by name; again after it was recreated)")
+	adopt.Flags().Uint32Var(&adoptProcess, "process", 0, "hand this live process (by PID) over to a managed systemd service")
+	adopt.Flags().StringArrayVar(&ap.Env, "env", nil, "keep this environment variable of the process (repeatable)")
 	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
 	var regUnit, regContainer string

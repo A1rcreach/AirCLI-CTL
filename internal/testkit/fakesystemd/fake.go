@@ -330,11 +330,15 @@ type auxUnit struct {
 func (m *manager) StartTransientUnit(name, mode string, props []tprop, aux []auxUnit) (dbus.ObjectPath, *dbus.Error) {
 	m.f.mu.Lock()
 	var argv []string
+	long := false // Type=exec: it keeps running after the job
 	for _, p := range props {
-		if p.Name == "ExecStart" {
+		switch p.Name {
+		case "ExecStart":
 			if rows, ok := p.Value.Value().([][]any); ok && len(rows) > 0 {
 				argv, _ = rows[0][1].([]string)
 			}
+		case "Type":
+			long = p.Value.Value() == "exec"
 		}
 	}
 	m.log("StartTransientUnit " + name + " " + strings.Join(argv, " "))
@@ -351,7 +355,11 @@ func (m *manager) StartTransientUnit(name, mode string, props []tprop, aux []aux
 			u.Active, u.Sub = "failed", "failed"
 			return "failed"
 		}
-		u.Active, u.Sub = "inactive", "dead"
+		if long {
+			u.Active, u.Sub = "active", "running"
+		} else {
+			u.Active, u.Sub = "inactive", "dead"
+		}
 		return "done"
 	})
 }

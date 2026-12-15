@@ -247,7 +247,11 @@ func (e *env) previewed(op api.Op, params api.DryRunner, dryRun *bool, prompt st
 // params of the real run, for the writes that bind to it.
 func carryPreview(p api.DryRunner, out any) {
 	if a, ok := p.(*api.ServiceAdoptParams); ok {
-		a.Preview = out.(*api.ServiceAdoptResult).Preview
+		r := out.(*api.ServiceAdoptResult)
+		a.Preview = r.Preview
+		if a.Process != nil && r.Process != nil {
+			a.Process.Start = r.Process.Process.Start // the process the preview showed
+		}
 	}
 }
 

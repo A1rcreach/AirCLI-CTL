@@ -1,11 +1,18 @@
-// Package proc implements spi.Processes and spi.Ports on top of the
-// /proc primitive (adapter/sys/procfs).
+// Package proc implements spi.Processes, spi.Ports and spi.Signaler on
+// top of the /proc primitive (primitive/procfs) and process descriptors
+// (primitive/pidfd).
 package proc
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/pidfd"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
@@ -21,6 +28,7 @@ func New(root string) *Procs { return &Procs{procfs.Proc{Root: root}} }
 var (
 	_ spi.Ports     = (*Procs)(nil)
 	_ spi.Processes = (*Procs)(nil)
+	_ spi.Signaler  = (*Procs)(nil)
 )
 
 // Listening returns sorted unique listening TCP ports.
@@ -35,8 +43,132 @@ func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 	if err != nil {
 		return spi.ProcessInfo{}, err
 	}
-	return spi.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}, nil
+	return info(pi), nil
 }
+
+func info(pi procfs.ProcessInfo) spi.ProcessInfo {
+	return spi.ProcessInfo{PID: pi.PID, PPID: pi.PPID, Start: pi.Start, Age: pi.Age, Comm: pi.Comm, UID: pi.UID, GID: pi.GID,
+		Cgroup: pi.Cgroup, Unit: pi.Unit, Exe: pi.Exe}
+}
+
+func notFound(pid uint32, err error) error {
+	if errors.Is(err, procfs.ErrNoProcess) {
+		return fmt.Errorf("process %d: %w", pid, fault.NotFound)
+	}
+	return err
+}
+
+// Snapshot reads how pid was started: its command line, directory,
+// output targets and the names of its environment.
+func (p *Procs) Snapshot(pid uint32) (spi.ProcessSnapshot, error) {
+	pi, err := p.p.Process(pid)
+	if err != nil {
+		return spi.ProcessSnapshot{}, notFound(pid, err)
+	}
+	s := spi.ProcessSnapshot{ProcessInfo: info(pi)}
+	if s.Argv, err = p.p.Cmdline(pid); err != nil {
+		return s, notFound(pid, err)
+	}
+	ls, err := p.p.Links(pid)
+	if err != nil {
+		return s, notFound(pid, err)
+	}
+	for _, l := range ls {
+		switch l.Name {
+		case "exe":
+			s.Exe = l.Target
+		case "cwd":
+			s.Cwd = l.Target
+		case "fd 1":
+			s.Stdout = l.Target
+		case "fd 2":
+			s.Stderr = l.Target
+		}
+	}
+	env, err := p.p.Environ(pid)
+	if err != nil {
+		return s, notFound(pid, err)
+	}
+	s.EnvNames = slices.Sorted(maps.Keys(env))
+	return s, nil
+}
+
+// Environ is the environment of pid, while it is the process started at
+// start.
+func (p *Procs) Environ(pid uint32, start uint64) (map[string]string, error) {
+	if err := p.same(pid, start); err != nil {
+		return nil, err
+	}
+	env, err := p.p.Environ(pid)
+	if err != nil {
+		return nil, notFound(pid, err)
+	}
+	return env, nil
+}
+
+// same refuses a pid that is not (or no longer) the process started at
+// start.
+func (p *Procs) same(pid uint32, start uint64) error {
+	pi, err := p.p.Process(pid)
+	if err != nil {
+		return notFound(pid, err)
+	}
+	if pi.Start != start {
+		return fault.New(fault.Conflict, "process %d is another process now (started at %d, not %d)", pid, pi.Start, start)
+	}
+	return nil
+}
+
+// Stop stops ps: each is opened as a pidfd and checked against its
+// start time before any signal, SIGTERM first, SIGKILL after grace.
+func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duration) error {
+	var procs []*pidfd.Proc
+	defer func() {
+		for _, fd := range procs {
+			fd.Close()
+		}
+	}()
+	for i, x := range ps {
+		fd, err := pidfd.Open(x.PID)
+		if err == nil {
+			err = p.same(x.PID, x.Start)
+			if err != nil {
+				fd.Close()
+			}
+		}
+		switch {
+		case err == nil:
+			procs = append(procs, fd)
+		case i == 0 && errors.Is(err, pidfd.ErrGone):
+			return fmt.Errorf("process %d: %w", x.PID, fault.NotFound)
+		case i == 0:
+			return err
+		}
+	}
+	todo := procs
+	for _, kill := range []bool{false, true} {
+		for _, fd := range todo {
+			signal := fd.Terminate
+			if kill {
+				signal = fd.Kill
+			}
+			if err := signal(); err != nil {
+				return err
+			}
+		}
+		if todo = pidfd.WaitAll(todo, grace); len(todo) == 0 {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		grace = killWait
+	}
+	return fault.New(fault.Unit, "process %d did not exit after SIGKILL", todo[0].PID)
+}
+
+// killWait is how long Stop waits for the processes SIGKILL was sent to.
+const killWait = 5 * time.Second
 
 // Listeners returns listening sockets with their holders.
 func (p *Procs) Listeners() ([]spi.Listener, error) {
@@ -59,7 +191,7 @@ func (p *Procs) All() ([]spi.ProcessInfo, error) {
 	}
 	out := make([]spi.ProcessInfo, len(ps))
 	for i, pi := range ps {
-		out[i] = spi.ProcessInfo{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit, Exe: pi.Exe}
+		out[i] = info(pi)
 	}
 	return out, nil
 }

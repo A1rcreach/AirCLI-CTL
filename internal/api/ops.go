@@ -126,6 +126,9 @@ const (
 	// or not a service records it (link-only; what a registration or
 	// adoption records).
 	OpStateObject Op = "state.object"
+	// OpStateProcess reads one live process an adoption would take over
+	// (link-only; with the values of the environment variables asked for).
+	OpStateProcess Op = "state.process"
 	// OpStateRuntimes probes every runtime's availability now
 	// (link-only; the layout of state.host is static, this is not).
 	OpStateRuntimes Op = "state.runtimes"
@@ -330,6 +333,7 @@ var Ops = map[Op]Spec{
 	OpStateStats:           {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
 	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
 	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
+	OpStateProcess:         {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
 	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
@@ -543,28 +547,38 @@ type ServiceLogsParams struct {
 }
 
 // ServiceAdoptParams adopts an existing object as a service: an
-// external unit under a created managed service (source unit), or a
+// external unit under a created managed service (source unit); a
 // container under a new service, or under the docker service of its name
 // again after it was recreated (source container; Ref names it by
-// name). A dry run answers the contract the adoption would record and
-// its preview digest; the real run must carry that digest as Preview
-// (the object has not changed since it was shown).
+// name); a live process (source process; Process names it, Env the
+// environment variables to keep) handed over to a new managed systemd
+// service, or to a created, not yet installed one. A dry run answers the
+// contract the adoption would record and its preview digest; the real
+// run must carry that digest as Preview (the object has not changed
+// since it was shown).
 type ServiceAdoptParams struct {
-	Source  string     `json:"source"` // unit|container
-	Ref     RuntimeRef `json:"ref"`
-	Name    string     `json:"name"`
-	Kind    string     `json:"kind"`
-	DryRun  bool       `json:"dry_run,omitempty"`
-	Preview string     `json:"preview"`
+	Source  string      `json:"source"` // unit|container|process
+	Ref     RuntimeRef  `json:"ref"`
+	Process *ProcessRef `json:"process,omitempty"`
+	Env     []string    `json:"env,omitempty"`
+	Name    string      `json:"name"`
+	Kind    string      `json:"kind"`
+	DryRun  bool        `json:"dry_run,omitempty"`
+	Preview string      `json:"preview"`
 }
 
 // ServiceAdoptResult is the contract an adoption records (or, in a dry
-// run, would record) and its preview digest.
+// run, would record) and its preview digest; for a process also the
+// process (with its start time, which the real run sends back), the unit
+// the handover installs and what the handover does.
 type ServiceAdoptResult struct {
-	OpID    string      `json:"op_id,omitempty"`
-	Message string      `json:"message"`
-	Preview string      `json:"preview"`
-	Spec    ServiceSpec `json:"spec"`
+	OpID    string           `json:"op_id,omitempty"`
+	Message string           `json:"message"`
+	Preview string           `json:"preview"`
+	Spec    ServiceSpec      `json:"spec"`
+	Process *ProcessSnapshot `json:"process,omitempty"`
+	Unit    string           `json:"unit,omitempty"`
+	Notes   []string         `json:"notes,omitempty"`
 }
 
 type ServiceRegisterParams struct {
@@ -800,7 +814,10 @@ type ServiceInfo struct {
 	RunAs      string     `json:"run_as"`
 	Privileged bool       `json:"privileged"`
 	// Phase, Reason, Native and Capabilities are the live observation
-	// (absent when the daemon could not be asked).
+	// (absent when the daemon could not be asked); Capabilities fold in
+	// the record: a registration, or a managed service not installed, has
+	// no lifecycle operation (the reason is the refusal the operation
+	// answers).
 	Phase        string         `json:"phase,omitempty"`
 	Reason       string         `json:"reason,omitempty"`
 	Native       *ServiceNative `json:"native,omitempty"`
@@ -995,10 +1012,11 @@ type CandidatesResult struct {
 // Candidate is an object of a runtime; Blocked says why it cannot be
 // adopted ("" = it can).
 type Candidate struct {
-	Source  string     `json:"source"` // unit|container
-	Ref     RuntimeRef `json:"ref"`
-	Summary string     `json:"summary"`
-	Blocked string     `json:"blocked,omitempty"`
+	Source  string           `json:"source"` // unit|container|process
+	Ref     RuntimeRef       `json:"ref"`    // empty for a process
+	Process *ProcessSnapshot `json:"process,omitempty"`
+	Summary string           `json:"summary"`
+	Blocked string           `json:"blocked,omitempty"`
 }
 
 type UnitTextResult struct {
@@ -1077,6 +1095,45 @@ type StateObjectResult struct {
 	Replaced     string        `json:"replaced,omitempty"`
 	Native       ServiceNative `json:"native"`
 	Capabilities Capabilities  `json:"capabilities"`
+}
+
+// ProcessRef names one live process: its PID and its start time (clock
+// ticks after boot), which tells it from a later process with the same
+// PID.
+type ProcessRef struct {
+	PID   uint32 `json:"pid"`
+	Start uint64 `json:"start"`
+}
+
+// StateProcessParams names a process (Start 0: whichever has the PID
+// now) and the environment variables whose values to read.
+type StateProcessParams struct {
+	Process ProcessRef `json:"process"`
+	Env     []string   `json:"env,omitempty"`
+}
+
+// ProcessSnapshot is a live process as an adoption would take it over:
+// who runs it, how it was started, its descendants (stopped with it),
+// the ports its tree listens on, where its output goes, the names of its
+// environment and, only from state.process, the values of the variables
+// asked for. Blocked says why it cannot be adopted ("" = it can).
+type ProcessSnapshot struct {
+	Process  ProcessRef        `json:"process"`
+	User     string            `json:"user"`
+	Group    string            `json:"group"`
+	UID      uint32            `json:"uid"`
+	GID      uint32            `json:"gid"`
+	Exe      string            `json:"exe"`
+	Argv     []string          `json:"argv"`
+	Cwd      string            `json:"cwd"`
+	AgeSec   int64             `json:"age_sec"`
+	Tree     []uint32          `json:"tree"`
+	Ports    []int             `json:"ports"`
+	Stdout   string            `json:"stdout"`
+	Stderr   string            `json:"stderr"`
+	EnvNames []string          `json:"env_names"`
+	Env      map[string]string `json:"env,omitempty"`
+	Blocked  string            `json:"blocked,omitempty"`
 }
 
 // StateUnitsParams names the units to read.

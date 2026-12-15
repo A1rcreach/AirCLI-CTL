@@ -302,7 +302,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 }
 
 // adopt binds an existing object of a runtime to a service (source unit
-// or container). A dry run answers the contract the adoption records and
+// or container), or hands a live process over to one (source process). A dry run answers the contract the adoption records and
 // its preview digest; the real run must carry that digest (nothing
 // changed since it was shown).
 func (m *Module) adopt(c *module.Call) (any, error) {
@@ -312,13 +312,15 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		return m.adoptUnit(c, p)
 	case "container":
 		return m.adoptContainer(c, p)
+	case "process":
+		return m.adoptProcess(c, p)
 	}
-	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container)", p.Source)
+	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|process)", p.Source)
 }
 
 // previewed finishes an adoption: a dry run answers the result with its
 // preview, the real run must carry it, then records next.
-func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.Record, preview, what string, ev event) (api.ServiceAdoptResult, error) {
+func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.Record, preview, what string, ev event, after ...api.Step) (api.ServiceAdoptResult, error) {
 	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec)}
 	switch {
 	case p.DryRun:
@@ -329,7 +331,7 @@ func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.R
 	case p.Preview != preview:
 		return res, fault.New(fault.Conflict, "service %s or %s changed since the preview; preview again", p.Name, what)
 	}
-	st, err := m.put(c, next, next.Revision, ev, nil, nil)
+	st, err := m.put(c, next, next.Revision, ev, nil, after)
 	if err != nil {
 		return res, err
 	}

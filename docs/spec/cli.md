@@ -103,7 +103,7 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt (UNIT | --container NAME) [flags]` | --container --dry-run --kind --name --yes | take over an external unit or a container (admin): shows what is recorded, then asks |
+| `airctl service adopt (UNIT | --container NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --kind --name --process --yes | take over an external unit, a container or a process (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |

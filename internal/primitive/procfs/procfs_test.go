@@ -1,11 +1,13 @@
 package procfs
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, p, s string) {
@@ -30,6 +32,11 @@ func TestFakeProc(t *testing.T) {
 		"   0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1001 0 444 1\n")
 	write(t, r+"/42/status", "Name:\tweb\nUid:\t1001\t1001\t1001\t1001\nGid:\t1002\t1002\t1002\t1002\n")
 	write(t, r+"/42/cgroup", "0::/system.slice/web.service\n")
+	write(t, r+"/42/stat", "42 (we b) (x)) S 7 42 42 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 1500 1 1 18446744073709551615\n")
+	write(t, r+"/42/cmdline", "/usr/bin/web\x00--port\x008080\x00")
+	write(t, r+"/42/environ", "LANG=C\x00EMPTY=\x00BAD\x00")
+	write(t, r+"/uptime", "75.50 10.00\n")
+	write(t, r+"/7/stat", "7 (other) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 100 1 1 1\n")
 	write(t, r+"/7/status", "Name:\tother\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\n")
 	write(t, r+"/7/cgroup", "0::/user.slice/user-0.slice/session-1.scope\n")
 	for _, d := range []string{r + "/42/fd", r + "/7/fd"} {
@@ -48,8 +55,18 @@ func TestFakeProc(t *testing.T) {
 		t.Fatalf("listening %v", ports)
 	}
 	pi, err := p.Process(42)
-	if err != nil || pi.UID != 1001 || pi.GID != 1002 || pi.Unit != "web.service" {
+	if err != nil || pi.UID != 1001 || pi.GID != 1002 || pi.Unit != "web.service" || pi.Cgroup != "/system.slice/web.service" ||
+		pi.Comm != "we b) (x)" || pi.PPID != 7 || pi.Start != 1500 || pi.Age != 60500*time.Millisecond {
 		t.Fatalf("process %+v %v", pi, err)
+	}
+	if argv, err := p.Cmdline(42); err != nil || len(argv) != 3 || argv[2] != "8080" {
+		t.Fatalf("cmdline %q %v", argv, err)
+	}
+	if env, err := p.Environ(42); err != nil || len(env) != 2 || env["LANG"] != "C" || env["EMPTY"] != "" {
+		t.Fatalf("environ %v %v", env, err)
+	}
+	if _, err := p.Cmdline(99); !errors.Is(err, ErrNoProcess) {
+		t.Fatalf("cmdline of a missing process: %v", err)
 	}
 	if _, err := p.Process(99); err == nil {
 		t.Fatal("missing process found")

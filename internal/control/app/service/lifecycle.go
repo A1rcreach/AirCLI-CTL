@@ -194,6 +194,35 @@ var lifecycleEvent = map[api.Op]string{
 	api.OpServiceDisable: api.EventServiceDisabled,
 }
 
+// lifecycleRefusal is why the record itself rules out every lifecycle
+// operation ("" = the runtime decides): a registration airctl never
+// changes, a managed service not yet installed.
+func lifecycleRefusal(rec svc.Record) string {
+	switch {
+	case rec.Origin == svc.OriginRegistered:
+		return "service " + rec.Name() + " is registered; airctl never changes it"
+	case rec.Origin == svc.OriginManaged && !rec.Installed:
+		return "service " + rec.Name() + " is not installed"
+	}
+	return ""
+}
+
+// capabilities are the runtime's capabilities of a service with what its
+// record rules out folded in: every lifecycle operation of a record that
+// refuses them all is unavailable, with the refusal as the reason (the
+// reads stay as the runtime reports them).
+func capabilities(rec svc.Record, c api.Capabilities) api.Capabilities {
+	why := lifecycleRefusal(rec)
+	if why == "" {
+		return c
+	}
+	out := api.Capabilities{Ops: make(map[string]api.Support, len(c.Ops)), Read: c.Read}
+	for op := range c.Ops {
+		out.Ops[op] = api.Support{Reason: why}
+	}
+	return out
+}
+
 func (m *Module) lifecycle(which api.Op) module.Handler {
 	return func(c *module.Call) (any, error) {
 		name := c.Params.(*api.NameParams).Name
@@ -204,11 +233,8 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		switch {
-		case rec.Origin == svc.OriginRegistered:
-			return nil, fault.New(fault.Conflict, "service %s is registered; airctl never changes it", name)
-		case rec.Origin == svc.OriginManaged && !rec.Installed:
-			return nil, fault.New(fault.Conflict, "service %s is not installed", name)
+		if why := lifecycleRefusal(rec); why != "" {
+			return nil, fault.New(fault.Conflict, "%s", why)
 		}
 		verb := strings.TrimPrefix(string(which), "service.")
 		before, err := m.observe(c.Ctx, name, false)

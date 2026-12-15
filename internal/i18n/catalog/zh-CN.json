@@ -52,7 +52,7 @@
  "cli.cmd.airctl.secret.set": "存入新密钥（值来自终端或 --from-stdin，绝不来自参数）",
  "cli.cmd.airctl.secret.show": "单个密钥的元数据与版本",
  "cli.cmd.airctl.service": "受管服务",
- "cli.cmd.airctl.service.adopt": "接管外部单元或容器（管理员）",
+ "cli.cmd.airctl.service.adopt": "接管外部单元、容器或进程（管理员）",
  "cli.cmd.airctl.service.backup": "以服务用户身份打包服务目录",
  "cli.cmd.airctl.service.create": "按契约创建受管服务",
  "cli.cmd.airctl.service.delete": "删除记录（单元须已卸载；数据保留）",

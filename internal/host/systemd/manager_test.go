@@ -155,6 +155,14 @@ func TestTransientUnit(t *testing.T) {
 	if log[len(log)-1] != "ResetFailedUnit airctl-apt-2.service" {
 		t.Fatalf("log %v", log)
 	}
+	// a long-running one keeps running after its start job
+	s := spi.Transient{Argv: []string{"/srv/app", "-v"}, Dir: "/srv", UID: 1000, GID: 1000, Env: []string{"A=1"}, Stdout: "/srv/out.log"}
+	if err := m.StartTransient(ctx, "airctl-respawn-app-7.service", s); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := m.Status(ctx, "airctl-respawn-app-7.service"); err != nil || st.ActiveState != "active" {
+		t.Fatalf("respawned: %+v %v", st, err)
+	}
 }
 
 // A dropped bus connection is replaced on the next call.

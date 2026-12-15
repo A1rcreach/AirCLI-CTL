@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -539,30 +540,57 @@ func (m *Conn) Watch(ctx context.Context, units []string) (<-chan Event, error) 
 	return w.ch, nil
 }
 
-// RunTransient runs argv as a transient oneshot service and waits for it.
-// It returns the job result and the main process exit status.
-func (m *Conn) RunTransient(ctx context.Context, name string, argv []string, env []string) (JobResult, int32, error) {
+// transientProp is one property of a transient unit.
+type transientProp struct {
+	Name  string
+	Value dbus.Variant
+}
+
+// startTransient starts the transient unit name of the given type
+// running argv with env, plus props, and waits for its start job (for a
+// oneshot: for the command to end).
+func (m *Conn) startTransient(ctx context.Context, name, typ string, argv, env []string, props ...transientProp) (JobResult, error) {
 	type execCmd struct {
 		Path          string
 		Args          []string
 		IgnoreFailure bool // the "-" prefix; false so a non-zero exit fails the job
 	}
-	type prop struct {
-		Name  string
-		Value dbus.Variant
-	}
-	props := []prop{
+	all := append([]transientProp{
 		{"Description", dbus.MakeVariant("airctl transient " + name)},
-		{"Type", dbus.MakeVariant("oneshot")},
+		{"Type", dbus.MakeVariant(typ)},
 		{"ExecStart", dbus.MakeVariant([]execCmd{{argv[0], argv, false}})},
 		{"Environment", dbus.MakeVariant(env)},
-		{"NoNewPrivileges", dbus.MakeVariant(false)},
-	}
+	}, props...)
 	aux := []struct {
 		Name  string
-		Props []prop
+		Props []transientProp
 	}{}
-	res, err := m.job(ctx, "StartTransientUnit", name, "fail", props, aux)
+	return m.job(ctx, "StartTransientUnit", name, "fail", all, aux)
+}
+
+// StartTransient starts argv as a long-running transient service
+// (Type=exec: the job is done once the program runs) in dir as uid:gid,
+// its output appended to stdout and stderr ("" = the journal).
+func (m *Conn) StartTransient(ctx context.Context, name string, argv []string, dir string, uid, gid uint32, env []string, stdout, stderr string) error {
+	props := []transientProp{
+		{"User", dbus.MakeVariant(strconv.FormatUint(uint64(uid), 10))},
+		{"Group", dbus.MakeVariant(strconv.FormatUint(uint64(gid), 10))},
+		{"WorkingDirectory", dbus.MakeVariant(dir)},
+	}
+	if stdout != "" {
+		props = append(props, transientProp{"StandardOutputFileToAppend", dbus.MakeVariant(stdout)})
+	}
+	if stderr != "" {
+		props = append(props, transientProp{"StandardErrorFileToAppend", dbus.MakeVariant(stderr)})
+	}
+	_, err := m.startTransient(ctx, name, "exec", argv, env, props...)
+	return err
+}
+
+// RunTransient runs argv as a transient oneshot service and waits for it.
+// It returns the job result and the main process exit status.
+func (m *Conn) RunTransient(ctx context.Context, name string, argv []string, env []string) (JobResult, int32, error) {
+	res, err := m.startTransient(ctx, name, "oneshot", argv, env, transientProp{"NoNewPrivileges", dbus.MakeVariant(false)})
 	if err == nil {
 		return res, 0, nil
 	}

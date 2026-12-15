@@ -249,7 +249,7 @@ func (w *World) start() {
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}},
 			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}}),
-		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs,
+		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",

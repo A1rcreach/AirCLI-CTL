@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
 
@@ -42,6 +43,9 @@ type crashCase struct {
 }
 
 func q(args ...string) { _ = as("adm1", append(args, "--yes")...) }
+
+// crprocID is the process the process-stop frame stops (crprocUp).
+var crprocID spi.ProcessID
 
 // crashFrames are the raw requests root sends to api.sock for link
 // operations no CLI command issues (plan.apply), by the name a case gives
@@ -143,6 +147,10 @@ var crashFrames = map[string]crashFrame{
 	"cert-prune":       {"", pruneFrame},
 	"docker-start": {api.IntentServiceStart, func(state string) string {
 		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStart, Target: "crdock", Expect: fakedocker.ID("komari")})
+	}},
+	"process-stop": {api.IntentProcessStop, func(state string) string {
+		return rawPlan(state, "crproc", api.Step{Intent: api.IntentProcessStop, Target: "crproc",
+			Expect: fmt.Sprintf("%d:%d", crprocID.PID, crprocID.Start), Payload: []byte(`{"env":["APP_MODE"]}`)})
 	}},
 	"docker-stop": {api.IntentServiceStop, func(state string) string {
 		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("komari")})
@@ -412,6 +420,14 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "start", "crplan")
 		}
 	}
+	// crproc is a created service and a process started by hand in its
+	// directory, old enough to be adopted
+	crprocUp := func(t *testing.T) {
+		q("service", "delete", "crproc")
+		q("service", "create", "crproc", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "4343")
+		crprocID = nohupStart(t, root+"/server/crproc", "4343")
+		waitAdoptable(t, crprocID.PID)
+	}
 	// crdock is the container komari adopted, on a fresh engine
 	crdockUp := func(t *testing.T) {
 		dockerReady(t)
@@ -445,6 +461,21 @@ func crashCases(t *testing.T) []crashCase {
 		// service.start and service.stop of an adopted container (the steps
 		// expect its ID): the container runs exactly when the start
 		// committed, is stopped exactly when the stop committed
+		// process.stop of a process handed over to crproc: committed, the
+		// process is gone and nothing runs it again; rolled back, it runs —
+		// the original (stopped before the signal) or started again in its
+		// transient unit
+		{api.OpPlanApply, crprocUp, []string{"%raw", "process-stop"},
+			func(t *testing.T, c bool) {
+				respawn := fmt.Sprintf("airctl-respawn-crproc-%d.service", crprocID.PID)
+				a, _ := unitState(t, respawn)
+				if runs := alive(crprocID) || a == "active"; runs == c {
+					t.Errorf("process %d alive=%v, %s %s, committed=%v", crprocID.PID, alive(crprocID), respawn, a, c)
+				}
+				_, _ = units(t).Stop(context.Background(), respawn)
+				killExact(crprocID)
+				q("service", "delete", "crproc")
+			}},
 		{api.OpPlanApply, func(t *testing.T) { crdockUp(t); q("service", "stop", "crdock") }, []string{"%raw", "docker-start"},
 			func(t *testing.T, c bool) {
 				if ph := serviceInfo(t, "crdock").Phase; (ph == "running") != c {

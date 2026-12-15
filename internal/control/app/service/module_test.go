@@ -228,6 +228,10 @@ func (w *world) adopt(name, unit string) error {
 	_, err = w.call(api.OpServiceAdopt, p)
 	return err
 }
+func (m *machine) Process(context.Context, api.StateProcessParams) (api.ProcessSnapshot, error) {
+	return api.ProcessSnapshot{}, fault.New(fault.Unsupported, "the module tests have no processes")
+}
+
 func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {
 	return api.StateObjectResult{}, fault.New(fault.Unsupported, "the module tests have no runtime objects")
 }

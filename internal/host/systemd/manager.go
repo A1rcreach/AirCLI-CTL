@@ -210,6 +210,13 @@ func (m *Manager) RunTransient(ctx context.Context, name string, argv []string, 
 	return spi.JobResult(r), code, mapErr(err)
 }
 
+// StartTransient starts a long-running transient service.
+func (m *Manager) StartTransient(ctx context.Context, name string, s spi.Transient) error {
+	return mapErr(m.call(ctx, false, func(c *dbusx.Conn) error {
+		return c.StartTransient(ctx, name, s.Argv, s.Dir, s.UID, s.GID, s.Env, s.Stdout, s.Stderr)
+	}))
+}
+
 // ResetFailed clears a unit's failed state and start-rate counter.
 func (m *Manager) ResetFailed(ctx context.Context, unit string) error {
 	return mapErr(m.call(ctx, false, func(c *dbusx.Conn) error { return c.ResetFailed(ctx, unit) }))

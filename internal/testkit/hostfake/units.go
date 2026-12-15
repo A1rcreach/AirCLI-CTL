@@ -341,6 +341,18 @@ func (u *Units) RunTransient(ctx context.Context, name string, argv []string, en
 	return "done", 0, nil
 }
 
+// StartTransient records the call ("respawn NAME ARGV…") and fails when
+// argv mentions "fail".
+func (u *Units) StartTransient(ctx context.Context, name string, s spi.Transient) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.Calls = append(u.Calls, "respawn "+name+" "+strings.Join(s.Argv, " "))
+	if strings.Contains(strings.Join(s.Argv, " "), "fail") {
+		return fault.New(fault.Unit, "%s", "failed")
+	}
+	return nil
+}
+
 // UnitFiles is an in-memory admin unit directory backed by Files: unit
 // files (vendor stand-ins written by tests, or airctl's base units) and
 // airctl's drop-ins in <unit>.d/, laid out exactly as adapter/unitfile

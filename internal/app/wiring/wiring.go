@@ -56,6 +56,7 @@ type Deps struct {
 	KeyGen    spi.KeyGen
 	Ports     spi.Ports
 	Procs     spi.Processes
+	Signal    spi.Signaler // process.stop
 	Watcher   spi.TreeWatcher
 	Scanner   spi.TreeScanner
 	Packages  spi.Packages
@@ -170,6 +171,8 @@ func Build(d Deps) (*App, error) {
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Lifecycle{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Backends: d.Backends},
 					&plan.Runtimes{Backends: d.Backends},
+					&plan.Processes{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Procs: d.Procs, Signal: d.Signal,
+						Transient: d.Units, Directory: d.Accounts, Grace: plan.DefaultGrace},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					&plan.LinkCA{CA: certAuthority(d.LinkCA), CTL: ctlLink(d.Links)},

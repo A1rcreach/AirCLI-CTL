@@ -4,8 +4,10 @@
 // main process's identity and the artifact digest, plus the host's
 // listening sockets), state.units (any unit by name), state.logs (a
 // service's logs by cursor, redacted), state.stats (a resource sample),
-// state.candidates (what could be adopted), state.object (one runtime
-// object by its reference, recorded or not), state.host (the machine
+// state.candidates (what could be adopted: runtime objects and process
+// trees), state.object (one runtime object by its reference, recorded or
+// not), state.process (one process an adoption would take over),
+// state.host (the machine
 // layout and the runtimes' availability), state.docker.inventory (the
 // Docker engine's images, networks and volumes) and state.accounts
 // (passwd and group). Machine facts only, never a business expectation:
@@ -93,6 +95,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
 		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
 		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
+		{Op: api.OpStateProcess, Class: link, Effect: r, Resource: sys, Handler: m.process},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
@@ -343,6 +346,11 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary, Blocked: x.Blocked})
 		}
 	}
+	ps, err := m.processCandidates()
+	if err != nil {
+		return nil, err
+	}
+	res.Candidates = append(res.Candidates, ps...)
 	return res, nil
 }
 

@@ -2849,6 +2849,25 @@
     "ref": "OwnedResult"
    }
   },
+  "state.process": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateProcessParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ProcessSnapshot"
+   }
+  },
   "state.runtimes": {
    "class": "link-only",
    "effect": "read",
@@ -4034,6 +4053,14 @@
      "ref": "RuntimeRef"
     },
     "optional": false
+   },
+   {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessSnapshot"
+    },
+    "optional": true
    },
    {
     "name": "summary",
@@ -7545,6 +7572,152 @@
     "optional": true
    }
   ],
+  "ProcessRef": [
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "start",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ProcessSnapshot": [
+   {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessRef"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "exe",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "argv",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "cwd",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "age_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "tree",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "stdout",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "stderr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "env_names",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "blocked",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "Receipt": [
    {
     "name": "op_id",
@@ -8383,6 +8556,24 @@
     "optional": false
    },
    {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessRef"
+    },
+    "optional": true
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
     "name": "name",
     "type": {
      "kind": "string"
@@ -8440,6 +8631,31 @@
      "ref": "ServiceSpec"
     },
     "optional": false
+   },
+   {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessSnapshot"
+    },
+    "optional": true
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "notes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "ServiceCreateParams": [
@@ -10116,6 +10332,26 @@
      "ref": "Capabilities"
     },
     "optional": false
+   }
+  ],
+  "StateProcessParams": [
+   {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessRef"
+    },
+    "optional": false
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "StateServiceParams": [

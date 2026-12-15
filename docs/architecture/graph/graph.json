@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 16,
-      "loc": 6255
+      "loc": 6330
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 4990
+      "loc": 5055
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4725
+      "loc": 4879
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1984
+      "loc": 2043
     },
     {
       "level": 3,
@@ -64,8 +64,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 38,
-      "loc": 10212
+      "packages": 39,
+      "loc": 10585
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 40,
-      "loc": 21861
+      "loc": 22380
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 4657
+      "loc": 4688
     },
     {
       "level": 7,
@@ -114,7 +114,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1161
+      "loc": 1162
     }
   ],
   "nodes": [
@@ -126,7 +126,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1016,
+      "loc": 1017,
       "testLoc": 606,
       "files": [
         {
@@ -147,7 +147,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 359
+          "loc": 360
         },
         {
           "name": "gatewayproc.go",
@@ -215,8 +215,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 245,
-      "y": 103.6,
+      "x": 252.4,
+      "y": 106.7,
       "z": 282
     },
     {
@@ -248,8 +248,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -22.8,
-      "y": 265,
+      "x": -23.5,
+      "y": 273,
       "z": 282
     },
     {
@@ -260,7 +260,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3847,
+      "loc": 3912,
       "testLoc": 144,
       "files": [
         {
@@ -309,11 +309,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1681
+          "loc": 1738
         },
         {
           "name": "plan.go",
-          "loc": 379
+          "loc": 387
         },
         {
           "name": "plane.go",
@@ -547,7 +547,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 489,
+      "loc": 498,
       "testLoc": 22,
       "files": [
         {
@@ -580,7 +580,7 @@
         },
         {
           "name": "runtime.go",
-          "loc": 71
+          "loc": 80
         }
       ],
       "imports": 11,
@@ -630,8 +630,8 @@
       "sub": 1,
       "group": "app",
       "module": "app/observe",
-      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted), state.object (one runtime object by its reference, recorded or not), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
-      "loc": 607,
+      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
+      "loc": 738,
       "testLoc": 0,
       "files": [
         {
@@ -640,7 +640,11 @@
         },
         {
           "name": "observe.go",
-          "loc": 549
+          "loc": 557
+        },
+        {
+          "name": "process.go",
+          "loc": 123
         }
       ],
       "imports": 10,
@@ -723,7 +727,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2797,
+      "loc": 2974,
       "testLoc": 175,
       "files": [
         {
@@ -744,7 +748,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 151
+          "loc": 152
         },
         {
           "name": "linkca.go",
@@ -753,6 +757,10 @@
         {
           "name": "plan.go",
           "loc": 220
+        },
+        {
+          "name": "processes.go",
+          "loc": 176
         },
         {
           "name": "runtimes.go",
@@ -859,7 +867,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 638,
+      "loc": 641,
       "testLoc": 313,
       "files": [
         {
@@ -872,7 +880,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 431
+          "loc": 434
         }
       ],
       "imports": 22,
@@ -941,7 +949,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 3001,
+      "loc": 3026,
       "testLoc": 144,
       "files": [
         {
@@ -978,7 +986,7 @@
         },
         {
           "name": "root.go",
-          "loc": 331
+          "loc": 335
         },
         {
           "name": "runtime.go",
@@ -990,7 +998,7 @@
         },
         {
           "name": "service.go",
-          "loc": 473
+          "loc": 494
         },
         {
           "name": "setting.go",
@@ -1050,8 +1058,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -221.1,
-      "y": 60.2,
+      "x": -228.9,
+      "y": 62,
       "z": 282
     },
     {
@@ -1075,8 +1083,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -235.4,
-      "y": 89.9,
+      "x": -243.2,
+      "y": 91.7,
       "z": 282
     },
     {
@@ -1101,8 +1109,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": -267.6,
-      "y": 97.3,
+      "x": -275.3,
+      "y": 99.1,
       "z": 282
     },
     {
@@ -1123,8 +1131,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -137.3,
-      "y": -227.8,
+      "x": -141.5,
+      "y": -234.7,
       "z": 282
     },
     {
@@ -1145,8 +1153,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -293.3,
-      "y": 76.7,
+      "x": -301.1,
+      "y": 78.5,
       "z": 282
     },
     {
@@ -1167,8 +1175,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -293.3,
-      "y": 43.7,
+      "x": -301.1,
+      "y": 45.5,
       "z": 282
     },
     {
@@ -1189,8 +1197,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -267.6,
-      "y": 23.2,
+      "x": -275.3,
+      "y": 25,
       "z": 282
     },
     {
@@ -1266,8 +1274,8 @@
       ],
       "imports": 11,
       "importedBy": 3,
-      "x": -235.4,
-      "y": 30.5,
+      "x": -243.2,
+      "y": 32.3,
       "z": 282
     },
     {
@@ -1806,8 +1814,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 2056,
-      "testLoc": 581,
+      "loc": 2255,
+      "testLoc": 642,
       "files": [
         {
           "name": "approval.go",
@@ -1823,15 +1831,19 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 355
+          "loc": 381
         },
         {
           "name": "module.go",
-          "loc": 322
+          "loc": 323
+        },
+        {
+          "name": "process.go",
+          "loc": 169
         },
         {
           "name": "query.go",
-          "loc": 319
+          "loc": 320
         },
         {
           "name": "settings.go",
@@ -1839,7 +1851,7 @@
         },
         {
           "name": "write.go",
-          "loc": 463
+          "loc": 465
         }
       ],
       "imports": 12,
@@ -2354,7 +2366,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1481,
+      "loc": 1487,
       "testLoc": 677,
       "files": [
         {
@@ -2363,7 +2375,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 349
+          "loc": 355
         },
         {
           "name": "link.go",
@@ -2530,8 +2542,8 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 590,
-      "testLoc": 237,
+      "loc": 744,
+      "testLoc": 290,
       "files": [
         {
           "name": "baseunit.go",
@@ -2552,6 +2564,10 @@
         {
           "name": "phase.go",
           "loc": 119
+        },
+        {
+          "name": "process.go",
+          "loc": 154
         },
         {
           "name": "service.go",
@@ -2630,8 +2646,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 232.2,
-      "y": -201,
+      "x": 237.5,
+      "y": -207,
       "z": 282
     },
     {
@@ -2660,8 +2676,8 @@
       ],
       "imports": 7,
       "importedBy": 2,
-      "x": 224.5,
-      "y": -172,
+      "x": 229.7,
+      "y": -178,
       "z": 282
     },
     {
@@ -2682,8 +2698,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 203.2,
-      "y": -150.8,
+      "x": 208.5,
+      "y": -156.8,
       "z": 282
     },
     {
@@ -2708,8 +2724,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 174.2,
-      "y": -143,
+      "x": 179.5,
+      "y": -149,
       "z": 282
     },
     {
@@ -2730,8 +2746,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 145.2,
-      "y": -150.8,
+      "x": 150.5,
+      "y": -156.8,
       "z": 282
     },
     {
@@ -2752,8 +2768,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 124,
-      "y": -172,
+      "x": 129.2,
+      "y": -178,
       "z": 282
     },
     {
@@ -2774,8 +2790,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 116.2,
-      "y": -201,
+      "x": 121.5,
+      "y": -207,
       "z": 282
     },
     {
@@ -2785,19 +2801,19 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package proc implements spi.Processes and spi.Ports on top of the /proc primitive (adapter/sys/procfs).",
-      "loc": 90,
-      "testLoc": 0,
+      "doc": "Package proc implements spi.Processes, spi.Ports and spi.Signaler on top of the /proc primitive (primitive/procfs) and process descriptors (primitive/pidfd).",
+      "loc": 222,
+      "testLoc": 53,
       "files": [
         {
           "name": "proc.go",
-          "loc": 90
+          "loc": 222
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 1,
-      "x": 124,
-      "y": -230,
+      "x": 129.2,
+      "y": -236,
       "z": 282
     },
     {
@@ -2818,8 +2834,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 145.2,
-      "y": -251.2,
+      "x": 150.5,
+      "y": -257.3,
       "z": 282
     },
     {
@@ -2840,8 +2856,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 174.2,
-      "y": -259,
+      "x": 179.5,
+      "y": -265,
       "z": 282
     },
     {
@@ -2852,8 +2868,8 @@
       "group": "host",
       "module": "host",
       "doc": "Package systemd is the systemd runtime: it reads and acts on a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 681,
-      "testLoc": 401,
+      "loc": 688,
+      "testLoc": 409,
       "files": [
         {
           "name": "backend.go",
@@ -2861,7 +2877,7 @@
         },
         {
           "name": "manager.go",
-          "loc": 216
+          "loc": 223
         },
         {
           "name": "unitfile.go",
@@ -2870,8 +2886,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 203.2,
-      "y": -251.2,
+      "x": 208.5,
+      "y": -257.3,
       "z": 282
     },
     {
@@ -2892,8 +2908,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 224.5,
-      "y": -230,
+      "x": 229.7,
+      "y": -236,
       "z": 282
     },
     {
@@ -2977,7 +2993,7 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 170,
+      "x": 178,
       "y": 0,
       "z": 270
     },
@@ -2999,8 +3015,8 @@
       ],
       "imports": 0,
       "importedBy": 21,
-      "x": 163.9,
-      "y": 28.5,
+      "x": 172.4,
+      "y": 28.3,
       "z": 270
     },
     {
@@ -3011,12 +3027,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 597,
+      "loc": 625,
       "testLoc": 40,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 597
+          "loc": 625
         }
       ],
       "external": [
@@ -3024,8 +3040,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 146.8,
-      "y": 52,
+      "x": 156.3,
+      "y": 52.3,
       "z": 270
     },
     {
@@ -3049,8 +3065,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 121.6,
-      "y": 66.6,
+      "x": 132.3,
+      "y": 68.4,
       "z": 270
     },
     {
@@ -3071,8 +3087,8 @@
       ],
       "imports": 1,
       "importedBy": 11,
-      "x": 92.7,
-      "y": 69.6,
+      "x": 104,
+      "y": 74,
       "z": 270
     },
     {
@@ -3104,8 +3120,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": 65,
-      "y": 60.6,
+      "x": 75.7,
+      "y": 68.4,
       "z": 270
     },
     {
@@ -3148,8 +3164,8 @@
       ],
       "imports": 1,
       "importedBy": 14,
-      "x": 43.4,
-      "y": 41.1,
+      "x": 51.7,
+      "y": 52.3,
       "z": 270
     },
     {
@@ -3173,8 +3189,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 31.5,
-      "y": 14.6,
+      "x": 35.6,
+      "y": 28.3,
       "z": 270
     },
     {
@@ -3198,8 +3214,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 31.5,
-      "y": -14.6,
+      "x": 30,
+      "y": 0,
       "z": 270
     },
     {
@@ -3220,8 +3236,33 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 43.4,
-      "y": -41.1,
+      "x": 35.6,
+      "y": -28.3,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/pidfd",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package pidfd signals processes through process file descriptors (pidfd_open, pidfd_send_signal): once open, a descriptor keeps naming the same process even when its PID is reused, so a signal never reaches a later process.",
+      "loc": 95,
+      "testLoc": 32,
+      "files": [
+        {
+          "name": "pidfd.go",
+          "loc": 95
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 51.7,
+      "y": -52.3,
       "z": 270
     },
     {
@@ -3232,18 +3273,18 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
-      "loc": 270,
-      "testLoc": 126,
+      "loc": 381,
+      "testLoc": 143,
       "files": [
         {
           "name": "procfs.go",
-          "loc": 270
+          "loc": 381
         }
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 65,
-      "y": -60.6,
+      "x": 75.7,
+      "y": -68.4,
       "z": 270
     },
     {
@@ -3286,8 +3327,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 92.7,
-      "y": -69.6,
+      "x": 104,
+      "y": -74,
       "z": 270
     },
     {
@@ -3330,8 +3371,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 121.6,
-      "y": -66.6,
+      "x": 132.3,
+      "y": -68.4,
       "z": 270
     },
     {
@@ -3352,8 +3393,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 146.8,
-      "y": -52,
+      "x": 156.3,
+      "y": -52.3,
       "z": 270
     },
     {
@@ -3374,8 +3415,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 163.9,
-      "y": -28.5,
+      "x": 172.4,
+      "y": -28.3,
       "z": 270
     },
     {
@@ -3407,7 +3448,7 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -100,
+      "x": -104,
       "y": 0,
       "z": 270
     },
@@ -3441,7 +3482,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 769,
+      "loc": 828,
       "testLoc": 0,
       "files": [
         {
@@ -3478,11 +3519,11 @@
         },
         {
           "name": "procs.go",
-          "loc": 51
+          "loc": 96
         },
         {
           "name": "units.go",
-          "loc": 124
+          "loc": 138
         },
         {
           "name": "watch.go",
@@ -3683,12 +3724,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakesystemd runs a private dbus-daemon and exports a fake org.freedesktop.systemd1 with the subset of the Manager API airctl uses.",
-      "loc": 429,
+      "loc": 437,
       "testLoc": 0,
       "files": [
         {
           "name": "fake.go",
-          "loc": 429
+          "loc": 437
         }
       ],
       "external": [
@@ -3708,7 +3749,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1554,
+      "loc": 1621,
       "testLoc": 21,
       "files": [
         {
@@ -3733,7 +3774,7 @@
         },
         {
           "name": "host.go",
-          "loc": 130
+          "loc": 185
         },
         {
           "name": "sealer.go",
@@ -3749,7 +3790,7 @@
         },
         {
           "name": "units.go",
-          "loc": 499
+          "loc": 511
         }
       ],
       "imports": 6,
@@ -3789,7 +3830,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 857,
-      "testLoc": 7801,
+      "testLoc": 7974,
       "files": [
         {
           "name": "audit.go",
@@ -6028,6 +6069,10 @@
     },
     {
       "from": "internal/host/proc",
+      "to": "internal/primitive/pidfd"
+    },
+    {
+      "from": "internal/host/proc",
       "to": "internal/primitive/procfs"
     },
     {
@@ -6364,10 +6409,10 @@
     }
   ],
   "stats": {
-    "packages": 134,
-    "loc": 56248,
-    "testLoc": 21304,
-    "edges": 596,
+    "packages": 135,
+    "loc": 57525,
+    "testLoc": 21701,
+    "edges": 597,
     "violations": 0,
     "unassigned": 0
   }

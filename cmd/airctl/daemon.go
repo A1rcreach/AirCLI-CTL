@@ -114,6 +114,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		KeyGen:   &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
 		Ports:    proc,
 		Procs:    proc,
+		Signal:   proc,
 		Watcher:  fswatch.Watcher{},
 		Scanner:  fswatch.Scanner{},
 		Packages: &packages.Query{Binary: "/usr/bin/dpkg-query"},

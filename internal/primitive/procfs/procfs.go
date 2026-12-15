@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrNoProcess reports a pid that does not exist.
@@ -21,11 +22,22 @@ var ErrNoProcess = errors.New("no such process")
 // ProcessInfo is a live process.
 type ProcessInfo struct {
 	PID  uint32
-	UID  uint32 // real uid
-	GID  uint32 // real gid
-	Unit string // systemd unit of its cgroup ("" = none)
-	Exe  string // resolved executable path (Processes only; "" if unreadable)
+	PPID uint32
+	// Start is the start time in clock ticks after boot (stat field 22):
+	// with PID it names one process, a later one reusing the PID differs.
+	Start  uint64
+	Age    time.Duration // since Start
+	Comm   string        // the command name (stat field 2)
+	UID    uint32        // real uid
+	GID    uint32        // real gid
+	Cgroup string        // its unified cgroup path
+	Unit   string        // systemd unit of its cgroup ("" = none)
+	Exe    string        // resolved executable path (Processes only; "" if unreadable)
 }
+
+// ClockTicks is USER_HZ, the unit of stat's start time (100 on every
+// Linux architecture airctl runs on).
+const ClockTicks = 100
 
 // Listener is one listening TCP socket and a process holding it (one
 // entry per holder; PID 0 when no holder was found).
@@ -132,9 +144,108 @@ func (p *Proc) Process(pid uint32) (ProcessInfo, error) {
 		return pi, fmt.Errorf("process %d: status lacks Uid/Gid", pid)
 	}
 	if cg, err := os.ReadFile(path.Join(dir, "cgroup")); err == nil {
+		pi.Cgroup = cgroupPath(string(cg))
 		pi.Unit = UnitOfCgroup(string(cg))
 	}
+	st, err := os.ReadFile(path.Join(dir, "stat"))
+	if err != nil {
+		return pi, fmt.Errorf("process %d: %w", pid, ErrNoProcess)
+	}
+	if pi.Comm, pi.PPID, pi.Start, err = parseStat(string(st)); err != nil {
+		return pi, fmt.Errorf("process %d: %w", pid, err)
+	}
+	if up, err := p.uptime(); err == nil {
+		pi.Age = max(0, up-time.Duration(pi.Start)*time.Second/ClockTicks)
+	}
 	return pi, nil
+}
+
+// parseStat reads the command name, parent and start time of a stat
+// line; the name is in parentheses and may itself hold spaces and
+// parentheses, so the fields after it start at the last ')'.
+func parseStat(s string) (comm string, ppid uint32, start uint64, err error) {
+	open, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if open < 0 || end < open {
+		return "", 0, 0, errors.New("bad stat line")
+	}
+	f := strings.Fields(s[end+1:]) // f[0] is field 3 (state)
+	if len(f) < 20 {
+		return "", 0, 0, errors.New("short stat line")
+	}
+	pp, err1 := strconv.ParseUint(f[1], 10, 32)
+	st, err2 := strconv.ParseUint(f[19], 10, 64)
+	if err1 != nil || err2 != nil {
+		return "", 0, 0, errors.New("bad stat fields")
+	}
+	return s[open+1 : end], uint32(pp), st, nil
+}
+
+// uptime is the time since boot (/proc/uptime).
+func (p *Proc) uptime() (time.Duration, error) {
+	b, err := os.ReadFile(path.Join(p.root(), "uptime"))
+	if err != nil {
+		return 0, err
+	}
+	f := strings.Fields(string(b))
+	if len(f) == 0 {
+		return 0, errors.New("bad uptime")
+	}
+	sec, err := strconv.ParseFloat(f[0], 64)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(sec * float64(time.Second)), nil
+}
+
+// cgroupPath is the unified cgroup path of a /proc/<pid>/cgroup file.
+func cgroupPath(content string) string {
+	for _, l := range strings.Split(content, "\n") {
+		if p, ok := strings.CutPrefix(l, "0::"); ok {
+			return p
+		}
+	}
+	return ""
+}
+
+// Cmdline is the argument vector of pid (empty for a kernel thread).
+func (p *Proc) Cmdline(pid uint32) ([]string, error) {
+	b, err := p.read(pid, "cmdline")
+	if err != nil {
+		return nil, err
+	}
+	return nulSplit(b), nil
+}
+
+// Environ is the environment pid started with, by name. Only the daemon
+// reads it (root), and only to carry the variables an admin chose.
+func (p *Proc) Environ(pid uint32) (map[string]string, error) {
+	b, err := p.read(pid, "environ")
+	if err != nil {
+		return nil, err
+	}
+	env := map[string]string{}
+	for _, kv := range nulSplit(b) {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			env[k] = v
+		}
+	}
+	return env, nil
+}
+
+func (p *Proc) read(pid uint32, name string) ([]byte, error) {
+	b, err := os.ReadFile(path.Join(p.root(), strconv.FormatUint(uint64(pid), 10), name))
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("process %d: %w", pid, ErrNoProcess)
+	}
+	return b, err
+}
+
+func nulSplit(b []byte) []string {
+	s := strings.TrimRight(string(b), "\x00")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\x00")
 }
 
 // Processes lists every live process with its executable path. Processes

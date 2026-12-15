@@ -40,6 +40,7 @@ const (
 	IntentServiceEnable    Intent = "service.enable"
 	IntentServiceDisable   Intent = "service.disable"
 	IntentRuntimeStart     Intent = "runtime.start"
+	IntentProcessStop      Intent = "process.stop"
 	IntentHostUserEnsure   Intent = "host.user.ensure"
 	IntentHostUserRemove   Intent = "host.user.remove"
 	IntentHostGroupEnsure  Intent = "host.group.ensure"
@@ -63,7 +64,7 @@ const (
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentHostUserEnsure, IntentHostUserRemove,
+	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentProcessStop, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
 	IntentLinkCAIssue, IntentLinkCARevoke,
@@ -221,6 +222,13 @@ func (p Plan) Check() error {
 // its fixed base unit beside it when the unit has no fragment.
 type UnitDropin struct {
 	Content string `json:"content"`
+}
+
+// ProcessStop is the payload of process.stop (target: the service the
+// process is handed over to; expect: "<pid>:<start>"): the environment
+// variables a rollback starts the process again with.
+type ProcessStop struct {
+	Env []string `json:"env"`
 }
 
 // ServiceRegistration is the payload of service.register (target: the

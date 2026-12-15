@@ -48,6 +48,7 @@ type Machine interface {
 	Stats(ctx context.Context, p api.StateStatsParams) (api.Sample, error)
 	Candidates(ctx context.Context) (api.CandidatesResult, error)
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
+	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
 }
 

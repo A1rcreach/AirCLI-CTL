@@ -139,9 +139,10 @@ func TestDockerServiceObserved(t *testing.T) {
 		len(d.Docker.Mounts) != 1 || d.Docker.Ports[0].HostPort != 8080 {
 		t.Fatalf("status: %+v native %+v", info, d)
 	}
-	for op, ok := range map[string]bool{"start": false, "stop": true, "restart": true, "reload": false, "enable": false, "disable": false} {
-		if c := info.Capabilities.Ops[op]; c.OK != ok || (!ok && c.Reason == "") {
-			t.Fatalf("%s of a running container: %+v", op, c)
+	// a registration: no lifecycle operation, whatever the container could do
+	for _, op := range []string{"start", "stop", "restart", "reload", "enable", "disable"} {
+		if c := info.Capabilities.Ops[op]; c.OK || c.Reason != "service web is registered; airctl never changes it" {
+			t.Fatalf("%s of a registered container: %+v", op, c)
 		}
 	}
 	if err := w.As("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeConflict {

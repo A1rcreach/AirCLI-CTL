@@ -306,7 +306,7 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 
 服务契约的 `backend`、`run`、`exec`、`unit`、`credentials` 并进 `runtime` 变体（`{"kind":"systemd","systemd":{run, exec, unit, credentials}}`），nohup 后端删除，每个服务都要有 unit。airctl 不做迁移，升级前停掉 CTL 服务和守护进程，按下面手工重建（root）：
 
-1. 先处理没有 unit 的服务：旧版用 `--backend nohup` 或不带 `--unit` 登记的服务在新版不存在了。记下它们（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name FROM services WHERE backend='nohup' OR json_extract(spec,'$.unit.name')='';"`），删掉（旧版 `airctl service delete NAME`），升级后需要的话给它写一个 unit 再 `service register --unit`。
+1. 先处理没有 unit 的服务：旧版用 `--backend nohup` 或不带 `--unit` 登记的服务在新版不存在了。记下它们（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name FROM services WHERE backend='nohup' OR json_extract(spec,'$.unit.name')='';"`），删掉（旧版 `airctl service delete NAME`），升级后用进程收养接管仍在跑的进程：`airctl service adopt --process PID --name NAME --kind K [--env VAR]…`（进程的工作目录须在服务目录内，先 `--dry-run` 看契约与交接说明，见 7.16）。
 2. CTL 服务的 `ctl.db`：
 ```sql
 BEGIN;
@@ -417,3 +417,12 @@ COMMIT;
 3. 要让 airctl 启停的容器改用收养：`airctl service adopt --container C --name NAME --kind K`（先给出契约与期望运行态，确认后提交），不需要先 `service create`。
 
 链路与 API 的变化（脚本要改）：新的链路只读 `state.object`（参数 `ref`，读未登记对象的相位、原生状态与能力）；`service.adopt` 的 `source` 多了 `container`（`ref.kind=docker`，`ref.docker.name` 是容器名）；容器服务的 `service.start/stop/restart` 步骤的 `expect` 必须是登记的容器 ID；`state.service` 的结果多了 `replaced`。
+
+### 7.16 进程收养（S4）：新意图 process.stop、新链路只读 state.process
+
+表结构不变，无迁移。新东西：
+
+- 链路只读 `state.process`；`state.candidates` 多了 `source=process` 的候选（`ref` 为空，`process` 带快照）；
+- plan 意图 `process.stop`（只由 `service.adopt source=process` 发出）；守护进程回滚时以临时单元 `airctl-respawn-<服务>-<pid>.service` 拉起原进程——看到这种单元在跑，说明一次交接回滚了，原进程现在由它跑，确认后可 `systemctl stop` 它再重新收养；
+- `service.adopt` 参数多了 `process`、`env`，结果多了 `process`、`unit`、`notes`；
+- 仅登记的服务（以及未 install 的 managed 服务）在 `service status/list/show` 里的 `capabilities.ops` 现在一律 `ok=false`（原因写明），脚本若按 capabilities 判断能否启停，结果与真正调用一致了。

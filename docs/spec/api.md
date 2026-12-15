@@ -74,6 +74,7 @@
 | `state.logs` | link-only |  | `{service, tail, since, cursor}` |
 | `state.object` | link-only |  | `{ref}` |
 | `state.owned` | link-only |  | `{}` |
+| `state.process` | link-only |  | `{process, env}` |
 | `state.runtimes` | link-only |  | `{}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
@@ -182,7 +183,7 @@
 | `secret.rotate` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
-| `service.adopt` | admin-only | 写 | `{source, ref, name, kind, dry_run, preview}` |
+| `service.adopt` | admin-only | 写 | `{source, ref, process, env, name, kind, dry_run, preview}` |
 | `service.backup` | service-op | 写 | `{name}` |
 | `service.builtin.list` | public-read |  | `{}` |
 | `service.candidates` | admin-only |  | `{}` |

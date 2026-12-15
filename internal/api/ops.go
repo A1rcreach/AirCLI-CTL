@@ -489,9 +489,22 @@ type ServiceSpec struct {
 // RuntimeSpec is the runtime part of a contract: exactly the branch of
 // Kind is set.
 type RuntimeSpec struct {
-	Kind    string       `json:"kind"` // systemd|docker
+	Kind    string       `json:"kind"` // systemd|docker|kube
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
 	Docker  *DockerSpec  `json:"docker,omitempty"`
+	Kube    *KubeSpec    `json:"kube,omitempty"`
+}
+
+// KubeSpec is the Kubernetes workload a service is: its namespace, kind
+// (deployment|statefulset|daemonset) and name, its UID (its identity: the
+// one it had when adopted) and the replicas a start restores (a
+// Deployment's or StatefulSet's; scale changes it, 0 for a DaemonSet).
+type KubeSpec struct {
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Replicas  int    `json:"replicas"`
 }
 
 // DockerSpec is the container a service is: its name, its ID (its
@@ -607,12 +620,15 @@ type ServiceLogsParams struct {
 // again after it was recreated (source container; Ref names it by
 // name); a live process (source process; Process names it, Env the
 // environment variables to keep) handed over to a new managed systemd
-// service, or to a created, not yet installed one. A dry run answers the
-// contract the adoption would record and its preview digest; the real
+// service, or to a created, not yet installed one; a Kubernetes workload
+// (source workload; Ref names it by namespace, kind and name) under a new
+// service, or again under its service after it was created anew (its UID
+// changed); one a GitOps tool keeps converged can only be registered. A
+// dry run answers the contract the adoption would record and its preview digest; the real
 // run must carry that digest as Preview (the object has not changed
 // since it was shown).
 type ServiceAdoptParams struct {
-	Source  string      `json:"source"` // unit|container|process
+	Source  string      `json:"source"` // unit|container|process|workload
 	Ref     RuntimeRef  `json:"ref"`
 	Process *ProcessRef `json:"process,omitempty"`
 	Env     []string    `json:"env,omitempty"`
@@ -1055,7 +1071,9 @@ type LogLine struct {
 // Sample is a resource sample: cumulative CPU nanoseconds, memory in use
 // and its limit (0 = none), tasks, bytes read and written, network bytes
 // received and sent, and when it was taken (unix seconds). A counter the
-// runtime does not keep is -1.
+// runtime does not keep is -1. CPURate is the CPU in use now in
+// nanocores, from a runtime that reports a rate instead of a counter
+// (Kubernetes' metrics API; -1 = not reported).
 type Sample struct {
 	CPUNanos int64 `json:"cpu_ns"`
 	MemBytes int64 `json:"mem_bytes"`
@@ -1065,6 +1083,7 @@ type Sample struct {
 	IOWrite  int64 `json:"io_write"`
 	NetRx    int64 `json:"net_rx"`
 	NetTx    int64 `json:"net_tx"`
+	CPURate  int64 `json:"cpu_rate"`
 	At       int64 `json:"at"`
 }
 
@@ -1076,11 +1095,14 @@ type CandidatesResult struct {
 // Candidate is an object of a runtime; Blocked says why it cannot be
 // adopted ("" = it can).
 type Candidate struct {
-	Source  string           `json:"source"` // unit|container|process
+	Source  string           `json:"source"` // unit|container|process|workload
 	Ref     RuntimeRef       `json:"ref"`    // empty for a process
 	Process *ProcessSnapshot `json:"process,omitempty"`
 	Summary string           `json:"summary"`
 	Blocked string           `json:"blocked,omitempty"`
+	// Observed says why the object can only be registered (observed): a
+	// GitOps tool keeps it converged and would undo airctl's writes.
+	Observed string `json:"observed,omitempty"`
 }
 
 type UnitTextResult struct {
@@ -1354,9 +1376,20 @@ type ServiceObservation struct {
 // RuntimeRef is the object a service is in its runtime: exactly the
 // branch of Kind is set.
 type RuntimeRef struct {
-	Kind    string      `json:"kind"` // systemd|docker
+	Kind    string      `json:"kind"` // systemd|docker|kube
 	Systemd *SystemdRef `json:"systemd,omitempty"`
 	Docker  *DockerRef  `json:"docker,omitempty"`
+	Kube    *KubeRef    `json:"kube,omitempty"`
+}
+
+// KubeRef is a workload: its namespace, kind and name, its UID (empty in
+// a request that names it only) and the replicas a start restores.
+type KubeRef struct {
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Replicas  int    `json:"replicas"`
 }
 
 // DockerRef is a container: its name and its full ID (64 hex digits;
@@ -1376,6 +1409,46 @@ type SystemdRef struct {
 type ServiceNative struct {
 	Systemd *SystemdNative `json:"systemd,omitempty"`
 	Docker  *DockerNative  `json:"docker,omitempty"`
+	Kube    *KubeNative    `json:"kube,omitempty"`
+}
+
+// KubeNative is a workload as the cluster reports it: Replicas is what
+// its spec asks for (a DaemonSet's: the nodes it should run on), Ready,
+// Updated and Available its controller's counts; HPA the autoscaler that
+// sets its replicas, ManagedBy the GitOps tool keeping it converged, Helm
+// whether Helm installed it (a later helm upgrade overwrites airctl's
+// changes).
+type KubeNative struct {
+	UID                string            `json:"uid"`
+	Namespace          string            `json:"namespace"`
+	Kind               string            `json:"kind"`
+	Name               string            `json:"name"`
+	Replicas           int               `json:"replicas"`
+	Ready              int               `json:"ready"`
+	Updated            int               `json:"updated"`
+	Available          int               `json:"available"`
+	Generation         int64             `json:"generation"`
+	ObservedGeneration int64             `json:"observed_generation"`
+	Images             []string          `json:"images"`
+	Selector           string            `json:"selector"`
+	Pods               []KubePod         `json:"pods"`
+	HPA                string            `json:"hpa,omitempty"`
+	ManagedBy          string            `json:"managed_by,omitempty"`
+	Helm               bool              `json:"helm"`
+	Labels             map[string]string `json:"labels"`
+}
+
+// KubePod is one pod of a workload (Waiting: why a container waits, such
+// as CrashLoopBackOff).
+type KubePod struct {
+	Name      string `json:"name"`
+	Phase     string `json:"phase"`
+	Node      string `json:"node"`
+	IP        string `json:"ip"`
+	Ready     bool   `json:"ready"`
+	Restarts  int    `json:"restarts"`
+	Waiting   string `json:"waiting,omitempty"`
+	StartedAt string `json:"started_at"`
 }
 
 // SystemdNative is the unit as systemd reports it.

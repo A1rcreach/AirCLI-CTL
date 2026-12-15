@@ -32,7 +32,7 @@ func Bool(b bool) *bool { return &b }
 
 // enabledRequired: a managed or adopted unit is enabled or not; a
 // registered unit's enabled state is checked only when given; a
-// container has none (its restart policy decides).
+// container has none (its restart policy decides), nor has a workload.
 func enabledRequired(origin Origin, rt RuntimeKind) bool {
 	return origin != OriginRegistered && rt == RuntimeSystemd
 }
@@ -63,6 +63,8 @@ func (d Desired) Validate(origin Origin, rt RuntimeKind) error {
 		return validate.Invalid("desired enabled must be set")
 	case d.Enabled != nil && rt == RuntimeDocker:
 		return validate.Invalid("a container has no enabled state (its restart policy decides)")
+	case d.Enabled != nil && rt == RuntimeKube:
+		return validate.Invalid("a Kubernetes workload has no enabled state (it runs while it exists)")
 	}
 	if !Policies[d.Policy] {
 		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)

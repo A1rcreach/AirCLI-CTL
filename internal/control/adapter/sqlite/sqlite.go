@@ -83,7 +83,7 @@ CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
   revision INTEGER NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,

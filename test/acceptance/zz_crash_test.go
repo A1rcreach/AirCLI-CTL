@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakekube"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -164,6 +165,13 @@ var crashFrames = map[string]crashFrame{
 		b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpExtStart, "params": api.ExtCall{Runtime: "docker", Name: api.ExtDockerImagePull,
 			Params: []byte(`{"image":"registry.example.org/app:2"}`)}})
 		return string(b)
+	}},
+	"kube-stop": {api.IntentServiceStop, func(state string) string {
+		return rawPlan(state, "crkube", api.Step{Intent: api.IntentServiceStop, Target: "crkube", Expect: fakekube.UID("deployment/default/web")})
+	}},
+	"kube-ext-scale": {api.IntentServiceExt, func(state string) string {
+		return rawPlan(state, "crkube", api.Step{Intent: api.IntentServiceExt, Target: "crkube", Expect: fakekube.UID("deployment/default/web"),
+			Payload: []byte(`{"runtime":"kube","name":"scale","params":{"name":"crkube","replicas":3}}`)})
 	}},
 	"docker-stop": {api.IntentServiceStop, func(state string) string {
 		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("komari")})
@@ -446,6 +454,21 @@ func crashCases(t *testing.T) []crashCase {
 		dockerReady(t)
 		q("service", "adopt", "--container", "komari", "--name", "crdock", "--kind", "container")
 	}
+	// crkube is the deployment web adopted, on a fresh cluster
+	crkubeUp := func(t *testing.T) {
+		kubeReady(t)
+		q("service", "adopt", "--workload", "default/deployment/web", "--name", "crkube", "--kind", "server")
+	}
+	crkubeDown := func(t *testing.T) {
+		q("service", "delete", "crkube")
+		kubeDown(t)
+	}
+	crkubeReplicas := func(t *testing.T) int {
+		if n := serviceInfo(t, "crkube").Native; n != nil && n.Kube != nil {
+			return n.Kube.Replicas
+		}
+		return -1
+	}
 	crdockDown := func(t *testing.T) {
 		q("service", "delete", "crdock")
 		dockerDown(t)
@@ -516,6 +539,22 @@ func crashCases(t *testing.T) []crashCase {
 		// ext.start: the receipt commits or the task never started; an
 		// interrupted task ends failed (Promises recoverer)
 		{api.OpExtStart, dockerReady, []string{"%raw", "ext-start"}, func(t *testing.T, c bool) { dockerDown(t) }},
+		// a workload: stop scales to zero, scale (reversible) sets the
+		// replicas, each exactly when its plan committed
+		{api.OpPlanApply, crkubeUp, []string{"%raw", "kube-stop"},
+			func(t *testing.T, c bool) {
+				if n := crkubeReplicas(t); (n == 0) != c {
+					t.Errorf("crkube %d replicas, committed=%v", n, c)
+				}
+				crkubeDown(t)
+			}},
+		{api.OpPlanApply, crkubeUp, []string{"%raw", "kube-ext-scale"},
+			func(t *testing.T, c bool) {
+				if n := crkubeReplicas(t); (n == 3) != c {
+					t.Errorf("crkube %d replicas, committed=%v", n, c)
+				}
+				crkubeDown(t)
+			}},
 		{api.OpPlanApply, crdockUp, []string{"%raw", "docker-stop"},
 			func(t *testing.T, c bool) {
 				if ph := serviceInfo(t, "crdock").Phase; (ph == "stopped") != c {

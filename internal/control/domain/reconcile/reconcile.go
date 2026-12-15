@@ -92,10 +92,13 @@ type Target struct {
 	UID, GID    int64
 	Desired     Desired
 	Ports       []int // TCP ports the service must listen on (monitor scope)
-	// Container is the container a docker service is ("" = not one),
-	// ContainerID its recorded identity and Restart its recorded restart
-	// policy.
-	Container, ContainerID, Restart string
+	// Object is the container or workload a docker or kube service is
+	// ("" = a unit), ObjectKind which (container|workload), Identity its
+	// recorded identity (container ID, workload UID), Restart a
+	// container's recorded restart policy, Replicas a workload's recorded
+	// replicas (0 = none: a daemon set).
+	Object, ObjectKind, Identity, Restart string
+	Replicas                              int
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
 }
@@ -135,9 +138,11 @@ type Observed struct {
 	// Phase and Reason are the runtime-independent phase the daemon
 	// reported (a container's state is read from them).
 	Phase, Reason string
-	// Replaced is the ID of the container now under the name of an
-	// absent one; Restart a container's restart policy.
+	// Replaced is the identity of the object now under the name of an
+	// absent one; Restart a container's restart policy; Replicas what a
+	// workload's spec asks for.
 	Replaced, Restart string
+	Replicas          int
 }
 
 // Drift is one difference between desired and observed state.
@@ -268,19 +273,20 @@ func Diff(t Target, o Observed) []Drift {
 			add(field, exp, "not listening", ActInvestigate, RiskMedium)
 		}
 	}
-	if t.Container != "" {
-		containerDrift(t, o, add)
+	if t.Object != "" {
+		objectDrift(t, o, add)
 	}
 	return decide(t, out)
 }
 
-// containerDrift compares a container with its record by its phase: a
-// container recreated under the same name (another ID) or removed needs
-// a human (adopt or register it again); a restart policy changed outside
-// airctl is reported; a stopped or failed container that should run is
-// started, a running one that should not is stopped (a paused or
-// unhealthy one is investigated).
-func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk string)) {
+// objectDrift compares a container or workload with its record by its
+// phase: one created anew under the same name (another identity) or
+// removed needs a human (adopt or register it again); a container's
+// restart policy or a running workload's replicas changed outside airctl
+// (by hand, an autoscaler, a GitOps tool) are reported; a stopped or
+// failed one that should run is started, a running one that should not
+// is stopped (a paused or unhealthy one is investigated).
+func objectDrift(t Target, o Observed, add func(field, exp, act, action, risk string)) {
 	live := cmp.Or(o.Phase, "unknown")
 	if o.Reason != "" {
 		live += " (" + o.Reason + ")"
@@ -288,17 +294,20 @@ func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk
 	switch o.Phase {
 	case "absent":
 		if o.Replaced != "" {
-			add("container.id", short(t.ContainerID), short(o.Replaced)+" (recreated under the same name; adopt or register it again)", ActInvestigate, RiskHigh)
+			add(t.ObjectKind+".id", short(t.Identity), short(o.Replaced)+" (created anew under the same name; adopt or register it again)", ActInvestigate, RiskHigh)
 			return
 		}
-		add("container", t.Container, "absent", ActInvestigate, RiskHigh)
+		add(t.ObjectKind, t.Object, "absent", ActInvestigate, RiskHigh)
 		return
 	case "", "unknown":
-		add("container", "observable", live, ActInvestigate, RiskMedium)
+		add(t.ObjectKind, "observable", live, ActInvestigate, RiskMedium)
 		return
 	}
-	if o.Restart != t.Restart {
+	if t.ObjectKind == "container" && o.Restart != t.Restart {
 		add("restart_policy", t.Restart, o.Restart, ActInvestigate, RiskMedium)
+	}
+	if t.ObjectKind == "workload" && t.Replicas > 0 && o.Replicas > 0 && o.Replicas != t.Replicas {
+		add("replicas", strconv.Itoa(t.Replicas), strconv.Itoa(o.Replicas), ActInvestigate, RiskMedium)
 	}
 	if o.Phase == "starting" || o.Phase == "stopping" {
 		return
@@ -434,10 +443,11 @@ type Record struct {
 	UID, GID           int64
 	Desired            Desired
 	Ports              []int
-	// Container, ContainerID and Restart: the recorded container of a
-	// docker service.
-	Container, ContainerID, Restart string
-	Plain                           bool
+	// Object, ObjectKind, Identity, Restart and Replicas: the recorded
+	// container of a docker service or workload of a kube service.
+	Object, ObjectKind, Identity, Restart string
+	Replicas                              int
+	Plain                                 bool
 }
 
 // TargetFrom builds the desired side of a service. Installed managed or
@@ -446,7 +456,7 @@ type Record struct {
 // for the identity they name.
 func TargetFrom(r Record) Target {
 	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest, RenderDigest: r.RenderDigest,
-		Desired: r.Desired, Ports: r.Ports, Container: r.Container, ContainerID: r.ContainerID, Restart: r.Restart, UID: -1, GID: -1,
+		Desired: r.Desired, Ports: r.Ports, Object: r.Object, ObjectKind: r.ObjectKind, Identity: r.Identity, Restart: r.Restart, Replicas: r.Replicas, UID: -1, GID: -1,
 		Rendered: r.Origin != OriginRegistered && r.Installed && r.Unit != "", Plain: r.Plain}
 	if t.Rendered {
 		t.ExecStart = r.ExecStart

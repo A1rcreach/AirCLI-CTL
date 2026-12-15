@@ -30,6 +30,7 @@ type RuntimeKind string
 const (
 	RuntimeSystemd RuntimeKind = "systemd"
 	RuntimeDocker  RuntimeKind = "docker"
+	RuntimeKube    RuntimeKind = "kube"
 )
 
 // Kinds are the top-level directories a service may live in.
@@ -77,6 +78,7 @@ type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
 	Docker  *DockerSpec  `json:"docker,omitempty"`
+	Kube    *KubeSpec    `json:"kube,omitempty"`
 }
 
 // DockerSpec is the container a service is: its name, its ID (the
@@ -170,13 +172,16 @@ func (r Record) UnitName() string { return r.Spec.UnitName() }
 func (r Record) Renders() bool { return r.Origin != OriginRegistered && r.Spec.Runtime.Systemd != nil }
 
 // Identity is the identity of the service's runtime object a plan step
-// expects: a container's ID ("" for a systemd unit, whose state is not an
-// owned object).
+// expects: a container's ID, a workload's UID ("" for a systemd unit,
+// whose state is not an owned object).
 func (s Spec) Identity() string {
-	if s.Runtime.Docker == nil {
-		return ""
+	switch {
+	case s.Runtime.Docker != nil:
+		return s.Runtime.Docker.ID
+	case s.Runtime.Kube != nil:
+		return s.Runtime.Kube.UID
 	}
-	return s.Runtime.Docker.ID
+	return ""
 }
 
 // UnitName is the unit of a systemd service ("" for another runtime).
@@ -255,6 +260,9 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 	}
 	if d := s.Runtime.Docker; d != nil {
 		d.normalize(s.Name, origin)
+	}
+	if k := s.Runtime.Kube; k != nil {
+		k.normalize()
 	}
 }
 

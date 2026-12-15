@@ -102,46 +102,58 @@ func TestDiff(t *testing.T) {
 		}, func(o *Observed) { *o = Observed{LoadState: "loaded", ActiveState: "inactive", SubState: "dead"} },
 			[]want{{"state", ActStart, RiskLow, PermitReport, false}}},
 		{"container running, any listener", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Ports: []int{9001}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Ports: []int{9001}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) {
 			*o = Observed{Phase: "running", Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}}
 		}, nil},
 		{"registered container failed: start, reported only", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) { *o = Observed{Phase: "failed", Reason: "exited with code 1"} },
 			[]want{{"state", ActStart, RiskMedium, PermitReport, false}}},
 		{"adopted container stopped: an admin may start it", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "web", ObjectKind: "container", Identity: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
 		}, func(o *Observed) { *o = Observed{Phase: "stopped", Restart: "always"} },
 			[]want{{"state", ActStart, RiskLow, PermitApply, false}}},
 		{"adopted container recreated: a human adopts it again", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "web", ObjectKind: "container", Identity: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
 		}, func(o *Observed) { *o = Observed{Phase: "absent", Replaced: "c2"} },
 			[]want{{"container.id", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"restart policy changed outside airctl", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "web", ObjectKind: "container", Identity: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
 		}, func(o *Observed) { *o = Observed{Phase: "running", Restart: "no"} },
 			[]want{{"restart_policy", ActInvestigate, RiskMedium, PermitReport, false}}},
 		{"container unhealthy", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "degraded", Reason: "health check failing"} },
 			[]want{{"health", ActInvestigate, RiskMedium, PermitReport, false}}},
 		{"container running though stopped is desired", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunStopped, Policy: PolicyReport}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunStopped, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "running"} },
 			[]want{{"state", ActStop, RiskMedium, PermitReport, false}}},
 		{"container gone", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "absent"} },
 			[]want{{"container", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"engine unreachable", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) {
 			*o = Observed{Phase: "unknown", Reason: "docker engine: no socket at /var/run/docker.sock"}
 		},
 			[]want{{"container", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"workload scaled outside airctl", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "default/deployment/web", ObjectKind: "workload", Identity: "u1", Replicas: 2, Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "running", Replicas: 5} },
+			[]want{{"replicas", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"workload scaled to zero: an admin may start it", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "default/deployment/web", ObjectKind: "workload", Identity: "u1", Replicas: 2, Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "stopped", Reason: "scaled to zero"} },
+			[]want{{"state", ActStart, RiskLow, PermitApply, false}}},
+		{"workload created anew", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Object: "default/deployment/web", ObjectKind: "workload", Identity: "u1", Replicas: 2, Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "absent", Replaced: "u2"} },
+			[]want{{"workload.id", ActInvestigate, RiskHigh, PermitReport, false}}},
 		{"container starting is no drift yet", func(t *Target) {
-			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+			*t = Target{Name: "web", Origin: OriginRegistered, Object: "web", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "starting"} }, nil},
 	}
 	for _, c := range cases {
@@ -210,10 +222,10 @@ func TestExecutableAndSummary(t *testing.T) {
 func TestTargetFrom(t *testing.T) {
 	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d",
 		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/server/web/run", "-v"},
-		Ports: []int{80}, Container: "c", Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
+		Ports: []int{80}, Object: "c", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
 	tg := TargetFrom(r)
 	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
-		tg.Ports[0] != 80 || tg.Container != "c" || !tg.Plain || tg.Unit != "web.service" {
+		tg.Ports[0] != 80 || tg.Object != "c" || !tg.Plain || tg.Unit != "web.service" {
 		t.Fatalf("%+v", tg)
 	}
 	r.Origin, r.Installed = OriginRegistered, false

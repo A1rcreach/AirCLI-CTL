@@ -11,24 +11,27 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
 
 // The operation contract declares the extensions, the backend implements
-// them by name: the docker backend's object extensions are exactly the
-// contract's service-scope docker extensions.
+// them by name: each backend's object extensions (docker, kube) are
+// exactly the contract's service-scope extensions of its runtime.
 func TestExtensionsMatchBackend(t *testing.T) {
-	var want []string
-	for _, d := range api.Extensions {
-		if d.Runtime == "docker" && d.Scope == api.ExtScopeService {
-			want = append(want, d.Name)
+	for runtime, backend := range map[string][]string{"docker": docker.ObjectExtensions, "kube": kube.ObjectExtensions} {
+		var want []string
+		for _, d := range api.Extensions {
+			if d.Runtime == runtime && d.Scope == api.ExtScopeService {
+				want = append(want, d.Name)
+			}
 		}
-	}
-	got := slices.Clone(docker.ObjectExtensions)
-	sort.Strings(want)
-	sort.Strings(got)
-	if !slices.Equal(got, want) {
-		t.Fatalf("backend %v, contract %v", got, want)
+		got := slices.Clone(backend)
+		sort.Strings(want)
+		sort.Strings(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: backend %v, contract %v", runtime, got, want)
+		}
 	}
 }
 

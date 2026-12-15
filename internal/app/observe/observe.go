@@ -233,6 +233,16 @@ func wireNative(n spi.Native) api.ServiceNative {
 		}
 		out.Docker = w
 	}
+	if k := n.Kube; k != nil {
+		w := &api.KubeNative{UID: k.UID, Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, Replicas: k.Replicas, Ready: k.Ready, Updated: k.Updated,
+			Available: k.Available, Generation: k.Generation, ObservedGeneration: k.ObservedGeneration, Images: k.Images, Selector: k.Selector,
+			Pods: []api.KubePod{}, HPA: k.HPA, ManagedBy: k.ManagedBy, Helm: k.Helm, Labels: k.Labels}
+		for _, p := range k.Pods {
+			w.Pods = append(w.Pods, api.KubePod{Name: p.Name, Phase: p.Phase, Node: p.Node, IP: p.IP, Ready: p.Ready, Restarts: p.Restarts,
+				Waiting: p.Waiting, StartedAt: p.StartedAt})
+		}
+		out.Kube = w
+	}
 	return out
 }
 
@@ -332,7 +342,7 @@ func (m *Module) stats(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.Sample{CPUNanos: x.CPUNanos, MemBytes: x.MemBytes, MemLimit: x.MemLimit, Pids: x.Pids, IORead: x.IORead, IOWrite: x.IOWrite,
-		NetRx: x.NetRx, NetTx: x.NetTx, At: x.At}, nil
+		NetRx: x.NetRx, NetTx: x.NetTx, CPURate: x.CPURate, At: x.At}, nil
 }
 
 // candidates lists every runtime's objects (registered ones too: the
@@ -348,7 +358,7 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 			return nil, err
 		}
 		for _, x := range cs {
-			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary, Blocked: x.Blocked})
+			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary, Blocked: x.Blocked, Observed: x.Observed})
 		}
 	}
 	ps, err := m.processCandidates()
@@ -526,7 +536,7 @@ func (m *Module) follow(ctx context.Context, kind spi.RuntimeKind, w spi.Watcher
 			m.reprobe(ctx)
 			m.Env.Events.Publish(ctx, api.EventRuntimeObjectChanged, string(kind), "resubscribed")
 			for ref := range ch {
-				if ref.Docker == nil {
+				if ref.Docker == nil && ref.Kube == nil {
 					m.reprobe(ctx)
 					continue
 				}
@@ -547,14 +557,16 @@ func (m *Module) follow(ctx context.Context, kind spi.RuntimeKind, w spi.Watcher
 	}
 }
 
-// owner is the registered service of a changed container (by its ID).
+// owner is the registered service of a changed container (by its ID)
+// or workload (by its UID).
 func (m *Module) owner(ctx context.Context, ref spi.Ref) (string, bool) {
 	regs, err := m.Registry.All(ctx)
 	if err != nil {
 		return "", false
 	}
 	for _, s := range regs {
-		if s.Ref.Docker != nil && s.Ref.Docker.ID == ref.Docker.ID {
+		if s.Ref.Docker != nil && ref.Docker != nil && s.Ref.Docker.ID == ref.Docker.ID ||
+			s.Ref.Kube != nil && ref.Kube != nil && s.Ref.Kube.UID == ref.Kube.UID {
 			return s.Name, true
 		}
 	}

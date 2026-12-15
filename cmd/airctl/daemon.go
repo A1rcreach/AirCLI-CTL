@@ -30,6 +30,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/fswatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/journald"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/packages"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
@@ -104,6 +105,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, Units: units, Clock: clk},
+		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{

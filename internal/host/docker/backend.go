@@ -426,7 +426,7 @@ func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
 		mem -= cache
 	}
 	out := spi.Sample{CPUNanos: s.CPUStats.CPUUsage.TotalUsage, MemBytes: mem, Pids: s.PidsStats.Current,
-		IORead: -1, IOWrite: -1, NetRx: -1, NetTx: -1, At: b.Clock.Now().Unix()}
+		IORead: -1, IOWrite: -1, NetRx: -1, NetTx: -1, CPURate: -1, At: b.Clock.Now().Unix()}
 	if a.HostConfig.Memory > 0 {
 		out.MemLimit = s.MemoryStats.Limit
 	}

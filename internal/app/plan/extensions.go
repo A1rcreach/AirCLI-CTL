@@ -85,8 +85,8 @@ func (x *Extensions) Check(s api.Step) error {
 	if err := validate.ServiceName(s.Target); err != nil {
 		return err
 	}
-	if s.Expect != "" && validate.ContainerID(s.Expect) != nil {
-		return fmt.Errorf("a service extension expects a container ID or nothing")
+	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
+		return fmt.Errorf("a service extension expects a container ID, a workload UID or nothing")
 	}
 	var named struct {
 		Name *string `json:"name"`
@@ -181,10 +181,7 @@ func (x *Extensions) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mac
 		return nil, err
 	}
 	next := reg
-	next.Ref = machine.Ref{Kind: string(now.Kind)}
-	if now.Docker != nil {
-		next.Ref.Docker = &machine.DockerRef{Name: now.Docker.Name, ID: now.Docker.ID}
-	}
+	next.Ref = module.DomainRef(module.SPIWireRef(*now))
 	if err := op.Undo(ctx, journal.NewStep(undoRegistration, previous{Was: reg})); err != nil {
 		return nil, err
 	}

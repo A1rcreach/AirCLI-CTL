@@ -109,7 +109,7 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt (UNIT | --container NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --kind --name --process --yes | take over an external unit, a container or a process (admin): shows what is recorded, then asks |
+| `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --kind --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
@@ -127,10 +127,16 @@
 | `airctl service ext docker remove NAME [flags]` | --params --yes | docker remove |
 | `airctl service ext docker top NAME [flags]` | --params | docker top |
 | `airctl service ext docker unpause NAME [flags]` | --params --yes | docker unpause |
+| `airctl service ext kube history NAME [flags]` | --params | kube history |
+| `airctl service ext kube hpa NAME [flags]` | --params | kube hpa |
+| `airctl service ext kube pods NAME [flags]` | --params | kube pods |
+| `airctl service ext kube related NAME [flags]` | --params | kube related |
+| `airctl service ext kube rollout undo NAME [flags]` | --params --yes | kube rollout.undo |
+| `airctl service ext kube scale NAME [flags]` | --params --yes | kube scale |
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |
-| `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --yes | record a service airctl only supervises (admin) |
+| `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
 | `airctl service run-as approve NAME [flags]` | --group --reason --user --yes | approve the contract's run-as identity (admin) |

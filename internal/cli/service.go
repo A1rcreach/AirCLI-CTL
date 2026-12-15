@@ -43,6 +43,8 @@ func refString(r api.RuntimeRef) string {
 		return r.Systemd.Unit
 	case r.Docker != nil:
 		return "docker:" + r.Docker.Name
+	case r.Kube != nil:
+		return "kube:" + r.Kube.Namespace + "/" + r.Kube.Kind + "/" + r.Kube.Name
 	}
 	return r.Kind
 }
@@ -390,8 +392,8 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.Sample
 			return e.call(api.OpServiceStats, api.NameParams{Name: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "cpu_ns: %d  mem: %d (limit %d)  tasks: %d  io read/write: %d/%d  net rx/tx: %d/%d  at: %d\n",
-					r.CPUNanos, r.MemBytes, r.MemLimit, r.Pids, r.IORead, r.IOWrite, r.NetRx, r.NetTx, r.At)
+				fmt.Fprintf(e.out, "cpu_ns: %d  cpu_rate: %d  mem: %d (limit %d)  tasks: %d  io read/write: %d/%d  net rx/tx: %d/%d  at: %d\n",
+					r.CPUNanos, r.CPURate, r.MemBytes, r.MemLimit, r.Pids, r.IORead, r.IOWrite, r.NetRx, r.NetTx, r.At)
 			})
 		}}
 	candidates := &cobra.Command{Use: "candidates", Short: "objects of the runtimes no service records (admin)", Args: cobra.NoArgs,
@@ -404,9 +406,9 @@ func (e *env) serviceCmd() *cobra.Command {
 					if x.Process != nil {
 						cg = x.Process.Cgroup
 					}
-					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, cg, x.Blocked})
+					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, cg, x.Observed, x.Blocked})
 				}
-				e.table("SOURCE\tOBJECT\tSTATE\tCGROUP\tBLOCKED", rows)
+				e.table("SOURCE\tOBJECT\tSTATE\tCGROUP\tOBSERVED\tBLOCKED", rows)
 			})
 		}}
 	unit := &cobra.Command{Use: "unit NAME", Short: "full unit text (admin)", Args: cobra.ExactArgs(1),
@@ -418,25 +420,32 @@ func (e *env) serviceCmd() *cobra.Command {
 	var adoptDry bool
 	var adoptContainer string
 	var adoptProcess uint32
-	adopt := e.yesFlag(&cobra.Command{Use: "adopt (UNIT | --container NAME | --process PID [--env NAME]...)", Short: "take over an external unit, a container or a process (admin): shows what is recorded, then asks", Args: cobra.MaximumNArgs(1),
+	var adoptWorkload string
+	adopt := e.yesFlag(&cobra.Command{Use: "adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...)", Short: "take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ap
 			var what string
 			n := 0
-			for _, given := range []bool{len(a) == 1, adoptContainer != "", adoptProcess != 0} {
+			for _, given := range []bool{len(a) == 1, adoptContainer != "", adoptWorkload != "", adoptProcess != 0} {
 				if given {
 					n++
 				}
 			}
 			switch {
 			case n != 1:
-				return usagef("name exactly one of a unit, --container and --process")
+				return usagef("name exactly one of a unit, --container, --workload and --process")
 			case len(req.Env) > 0 && adoptProcess == 0:
 				return usagef("--env keeps a variable of an adopted process")
 			case len(a) == 1:
 				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
 			case adoptContainer != "":
 				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
+			case adoptWorkload != "":
+				k, err := workloadRef(adoptWorkload)
+				if err != nil {
+					return err
+				}
+				req.Source, req.Ref, what = "workload", api.RuntimeRef{Kind: "kube", Kube: k}, "workload "+adoptWorkload
 			default:
 				req.Source, req.Process, what = "process", &api.ProcessRef{PID: adoptProcess}, fmt.Sprintf("process %d", adoptProcess)
 			}
@@ -459,22 +468,35 @@ func (e *env) serviceCmd() *cobra.Command {
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
 	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
 	adopt.Flags().StringVar(&adoptContainer, "container", "", "adopt this docker container (by name; again after it was recreated)")
+	adopt.Flags().StringVar(&adoptWorkload, "workload", "", "adopt this Kubernetes workload (namespace/deployment|statefulset|daemonset/name; again after it was created anew)")
 	adopt.Flags().Uint32Var(&adoptProcess, "process", 0, "hand this live process (by PID) over to a managed systemd service")
 	adopt.Flags().StringArrayVar(&ap.Env, "env", nil, "keep this environment variable of the process (repeatable)")
 	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
-	var regUnit, regContainer string
+	var regUnit, regContainer, regWorkload string
 	register := e.yesFlag(&cobra.Command{Use: "register NAME", Short: "record a service airctl only supervises (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := rp
 			req.Name = a[0]
+			n := 0
+			for _, given := range []string{regUnit, regContainer, regWorkload} {
+				if given != "" {
+					n++
+				}
+			}
 			switch {
-			case (regUnit == "") == (regContainer == ""):
-				return usagef("name exactly one of --unit and --container")
+			case n != 1:
+				return usagef("name exactly one of --unit, --container and --workload")
 			case regUnit != "":
 				req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
-			default:
+			case regContainer != "":
 				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: regContainer}}
+			default:
+				k, err := workloadRef(regWorkload)
+				if err != nil {
+					return err
+				}
+				req.Ref = api.RuntimeRef{Kind: "kube", Kube: k}
 			}
 			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
 		}})
@@ -482,6 +504,7 @@ func (e *env) serviceCmd() *cobra.Command {
 	rf.StringVar(&rp.Kind, "kind", "", "kind")
 	rf.StringVar(&regUnit, "unit", "", "existing systemd unit name")
 	rf.StringVar(&regContainer, "container", "", "existing docker container name")
+	rf.StringVar(&regWorkload, "workload", "", "existing Kubernetes workload (namespace/deployment|statefulset|daemonset/name)")
 	rf.StringVar(&rp.Run.User, "run-user", "", "expected run-as user (checked, never changed; systemd only)")
 	rf.StringVar(&rp.Run.Group, "run-group", "", "expected run-as group (systemd only)")
 	rf.IntSliceVar(&rp.Ports, "port", nil, "port the service must be listening on (repeatable; reported only)")
@@ -577,4 +600,13 @@ func dockerMounts(vs []string) ([]api.DockerMountSpec, error) {
 		out = append(out, api.DockerMountSpec{Type: parts[0], Source: parts[1], Target: parts[2], ReadOnly: len(parts) == 4})
 	}
 	return out, nil
+}
+
+// workloadRef parses a workload's namespace/kind/name.
+func workloadRef(s string) (*api.KubeRef, error) {
+	p := strings.Split(s, "/")
+	if len(p) != 3 || p[0] == "" || p[1] == "" || p[2] == "" {
+		return nil, usagef("--workload is namespace/kind/name, e.g. default/deployment/web")
+	}
+	return &api.KubeRef{Namespace: p[0], Kind: p[1], Name: p[2]}, nil
 }

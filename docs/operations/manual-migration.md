@@ -426,3 +426,12 @@ COMMIT;
 - plan 意图 `process.stop`（只由 `service.adopt source=process` 发出）；守护进程回滚时以临时单元 `airctl-respawn-<服务>-<pid>.service` 拉起原进程——看到这种单元在跑，说明一次交接回滚了，原进程现在由它跑，确认后可 `systemctl stop` 它再重新收养；
 - `service.adopt` 参数多了 `process`、`env`，结果多了 `process`、`unit`、`notes`；
 - 仅登记的服务（以及未 install 的 managed 服务）在 `service status/list/show` 里的 `capabilities.ops` 现在一律 `ok=false`（原因写明），脚本若按 capabilities 判断能否启停，结果与真正调用一致了。
+
+
+### 7.17 Kubernetes 运行时（S6）：两边 `services` 表的 runtime 约束加 kube
+
+`services.runtime` 的 CHECK 改为 `IN ('systemd','docker','kube')`，表结构与数据都不变。airctl 不做迁移，升级前停掉 CTL 服务和守护进程，按 7.14 第 2、3 步的 SQL 重建两边的 `services` 表（root），只把 CHECK 写成 `CHECK(runtime IN ('systemd','docker','kube'))`、INSERT 原样拷贝各列（不再 `json_remove`）。
+
+1. 守护进程配置可选新段 `"runtimes": {"kube": {"kubeconfig": "/etc/rancher/k3s/k3s.yaml", "namespaces": ["default"], "allow_remote": false}}`：`kubeconfig` 缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的位置；文件必须属 root 且组与其他人不可写；用 exec 凭据程序、tokenFile 或 basic auth 的 kubeconfig 不支持，要给 airctl 一份带 token 或客户端证书的；`namespaces` 空 = 除系统 namespace 外全部；指向非本机 API 要 `allow_remote` 且必须配置 `kubeconfig`。
+2. 收养或登记工作负载：`airctl service adopt --workload NS/KIND/NAME --name N --kind K`（先给出契约，确认后提交）或 `airctl service register N --kind K --workload NS/KIND/NAME`；Argo CD 或其他 GitOps 工具管理的只能登记。
+3. 链路与 API 的变化（脚本要改）：`RuntimeRef`/`RuntimeSpec`/`native` 多了 `kube`；`service.adopt` 的 `source` 多了 `workload`；候选多了 `source=workload` 与 `observed`；样本多了 `cpu_rate`（纳核，没有时为 -1，systemd 与 docker 一律 -1）；新扩展操作 `service.ext.kube.scale|pods|related|hpa|history|rollout.undo`；角色 user 的出厂模板加了四个 kube 只读扩展（管理员会收到出厂模板变化的提示）；漂移字段多了 `workload`、`workload.id`、`replicas`。

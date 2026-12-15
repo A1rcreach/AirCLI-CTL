@@ -64,6 +64,10 @@ var internalCallers = map[string]string{
 	"RotationPrincipal":  "internal/control/app/service",
 }
 
+// versionPaths may hold versioned strings: the Kubernetes REST API's own
+// group/version paths, kept in this one file of the backend.
+var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
+
 // credsOpeners may call spi.Creds.Open: the link CA (the daemon's own
 // key), the certificate placement (app/placement: the site keys, written
 // only under the placement root), the adapter and the fake that
@@ -296,6 +300,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if pkg == "internal/host/docker" && target == "internal/primitive/execx" {
 			add("docker-api", "internal/host/docker talks to the engine through its API only (primitive/unixhttp), never the docker command")
 		}
+		if pkg == "internal/host/kube" && target == "internal/primitive/execx" {
+			add("kube-api", "internal/host/kube talks to the cluster through its REST API only, never kubectl or a credential program")
+		}
 		if pkg == "internal/spi" && target != "internal/fault" && !strings.HasPrefix(target, "internal/primitive/") {
 			add("spi-imports", "internal/spi imports only fault and primitive (its types are its own), not "+target)
 		}
@@ -368,7 +375,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.BasicLit:
 			if x.Kind == token.STRING && !imports[x] {
 				s, _ := strconv.Unquote(x.Value)
-				if HasVersionMarker(s) {
+				if HasVersionMarker(s) && !versionPaths[pkg+"/"+path.Base(rel)] {
 					add("version", fmt.Sprintf("version marker in string %q", s))
 				}
 				if strings.Contains(s, "AIR-") && pkg != "internal/api" && !isTest {

@@ -186,7 +186,7 @@ func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
 		limit = 0
 	}
 	return spi.Sample{CPUNanos: n(st.CPUUsageNSec), MemBytes: n(st.MemoryCurrent), MemLimit: limit, Pids: n(st.TasksCurrent),
-		IORead: n(st.IOReadBytes), IOWrite: n(st.IOWriteBytes), NetRx: -1, NetTx: -1, At: b.Clock.Now().Unix()}, nil
+		IORead: n(st.IOReadBytes), IOWrite: n(st.IOWriteBytes), NetRx: -1, NetTx: -1, CPURate: -1, At: b.Clock.Now().Unix()}, nil
 }
 
 // foreign drops airctl's own drop-in from the unit's drop-in paths.

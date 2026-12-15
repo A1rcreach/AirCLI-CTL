@@ -157,6 +157,10 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ExtRecreateParams:
 		return p.Name
+	case *api.ExtKubeScaleParams:
+		return p.Name
+	case *api.ExtKubeRollbackParams:
+		return p.Name
 	case *api.ServiceUninstallParams:
 		return p.Name
 	case *api.ServiceLogsParams:

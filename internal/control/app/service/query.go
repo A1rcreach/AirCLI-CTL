@@ -233,13 +233,16 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 	return out, nil
 }
 
-// refKey identifies a runtime object (a container by its ID).
+// refKey identifies a runtime object (a container by its ID, a workload
+// by its UID).
 func refKey(r api.RuntimeRef) string {
 	switch {
 	case r.Systemd != nil:
 		return r.Kind + "/" + r.Systemd.Unit
 	case r.Docker != nil:
 		return r.Kind + "/" + r.Docker.ID
+	case r.Kube != nil:
+		return r.Kind + "/" + r.Kube.UID
 	}
 	return r.Kind
 }
@@ -251,6 +254,8 @@ func refLabel(r api.RuntimeRef) string {
 		return "unit " + r.Systemd.Unit
 	case r.Docker != nil:
 		return "container " + r.Docker.Name
+	case r.Kube != nil:
+		return "workload " + r.Kube.Namespace + "/" + r.Kube.Kind + "/" + r.Kube.Name
 	}
 	return r.Kind
 }

@@ -56,7 +56,7 @@
 
 ```go
 type Origin string      // "managed" | "adopted" | "registered"
-type RuntimeKind string // "systemd" | "docker"
+type RuntimeKind string // "systemd" | "docker" | "kube"
 
 type Spec struct {
 	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
@@ -72,6 +72,16 @@ type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
 	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered、adopted，或 managed：airctl 创建的容器，§1.9）
+	Kube    *KubeSpec    `json:"kube,omitempty"`    // kind=kube 时必填（只 registered 或 adopted：airctl 从不创建工作负载）
+}
+
+// KubeSpec 是服务的 Kubernetes 工作负载：namespace、kind（deployment|statefulset|daemonset）、
+// name、UID（对象身份，生命周期与扩展步骤的 expect）以及 start 恢复的副本数
+// （Deployment/StatefulSet：收养时的副本数，至少 1，此后随 scale；DaemonSet 为 0）。
+// 契约不能改它，只有 scale 改副本数；工作负载被删掉重建（UID 变了）要重新收养。
+type KubeSpec struct {
+	Namespace, Kind, Name, UID string
+	Replicas                   int
 }
 
 // DockerSpec 是服务的容器：名字、完整 ID（生命周期步骤的 expect，即对象身份；
@@ -191,8 +201,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `service.start/stop/restart/reload/enable/disable` | service-op | 写 / click | 记录本身排除一切生命周期操作时（registered 的服务：airctl 从不改它；未 install 的 managed 服务）为 `AIR-CONFLICT`；否则看守护进程报告的 `capabilities`（已按相位收紧：start ← stopped/failed，stop ← running/starting/degraded/paused，restart ← running/degraded/failed，reload ← running 且 unit 有 ExecReload=），不支持为 `AIR-UNSUPPORTED`（带原因，不发 plan）；支持则对应的 `service.*` 意图一步；`service.status/list/show` 的 `ServiceInfo.capabilities` 同样折算记录：这两种记录的每个生命周期操作都是 `ok=false`，`reason` 就是操作本身会回的拒绝原因（读取能力照守护进程报告），界面不会显示一个按了必被 409 拒绝的按钮 |
 | `service.uninstall` | service-op | 写 / click | managed：`service.stop`（在运行时）→ `service.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `service.restart`），并解除收编 |
 | `service.backup` | service-op | 写 / click | `service.backup`：守护进程以登记的运行身份打包服务目录 |
-| `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明（停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-UNSAFE` |
-| `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填）；容器（`ref.kind=docker`）只给名字，CTL 从 `state.candidates` 解析完整 ID 写进契约，找不到为 `AIR-NOTFOUND`，同一容器已有服务为 `AIR-CONFLICT`，带运行身份为 `AIR-INVALID` |
+| `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。工作负载（`source=workload`，`ref.kind=kube`）同容器：dry run 解析 UID 与副本数（0 记为 1，期望运行态 stopped），被 GitOps 工具管理的为 `AIR-UNSAFE`（只能登记），同名记录在而 UID 变了就换绑；`service delete` 释放它（工作负载不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明（停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-UNSAFE` |
+| `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填）；工作负载（`ref.kind=kube`）给 namespace/kind/name，CTL 从候选解析 UID、从观测读副本数写进契约（GitOps 管理的也可以登记）；容器（`ref.kind=docker`）只给名字，CTL 从 `state.candidates` 解析完整 ID 写进契约，找不到为 `AIR-NOTFOUND`，同一容器已有服务为 `AIR-CONFLICT`，带运行身份为 `AIR-INVALID` |
 | `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器；process：可收养的进程树，见 daemon-spi 7.5），带不可收养原因 |
 | `service.run_as.approve/revoke`、`service.sandbox.approve/revoke` | admin-only | 写 / hold | 只改 ctl.db |
 | `service.redeliver` | link-only | 写 / click | 见 §4.4 的重投递 |
@@ -212,6 +222,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - `app/plan.Lifecycle`（`service.start/stop/restart/reload/enable/disable`，target 是服务名）：按登记的 `ref` 选后端，`Describe` 复核对象级能力（unit 不存在、masked、没有 ExecReload=），记 `spi.Inverse` 的撤销步骤（journal kind `plan.service.<action>`，载荷是 `spi.Ref`）后 `Act`；start/restart 后不是 running/starting 即失败。相位门槛只在 CTL 检查（计划发出时的快照），守护进程不重复。守护进程和 CTL 服务自己的 unit 由 `service.register` 的底线拒绝登记。
 - 观测：`spi.Backend.Observe(Ref)` 返回 `Observation`（Present、`Native.Systemd`：LoadState、LoadError、ActiveState、SubState、UnitFileState、FragmentPath、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus、CanReload；Artifact）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文。`app/observe` 用 `machine.SystemdPhase` 得出相位，把 `Describe` 的能力按相位收紧后放进 `state.service`；它每 `ProbeEvery` 探测一次各运行时，状态变化时发 `host.runtime_changed`。Backend 的写只有 `Act`，只由生命周期执行器调用。
 - Docker 后端（`host/docker`，Engine API over unix socket，配置 `runtimes.docker.socket`，默认 `/var/run/docker.sock`）：版本协商 T = max(1.41, MinAPIVersion)，T 高于引擎 ApiVersion 为 unreachable；四态 not_installed（无 socket 且 D-Bus 上没有 docker.service/docker.socket）、stopped（unit 在但都不活动）、unreachable（ping 失败、权限不足、引擎太旧）、ready，判断不看 PATH。`Watch` 订阅 `/events`（容器与守护进程事件，忽略 exec_* ），没有 socket 时用 inotify 等 socket 出现；订阅断开按退避重订，每次重订发一次 `runtime.object_changed`（主题是运行时）让 reconcile 补一轮。`Start`/`Stop` 经 D-Bus 启停 docker.service（plan 意图 `runtime.start`，撤销是停止，启动后必须重新探测为 ready）。`state.runtimes` 每次现探测（状态变化发 `host.runtime_changed`），`state.docker.inventory` 读镜像、网络与卷。
+- Kubernetes 后端（`host/kube`，REST API，不用 client-go、不跑 kubectl；配置 `runtimes.kube`：`kubeconfig` 缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的位置，`namespaces` 是允许名单（空 = 除 kube-system/kube-public/kube-node-lease 外全部），`allow_remote` 允许配置的 kubeconfig 指向非本机 API）：只用 current-context 一个集群；kubeconfig 必须属 root（或守护进程自己的账号）且组与其他人不可写，拒绝 exec/auth-provider 凭据程序、insecure-skip-tls-verify、proxy-url、tokenFile、basic auth 与非 https；服务器必须是 localhost、回环或本机网卡地址（不解析名字），除非 allow_remote。三态 not_installed（没有 kubeconfig）、unreachable（kubeconfig 被拒或 API 不答）、ready（版本）；没有 stopped（airctl 不管集群本身）。候选是允许名单内的 Deployment/StatefulSet/DaemonSet；Argo CD 跟踪注解或非 Helm 的 `app.kubernetes.io/managed-by` 标签标为 `observed`（只能登记，收养为 `AIR-UNSAFE`）。`Act`：start = 把副本数设回记录的 `Replicas`（至少 1），stop = 0，restart = 在 Pod 模板上打 `kubectl.kubernetes.io/restartedAt`；有 HPA 的工作负载不能 start/stop/scale，DaemonSet 不能 start/stop/scale；reload 与 enable 不支持。UID 不符时 `Observe` 在 `Replaced` 给出新 UID。日志按 Pod/容器读 `log?timestamps=true`，按时间合并，前缀 `pod[/container]`，游标是 RFC3339Nano 时间；`Stats` 汇总 metrics.k8s.io 的 Pod 用量（`cpu_rate` 纳核、内存），没有 metrics-server 为不支持。`Watch` 先列出取 resourceVersion，再开三类工作负载的 watch；收到 ERROR/410 Gone 或流结束就关闭通道，调用方重订并重新列出。
 
 ### 1.7 依赖规则
 
@@ -240,7 +251,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - **能力折叠**：`Capabilities.Ext` 是后端报告的每个扩展现在能否做、为什么，CTL 再折入记录的限制：登记（registered）的服务扩展写一律不可（读保留）；受管服务未安装时全部不可；受管容器的 `Replaces` 扩展不可（用 install/uninstall）。`PlanOnly` 的扩展不出现在能力里。
 - **受管容器**（`origin=managed`、`runtime=docker`）：契约写镜像、命令、普通环境变量（像密钥的名字一律 `AIR-UNSAFE`）、用户、端口、挂载（bind 的源相对服务目录，安装时创建；volume 是卷名），容器名就是服务名。`service install` = 一个计划 [`service.register`（建服务目录与 bind 目录）, `service.ext docker create`（要求镜像已在本机，带标签 `airctl.service=<名字>`，创建后启动）]；`service uninstall` = 只有 `service.ext docker remove`（final，保留卷、记录与目录）。已安装的受管容器改契约后要 uninstall 再 install。`service export` 把它渲染成 `docker run` 命令和 compose 文本，只读。
 - **Docker 的 enable/disable** 是重启策略：enable = `unless-stopped`，disable = `no`；记录里的 `Restart` 同步更新，不算漂移。撤销 disable 设回 `unless-stopped`（已知限制：原来是 `always` 时不还原成 `always`）。
-- **契约测试**：world `TestExtensionsMatchBackend` 检查后端 `docker.ObjectExtensions` 与契约的服务作用域 docker 扩展完全一致；`TestExtensionClasses` 检查每个生成操作的类别与确认方式、前缀通配与"final 必须独占计划"。
+- **Kubernetes 扩展**：`scale`（写，normal，可撤销：撤销设回原副本数；1–1000，0 用 stop；成功后 CTL 把记录的 `Replicas` 同步成新值，随计划的 `service.register` 送到守护进程登记）、`pods`、`related`（选中它的 Service 与指向这些 Service 的 Ingress）、`hpa`、`history`（ReplicaSet 或 ControllerRevision 的修订，新的在前）、`rollout.undo`（只限 Deployment，必须给出修订号，high/final：JSON patch 先 test UID 再替换 `/spec/template`，崩溃恢复按模板是否一致判断是否已生效）。面板 `kube.pods`、`kube.related`、`kube.hpa`、`kube.history`。
+- **契约测试**：world `TestExtensionsMatchBackend` 检查后端 `docker.ObjectExtensions`、`kube.ObjectExtensions` 与契约里各自运行时的服务作用域扩展完全一致；`TestExtensionClasses` 检查每个生成操作的类别与确认方式、前缀通配与"final 必须独占计划"。
 
 ---
 
@@ -348,6 +360,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `internal/host/fswatch` | host | `TreeWatcher`（维护浅层 watch 集、目录改名重挂）与 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，只 `readlinkat`，条目数/深度/时间预算） |
 | `internal/host/proc` | host | `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
 | `internal/host/docker` | host | Docker 后端（Engine API）：观测里带容器的挂载（bind 与 volume 的源路径） |
+| `internal/host/kube` | host | Kubernetes 后端（REST API）：观测里带副本、就绪数、镜像、Pod、HPA 与管理者 |
 | `internal/app/monitor` | 守护进程 L4.1 | 扫描、`monitor.items/scan/check`、后台循环 |
 | `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `monitor.findings` |
 
@@ -458,7 +471,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 | `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`service.enable/disable/start/stop`） |
 | `Settings`、`Notifier`、`Events` | 运行时设置、收件箱、CTL 业务事件 |
 
-`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份。运行态按相位比较（running 即在运行）。容器：同名下换成了别的对象（`replaced`）为 `container.id` 高风险 investigate；重启策略与记录不符为 `restart_policy` 中风险 investigate；期望 running 时 failed → start（中）、stopped → start（低）、degraded → 看健康、paused 等 → investigate；期望 stopped 而在运行 → stop（中）。registered 的容器动作仍只报告。
+`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份。运行态按相位比较（running 即在运行）。容器与工作负载：同名下换成了别的对象（`replaced`）为 `container.id`/`workload.id` 高风险 investigate；容器重启策略与记录不符为 `restart_policy` 中风险 investigate；在运行的工作负载副本数与记录不符（手工、HPA 或 GitOps 改的）为 `replicas` 中风险 investigate；期望 running 时 failed → start（中）、stopped → start（低）、degraded → 看健康、paused 等 → investigate；期望 stopped 而在运行 → stop（中）。registered 的容器动作仍只报告。
 
 ### 4.4 触发与节奏
 
@@ -863,6 +876,7 @@ airctl 自带的服务分两层管理：
 | `host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
 | `host/proc` | `spi.Processes`、`spi.Ports` |
 | `host/docker` | `spi.Backend`（docker，加 `Stats`、`Watcher`、`Starter`、`DockerInventory`），Engine API over unix socket（`primitive/unixhttp`） |
+| `host/kube` | `spi.Backend`（kube，加 `Stats`、`Watcher`、`Extension`），Kubernetes REST API over TLS（bearer token 或客户端证书）；不 import `execx` |
 | `host/journald` | `spi.Anchor`（exec_log 记录逐条写入 journald） |
 | `host/sshd`、`host/sshkeygen`、`host/packages` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages` |
 | `control/adapter/sqlite` | CTL 服务的全部仓库（ctl.db） |

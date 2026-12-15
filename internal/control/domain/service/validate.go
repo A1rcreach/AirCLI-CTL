@@ -52,6 +52,10 @@ func (s Spec) Validate(origin Origin) error {
 		if err := s.Runtime.Docker.validate(s.Name, origin); err != nil {
 			return err
 		}
+	case s.Runtime.Kube != nil:
+		if err := s.Runtime.Kube.validate(origin); err != nil {
+			return err
+		}
 	}
 	if err := s.Monitor.validate(); err != nil {
 		return err
@@ -69,12 +73,12 @@ var Origins = map[Origin]bool{OriginManaged: true, OriginAdopted: true, OriginRe
 func (r RuntimeSpec) validate() error {
 	switch r.Kind {
 	case RuntimeSystemd:
-		if r.Systemd == nil || r.Docker != nil {
+		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
 			return validate.Invalid("a systemd service has its systemd part only")
 		}
 		return nil
 	case RuntimeDocker:
-		if r.Docker == nil || r.Systemd != nil {
+		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
 			return validate.Invalid("a docker service has its docker part only")
 		}
 		if err := validate.ContainerName(r.Docker.Container); err != nil {
@@ -87,8 +91,13 @@ func (r RuntimeSpec) validate() error {
 			return nil
 		}
 		return validate.ContainerID(r.Docker.ID)
+	case RuntimeKube:
+		if r.Kube == nil || r.Systemd != nil || r.Docker != nil {
+			return validate.Invalid("a kube service has its kube part only")
+		}
+		return nil
 	}
-	return validate.Invalid("invalid runtime %q (systemd|docker)", r.Kind)
+	return validate.Invalid("invalid runtime %q (systemd|docker|kube)", r.Kind)
 }
 
 // validate checks a systemd service for origin (the matrix of

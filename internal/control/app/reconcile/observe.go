@@ -23,10 +23,10 @@ type subject struct {
 }
 
 // reconciled: installed managed/adopted services, adopted containers and
-// registrations. Prepared records (a managed service or container not
+// workloads, and registrations. Prepared records (a managed service or container not
 // installed) have no runtime state to converge yet.
 func reconciled(r dr.Record) bool {
-	return r.Origin == dr.OriginRegistered || r.Installed || r.Container != "" && r.Origin != dr.OriginManaged
+	return r.Origin == dr.OriginRegistered || r.Installed || r.Object != "" && r.Origin != dr.OriginManaged
 }
 
 // snapshot observes the named services (every reconciled one when names
@@ -113,6 +113,9 @@ func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
 	}
 	if d := ob.Native.Docker; d != nil {
 		o.Restart = d.Restart
+	}
+	if k := ob.Native.Kube; k != nil {
+		o.Replicas = k.Replicas
 	}
 	n := ob.Native.Systemd
 	if n == nil {

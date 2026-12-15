@@ -15,6 +15,7 @@ type RuntimeKind string
 const (
 	RuntimeSystemd RuntimeKind = "systemd"
 	RuntimeDocker  RuntimeKind = "docker"
+	RuntimeKube    RuntimeKind = "kube"
 )
 
 // Ref points at one service object in one runtime: a tagged variant,
@@ -23,6 +24,7 @@ type Ref struct {
 	Kind    RuntimeKind
 	Systemd *SystemdRef
 	Docker  *DockerRef
+	Kube    *KubeRef
 }
 
 // SystemdRef is a systemd unit.
@@ -49,6 +51,7 @@ type RuntimeStatus struct {
 type Native struct {
 	Systemd *SystemdNative
 	Docker  *DockerNative
+	Kube    *KubeNative
 }
 
 // SystemdNative is a unit as systemd reports it.
@@ -81,18 +84,21 @@ type Observation struct {
 }
 
 // Candidate is an object of a runtime that no service may yet name.
-// Blocked, when set, says why it cannot be adopted.
+// Blocked, when set, says why it cannot be adopted; Observed why it can
+// only be registered (a tool other than airctl keeps it converged).
 type Candidate struct {
-	Source  string // unit|container
-	Ref     Ref
-	Summary string
-	Blocked string
+	Source   string // unit|container|workload
+	Ref      Ref
+	Summary  string
+	Blocked  string
+	Observed string
 }
 
 // Candidate sources.
 const (
 	SourceUnit      = "unit"
 	SourceContainer = "container"
+	SourceWorkload  = "workload"
 )
 
 // LogQuery asks for log lines: those after Cursor (a follow), else those
@@ -169,9 +175,12 @@ type Capabilities struct {
 // Sample is a resource sample of an object: cumulative CPU time,
 // memory in use and its limit (0 = none), tasks, bytes read and written,
 // network bytes received and sent, and when it was taken (unix seconds).
-// A counter the runtime does not keep is -1.
+// A counter the runtime does not keep is -1. CPURate is the CPU in use
+// now in nanocores, for a runtime that reports a rate instead of a
+// counter (Kubernetes' metrics API; -1 = not reported).
 type Sample struct {
 	CPUNanos, MemBytes, MemLimit, Pids, IORead, IOWrite, NetRx, NetTx int64
+	CPURate                                                           int64
 	At                                                                int64
 }
 

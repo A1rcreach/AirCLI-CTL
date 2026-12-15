@@ -28,6 +28,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakeacme"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakekube"
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
@@ -55,6 +56,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
@@ -99,9 +101,13 @@ type World struct {
 	// listens there until StartDocker (the runtime is not_installed).
 	DockerSocket string
 	Docker       *fakedocker.Engine
-	Packages     *hostfake.Packages
-	Sshd         *hostfake.Sshd
-	App          *wiring.App
+	// Kubeconfig is the kubeconfig the daemon's kube backend reads;
+	// nothing is there until StartKube (the runtime is not_installed).
+	Kubeconfig string
+	Kube       *fakekube.Server
+	Packages   *hostfake.Packages
+	Sshd       *hostfake.Sshd
+	App        *wiring.App
 	// ACME is the fake ACME server (Options.ACME).
 	ACME *fakeacme.Server
 	// CTL is the control plane and CTLDB its database.
@@ -212,6 +218,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
 	w.DockerSocket = filepath.Join(dir, "docker.sock")
+	w.Kubeconfig = filepath.Join(dir, "kubeconfig")
 	w.Creds = &hostfake.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
@@ -248,7 +255,8 @@ func (w *World) start() {
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}},
-			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}}),
+			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}},
+			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
@@ -467,6 +475,19 @@ func (w *World) StartDocker(st fakedocker.State, o fakedocker.Options) *fakedock
 	w.Docker = e
 	w.T.Cleanup(func() { _ = e.Close() })
 	return e
+}
+
+// StartKube serves a fake Kubernetes API server with st, writing the
+// daemon's kubeconfig (closed at the test's end).
+func (w *World) StartKube(st fakekube.State) *fakekube.Server {
+	w.T.Helper()
+	s, err := fakekube.Serve(w.Kubeconfig, st)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	w.Kube = s
+	w.T.Cleanup(s.Close)
+	return s
 }
 
 // Stop stops the daemon (idempotent).

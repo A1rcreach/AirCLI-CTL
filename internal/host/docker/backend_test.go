@@ -384,7 +384,7 @@ func TestStats(t *testing.T) {
 	ctx := context.Background()
 	b, e, _ := serveEngine(t, fakedocker.Options{})
 	s, err := b.Stats(ctx, ref("web"))
-	want := spi.Sample{CPUNanos: 5e9, MemBytes: 48 << 20, MemLimit: 512 << 20, Pids: 3, IORead: 1 << 20, IOWrite: 2 << 20, NetRx: 1000, NetTx: 2000, At: 1700000000}
+	want := spi.Sample{CPUNanos: 5e9, MemBytes: 48 << 20, MemLimit: 512 << 20, Pids: 3, IORead: 1 << 20, IOWrite: 2 << 20, NetRx: 1000, NetTx: 2000, CPURate: -1, At: 1700000000}
 	if err != nil || s != want {
 		t.Fatalf("%+v %v", s, err)
 	}

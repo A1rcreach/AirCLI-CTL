@@ -188,6 +188,9 @@ func wireRef(s svc.Spec) api.RuntimeRef {
 	if d := s.Runtime.Docker; d != nil {
 		r.Docker = &api.DockerRef{Name: d.Container, ID: d.ID}
 	}
+	if k := s.Runtime.Kube; k != nil {
+		r.Kube = &api.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
+	}
 	return r
 }
 

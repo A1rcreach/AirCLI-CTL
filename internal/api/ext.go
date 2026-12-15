@@ -98,6 +98,16 @@ const (
 	ExtDockerImagePrune  = "image.prune"
 )
 
+// Kubernetes extension names.
+const (
+	ExtKubeScale    = "scale"
+	ExtKubePods     = "pods"
+	ExtKubeRelated  = "related"
+	ExtKubeHPA      = "hpa"
+	ExtKubeHistory  = "history"
+	ExtKubeRollback = "rollout.undo"
+)
+
 // Extensions is the complete set of extension operations.
 var Extensions = []ExtDescriptor{
 	extWrite[ExtServiceParams]("docker", ExtDockerPause, ExtScopeService, DangerNormal, UndoReversible),
@@ -117,6 +127,12 @@ var Extensions = []ExtDescriptor{
 	extWrite[ExtImageTagParams]("docker", ExtDockerImageTag, ExtScopeRuntime, DangerNormal, UndoReversible),
 	extWrite[ExtImageRemoveParams]("docker", ExtDockerImageRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
 	extWrite[Empty]("docker", ExtDockerImagePrune, ExtScopeRuntime, DangerHigh, UndoFinal),
+	extWrite[ExtKubeScaleParams]("kube", ExtKubeScale, ExtScopeService, DangerNormal, UndoReversible),
+	extRead[ExtServiceParams, ExtKubePodsResult]("kube", ExtKubePods, ExtScopeService, "kube.pods"),
+	extRead[ExtServiceParams, ExtKubeRelatedResult]("kube", ExtKubeRelated, ExtScopeService, "kube.related"),
+	extRead[ExtServiceParams, ExtKubeHPAResult]("kube", ExtKubeHPA, ExtScopeService, "kube.hpa"),
+	extRead[ExtServiceParams, ExtKubeHistoryResult]("kube", ExtKubeHistory, ExtScopeService, "kube.history"),
+	extWrite[ExtKubeRollbackParams]("kube", ExtKubeRollback, ExtScopeService, DangerHigh, UndoFinal),
 }
 
 // Panels is the complete set of runtime panels.
@@ -124,6 +140,10 @@ var Panels = []PanelDescriptor{
 	{ID: "docker.top", Runtime: "docker", Title: "panel.docker.top", Kind: "table", Read: ExtDockerTop},
 	{ID: "docker.logs", Runtime: "docker", Title: "panel.docker.logs", Kind: "logs", Read: ExtDockerLogsExport},
 	{ID: "docker.disk", Runtime: "docker", Title: "panel.docker.disk", Kind: "kv", Read: ExtDockerDF},
+	{ID: "kube.pods", Runtime: "kube", Title: "panel.kube.pods", Kind: "table", Read: ExtKubePods},
+	{ID: "kube.related", Runtime: "kube", Title: "panel.kube.related", Kind: "table", Read: ExtKubeRelated},
+	{ID: "kube.hpa", Runtime: "kube", Title: "panel.kube.hpa", Kind: "kv", Read: ExtKubeHPA},
+	{ID: "kube.history", Runtime: "kube", Title: "panel.kube.history", Kind: "table", Read: ExtKubeHistory},
 }
 
 // Extension returns the descriptor of runtime rt's extension name.
@@ -325,4 +345,67 @@ type ExtTaskResult struct {
 	State string   `json:"state"`
 	Log   []string `json:"log"`
 	Error string   `json:"error,omitempty"`
+}
+
+// ExtKubeScaleParams sets a Deployment's or StatefulSet's replicas (the
+// contract's replicas follow: a start restores them).
+type ExtKubeScaleParams struct {
+	Name     string `json:"name"`
+	Replicas int    `json:"replicas"`
+}
+
+// ExtKubeRollbackParams returns a Deployment to the pod template of
+// revision Revision (history lists them; kubectl rollout undo
+// --to-revision).
+type ExtKubeRollbackParams struct {
+	Name     string `json:"name"`
+	Revision int64  `json:"revision"`
+}
+
+// ExtKubePodsResult is the workload's pods.
+type ExtKubePodsResult struct {
+	Pods []KubePod `json:"pods"`
+}
+
+// ExtKubeRelatedResult is what belongs with the workload, by name, read
+// only: the Services selecting its pods, the Ingresses routing to those,
+// and the ConfigMaps and Secrets its pod template refers to (a Secret's
+// name only, never its data).
+type ExtKubeRelatedResult struct {
+	Services   []KubeRelated `json:"services"`
+	Ingresses  []KubeRelated `json:"ingresses"`
+	ConfigMaps []KubeRelated `json:"config_maps"`
+	Secrets    []KubeRelated `json:"secrets"`
+}
+
+// KubeRelated is one related resource: its name and a one-line detail
+// (a Service's type and ports, an Ingress's hosts and paths, where the
+// template uses a ConfigMap or Secret).
+type KubeRelated struct {
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
+// ExtKubeHPAResult is the HorizontalPodAutoscaler that sets the
+// workload's replicas (Name "" = none).
+type ExtKubeHPAResult struct {
+	Name    string `json:"name"`
+	Min     int    `json:"min"`
+	Max     int    `json:"max"`
+	Current int    `json:"current"`
+	Desired int    `json:"desired"`
+}
+
+// ExtKubeHistoryResult is the workload's revisions, newest first.
+type ExtKubeHistoryResult struct {
+	Revisions []KubeRevision `json:"revisions"`
+}
+
+// KubeRevision is one revision: its number, its images, when it was made
+// and whether it is the one running.
+type KubeRevision struct {
+	Revision int64    `json:"revision"`
+	Images   []string `json:"images"`
+	Created  string   `json:"created"`
+	Current  bool     `json:"current"`
 }

@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -44,6 +45,13 @@ func vitalsOf(o spi.Observation) vitals {
 			st += "/" + n.Health
 		}
 		return vitals{st, uint32(max(n.RestartCount, 0)), 0}
+	case o.Native.Kube != nil:
+		n := o.Native.Kube
+		restarts := 0
+		for _, p := range n.Pods {
+			restarts += p.Restarts
+		}
+		return vitals{fmt.Sprintf("%d/%d ready", n.Ready, n.Replicas), uint32(restarts), 0}
 	}
 	return vitals{}
 }

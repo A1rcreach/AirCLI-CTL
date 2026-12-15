@@ -91,7 +91,7 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 	for _, f := range fs {
 		names = append(names, f.s.rec.Name)
 		for _, a := range f.acts {
-			steps = append(steps, api.Step{Intent: intents[a], Target: f.s.rec.Name, Expect: f.s.rec.ContainerID})
+			steps = append(steps, api.Step{Intent: intents[a], Target: f.s.rec.Name, Expect: f.s.rec.Identity})
 		}
 	}
 	subject := "reconcile " + strings.Join(names, ",")

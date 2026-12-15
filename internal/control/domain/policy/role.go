@@ -117,6 +117,7 @@ var userFactoryOps = []string{
 	"runtime.list",
 	"service.builtin.list", "service.export", "service.list", "service.logs", "service.show", "service.stats", "service.status",
 	"service.ext.docker.logs.export", "service.ext.docker.top",
+	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
 	"sshd.show",
 	"system.events", "system.health", "system.status",
 	"user.list", "user.show",

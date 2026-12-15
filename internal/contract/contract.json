@@ -2295,6 +2295,120 @@
     "ref": "OpResult"
    }
   },
+  "service.ext.kube.history": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtKubeHistoryResult"
+   }
+  },
+  "service.ext.kube.hpa": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtKubeHPAResult"
+   }
+  },
+  "service.ext.kube.pods": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtKubePodsResult"
+   }
+  },
+  "service.ext.kube.related": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtKubeRelatedResult"
+   }
+  },
+  "service.ext.kube.rollout.undo": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtKubeRollbackParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.kube.scale": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtKubeScaleParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "service.install": {
    "class": "service-op",
    "effect": "write",
@@ -3856,6 +3970,56 @@
    "effect": "write",
    "danger": "normal",
    "undo": "reversible"
+  },
+  {
+   "op": "service.ext.kube.history",
+   "runtime": "kube",
+   "name": "history",
+   "scope": "service",
+   "effect": "read",
+   "panel": "kube.history"
+  },
+  {
+   "op": "service.ext.kube.hpa",
+   "runtime": "kube",
+   "name": "hpa",
+   "scope": "service",
+   "effect": "read",
+   "panel": "kube.hpa"
+  },
+  {
+   "op": "service.ext.kube.pods",
+   "runtime": "kube",
+   "name": "pods",
+   "scope": "service",
+   "effect": "read",
+   "panel": "kube.pods"
+  },
+  {
+   "op": "service.ext.kube.related",
+   "runtime": "kube",
+   "name": "related",
+   "scope": "service",
+   "effect": "read",
+   "panel": "kube.related"
+  },
+  {
+   "op": "service.ext.kube.rollout.undo",
+   "runtime": "kube",
+   "name": "rollout.undo",
+   "scope": "service",
+   "effect": "write",
+   "danger": "high",
+   "undo": "final"
+  },
+  {
+   "op": "service.ext.kube.scale",
+   "runtime": "kube",
+   "name": "scale",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible"
   }
  ],
  "panels": [
@@ -3879,6 +4043,34 @@
    "title": "panel.docker.top",
    "kind": "table",
    "read": "top"
+  },
+  {
+   "id": "kube.history",
+   "runtime": "kube",
+   "title": "panel.kube.history",
+   "kind": "table",
+   "read": "history"
+  },
+  {
+   "id": "kube.hpa",
+   "runtime": "kube",
+   "title": "panel.kube.hpa",
+   "kind": "kv",
+   "read": "hpa"
+  },
+  {
+   "id": "kube.pods",
+   "runtime": "kube",
+   "title": "panel.kube.pods",
+   "kind": "table",
+   "read": "pods"
+  },
+  {
+   "id": "kube.related",
+   "runtime": "kube",
+   "title": "panel.kube.related",
+   "kind": "table",
+   "read": "related"
   }
  ],
  "types": {
@@ -4583,6 +4775,13 @@
    },
    {
     "name": "blocked",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "observed",
     "type": {
      "kind": "string"
     },
@@ -6097,6 +6296,147 @@
     "optional": true
    }
   ],
+  "ExtKubeHPAResult": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "min",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ExtKubeHistoryResult": [
+   {
+    "name": "revisions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubeRevision"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ExtKubePodsResult": [
+   {
+    "name": "pods",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubePod"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ExtKubeRelatedResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubeRelated"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "ingresses",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubeRelated"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "config_maps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubeRelated"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "secrets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubeRelated"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ExtKubeRollbackParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ExtKubeScaleParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "replicas",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "ExtLogsExportResult": [
    {
     "name": "text",
@@ -6642,6 +6982,318 @@
       "kind": "ref",
       "ref": "JWK"
      }
+    },
+    "optional": false
+   }
+  ],
+  "KubeNative": [
+   {
+    "name": "uid",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "namespace",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "replicas",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ready",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "available",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "images",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "selector",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "pods",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "KubePod"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "hpa",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "managed_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "helm",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "KubePod": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ip",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ready",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "waiting",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "started_at",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "KubeRef": [
+   {
+    "name": "namespace",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "replicas",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "KubeRelated": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "KubeRevision": [
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "images",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "created",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "KubeSpec": [
+   {
+    "name": "namespace",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "replicas",
+    "type": {
+     "kind": "integer"
     },
     "optional": false
    }
@@ -9027,6 +9679,14 @@
      "ref": "DockerRef"
     },
     "optional": true
+   },
+   {
+    "name": "kube",
+    "type": {
+     "kind": "ref",
+     "ref": "KubeRef"
+    },
+    "optional": true
    }
   ],
   "RuntimeSpec": [
@@ -9050,6 +9710,14 @@
     "type": {
      "kind": "ref",
      "ref": "DockerSpec"
+    },
+    "optional": true
+   },
+   {
+    "name": "kube",
+    "type": {
+     "kind": "ref",
+     "ref": "KubeSpec"
     },
     "optional": true
    }
@@ -9313,6 +9981,13 @@
    },
    {
     "name": "net_tx",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu_rate",
     "type": {
      "kind": "integer"
     },
@@ -10027,6 +10702,14 @@
     "type": {
      "kind": "ref",
      "ref": "DockerNative"
+    },
+    "optional": true
+   },
+   {
+    "name": "kube",
+    "type": {
+     "kind": "ref",
+     "ref": "KubeNative"
     },
     "optional": true
    }

@@ -57,6 +57,19 @@ type Config struct {
 // is reached.
 type RuntimesConfig struct {
 	Docker DockerRuntimeConfig `json:"docker"`
+	Kube   KubeRuntimeConfig   `json:"kube"`
+}
+
+// KubeRuntimeConfig is how the daemon reaches its Kubernetes cluster:
+// the administrator's kubeconfig ("" = the first of the distributions'
+// places that exists: k3s, RKE2, k0s, MicroK8s, kubeadm), the namespaces
+// whose workloads can be services (empty = all but kube-system,
+// kube-public and kube-node-lease) and whether the configured kubeconfig
+// may name a cluster on another machine (default: only this one).
+type KubeRuntimeConfig struct {
+	Kubeconfig  string   `json:"kubeconfig,omitempty"`
+	Namespaces  []string `json:"namespaces,omitempty"`
+	AllowRemote bool     `json:"allow_remote,omitempty"`
 }
 
 // DockerRuntimeConfig is where the Docker engine's API listens (rootful
@@ -172,6 +185,14 @@ func (c Config) Validate() error {
 	for field, p := range map[string]string{"root": c.Root, "unit_dir": c.UnitDir, "sshd_config_dir": c.SshdConfig,
 		"sshd": c.SshdBinary, "apt_get": c.AptGet, "socket": c.Socket, "runtimes.docker.socket": c.Runtimes.Docker.Socket} {
 		bad(field, validate.AbsPath(p))
+	}
+	if k := c.Runtimes.Kube; k.Kubeconfig != "" {
+		bad("runtimes.kube.kubeconfig", validate.AbsPath(k.Kubeconfig))
+	} else if k.AllowRemote {
+		bad("runtimes.kube.allow_remote", fmt.Errorf("a remote cluster needs runtimes.kube.kubeconfig naming its kubeconfig"))
+	}
+	for _, ns := range c.Runtimes.Kube.Namespaces {
+		bad("runtimes.kube.namespaces", validate.KubeName(ns, "namespace"))
 	}
 	bad("ops_user", validate.UserName(c.OpsUser, "ops_user"))
 	bad("ops_group", validate.UserName(c.OpsGroup, "ops_group"))

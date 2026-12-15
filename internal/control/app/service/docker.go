@@ -138,10 +138,14 @@ func cloneDocker(d *svc.DockerSpec) *svc.DockerSpec {
 	return &c
 }
 
-// sameContainer is why an update may not change the container ("" =
-// it may): the container a registration or adoption is stays as
-// recorded; a managed one keeps its name and the ID its install bound.
-func sameContainer(rec svc.Record, s *svc.Spec) string {
+// sameObject is why an update may not change the runtime object ("" =
+// it may): the container or workload a registration or adoption is
+// stays as recorded (a workload's replicas change by scale only); a
+// managed container keeps its name and the ID its install bound.
+func sameObject(rec svc.Record, s *svc.Spec) string {
+	if old, k := rec.Spec.Runtime.Kube, s.Runtime.Kube; old != nil && k != nil && *k != *old {
+		return "service " + s.Name + " is workload " + old.Namespace + "/" + old.Kind + "/" + old.Name + "; the workload cannot change (scale sets its replicas; adopt it again after it was created anew)"
+	}
 	old, d := rec.Spec.Runtime.Docker, s.Runtime.Docker
 	if old == nil || d == nil {
 		return ""

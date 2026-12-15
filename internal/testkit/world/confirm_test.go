@@ -23,7 +23,7 @@ var highRisk = []string{
 	"policy.role.delete", "policy.role.edit", "policy.role.reset", "policy.role.rollback",
 	"runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove",
 	"secret.delete", "secret.prune",
-	"service.delete", "service.ext.docker.purge",
+	"service.delete", "service.ext.docker.purge", "service.ext.kube.rollout.undo",
 	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",
 	"setting.policy.clear", "setting.policy.set", "setting.system.set",
 	"sshd.set", "sshkey.revoke", "system.ctl.rekey", "system.ctl.restart",

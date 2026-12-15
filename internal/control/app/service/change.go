@@ -134,6 +134,9 @@ func wireRef(s svc.Spec) api.RuntimeRef {
 	if s.Runtime.Systemd != nil {
 		r.Systemd = &api.SystemdRef{Unit: s.Runtime.Systemd.Unit.Name}
 	}
+	if d := s.Runtime.Docker; d != nil {
+		r.Docker = &api.DockerRef{Name: d.Container, ID: d.ID}
+	}
 	return r
 }
 
@@ -145,9 +148,9 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 	}
 	s := rec.Spec
 	reg := api.ServiceRegistration{Kind: s.Kind, Origin: string(rec.Origin), Ref: wireRef(s), Installed: rec.Installed,
-		Revision: rec.Revision, RunUser: s.Runtime.Systemd.Run.User, RunGroup: s.Runtime.Systemd.Run.Group,
+		Revision: rec.Revision, RunUser: s.RunAs().User, RunGroup: s.RunAs().Group,
 		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
-			Containers: nonNil(s.Monitor.Containers), ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
+			ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
 		Dirs: []string{}}
 	if rec.Origin != svc.OriginRegistered {
 		reg.Program = svc.BinaryPath(h.Root, s)

@@ -57,10 +57,13 @@ type Module struct {
 	Watcher  spi.TreeWatcher
 	Scanner  spi.TreeScanner
 	Procs    spi.Processes
-	Mounts   spi.ContainerMounts
-	Units    spi.UnitObserver
-	Log      *slog.Logger
-	Limits   spi.ScanLimits
+	// Units lists the host's units (those naming paths below the root).
+	Units spi.UnitObserver
+	// Observers read a service's object (its unit's state, a
+	// container's state and mounts).
+	Observers spi.Observers
+	Log       *slog.Logger
+	Limits    spi.ScanLimits
 	// Every is the full-scan period; Debounce delays an incremental scan
 	// after tree events.
 	Every    time.Duration

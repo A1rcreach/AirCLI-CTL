@@ -12,8 +12,9 @@ import (
 // Backend checks the promises every runtime backend keeps for each of
 // refs: Describe names every action and read with a reason for each
 // refusal; a read it calls possible has its interface (stats: spi.Stats)
-// and one it refuses answers fault.Unsupported there; Observe of an
-// object that is not there is no error, only Present false.
+// and one it refuses answers fault.Unsupported there (or fault.NotFound
+// for an object that is not there); Observe of an object that is not
+// there is no error, only Present false.
 func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 	t.Helper()
 	ctx := context.Background()
@@ -50,7 +51,7 @@ func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 		case c.Read[spi.ReadStats].OK && !isStats:
 			t.Errorf("%+v: stats described possible without spi.Stats", r)
 		case !c.Read[spi.ReadStats].OK && isStats:
-			if _, err := st.Stats(ctx, r); !errors.Is(err, fault.Unsupported) {
+			if _, err := st.Stats(ctx, r); !errors.Is(err, fault.Unsupported) && !(!o.Present && errors.Is(err, fault.NotFound)) {
 				t.Errorf("%+v: stats refused by describe, Stats answers %v", r, err)
 			}
 		}

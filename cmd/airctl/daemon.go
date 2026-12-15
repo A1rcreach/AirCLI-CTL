@@ -99,29 +99,27 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	proc := proc.New("")
-	dock := &docker.CLI{Binary: "/usr/bin/docker"}
 	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen,
 		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
+		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, Units: units, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, PrivilegedServices: cfg.PrivilegedServices, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends, UnitFiles: unitFiles,
-		Accounts:   &passwd.System{},
-		Dropped:    &useras.Dropper{Self: "/proc/self/exe"},
-		KeyGen:     &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
-		Ports:      proc,
-		Procs:      proc,
-		Containers: dock,
-		Mounts:     dock,
-		Watcher:    fswatch.Watcher{},
-		Scanner:    fswatch.Scanner{},
-		Packages:   &packages.Query{Binary: "/usr/bin/dpkg-query"},
-		Sink:       &journald.Sink{},
-		Sshd:       &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
-		SshUnit:    cfg.SshUnit, AptGet: cfg.AptGet,
+		Accounts: &passwd.System{},
+		Dropped:  &useras.Dropper{Self: "/proc/self/exe"},
+		KeyGen:   &sshkeygen.SSHKeygen{Binary: "/usr/bin/ssh-keygen"},
+		Ports:    proc,
+		Procs:    proc,
+		Watcher:  fswatch.Watcher{},
+		Scanner:  fswatch.Scanner{},
+		Packages: &packages.Query{Binary: "/usr/bin/dpkg-query"},
+		Sink:     &journald.Sink{},
+		Sshd:     &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
+		SshUnit:  cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds: creds, CTLUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),

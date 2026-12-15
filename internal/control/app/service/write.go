@@ -68,23 +68,40 @@ func (m *Module) unitFree(ctx context.Context, unit string) error {
 	return nil
 }
 
-// unitUnclaimed refuses a unit already bound to another service record.
-func (m *Module) unitUnclaimed(ctx context.Context, unit, self string) error {
-	if unit == "" {
-		return nil
-	}
+// unclaimed refuses a runtime object (a unit, a container) already bound
+// to another service record.
+func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string) error {
+	key := refKey(ref)
 	return m.Store.Read(ctx, func(tx Repo) error {
 		all, err := tx.ListServices()
 		if err != nil {
 			return err
 		}
 		for _, r := range all {
-			if r.UnitName() == unit && r.Name() != self {
-				return fault.New(fault.Conflict, "unit %s already belongs to service %s", unit, r.Name())
+			if refKey(wireRef(r.Spec)) == key && r.Name() != self {
+				return fault.New(fault.Conflict, "%s already belongs to service %s", refLabel(ref), r.Name())
 			}
 		}
 		return nil
 	})
+}
+
+// containerID is the ID of the container named name, as the daemon's
+// candidates report it.
+func (m *Module) containerID(ctx context.Context, name string) (string, error) {
+	if err := validate.ContainerName(name); err != nil {
+		return "", err
+	}
+	all, err := m.Machine.Candidates(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, x := range all.Candidates {
+		if x.Ref.Docker != nil && x.Ref.Docker.Name == name {
+			return x.Ref.Docker.ID, nil
+		}
+	}
+	return "", fault.New(fault.NotFound, "no container named %s (is the docker runtime ready? see runtime list)", name)
 }
 
 func (m *Module) create(c *module.Call) (any, error) {
@@ -245,15 +262,25 @@ func (m *Module) register(c *module.Call) (any, error) {
 		return nil, err
 	}
 	s := svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
-		Monitor: svc.MonitorScope{Paths: p.Paths, Ports: p.Ports, Containers: p.Containers, ExternalDeps: p.ExternalDeps}}
+		Monitor: svc.MonitorScope{Paths: p.Paths, Ports: p.Ports, ExternalDeps: p.ExternalDeps}}
 	if p.Ref.Systemd != nil {
 		s.Runtime.Systemd = &svc.SystemdSpec{Run: svc.RunIdentity{User: p.Run.User, Group: p.Run.Group}, Unit: svc.UnitConfig{Name: p.Ref.Systemd.Unit}}
+	}
+	if d := p.Ref.Docker; d != nil {
+		if p.Run != (api.RunIdentity{}) {
+			return nil, fault.New(fault.Invalid, "a container declares no run identity (its image decides)")
+		}
+		id, err := m.containerID(c.Ctx, d.Name)
+		if err != nil {
+			return nil, err
+		}
+		s.Runtime.Docker = &svc.DockerSpec{Container: d.Name, ID: id}
 	}
 	s.Normalize(svc.OriginRegistered, ops)
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
 	}
-	if err := m.unitUnclaimed(c.Ctx, s.UnitName(), p.Name); err != nil {
+	if err := m.unclaimed(c.Ctx, wireRef(s), p.Name); err != nil {
 		return nil, err
 	}
 	rec := svc.Record{Spec: s, Origin: svc.OriginRegistered, Note: p.Note}
@@ -316,7 +343,7 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 	if why := cands.Candidates[i].Blocked; why != "" {
 		return nil, fault.New(fault.Unsafe, "unit %s cannot be adopted: %s", unit, why)
 	}
-	if err := m.unitUnclaimed(c.Ctx, unit, p.Name); err != nil {
+	if err := m.unclaimed(c.Ctx, p.Ref, p.Name); err != nil {
 		return nil, err
 	}
 	next := rec

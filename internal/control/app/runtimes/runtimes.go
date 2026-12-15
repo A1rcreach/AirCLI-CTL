@@ -1,0 +1,91 @@
+// Package runtimes is the CTL service's runtime module: which service
+// runtimes the machine has and how available each is (runtime.list),
+// starting an installed but stopped engine through a plan
+// (runtime.start), and the Docker engine's inventory beside containers
+// (runtime.docker.inventory). The daemon owns the facts (state.host,
+// state.docker.inventory) and the action (plan step runtime.start).
+package runtimes
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+)
+
+// Machine reads what the daemon has.
+type Machine interface {
+	Runtimes(ctx context.Context) (api.RuntimeListResult, error)
+	DockerInventory(ctx context.Context) (api.DockerInventory, error)
+}
+
+// Plans sends the request's plan (control/app/machine.Planner).
+type Plans interface {
+	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
+}
+
+// Events publishes business events after a change committed.
+type Events interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// Module is the runtime module of the control plane.
+type Module struct {
+	Machine Machine
+	Planner Plans
+	Events  Events
+}
+
+// Name is the module name.
+func (m *Module) Name() string { return "runtime" }
+
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	sys := module.SystemResource
+	return []module.OpDef{
+		{Op: api.OpRuntimeList, Class: policy.PublicRead, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpRuntimeStart, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: sys, Handler: m.start},
+		{Op: api.OpRuntimeDockerInventory, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
+	}
+}
+
+func (m *Module) list(c *module.Call) (any, error) { return m.Machine.Runtimes(c.Ctx) }
+
+// start starts a stopped runtime: only "stopped" can be started (ready
+// has nothing to do, not_installed and unreachable are not airctl's to
+// fix).
+func (m *Module) start(c *module.Call) (any, error) {
+	p := c.Params.(*api.RuntimeStartParams)
+	rs, err := m.Machine.Runtimes(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := rs.Runtimes[p.Runtime]
+	if !ok {
+		return nil, api.Errorf(api.CodeNotFound, "runtime %q: the daemon has no such runtime", p.Runtime)
+	}
+	if st.State != "stopped" {
+		return nil, api.Errorf(api.CodeConflict, "runtime %s is %s%s: only a stopped runtime can be started", p.Runtime, st.State, reason(st))
+	}
+	ps, err := m.Planner.Apply(c, "runtime:"+p.Runtime, 0, api.Step{Intent: api.IntentRuntimeStart, Target: p.Runtime})
+	if err != nil {
+		return nil, err
+	}
+	if m.Events != nil {
+		m.Events.Publish(c.Ctx, api.EventRuntimeStarted, p.Runtime, "")
+	}
+	return api.OpResult{OpID: ps.OpID, Message: p.Runtime + " started"}, nil
+}
+
+func reason(st api.RuntimeStatus) string {
+	if st.Reason == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (%s)", st.Reason)
+}
+
+func (m *Module) dockerInventory(c *module.Call) (any, error) {
+	return m.Machine.DockerInventory(c.Ctx)
+}

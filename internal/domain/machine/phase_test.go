@@ -54,3 +54,28 @@ func TestPhaseAllows(t *testing.T) {
 		t.Error("unknown action allowed")
 	}
 }
+
+func TestDockerPhase(t *testing.T) {
+	for _, c := range []struct {
+		in     DockerState
+		phase  Phase
+		reason string
+	}{
+		{DockerState{Status: "created"}, PhaseStopped, "created, never started"},
+		{DockerState{Status: "running"}, PhaseRunning, ""},
+		{DockerState{Status: "running", Health: "healthy"}, PhaseRunning, ""},
+		{DockerState{Status: "running", Health: "starting"}, PhaseStarting, "health check starting"},
+		{DockerState{Status: "running", Health: "unhealthy"}, PhaseDegraded, "health check failing"},
+		{DockerState{Status: "paused"}, PhasePaused, ""},
+		{DockerState{Status: "restarting"}, PhaseStarting, "restarting (restart policy)"},
+		{DockerState{Status: "removing"}, PhaseStopping, "being removed"},
+		{DockerState{Status: "exited"}, PhaseStopped, ""},
+		{DockerState{Status: "exited", ExitCode: 137}, PhaseFailed, "exited with code 137"},
+		{DockerState{Status: "dead"}, PhaseFailed, "dead (the engine could not remove or stop it)"},
+		{DockerState{Status: "weird"}, PhaseUnknown, "unknown container state weird"},
+	} {
+		if p, r := DockerPhase(c.in); p != c.phase || r != c.reason {
+			t.Errorf("%+v: %s %q, want %s %q", c.in, p, r, c.phase, c.reason)
+		}
+	}
+}

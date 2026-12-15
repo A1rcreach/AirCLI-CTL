@@ -1649,6 +1649,63 @@
     "ref": "ReconcileStatusResult"
    }
   },
+  "runtime.docker.inventory": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DockerInventory"
+   }
+  },
+  "runtime.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "RuntimeListResult"
+   }
+  },
+  "runtime.start": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "RuntimeStartParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "secret.delete": {
    "class": "admin-only",
    "effect": "write",
@@ -2697,6 +2754,25 @@
     "ref": "CandidatesResult"
    }
   },
+  "state.docker.inventory": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DockerInventory"
+   }
+  },
   "state.host": {
    "class": "link-only",
    "effect": "read",
@@ -2752,6 +2828,25 @@
    "result": {
     "kind": "ref",
     "ref": "OwnedResult"
+   }
+  },
+  "state.runtimes": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "RuntimeListResult"
    }
   },
   "state.service": {
@@ -4593,6 +4688,340 @@
    },
    {
     "name": "policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DockerImage": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "tags",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "DockerInventory": [
+   {
+    "name": "images",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerImage"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "networks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerNetwork"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "volumes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerVolume"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DockerMount": [
+   {
+    "name": "type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "destination",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rw",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "DockerNative": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "exit_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "oom_killed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "started_at",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerPort"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerMount"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "networks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DockerNetwork": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "driver",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DockerPort": [
+   {
+    "name": "container_port",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "proto",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_ip",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_port",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "DockerRef": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DockerSpec": [
+   {
+    "name": "container",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DockerVolume": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "driver",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "mountpoint",
     "type": {
      "kind": "string"
     },
@@ -7415,6 +7844,19 @@
     "optional": false
    }
   ],
+  "RuntimeListResult": [
+   {
+    "name": "runtimes",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "RuntimeStatus"
+     }
+    },
+    "optional": false
+   }
+  ],
   "RuntimeRef": [
    {
     "name": "kind",
@@ -7428,6 +7870,14 @@
     "type": {
      "kind": "ref",
      "ref": "SystemdRef"
+    },
+    "optional": true
+   },
+   {
+    "name": "docker",
+    "type": {
+     "kind": "ref",
+     "ref": "DockerRef"
     },
     "optional": true
    }
@@ -7447,6 +7897,23 @@
      "ref": "SystemdSpec"
     },
     "optional": true
+   },
+   {
+    "name": "docker",
+    "type": {
+     "kind": "ref",
+     "ref": "DockerSpec"
+    },
+    "optional": true
+   }
+  ],
+  "RuntimeStartParams": [
+   {
+    "name": "runtime",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "RuntimeStatus": [
@@ -8304,16 +8771,6 @@
     "optional": false
    },
    {
-    "name": "containers",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
     "name": "external_deps",
     "type": {
      "kind": "array",
@@ -8330,6 +8787,14 @@
     "type": {
      "kind": "ref",
      "ref": "SystemdNative"
+    },
+    "optional": true
+   },
+   {
+    "name": "docker",
+    "type": {
+     "kind": "ref",
+     "ref": "DockerNative"
     },
     "optional": true
    }
@@ -8545,16 +9010,6 @@
    },
    {
     "name": "paths",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "containers",
     "type": {
      "kind": "array",
      "elem": {
@@ -9542,17 +9997,6 @@
      "kind": "string"
     },
     "optional": true
-   },
-   {
-    "name": "runtimes",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "ref",
-      "ref": "RuntimeStatus"
-     }
-    },
-    "optional": false
    }
   ],
   "StateLogsParams": [
@@ -9623,16 +10067,6 @@
      "elem": {
       "kind": "ref",
       "ref": "ListenerFact"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "containers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "boolean"
      }
     },
     "optional": false

@@ -1,12 +1,10 @@
 package caddy
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -166,17 +166,12 @@ func (r *Runtime) Command(n uint64) (Child, error) {
 // listeners at once, finishes the open connections within the grace
 // period and exits.
 func (r *Runtime) Drain(ctx context.Context, g port.GatewayGeneration) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/stop", nil)
-	if err != nil {
-		return err
-	}
-	res, err := r.client(g.Admin).Do(req)
+	res, err := r.client(g.Admin).Do(ctx, http.MethodPost, "/stop", "", nil)
 	if err != nil {
 		return fault.New(fault.Unit, "caddy admin /stop: %v", err)
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fault.New(fault.Unit, "caddy admin /stop: %s", res.Status)
+	if res.Status != http.StatusOK {
+		return fault.New(fault.Unit, "caddy admin /stop: %d", res.Status)
 	}
 	return nil
 }
@@ -312,31 +307,23 @@ func (r *Runtime) timeout() time.Duration {
 	return 5 * time.Second
 }
 
-func (r *Runtime) client(admin string) *http.Client {
-	return &http.Client{Timeout: r.timeout(), Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", admin)
-	}}}
+func (r *Runtime) client(admin string) unixhttp.Client {
+	return unixhttp.Client{Socket: admin, Timeout: r.timeout(), Limit: 4 << 20}
 }
 
 // post sends a Caddyfile to an admin endpoint and returns the answer.
 func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost"+endpoint, bytes.NewReader(conf))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "text/caddyfile")
-	res, err := r.client(admin).Do(req)
+	res, err := r.client(admin).Do(ctx, http.MethodPost, endpoint, "text/caddyfile", conf)
 	if err != nil {
 		return nil, fault.New(fault.Unit, "caddy admin %s: %v", endpoint, err)
 	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if res.StatusCode != http.StatusOK {
+	body := res.Body
+	if res.Status != http.StatusOK {
 		kind := fault.Unit
-		if endpoint == "/adapt" && res.StatusCode == http.StatusBadRequest {
+		if endpoint == "/adapt" && res.Status == http.StatusBadRequest {
 			kind = fault.Invalid
 		}
-		return nil, fault.New(kind, "caddy admin %s: %s %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
+		return nil, fault.New(kind, "caddy admin %s: %d %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
 	}
 	return body, nil
 }
@@ -372,20 +359,14 @@ func (r *Runtime) Load(ctx context.Context, g port.GatewayGeneration, c gateway.
 
 // running reads the running configuration (GET /config/).
 func (r *Runtime) running(ctx context.Context, g port.GatewayGeneration) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/config/", nil)
-	if err != nil {
-		return "", err
-	}
-	res, err := r.client(g.Admin).Do(req)
+	res, err := r.client(g.Admin).Do(ctx, http.MethodGet, "/config/", "", nil)
 	if err != nil {
 		return "", fault.New(fault.Unit, "caddy admin /config/: %v", err)
 	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-	if res.StatusCode != http.StatusOK {
-		return "", fault.New(fault.Unit, "caddy admin /config/: %s", res.Status)
+	if res.Status != http.StatusOK {
+		return "", fault.New(fault.Unit, "caddy admin /config/: %d", res.Status)
 	}
-	return string(b), err
+	return string(res.Body), nil
 }
 
 // Verify checks, for every site with a certificate, that g's running

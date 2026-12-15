@@ -189,12 +189,9 @@ func (s *Store) Verify(ctx context.Context, unit, fragment string, dropIn []byte
 	return nil
 }
 
-// MaxLogLines bounds one journal read.
-const MaxLogLines = 2000
-
 // Logs reads the unit's journal as JSON: the last q.Tail entries, the
 // entries since q.Since, or the entries after q.Cursor. The chunk is cut
-// at MaxLogLines or q.MaxBytes; its Cursor is the last delivered entry's,
+// at q.MaxLines or q.MaxBytes; its Cursor is the last delivered entry's,
 // so the next read goes on from there.
 func (s *Store) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogChunk, error) {
 	if err := validate.UnitName(unit); err != nil {
@@ -210,7 +207,7 @@ func (s *Store) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogC
 	case q.Since > 0:
 		argv = append(argv, "--since=@"+strconv.FormatInt(q.Since, 10))
 	default:
-		argv = append(argv, "-n", strconv.Itoa(min(max(q.Tail, 1), MaxLogLines)))
+		argv = append(argv, "-n", strconv.Itoa(min(max(q.Tail, 1), q.MaxLines)))
 	}
 	res, err := execx.Run(ctx, argv, execx.Options{Timeout: time.Minute})
 	if err != nil && len(res.Stdout) == 0 {
@@ -233,7 +230,7 @@ func (s *Store) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogC
 			line.At = us / 1_000_000
 		}
 		size += len(line.Text)
-		if len(out.Lines) == MaxLogLines || (q.MaxBytes > 0 && size > q.MaxBytes) {
+		if len(out.Lines) == q.MaxLines || size > q.MaxBytes {
 			out.Cut = true
 			break
 		}

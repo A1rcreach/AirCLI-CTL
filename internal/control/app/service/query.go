@@ -172,7 +172,7 @@ func expected(rec svc.Record, h api.StateHostResult, o api.ServiceObservation) a
 			e.ExecStart = svc.LaunchArgv(h.Root, h.CredExec, rec.Spec)
 		}
 	}
-	if rec.Spec.Runtime.Systemd.Run.User != "" && o.Name != "" {
+	if rec.Spec.RunAs().User != "" && o.Name != "" {
 		e.UID, e.GID = o.RunUID, o.RunGID
 	}
 	return e
@@ -232,10 +232,24 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 	return out, nil
 }
 
-// refKey identifies a runtime object.
+// refKey identifies a runtime object (a container by its ID).
 func refKey(r api.RuntimeRef) string {
-	if r.Systemd != nil {
+	switch {
+	case r.Systemd != nil:
 		return r.Kind + "/" + r.Systemd.Unit
+	case r.Docker != nil:
+		return r.Kind + "/" + r.Docker.ID
+	}
+	return r.Kind
+}
+
+// refLabel names a runtime object for a message.
+func refLabel(r api.RuntimeRef) string {
+	switch {
+	case r.Systemd != nil:
+		return "unit " + r.Systemd.Unit
+	case r.Docker != nil:
+		return "container " + r.Docker.Name
 	}
 	return r.Kind
 }

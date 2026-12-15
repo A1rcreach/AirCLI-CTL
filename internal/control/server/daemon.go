@@ -267,6 +267,19 @@ func (d *Daemon) Candidates(context.Context) (api.CandidatesResult, error) {
 	return out, d.own(api.OpStateCandidates, api.Empty{}, &out)
 }
 
+// Runtimes probes every runtime's availability (state.runtimes).
+func (d *Daemon) Runtimes(context.Context) (api.RuntimeListResult, error) {
+	var out api.RuntimeListResult
+	return out, d.own(api.OpStateRuntimes, api.Empty{}, &out)
+}
+
+// DockerInventory lists the Docker engine's images, networks and
+// volumes (state.docker.inventory).
+func (d *Daemon) DockerInventory(context.Context) (api.DockerInventory, error) {
+	var out api.DockerInventory
+	return out, d.own(api.OpStateDockerInventory, api.Empty{}, &out)
+}
+
 // Host reads the machine layout once (state.host).
 func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	d.mu.Lock()

@@ -37,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
 )
 
 // TLSAddr and HTTPAddr are the harness's public listeners (the https
@@ -367,26 +369,17 @@ func Run(config, version string) error {
 	return nil
 }
 
-// client talks HTTP to the admin API on socket.
-func client(socket string) *http.Client {
-	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}}
-}
-
 // Running reads the running configuration through the admin API (GET
 // /config/), as with the real caddy.
 func Running(socket string) (string, error) {
-	resp, err := client(socket).Get("http://caddy/config/")
+	res, err := unixhttp.Client{Socket: socket, Limit: 1 << 20}.Do(context.Background(), http.MethodGet, "/config/", "", nil)
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GET /config/: %s", resp.Status)
+	if res.Status != http.StatusOK {
+		return "", fmt.Errorf("GET /config/: %d", res.Status)
 	}
-	return string(b), err
+	return string(res.Body), nil
 }
 
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {

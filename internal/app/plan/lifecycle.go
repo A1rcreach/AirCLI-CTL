@@ -97,11 +97,8 @@ func (l *Lifecycle) started(ctx context.Context, b spi.Backend, ref spi.Ref, nam
 	if err != nil {
 		return err
 	}
-	if n := ob.Native.Systemd; n != nil {
-		ph, why := machine.SystemdPhase(machine.SystemdState{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState})
-		if ph != machine.PhaseRunning && ph != machine.PhaseStarting {
-			return fault.New(fault.Unit, "service %s is %s after start (%s/%s) %s", name, ph, n.ActiveState, n.SubState, why)
-		}
+	if ph, why := module.Phase(ob); ph != machine.PhaseRunning && ph != machine.PhaseStarting {
+		return fault.New(fault.Unit, "service %s is %s after start %s", name, ph, why)
 	}
 	return nil
 }

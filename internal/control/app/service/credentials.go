@@ -177,7 +177,7 @@ func (m *Module) dequeue(ctx context.Context, r port.Redelivery) error {
 }
 
 func references(s svc.Spec, secret string) bool {
-	for _, c := range s.Runtime.Systemd.Credentials {
+	for _, c := range s.Credentials() {
 		if ref, err := secretref.Parse(c.Ref); err == nil && ref.Name == secret {
 			return true
 		}

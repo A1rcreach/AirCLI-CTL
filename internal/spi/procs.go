@@ -1,9 +1,5 @@
 package spi
 
-import (
-	"context"
-)
-
 // Ports lists listening TCP ports.
 type Ports interface {
 	Listening() ([]int, error)
@@ -36,11 +32,6 @@ type Processes interface {
 	// Paths reports a process's exe, cwd and fd targets (readlink only;
 	// nothing is opened).
 	Paths(pid uint32) ([]ProcessPath, error)
-}
-
-// Containers reports docker container states.
-type Containers interface {
-	Running(ctx context.Context) (map[string]bool, error)
 }
 
 // PathSource is where a process path was read.

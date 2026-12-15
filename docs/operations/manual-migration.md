@@ -41,7 +41,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K`（先显示将记录的契约再确认；`--dry-run` 只显示）再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
 | 有运行身份 / 沙箱例外的服务 | 运行身份写进契约：create 时加 `--run-user U --run-group G`（沙箱例外：`--hardening relaxed`）；这样的契约不是普通服务，只有管理员或带 `--allow-privileged` 授权的组能创建。install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（身份必须与契约一致）或 `sandbox approve NAME --reason …`。旧批准不沿用。 |
 | 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-UNSAFE，且不回显值）。先把密钥存成 secret：`airctl secret set NAME`（终端无回显输入；脚本用 `--from-stdin --yes`（stdin 承载值，确认只能用 `--yes`），绝不放命令行参数），再在 create 时去掉这些变量、改为 `--credential CRED=<secret 引用>,deliver=env:KEY`（或 `file` / `arg:N`）。install 时 unit 只写 `LoadCredentialEncrypted=`，值由 systemd 解密进服务私有的 `$CREDENTIALS_DIRECTORY`；env/arg 交付经 `airctl __credexec` 启动器注入（无 shell）。轮换：`airctl secret rotate NAME`（自动重渲染并重启所有绑定且已安装的服务），确认后 `airctl secret prune NAME` 删除旧版本。 |
-| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --unit U [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
+| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --unit U [--port P]… --monitor-path PATH… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；compose 起的容器各自登记成一个服务：`airctl service register NAME --kind container --container C`；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
 每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示守护进程循环最近一次保存的漂移，表 `drift_state` 无需迁移，首轮循环自动写入）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service candidates` 里不再出现已登记的旧 unit。
@@ -356,3 +356,53 @@ COMMIT;
 ```
 4. 启动守护进程和 CTL 服务。契约摘要（`Digest`）的输入换了形状，旧的运行身份与沙箱批准全部失效：对每个有批准的服务重新 `airctl service run-as approve` / `sandbox approve`，再 `service install`。
 5. 链路与 API 的变化（脚本要改）：生命周期意图从 `unit.start/stop/restart/enable/disable`（target 是 unit）换成 `service.start/stop/restart/reload/enable/disable`（target 是服务名）；`service list --all` 与 `state.units` 的 `all` 删除，改用 `service candidates`；`service create` 没有 `--backend`；`service register` 的 `--unit` 必填；`service adopt` 先 dry-run 再带 preview 提交（CLI 自动完成）；`service status` 的 `active_state/sub_state/file_state/n_restarts/backend/unit` 换成 `runtime/ref/phase/reason/native/capabilities`；`service logs` 返回 `{lines:[{at,text}], cursor, cut}`，带 `--cursor`/`--since` 翻页。
+
+### 7.14 Docker 运行时（S2）：两边 `services` 表的 runtime 约束加 docker，监控范围去掉 containers
+
+`services.runtime` 的 CHECK 改为 `IN ('systemd','docker')`；契约与登记里的 `monitor.containers` 删除（容器改为各自登记成 docker 服务）。airctl 不做迁移，升级前停掉 CTL 服务和守护进程，按下面手工重建（root）：
+
+1. 先记下用过 `--container` 的服务（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name, json_extract(spec,'$.monitor.containers') FROM services WHERE json_array_length(json_extract(spec,'$.monitor.containers')) > 0;"`），升级后对每个容器 `airctl service register NAME --kind container --container C`。
+2. CTL 服务的 `ctl.db`（表结构与 7.13 相同，只改 CHECK）：
+```sql
+BEGIN;
+CREATE TABLE services_new(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+INSERT INTO services_new SELECT name, kind, origin, runtime, json_remove(spec, '$.monitor.containers'),
+  revision, installed, artifact_digest, note, created_at, updated_at FROM services;
+DROP TABLE services;
+ALTER TABLE services_new RENAME TO services;
+COMMIT;
+```
+3. 守护进程的 `airctl.db`：
+```sql
+BEGIN;
+CREATE TABLE services_new(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  ref TEXT NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  revision INTEGER NOT NULL,
+  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
+  program TEXT NOT NULL DEFAULT '',
+  monitor TEXT NOT NULL,
+  dirs TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
+INSERT INTO services_new SELECT name, kind, origin, runtime, ref, installed, revision, run_user, run_group, program,
+  json_remove(monitor, '$.containers'), dirs, updated_at FROM services;
+DROP TABLE services;
+ALTER TABLE services_new RENAME TO services;
+COMMIT;
+```
+4. 守护进程配置可选新段 `"runtimes": {"docker": {"socket": "/var/run/docker.sock"}}`（缺省就是这个路径；只管 rootful Docker）。
+5. 链路与 API 的变化（脚本要改）：`state.host` 不再带 `runtimes`，改读 `state.runtimes`（每次现探测）；新 op `runtime.list`、`runtime.start`、`runtime.docker.inventory`（CLI `airctl runtime list|start RUNTIME|docker inventory`）；`service create` 与 `service register` 的 `--container`（监控范围）删除，`service register --container C` 改为登记容器本身（与 `--unit` 二选一）；`native.docker.restart_policy` 叫 `restart`；角色 user 的出厂模板加了 `runtime.list`（管理员会收到出厂模板变化的提示）。

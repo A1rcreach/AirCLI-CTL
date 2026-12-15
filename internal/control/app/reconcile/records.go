@@ -41,12 +41,18 @@ func (l RecordServices) Services(ctx context.Context) ([]Service, error) {
 // FromShow converts a service.show result.
 func FromShow(sh api.ServiceShowResult) Service {
 	in, sp := sh.Info, sh.Spec
-	r := dr.Record{Name: in.Name, Origin: in.Origin, Unit: sp.Runtime.Systemd.Unit.Name, Revision: in.Revision,
+	r := dr.Record{Name: in.Name, Origin: in.Origin, Revision: in.Revision,
 		Installed: in.Installed, InstalledDigest: sh.Expected.InstalledDigest, RenderDigest: sh.ArtifactDigest, ExecStart: sh.Expected.ExecStart,
-		User: sp.Runtime.Systemd.Run.User, Group: sp.Runtime.Systemd.Run.Group, UID: sh.Expected.UID, GID: sh.Expected.GID,
+		UID: sh.Expected.UID, GID: sh.Expected.GID,
 		Desired: dr.Desired{State: sp.Desired.State, Enabled: sp.Desired.Enabled, Policy: sp.Desired.Policy},
-		Ports:   sp.Monitor.Ports, Containers: sp.Monitor.Containers, Plain: sh.Plain}
-	f := policy.Facts{Name: in.Name, Kind: in.Kind, Origin: in.Origin, Runtime: in.Runtime, RunUser: sp.Runtime.Systemd.Run.User,
-		RunGroup: sp.Runtime.Systemd.Run.Group, Hardening: sp.Runtime.Systemd.Unit.Hardening, Approvals: sh.Approvals, Plain: sh.Plain}
+		Ports:   sp.Monitor.Ports, Plain: sh.Plain}
+	f := policy.Facts{Name: in.Name, Kind: in.Kind, Origin: in.Origin, Runtime: in.Runtime, Approvals: sh.Approvals, Plain: sh.Plain}
+	if sd := sp.Runtime.Systemd; sd != nil {
+		r.Unit, r.User, r.Group = sd.Unit.Name, sd.Run.User, sd.Run.Group
+		f.RunUser, f.RunGroup, f.Hardening = sd.Run.User, sd.Run.Group, sd.Unit.Hardening
+	}
+	if d := sp.Runtime.Docker; d != nil {
+		r.Container = d.Container
+	}
 	return Service{Record: r, Facts: f}
 }

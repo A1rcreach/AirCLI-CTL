@@ -152,6 +152,25 @@ const validConfig = `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","un
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","privileged_services":["backup"]}`
 
+// The runtimes section is optional: absent, Docker is reached at
+// dockerd's default socket; a given socket must be an absolute path.
+func TestRuntimesSection(t *testing.T) {
+	c, err := ParseConfig([]byte(validConfig))
+	if err != nil || c.Runtimes.Docker.Socket != "/var/run/docker.sock" {
+		t.Fatalf("default docker socket: %+v %v", c.Runtimes, err)
+	}
+	with := func(v string) string { return strings.TrimSuffix(validConfig, "}") + `,"runtimes":` + v + "}" }
+	c, err = ParseConfig([]byte(with(`{"docker":{"socket":"/run/docker.sock"}}`)))
+	if err != nil || c.Runtimes.Docker.Socket != "/run/docker.sock" {
+		t.Fatalf("configured docker socket: %+v %v", c.Runtimes, err)
+	}
+	for name, v := range map[string]string{"relative": `{"docker":{"socket":"docker.sock"}}`, "unknown runtime": `{"podman":{}}`} {
+		if _, err := ParseConfig([]byte(with(v))); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // privileged_services lists valid service names, each once.
 func TestConfigPrivilegedServices(t *testing.T) {
 	c, err := ParseConfig([]byte(validConfig))

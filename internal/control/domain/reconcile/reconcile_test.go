@@ -101,12 +101,36 @@ func TestDiff(t *testing.T) {
 				Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) { *o = Observed{LoadState: "loaded", ActiveState: "inactive", SubState: "dead"} },
 			[]want{{"state", ActStart, RiskLow, PermitReport, false}}},
-		{"registration without unit: containers and any listener", func(t *Target) {
-			*t = Target{Name: "comp", Origin: OriginRegistered, Containers: []string{"b", "a"},
-				Ports: []int{9001}, Desired: Desired{Policy: PolicyReport}}
+		{"container running, any listener", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Ports: []int{9001}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) {
-			*o = Observed{Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}, Containers: map[string]bool{"b": true}}
-		}, []want{{"container:a", ActInvestigate, RiskMedium, PermitReport, false}}},
+			*o = Observed{Phase: "running", Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}}
+		}, nil},
+		{"container stopped: investigate only", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
+		}, func(o *Observed) { *o = Observed{Phase: "failed", Reason: "exited with code 1"} },
+			[]want{{"state", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"container unhealthy", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+		}, func(o *Observed) { *o = Observed{Phase: "degraded", Reason: "health check failing"} },
+			[]want{{"health", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"container running though stopped is desired", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunStopped, Policy: PolicyReport}}
+		}, func(o *Observed) { *o = Observed{Phase: "running"} },
+			[]want{{"state", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"container gone", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+		}, func(o *Observed) { *o = Observed{Phase: "absent"} },
+			[]want{{"container", ActInvestigate, RiskHigh, PermitReport, false}}},
+		{"engine unreachable", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+		}, func(o *Observed) {
+			*o = Observed{Phase: "unknown", Reason: "docker engine: no socket at /var/run/docker.sock"}
+		},
+			[]want{{"container", ActInvestigate, RiskMedium, PermitReport, false}}},
+		{"container starting is no drift yet", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
+		}, func(o *Observed) { *o = Observed{Phase: "starting"} }, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -174,10 +198,10 @@ func TestExecutableAndSummary(t *testing.T) {
 func TestTargetFrom(t *testing.T) {
 	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d",
 		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/server/web/run", "-v"},
-		Ports: []int{80}, Containers: []string{"c"}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
+		Ports: []int{80}, Container: "c", Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
 	tg := TargetFrom(r)
 	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
-		tg.Ports[0] != 80 || tg.Containers[0] != "c" || !tg.Plain || tg.Unit != "web.service" {
+		tg.Ports[0] != 80 || tg.Container != "c" || !tg.Plain || tg.Unit != "web.service" {
 		t.Fatalf("%+v", tg)
 	}
 	r.Origin, r.Installed = OriginRegistered, false

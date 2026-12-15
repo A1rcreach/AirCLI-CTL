@@ -159,7 +159,7 @@ func TestActAndLogs(t *testing.T) {
 		t.Fatalf("unknown action: %v", err)
 	}
 	b.UnitFiles.(*hostfake.UnitFiles).Journal["plain.service"] = []string{"a", "b"}
-	ch, err := b.Logs(ctx, ref("plain.service"), spi.LogQuery{Tail: 1})
+	ch, err := b.Logs(ctx, ref("plain.service"), spi.LogQuery{Tail: 1, MaxLines: 10, MaxBytes: 1 << 20})
 	if err != nil || len(ch.Lines) != 1 || ch.Lines[0].Text != "b" {
 		t.Fatalf("logs %+v %v", ch, err)
 	}

@@ -13,14 +13,25 @@ func BackendRef(r machine.Ref) spi.Ref {
 	if r.Systemd != nil {
 		out.Systemd = &spi.SystemdRef{Unit: r.Systemd.Unit}
 	}
+	if r.Docker != nil {
+		out.Docker = &spi.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
+	}
 	return out
 }
 
 // WireRef is a registration's runtime reference on the wire.
 func WireRef(r machine.Ref) api.RuntimeRef {
-	out := api.RuntimeRef{Kind: r.Kind}
+	return SPIWireRef(BackendRef(r))
+}
+
+// SPIWireRef is a backend's reference on the wire.
+func SPIWireRef(r spi.Ref) api.RuntimeRef {
+	out := api.RuntimeRef{Kind: string(r.Kind)}
 	if r.Systemd != nil {
 		out.Systemd = &api.SystemdRef{Unit: r.Systemd.Unit}
+	}
+	if r.Docker != nil {
+		out.Docker = &api.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
 	}
 	return out
 }
@@ -31,5 +42,24 @@ func DomainRef(r api.RuntimeRef) machine.Ref {
 	if r.Systemd != nil {
 		out.Systemd = &machine.SystemdRef{Unit: r.Systemd.Unit}
 	}
+	if r.Docker != nil {
+		out.Docker = &machine.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
+	}
 	return out
+}
+
+// Phase is the phase of an observed object and, where the phase alone
+// does not say it, the reason.
+func Phase(o spi.Observation) (machine.Phase, string) {
+	switch {
+	case !o.Present:
+		return machine.PhaseAbsent, ""
+	case o.Native.Systemd != nil:
+		n := o.Native.Systemd
+		return machine.SystemdPhase(machine.SystemdState{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState})
+	case o.Native.Docker != nil:
+		n := o.Native.Docker
+		return machine.DockerPhase(machine.DockerState{Status: n.Status, Health: n.Health, ExitCode: n.ExitCode})
+	}
+	return machine.PhaseUnknown, "the runtime reported nothing"
 }

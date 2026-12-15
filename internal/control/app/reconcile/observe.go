@@ -95,12 +95,6 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 				}
 			}
 		}
-		if len(r.Containers) > 0 {
-			o.Containers = map[string]bool{}
-			for _, c := range r.Containers {
-				o.Containers[c] = st.Containers[c]
-			}
-		}
 		out = append(out, subject{rec: r, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o)})
 	}
 	return out, nil
@@ -110,7 +104,10 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 // failed observation (no native view) leaves only the monitor scope
 // observed.
 func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
-	var o dr.Observed
+	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason}
+	if ob.Name == "" {
+		o.Phase, o.Reason = "unknown", "the daemon has no registration"
+	}
 	n := ob.Native.Systemd
 	if n == nil {
 		return o

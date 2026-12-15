@@ -92,7 +92,8 @@ type Target struct {
 	UID, GID    int64
 	Desired     Desired
 	Ports       []int // TCP ports the service must listen on (monitor scope)
-	Containers  []string
+	// Container is the container a docker service is ("" = not one).
+	Container string
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
 }
@@ -129,7 +130,9 @@ type Observed struct {
 	MainPID                                         uint32
 	Process                                         *Process        // nil = no main process or unreadable
 	Listeners                                       map[int][]Owner // desired port → owners (empty = not listening)
-	Containers                                      map[string]bool // name → running
+	// Phase and Reason are the runtime-independent phase the daemon
+	// reported (a container's state is read from them).
+	Phase, Reason string
 }
 
 // Drift is one difference between desired and observed state.
@@ -260,14 +263,44 @@ func Diff(t Target, o Observed) []Drift {
 			add(field, exp, "not listening", ActInvestigate, RiskMedium)
 		}
 	}
-	cs := append([]string(nil), t.Containers...)
-	sort.Strings(cs)
-	for _, c := range cs {
-		if !o.Containers[c] {
-			add("container:"+c, "running", "not running", ActInvestigate, RiskMedium)
-		}
+	if t.Container != "" {
+		containerDrift(t, o, add)
 	}
 	return decide(t, out)
+}
+
+// containerDrift compares a container with the desired state by its
+// phase. airctl observes containers only, so every drift asks for an
+// investigation.
+func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk string)) {
+	live := cmp.Or(o.Phase, "unknown")
+	if o.Reason != "" {
+		live += " (" + o.Reason + ")"
+	}
+	switch o.Phase {
+	case "absent":
+		add("container", t.Container, "absent", ActInvestigate, RiskHigh)
+		return
+	case "", "unknown":
+		add("container", "observable", live, ActInvestigate, RiskMedium)
+		return
+	case "starting", "stopping":
+		return
+	}
+	switch t.Desired.State {
+	case RunRunning:
+		switch o.Phase {
+		case "running":
+		case "degraded":
+			add("health", "healthy", live, ActInvestigate, RiskMedium)
+		default:
+			add("state", RunRunning, live, ActInvestigate, RiskMedium)
+		}
+	case RunStopped:
+		if o.Phase != "stopped" && o.Phase != "failed" {
+			add("state", RunStopped, live, ActInvestigate, RiskMedium)
+		}
+	}
 }
 
 func describe(o Owner) string {
@@ -381,7 +414,7 @@ type Record struct {
 	UID, GID           int64
 	Desired            Desired
 	Ports              []int
-	Containers         []string
+	Container          string
 	Plain              bool
 }
 
@@ -390,7 +423,7 @@ type Record struct {
 // are checked; registrations are checked for the identity they name.
 func TargetFrom(r Record) Target {
 	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest, RenderDigest: r.RenderDigest,
-		Desired: r.Desired, Ports: r.Ports, Containers: r.Containers, UID: -1, GID: -1,
+		Desired: r.Desired, Ports: r.Ports, Container: r.Container, UID: -1, GID: -1,
 		Rendered: r.Origin != OriginRegistered && r.Installed, Plain: r.Plain}
 	if t.Rendered {
 		t.ExecStart = r.ExecStart

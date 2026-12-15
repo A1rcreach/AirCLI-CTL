@@ -140,6 +140,9 @@ var crashFrames = map[string]crashFrame{
 	"cert-remove":      {api.IntentCertRemove, siteRemoveFrame},
 	"cert-place":       {"", placeFrame},
 	"cert-prune":       {"", pruneFrame},
+	"runtime-start": {api.IntentRuntimeStart, func(state string) string {
+		return rawPlan(state, "runtime:docker", api.Step{Intent: api.IntentRuntimeStart, Target: "docker"})
+	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -244,7 +247,7 @@ var (
 func crregStep() api.Step {
 	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
 		Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "crreg.service"}},
-		Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
+		Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, ExternalDeps: []string{}},
 		Dirs:    []string{}})
 	return api.Step{Intent: api.IntentServiceRegister, Target: "crreg", Payload: b}
 }
@@ -268,7 +271,7 @@ func crreloadUp(t *testing.T) {
 	if !registered(t, "crreload") {
 		b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
 			Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: crreloadUnit}},
-			Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
+			Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, ExternalDeps: []string{}},
 			Dirs:    []string{}})
 		rawOK(t, rawPlan("setup", "crreload", api.Step{Intent: api.IntentServiceRegister, Target: "crreload", Payload: b}))
 	}
@@ -412,6 +415,17 @@ func crashCases(t *testing.T) []crashCase {
 		// plan.apply (the %raw cases below) and the CTL side is crashed at
 		// ctl.plan:* (TestCR_CTLSettlesInterrupted, TestCR_CTLFinishesPendingAtCommit).
 		// sshd set goes CTL service → plan.apply (sshd.fragment.apply)
+		// runtime.start: docker.service (fakedocker) stopped before each
+		// run; committed leaves the engine running, rolled back stopped
+		{api.OpPlanApply, func(t *testing.T) {
+			dockerUp(t)
+			_, _ = units(t).Stop(context.Background(), "docker.service")
+		}, []string{"%raw", "runtime-start"}, func(t *testing.T, c bool) {
+			if a, _ := unitState(t, "docker.service"); (a == "active") != c {
+				t.Errorf("docker.service %s, committed=%v", a, c)
+			}
+			dockerDown(t)
+		}},
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},

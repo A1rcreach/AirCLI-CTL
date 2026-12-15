@@ -29,6 +29,7 @@ type RuntimeKind string
 // Runtimes.
 const (
 	RuntimeSystemd RuntimeKind = "systemd"
+	RuntimeDocker  RuntimeKind = "docker"
 )
 
 // Kinds are the top-level directories a service may live in.
@@ -75,6 +76,14 @@ type Spec struct {
 type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
+	Docker  *DockerSpec  `json:"docker,omitempty"`
+}
+
+// DockerSpec is the container a registered service is: its name and
+// the ID it had when registered (the container's identity).
+type DockerSpec struct {
+	Container string `json:"container"`
+	ID        string `json:"id"`
 }
 
 // SystemdSpec is how a systemd service runs.
@@ -113,7 +122,6 @@ type UnitConfig struct {
 type MonitorScope struct {
 	Paths        []string `json:"paths"`
 	Ports        []int    `json:"ports"`
-	Containers   []string `json:"containers"`
 	ExternalDeps []string `json:"external_deps"`
 }
 
@@ -151,6 +159,24 @@ func (s Spec) UnitName() string {
 		return ""
 	}
 	return s.Runtime.Systemd.Unit.Name
+}
+
+// RunAs is the identity a systemd service is declared to run as (zero
+// for another runtime, or when not declared).
+func (s Spec) RunAs() RunIdentity {
+	if s.Runtime.Systemd == nil {
+		return RunIdentity{}
+	}
+	return s.Runtime.Systemd.Run
+}
+
+// Credentials are the credentials a systemd service receives (none for
+// another runtime).
+func (s Spec) Credentials() []Credential {
+	if s.Runtime.Systemd == nil {
+		return nil
+	}
+	return s.Runtime.Systemd.Credentials
 }
 
 // Approval kinds.
@@ -259,9 +285,6 @@ func (m *MonitorScope) normalize() {
 	}
 	if m.Ports == nil {
 		m.Ports = []int{}
-	}
-	if m.Containers == nil {
-		m.Containers = []string{}
 	}
 	if m.ExternalDeps == nil {
 		m.ExternalDeps = []string{}

@@ -14,6 +14,7 @@ type RuntimeKind string
 // Runtimes.
 const (
 	RuntimeSystemd RuntimeKind = "systemd"
+	RuntimeDocker  RuntimeKind = "docker"
 )
 
 // Ref points at one service object in one runtime: a tagged variant,
@@ -21,6 +22,7 @@ const (
 type Ref struct {
 	Kind    RuntimeKind
 	Systemd *SystemdRef
+	Docker  *DockerRef
 }
 
 // SystemdRef is a systemd unit.
@@ -46,6 +48,7 @@ type RuntimeStatus struct {
 // Native is the runtime's own report of an object: a tagged variant.
 type Native struct {
 	Systemd *SystemdNative
+	Docker  *DockerNative
 }
 
 // SystemdNative is a unit as systemd reports it.
@@ -65,7 +68,8 @@ type SystemdNative struct {
 type Observation struct {
 	Present bool
 	Native  Native
-	// RunUser is the account the object runs as ("" = not reported).
+	// RunUser is the account the object runs as (systemd's User=, a
+	// container's Config.User; "" = not reported).
 	RunUser string
 	// Artifact is airctl's artifact on the object (a systemd drop-in;
 	// nil = none).
@@ -75,27 +79,31 @@ type Observation struct {
 // Candidate is an object of a runtime that no service may yet name.
 // Blocked, when set, says why it cannot be adopted.
 type Candidate struct {
-	Source  string // unit
+	Source  string // unit|container
 	Ref     Ref
 	Summary string
 	Blocked string
 }
 
 // Candidate sources.
-const SourceUnit = "unit"
+const (
+	SourceUnit      = "unit"
+	SourceContainer = "container"
+)
 
 // LogQuery asks for log lines: those after Cursor (a follow), else those
-// since Since (unix seconds), else the last Tail lines; MaxBytes bounds
-// the text of one answer.
+// since Since (unix seconds), else the last Tail lines; MaxLines and
+// MaxBytes bound one answer (the lines, the text).
 type LogQuery struct {
 	Tail     int
 	Since    int64
 	Cursor   string
+	MaxLines int
 	MaxBytes int
 }
 
-// LogLine is one log line: when it was written (unix microseconds) and
-// its text.
+// LogLine is one log line: when it was written (unix seconds) and its
+// text.
 type LogLine struct {
 	At   int64
 	Text string
@@ -161,14 +169,20 @@ type Sample struct {
 	At                                                                int64
 }
 
+// Observer is the read of one runtime's objects (what the read-only
+// modules may hold).
+type Observer interface {
+	Kind() RuntimeKind
+	Observe(ctx context.Context, r Ref) (Observation, error)
+}
+
 // Backend is one runtime (strategy by kind): it reads objects and, for
 // the plan executors only, acts on them.
 type Backend interface {
-	Kind() RuntimeKind
+	Observer
 	Probe(ctx context.Context) RuntimeStatus
 	// Describe is what the object supports now, given its observation.
 	Describe(ctx context.Context, r Ref, o Observation) Capabilities
-	Observe(ctx context.Context, r Ref) (Observation, error)
 	// Discover lists the runtime's objects (registered or not).
 	Discover(ctx context.Context) ([]Candidate, error)
 	Logs(ctx context.Context, r Ref, q LogQuery) (LogChunk, error)
@@ -183,8 +197,28 @@ type Stats interface {
 	Stats(ctx context.Context, r Ref) (Sample, error)
 }
 
+// Watcher is the optional change feed of a backend: the objects whose
+// state changed, only as a cue to observe them again (never a state).
+// The channel closes when the feed ends; the caller subscribes again.
+type Watcher interface {
+	Watch(ctx context.Context) (<-chan Ref, error)
+}
+
+// Starter is the optional start of a runtime itself (its engine), for a
+// runtime that can be installed but stopped; Stop undoes it.
+type Starter interface {
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error
+}
+
+// Observers selects the observer of a runtime.
+type Observers interface {
+	Observer(k RuntimeKind) (Observer, error)
+}
+
 // Backends selects the backend of a runtime.
 type Backends interface {
+	Observers
 	For(k RuntimeKind) (Backend, error)
 	// All lists the backends, by kind.
 	All() []Backend
@@ -211,6 +245,9 @@ func (s BackendSet) For(k RuntimeKind) (Backend, error) {
 	}
 	return nil, fault.New(fault.Unsupported, "runtime %q is not available on this host", k)
 }
+
+// Observer returns the backend of kind k as an observer.
+func (s BackendSet) Observer(k RuntimeKind) (Observer, error) { return s.For(k) }
 
 // All lists the backends sorted by kind.
 func (s BackendSet) All() []Backend {

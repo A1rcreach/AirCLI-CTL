@@ -46,11 +46,6 @@ type TreeScanner interface {
 	Lstat(p string) (Entry, error)
 }
 
-// ContainerMounts reports the bind sources of a container.
-type ContainerMounts interface {
-	Mounts(ctx context.Context, container string) ([]string, error)
-}
-
 // EntryType is the type of a tree entry.
 type EntryType string
 

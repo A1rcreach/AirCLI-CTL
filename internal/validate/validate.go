@@ -13,12 +13,14 @@ import (
 )
 
 var (
-	userRe    = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	serviceRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	unitRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,250}\.service$`)
-	pkgRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{0,127}$`)
-	fpRe      = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
-	labelRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
+	userRe        = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	serviceRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	unitRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,250}\.service$`)
+	pkgRe         = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{0,127}$`)
+	fpRe          = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	containerRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	containerIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	labelRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
 )
 
 // Error is a validation failure of kind fault.Invalid (fault.Unsafe when
@@ -65,6 +67,22 @@ func ServiceName(s string) error {
 func UnitName(s string) error {
 	if !unitRe.MatchString(s) || strings.Contains(s, "..") {
 		return Invalid("invalid unit name %q", s)
+	}
+	return nil
+}
+
+// ContainerName validates a Docker container name.
+func ContainerName(s string) error {
+	if !containerRe.MatchString(s) {
+		return Invalid("invalid container name %q", s)
+	}
+	return nil
+}
+
+// ContainerID validates a full Docker container ID (64 hex digits).
+func ContainerID(s string) error {
+	if !containerIDRe.MatchString(s) {
+		return Invalid("invalid container ID %q (64 hex digits)", s)
 	}
 	return nil
 }

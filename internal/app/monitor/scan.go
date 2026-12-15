@@ -8,8 +8,10 @@ import (
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -144,7 +146,19 @@ func owner(items []dm.Item, p string) (dm.Item, bool) {
 	return dm.Item{}, false
 }
 
-// observe gathers external dependencies (processes, containers, specs)
+// observeRef observes a service's object in its runtime.
+func (m *Module) observeRef(ctx context.Context, r machine.Ref) (spi.Observation, error) {
+	if m.Observers == nil {
+		return spi.Observation{}, fault.New(fault.Unsupported, "no runtime observers")
+	}
+	o, err := m.Observers.Observer(spi.RuntimeKind(r.Kind))
+	if err != nil {
+		return spi.Observation{}, err
+	}
+	return o.Observe(ctx, module.BackendRef(r))
+}
+
+// observe gathers external dependencies (processes, container mounts, specs)
 // and listening processes running from below the root.
 func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Service) ([]dm.ExternalDep, []dm.StrayListener) {
 	root := m.Env.Layout.Root
@@ -215,16 +229,16 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 		if r.Program != "" {
 			addObs(it, dm.ObservedPath{Path: r.Program, Source: dm.FromSpec, Detail: "program"})
 		}
-		if m.Mounts == nil {
+		if r.Ref.Docker == nil {
 			continue
 		}
-		for _, c := range r.Monitor.Containers {
-			srcs, err := m.Mounts.Mounts(ctx, c)
-			if err != nil {
-				continue
-			}
-			for _, s := range srcs {
-				addObs(it, dm.ObservedPath{Path: s, Source: dm.FromContainer, Detail: "container " + c})
+		ob, err := m.observeRef(ctx, r.Ref)
+		if err != nil || ob.Native.Docker == nil {
+			continue
+		}
+		for _, mt := range ob.Native.Docker.Mounts {
+			if mt.Type == "bind" || mt.Type == "volume" {
+				addObs(it, dm.ObservedPath{Path: mt.Source, Source: dm.FromContainer, Detail: "container " + r.Ref.Docker.Name})
 			}
 		}
 	}

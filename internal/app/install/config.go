@@ -48,6 +48,21 @@ type Config struct {
 	// drop-in. Nothing else of the floor changes for them; the file is
 	// root's alone (LoadConfig).
 	PrivilegedServices []string `json:"privileged_services,omitempty"`
+	// Runtimes configures the service runtimes beside systemd (absent:
+	// the defaults).
+	Runtimes RuntimesConfig `json:"runtimes"`
+}
+
+// RuntimesConfig is the runtimes section: where each runtime's engine
+// is reached.
+type RuntimesConfig struct {
+	Docker DockerRuntimeConfig `json:"docker"`
+}
+
+// DockerRuntimeConfig is where the Docker engine's API listens (rootful
+// Docker; default dockerd's /var/run/docker.sock).
+type DockerRuntimeConfig struct {
+	Socket string `json:"socket"`
 }
 
 // RemoteCLIConfig is the remote CLI section of the daemon: the entry's
@@ -136,7 +151,8 @@ const DefaultCTLUnit = "airctl.service"
 func DefaultConfig() Config {
 	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
 		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"}}
+		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"},
+		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock"}}}
 }
 
 // required are the fields a configuration file must set explicitly: a
@@ -154,7 +170,7 @@ func (c Config) Validate() error {
 		}
 	}
 	for field, p := range map[string]string{"root": c.Root, "unit_dir": c.UnitDir, "sshd_config_dir": c.SshdConfig,
-		"sshd": c.SshdBinary, "apt_get": c.AptGet, "socket": c.Socket} {
+		"sshd": c.SshdBinary, "apt_get": c.AptGet, "socket": c.Socket, "runtimes.docker.socket": c.Runtimes.Docker.Socket} {
 		bad(field, validate.AbsPath(p))
 	}
 	bad("ops_user", validate.UserName(c.OpsUser, "ops_user"))

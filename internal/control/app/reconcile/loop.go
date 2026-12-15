@@ -20,9 +20,10 @@ const (
 )
 
 // TriggerKinds are the daemon events that ask for a pass (through the
-// feed, control/app/feed): unit state and unit file changes, drift of an
-// owned object and a committed plan.
-var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventOwnedDrift, api.EventPlanApplied}
+// feed, control/app/feed): unit state and unit file changes, a changed
+// runtime object, drift of an owned object and a committed plan.
+var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventRuntimeObjectChanged, api.EventOwnedDrift,
+	api.EventPlanApplied}
 
 // BusinessKinds are the CTL service's own business events that ask for a
 // pass (subscribed on the merged stream, control/app/events, by the

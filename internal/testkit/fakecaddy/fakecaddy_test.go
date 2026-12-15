@@ -1,6 +1,7 @@
 package fakecaddy
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
 )
 
 // selfSigned writes a self-signed pair for host into dir; it returns the
@@ -60,12 +63,11 @@ func TestLoadServesTLS(t *testing.T) {
 	}
 	defer a.Close()
 	load := func(conf string) int {
-		resp, err := client(a.Socket).Post("http://caddy/load", "text/caddyfile", strings.NewReader(conf))
+		res, err := unixhttp.Client{Socket: a.Socket}.Do(context.Background(), http.MethodPost, "/load", "text/caddyfile", []byte(conf))
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
-		return resp.StatusCode
+		return res.Status
 	}
 	crt, key, der := selfSigned(t, dir, "a.example.org")
 	good := "{\n\tadmin unix/" + a.Socket + "\n}\n\nhttps://a.example.org {\n\tbind fd/4 fd/5\n\ttls " + crt + " " + key + "\n\treverse_proxy 127.0.0.1:1\n}\n\nhttp:// {\n\tbind fd/3\n}\n"
@@ -125,11 +127,10 @@ func TestStopDrains(t *testing.T) {
 	defer a.Close()
 	crt, key, _ := selfSigned(t, dir, "s.example.org")
 	conf := "{\n\tadmin unix/" + a.Socket + "\n\tgrace_period 5s\n}\n\nhttps://s.example.org {\n\tbind fd/4\n\ttls " + crt + " " + key + "\n}\n"
-	resp, err := client(a.Socket).Post("http://caddy/load", "text/caddyfile", strings.NewReader(conf))
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("load %v %v", resp, err)
+	admin := unixhttp.Client{Socket: a.Socket}
+	if res, err := admin.Do(context.Background(), http.MethodPost, "/load", "text/caddyfile", []byte(conf)); err != nil || res.Status != http.StatusOK {
+		t.Fatalf("load %v %v", res, err)
 	}
-	resp.Body.Close()
 	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: "s.example.org", InsecureSkipVerify: true}, DisableKeepAlives: true}}
 	get := func(path string) (*http.Response, error) {
 		req, _ := http.NewRequest(http.MethodGet, "https://"+addr+path, nil)
@@ -149,11 +150,9 @@ func TestStopDrains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop, err := client(a.Socket).Post("http://caddy/stop", "", nil)
-	if err != nil || stop.StatusCode != http.StatusOK {
+	if stop, err := admin.Do(context.Background(), http.MethodPost, "/stop", "", nil); err != nil || stop.Status != http.StatusOK {
 		t.Fatalf("stop %v %v", stop, err)
 	}
-	stop.Body.Close()
 	body, err := io.ReadAll(slowResp.Body)
 	slowResp.Body.Close()
 	if err != nil || !strings.HasSuffix(string(body), "done\n") {

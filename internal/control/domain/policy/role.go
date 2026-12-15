@@ -114,6 +114,7 @@ var userFactoryOps = []string{
 	"gateway.site.list", "gateway.status",
 	"group.list",
 	"reconcile.plan", "reconcile.status",
+	"runtime.list",
 	"service.builtin.list", "service.list", "service.logs", "service.show", "service.stats", "service.status",
 	"sshd.show",
 	"system.events", "system.health", "system.status",

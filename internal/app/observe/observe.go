@@ -2,12 +2,14 @@
 // state.service (what each registered service's runtime reports: its
 // phase, the runtime's native view, what can be done with it now, the
 // main process's identity and the artifact digest, plus the host's
-// listening sockets and running containers), state.units (any unit by
-// name), state.logs (a service's logs by cursor, redacted), state.stats
-// (a resource sample), state.candidates (what could be adopted),
-// state.host (the machine layout and the runtimes' availability) and
-// state.accounts (passwd and group). Machine facts only, never a business
-// expectation: the CTL service compares them with its own records.
+// listening sockets), state.units (any unit by name), state.logs (a
+// service's logs by cursor, redacted), state.stats (a resource sample),
+// state.candidates (what could be adopted), state.host (the machine
+// layout and the runtimes' availability), state.docker.inventory (the
+// Docker engine's images, networks and volumes) and state.accounts
+// (passwd and group). Machine facts only, never a business expectation:
+// the CTL service compares them with its own records. It also probes the
+// runtimes and follows their change feeds (Run, Watch).
 package observe
 
 import (
@@ -31,7 +33,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}, Emits: []string{"host"}}
+var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}, Emits: []string{"host", "runtime"}}
 
 // ProbeEvery is how often the runtimes' availability is probed.
 const ProbeEvery = time.Minute
@@ -66,17 +68,16 @@ type Host struct {
 type Module struct {
 	Env module.Env
 	// Root is the managed root: a service's directory lies below it.
-	Root       string
-	Registry   Registry
-	Backends   spi.Backends
-	Units      spi.UnitObserver
-	Procs      spi.Processes
-	Containers spi.Containers
-	Directory  spi.Directory
-	Dropped    spi.Dropped
-	Files      spi.Files
-	Creds      spi.Creds
-	Host       Host
+	Root      string
+	Registry  Registry
+	Backends  spi.Backends
+	Units     spi.UnitObserver
+	Procs     spi.Processes
+	Directory spi.Directory
+	Dropped   spi.Dropped
+	Files     spi.Files
+	Creds     spi.Creds
+	Host      Host
 
 	mu       sync.Mutex
 	runtimes map[string]api.RuntimeStatus // the last probe (nil before the first)
@@ -91,6 +92,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
 		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
+		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
+		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
 		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
 		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
 	}
@@ -107,7 +110,7 @@ func (m *Module) state(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := api.StateServiceResult{Services: []api.ServiceObservation{}, Listeners: []api.ListenerFact{}, Containers: map[string]bool{}}
+	res := api.StateServiceResult{Services: []api.ServiceObservation{}, Listeners: []api.ListenerFact{}}
 	found := map[string]bool{}
 	for _, s := range regs {
 		if len(p.Names) > 0 && !slices.Contains(p.Names, s.Name) {
@@ -125,11 +128,6 @@ func (m *Module) state(c *module.Call) (any, error) {
 	if ls, err := m.Procs.Listeners(); err == nil {
 		for _, l := range ls {
 			res.Listeners = append(res.Listeners, api.ListenerFact{Port: l.Port, PID: l.PID, UID: l.UID, Unit: l.Unit})
-		}
-	}
-	if m.Containers != nil {
-		if cs, err := m.Containers.Running(c.Ctx); err == nil {
-			res.Containers = cs
 		}
 	}
 	return res, nil
@@ -162,24 +160,18 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 		return fail(err)
 	}
 	o.Present, o.RunUser = ob.Present, ob.RunUser
-	if n := ob.Native.Systemd; n != nil {
-		o.Native.Systemd = &api.SystemdNative{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState, SubState: n.SubState,
-			UnitFileState: n.UnitFileState, FragmentPath: n.FragmentPath, DropIns: n.DropIns, ExecStart: n.ExecStart, User: n.User, Group: n.Group,
-			WorkingDir: n.WorkingDir, MainPID: n.MainPID, NRestarts: n.NRestarts, ExecMainStatus: n.ExecMainStatus, CanReload: n.CanReload}
-		ph, why := machine.SystemdPhase(machine.SystemdState{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState})
-		o.Phase, o.Reason = string(ph), why
-		if n.MainPID > 0 && m.Procs != nil {
-			if pi, err := m.Procs.Process(n.MainPID); err == nil {
-				o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
-			}
+	o.Native = wireNative(ob.Native)
+	ph, why := module.Phase(ob)
+	o.Phase, o.Reason = string(ph), why
+	if n := ob.Native.Systemd; n != nil && n.MainPID > 0 && m.Procs != nil {
+		if pi, err := m.Procs.Process(n.MainPID); err == nil {
+			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
 		}
 	}
 	o.Capabilities = WireCapabilities(b.Describe(ctx, ref, ob))
-	if ph := machine.Phase(o.Phase); ob.Native.Systemd != nil {
-		for a, s := range o.Capabilities.Ops {
-			if s.OK && !ph.Allows(a) {
-				o.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + o.Phase}
-			}
+	for a, s := range o.Capabilities.Ops {
+		if s.OK && !ph.Allows(a) {
+			o.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + o.Phase}
 		}
 	}
 	if ob.Artifact != nil {
@@ -189,6 +181,29 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 		}
 	}
 	return o
+}
+
+// wireNative is a runtime's own report on the wire.
+func wireNative(n spi.Native) api.ServiceNative {
+	var out api.ServiceNative
+	if s := n.Systemd; s != nil {
+		out.Systemd = &api.SystemdNative{LoadState: s.LoadState, LoadError: s.LoadError, ActiveState: s.ActiveState, SubState: s.SubState,
+			UnitFileState: s.UnitFileState, FragmentPath: s.FragmentPath, DropIns: s.DropIns, ExecStart: s.ExecStart, User: s.User, Group: s.Group,
+			WorkingDir: s.WorkingDir, MainPID: s.MainPID, NRestarts: s.NRestarts, ExecMainStatus: s.ExecMainStatus, CanReload: s.CanReload}
+	}
+	if d := n.Docker; d != nil {
+		w := &api.DockerNative{ID: d.ID, Name: d.Name, Status: d.Status, Health: d.Health, ExitCode: d.ExitCode, OOMKilled: d.OOMKilled,
+			RestartCount: d.RestartCount, Restart: d.Restart, Image: d.Image, ImageID: d.ImageID, StartedAt: d.StartedAt,
+			Ports: []api.DockerPort{}, Mounts: []api.DockerMount{}, Networks: d.Networks, Labels: d.Labels}
+		for _, p := range d.Ports {
+			w.Ports = append(w.Ports, api.DockerPort{ContainerPort: p.ContainerPort, Proto: p.Proto, HostIP: p.HostIP, HostPort: p.HostPort})
+		}
+		for _, x := range d.Mounts {
+			w.Mounts = append(w.Mounts, api.DockerMount{Type: x.Type, Source: x.Source, Destination: x.Destination, RW: x.RW})
+		}
+		out.Docker = w
+	}
+	return out
 }
 
 // WireCapabilities is a backend's capability descriptor on the wire.
@@ -256,7 +271,7 @@ func (m *Module) logs(c *module.Call) (any, error) {
 	if tail == 0 {
 		tail = DefaultLogLines
 	}
-	ch, err := b.Logs(c.Ctx, module.BackendRef(s.Ref), spi.LogQuery{Tail: tail, Since: p.Since, Cursor: p.Cursor, MaxBytes: MaxLogBytes})
+	ch, err := b.Logs(c.Ctx, module.BackendRef(s.Ref), spi.LogQuery{Tail: tail, Since: p.Since, Cursor: p.Cursor, MaxLines: MaxLogLines, MaxBytes: MaxLogBytes})
 	if err != nil {
 		return nil, err
 	}
@@ -291,16 +306,15 @@ func (m *Module) stats(c *module.Call) (any, error) {
 func (m *Module) candidates(c *module.Call) (any, error) {
 	res := api.CandidatesResult{Candidates: []api.Candidate{}}
 	for _, b := range m.Backends.All() {
+		if b.Probe(c.Ctx).State != spi.RuntimeReady {
+			continue
+		}
 		cs, err := b.Discover(c.Ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, x := range cs {
-			ref := api.RuntimeRef{Kind: string(x.Ref.Kind)}
-			if x.Ref.Systemd != nil {
-				ref.Systemd = &api.SystemdRef{Unit: x.Ref.Systemd.Unit}
-			}
-			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: ref, Summary: x.Summary, Blocked: x.Blocked})
+			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary, Blocked: x.Blocked})
 		}
 	}
 	return res, nil
@@ -341,16 +355,52 @@ func (m *Module) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		if m.Probe(ctx) {
-			data, _ := json.Marshal(m.Runtimes(ctx))
-			m.Env.Events.Publish(ctx, api.EventHostRuntimeChanged, "runtimes", string(data))
-		}
+		m.reprobe(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+// dockerInventory lists the Docker engine's images, networks and
+// volumes; the engine must be ready.
+func (m *Module) dockerInventory(c *module.Call) (any, error) {
+	b, err := m.Backends.For(spi.RuntimeDocker)
+	if err != nil {
+		return nil, err
+	}
+	inv, ok := b.(spi.DockerInventory)
+	if !ok {
+		return nil, fault.New(fault.Unsupported, "the docker runtime keeps no inventory")
+	}
+	if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
+		return nil, fault.New(fault.Unsupported, "docker is %s: %s", st.State, st.Reason)
+	}
+	is, err := inv.Images(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	ns, err := inv.Networks(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	vs, err := inv.Volumes(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.DockerInventory{Images: make([]api.DockerImage, 0, len(is)), Networks: make([]api.DockerNetwork, 0, len(ns)), Volumes: make([]api.DockerVolume, 0, len(vs))}
+	for _, x := range is {
+		out.Images = append(out.Images, api.DockerImage{ID: x.ID, Tags: x.Tags, Size: x.Size, Created: x.Created})
+	}
+	for _, x := range ns {
+		out.Networks = append(out.Networks, api.DockerNetwork{ID: x.ID, Name: x.Name, Driver: x.Driver, Scope: x.Scope})
+	}
+	for _, x := range vs {
+		out.Volumes = append(out.Volumes, api.DockerVolume{Name: x.Name, Driver: x.Driver, Mountpoint: x.Mountpoint})
+	}
+	return out, nil
 }
 
 func (m *Module) host(c *module.Call) (any, error) {
@@ -362,7 +412,14 @@ func (m *Module) host(c *module.Call) (any, error) {
 		}
 	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, State: h.State, KeyMode: m.Creds.KeyMode(), Units: units,
-		PlacementRoot: h.PlacementRoot, Runtimes: m.Runtimes(c.Ctx)}, nil
+		PlacementRoot: h.PlacementRoot}, nil
+}
+
+// runtimesNow probes now (publishing host.runtime_changed on a change) and
+// answers the result.
+func (m *Module) runtimesNow(c *module.Call) (any, error) {
+	m.reprobe(c.Ctx)
+	return api.RuntimeListResult{Runtimes: m.Runtimes(c.Ctx)}, nil
 }
 
 func (m *Module) accounts(*module.Call) (any, error) {
@@ -388,4 +445,79 @@ func (m *Module) accounts(*module.Call) (any, error) {
 	sort.Slice(res.Users, func(i, j int) bool { return res.Users[i].Name < res.Users[j].Name })
 	sort.Slice(res.Groups, func(i, j int) bool { return res.Groups[i].Name < res.Groups[j].Name })
 	return res, nil
+}
+
+// reprobe probes now and publishes host.runtime_changed on a change.
+func (m *Module) reprobe(ctx context.Context) {
+	if m.Probe(ctx) {
+		data, _ := json.Marshal(m.Runtimes(ctx))
+		m.Env.Events.Publish(ctx, api.EventHostRuntimeChanged, "runtimes", string(data))
+	}
+}
+
+// Watch backoff: a lost or refused feed is subscribed again after
+// WatchRetry, doubling up to WatchRetryMax.
+var (
+	WatchRetry    = time.Second
+	WatchRetryMax = time.Minute
+)
+
+// Watch follows every runtime's change feed until ctx ends; see follow.
+func (m *Module) Watch(ctx context.Context) {
+	for _, b := range m.Backends.All() {
+		if w, ok := b.(spi.Watcher); ok {
+			go m.follow(ctx, b.Kind(), w)
+		}
+	}
+}
+
+// follow subscribes to one feed, again with backoff when it ends or is
+// refused. A change of a registered service's object publishes
+// runtime.object_changed (subject the service); a change of the runtime
+// itself probes again; every subscription publishes it once with the
+// runtime as subject (what changed while the feed was down is caught up
+// by a full pass). Changes are cues only: the state stays the
+// observation's.
+func (m *Module) follow(ctx context.Context, kind spi.RuntimeKind, w spi.Watcher) {
+	wait := WatchRetry
+	for ctx.Err() == nil {
+		ch, err := w.Watch(ctx)
+		if err == nil {
+			wait = WatchRetry
+			m.reprobe(ctx)
+			m.Env.Events.Publish(ctx, api.EventRuntimeObjectChanged, string(kind), "resubscribed")
+			for ref := range ch {
+				if ref.Docker == nil {
+					m.reprobe(ctx)
+					continue
+				}
+				if name, ok := m.owner(ctx, ref); ok {
+					m.Env.Events.Publish(ctx, api.EventRuntimeObjectChanged, name, string(kind))
+				}
+			}
+			m.reprobe(ctx)
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		wait = min(wait*2, WatchRetryMax)
+	}
+}
+
+// owner is the registered service of a changed container (by its ID).
+func (m *Module) owner(ctx context.Context, ref spi.Ref) (string, bool) {
+	regs, err := m.Registry.All(ctx)
+	if err != nil {
+		return "", false
+	}
+	for _, s := range regs {
+		if s.Ref.Docker != nil && s.Ref.Docker.ID == ref.Docker.ID {
+			return s.Name, true
+		}
+	}
+	return "", false
 }

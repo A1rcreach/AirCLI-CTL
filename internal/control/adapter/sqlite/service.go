@@ -65,7 +65,7 @@ func (t *txn) bind(r service.Record) error {
 	if _, err := t.exec(`DELETE FROM secret_bindings WHERE service=?`, r.Spec.Name); err != nil {
 		return err
 	}
-	for _, c := range r.Spec.Runtime.Systemd.Credentials {
+	for _, c := range r.Spec.Credentials() {
 		ref, err := secretref.Parse(c.Ref)
 		if err != nil {
 			return err

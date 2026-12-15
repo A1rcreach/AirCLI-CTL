@@ -33,6 +33,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/plugin"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/setting"
@@ -49,6 +50,7 @@ type Daemon interface {
 	policy.Classes
 	machine.Link
 	sshd.State
+	runtimes.Machine
 	reconcile.Machine
 	service.Machine
 	account.Machine
@@ -197,7 +199,8 @@ func Build(d Deps) (*App, error) {
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
-	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
+	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog},
+		&runtimes.Module{Machine: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
 		gw, mon, certs)
 	if err != nil {
 		return nil, err

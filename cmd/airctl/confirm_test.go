@@ -21,6 +21,7 @@ var writeInputs = map[string][]string{
 	"policy role rollback": {"--expect-version", "1", "--to", "1"},
 	"cert link revoke":     {"--serial", "ab", "--reason", "x"}, "cert remote revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
+	"service register": {"--unit", "x.service"},
 }
 
 // noQuestion are the writes without a [y/N]: signing in and out of a

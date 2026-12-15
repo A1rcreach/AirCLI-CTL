@@ -39,6 +39,7 @@ const (
 	IntentServiceReload    Intent = "service.reload"
 	IntentServiceEnable    Intent = "service.enable"
 	IntentServiceDisable   Intent = "service.disable"
+	IntentRuntimeStart     Intent = "runtime.start"
 	IntentHostUserEnsure   Intent = "host.user.ensure"
 	IntentHostUserRemove   Intent = "host.user.remove"
 	IntentHostGroupEnsure  Intent = "host.group.ensure"
@@ -62,7 +63,7 @@ const (
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentHostUserEnsure, IntentHostUserRemove,
+	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
 	IntentLinkCAIssue, IntentLinkCARevoke,
@@ -252,7 +253,6 @@ type ServiceRegistration struct {
 type MonitorTargets struct {
 	Paths        []string `json:"paths"`
 	Ports        []int    `json:"ports"`
-	Containers   []string `json:"containers"`
 	ExternalDeps []string `json:"external_deps"`
 }
 

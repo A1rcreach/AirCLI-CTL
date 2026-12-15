@@ -72,7 +72,7 @@ func registration(s api.Step) (machine.Service, error) {
 	}
 	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
-		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, Containers: p.Monitor.Containers, ExternalDeps: p.Monitor.ExternalDeps}}
+		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, ExternalDeps: p.Monitor.ExternalDeps}}
 	return r, r.Check()
 }
 

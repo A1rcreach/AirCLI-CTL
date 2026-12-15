@@ -15,7 +15,6 @@ var (
 	// a flag naming a secret: --token, --api-key=…, -password …
 	secretFlagRe = regexp.MustCompile(`(?i)^-{1,2}[a-z0-9_-]*(token|secret|passw|apikey|api[_-]key|auth|credential|private)[a-z0-9_-]*(=|$)`)
 	credNameRe   = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
-	containerRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 )
 
 // Validate checks a normalized spec for origin (the matrix of
@@ -42,8 +41,18 @@ func (s Spec) Validate(origin Origin) error {
 	if !Origins[origin] {
 		return validate.Invalid("invalid origin %q", origin)
 	}
-	if err := s.Runtime.Systemd.validate(s.Name, origin); err != nil {
-		return err
+	switch {
+	case s.Runtime.Systemd != nil:
+		if err := s.Runtime.Systemd.validate(s.Name, origin); err != nil {
+			return err
+		}
+	case s.Runtime.Docker != nil:
+		if origin != OriginRegistered {
+			return validate.Invalid("a container is registered only: airctl observes it and does not manage or adopt it")
+		}
+		if s.Desired.Enabled != nil {
+			return validate.Invalid("a container has no enabled state (its restart policy decides)")
+		}
 	}
 	if err := s.Monitor.validate(); err != nil {
 		return err
@@ -61,12 +70,20 @@ var Origins = map[Origin]bool{OriginManaged: true, OriginAdopted: true, OriginRe
 func (r RuntimeSpec) validate() error {
 	switch r.Kind {
 	case RuntimeSystemd:
-		if r.Systemd == nil {
-			return validate.Invalid("a systemd service needs its systemd part")
+		if r.Systemd == nil || r.Docker != nil {
+			return validate.Invalid("a systemd service has its systemd part only")
 		}
 		return nil
+	case RuntimeDocker:
+		if r.Docker == nil || r.Systemd != nil {
+			return validate.Invalid("a docker service has its docker part only")
+		}
+		if err := validate.ContainerName(r.Docker.Container); err != nil {
+			return err
+		}
+		return validate.ContainerID(r.Docker.ID)
 	}
-	return validate.Invalid("invalid runtime %q (systemd)", r.Kind)
+	return validate.Invalid("invalid runtime %q (systemd|docker)", r.Kind)
 }
 
 // validate checks a systemd service for origin (the matrix of
@@ -249,14 +266,6 @@ func (m MonitorScope) validate() error {
 			return validate.Invalid("invalid or duplicate port %d", p)
 		}
 		seen[p] = true
-	}
-	if len(m.Containers) > 16 {
-		return validate.Invalid("at most 16 containers")
-	}
-	for _, c := range m.Containers {
-		if !containerRe.MatchString(c) {
-			return validate.Invalid("invalid container name %q", c)
-		}
 	}
 	return nil
 }

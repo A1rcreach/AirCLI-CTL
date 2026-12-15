@@ -16,6 +16,8 @@ CGO_ENABLED=0 go build -tags crashtest -ldflags "-X main.version=1.0.0-crash" -o
 # the one an upgrade replaces it with.
 CGO_ENABLED=0 go build -ldflags "-X main.version=1.0.0" -o "$BIN/airctl-fakecaddy" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
 CGO_ENABLED=0 go build -ldflags "-X main.version=1.1.0" -o "$BIN/airctl-fakecaddy-next" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
+# The Docker engine stand-in docker.service runs (runtimes.docker.socket).
+CGO_ENABLED=0 go build -o "$BIN/airctl-fakedocker" ./internal/testkit/fakedocker/cmd/airctl-fakedocker
 trap '[ "${KEEP:-}" = 1 ] || $H down' EXIT
 $H down >/dev/null 2>&1 || true
 $H up >/dev/null

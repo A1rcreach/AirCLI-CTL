@@ -69,7 +69,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`；`internal/sandbox`（CTL 子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；`internal/trustpath` 是 L0 规则（root 配置点名要运行的程序，从 / 到它的整条路径只归 root）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle, unixhttp}`（unixhttp：HTTP over unix socket 的拨号、超时与响应体上限，Docker 后端与 Caddy 适配器共用）；`internal/sandbox`（CTL 子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；`internal/trustpath` 是 L0 规则（root 配置点名要运行的程序，从 / 到它的整条路径只归 root）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -130,6 +130,7 @@ root（机器侧请求）── airctl ─────────────�
 | `secret-literal` | `secret://` 只在 `internal/secretref` |
 | `port-shape` | `port`、`spi` 里不得有超过 3 条语句的函数 |
 | `spi-imports` | `internal/spi` 只 import `fault` 和 `primitive/*` |
+| `docker-api` | `internal/host/docker` 不 import `primitive/execx`：Docker 只经 Engine API |
 | `spi-neutral` | `internal/spi` 声明的名字不含业务词（列表见 `daemon-spi.md` 2.3） |
 | `spi-callers` | 只有 `cmd`、`test`、`testkit/world` 和 `host` 自己的测试 import `internal/host/*` |
 | `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`host/creds`、`testkit/hostfake` |

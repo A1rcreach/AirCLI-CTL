@@ -94,6 +94,9 @@
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |
 | `airctl reconcile status [NAME...] [flags]` |  | drift found by the convergence loop's last pass (no new observation) |
+| `airctl runtime docker inventory [flags]` |  | the engine's images, networks and volumes (admin) |
+| `airctl runtime list [flags]` |  | every runtime's availability |
+| `airctl runtime start RUNTIME [flags]` | --yes | start a stopped runtime's engine (admin) |
 | `airctl secret delete NAME [flags]` | --yes | delete a secret no service references |
 | `airctl secret list [flags]` |  | secrets (metadata only) |
 | `airctl secret prune NAME [flags]` | --yes | remove versions retired by a rotation |
@@ -104,7 +107,7 @@
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
-| `airctl service create NAME [flags]` | --container --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed systemd service from its contract |
+| `airctl service create NAME [flags]` | --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed systemd service from its contract |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |

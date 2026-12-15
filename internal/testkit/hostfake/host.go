@@ -70,12 +70,6 @@ func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 // Listeners returns Listen.
 func (p *Procs) Listeners() ([]spi.Listener, error) { return p.Listen, nil }
 
-// Containers reports fixed running containers.
-type Containers struct{ Up map[string]bool }
-
-// Running returns Up.
-func (c *Containers) Running(ctx context.Context) (map[string]bool, error) { return c.Up, nil }
-
 // Packages reports installed packages.
 type Packages struct{ Installed_ map[string]bool }
 
@@ -122,16 +116,15 @@ func (s *Sshd) Effective(ctx context.Context) (string, error) {
 }
 
 var (
-	_ spi.Accounts   = (*Accounts)(nil)
-	_ spi.Files      = (*Files)(nil)
-	_ spi.Units      = (*Units)(nil)
-	_ spi.UnitFiles  = (*UnitFiles)(nil)
-	_ spi.Dropped    = (*Dropped)(nil)
-	_ spi.KeyGen     = (*KeyGen)(nil)
-	_ spi.Ports      = (*Ports)(nil)
-	_ spi.Containers = (*Containers)(nil)
-	_ spi.Processes  = (*Procs)(nil)
-	_ spi.Packages   = (*Packages)(nil)
-	_ spi.Anchor     = (*ExecSink)(nil)
-	_ spi.Sshd       = (*Sshd)(nil)
+	_ spi.Accounts  = (*Accounts)(nil)
+	_ spi.Files     = (*Files)(nil)
+	_ spi.Units     = (*Units)(nil)
+	_ spi.UnitFiles = (*UnitFiles)(nil)
+	_ spi.Dropped   = (*Dropped)(nil)
+	_ spi.KeyGen    = (*KeyGen)(nil)
+	_ spi.Ports     = (*Ports)(nil)
+	_ spi.Processes = (*Procs)(nil)
+	_ spi.Packages  = (*Packages)(nil)
+	_ spi.Anchor    = (*ExecSink)(nil)
+	_ spi.Sshd      = (*Sshd)(nil)
 )

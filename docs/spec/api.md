@@ -69,9 +69,11 @@
 | `state.accounts` | link-only |  | `{}` |
 | `state.authkeys` | link-only |  | `{user}` |
 | `state.candidates` | link-only |  | `{}` |
+| `state.docker.inventory` | link-only |  | `{}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{service, tail, since, cursor}` |
 | `state.owned` | link-only |  | `{}` |
+| `state.runtimes` | link-only |  | `{}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
 | `state.stats` | link-only |  | `{service}` |
@@ -170,6 +172,9 @@
 | `reconcile.correct` | link-only | 写 | `{service, actions}` |
 | `reconcile.plan` | public-read |  | `{services}` |
 | `reconcile.status` | public-read |  | `{services}` |
+| `runtime.docker.inventory` | admin-only |  | `{}` |
+| `runtime.list` | public-read |  | `{}` |
+| `runtime.start` | admin-only | 写 | `{runtime}` |
 | `secret.delete` | admin-only | 写 | `{name}` |
 | `secret.list` | admin-only |  | `{}` |
 | `secret.prune` | admin-only | 写 | `{name}` |
@@ -188,7 +193,7 @@
 | `service.list` | public-read |  | `{}` |
 | `service.logs` | public-read |  | `{name, tail, since, cursor}` |
 | `service.redeliver` | link-only | 写 | `{service, secret}` |
-| `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, containers, external_deps, note}` |
+| `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |
 | `service.restart` | service-op | 写 | `{name}` |
 | `service.run_as.approve` | admin-only | 写 | `{name, user, group, reason}` |

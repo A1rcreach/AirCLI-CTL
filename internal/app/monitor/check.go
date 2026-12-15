@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -22,6 +23,29 @@ func sleep(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// vitals are what a health check compares across its window: the
+// runtime's own state words, the restart count and the main process.
+type vitals struct {
+	state         string
+	restarts, pid uint32
+}
+
+func vitalsOf(o spi.Observation) vitals {
+	switch {
+	case o.Native.Systemd != nil:
+		n := o.Native.Systemd
+		return vitals{n.ActiveState + "/" + n.SubState, n.NRestarts, n.MainPID}
+	case o.Native.Docker != nil:
+		n := o.Native.Docker
+		st := n.Status
+		if n.Health != "" {
+			st += "/" + n.Health
+		}
+		return vitals{st, uint32(max(n.RestartCount, 0)), 0}
+	}
+	return vitals{}
 }
 
 // check implements monitor.check: a post-deploy health check over a
@@ -47,30 +71,30 @@ func (m *Module) check(c *module.Call) (any, error) {
 	}
 	in := dm.CheckInput{Service: p.Name, Ports: rec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
 	unit := rec.Ref.Unit()
-	if unit != "" && m.Units != nil {
-		before, err := m.Units.Status(c.Ctx, unit)
-		if err == nil && before.LoadState == "loaded" {
-			wait := m.Sleep
-			if wait == nil {
-				wait = sleep
-			}
-			if err := wait(c.Ctx, window); err != nil {
-				return nil, err
-			}
-			after, err := m.Units.Status(c.Ctx, unit)
-			if err != nil {
-				return nil, err
-			}
-			in.Present = true
-			in.Active = after.ActiveState == "active" && before.ActiveState == "active"
-			in.State = after.ActiveState + "/" + after.SubState
-			in.RestartsBefore, in.RestartsAfter = before.NRestarts, after.NRestarts
-			if before.MainPID != 0 && after.MainPID != 0 && before.MainPID != after.MainPID && after.NRestarts == before.NRestarts {
-				in.RestartsAfter++ // replaced main process without a counted restart
-			}
-			if pi, err := m.Procs.Process(after.MainPID); err == nil && after.MainPID != 0 {
-				in.WantUID = pi.UID
-			}
+	if before, err := m.observeRef(c.Ctx, rec.Ref); err == nil && before.Present {
+		wait := m.Sleep
+		if wait == nil {
+			wait = sleep
+		}
+		if err := wait(c.Ctx, window); err != nil {
+			return nil, err
+		}
+		after, err := m.observeRef(c.Ctx, rec.Ref)
+		if err != nil {
+			return nil, err
+		}
+		b, a := vitalsOf(before), vitalsOf(after)
+		pb, _ := module.Phase(before)
+		pa, _ := module.Phase(after)
+		in.Present = true
+		in.Active = pa == machine.PhaseRunning && pb == machine.PhaseRunning
+		in.State = a.state
+		in.RestartsBefore, in.RestartsAfter = b.restarts, a.restarts
+		if b.pid != 0 && a.pid != 0 && b.pid != a.pid && a.restarts == b.restarts {
+			in.RestartsAfter++ // replaced main process without a counted restart
+		}
+		if pi, err := m.Procs.Process(a.pid); err == nil && a.pid != 0 {
+			in.WantUID = pi.UID
 		}
 	}
 	pids := m.servicePIDs(rec, unit)

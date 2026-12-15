@@ -64,6 +64,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/app/svc5/creds.go:creds-open":                    false, // a credential opened outside the link CA
 		"internal/app/svc7/bad.go:no-caddy":                        false, // daemon code names the gateway program
 		"internal/spi/bad.go:spi-imports":                          false, // the SPI borrows a domain type
+		"internal/host/docker/bad.go:docker-api":                   false, // the Docker backend runs the docker command
 		"internal/spi/bad.go:spi-neutral":                          false, // the SPI names a business thing
 		"internal/app/svc6/bad.go:spi-callers":                     false, // a module picks an SPI implementation
 		"internal/control/server/internal.go:internal-caller":      false, // an entry making an internal principal

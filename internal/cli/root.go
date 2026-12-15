@@ -111,7 +111,7 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.AddCommand(
 		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.sessionCmd(), e.accountCmd(), e.oidcCmd()), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.certCmd(), e.settingCmd(), e.systemCmd(),
-		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(),
+		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.monitorCmd(), e.notifyCmd(), e.runtimeCmd(),
 	)
 	return root
 }

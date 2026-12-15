@@ -29,14 +29,24 @@ type Service struct {
 	UpdatedAt int64
 }
 
-// RuntimeSystemd is the systemd runtime.
-const RuntimeSystemd = "systemd"
+// Runtimes.
+const (
+	RuntimeSystemd = "systemd"
+	RuntimeDocker  = "docker"
+)
 
 // Ref is the object a service is in its runtime: exactly the branch of
 // Kind is set.
 type Ref struct {
 	Kind    string      `json:"kind"`
 	Systemd *SystemdRef `json:"systemd,omitempty"`
+	Docker  *DockerRef  `json:"docker,omitempty"`
+}
+
+// DockerRef is a container: its name and its full ID (its identity).
+type DockerRef struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
 }
 
 // SystemdRef is a systemd unit.
@@ -56,10 +66,18 @@ func (r Ref) Unit() string {
 func (r Ref) Check() error {
 	switch r.Kind {
 	case RuntimeSystemd:
-		if r.Systemd == nil {
-			return fmt.Errorf("a systemd reference needs a unit")
+		if r.Systemd == nil || r.Docker != nil {
+			return fmt.Errorf("a systemd reference names a unit only")
 		}
 		return validate.UnitName(r.Systemd.Unit)
+	case RuntimeDocker:
+		if r.Docker == nil || r.Systemd != nil {
+			return fmt.Errorf("a docker reference names a container only")
+		}
+		if err := validate.ContainerName(r.Docker.Name); err != nil {
+			return err
+		}
+		return validate.ContainerID(r.Docker.ID)
 	}
 	return fmt.Errorf("unknown runtime %q", r.Kind)
 }
@@ -68,7 +86,6 @@ func (r Ref) Check() error {
 type Monitor struct {
 	Paths        []string `json:"paths"`
 	Ports        []int    `json:"ports"`
-	Containers   []string `json:"containers"`
 	ExternalDeps []string `json:"external_deps"`
 }
 
@@ -106,6 +123,9 @@ func (s Service) Check() error {
 	}
 	if err := s.Ref.Check(); err != nil {
 		return fmt.Errorf("service %s: %w", s.Name, err)
+	}
+	if s.Ref.Kind == RuntimeDocker && s.Origin != OriginRegistered {
+		return fmt.Errorf("service %s: a container is only registered (observed), not managed or adopted", s.Name)
 	}
 	if s.Program != "" && (!path.IsAbs(s.Program) || path.Clean(s.Program) != s.Program) {
 		return fmt.Errorf("service %s: program %q is not a clean absolute path", s.Name, s.Program)

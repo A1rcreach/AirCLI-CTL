@@ -103,14 +103,13 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `Dropped` | `ReadKeys`、`WriteKeys`、`Tar`：降权到目标用户读写 authorized_keys、打包服务目录 | `host/useras` | `ssh.keys.*` 记撤销步骤；`service.backup` 只读 |
 | `Units` = `UnitControl` + `UnitObserver` + `TransientRunner` | 经 D-Bus 启停、重启、重新加载（`Reload`）、启用、禁用、`DaemonReload`、查状态（含 `CanReload`、`LoadError` 与资源计数）、列出、监视；`RunTransient` 跑临时单元 | `host/systemd` | 由用到它的执行器记撤销步骤 |
 | `UnitFiles` | `Dir`、`DropInPath`、`Read`、`Write`、`Remove`、`Verify`、`Logs(unit, LogQuery)`：airctl 的 drop-in 与底座 unit；日志按游标、起始时间或末尾行数读（`journalctl -o json`，有行数与字节上限） | `host/systemd` | 撤销步骤 + owned |
-| `Backends` / `Backend`（+ 可选 `Stats`） | `For(kind)`、`All`；`Kind`、`Probe`（运行时状态）、`Observe(Ref)`（原生状态）、`Describe`（每个动作与读取现在能不能做、为什么不能）、`Discover`（可收养的对象）、`Logs`、`Act(Ref, Action)`；`spi.Inverse` 给出动作的撤销动作；集合是 `spi.BackendSet` | `host/systemd`（`systemd`） | `Act` 由 `service.*` 生命周期执行器先记撤销步骤再调用；其余只读 |
+| `Backends` / `Backend`（+ 可选 `Stats`、`Watcher`、`Starter`、`DockerInventory`） | `For(kind)`、`All`；`Observer` 部分（`Kind`、`Observe(Ref)` 原生状态，`Observers` 是只读视图，监控只拿到它）加 `Probe`（运行时状态）、`Describe`（每个动作与读取现在能不能做、为什么不能）、`Discover`（可收养的对象）、`Logs`、`Act(Ref, Action)`；`spi.Inverse` 给出动作的撤销动作；可选：`Stats` 采样，`Watch` 变化提示（通道在订阅结束时关闭），`Start`/`Stop` 启停运行时自己的引擎，`Images`/`Networks`/`Volumes`；集合是 `spi.BackendSet` | `host/systemd`（`systemd`）、`host/docker`（`docker`，只观测，`Act` 一律不支持） | `Act` 由 `service.*` 生命周期执行器先记撤销步骤再调用；`Start` 由 `runtime.start` 执行器记撤销步骤（停止）后调用；其余只读 |
 | `Processes`、`Ports` | `Process`、`Listeners`、`All`、`Paths`；`Listening` | `host/proc` | 只读 |
 | `Accounts` = `Directory` + `UserAdmin` + `GroupAdmin` + `Sudoers` | 查 passwd 和 group，建删主机用户和组，改 shell，增减组成员，写删 sudoers drop-in | `host/passwd` | 撤销步骤 + owned |
 | `Creds` | `Encrypt`、`Check`、`Open`、`KeyMode`：systemd-creds，明文只走 stdin 和 stdout | `host/creds` | 密文文件经 `Files` 记 |
 | `Sshd` | `DropInPath`、`Test`、`Effective`：sshd 片段位置、`sshd -t`、生效配置 | `host/sshd` | 片段经 `Files` 记；重新加载经 `Units` |
 | `KeyGen` | `Generate`：生成密钥对，私钥不出 root 目录 | `host/sshkeygen` | `ssh.keys.generate` 记撤销步骤 |
 | `TreeWatcher`、`TreeScanner` | `Watch`；`Items`、`Walk`、`Lstat`：监视和有界遍历目录树 | `host/fswatch` | `fs_items`、`fs_scans`（`app/monitor`） |
-| `Containers`、`ContainerMounts` | `Running`；`Mounts` | `host/docker` | 只读 |
 | `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
 | `Anchor` | `Write(AnchorRecord)`：把 exec_log 链头写进 journald | `host/journald` | — |
 
@@ -136,7 +135,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `host/creds` | `Creds` | |
 | `host/sshd` | `Sshd` | drop-in 文件名由组合根注入 |
 | `host/fswatch` | `TreeWatch`、`TreeScan` | |
-| `host/docker` | `Containers` | |
+| `host/docker` | docker 后端 | Engine API（`primitive/unixhttp` 拨 unix socket，带超时与响应体上限），版本协商、四态探测（socket + D-Bus unit，不看 PATH）、日志多路复用帧、一次性 stats、`/events` 订阅；不 import `execx` |
 | `host/packages` | `Packages` | |
 | `host/journald` | `Anchor` | 锚的是 `exec_log` |
 | `host/sshkeygen` | 密钥对生成 | `ssh.keys.generate` 执行器用；私钥不出 root 目录 |
@@ -150,7 +149,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 ### 5.1 替换发生在哪里
 
 1. **编译时组装**：`cmd/airctl` 是唯一构造 SPI 实现并填进 `app/wiring.Deps` 的地方。要换一个实现，就是在组合根里换一个构造函数再编译。
-2. **服务后端按登记选择**：每个登记服务记着运行时对象引用 `ref`（`{kind, systemd:{unit}}`，现在只有 `systemd`），`spi.Backends.For(kind)` 只从编译进二进制的 `spi.BackendSet` 里取，名字不存在就报错。原生状态到统一相位（absent/stopped/starting/running/degraded/paused/stopping/failed/unknown）的映射是纯函数 `internal/domain/machine/phase.go`，由守护进程的 app 层套用，SPI 不 import domain。
+2. **服务后端按登记选择**：每个登记服务记着运行时对象引用 `ref`（`{kind, systemd:{unit}}` 或 `{kind, docker:{name, id}}`），`spi.Backends.For(kind)` 只从编译进二进制的 `spi.BackendSet` 里取，名字不存在就报错。原生状态到统一相位（absent/stopped/starting/running/degraded/paused/stopping/failed/unknown）的映射是纯函数 `internal/domain/machine/phase.go`，由守护进程的 app 层套用，SPI 不 import domain。
 3. **不支持运行时加载**：不读插件目录，不用 Go plugin，不 dlopen。
 
 ### 5.2 硬约束
@@ -174,7 +173,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `services` | `app/plan` 的 `service.register`、`service.forget`：名字、运行时对象引用 `ref`（运行时 kind 与 unit）、收编还是自管、生效的版本号；`app/registry` 读 | 不碰 |
 | `exec_log` | `app/dispatch` 调 `app/audit`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
 | `events` | `app/event` 记录、`app/outbox` 交给 CTL 服务：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；CTL 服务带游标来取，确认后游标前移 | 不碰 |
-| `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Containers` | 不碰 |
+| `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Observers`（容器挂载） | 不碰 |
 
 ### 6.2 每个原语对应的表
 
@@ -186,7 +185,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `UnitFiles.Write`、`UnitFiles.Remove` | 是 | 是 | 是 | 提交后 `plan.applied` |
 | `Accounts` 写方法 | 是 | 是 | 是 | 提交后 `plan.applied` |
 | `Creds.Encrypt` | 是（不记明文） | 否（密文文件经 `Files`） | 否 | 否 |
-| `TreeWatcher`、`TreeScanner`、`Containers` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） |
+| `TreeWatcher`、`TreeScanner`、`Watcher` | 否（后台循环，不是请求） | 否 | 否 | 是（变化） |
 | 只读原语（`Status`、`Directory`、`Processes`、`Ports`） | 是（先记意图；写不进就拒绝，回 `AIR-INTERNAL`） | 否 | 否 | 否 |
 
 ### 6.3 一个请求的完整路径

@@ -1,0 +1,148 @@
+//go:build harness
+
+package acceptance
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
+)
+
+// The harness has no Docker: docker.service is a unit the tests write
+// whose ExecStart is airctl-fakedocker serving the configured socket
+// (runtimes.docker.socket) from a state file; extra arguments (--deny,
+// --api/--min) come from an environment file.
+const (
+	dockerSocketDir = "/run/airctl-docker"
+	dockerSocket    = dockerSocketDir + "/docker.sock"
+	dockerUnitFile  = "/etc/systemd/system/docker.service"
+	dockerStateFile = "/etc/airctl-test/docker-state.json"
+	dockerEnvFile   = "/etc/airctl-test/fakedocker.env"
+	fakeDocker      = "/usr/local/sbin/airctl-fakedocker"
+)
+
+// dockerUp installs docker.service (stopped) with a state of one
+// healthy container "komari"; dockerArgs sets fakedocker's extra
+// arguments for its next start.
+func dockerUp(t *testing.T) {
+	t.Helper()
+	at := time.Unix(1796112000, 0)
+	st := fakedocker.State{Containers: []fakedocker.Container{{ID: fakedocker.ID("komari"), Name: "komari", Image: "komari:1", ImageID: "sha256:" + strings.Repeat("c", 64),
+		Status: "running", Health: "healthy", RestartPolicy: "always", Memory: 128 << 20,
+		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/komari", Destination: "/data", RW: true}},
+		Logs:   []fakedocker.LogEntry{{At: at, Text: "listening"}, {At: at.Add(time.Second), Text: "password=hunter2"}}}},
+		Images: []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"komari:1"}, Size: 1 << 20, Created: 1796000000}}}
+	b, _ := json.Marshal(st)
+	must("mkdir", "-p", "/etc/airctl-test")
+	if err := os.WriteFile(dockerStateFile, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dockerArgs(t, "")
+	unit := "[Unit]\nDescription=fake Docker engine (airctl harness)\n[Service]\nEnvironmentFile=-" + dockerEnvFile +
+		"\nExecStart=" + fakeDocker + " --socket " + dockerSocket + " --state " + dockerStateFile + " $FAKEDOCKER_ARGS\n"
+	if err := os.WriteFile(dockerUnitFile, []byte(unit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := units(t).DaemonReload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func dockerArgs(t *testing.T, args string) {
+	t.Helper()
+	if err := os.WriteFile(dockerEnvFile, []byte("FAKEDOCKER_ARGS="+args+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dockerDown stops and removes docker.service: Docker is not installed
+// again.
+func dockerDown(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	_, _ = units(t).Stop(ctx, "docker.service")
+	_ = os.Remove(dockerUnitFile)
+	_ = units(t).DaemonReload(ctx)
+}
+
+func dockerRuntime(t *testing.T) api.RuntimeStatus {
+	t.Helper()
+	return decode[api.RuntimeListResult](t, ok(t, "bob", "runtime", "list")).Runtimes["docker"]
+}
+
+// D-1: the four states of the Docker runtime on a real systemd: no unit
+// and no socket, a stopped unit, an engine that refuses airctl or is too
+// old, a ready engine; an admin starts a stopped engine through a plan.
+// D-2: a container registered as a service is observed: status, logs
+// (redacted), sample, inventory; every action refused.
+func TestD_DockerRuntime(t *testing.T) {
+	defer dockerDown(t)
+	if st := dockerRuntime(t); st.State != "not_installed" || st.Endpoint != dockerSocket {
+		t.Fatalf("no docker: %+v", st)
+	}
+	dockerUp(t)
+	if st := dockerRuntime(t); st.State != "stopped" || !strings.Contains(st.Reason, "docker.service is inactive") {
+		t.Fatalf("stopped docker: %+v", st)
+	}
+	deny(t, api.CodeDenied, "bob", "runtime", "start", "docker", "--yes")
+	ok(t, "adm1", "runtime", "start", "docker", "--yes")
+	if st := dockerRuntime(t); st.State != "ready" || !strings.Contains(st.Version, "29.1.0") {
+		t.Fatalf("started docker: %+v", st)
+	}
+	deny(t, api.CodeConflict, "adm1", "runtime", "start", "docker", "--yes")
+	inv := decode[api.DockerInventory](t, ok(t, "adm1", "runtime", "docker", "inventory"))
+	if len(inv.Images) != 1 || inv.Images[0].Tags[0] != "komari:1" {
+		t.Fatalf("inventory: %+v", inv)
+	}
+
+	ok(t, "adm1", "service", "register", "dkomari", "--kind", "container", "--container", "komari", "--yes")
+	defer q("service", "delete", "dkomari")
+	info := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "dkomari"))
+	if info.Runtime != "docker" || info.Ref.Docker == nil || info.Ref.Docker.ID != fakedocker.ID("komari") || info.Phase != "running" ||
+		info.Native == nil || info.Native.Docker == nil || info.Native.Docker.Restart != "always" {
+		t.Fatalf("status: %+v", info)
+	}
+	deny(t, api.CodeConflict, "adm1", "service", "stop", "dkomari", "--yes")
+	logs := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "dkomari"))
+	if len(logs.Lines) != 2 || logs.Lines[0].Text != "listening" || strings.Contains(logs.Lines[1].Text, "hunter2") {
+		t.Fatalf("logs: %+v", logs)
+	}
+	s := decode[api.Sample](t, ok(t, "bob", "service", "stats", "dkomari"))
+	if s.MemBytes <= 0 || s.MemLimit != 128<<20 {
+		t.Fatalf("sample: %+v", s)
+	}
+
+	// an engine that refuses airctl, then one older than airctl needs
+	ctx := context.Background()
+	dockerArgs(t, "--deny")
+	if _, err := units(t).Restart(ctx, "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	var st api.RuntimeStatus
+	waitOr(t, "docker unreachable (denied)", func() bool {
+		st = dockerRuntime(t)
+		return st.State == "unreachable" && strings.Contains(st.Reason, "authorization")
+	},
+		func() string { return st.State + ": " + st.Reason })
+	dockerArgs(t, "--api 1.40 --min 1.24")
+	if _, err := units(t).Restart(ctx, "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	waitOr(t, "docker unreachable (old)", func() bool {
+		st = dockerRuntime(t)
+		return st.State == "unreachable" && strings.Contains(st.Reason, "older than")
+	},
+		func() string { return st.State + ": " + st.Reason })
+	dockerArgs(t, "")
+	if _, err := units(t).Restart(ctx, "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	waitOr(t, "docker ready again", func() bool { st = dockerRuntime(t); return st.State == "ready" },
+		func() string { return st.State + ": " + st.Reason })
+}

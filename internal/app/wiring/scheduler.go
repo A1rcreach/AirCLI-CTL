@@ -68,6 +68,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
 	go s.Observe.Run(ctx, observe.ProbeEvery)
+	s.Observe.Watch(ctx)
 }
 
 // Flush sends the exec_log records journald has not seen (at start and at

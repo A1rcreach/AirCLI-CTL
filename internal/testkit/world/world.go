@@ -27,6 +27,7 @@ import (
 	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakeacme"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
@@ -53,6 +54,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
@@ -84,20 +86,22 @@ type World struct {
 	// Options.TCPLink; nil otherwise): each link connection is admitted
 	// with its current serial, as a dial reading the bundle is, and the
 	// daemon checks it at every frame.
-	CTLLink    *linkca.Link
-	Accounts   *hostfake.Accounts
-	UnitFiles  *hostfake.UnitFiles
-	Units      *hostfake.Units
-	Dropped    *hostfake.Dropped
-	Ports      *hostfake.Ports
-	Procs      *hostfake.Procs
-	Containers *hostfake.Containers
-	Tree       *hostfake.Tree
-	Watcher    *hostfake.Watcher
-	Mounts     *hostfake.Mounts
-	Packages   *hostfake.Packages
-	Sshd       *hostfake.Sshd
-	App        *wiring.App
+	CTLLink   *linkca.Link
+	Accounts  *hostfake.Accounts
+	UnitFiles *hostfake.UnitFiles
+	Units     *hostfake.Units
+	Dropped   *hostfake.Dropped
+	Ports     *hostfake.Ports
+	Procs     *hostfake.Procs
+	Tree      *hostfake.Tree
+	Watcher   *hostfake.Watcher
+	// DockerSocket is where the daemon's docker backend dials; nothing
+	// listens there until StartDocker (the runtime is not_installed).
+	DockerSocket string
+	Docker       *fakedocker.Engine
+	Packages     *hostfake.Packages
+	Sshd         *hostfake.Sshd
+	App          *wiring.App
 	// ACME is the fake ACME server (Options.ACME).
 	ACME *fakeacme.Server
 	// CTL is the control plane and CTLDB its database.
@@ -202,13 +206,12 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Procs = &hostfake.Procs{Units: w.Units}
 	w.Dropped = hostfake.NewDropped()
 	w.Ports = &hostfake.Ports{}
-	w.Containers = &hostfake.Containers{Up: map[string]bool{}}
 	w.Tree = hostfake.NewTree(w.Files)
 	w.Watcher = &hostfake.Watcher{C: make(chan spi.TreeEvent, 16)}
-	w.Mounts = &hostfake.Mounts{M: map[string][]string{}}
 	w.Packages = &hostfake.Packages{Installed_: map[string]bool{}}
 	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
+	w.DockerSocket = filepath.Join(dir, "docker.sock")
 	w.Creds = &hostfake.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
@@ -244,9 +247,10 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}}),
-		Dropped:  w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
-		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
+		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}},
+			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}}),
+		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs,
+		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
@@ -449,6 +453,20 @@ type asUID struct{ w *World }
 func (a asUID) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	uid := a.w.uid.Load()
 	return c, access.Peer{UID: uid, GID: uid}, nil
+}
+
+// StartDocker serves a fake Docker engine with st on the daemon's docker
+// socket (closed at the test's end) and waits until the daemon probes
+// it ready.
+func (w *World) StartDocker(st fakedocker.State, o fakedocker.Options) *fakedocker.Engine {
+	w.T.Helper()
+	e, err := fakedocker.Serve(w.DockerSocket, st, o)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	w.Docker = e
+	w.T.Cleanup(func() { _ = e.Close() })
+	return e
 }
 
 // Stop stops the daemon (idempotent).

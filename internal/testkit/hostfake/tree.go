@@ -161,14 +161,7 @@ func (w *Watcher) Watch(ctx context.Context, root string, depth int) (<-chan spi
 	return w.C, nil
 }
 
-// Mounts is a fake spi.ContainerMounts.
-type Mounts struct{ M map[string][]string }
-
-// Mounts returns M[container].
-func (m *Mounts) Mounts(_ context.Context, c string) ([]string, error) { return m.M[c], nil }
-
 var (
-	_ spi.TreeScanner     = (*Tree)(nil)
-	_ spi.TreeWatcher     = (*Watcher)(nil)
-	_ spi.ContainerMounts = (*Mounts)(nil)
+	_ spi.TreeScanner = (*Tree)(nil)
+	_ spi.TreeWatcher = (*Watcher)(nil)
 )

@@ -34,7 +34,10 @@ type Units struct {
 	// uid/gid of its fake main process (nil = 0:0).
 	Identity func(user, group string) (uint32, uint32)
 	// Procs are the fake main processes of active units.
-	Procs    map[uint32]spi.ProcessInfo
+	Procs map[uint32]spi.ProcessInfo
+	// OnStart runs after a successful start of the unit (an engine the
+	// unit stands for comes up).
+	OnStart  map[string]func()
 	nextPID  uint32
 	watchers []watcher
 }
@@ -201,12 +204,16 @@ func (u *Units) spawn(unit string, s *spi.UnitStatus) {
 
 // Start starts.
 func (u *Units) Start(ctx context.Context, unit string) (spi.JobResult, error) {
-	return u.job("start", unit, func(s *spi.UnitStatus) {
+	r, err := u.job("start", unit, func(s *spi.UnitStatus) {
 		if s.ActiveState != "active" {
 			u.spawn(unit, s)
 		}
 		running(s)
 	})
+	if f := u.OnStart[unit]; err == nil && f != nil {
+		f()
+	}
+	return r, err
 }
 
 // Stop stops.
@@ -474,7 +481,7 @@ func (uf *UnitFiles) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi
 	size := 0
 	for i := from; i < len(all); i++ {
 		size += len(all[i])
-		if q.MaxBytes > 0 && size > q.MaxBytes {
+		if len(out.Lines) == q.MaxLines || size > q.MaxBytes {
 			out.Cut = true
 			break
 		}

@@ -16,8 +16,11 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 	var rows [][]string
 	for _, s := range ss {
 		live := s.Phase
-		if s.Native != nil && s.Native.Systemd != nil {
+		switch {
+		case s.Native != nil && s.Native.Systemd != nil:
 			live += " (" + s.Native.Systemd.ActiveState + "/" + s.Native.Systemd.SubState + ")"
+		case s.Native != nil && s.Native.Docker != nil:
+			live += " (" + strings.Join(nonEmpty(s.Native.Docker.Status, s.Native.Docker.Health), "/") + ")"
 		}
 		state := "prepared"
 		switch {
@@ -31,12 +34,26 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 	e.table("NAME\tKIND\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
 }
 
-// refString shows a runtime object (systemd: the unit).
+// refString shows a runtime object (systemd: the unit; docker: the
+// container name).
 func refString(r api.RuntimeRef) string {
-	if r.Systemd != nil {
+	switch {
+	case r.Systemd != nil:
 		return r.Systemd.Unit
+	case r.Docker != nil:
+		return "docker:" + r.Docker.Name
 	}
 	return r.Kind
+}
+
+func nonEmpty(ss ...string) []string {
+	var out []string
+	for _, s := range ss {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func kv(list []string, flag string) (map[string]string, error) {
@@ -141,7 +158,6 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.StringArrayVar(&creds, "credential", nil, "NAME=REF[,deliver=file|env:KEY|arg:N]: deliver the referenced secret (repeatable)")
 	f.StringArrayVar(&s.Monitor.Paths, "monitor-path", nil, "absolute path attributed to the service (repeatable)")
 	f.IntSliceVar(&s.Monitor.Ports, "port", nil, "TCP port the service must listen on (repeatable)")
-	f.StringArrayVar(&s.Monitor.Containers, "container", nil, "docker container (repeatable)")
 	f.StringArrayVar(&s.Monitor.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
 	f.StringArrayVar(&s.DependsOn, "depends-on", nil, "dependency note (repeatable; stored and shown, never enforced)")
 	f.StringVar(&fromFile, "from-file", "", "read the whole contract from a JSON file (flags then override)")
@@ -288,6 +304,13 @@ func (e *env) serviceCmd() *cobra.Command {
 				if s.Native != nil && s.Native.Systemd != nil {
 					fmt.Fprintf(e.out, "restarts: %d  unit file: %s\n", s.Native.Systemd.NRestarts, s.Native.Systemd.UnitFileState)
 				}
+				if s.Native != nil && s.Native.Docker != nil {
+					d := s.Native.Docker
+					fmt.Fprintf(e.out, "image: %s  restarts: %d  restart policy: %s  exit code: %d  oom killed: %t\n", d.Image, d.RestartCount, d.Restart, d.ExitCode, d.OOMKilled)
+					for _, m := range d.Mounts {
+						fmt.Fprintf(e.out, "mount: %s\n", mountString(m))
+					}
+				}
 				if len(s.Ports) > 0 || len(s.DependsOn) > 0 {
 					fmt.Fprintf(e.out, "ports: %v  depends_on (not enforced): %s\n", s.Ports, strings.Join(s.DependsOn, ","))
 				}
@@ -361,22 +384,29 @@ func (e *env) serviceCmd() *cobra.Command {
 	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
 	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
-	var regUnit string
+	var regUnit, regContainer string
 	register := e.yesFlag(&cobra.Command{Use: "register NAME", Short: "record a service airctl only supervises (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := rp
 			req.Name = a[0]
-			req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
+			switch {
+			case (regUnit == "") == (regContainer == ""):
+				return usagef("name exactly one of --unit and --container")
+			case regUnit != "":
+				req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
+			default:
+				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: regContainer}}
+			}
 			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
 		}})
 	rf := register.Flags()
 	rf.StringVar(&rp.Kind, "kind", "", "kind")
-	rf.StringVar(&regUnit, "unit", "", "existing unit name")
-	rf.StringVar(&rp.Run.User, "run-user", "", "expected run-as user (checked, never changed)")
-	rf.StringVar(&rp.Run.Group, "run-group", "", "expected run-as group")
+	rf.StringVar(&regUnit, "unit", "", "existing systemd unit name")
+	rf.StringVar(&regContainer, "container", "", "existing docker container name")
+	rf.StringVar(&rp.Run.User, "run-user", "", "expected run-as user (checked, never changed; systemd only)")
+	rf.StringVar(&rp.Run.Group, "run-group", "", "expected run-as group (systemd only)")
 	rf.IntSliceVar(&rp.Ports, "port", nil, "port the service must be listening on (repeatable; reported only)")
 	rf.StringArrayVar(&rp.Paths, "monitor-path", nil, "absolute path attributed to the service (repeatable)")
-	rf.StringArrayVar(&rp.Containers, "container", nil, "docker container (repeatable)")
 	rf.StringArrayVar(&rp.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
 	rf.StringVar(&rp.Note, "note", "", "note")
 

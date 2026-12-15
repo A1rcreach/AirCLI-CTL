@@ -1,0 +1,446 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
+
+// EngineUnit is the engine's service unit; SocketUnit its socket unit.
+const (
+	EngineUnit = "docker.service"
+	SocketUnit = "docker.socket"
+)
+
+// Backend implements spi.Backend, spi.Stats, spi.Watcher, spi.Starter
+// and spi.DockerInventory over the Engine API. Containers are observed
+// only: it acts on none.
+type Backend struct {
+	Socket string // the engine's socket (the daemon configuration's runtimes.docker.socket)
+	// Units tells whether the engine is installed (its units) and starts
+	// and stops it (D-Bus).
+	Units spi.UnitControl
+	Clock clock.Clock
+
+	once   sync.Once
+	engine *engine
+}
+
+var (
+	_ spi.Backend         = (*Backend)(nil)
+	_ spi.Stats           = (*Backend)(nil)
+	_ spi.Watcher         = (*Backend)(nil)
+	_ spi.Starter         = (*Backend)(nil)
+	_ spi.DockerInventory = (*Backend)(nil)
+)
+
+func (b *Backend) Kind() spi.RuntimeKind { return spi.RuntimeDocker }
+
+func (b *Backend) api() *engine {
+	b.once.Do(func() { b.engine = &engine{socket: b.Socket} })
+	return b.engine
+}
+
+// units reports the engine's units that exist, with their active state.
+func (b *Backend) units(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	for _, u := range []string{EngineUnit, SocketUnit} {
+		st, err := b.Units.Status(ctx, u)
+		if err == nil && st.LoadState != "" && st.LoadState != "not-found" {
+			out[u] = st.ActiveState
+		}
+	}
+	return out
+}
+
+// Probe tells the four states apart from the socket and the units
+// (never the docker command): no socket and no unit is not installed; a
+// unit but no answer while no unit is active is stopped; a socket that
+// does not answer, refuses airctl or speaks too old an API is
+// unreachable; else ready.
+func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
+	st := spi.RuntimeStatus{Kind: spi.RuntimeDocker, Endpoint: b.Socket}
+	units := b.units(ctx)
+	stopped := func() spi.RuntimeStatus {
+		st.State = spi.RuntimeStopped
+		if s, ok := units[EngineUnit]; ok {
+			st.Reason = EngineUnit + " is " + s
+		} else {
+			st.Reason = SocketUnit + " is " + units[SocketUnit]
+		}
+		return st
+	}
+	active := units[EngineUnit] == "active" || units[SocketUnit] == "active"
+	if _, err := os.Stat(b.Socket); err != nil {
+		if len(units) == 0 {
+			st.State, st.Reason = spi.RuntimeNotInstalled, "no socket at "+b.Socket+" and no "+EngineUnit+" or "+SocketUnit
+			return st
+		}
+		if !active {
+			return stopped()
+		}
+	}
+	if err := b.api().ping(ctx); err != nil {
+		if len(units) > 0 && !active {
+			return stopped()
+		}
+		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
+		return st
+	}
+	v, target, err := b.api().version(ctx)
+	if err != nil {
+		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
+		return st
+	}
+	st.State, st.Version = spi.RuntimeReady, v.Version+" (API "+target+")"
+	return st
+}
+
+// StartSettle bounds how long Start waits for the engine to answer: its
+// unit is active before its API is (dockerd creates the socket and
+// answers seconds later). About 15 s in all.
+var StartSettle = retry.Policy{Attempts: 12, Base: 100 * time.Millisecond, Max: 2 * time.Second}
+
+// Start starts the engine's unit (D-Bus) and returns once the engine
+// answers (StartSettle); Stop stops the unit.
+func (b *Backend) Start(ctx context.Context) error {
+	if err := b.job(ctx, true); err != nil {
+		return err
+	}
+	err := retry.Do(ctx, StartSettle, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
+	if err != nil {
+		return fault.New(fault.Unit, "%s is active but the engine does not answer: %v", EngineUnit, err)
+	}
+	return nil
+}
+
+func (b *Backend) Stop(ctx context.Context) error { return b.job(ctx, false) }
+
+func (b *Backend) job(ctx context.Context, start bool) error {
+	if _, ok := b.units(ctx)[EngineUnit]; !ok {
+		return fault.New(fault.Unsupported, "%s is not installed", EngineUnit)
+	}
+	var err error
+	if start {
+		_, err = b.Units.Start(ctx, EngineUnit)
+	} else {
+		_, err = b.Units.Stop(ctx, EngineUnit)
+	}
+	return err
+}
+
+func containerOf(r spi.Ref) (spi.DockerRef, error) {
+	if r.Kind != spi.RuntimeDocker || r.Docker == nil || validate.ContainerID(r.Docker.ID) != nil {
+		return spi.DockerRef{}, fault.New(fault.Invalid, "not a docker container reference")
+	}
+	return *r.Docker, nil
+}
+
+// inspectAnswer is the part of GET /containers/{id}/json airctl reads.
+type inspectAnswer struct {
+	ID           string `json:"Id"`
+	Name         string
+	Image        string
+	RestartCount int
+	State        struct {
+		Status    string
+		ExitCode  int
+		OOMKilled bool
+		StartedAt string
+		Health    *struct{ Status string }
+	}
+	Config struct {
+		Image  string
+		User   string
+		Tty    bool
+		Labels map[string]string
+	}
+	HostConfig struct {
+		Memory        int64
+		RestartPolicy struct {
+			Name              string
+			MaximumRetryCount int
+		}
+	}
+	NetworkSettings struct {
+		Ports    map[string][]struct{ HostIp, HostPort string }
+		Networks map[string]struct{}
+	}
+	Mounts []struct {
+		Type, Source, Destination string
+		RW                        bool
+	}
+}
+
+func (b *Backend) inspect(ctx context.Context, id string) (inspectAnswer, error) {
+	var a inspectAnswer
+	return a, b.api().get(ctx, idPath(id, "/json"), 4<<20, &a)
+}
+
+// native is an inspect answer as the SPI reports it.
+func native(a inspectAnswer) *spi.DockerNative {
+	n := &spi.DockerNative{ID: a.ID, Name: strings.TrimPrefix(a.Name, "/"), Status: a.State.Status, ExitCode: a.State.ExitCode,
+		OOMKilled: a.State.OOMKilled, RestartCount: a.RestartCount, Restart: a.HostConfig.RestartPolicy.Name,
+		Image: a.Config.Image, ImageID: a.Image, StartedAt: a.State.StartedAt, Labels: a.Config.Labels,
+		Ports: []spi.DockerPort{}, Mounts: []spi.DockerMount{}, Networks: []string{}}
+	if a.State.Health != nil {
+		n.Health = a.State.Health.Status
+	}
+	switch rp := a.HostConfig.RestartPolicy; {
+	case rp.Name == "":
+		n.Restart = "no"
+	case rp.Name == "on-failure" && rp.MaximumRetryCount > 0:
+		n.Restart += ":" + strconv.Itoa(rp.MaximumRetryCount)
+	}
+	if n.Labels == nil {
+		n.Labels = map[string]string{}
+	}
+	for key, binds := range a.NetworkSettings.Ports {
+		port, proto, _ := strings.Cut(key, "/")
+		cp, err := strconv.Atoi(port)
+		if err != nil {
+			continue
+		}
+		for _, x := range binds {
+			hp, _ := strconv.Atoi(x.HostPort)
+			n.Ports = append(n.Ports, spi.DockerPort{ContainerPort: cp, Proto: proto, HostIP: x.HostIp, HostPort: hp})
+		}
+	}
+	slices.SortFunc(n.Ports, func(x, y spi.DockerPort) int {
+		if x.ContainerPort != y.ContainerPort {
+			return x.ContainerPort - y.ContainerPort
+		}
+		if c := strings.Compare(x.Proto, y.Proto); c != 0 {
+			return c
+		}
+		return strings.Compare(x.HostIP, y.HostIP)
+	})
+	for _, m := range a.Mounts {
+		n.Mounts = append(n.Mounts, spi.DockerMount{Type: m.Type, Source: m.Source, Destination: m.Destination, RW: m.RW})
+	}
+	for name := range a.NetworkSettings.Networks {
+		n.Networks = append(n.Networks, name)
+	}
+	sort.Strings(n.Networks)
+	return n
+}
+
+// Observe inspects the container by its ID; a container the engine does
+// not know is absent.
+func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, error) {
+	c, err := containerOf(r)
+	if err != nil {
+		return spi.Observation{}, err
+	}
+	a, err := b.inspect(ctx, c.ID)
+	if errors.Is(err, fault.NotFound) {
+		return spi.Observation{}, nil
+	}
+	if err != nil {
+		return spi.Observation{}, err
+	}
+	return spi.Observation{Present: true, Native: spi.Native{Docker: native(a)}, RunUser: a.Config.User}, nil
+}
+
+// Observed is the reason no lifecycle action is offered on a container.
+const Observed = "airctl observes containers only; it does not start or stop them yet"
+
+// Describe: no lifecycle action (containers are observed only); logs
+// for a container that exists, stats for a running one.
+func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.Capabilities {
+	yes := spi.Support{OK: true}
+	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{}, Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
+	for _, a := range spi.Actions {
+		c.Ops[a] = no(Observed)
+	}
+	n := o.Native.Docker
+	switch {
+	case !o.Present || n == nil:
+		for k := range c.Read {
+			c.Read[k] = no("the container does not exist")
+		}
+	case n.Status != "running":
+		c.Read[spi.ReadStats] = no("the container is not running")
+	}
+	return c
+}
+
+// Discover lists every container (running or not).
+func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
+	var list []struct {
+		ID    string `json:"Id"`
+		Names []string
+		Image string
+		State string
+	}
+	if err := b.api().get(ctx, "/containers/json?all=1", 16<<20, &list); err != nil {
+		return nil, err
+	}
+	out := make([]spi.Candidate, 0, len(list))
+	for _, c := range list {
+		if len(c.Names) == 0 {
+			continue
+		}
+		name := strings.TrimPrefix(c.Names[0], "/")
+		out = append(out, spi.Candidate{Source: spi.SourceContainer, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: name, ID: c.ID}},
+			Summary: c.State + " (" + c.Image + ")"})
+	}
+	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(x.Ref.Docker.Name, y.Ref.Docker.Name) })
+	return out, nil
+}
+
+// Act: containers are observed only.
+func (b *Backend) Act(context.Context, spi.Ref, spi.Action) error {
+	return fault.New(fault.Unsupported, Observed)
+}
+
+// statsAnswer is the part of GET /containers/{id}/stats airctl reads.
+type statsAnswer struct {
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage int64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+	} `json:"cpu_stats"`
+	MemoryStats struct {
+		Usage int64            `json:"usage"`
+		Limit int64            `json:"limit"`
+		Stats map[string]int64 `json:"stats"`
+	} `json:"memory_stats"`
+	PidsStats struct {
+		Current int64 `json:"current"`
+	} `json:"pids_stats"`
+	BlkioStats struct {
+		IOServiceBytesRecursive []struct {
+			Op    string `json:"op"`
+			Value int64  `json:"value"`
+		} `json:"io_service_bytes_recursive"`
+	} `json:"blkio_stats"`
+	Networks map[string]struct {
+		RxBytes int64 `json:"rx_bytes"`
+		TxBytes int64 `json:"tx_bytes"`
+	} `json:"networks"`
+}
+
+// Stats takes a one-shot sample: memory in use is usage less the page
+// cache (inactive_file under cgroup2, cache under the legacy hierarchy: the docker stats
+// algorithm); the limit is reported only when the container has one.
+func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
+	c, err := containerOf(r)
+	if err != nil {
+		return spi.Sample{}, err
+	}
+	a, err := b.inspect(ctx, c.ID)
+	if err != nil {
+		return spi.Sample{}, err
+	}
+	if a.State.Status != "running" {
+		return spi.Sample{}, fault.New(fault.Unsupported, "container %s is not running", c.Name)
+	}
+	var s statsAnswer
+	if err := b.api().get(ctx, idPath(c.ID, "/stats?stream=false&one-shot=true"), 1<<20, &s); err != nil {
+		return spi.Sample{}, err
+	}
+	mem := s.MemoryStats.Usage
+	if cache, ok := s.MemoryStats.Stats["inactive_file"]; ok && cache <= mem {
+		mem -= cache
+	} else if cache, ok := s.MemoryStats.Stats["cache"]; ok && cache <= mem {
+		mem -= cache
+	}
+	out := spi.Sample{CPUNanos: s.CPUStats.CPUUsage.TotalUsage, MemBytes: mem, Pids: s.PidsStats.Current,
+		IORead: -1, IOWrite: -1, NetRx: -1, NetTx: -1, At: b.Clock.Now().Unix()}
+	if a.HostConfig.Memory > 0 {
+		out.MemLimit = s.MemoryStats.Limit
+	}
+	if io := s.BlkioStats.IOServiceBytesRecursive; len(io) > 0 {
+		out.IORead, out.IOWrite = 0, 0
+		for _, x := range io {
+			switch strings.ToLower(x.Op) {
+			case "read":
+				out.IORead += x.Value
+			case "write":
+				out.IOWrite += x.Value
+			}
+		}
+	}
+	if len(s.Networks) > 0 {
+		out.NetRx, out.NetTx = 0, 0
+		for _, n := range s.Networks {
+			out.NetRx += n.RxBytes
+			out.NetTx += n.TxBytes
+		}
+	}
+	return out, nil
+}
+
+// Images lists the engine's images.
+func (b *Backend) Images(ctx context.Context) ([]spi.DockerImage, error) {
+	var list []struct {
+		ID       string `json:"Id"`
+		RepoTags []string
+		Size     int64
+		Created  int64
+	}
+	if err := b.api().get(ctx, "/images/json", 16<<20, &list); err != nil {
+		return nil, err
+	}
+	out := make([]spi.DockerImage, 0, len(list))
+	for _, x := range list {
+		tags := slices.DeleteFunc(slices.Clone(x.RepoTags), func(t string) bool { return t == "<none>:<none>" })
+		if tags == nil {
+			tags = []string{}
+		}
+		out = append(out, spi.DockerImage{ID: x.ID, Tags: tags, Size: x.Size, Created: x.Created})
+	}
+	slices.SortFunc(out, func(x, y spi.DockerImage) int { return strings.Compare(x.ID, y.ID) })
+	return out, nil
+}
+
+// Networks lists the engine's networks.
+func (b *Backend) Networks(ctx context.Context) ([]spi.DockerNetwork, error) {
+	var list []struct {
+		ID                  string `json:"Id"`
+		Name, Driver, Scope string
+	}
+	if err := b.api().get(ctx, "/networks", 16<<20, &list); err != nil {
+		return nil, err
+	}
+	out := make([]spi.DockerNetwork, 0, len(list))
+	for _, x := range list {
+		out = append(out, spi.DockerNetwork{ID: x.ID, Name: x.Name, Driver: x.Driver, Scope: x.Scope})
+	}
+	slices.SortFunc(out, func(x, y spi.DockerNetwork) int { return strings.Compare(x.Name, y.Name) })
+	return out, nil
+}
+
+// Volumes lists the engine's volumes.
+func (b *Backend) Volumes(ctx context.Context) ([]spi.DockerVolume, error) {
+	var ans struct {
+		Volumes []struct{ Name, Driver, Mountpoint string }
+	}
+	if err := b.api().get(ctx, "/volumes", 16<<20, &ans); err != nil {
+		return nil, err
+	}
+	out := make([]spi.DockerVolume, 0, len(ans.Volumes))
+	for _, x := range ans.Volumes {
+		out = append(out, spi.DockerVolume{Name: x.Name, Driver: x.Driver, Mountpoint: x.Mountpoint})
+	}
+	slices.SortFunc(out, func(x, y spi.DockerVolume) int { return strings.Compare(x.Name, y.Name) })
+	return out, nil
+}
+
+// eventsPath is the event feed of containers and of the engine itself.
+var eventsPath = "/events?filters=" + url.QueryEscape(`{"type":["container","daemon"]}`)

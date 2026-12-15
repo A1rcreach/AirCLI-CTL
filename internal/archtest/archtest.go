@@ -293,6 +293,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if isTest && (under(target, []string{"internal/testkit"})) {
 			continue
 		}
+		if pkg == "internal/host/docker" && target == "internal/primitive/execx" {
+			add("docker-api", "internal/host/docker talks to the engine through its API only (primitive/unixhttp), never the docker command")
+		}
 		if pkg == "internal/spi" && target != "internal/fault" && !strings.HasPrefix(target, "internal/primitive/") {
 			add("spi-imports", "internal/spi imports only fault and primitive (its types are its own), not "+target)
 		}

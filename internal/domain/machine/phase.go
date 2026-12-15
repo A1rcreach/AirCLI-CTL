@@ -1,5 +1,7 @@
 package machine
 
+import "fmt"
+
 // Phase is the runtime-independent phase of a service object.
 type Phase string
 
@@ -48,6 +50,44 @@ func SystemdPhase(s SystemdState) (Phase, string) {
 		return PhaseFailed, ""
 	}
 	return PhaseUnknown, "unknown unit state " + s.ActiveState
+}
+
+// DockerState is what the phase of a container depends on.
+type DockerState struct {
+	Status   string // created|running|paused|restarting|removing|exited|dead
+	Health   string // starting|healthy|unhealthy; "" = no health check
+	ExitCode int
+}
+
+// DockerPhase maps a container's states to its phase and, where the
+// phase alone does not say it, the reason.
+func DockerPhase(s DockerState) (Phase, string) {
+	switch s.Status {
+	case "created":
+		return PhaseStopped, "created, never started"
+	case "running":
+		switch s.Health {
+		case "starting":
+			return PhaseStarting, "health check starting"
+		case "unhealthy":
+			return PhaseDegraded, "health check failing"
+		}
+		return PhaseRunning, ""
+	case "paused":
+		return PhasePaused, ""
+	case "restarting":
+		return PhaseStarting, "restarting (restart policy)"
+	case "removing":
+		return PhaseStopping, "being removed"
+	case "exited":
+		if s.ExitCode != 0 {
+			return PhaseFailed, fmt.Sprintf("exited with code %d", s.ExitCode)
+		}
+		return PhaseStopped, ""
+	case "dead":
+		return PhaseFailed, "dead (the engine could not remove or stop it)"
+	}
+	return PhaseUnknown, "unknown container state " + s.Status
 }
 
 // Allows reports whether action may run in phase p: start from stopped

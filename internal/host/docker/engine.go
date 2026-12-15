@@ -1,0 +1,203 @@
+// Package docker is the Docker runtime: it reads containers and the
+// engine's inventory through the Engine API (HTTP over the engine's unix
+// socket), never through the docker command.
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
+)
+
+// MinAPI is the oldest Engine API version airctl speaks: the client's
+// types are checked against API 1.41 (the first with one-shot stats).
+const MinAPI = "1.41"
+
+// engine is the Engine API client: it negotiates the version once (the
+// path prefix /v<T>) and again after a transport failure.
+type engine struct {
+	socket string
+	mu     sync.Mutex
+	prefix string // "/v1.44" once negotiated
+}
+
+// versionInfo is the engine's /version answer (the fields airctl reads).
+type versionInfo struct {
+	Version       string
+	APIVersion    string `json:"ApiVersion"`
+	MinAPIVersion string
+}
+
+func (e *engine) client(limit int64) unixhttp.Client {
+	return unixhttp.Client{Socket: e.socket, Timeout: 30 * time.Second, Limit: limit}
+}
+
+// transport turns a socket failure into its reason.
+func (e *engine) transport(err error) error {
+	e.mu.Lock()
+	e.prefix = ""
+	e.mu.Unlock()
+	switch {
+	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+		return fault.New(fault.Unit, "docker engine: permission denied on %s", e.socket)
+	case errors.Is(err, syscall.ENOENT):
+		return fault.New(fault.Unit, "docker engine: no socket at %s", e.socket)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return fault.New(fault.Unit, "docker engine: nothing listens on %s", e.socket)
+	}
+	return fault.New(fault.Unit, "docker engine: %v", err)
+}
+
+// ping is GET /_ping (unversioned).
+func (e *engine) ping(ctx context.Context) error {
+	res, err := e.client(1<<10).Do(ctx, http.MethodGet, "/_ping", "", nil)
+	if err != nil {
+		return e.transport(err)
+	}
+	return status(res.Status, res.Body)
+}
+
+// version reads /version (unversioned) and the target version
+// T = max(MinAPI, MinAPIVersion); T above ApiVersion is an engine too old.
+func (e *engine) version(ctx context.Context) (versionInfo, string, error) {
+	var v versionInfo
+	res, err := e.client(64<<10).Do(ctx, http.MethodGet, "/version", "", nil)
+	if err != nil {
+		return v, "", e.transport(err)
+	}
+	if err := status(res.Status, res.Body); err != nil {
+		return v, "", err
+	}
+	if err := json.Unmarshal(res.Body, &v); err != nil {
+		return v, "", fault.New(fault.Unit, "docker engine: unreadable /version: %v", err)
+	}
+	target, err := negotiate(v.APIVersion, v.MinAPIVersion)
+	return v, target, err
+}
+
+// negotiate picks the API version to speak: max(MinAPI, min), refused
+// when the engine's highest version (api) is below it.
+func negotiate(api, min string) (string, error) {
+	target := MinAPI
+	if min != "" {
+		if _, ok := parseAPI(min); !ok {
+			return "", fault.New(fault.Unit, "docker engine: unreadable MinAPIVersion %q", min)
+		}
+		if older(target, min) {
+			target = min
+		}
+	}
+	if _, ok := parseAPI(api); !ok {
+		return "", fault.New(fault.Unit, "docker engine: unreadable ApiVersion %q", api)
+	}
+	if older(api, target) {
+		return "", fault.New(fault.Unit, "docker engine API %s is older than API %s airctl needs", api, target)
+	}
+	return target, nil
+}
+
+// parseAPI reads "major.minor".
+func parseAPI(s string) ([2]int, bool) {
+	a, b, ok := strings.Cut(s, ".")
+	x, err1 := strconv.Atoi(a)
+	y, err2 := strconv.Atoi(b)
+	return [2]int{x, y}, ok && err1 == nil && err2 == nil && x >= 0 && y >= 0
+}
+
+// older reports a < b (both parse).
+func older(a, b string) bool {
+	x, _ := parseAPI(a)
+	y, _ := parseAPI(b)
+	return x[0] < y[0] || x[0] == y[0] && x[1] < y[1]
+}
+
+// versioned is path under the negotiated prefix.
+func (e *engine) versioned(ctx context.Context, path string) (string, error) {
+	e.mu.Lock()
+	p := e.prefix
+	e.mu.Unlock()
+	if p == "" {
+		_, t, err := e.version(ctx)
+		if err != nil {
+			return "", err
+		}
+		p = "/v" + t
+		e.mu.Lock()
+		e.prefix = p
+		e.mu.Unlock()
+	}
+	return p + path, nil
+}
+
+// get reads a versioned JSON answer into out: 404 is fault.NotFound,
+// another failure status fault.Unit with the engine's message.
+func (e *engine) get(ctx context.Context, path string, limit int64, out any) error {
+	full, err := e.versioned(ctx, path)
+	if err != nil {
+		return err
+	}
+	res, err := e.client(limit).Do(ctx, http.MethodGet, full, "", nil)
+	if err != nil {
+		return e.transport(err)
+	}
+	if err := status(res.Status, res.Body); err != nil {
+		return err
+	}
+	if res.Cut {
+		return fault.New(fault.Unit, "docker engine: the answer to %s is larger than %d bytes", path, limit)
+	}
+	if err := json.Unmarshal(res.Body, out); err != nil {
+		return fault.New(fault.Unit, "docker engine: unreadable answer to %s: %v", path, err)
+	}
+	return nil
+}
+
+// status is the error of a failure status (nil for 2xx).
+func status(code int, body []byte) error {
+	if code >= 200 && code < 300 {
+		return nil
+	}
+	var m struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &m)
+	msg := strings.TrimSpace(m.Message)
+	if msg == "" {
+		msg = http.StatusText(code)
+	}
+	if code == http.StatusNotFound {
+		return fault.New(fault.NotFound, "docker engine: %s", msg)
+	}
+	return fault.New(fault.Unit, "docker engine: %d %s", code, msg)
+}
+
+// stream opens a versioned streaming GET (logs, events).
+func (e *engine) stream(ctx context.Context, path string) (*http.Response, error) {
+	full, err := e.versioned(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	res, err := e.client(0).Stream(ctx, full)
+	if err != nil {
+		return nil, e.transport(err)
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		defer res.Body.Close()
+		var b [4 << 10]byte
+		n, _ := res.Body.Read(b[:])
+		return nil, status(res.StatusCode, b[:n])
+	}
+	return res, nil
+}
+
+func idPath(id, rest string) string { return fmt.Sprintf("/containers/%s%s", id, rest) }

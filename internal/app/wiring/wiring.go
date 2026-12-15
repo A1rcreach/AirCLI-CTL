@@ -40,28 +40,26 @@ import (
 
 // Deps are the ports and settings the application needs.
 type Deps struct {
-	Layout     layout.Layout
-	OpsUser    string
-	OpsGroup   string
-	Clock      clock.Clock
-	IDs        ids.IDs
-	Log        *slog.Logger
-	Store      port.Store
-	Files      spi.Files
-	Units      spi.Units // sshd, system and the unit-event watcher
-	Backends   spi.Backends
-	UnitFiles  spi.UnitFiles // airctl's drop-ins (plan.apply unit.dropin.*)
-	Accounts   spi.Accounts
-	Dropped    spi.Dropped
-	KeyGen     spi.KeyGen
-	Ports      spi.Ports
-	Procs      spi.Processes
-	Containers spi.Containers
-	Mounts     spi.ContainerMounts
-	Watcher    spi.TreeWatcher
-	Scanner    spi.TreeScanner
-	Packages   spi.Packages
-	Sink       spi.Anchor
+	Layout    layout.Layout
+	OpsUser   string
+	OpsGroup  string
+	Clock     clock.Clock
+	IDs       ids.IDs
+	Log       *slog.Logger
+	Store     port.Store
+	Files     spi.Files
+	Units     spi.Units // sshd, system and the unit-event watcher
+	Backends  spi.Backends
+	UnitFiles spi.UnitFiles // airctl's drop-ins (plan.apply unit.dropin.*)
+	Accounts  spi.Accounts
+	Dropped   spi.Dropped
+	KeyGen    spi.KeyGen
+	Ports     spi.Ports
+	Procs     spi.Processes
+	Watcher   spi.TreeWatcher
+	Scanner   spi.TreeScanner
+	Packages  spi.Packages
+	Sink      spi.Anchor
 	// PrivilegedServices may run as root (registration and drop-in).
 	PrivilegedServices []string
 	Sshd               spi.Sshd
@@ -152,11 +150,11 @@ func Build(d Deps) (*App, error) {
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
 				Services: need[monitor.Services](r, "service.registry"),
-				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
+				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Units: d.Units, Observers: d.Backends, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
-				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
+				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit},
 					PlacementRoot: d.PlacementRoot}}
@@ -171,6 +169,7 @@ func Build(d Deps) (*App, error) {
 		{plan.Contract, func(r *registry) any {
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Lifecycle{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Backends: d.Backends},
+					&plan.Runtimes{Backends: d.Backends},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					&plan.LinkCA{CA: certAuthority(d.LinkCA), CTL: ctlLink(d.Links)},

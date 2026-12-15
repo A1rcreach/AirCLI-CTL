@@ -56,7 +56,7 @@
 
 ```go
 type Origin string      // "managed" | "adopted" | "registered"
-type RuntimeKind string // "systemd"（S2 起加 docker 等）
+type RuntimeKind string // "systemd" | "docker"
 
 type Spec struct {
 	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
@@ -71,6 +71,14 @@ type Spec struct {
 type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
+	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（只有 registered）
+}
+
+// DockerSpec 是登记的容器：名字与登记时由 CTL 从 state.candidates 解析出的完整 ID。
+// 容器只观测：没有运行身份、程序、unit 与凭据，所有动作都不支持。
+type DockerSpec struct {
+	Container string `json:"container"`
+	ID        string `json:"id"`
 }
 
 type SystemdSpec struct {
@@ -100,7 +108,6 @@ type UnitConfig struct {
 type MonitorScope struct {
 	Paths        []string // 服务拥有/使用的绝对路径（监控归到"已登记"）；服务目录总是隐含
 	Ports        []int    // 应由本服务监听的 TCP 端口
-	Containers   []string // 应在运行的容器名
 	ExternalDeps []string // 已声明的外部路径依赖
 }
 
@@ -177,15 +184,16 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `service.uninstall` | service-op | 写 / click | managed：`service.stop`（在运行时）→ `service.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `service.restart`），并解除收编 |
 | `service.backup` | service-op | 写 / click | `service.backup`：守护进程以登记的运行身份打包服务目录 |
 | `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install |
-| `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填） |
-| `service.candidates` | admin-only | 读 | 读 `state.candidates`：各运行时里还没有服务记录的对象（systemd：非模板的 .service），带不可收养原因 |
+| `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填）；容器（`ref.kind=docker`）只给名字，CTL 从 `state.candidates` 解析完整 ID 写进契约，找不到为 `AIR-NOTFOUND`，同一容器已有服务为 `AIR-CONFLICT`，带运行身份为 `AIR-INVALID` |
+| `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器），带不可收养原因 |
 | `service.run_as.approve/revoke`、`service.sandbox.approve/revoke` | admin-only | 写 / hold | 只改 ctl.db |
 | `service.redeliver` | link-only | 写 / click | 见 §4.4 的重投递 |
-| `service.list/show/status/logs/stats/builtin.list`、`system.status` | public-read | 读 | 读 `state.service`、`state.logs`（游标 → 起始时间 → 末尾行数，最多 2000 行、1 MiB，`cut` 表示截断）、`state.stats`（资源采样，不支持的计数为 -1）、`state.host`（含各运行时 `runtimes`） |
+| `service.list/show/status/logs/stats/builtin.list`、`system.status` | public-read | 读 | 读 `state.service`、`state.logs`（游标 → 起始时间 → 末尾行数，最多 2000 行、1 MiB，`cut` 表示截断）、`state.stats`（资源采样，不支持的计数为 -1）、`state.host` |
 | `service.unit` | admin-only | 读 | 读 `state.units` |
 
 - 每个写请求一个 ctl.db 事务；需要改机器的在 plan 提交后才落库（`Finish` 结算）。业务事件 `service.*`（`reconcile.BusinessKinds`）在提交后发出。
 - 收编服务的 uninstall 由操作者选择是否重启：`restart` 对收编服务必填，缺省为 `AIR-INVALID`，什么都不做；`true` 时原来在运行的单元在同一个 plan 里按厂商配置重启；`false` 时运行中的进程带着 airctl 的配置直到下次重启（结果消息写明）。managed 服务带 `restart: true` 为 `AIR-INVALID`。CLI `airctl service uninstall NAME [--restart|--no-restart]`：两个都给是用法错误；都没给时先查 `service.show`，收编服务在终端里问“卸载后按厂商配置重启？[y/N]”，标准输入不是终端或带 `--yes` 时以用法错误退出（退出码 2）。
+- 容器服务只观测：所有动作的能力都是“不支持”（原因写明 airctl 只观测容器），登记来源的服务本来也拒绝生命周期写（`AIR-CONFLICT`）。日志来自 Engine API（多路复用帧，游标 `<unix 纳秒>:<同一纳秒已交付行数>`），采样来自一次性 stats。
 - 内置服务：`service.builtin.list` 列出 `Builtins`（`ctl`）的 unit、状态与管理命令，见 §7.8.1。
 
 ### 1.6 守护进程侧
@@ -195,6 +203,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 执行器先备份 drop-in 与底座、记下撤销步骤，再写文件、经 D-Bus `Reload`、核对 `LoadState=loaded`；撤销时先还原文件再 reload。
 - `app/plan.Lifecycle`（`service.start/stop/restart/reload/enable/disable`，target 是服务名）：按登记的 `ref` 选后端，`Describe` 复核对象级能力（unit 不存在、masked、没有 ExecReload=），记 `spi.Inverse` 的撤销步骤（journal kind `plan.service.<action>`，载荷是 `spi.Ref`）后 `Act`；start/restart 后不是 running/starting 即失败。相位门槛只在 CTL 检查（计划发出时的快照），守护进程不重复。守护进程和 CTL 服务自己的 unit 由 `service.register` 的底线拒绝登记。
 - 观测：`spi.Backend.Observe(Ref)` 返回 `Observation`（Present、`Native.Systemd`：LoadState、LoadError、ActiveState、SubState、UnitFileState、FragmentPath、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus、CanReload；Artifact）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文。`app/observe` 用 `machine.SystemdPhase` 得出相位，把 `Describe` 的能力按相位收紧后放进 `state.service`；它每 `ProbeEvery` 探测一次各运行时，状态变化时发 `host.runtime_changed`。Backend 的写只有 `Act`，只由生命周期执行器调用。
+- Docker 后端（`host/docker`，Engine API over unix socket，配置 `runtimes.docker.socket`，默认 `/var/run/docker.sock`）：版本协商 T = max(1.41, MinAPIVersion)，T 高于引擎 ApiVersion 为 unreachable；四态 not_installed（无 socket 且 D-Bus 上没有 docker.service/docker.socket）、stopped（unit 在但都不活动）、unreachable（ping 失败、权限不足、引擎太旧）、ready，判断不看 PATH。`Watch` 订阅 `/events`（容器与守护进程事件，忽略 exec_* ），没有 socket 时用 inotify 等 socket 出现；订阅断开按退避重订，每次重订发一次 `runtime.object_changed`（主题是运行时）让 reconcile 补一轮。`Start`/`Stop` 经 D-Bus 启停 docker.service（plan 意图 `runtime.start`，撤销是停止，启动后必须重新探测为 ready）。`state.runtimes` 每次现探测（状态变化发 `host.runtime_changed`），`state.docker.inventory` 读镜像、网络与卷。
 
 ### 1.7 依赖规则
 
@@ -313,11 +322,11 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | 包 | 层 | 内容 |
 |---|---|---|
 | `internal/domain/monitor` | L1 | 条目分类（`Classify`）、外部依赖判定（`ExternalDeps`）、各类 finding（`EntryFindings`、`DepFindings`、`UnitFindings`、`ListenerFindings`、`PathFindings`、`UnregisteredFindings`）、去重（`Key`、`Dedupe`）、健康检查判定（`Judge`），纯函数 |
-| `internal/spi` | SPI | `TreeWatcher`、`TreeScanner`、`Processes`、`ContainerMounts`、`UnitObserver` |
+| `internal/spi` | SPI | `TreeWatcher`、`TreeScanner`、`Processes`、`UnitObserver`、`Observers`（按运行时读服务对象，容器的挂载从 Docker 后端的观测里来） |
 | `internal/primitive/inotify`、`internal/primitive/dirwalk` | L0 | inotify 与目录遍历原语 |
 | `internal/host/fswatch` | host | `TreeWatcher`（维护浅层 watch 集、目录改名重挂）与 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，只 `readlinkat`，条目数/深度/时间预算） |
 | `internal/host/proc` | host | `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
-| `internal/host/docker` | host | `ContainerMounts`（容器的 bind 源路径） |
+| `internal/host/docker` | host | Docker 后端（Engine API）：观测里带容器的挂载（bind 与 volume 的源路径） |
 | `internal/app/monitor` | 守护进程 L4.1 | 扫描、`monitor.items/scan/check`、后台循环 |
 | `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `monitor.findings` |
 
@@ -368,10 +377,10 @@ type Processes interface {
 	All() ([]ProcessInfo, error)
 	Paths(pid uint32) ([]ProcessPath, error) // exe、cwd、fd 目标（只 readlink，不打开）
 }
-type ContainerMounts interface{ Mounts(ctx context.Context, container string) ([]string, error) }
+type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Observer: Kind、Observe(Ref)
 ```
 
-`app/monitor.Module` 的依赖：`Store port.UnitOfWork[Repo]`（`fs_items`、`fs_scans`）、`Services`（守护进程的服务登记，`app/registry`）、`Watcher`、`Scanner`、`Procs`、`Mounts`、`Units spi.UnitObserver`；`Every` 是全量扫描周期（`DefaultEvery` 10 分钟），`Debounce` 合并树事件后的增量扫描。`Run` 是后台循环：inotify 事件 → 增量扫描；定时全量扫描；每次扫描结束发 `fs.scanned`。扫描不完整或 inotify 溢出时经 `module.Notifier` 发 `monitor.incomplete` / `monitor.overflow` 草稿（成为 `notify.drafted` 事件，由 CTL 收件箱接收）。
+`app/monitor.Module` 的依赖：`Store port.UnitOfWork[Repo]`（`fs_items`、`fs_scans`）、`Services`（守护进程的服务登记，`app/registry`）、`Watcher`、`Scanner`、`Procs`、`Observers spi.Observers`（Docker 服务的挂载读 inspect）、`Units spi.UnitObserver`；`Every` 是全量扫描周期（`DefaultEvery` 10 分钟），`Debounce` 合并树事件后的增量扫描。`Run` 是后台循环：inotify 事件 → 增量扫描；定时全量扫描；每次扫描结束发 `fs.scanned`。扫描不完整或 inotify 溢出时经 `module.Notifier` 发 `monitor.incomplete` / `monitor.overflow` 草稿（成为 `notify.drafted` 事件，由 CTL 收件箱接收）。
 
 未登记的判定来源（全部只读）：
 
@@ -730,6 +739,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `app/sshd`（守护进程）与 `control/app/sshd`（CTL） | `state.sshd`（link-only 读）、意图 `sshd.fragment.apply`；`sshd.show`、`sshd.set` | CTL 校验（`sshdconf.Normalize`）并渲染 `10-airctl.conf`，经 `plan.apply` 下发；守护进程的底线（`sshdconf.CheckDropIn`，与 CTL 用同一张允许表）要求每行都是允许项且值合规，写入前备份，`sshd -t` 失败或崩溃即还原 |
 | `control/app/setting`（CTL） | `setting.*`、`system.config.show` | 设置是唯一的配置来源：每个模块实现 `module.Configurer`（`Settings() setting.Set`，所有者即模块名，键以它为前缀），组装层收齐后 `Load` 建登记表（`control/domain/setting`：键、范围 user/system、类型 int/bool/enum/list（list 的元素要么取自 values，要么整体匹配 pattern）、默认值、分类、文案键），声明有误服务不启动。有效值 = 策略锁定值 > 底线 > 个人值 > 系统值 > 默认值；使用方经 `SettingReader.Int` 每次现读，不缓存。表 `settings`（系统值）、`user_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线），账号的 `settings_revision` 每次自助操作加一。自助操作的效果是 `SelfService`：不要确认，只读模式放行。守护进程自己的配置由 `system.daemon.settings` 只读给出，`system.config.show` 汇总配置文件部分 |
 | `control/app/plugin`（CTL） | 无（插件操作随插件批次） | 目前只声明插件配置项（所有者 `plugin`，类别 `plugins`）：个人项 `plugin.risk_detail`（enum summary/full，默认 full）、`plugin.notify_events`（list ⊆ installed/updated/permission_changed/globally_disabled，默认全部）；系统项 `plugin.allow_forms`/`allow_popups`/`allow_external_origins`/`allow_inspector`（bool，默认 true，安全相关，Public）与 `plugin.rules`（list，每条 `allow|block` + `signer:<指纹>` / `<插件 ID>` / `<ID>`<版本>`，≤200，默认空） |
+| `control/app/runtimes`（CTL；机器侧为 `app/observe` 与 `app/plan.Runtimes`） | `runtime.list`（public-read）、`runtime.start`（admin-only，写 / click）、`runtime.docker.inventory`（admin-only，读） | `runtime.list` 读 `state.runtimes`（每次现探测）；`runtime.start` 只接受 stopped 的运行时（其余为 `AIR-CONFLICT`，没有该运行时为 `AIR-NOTFOUND`），plan 一步 `runtime.start`，提交后发 `runtime.started`；`runtime.docker.inventory` 读 `state.docker.inventory`（引擎不是 ready 为 `AIR-UNSUPPORTED`） |
 | `app/system`（守护进程） | `system.health`、`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`、`system.link.certs`、`system.remote.verify`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
 | `app/audit`（守护进程）与 `control/app/audit`（CTL） | `audit.exec.*`、`audit.authz.*` | 见 §9 |
 | `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成 CTL 服务主密钥并写 CTL unit 的 drop-in。内置角色与授权数据由 CTL 服务在建 ctl.db 时写入 |
@@ -831,7 +841,7 @@ airctl 自带的服务分两层管理：
 | `host/useras` | `spi.Dropped` |
 | `host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
 | `host/proc` | `spi.Processes`、`spi.Ports` |
-| `host/docker` | `spi.Containers`、`spi.ContainerMounts` |
+| `host/docker` | `spi.Backend`（docker，加 `Stats`、`Watcher`、`Starter`、`DockerInventory`），Engine API over unix socket（`primitive/unixhttp`） |
 | `host/journald` | `spi.Anchor`（exec_log 记录逐条写入 journald） |
 | `host/sshd`、`host/sshkeygen`、`host/packages` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages` |
 | `control/adapter/sqlite` | CTL 服务的全部仓库（ctl.db） |

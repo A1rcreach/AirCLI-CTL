@@ -39,6 +39,15 @@ const (
 	OpServiceSandboxRevoke  Op = "service.sandbox.revoke"
 	OpServiceSetDesired     Op = "service.set_desired"
 
+	// OpRuntimeList reports every runtime's availability.
+	OpRuntimeList Op = "runtime.list"
+	// OpRuntimeStart starts a runtime that is installed but stopped (its
+	// engine; a plan step runtime.start).
+	OpRuntimeStart Op = "runtime.start"
+	// OpRuntimeDockerInventory lists the Docker engine's images, networks
+	// and volumes.
+	OpRuntimeDockerInventory Op = "runtime.docker.inventory"
+
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
 	// OpReconcileCorrect applies the automatic corrections of one service
@@ -99,8 +108,8 @@ const (
 	// CTL service (link-only).
 	OpStateOwned Op = "state.owned"
 	// OpStateService reads what the machine reports for the services on
-	// it, with the host's listeners and containers (link-only; machine
-	// facts only, no desired state).
+	// it, with the host's listeners (link-only; machine facts only, no
+	// desired state).
 	OpStateService Op = "state.service"
 	// OpStateUnits reads the state of units by name, registered to a
 	// service or not (built-in services; a unit name before a create)
@@ -113,6 +122,12 @@ const (
 	// OpStateCandidates lists the objects of every runtime a service
 	// could adopt (link-only).
 	OpStateCandidates Op = "state.candidates"
+	// OpStateRuntimes probes every runtime's availability now
+	// (link-only; the layout of state.host is static, this is not).
+	OpStateRuntimes Op = "state.runtimes"
+	// OpStateDockerInventory lists the Docker engine's images, networks
+	// and volumes (link-only).
+	OpStateDockerInventory Op = "state.docker.inventory"
 	// OpStateHost reads the machine layout the CTL service renders for:
 	// the managed root, the ops identity and the credential launcher
 	// (link-only).
@@ -222,33 +237,36 @@ var Ops = map[Op]Spec{
 	OpSystemStatus:              {New: p[Empty](), Result: res[StatusResult]()},
 	OpSystemEvents:              {New: p[EventsParams](), Stream: true, Result: res[[]Event]()},
 
-	OpServiceCreate:         {New: p[ServiceCreateParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceUpdate:         {New: p[ServiceUpdateParams](), Resource: Target{Kind: ResourceService, Field: "spec.name"}, Result: res[OpResult]()},
-	OpServiceEnable:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceShow:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceShowResult]()},
-	OpServiceDelete:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceInstall:        {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceStart:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceStop:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceRestart:        {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceReload:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceStats:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[Sample]()},
-	OpServiceCandidates:     {New: p[Empty](), Result: res[CandidatesResult]()},
-	OpServiceDisable:        {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceUninstall:      {New: p[ServiceUninstallParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceList:           {New: p[Empty](), Result: res[ServiceListResult]()},
-	OpServiceStatus:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceInfo]()},
-	OpServiceLogs:           {New: p[ServiceLogsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[LogsResult]()},
-	OpServiceBuiltinList:    {New: p[Empty](), Result: res[BuiltinListResult]()},
-	OpServiceUnit:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[UnitTextResult]()},
-	OpServiceBackup:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceAdopt:          {New: p[ServiceAdoptParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceAdoptResult]()},
-	OpServiceRegister:       {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceRunAsApprove:   {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceRunAsRevoke:    {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSandboxApprove: {New: p[ApproveSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSandboxRevoke:  {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSetDesired:     {New: p[ServiceSetDesiredParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceCreate:          {New: p[ServiceCreateParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceUpdate:          {New: p[ServiceUpdateParams](), Resource: Target{Kind: ResourceService, Field: "spec.name"}, Result: res[OpResult]()},
+	OpServiceEnable:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceShow:            {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceShowResult]()},
+	OpServiceDelete:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceInstall:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceStart:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceStop:            {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceRestart:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceReload:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceStats:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[Sample]()},
+	OpServiceCandidates:      {New: p[Empty](), Result: res[CandidatesResult]()},
+	OpServiceDisable:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceUninstall:       {New: p[ServiceUninstallParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceList:            {New: p[Empty](), Result: res[ServiceListResult]()},
+	OpServiceStatus:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceInfo]()},
+	OpServiceLogs:            {New: p[ServiceLogsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[LogsResult]()},
+	OpServiceBuiltinList:     {New: p[Empty](), Result: res[BuiltinListResult]()},
+	OpServiceUnit:            {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[UnitTextResult]()},
+	OpServiceBackup:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceAdopt:           {New: p[ServiceAdoptParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceAdoptResult]()},
+	OpRuntimeList:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
+	OpRuntimeStart:           {New: p[RuntimeStartParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpRuntimeDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
+	OpServiceRegister:        {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceRunAsApprove:    {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceRunAsRevoke:     {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceSandboxApprove:  {New: p[ApproveSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceSandboxRevoke:   {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceSetDesired:      {New: p[ServiceSetDesiredParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 
 	OpSecretSet:    {New: p[SecretSetParams](), Sensitive: true, Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
 	OpSecretRotate: {New: p[SecretSetParams](), Sensitive: true, Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
@@ -298,20 +316,22 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[SSHKeyGenerateResult]()},
 	OpSSHKeyCleanup:  {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
 
-	OpSshdShow:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpSshdSet:         {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateSshd:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpStateOwned:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
-	OpStateService:    {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
-	OpStateUnits:      {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
-	OpStateLogs:       {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
-	OpStateStats:      {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
-	OpStateCandidates: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
-	OpStateHost:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
-	OpStateAccounts:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
-	OpStateAuthKeys:   {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
-	OpEventsFetch:     {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
-	OpEventsAck:       {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
+	OpSshdShow:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpSshdSet:              {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateSshd:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpStateOwned:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
+	OpStateService:         {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
+	OpStateUnits:           {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
+	OpStateLogs:            {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
+	OpStateStats:           {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
+	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
+	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
+	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
+	OpStateAccounts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
+	OpStateAuthKeys:        {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
+	OpEventsFetch:          {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
+	OpEventsAck:            {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[GatewaySiteListResult]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -440,8 +460,16 @@ type ServiceSpec struct {
 // RuntimeSpec is the runtime part of a contract: exactly the branch of
 // Kind is set.
 type RuntimeSpec struct {
-	Kind    string       `json:"kind"` // systemd
+	Kind    string       `json:"kind"` // systemd|docker
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
+	Docker  *DockerSpec  `json:"docker,omitempty"`
+}
+
+// DockerSpec is the container a registered service is: its name and the
+// ID it had when registered.
+type DockerSpec struct {
+	Container string `json:"container"`
+	ID        string `json:"id"`
 }
 
 // SystemdSpec is how a systemd service runs: its identity, command, unit
@@ -482,7 +510,6 @@ type ServiceCredential struct {
 type ServiceMonitor struct {
 	Paths        []string `json:"paths"`
 	Ports        []int    `json:"ports"`
-	Containers   []string `json:"containers"`
 	ExternalDeps []string `json:"external_deps"`
 }
 
@@ -537,7 +564,6 @@ type ServiceRegisterParams struct {
 	Run          RunIdentity `json:"run"` // optional; checked by reconcile when set
 	Ports        []int       `json:"ports"`
 	Paths        []string    `json:"paths"`
-	Containers   []string    `json:"containers"`
 	ExternalDeps []string    `json:"external_deps"`
 	Note         string      `json:"note"`
 }
@@ -1083,9 +1109,6 @@ type StateHostResult struct {
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`
-	// Runtimes is the availability of each runtime the daemon has, by
-	// kind.
-	Runtimes map[string]RuntimeStatus `json:"runtimes"`
 }
 
 // RuntimeStatus is a runtime's availability: not_installed, stopped,
@@ -1097,12 +1120,53 @@ type RuntimeStatus struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
+// RuntimeListResult is every runtime's availability, by kind
+// (state.runtimes, runtime.list; data of host.runtime_changed).
+type RuntimeListResult struct {
+	Runtimes map[string]RuntimeStatus `json:"runtimes"`
+}
+
+// RuntimeStartParams names the runtime to start (docker).
+type RuntimeStartParams struct {
+	Runtime string `json:"runtime"`
+}
+
+// DockerInventory is what the Docker engine holds beside containers.
+type DockerInventory struct {
+	Images   []DockerImage   `json:"images"`
+	Networks []DockerNetwork `json:"networks"`
+	Volumes  []DockerVolume  `json:"volumes"`
+}
+
+// DockerImage is one image: its ID, tags, size in bytes and creation
+// time (unix seconds).
+type DockerImage struct {
+	ID      string   `json:"id"`
+	Tags    []string `json:"tags"`
+	Size    int64    `json:"size"`
+	Created int64    `json:"created"`
+}
+
+// DockerNetwork is one network: its ID, name, driver and scope.
+type DockerNetwork struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
+	Scope  string `json:"scope"`
+}
+
+// DockerVolume is one volume: its name, driver and mountpoint.
+type DockerVolume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver"`
+	Mountpoint string `json:"mountpoint"`
+}
+
 // StateServiceResult is what the machine reports: per service, and the
 // host's listening sockets and running containers. Machine facts only.
 type StateServiceResult struct {
-	Services   []ServiceObservation `json:"services"`
-	Listeners  []ListenerFact       `json:"listeners"`
-	Containers map[string]bool      `json:"containers"`
+	Services  []ServiceObservation `json:"services"`
+	Listeners []ListenerFact       `json:"listeners"`
 }
 
 // ServiceObservation: the unit's state, its configured identity and
@@ -1135,8 +1199,16 @@ type ServiceObservation struct {
 // RuntimeRef is the object a service is in its runtime: exactly the
 // branch of Kind is set.
 type RuntimeRef struct {
-	Kind    string      `json:"kind"` // systemd
+	Kind    string      `json:"kind"` // systemd|docker
 	Systemd *SystemdRef `json:"systemd,omitempty"`
+	Docker  *DockerRef  `json:"docker,omitempty"`
+}
+
+// DockerRef is a container: its name and its full ID (64 hex digits;
+// empty in a registration request, which names the container only).
+type DockerRef struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
 }
 
 // SystemdRef is a systemd unit.
@@ -1148,6 +1220,7 @@ type SystemdRef struct {
 // branch of the service's runtime).
 type ServiceNative struct {
 	Systemd *SystemdNative `json:"systemd,omitempty"`
+	Docker  *DockerNative  `json:"docker,omitempty"`
 }
 
 // SystemdNative is the unit as systemd reports it.
@@ -1167,6 +1240,41 @@ type SystemdNative struct {
 	NRestarts      uint32   `json:"n_restarts,omitempty"`
 	ExecMainStatus int32    `json:"exec_main_status,omitempty"`
 	CanReload      bool     `json:"can_reload"`
+}
+
+// DockerNative is a container as the engine's inspect reports it.
+type DockerNative struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Status       string            `json:"status"`           // created|running|paused|restarting|removing|exited|dead
+	Health       string            `json:"health,omitempty"` // starting|healthy|unhealthy
+	ExitCode     int               `json:"exit_code"`
+	OOMKilled    bool              `json:"oom_killed"`
+	RestartCount int               `json:"restart_count"`
+	Restart      string            `json:"restart"` // the restart policy: no|always|unless-stopped|on-failure[:N]
+	Image        string            `json:"image"`
+	ImageID      string            `json:"image_id"`
+	StartedAt    string            `json:"started_at"`
+	Ports        []DockerPort      `json:"ports"`
+	Mounts       []DockerMount     `json:"mounts"`
+	Networks     []string          `json:"networks"`
+	Labels       map[string]string `json:"labels"`
+}
+
+// DockerPort is one published port.
+type DockerPort struct {
+	ContainerPort int    `json:"container_port"`
+	Proto         string `json:"proto"`
+	HostIP        string `json:"host_ip"`
+	HostPort      int    `json:"host_port"`
+}
+
+// DockerMount is one mount of a container.
+type DockerMount struct {
+	Type        string `json:"type"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	RW          bool   `json:"rw"`
 }
 
 // Capabilities is what can be done with a service now: each lifecycle

@@ -32,6 +32,13 @@ const (
 	// a runtime's availability changed (app/observe's probe loop; subject
 	// "runtimes", data the api.StateHostResult runtimes JSON)
 	EventHostRuntimeChanged = "host.runtime_changed"
+	// a runtime object of a registered service changed (subject the
+	// service), or a runtime's change feed was subscribed again (subject
+	// the runtime): a cue to observe again (app/observe Watch)
+	EventRuntimeObjectChanged = "runtime.object_changed"
+	// an admin started a stopped runtime's engine (subject the runtime;
+	// control/app/runtimes)
+	EventRuntimeStarted = "runtime.started"
 
 	// an airctl-owned machine object drifted (app/owned)
 	EventOwnedDrift = "owned.drifted"

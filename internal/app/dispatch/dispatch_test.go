@@ -73,7 +73,7 @@ func setup(t *testing.T, uid uint32) *fixture {
 		}},
 		api.OpAuditExecVerify: {Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
-			return nil, nil
+			return api.AuditVerifyResult{}, nil
 		}},
 		api.OpSystemHealth: {Op: api.OpSystemHealth, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
 		api.OpSystemStatus: {Op: api.OpSystemStatus, Class: pub, Effect: r, Handler: func(*module.Call) (any, error) { return nil, nil },

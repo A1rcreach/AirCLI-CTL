@@ -28,3 +28,16 @@ func TestCompleteTargetFit(t *testing.T) {
 		}
 	}
 }
+
+// Every control-plane operation declares its result type in the
+// operation table (the dispatcher holds results to it).
+func TestCompleteResultType(t *testing.T) {
+	spec := api.Ops[api.OpPolicyCheck]
+	defer func() { api.Ops[api.OpPolicyCheck] = spec }()
+	bare := spec
+	bare.Result = nil
+	api.Ops[api.OpPolicyCheck] = bare
+	if err := complete(map[api.Op]module.OpDef{}); err == nil || !strings.Contains(err.Error(), "no result type: "+string(api.OpPolicyCheck)) {
+		t.Fatalf("complete accepted an operation without a result type: %v", err)
+	}
+}

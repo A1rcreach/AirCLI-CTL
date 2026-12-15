@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 12,
-      "loc": 5006
+      "packages": 13,
+      "loc": 5406
     },
     {
       "level": 0,
@@ -27,8 +27,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 11,
-      "loc": 4581
+      "packages": 12,
+      "loc": 4662
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4424
+      "loc": 4419
     },
     {
       "level": 2,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 39,
-      "loc": 20950
+      "loc": 20986
     },
     {
       "level": 5,
@@ -92,7 +92,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 367
+      "loc": 403
     },
     {
       "level": 6,
@@ -103,7 +103,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 4312
+      "loc": 4329
     },
     {
       "level": 7,
@@ -259,7 +259,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3502,
+      "loc": 3558,
       "testLoc": 144,
       "files": [
         {
@@ -304,11 +304,11 @@
         },
         {
           "name": "oidc.go",
-          "loc": 135
+          "loc": 170
         },
         {
           "name": "ops.go",
-          "loc": 1386
+          "loc": 1404
         },
         {
           "name": "plan.go",
@@ -336,11 +336,11 @@
         },
         {
           "name": "wire.go",
-          "loc": 180
+          "loc": 183
         }
       ],
       "imports": 0,
-      "importedBy": 40,
+      "importedBy": 41,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -396,12 +396,12 @@
       "sub": 2,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 622,
+      "loc": 638,
       "testLoc": 277,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 453
+          "loc": 469
         },
         {
           "name": "forward.go",
@@ -850,8 +850,8 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 632,
-      "testLoc": 300,
+      "loc": 635,
+      "testLoc": 313,
       "files": [
         {
           "name": "assemble.go",
@@ -863,11 +863,11 @@
         },
         {
           "name": "wiring.go",
-          "loc": 429
+          "loc": 432
         }
       ],
       "imports": 22,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 0,
       "y": 0,
       "z": 396
@@ -880,7 +880,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 760,
+      "loc": 763,
       "testLoc": 565,
       "files": [
         {
@@ -889,7 +889,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 135
+          "loc": 138
         },
         {
           "name": "sealed.go",
@@ -993,6 +993,28 @@
       "x": 70,
       "y": 29.6,
       "z": 552
+    },
+    {
+      "id": "internal/contract",
+      "layer": "L0 契约",
+      "level": 0,
+      "sub": 1,
+      "group": "contract",
+      "module": "contract",
+      "doc": "Package contract holds the API contract tools/apigen generates from the code (contract.json, contract.ts, never edited by hand) and its fingerprint: the sha256 of contract.json.",
+      "loc": 25,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "contract.go",
+          "loc": 25
+        }
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": -70,
+      "y": -29.6,
+      "z": 12
     },
     {
       "id": "internal/control/adapter/acme",
@@ -1371,7 +1393,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 515,
+      "loc": 528,
       "testLoc": 0,
       "files": [
         {
@@ -1380,7 +1402,7 @@
         },
         {
           "name": "dispatch.go",
-          "loc": 331
+          "loc": 344
         }
       ],
       "imports": 7,
@@ -1560,7 +1582,7 @@
         }
       ],
       "imports": 6,
-      "importedBy": 22,
+      "importedBy": 23,
       "x": 78.6,
       "y": 6.2,
       "z": 360
@@ -1877,12 +1899,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 371,
-      "testLoc": 113,
+      "loc": 375,
+      "testLoc": 126,
       "files": [
         {
           "name": "build.go",
-          "loc": 273
+          "loc": 277
         },
         {
           "name": "classes.go",
@@ -1897,8 +1919,8 @@
           "loc": 34
         }
       ],
-      "imports": 28,
-      "importedBy": 2,
+      "imports": 29,
+      "importedBy": 3,
       "x": 266.7,
       "y": -49.1,
       "z": 396
@@ -2025,12 +2047,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 389,
+      "loc": 384,
       "testLoc": 280,
       "files": [
         {
           "name": "keys.go",
-          "loc": 262
+          "loc": 257
         },
         {
           "name": "oidc.go",
@@ -2068,7 +2090,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 23,
+      "importedBy": 24,
       "x": 23.1,
       "y": 34.3,
       "z": 102
@@ -2297,8 +2319,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1349,
-      "testLoc": 586,
+      "loc": 1366,
+      "testLoc": 609,
       "files": [
         {
           "name": "config.go",
@@ -2326,10 +2348,10 @@
         },
         {
           "name": "server.go",
-          "loc": 259
+          "loc": 276
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -2343,8 +2365,8 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 367,
-      "testLoc": 202,
+      "loc": 403,
+      "testLoc": 234,
       "files": [
         {
           "name": "admission.go",
@@ -2352,7 +2374,7 @@
         },
         {
           "name": "server.go",
-          "loc": 164
+          "loc": 200
         },
         {
           "name": "transport.go",
@@ -3436,8 +3458,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 34,
-      "y": 58.9,
+      "x": 42.4,
+      "y": 53.2,
       "z": -90
     },
     {
@@ -3480,8 +3502,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 4,
-      "y": 58.9,
+      "x": 22.9,
+      "y": 66.3,
       "z": -90
     },
     {
@@ -3502,8 +3524,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -10.3,
-      "y": 88.6,
+      "x": 8.6,
+      "y": 96,
       "z": -90
     },
     {
@@ -3524,8 +3546,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -42.5,
-      "y": 95.9,
+      "x": -23.6,
+      "y": 103.3,
       "z": -90
     },
     {
@@ -3546,8 +3568,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -68,
-      "y": 0,
+      "x": -61.3,
+      "y": 29.5,
       "z": -90
     },
     {
@@ -3571,8 +3593,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -68.2,
-      "y": 75.4,
+      "x": -49.4,
+      "y": 82.8,
       "z": -90
     },
     {
@@ -3629,8 +3651,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -68.2,
-      "y": 42.4,
+      "x": -49.4,
+      "y": 49.8,
       "z": -90
     },
     {
@@ -3651,8 +3673,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -42.5,
-      "y": 21.8,
+      "x": -23.6,
+      "y": 29.2,
       "z": -90
     },
     {
@@ -3664,7 +3686,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 844,
-      "testLoc": 7121,
+      "testLoc": 7218,
       "files": [
         {
           "name": "audit.go",
@@ -3681,8 +3703,8 @@
       ],
       "imports": 31,
       "importedBy": 0,
-      "x": -10.3,
-      "y": 29.2,
+      "x": 8.6,
+      "y": 36.6,
       "z": -90
     },
     {
@@ -3734,6 +3756,32 @@
       "z": 48
     },
     {
+      "id": "tools/apigen",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "tools",
+      "module": "tools/apigen",
+      "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
+      "loc": 397,
+      "testLoc": 126,
+      "files": [
+        {
+          "name": "main.go",
+          "loc": 297
+        },
+        {
+          "name": "ts.go",
+          "loc": 100
+        }
+      ],
+      "imports": 5,
+      "importedBy": 0,
+      "x": -61.3,
+      "y": -29.5,
+      "z": -90
+    },
+    {
       "id": "tools/archgraph",
       "layer": "测试与工具",
       "level": -1,
@@ -3755,8 +3803,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -34,
-      "y": -58.9,
+      "x": -15.1,
+      "y": -66.3,
       "z": -90
     },
     {
@@ -3777,8 +3825,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": 34,
-      "y": -58.9,
+      "x": 42.4,
+      "y": -53.2,
       "z": -90
     }
   ],
@@ -5397,6 +5445,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/contract"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/account"
     },
     {
@@ -5606,6 +5658,10 @@
     {
       "from": "internal/control/server",
       "to": "internal/apiclient"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/contract"
     },
     {
       "from": "internal/control/server",
@@ -6080,15 +6136,35 @@
       "to": "internal/fault"
     },
     {
+      "from": "tools/apigen",
+      "to": "internal/api"
+    },
+    {
+      "from": "tools/apigen",
+      "to": "internal/app/wiring"
+    },
+    {
+      "from": "tools/apigen",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "tools/apigen",
+      "to": "internal/control/app/wiring"
+    },
+    {
+      "from": "tools/apigen",
+      "to": "internal/control/domain/policy"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     }
   ],
   "stats": {
-    "packages": 127,
-    "loc": 51573,
-    "testLoc": 19326,
-    "edges": 575,
+    "packages": 129,
+    "loc": 52138,
+    "testLoc": 19630,
+    "edges": 582,
     "violations": 0,
     "unassigned": 0
   }

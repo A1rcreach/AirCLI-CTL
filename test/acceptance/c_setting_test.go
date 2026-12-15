@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 )
 
 // ctlSession signs an account in on the web entry and returns its
@@ -39,9 +40,16 @@ func ctlSession(t *testing.T, user, password string) string {
 }
 
 // ctlWrite runs one operation on the web entry, as the browser does (the
-// session cookie), with params and the
+// session cookie and the contract fingerprint), with params and the
 // confirmation header (empty: none); it returns the status and body.
 func ctlWrite(t *testing.T, op api.Op, token string, params any, confirm string) (int, string) {
+	t.Helper()
+	return ctlWeb(t, op, token, params, map[string]string{"X-AirCreach-Confirm": confirm, "X-AirCreach-Contract": contract.Fingerprint})
+}
+
+// ctlWeb runs one operation on the web entry with the session cookie and
+// the headers hdr (an empty value: left out).
+func ctlWeb(t *testing.T, op api.Op, token string, params any, hdr map[string]string) (int, string) {
 	t.Helper()
 	b, _ := json.Marshal(params)
 	req, _ := http.NewRequest(http.MethodPost, "http://"+ctlHTTPAddr+"/api/op/"+string(op), bytes.NewReader(b))
@@ -49,8 +57,10 @@ func ctlWrite(t *testing.T, op api.Op, token string, params any, confirm string)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-AirCreach-Request", "1")
 	req.AddCookie(&http.Cookie{Name: "airctl_session", Value: token})
-	if confirm != "" {
-		req.Header.Set("X-AirCreach-Confirm", confirm)
+	for k, v := range hdr {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {

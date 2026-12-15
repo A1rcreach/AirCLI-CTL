@@ -9,13 +9,14 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
 type sent struct {
-	token, via, confirm string
-	op                  api.Op
-	params              string
+	token, via, confirm, contract string
+	op                            api.Op
+	params                        string
 }
 
 // fakeDaemon records the requests the server dispatches and answers like
@@ -26,7 +27,7 @@ type fakeDaemon struct {
 }
 
 func (d *fakeDaemon) dispatch(_ context.Context, c module.Caller, _ string, req api.Request, send func(api.Response) bool) {
-	d.calls = append(d.calls, sent{strings.TrimPrefix(c.User, "acct:"), c.Via, req.Confirm, req.Op, string(req.Params)})
+	d.calls = append(d.calls, sent{strings.TrimPrefix(c.User, "acct:"), c.Via, req.Confirm, req.Contract, req.Op, string(req.Params)})
 	if d.err != nil {
 		send(api.Response{ID: req.ID, Error: d.err})
 		return
@@ -84,12 +85,12 @@ func TestLoginSetsCookieAndForwardsToken(t *testing.T) {
 	if d.calls[0].op != api.OpIdentityLogin || d.calls[0].token != "" || d.calls[0].via != Via {
 		t.Errorf("login call %+v", d.calls[0])
 	}
-	w = do(s, http.MethodPost, "/api/op/secret.delete", `{"name":"x"}`, map[string]string{"Cookie": SessionCookie + "=tok-1", ConfirmHeader: "hold:secret.delete"})
+	w = do(s, http.MethodPost, "/api/op/secret.delete", `{"name":"x"}`, map[string]string{"Cookie": SessionCookie + "=tok-1", ConfirmHeader: "hold:secret.delete", ContractHeader: "fp-1"})
 	if w.Code != 200 {
 		t.Fatalf("op %d %s", w.Code, w.Body)
 	}
 	c := d.calls[1]
-	if c.op != api.OpSecretDelete || c.token != "tok-1" || c.confirm != "hold:secret.delete" || c.via != Via || c.params != `{"name":"x"}` {
+	if c.op != api.OpSecretDelete || c.token != "tok-1" || c.confirm != "hold:secret.delete" || c.contract != "fp-1" || c.via != Via || c.params != `{"name":"x"}` {
 		t.Errorf("forwarded %+v", c)
 	}
 	w = do(s, http.MethodPost, "/api/logout", "{}", map[string]string{"Cookie": SessionCookie + "=tok-1"})
@@ -170,5 +171,21 @@ func TestNewLink(t *testing.T) {
 	}
 	if _, err := NewLink(LinkConfig{Mode: "pipe"}); err == nil {
 		t.Error("an unknown mode was accepted")
+	}
+}
+
+// GET /api/contract answers the contract this build speaks and its
+// fingerprint without a sign-in and without a dispatch.
+func TestContractEndpoint(t *testing.T) {
+	s, d := newServer()
+	w := do(s, http.MethodGet, "/api/contract", "", nil)
+	var env struct {
+		Result Contract `json:"result"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &env) != nil {
+		t.Fatalf("contract %d %s", w.Code, w.Body)
+	}
+	if env.Result.Fingerprint != contract.Fingerprint || !json.Valid(env.Result.Contract) || len(env.Result.Contract) < 1000 || len(d.calls) != 0 {
+		t.Fatalf("contract answer %q (%d bytes, %d calls)", env.Result.Fingerprint, len(env.Result.Contract), len(d.calls))
 	}
 }

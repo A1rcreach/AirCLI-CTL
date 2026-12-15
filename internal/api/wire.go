@@ -28,6 +28,9 @@ type Request struct {
 	Token   string `json:"token,omitempty"`
 	Via     string `json:"via,omitempty"`
 	Confirm string `json:"confirm,omitempty"`
+	// Contract is the fingerprint of the API contract a web request was
+	// built against (internal/contract).
+	Contract string `json:"contract,omitempty"`
 	// Acting is the account a request forwarded by the CTL service runs
 	// for, with the CTL service's grant (forward.go).
 	Acting *Acting `json:"acting,omitempty"`

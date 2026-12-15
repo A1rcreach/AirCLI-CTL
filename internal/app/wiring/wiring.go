@@ -329,7 +329,10 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			defs[d.Op] = d
 		}
 	}
-	for op := range api.Ops {
+	for op, spec := range api.Ops {
+		if !op.Control() && spec.Result == nil {
+			problems = append(problems, "no result type: "+string(op))
+		}
 		if op == api.OpAccessDescribe || op == api.OpAccessClasses || op.Control() {
 			continue // the dispatcher answers access.describe and access.classes itself; the CTL service owns the control-plane ops
 		}

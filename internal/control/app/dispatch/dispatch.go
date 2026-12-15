@@ -61,6 +61,11 @@ type Dispatcher struct {
 	Services Services
 	// WebReadOnly refuses every write that comes in over the web.
 	WebReadOnly bool
+	// Contract is the fingerprint of the API contract this build speaks
+	// (internal/contract): a signed-in account's web request must carry
+	// it, so a console built for another contract learns that before it
+	// misreads anything.
+	Contract string
 }
 
 // describe asks the daemon for the class and target of a forwarded
@@ -145,6 +150,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	switch {
 	case !known:
 		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
+	case web(caller.Via) && caller.User != "" && req.Contract != d.Contract:
+		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeConflict, "contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract)
 	default:
 		params = spec.New()
 		if err := api.DecodeStrict(req.Params, params); err != nil {
@@ -258,6 +265,9 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err := still(); err != nil {
 			return err
 		}
+		if err := api.Ops[req.Op].Conforms(req.Op, res); err != nil {
+			return err
+		}
 		r := reply(req.ID, requestID, res)
 		if r.Error != nil {
 			return r.Error
@@ -270,6 +280,9 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	}
 	call := &module.Call{Ctx: port.WithRequest(ctx, requestID), Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
 	res, err := safe(def.Handler, call)
+	if err == nil {
+		err = api.Ops[req.Op].Conforms(req.Op, res)
+	}
 	outcome := ""
 	if dr, ok := params.(api.DryRunner); ok && dr.Dry() {
 		outcome = "dry-run"

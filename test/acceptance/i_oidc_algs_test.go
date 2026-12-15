@@ -20,7 +20,7 @@ import (
 // the token as the client's account.
 func TestI_OIDCEachAlg(t *testing.T) {
 	ok(t, "root", "identity", "account", "create", "alg-svc", "--role", "user", "--yes")
-	var set oidc.JWKSet
+	var set api.JWKSet
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil {
 		t.Fatalf("jwks %d", status)
 	}

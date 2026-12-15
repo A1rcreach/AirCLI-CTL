@@ -59,20 +59,28 @@ const (
 
 func (p *probe) Name() string { return "probe" }
 func (p *probe) Ops() []module.OpDef {
-	h := func(c *module.Call) (any, error) {
-		p.runs++
-		if c.Params.(*api.NameParams).Name == "nest" && p.nest != nil {
-			p.nest(c.Ctx)
+	// h answers with result (a value of the operation's result type) or,
+	// for the name "wrong", with a value of another type
+	h := func(result any) module.Handler {
+		return func(c *module.Call) (any, error) {
+			p.runs++
+			name := c.Params.(*api.NameParams).Name
+			if name == "nest" && p.nest != nil {
+				p.nest(c.Ctx)
+			}
+			if name == "missing" {
+				return nil, fault.New(fault.NotFound, "no such thing")
+			}
+			c.ExecSeq = 7
+			if name == "wrong" {
+				return map[string]string{"ok": name}, nil
+			}
+			return result, nil
 		}
-		if c.Params.(*api.NameParams).Name == "missing" {
-			return nil, fault.New(fault.NotFound, "no such thing")
-		}
-		c.ExecSeq = 7
-		return map[string]string{"ok": c.Params.(*api.NameParams).Name}, nil
 	}
 	return []module.OpDef{
-		{Op: probeRead, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: h},
-		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: h},
+		{Op: probeRead, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
+		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: h(api.OpResult{Message: "done"})},
 	}
 }
 
@@ -240,5 +248,20 @@ func TestNestedDispatchRefused(t *testing.T) {
 	}
 	if len(recs) != 2 {
 		t.Fatalf("audit records %d, want the outer intent and result", len(recs))
+	}
+}
+
+// A handler answering with another type than its operation's result type
+// is refused as AIR-INTERNAL, and audited so.
+func TestResultTypeEnforced(t *testing.T) {
+	d, _, log := setup(t, openDB(t))
+	ctx := context.Background()
+	res := run(d, ctx, module.Caller{User: "alice", Via: "cli"}, "w1", req(probeRead, `{"name":"wrong"}`))
+	if res.Error == nil || res.Error.Code != api.CodeInternal || res.Result != nil {
+		t.Fatalf("a result of the wrong type: %+v", res)
+	}
+	rs, err := log.List(ctx, 0, 0)
+	if err != nil || len(rs) != 2 || rs[1].Code != string(api.CodeInternal) {
+		t.Fatalf("audit %+v %v", rs, err)
 	}
 }

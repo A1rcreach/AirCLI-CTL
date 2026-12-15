@@ -31,6 +31,8 @@ var Layers = []Layer{
 	// L0: the wire contract and the error kinds every layer reports.
 	{"internal/fault", 0, 0, "L0 错误种类", nil},
 	{"internal/api", 0, 1, "L0 契约", nil},
+	// the generated API contract and its fingerprint (tools/apigen)
+	{"internal/contract", 0, 1, "L0 契约", nil},
 	{"internal/i18n", 0, 2, "L0 消息目录", nil},
 	// a pure leaf both planes' domains use (secret-looking text)
 	{"internal/primitive/redact", 0, 3, "L0 纯原语", nil},
@@ -90,8 +92,8 @@ var Layers = []Layer{
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/app", 4, 1, "控制面 L4.1 用例", []string{"internal/primitive/sha256hex", "internal/api", "internal/sshdconf", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/primitive/periodic", "internal/primitive/hashchain", "internal/i18n"}},
 	{"internal/control/app/dispatch", 4, 2, "控制面 L4.2 分派", []string{"internal/primitive/sha256hex", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},
-	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app"}},
-	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app", "internal/contract"}},
+	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/api", "internal/contract", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
@@ -106,6 +108,7 @@ var Layers = []Layer{
 	{"internal/archtest", SupportLevel, 0, "测试与工具", nil},
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
+	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/domain/policy"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},
 }
 

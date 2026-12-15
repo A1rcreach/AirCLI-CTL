@@ -1,0 +1,10339 @@
+{
+ "ops": {
+  "access.classes": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ClassesResult"
+   }
+  },
+  "access.describe": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "DescribeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Described"
+   }
+  },
+  "apt.install": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AptInstallParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "audit.authz.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AuditQuery"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AuditAuthzListResult"
+   }
+  },
+  "audit.authz.verify": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AuditVerifyResult"
+   }
+  },
+  "audit.exec.flush": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "audit.exec.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AuditQuery"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AuditExecListResult"
+   }
+  },
+  "audit.exec.verify": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AuditVerifyResult"
+   }
+  },
+  "cert.acme": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertACMEParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertResult"
+   }
+  },
+  "cert.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "cert.import": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertImportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertResult"
+   }
+  },
+  "cert.link.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LinkCertsResult"
+   }
+  },
+  "cert.link.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertLinkRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertLinkRevokeResult"
+   }
+  },
+  "cert.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertListResult"
+   }
+  },
+  "cert.remote.issue": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertRemoteIssueParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertRemoteIssueResult"
+   }
+  },
+  "cert.remote.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LinkCertsResult"
+   }
+  },
+  "cert.remote.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertRemoteRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "cert.renew": {
+   "class": "link-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertResult"
+   }
+  },
+  "cert.show": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SiteCert"
+   }
+  },
+  "events.ack": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "EventsAckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Empty"
+   }
+  },
+  "events.fetch": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "EventsFetchParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "Event"
+    }
+   }
+  },
+  "gateway.apply": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "gateway.site.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "gateway.site.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "GatewaySiteListResult"
+   }
+  },
+  "gateway.site.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewaySiteSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "gateway.status": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "GatewayStatusResult"
+   }
+  },
+  "group.add_member": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "group",
+    "field": "group"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GroupMemberParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "group.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "group",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "group.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "group",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "group.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "GroupInfo"
+    }
+   }
+  },
+  "group.remove_member": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "group",
+    "field": "group"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GroupMemberParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.bind": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountBindParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.disable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.enable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.account.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "AccountInfo"
+    }
+   }
+  },
+  "identity.account.role.add": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountRoleParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccountRoleResult"
+   }
+  },
+  "identity.account.role.remove": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountRoleParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccountRoleResult"
+   }
+  },
+  "identity.account.unbind": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.login": {
+   "class": "entry",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "LoginParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LoginResult"
+   }
+  },
+  "identity.logout": {
+   "class": "entry",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "LogoutParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.oidc.authorize": {
+   "class": "self",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCAuthorizeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCAuthorizeResult"
+   }
+  },
+  "identity.oidc.client.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCClientCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCClientCreated"
+   }
+  },
+  "identity.oidc.client.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.oidc.client.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "OIDCClientInfo"
+    }
+   }
+  },
+  "identity.oidc.discovery": {
+   "class": "entry",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCDiscovery"
+   }
+  },
+  "identity.oidc.jwks": {
+   "class": "entry",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "JWKSet"
+   }
+  },
+  "identity.oidc.key.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCKeyListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "OIDCKeyInfo"
+    }
+   }
+  },
+  "identity.oidc.key.rotate": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCKeyRotateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCKeyInfo"
+   }
+  },
+  "identity.oidc.token": {
+   "class": "entry",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCTokenParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCTokenResult"
+   }
+  },
+  "identity.passwd": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "account",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PasswdParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.session.list": {
+   "class": "self-or-admin",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "session",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SessionListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SessionListResult"
+   }
+  },
+  "identity.session.revoke": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "session",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SessionRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.totp.begin": {
+   "class": "self",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "TOTPBeginResult"
+   }
+  },
+  "identity.totp.confirm": {
+   "class": "self",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "TOTPCodeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.totp.disable": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "account",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "TOTPDisableParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.whoami": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "WhoamiResult"
+   }
+  },
+  "monitor.check": {
+   "class": "service-op",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorCheckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorCheckResult"
+   }
+  },
+  "monitor.findings": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorFindingsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorFindingsResult"
+   }
+  },
+  "monitor.items": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorItemsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorItemsResult"
+   }
+  },
+  "monitor.scan": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorScanInfo"
+   }
+  },
+  "notify.count": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyCountResult"
+   }
+  },
+  "notify.list": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyListResult"
+   }
+  },
+  "notify.read": {
+   "class": "self-or-admin",
+   "effect": "self_service",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyIDsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyMarkResult"
+   }
+  },
+  "notify.read_all": {
+   "class": "self-or-admin",
+   "effect": "self_service",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyMarkResult"
+   }
+  },
+  "notify.unread": {
+   "class": "self-or-admin",
+   "effect": "self_service",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyIDsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyMarkResult"
+   }
+  },
+  "plan.apply": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Plan"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PlanStatus"
+   }
+  },
+  "plan.query": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PlanQueryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PlanStatus"
+   }
+  },
+  "policy.capabilities": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CapabilitiesResult"
+   }
+  },
+  "policy.check": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyCheckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyCheckResult"
+   }
+  },
+  "policy.explain": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyExplainParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyExplainResult"
+   }
+  },
+  "policy.factory.dismiss": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyFactoryDismissParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "policy.factory.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyFactoryResult"
+   }
+  },
+  "policy.role.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyRoleParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleVersionResult"
+   }
+  },
+  "policy.role.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "policy.role.edit": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyRoleEditParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleVersionResult"
+   }
+  },
+  "policy.role.history": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleHistoryResult"
+   }
+  },
+  "policy.role.reset": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyRoleResetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleVersionResult"
+   }
+  },
+  "policy.role.rollback": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "PolicyRoleRollbackParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleVersionResult"
+   }
+  },
+  "policy.role.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyRoleResult"
+   }
+  },
+  "policy.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PolicyResult"
+   }
+  },
+  "reconcile.apply": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "plan_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ReconcileApplyParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ApplyResult"
+   }
+  },
+  "reconcile.correct": {
+   "class": "link-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "service"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ReconcileCorrectParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "reconcile.plan": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ReconcilePlanParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "PlanResult"
+   }
+  },
+  "reconcile.status": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ReconcilePlanParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ReconcileStatusResult"
+   }
+  },
+  "secret.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "secret",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "secret.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SecretListResult"
+   }
+  },
+  "secret.prune": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "secret",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "secret.rotate": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "secret",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SecretSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "secret.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "secret",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SecretSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "secret.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "secret",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SecretInfo"
+   }
+  },
+  "service.adopt": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceAdoptParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.backup": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.builtin.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BuiltinListResult"
+   }
+  },
+  "service.create": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.delete": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.disable": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.enable": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.install": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceListResult"
+   }
+  },
+  "service.logs": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceLogsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LogsResult"
+   }
+  },
+  "service.redeliver": {
+   "class": "link-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "service"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceRedeliverParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.register": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceRegisterParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.restart": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.run_as.approve": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ApproveRunAsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.run_as.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.sandbox.approve": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ApproveSandboxParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.sandbox.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.set_desired": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceSetDesiredParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.show": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceShowResult"
+   }
+  },
+  "service.start": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.status": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceInfo"
+   }
+  },
+  "service.stop": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.uninstall": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceUninstallParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.unit": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "UnitTextResult"
+   }
+  },
+  "service.update": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "spec.name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "setting.catalog": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingCatalogParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingCatalogResult"
+   }
+  },
+  "setting.policy.clear": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": "key"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingKeyParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "setting.policy.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": "key"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingPolicySetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingPolicyResult"
+   }
+  },
+  "setting.reset": {
+   "class": "self",
+   "effect": "self_service",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingResetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingWriteResult"
+   }
+  },
+  "setting.set": {
+   "class": "self",
+   "effect": "self_service",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": "key"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingWriteResult"
+   }
+  },
+  "setting.show": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingShowResult"
+   }
+  },
+  "setting.system.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": "key"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SettingSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SystemSettingValue"
+   }
+  },
+  "setting.system.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "setting",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SettingSystemShowResult"
+   }
+  },
+  "sshd.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SshdSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshd.show": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SshdResult"
+   }
+  },
+  "sshkey.add": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyAddParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.cleanup": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.disable": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyRefParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.enable": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyRefParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.generate": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyGenerateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SSHKeyGenerateResult"
+   }
+  },
+  "sshkey.list": {
+   "class": "self-or-admin",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "SSHKeyInfo"
+    }
+   }
+  },
+  "sshkey.revoke": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyRefParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.rotate": {
+   "class": "self-or-admin",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSHKeyRotateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "state.accounts": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateAccountsResult"
+   }
+  },
+  "state.authkeys": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateAuthKeysResult"
+   }
+  },
+  "state.host": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateHostResult"
+   }
+  },
+  "state.logs": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateLogsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateLogsResult"
+   }
+  },
+  "state.owned": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OwnedResult"
+   }
+  },
+  "state.service": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateServiceResult"
+   }
+  },
+  "state.sshd": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SshdResult"
+   }
+  },
+  "state.units": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateUnitsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateUnitsResult"
+   }
+  },
+  "system.cert.keygen": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertKeygenParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertKeygenResult"
+   }
+  },
+  "system.cert.place": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertPlaceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertPlaceResult"
+   }
+  },
+  "system.cert.prune": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertPruneParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertPruneResult"
+   }
+  },
+  "system.config.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SystemConfigResult"
+   }
+  },
+  "system.ctl.rekey": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Receipt"
+   }
+  },
+  "system.ctl.rekey.promote": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Receipt"
+   }
+  },
+  "system.ctl.restart": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Receipt"
+   }
+  },
+  "system.daemon.settings": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DaemonSettingsResult"
+   }
+  },
+  "system.events": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": true,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "EventsParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "Event"
+    }
+   }
+  },
+  "system.health": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "HealthResult"
+   }
+  },
+  "system.link.certs": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LinkCertsResult"
+   }
+  },
+  "system.remote.verify": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "RemoteVerifyParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "RemoteVerifyResult"
+   }
+  },
+  "system.status": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StatusResult"
+   }
+  },
+  "user.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "user.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "user.disable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "user.enable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "user.list": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "UserInfo"
+    }
+   }
+  },
+  "user.show": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "UserInfo"
+   }
+  },
+  "user.sudo.grant": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "user.sudo.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  }
+ },
+ "types": {
+  "AccountBindParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccountCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "AccountInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "host_uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "password",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "totp",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "locked_until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "AccountRoleParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "AccountRoleResult": [
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "change",
+    "type": {
+     "kind": "ref",
+     "ref": "RoleChange"
+    },
+    "optional": false
+   }
+  ],
+  "ApplyResult": [
+   {
+    "name": "plan_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "applied",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Correction"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ApproveRunAsParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ApproveSandboxParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AptInstallParams": [
+   {
+    "name": "package",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AuditAuthzListResult": [
+   {
+    "name": "records",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DecisionRecord"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "next_cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AuditExecListResult": [
+   {
+    "name": "records",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "AuditRecord"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "next_cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AuditQuery": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "outcome",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "AuditRecord": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "request_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decision",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "outcome",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "request_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "prev_hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AuditVerifyResult": [
+   {
+    "name": "records",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "bad_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "head",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AuthKeyEntry": [
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "comment",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "disabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "BuiltinListResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BuiltinService"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BuiltinService": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "load_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "manage",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CTLSettings": [
+   {
+    "name": "configured",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "session_ttl_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "read_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "link_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "link_listen",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "oidc_issuer",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remote_cli_listen",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remote_cli_session_ttl_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "CapabilitiesResult": [
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "ref",
+     "ref": "CapabilitySubject"
+    },
+    "optional": false
+   },
+   {
+    "name": "web_read_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "ops",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "Verdict"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CapabilitySubject": [
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertACMEParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "domains",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertImportParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "chain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "CertKeygenParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "domains",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertKeygenResult": [
+   {
+    "name": "csr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "handle",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertLinkRevokeParams": [
+   {
+    "name": "link",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "serial",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertLinkRevokeResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked",
+    "type": {
+     "kind": "ref",
+     "ref": "LinkCert"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "ref",
+     "ref": "LinkCert"
+    },
+    "optional": false
+   }
+  ],
+  "CertListResult": [
+   {
+    "name": "certs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SiteCert"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertPlaceParams": [
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "chain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "key",
+    "type": {
+     "kind": "ref",
+     "ref": "SealedKeyRef"
+    },
+    "optional": false
+   }
+  ],
+  "CertPlaceResult": [
+   {
+    "name": "chain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertPruneParams": [
+   {
+    "name": "keep",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertPruneResult": [
+   {
+    "name": "removed",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "CertRemoteIssueParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "csr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertRemoteIssueResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cert",
+    "type": {
+     "kind": "ref",
+     "ref": "LinkCert"
+    },
+    "optional": false
+   }
+  ],
+  "CertRemoteRevokeParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cert",
+    "type": {
+     "kind": "ref",
+     "ref": "SiteCert"
+    },
+    "optional": false
+   }
+  ],
+  "ClassesResult": [
+   {
+    "name": "classes",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "Correction": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "actions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DaemonSettings": [
+   {
+    "name": "root",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "socket",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ctl_unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ctl_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DaemonSettingsResult": [
+   {
+    "name": "daemon",
+    "type": {
+     "kind": "ref",
+     "ref": "DaemonSettings"
+    },
+    "optional": false
+   },
+   {
+    "name": "links",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "LinkSummary"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DecisionRecord": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "request_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "request_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decision",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "outcome",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "exec_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "prev_hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DescribeParams": [
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
+  "Described": [
+   {
+    "name": "class",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "ref",
+     "ref": "Resource"
+    },
+    "optional": false
+   }
+  ],
+  "DesiredState": [
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "DriftItem": [
+   {
+    "name": "field",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expected",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "actual",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "action",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "risk",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "permit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "blocked",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "DriftStatus": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "drift",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DriftItem"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "checked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "Empty": [],
+  "Event": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "EventsAckParams": [
+   {
+    "name": "through",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "EventsFetchParams": [
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "wait_ms",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "EventsParams": [
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "before",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "follow",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "GatewayPlacedCert": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "previous_target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "previous_fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "GatewayRoute": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "upstream",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "GatewaySite": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hosts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "cert",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "routes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GatewayRoute"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "GatewaySiteListResult": [
+   {
+    "name": "sites",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GatewaySite"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "GatewaySiteSetParams": [
+   {
+    "name": "site",
+    "type": {
+     "kind": "ref",
+     "ref": "GatewaySite"
+    },
+    "optional": false
+   }
+  ],
+  "GatewayStatusResult": [
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "started_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "retry_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_exit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sandbox",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sites",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "certs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GatewayPlacedCert"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "GeneratedKey": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "GroupInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "managed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "GroupMemberParams": [
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "HealthResult": [
+   {
+    "name": "operations",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "failed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "unfinished",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "audit_records",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "audit_chain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "HostGroupFact": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "HostUserFact": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "home",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "shell",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "JWK": [
+   {
+    "name": "kty",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "crv",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "x",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "y",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "n",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "e",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kid",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "use",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "JWKSet": [
+   {
+    "name": "keys",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "JWK"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "LinkCert": [
+   {
+    "name": "link",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "serial",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "not_after",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "certificate",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "LinkCertsResult": [
+   {
+    "name": "certs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "LinkCert"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "LinkSummary": [
+   {
+    "name": "link",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ListenerFact": [
+   {
+    "name": "port",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "LoginParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "password",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "totp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "LoginResult": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "LogoutParams": [
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "LogsResult": [
+   {
+    "name": "lines",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "MonitorCheckItem": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorCheckParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "window_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorCheckResult": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "checks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorCheckItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "MonitorFinding": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "declared",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "first_seen",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_seen",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "resolved_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorFindingsParams": [
+   {
+    "name": "open",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorFindingsResult": [
+   {
+    "name": "findings",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorFinding"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "MonitorItem": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "category",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "mode",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "is_dir",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "first_seen",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_seen",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorItemsParams": [
+   {
+    "name": "category",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorItemsResult": [
+   {
+    "name": "registered",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorItem"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "unregistered",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorItem"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "system",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorItem"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "last_scan",
+    "type": {
+     "kind": "ref",
+     "ref": "MonitorScanInfo"
+    },
+    "optional": true
+   }
+  ],
+  "MonitorScanInfo": [
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "started_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "finished_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "complete",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "entries",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "findings",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NameParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotificationInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "topic",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "title",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "body",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "audience",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "read",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "read_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyCountResult": [
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "unread",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyIDsParams": [
+   {
+    "name": "ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyListParams": [
+   {
+    "name": "unread_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "topic",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "before_id",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyListResult": [
+   {
+    "name": "notifications",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotificationInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyMarkResult": [
+   {
+    "name": "changed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "OIDCAuthorizeParams": [
+   {
+    "name": "client_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "redirect_uri",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "nonce",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "code_challenge",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code_challenge_method",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "OIDCAuthorizeResult": [
+   {
+    "name": "location",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "OIDCClientCreateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sign_alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "redirect_uris",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "public",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "OIDCClientCreated": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "OIDCClientInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sign_alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "redirect_uris",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "OIDCDiscovery": [
+   {
+    "name": "issuer",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "authorization_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "jwks_uri",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "response_types_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "grant_types_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "subject_types_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "id_token_signing_alg_values_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "token_endpoint_auth_methods_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "code_challenge_methods_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "scopes_supported",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "OIDCKeyInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "retire_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "OIDCKeyListParams": [
+   {
+    "name": "alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "OIDCKeyRotateParams": [
+   {
+    "name": "alg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "OIDCTokenParams": [
+   {
+    "name": "grant_type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "redirect_uri",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "code_verifier",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "client_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "client_secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "OIDCTokenResult": [
+   {
+    "name": "access_token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token_type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_in",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "id_token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "OpResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   }
+  ],
+  "OwnedItem": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "drift",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "OwnedResult": [
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "OwnedItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PasswdParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "password",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "Plan": [
+   {
+    "name": "request_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "idempotency_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "steps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Step"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PlanQueryParams": [
+   {
+    "name": "idempotency_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "PlanResult": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServicePlan"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "drifted",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "executable",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "PlanStatus": [
+   {
+    "name": "idempotency_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "exec_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "steps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "StepResult"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "PolicyCheckItem": [
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "PolicyCheckParams": [
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "PolicyCheckItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyCheckResult": [
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "results",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Verdict"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyDecision": [
+   {
+    "name": "allow",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "PolicyExplainParams": [
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "PolicyExplainResult": [
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decision",
+    "type": {
+     "kind": "ref",
+     "ref": "PolicyDecision"
+    },
+    "optional": false
+   },
+   {
+    "name": "trace",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyFactoryDismissParams": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "PolicyFactoryResult": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "current_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "added",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "dropped",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decided_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "decided_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "PolicyResult": [
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Role"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyRoleEditParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "PolicyRoleHistoryResult": [
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleVersion"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyRoleParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "PolicyRoleResetParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "PolicyRoleResult": [
+   {
+    "name": "role",
+    "type": {
+     "kind": "ref",
+     "ref": "Role"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "ref",
+     "ref": "RoleVersion"
+    },
+    "optional": true
+   }
+  ],
+  "PolicyRoleRollbackParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "to",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "PolicyRoleVersionResult": [
+   {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "change",
+    "type": {
+     "kind": "ref",
+     "ref": "RoleChange"
+    },
+    "optional": false
+   }
+  ],
+  "ProcessFact": [
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "Receipt": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ReconcileApplyParams": [
+   {
+    "name": "plan_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ReconcileCorrectParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "actions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ReconcilePlanParams": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ReconcileStatusResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DriftStatus"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "drifted",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "RemoteVerifyParams": [
+   {
+    "name": "serial",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "common_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "RemoteVerifyResult": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "Resource": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "owner",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "host_owner",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "Role": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "builtin",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "RoleChange": [
+   {
+    "name": "added",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "removed",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "admin",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "accounts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "RoleRule": [
+   {
+    "name": "ops",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "selector",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSelector"
+    },
+    "optional": false
+   }
+  ],
+  "RoleVersion": [
+   {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "factory_digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "RunIdentity": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyAddParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyGenerateParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyGenerateResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "private_key_path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyInfo": [
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "comment",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "live",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "managed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyListParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyRefParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSHKeyRotateParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "old_fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SealedKeyRef": [
+   {
+    "name": "cert",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SecretInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ref",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "rotated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SecretVersionInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "bindings",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "key_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SecretListResult": [
+   {
+    "name": "secrets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SecretInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SecretSetParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "value",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "SecretVersionInfo": [
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceAdoptParams": [
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "description",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backend",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run",
+    "type": {
+     "kind": "ref",
+     "ref": "RunIdentity"
+    },
+    "optional": false
+   },
+   {
+    "name": "exec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceExec"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceUnit"
+    },
+    "optional": false
+   },
+   {
+    "name": "credentials",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceCredential"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "monitor",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceMonitor"
+    },
+    "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "ref",
+     "ref": "DesiredState"
+    },
+    "optional": false
+   },
+   {
+    "name": "depends_on",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceCredential": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ref",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "deliver",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceExec": [
+   {
+    "name": "argv",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "env_paths",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceExpected": [
+   {
+    "name": "installed_digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "exec_start",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "origin",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backend",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "installed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_as",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "privileged",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "unit_file_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "n_restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "ref",
+     "ref": "DesiredState"
+    },
+    "optional": true
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "depends_on",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ServiceListParams": [
+   {
+    "name": "all",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceListResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "units",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "UnitInfo"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "ServiceLogsParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "lines",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceMonitor": [
+   {
+    "name": "paths",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "containers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "external_deps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceObservation": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backend",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "present",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "load_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "unit_file_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "artifact_digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "drop_ins",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "exec_start",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "run_uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_gid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "n_restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "process",
+    "type": {
+     "kind": "ref",
+     "ref": "ProcessFact"
+    },
+    "optional": true
+   },
+   {
+    "name": "artifact",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ServicePlan": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "origin",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "drift",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DriftItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceRedeliverParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceRegisterParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backend",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run",
+    "type": {
+     "kind": "ref",
+     "ref": "RunIdentity"
+    },
+    "optional": false
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "paths",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "containers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "external_deps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceSelector": [
+   {
+    "name": "names",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "kinds",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "plain_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceSetDesiredParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "ref",
+     "ref": "DesiredState"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceShowResult": [
+   {
+    "name": "info",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceInfo"
+    },
+    "optional": false
+   },
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
+    },
+    "optional": false
+   },
+   {
+    "name": "plain",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "approvals",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "artifact_digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "stale",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "expected",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceExpected"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceSpec": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "description",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backend",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run",
+    "type": {
+     "kind": "ref",
+     "ref": "RunIdentity"
+    },
+    "optional": false
+   },
+   {
+    "name": "exec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceExec"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceUnit"
+    },
+    "optional": false
+   },
+   {
+    "name": "credentials",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceCredential"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "monitor",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceMonitor"
+    },
+    "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "ref",
+     "ref": "DesiredState"
+    },
+    "optional": false
+   },
+   {
+    "name": "depends_on",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceUninstallParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "ServiceUnit": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "hardening",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "read_write_paths",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceUpdateParams": [
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "SessionInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_seen_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "SessionListParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SessionListResult": [
+   {
+    "name": "sessions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SessionInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SessionRevokeParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SettingCatalogParams": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "SettingCatalogResult": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unchanged",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SettingItem"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "categories",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "map",
+      "elem": {
+       "kind": "string"
+      }
+     }
+    },
+    "optional": true
+   }
+  ],
+  "SettingItem": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "default",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "min",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "step",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "values",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "pattern",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_items",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "category",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "order",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "security",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "lockable",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "floor",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "public",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "SettingText"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SettingKeyParams": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SettingPolicy": [
+   {
+    "name": "lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "floor",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "updated_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "SettingPolicyResult": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "floor",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "updated_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "SettingPolicySetParams": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "floor",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "SettingResetParams": [
+   {
+    "name": "keys",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SettingSetParams": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "value",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
+  "SettingShowResult": [
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "catalog_digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "values",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "unknown"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "policies",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "SettingPolicy"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "effective",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "unknown"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "system_effective",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "unknown"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SettingSystemShowResult": [
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SystemSettingValue"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SettingText": [
+   {
+    "name": "title",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "help",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "values",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "SettingWriteResult": [
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "effective",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "unknown"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SiteCert": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "domains",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "issuer",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "not_before",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "not_after",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "chain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "SshdResult": [
+   {
+    "name": "settings",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "managed",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SshdSetParams": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "value",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "StateAccountsResult": [
+   {
+    "name": "users",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "HostUserFact"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "HostGroupFact"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "StateAuthKeysResult": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "entries",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "AuthKeyEntry"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "generated",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GeneratedKey"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "StateHostResult": [
+   {
+    "name": "root",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ops_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ops_group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cred_exec",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "backups",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "key_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "units",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "placement_root",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "StateLogsParams": [
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "lines",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "StateLogsResult": [
+   {
+    "name": "lines",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "StateServiceParams": [
+   {
+    "name": "names",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "artifacts",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "StateServiceResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceObservation"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "listeners",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ListenerFact"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "containers",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "boolean"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "StateUnitsParams": [
+   {
+    "name": "units",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "all",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "StateUnitsResult": [
+   {
+    "name": "units",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "UnitFact"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "StatusResult": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "listening_ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "Step": [
+   {
+    "name": "intent",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "payload",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   }
+  ],
+  "StepResult": [
+   {
+    "name": "intent",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "objects",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "SystemConfigResult": [
+   {
+    "name": "daemon",
+    "type": {
+     "kind": "ref",
+     "ref": "DaemonSettings"
+    },
+    "optional": false
+   },
+   {
+    "name": "ctl",
+    "type": {
+     "kind": "ref",
+     "ref": "CTLSettings"
+    },
+    "optional": false
+   },
+   {
+    "name": "links",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "LinkSummary"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SystemSettingValue": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "default",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "TOTPBeginResult": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uri",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "TOTPCodeParams": [
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "TOTPDisableParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "UnitFact": [
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "present",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "load_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "unit_file_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "UnitInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "class",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit_file_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "UnitTextResult": [
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "UserCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "UserInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "managed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "shell",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "disabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "keys",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "SSHKeyInfo"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "UserListParams": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "UserParams": [
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "Verdict": [
+   {
+    "name": "allow",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "effect",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "confirm",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "WhoamiResult": [
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "unread",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "delegate",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ]
+ },
+ "error_codes": [
+  "AIR-CONFLICT",
+  "AIR-DENIED",
+  "AIR-EXEC",
+  "AIR-INTERNAL",
+  "AIR-INTERRUPTED",
+  "AIR-INVALID",
+  "AIR-NOTFOUND",
+  "AIR-UNAVAILABLE",
+  "AIR-UNIT",
+  "AIR-UNSAFE",
+  "AIR-UNSUPPORTED"
+ ],
+ "reason_codes": [
+  "account-disabled",
+  "account-gone",
+  "admin",
+  "auto-correct",
+  "auto-renew",
+  "class-admin-only",
+  "class-link-only",
+  "entry",
+  "internal-op",
+  "no-account",
+  "no-role",
+  "no-rule",
+  "no-service-facts",
+  "not-listed",
+  "not-owner",
+  "owner",
+  "role",
+  "secret-rotated",
+  "selector-mismatch",
+  "self",
+  "unknown-op",
+  "unreadable"
+ ],
+ "settings": [
+  {
+   "key": "audit.columns",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "time",
+    "account",
+    "entry",
+    "op",
+    "target",
+    "result",
+    "request_id"
+   ],
+   "values": [
+    "time",
+    "account",
+    "entry",
+    "op",
+    "target",
+    "result",
+    "request_id"
+   ],
+   "max_items": 7
+  },
+  {
+   "key": "audit.default_range",
+   "scope": "user",
+   "kind": "enum",
+   "default": "24h",
+   "values": [
+    "1h",
+    "24h",
+    "7d",
+    "30d"
+   ]
+  },
+  {
+   "key": "cert.columns",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "name",
+    "kind",
+    "domains",
+    "issuer",
+    "not_after",
+    "source"
+   ],
+   "values": [
+    "name",
+    "kind",
+    "domains",
+    "issuer",
+    "not_after",
+    "source"
+   ],
+   "max_items": 6
+  },
+  {
+   "key": "cert.notice_days",
+   "scope": "system",
+   "kind": "int",
+   "default": 21,
+   "min": 1,
+   "max": 90,
+   "step": 1
+  },
+  {
+   "key": "gateway.columns",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "name",
+    "domain",
+    "upstream",
+    "cert"
+   ],
+   "values": [
+    "name",
+    "domain",
+    "upstream",
+    "cert"
+   ],
+   "max_items": 4
+  },
+  {
+   "key": "identity.columns",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "name",
+    "roles",
+    "host",
+    "totp",
+    "disabled",
+    "locked_until",
+    "created_at"
+   ],
+   "values": [
+    "name",
+    "roles",
+    "host",
+    "totp",
+    "disabled",
+    "locked_until",
+    "created_at"
+   ],
+   "max_items": 7
+  },
+  {
+   "key": "identity.login.lock_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 900,
+   "min": 60,
+   "max": 86400,
+   "step": 1
+  },
+  {
+   "key": "identity.login.max_failures",
+   "scope": "system",
+   "kind": "int",
+   "default": 5,
+   "min": 3,
+   "max": 20,
+   "step": 1
+  },
+  {
+   "key": "identity.oidc.rotation_grace_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 600,
+   "min": 60,
+   "max": 86400,
+   "step": 1
+  },
+  {
+   "key": "notify.desktop",
+   "scope": "user",
+   "kind": "bool",
+   "default": false
+  },
+  {
+   "key": "notify.toast_min_severity",
+   "scope": "user",
+   "kind": "enum",
+   "default": "warn",
+   "values": [
+    "off",
+    "error",
+    "warn",
+    "info"
+   ]
+  },
+  {
+   "key": "plugin.allow_external_origins",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "plugin.allow_forms",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "plugin.allow_inspector",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "plugin.allow_popups",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "plugin.notify_events",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "installed",
+    "updated",
+    "permission_changed",
+    "globally_disabled"
+   ],
+   "values": [
+    "installed",
+    "updated",
+    "permission_changed",
+    "globally_disabled"
+   ],
+   "max_items": 4
+  },
+  {
+   "key": "plugin.risk_detail",
+   "scope": "user",
+   "kind": "enum",
+   "default": "full",
+   "values": [
+    "summary",
+    "full"
+   ]
+  },
+  {
+   "key": "plugin.rules",
+   "scope": "system",
+   "kind": "list",
+   "default": [],
+   "pattern": "(allow|block) (signer:[A-Za-z0-9:_-]{1,128}|[a-z0-9][a-z0-9._-]{0,63}(@[A-Za-z0-9._+-]{1,64})?)",
+   "max_items": 200
+  },
+  {
+   "key": "reconcile.fallback_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 600,
+   "min": 60,
+   "max": 86400,
+   "step": 1
+  },
+  {
+   "key": "service.columns",
+   "scope": "user",
+   "kind": "list",
+   "default": [
+    "name",
+    "phase",
+    "runtime",
+    "enabled",
+    "changed_at",
+    "drift"
+   ],
+   "values": [
+    "name",
+    "phase",
+    "runtime",
+    "enabled",
+    "changed_at",
+    "drift"
+   ],
+   "max_items": 6
+  },
+  {
+   "key": "service.list_width",
+   "scope": "user",
+   "kind": "int",
+   "default": 360,
+   "min": 280,
+   "max": 640,
+   "step": 20
+  },
+  {
+   "key": "service.logs_tail",
+   "scope": "user",
+   "kind": "enum",
+   "default": "500",
+   "values": [
+    "100",
+    "500",
+    "1000",
+    "2000"
+   ]
+  },
+  {
+   "key": "service.logs_timestamps",
+   "scope": "user",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "service.logs_wrap",
+   "scope": "user",
+   "kind": "bool",
+   "default": false
+  },
+  {
+   "key": "ui.byte_unit",
+   "scope": "user",
+   "kind": "enum",
+   "default": "iec",
+   "values": [
+    "iec",
+    "si"
+   ]
+  },
+  {
+   "key": "ui.confirm_hold_ms",
+   "scope": "user",
+   "kind": "int",
+   "default": 1200,
+   "min": 800,
+   "max": 3000,
+   "step": 100
+  },
+  {
+   "key": "ui.confirm_method",
+   "scope": "user",
+   "kind": "enum",
+   "default": "hold",
+   "values": [
+    "hold",
+    "type"
+   ]
+  },
+  {
+   "key": "ui.density",
+   "scope": "user",
+   "kind": "enum",
+   "default": "comfortable",
+   "values": [
+    "comfortable",
+    "compact"
+   ]
+  },
+  {
+   "key": "ui.font_scale",
+   "scope": "user",
+   "kind": "int",
+   "default": 100,
+   "min": 90,
+   "max": 125,
+   "step": 5
+  },
+  {
+   "key": "ui.inspector_open",
+   "scope": "user",
+   "kind": "bool",
+   "default": false
+  },
+  {
+   "key": "ui.locale",
+   "scope": "user",
+   "kind": "enum",
+   "default": "auto",
+   "values": [
+    "auto",
+    "zh-CN",
+    "en"
+   ]
+  },
+  {
+   "key": "ui.motion",
+   "scope": "user",
+   "kind": "enum",
+   "default": "system",
+   "values": [
+    "system",
+    "reduce"
+   ]
+  },
+  {
+   "key": "ui.shortcuts_go_to",
+   "scope": "user",
+   "kind": "list",
+   "default": [],
+   "pattern": "[a-z0-9]( [a-z0-9]){0,2}=[a-z][a-z0-9_-]{0,31}",
+   "max_items": 50
+  },
+  {
+   "key": "ui.sidebar_collapsed",
+   "scope": "user",
+   "kind": "bool",
+   "default": false
+  },
+  {
+   "key": "ui.theme",
+   "scope": "user",
+   "kind": "enum",
+   "default": "dark",
+   "values": [
+    "system",
+    "dark",
+    "light",
+    "glass"
+   ]
+  },
+  {
+   "key": "ui.time_format",
+   "scope": "user",
+   "kind": "enum",
+   "default": "locale",
+   "values": [
+    "locale",
+    "iso"
+   ]
+  },
+  {
+   "key": "ui.time_relative",
+   "scope": "user",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "ui.time_zone",
+   "scope": "user",
+   "kind": "enum",
+   "default": "local",
+   "values": [
+    "local",
+    "UTC"
+   ]
+  },
+  {
+   "key": "ui.toast_duration_ms",
+   "scope": "user",
+   "kind": "int",
+   "default": 5000,
+   "min": 3000,
+   "max": 15000,
+   "step": 1000
+  },
+  {
+   "key": "ui.tooltip_delay_ms",
+   "scope": "user",
+   "kind": "int",
+   "default": 300,
+   "min": 0,
+   "max": 1500,
+   "step": 100
+  }
+ ]
+}

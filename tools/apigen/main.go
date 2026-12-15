@@ -1,0 +1,297 @@
+// Command apigen generates the API contract from the code: every
+// operation's name, policy class, effect, confirmation tier, resource,
+// framing, params and result structure, the error codes, the reason words
+// and the setting items. It writes internal/contract/contract.json and
+// contract.ts. Its test fails while the committed files are not what the
+// code generates.
+//
+//	go run ./tools/apigen
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+)
+
+// Dir is where the contract lives, relative to the repository root.
+const Dir = "internal/contract"
+
+func main() {
+	root := flag.String("root", ".", "repository root")
+	flag.Parse()
+	in, err := collect()
+	if err == nil {
+		var js, ts []byte
+		if js, ts, err = Generate(in); err == nil {
+			if err = os.WriteFile(filepath.Join(*root, Dir, "contract.json"), js, 0o644); err == nil {
+				err = os.WriteFile(filepath.Join(*root, Dir, "contract.ts"), ts, 0o644)
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "apigen:", err)
+		os.Exit(1)
+	}
+}
+
+// Op is what the contract says of one operation beyond its wire types.
+type Op struct {
+	Class    string
+	Effect   string // read | write | self_service
+	Confirm  string // none | click | hold
+	Spec     api.Spec
+	Resource api.Target
+}
+
+// Input is everything the contract is generated from.
+type Input struct {
+	Ops         map[api.Op]Op
+	ErrorCodes  []string
+	ReasonCodes []string
+	Settings    []api.SettingItem
+}
+
+// collect reads the input from the code: the operation table, both
+// planes' module tables (as their wiring assembles them, on no real
+// dependencies), the error codes, the reason words and the setting
+// catalog.
+func collect() (Input, error) {
+	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Clone(policy.ReasonCodes)}
+	for _, c := range api.Codes {
+		in.ErrorCodes = append(in.ErrorCodes, string(c))
+	}
+	daemon, err := wiring.Build(wiring.Deps{})
+	if err != nil {
+		return Input{}, fmt.Errorf("daemon tables: %w", err)
+	}
+	ctl, err := ctlwiring.Build(ctlwiring.Deps{LoginDecoy: "apigen"})
+	if err != nil {
+		return Input{}, fmt.Errorf("control-plane tables: %w", err)
+	}
+	for op, spec := range api.Ops {
+		o := Op{Spec: spec, Resource: spec.Resource}
+		if d, ok := ctl.Dispatcher.Ops[op]; ok {
+			o.Class, o.Confirm = d.Class.String(), d.Confirm.String()
+			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: api.EffectRead, ctlmodule.Write: api.EffectWrite, ctlmodule.SelfService: api.EffectSelfService}[d.Effect]
+		} else {
+			// a daemon operation: the web rule the CTL service applies to
+			// what it forwards (a confirmation tier makes it a write)
+			o.Class, o.Confirm, o.Effect = policy.LinkOnly.String(), spec.Confirm.String(), api.EffectRead
+			if d, ok := daemon.Ops[op]; ok {
+				o.Class = d.Class.String()
+			}
+			if spec.Confirm != api.ConfirmNone {
+				o.Effect = api.EffectWrite
+			}
+		}
+		in.Ops[op] = o
+	}
+	def := ctl.Dispatcher.Ops[api.OpSettingCatalog]
+	res, err := def.Handler(&ctlmodule.Call{Ctx: context.Background(), Params: &api.SettingCatalogParams{}})
+	if err != nil {
+		return Input{}, fmt.Errorf("setting catalog: %w", err)
+	}
+	in.Settings = res.(api.SettingCatalogResult).Items
+	return in, nil
+}
+
+// Type is the structure of a JSON value.
+type Type struct {
+	Kind   string  `json:"kind"` // string | integer | number | boolean | unknown | array | map | ref | object
+	Elem   *Type   `json:"elem,omitempty"`
+	Ref    string  `json:"ref,omitempty"`
+	Fields []Field `json:"fields,omitempty"`
+}
+
+// Field is one member of an object.
+type Field struct {
+	Name     string `json:"name"`
+	Type     Type   `json:"type"`
+	Optional bool   `json:"optional"`
+}
+
+// OpDoc is one operation in contract.json.
+type OpDoc struct {
+	Class     string   `json:"class"`
+	Effect    string   `json:"effect"`
+	Confirm   string   `json:"confirm"`
+	Stream    bool     `json:"stream"`
+	Sensitive bool     `json:"sensitive"`
+	Resource  Resource `json:"resource"`
+	Params    Type     `json:"params"`
+	Result    Type     `json:"result"`
+}
+
+// Resource is what an operation acts on.
+type Resource struct {
+	Kind  string `json:"kind"`
+	Field string `json:"field"`
+}
+
+// Setting is one setting item: its key and the values it takes.
+type Setting struct {
+	Key      string          `json:"key"`
+	Scope    string          `json:"scope"`
+	Kind     string          `json:"kind"`
+	Default  json.RawMessage `json:"default"`
+	Min      *int64          `json:"min,omitempty"`
+	Max      *int64          `json:"max,omitempty"`
+	Step     *int64          `json:"step,omitempty"`
+	Values   []string        `json:"values,omitempty"`
+	Pattern  string          `json:"pattern,omitempty"`
+	MaxItems int             `json:"max_items,omitempty"`
+}
+
+// Doc is contract.json.
+type Doc struct {
+	Ops         map[string]OpDoc   `json:"ops"`
+	Types       map[string][]Field `json:"types"`
+	ErrorCodes  []string           `json:"error_codes"`
+	ReasonCodes []string           `json:"reason_codes"`
+	Settings    []Setting          `json:"settings"`
+}
+
+// Generate renders the contract: contract.json (sorted keys and lists,
+// so the same input gives the same bytes) and contract.ts.
+func Generate(in Input) ([]byte, []byte, error) {
+	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes)}
+	tr := &translator{types: doc.Types}
+	for op, o := range in.Ops {
+		if o.Spec.New == nil || o.Spec.Result == nil {
+			return nil, nil, fmt.Errorf("%s: no params or result type", op)
+		}
+		params, err := tr.of(reflect.TypeOf(o.Spec.New()).Elem())
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s params: %w", op, err)
+		}
+		result, err := tr.of(o.Spec.Result)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s result: %w", op, err)
+		}
+		doc.Ops[string(op)] = OpDoc{Class: o.Class, Effect: o.Effect, Confirm: o.Confirm, Stream: o.Spec.Stream, Sensitive: o.Spec.Sensitive,
+			Resource: Resource{Kind: string(o.Resource.Of()), Field: o.Resource.Field}, Params: params, Result: result}
+	}
+	for _, s := range in.Settings {
+		doc.Settings = append(doc.Settings, Setting{Key: s.Key, Scope: s.Scope, Kind: s.Kind, Default: s.Default, Min: s.Min, Max: s.Max, Step: s.Step,
+			Values: s.Values, Pattern: s.Pattern, MaxItems: s.MaxItems})
+	}
+	sort.Slice(doc.Settings, func(i, j int) bool { return doc.Settings[i].Key < doc.Settings[j].Key })
+	js, err := json.MarshalIndent(doc, "", " ")
+	if err != nil {
+		return nil, nil, err
+	}
+	js = append(js, '\n')
+	return js, typescript(doc, fingerprint(js)), nil
+}
+
+func sorted(s []string) []string {
+	out := slices.Clone(s)
+	slices.Sort(out)
+	return out
+}
+
+// translator turns Go types into contract types, naming each struct type
+// once in types.
+type translator struct {
+	types map[string][]Field
+}
+
+var rawMessage = reflect.TypeFor[json.RawMessage]()
+
+func (tr *translator) of(t reflect.Type) (Type, error) {
+	if t == rawMessage {
+		return Type{Kind: "unknown"}, nil
+	}
+	if t.String() == "time.Time" {
+		return Type{Kind: "string"}, nil
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		return tr.of(t.Elem())
+	case reflect.String:
+		return Type{Kind: "string"}, nil
+	case reflect.Bool:
+		return Type{Kind: "boolean"}, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return Type{Kind: "integer"}, nil
+	case reflect.Float32, reflect.Float64:
+		return Type{Kind: "number"}, nil
+	case reflect.Interface:
+		return Type{Kind: "unknown"}, nil
+	case reflect.Slice, reflect.Array:
+		if t.Elem().Kind() == reflect.Uint8 {
+			return Type{Kind: "string"}, nil // base64
+		}
+		e, err := tr.of(t.Elem())
+		return Type{Kind: "array", Elem: &e}, err
+	case reflect.Map:
+		if t.Key().Kind() != reflect.String {
+			return Type{}, fmt.Errorf("map key %v is not a string", t.Key())
+		}
+		e, err := tr.of(t.Elem())
+		return Type{Kind: "map", Elem: &e}, err
+	case reflect.Struct:
+		fields, err := tr.fields(t)
+		if err != nil {
+			return Type{}, err
+		}
+		if t.Name() == "" {
+			return Type{Kind: "object", Fields: fields}, nil
+		}
+		name := t.Name()
+		if t.PkgPath() != reflect.TypeFor[api.Empty]().PkgPath() {
+			name = filepath.Base(t.PkgPath()) + "_" + name
+		}
+		tr.types[name] = fields
+		return Type{Kind: "ref", Ref: name}, nil
+	}
+	return Type{}, fmt.Errorf("unsupported type %v", t)
+}
+
+// fields are the JSON members of a struct type: exported fields by their
+// json names, embedded structs flattened, omitempty or a pointer optional.
+func (tr *translator) fields(t reflect.Type) ([]Field, error) {
+	out := []Field{}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		tag := f.Tag.Get("json")
+		name, opts, _ := strings.Cut(tag, ",")
+		if tag == "-" || !f.IsExported() && !f.Anonymous {
+			continue
+		}
+		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
+			inner, err := tr.fields(f.Type)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, inner...)
+			continue
+		}
+		if !f.IsExported() {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		ft, err := tr.of(f.Type)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
+		}
+		out = append(out, Field{Name: name, Type: ft, Optional: strings.Contains(","+opts+",", ",omitempty,") || f.Type.Kind() == reflect.Pointer})
+	}
+	return out, nil
+}

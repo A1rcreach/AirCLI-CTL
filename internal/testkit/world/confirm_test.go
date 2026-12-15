@@ -69,7 +69,7 @@ func TestReadOnlyWebOnly(t *testing.T) {
 	admin := ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}
 	call := func(op api.Op, params, confirm string) *api.Error {
 		var last api.Response
-		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte(params), Confirm: confirm}, func(r api.Response) bool {
+		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte(params), Confirm: confirm, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 			last = r
 			return true
 		})

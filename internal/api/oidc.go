@@ -133,3 +133,38 @@ type OIDCKeyInfo struct {
 	CreatedAt int64  `json:"created_at"`
 	RetireAt  int64  `json:"retire_at,omitempty"`
 }
+
+// OIDCDiscovery is the provider's discovery document
+// (identity.oidc.discovery, /.well-known/openid-configuration).
+type OIDCDiscovery struct {
+	Issuer                string   `json:"issuer"`
+	AuthorizationEndpoint string   `json:"authorization_endpoint"`
+	TokenEndpoint         string   `json:"token_endpoint"`
+	JWKSURI               string   `json:"jwks_uri"`
+	ResponseTypes         []string `json:"response_types_supported"`
+	GrantTypes            []string `json:"grant_types_supported"`
+	SubjectTypes          []string `json:"subject_types_supported"`
+	SigningAlgs           []string `json:"id_token_signing_alg_values_supported"`
+	TokenAuthMethods      []string `json:"token_endpoint_auth_methods_supported"`
+	CodeChallengeMethods  []string `json:"code_challenge_methods_supported"`
+	Scopes                []string `json:"scopes_supported"`
+}
+
+// JWKSet is the provider's public key set (identity.oidc.jwks, jwks_uri).
+type JWKSet struct {
+	Keys []JWK `json:"keys"`
+}
+
+// JWK is one public key of the set (RFC 7517; the key type decides which
+// of crv, x, y, n and e are present).
+type JWK struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv,omitempty"`
+	X   string `json:"x,omitempty"`
+	Y   string `json:"y,omitempty"`
+	N   string `json:"n,omitempty"`
+	E   string `json:"e,omitempty"`
+	Kid string `json:"kid"`
+	Alg string `json:"alg"`
+	Use string `json:"use"`
+}

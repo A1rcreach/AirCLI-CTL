@@ -20,7 +20,7 @@
 
 ## 0. 一页结论
 
-1. **分层严格向下**：L0 契约（`api`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、用例模块、分派、装配）→ L5 守护进程入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
+1. **分层严格向下**：L0 契约（`api`、`contract`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、用例模块、分派、装配）→ L5 守护进程入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
 2. **依赖倒置**：L4 在 L2 声明需要什么，L3 实现；L4 不能 import L3。端口按消费方拆分（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`，`UnitControl`/`UnitObserver`/`TransientRunner`），组合根才持有完整的 `spi.Accounts`、`spi.Units`。机器原语的接口在 L2 `internal/spi`（见 `daemon-spi.md`），存储接口在 L2 `internal/port`。
 3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（策略类别、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
 4. **作用域化的工作单元**：模块只拿到 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` 是它自己拥有的仓库；看不到 `port.Tx` 和 `port.Store`（archtest 规则 `unit-of-work`）。跨模块的原子提交用 `journal.Change`（命令对象）：例如删除服务时一并删除审批、轮换 secret 时一并重新交付服务。
@@ -64,7 +64,7 @@ root（机器侧请求）── airctl ─────────────�
 
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
-| **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类 | `internal/api`、`internal/fault` | 无（只标准库） |
+| **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（守护进程和 CTL 服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
@@ -324,7 +324,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 配置与环境 | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
 | 网页前端 | `internal/webui`（+ `plugin`、`assets`）、`internal/control/server`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
 | 插件（网页扩展点） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
-| 契约指纹 | `tools/apigen`、`internal/control/server` | `contract.json`、指纹（内容哈希，不是版本号） | — | — | — |
+| 契约指纹 | `tools/apigen`、`internal/contract`、`control/app/dispatch`、`control/server` | `contract.json`、`contract.ts`、指纹（内容哈希，不是版本号） | — | — | — |
 
 ---
 
@@ -334,6 +334,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 cmd/airctl/                 组合根；credexec/ 是 __credexec 进程入口
 internal/
   api/                      L0 线协议：op 表、类型、AIR-* 码、帧
+  contract/                 L0 生成的接口契约（contract.json、contract.ts，tools/apigen 写）与指纹
   i18n/                     L0 消息目录（嵌入的 en、zh-CN）
   fault/                    L0 错误种类
   validate/                 L0 两面共用的输入规则（名称、路径、文本）
@@ -361,6 +362,7 @@ internal/
 test/{acceptance,harness}/  真机验收与崩溃套件
 tools/archgraph/            分层视图生成器
 tools/doccheck/             文档与代码的自动核对
+tools/apigen/               接口契约生成器（modules.md §14）
 ```
 
 ### 9.1 规划（未实现）：目录
@@ -375,7 +377,6 @@ internal/
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
 scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
-tools/apigen/                         契约生成器：contract.json、contract.ts、指纹
 docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 ```
 
@@ -471,7 +472,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 | 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 做什么 |
 |---|---|---|---|---|
-| 前后端接口契约（modules.md §14） | L0 `api.Spec.Result`；开发工具 `tools/apigen`；`control/server` 校验 | `api.Ops`、各模块 op 表 | `system.status.contract`；无新表 | 契约生成 TS 类型 + 内容指纹；构建时、CTL 服务启动时、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** |
+| 前后端接口契约（modules.md §14） | L0 `api.Spec.Result`、L0 `internal/contract`（生成物与指纹）；开发工具 `tools/apigen`；CTL 分派器校验 | `api.Ops`、各模块 op 表、设置目录 | `GET /api/contract`、`X-AirCreach-Contract`；无新表 | 契约生成 TS 类型 + 内容指纹；生成物与代码一致（测试）、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** |
 | 升级通道（modules.md §15） | L4.1 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`spi.Files`、`spi.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 |
 | 文档站（modules.md §16） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 |
 

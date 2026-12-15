@@ -40,7 +40,7 @@ const ConsentPath = "/console/oidc/authorize"
 
 func (s *Server) oidcRead(w http.ResponseWriter, r *http.Request, op api.Op) {
 	var out json.RawMessage
-	if err := s.call(context.Background(), anonymous(), op, json.RawMessage("{}"), "", &out); err != nil {
+	if err := s.call(context.Background(), anonymous(), op, json.RawMessage("{}"), nil, &out); err != nil {
 		status, msg, rid := mapError(err)
 		s.fail(w, r, status, msg, rid)
 		return
@@ -65,7 +65,7 @@ func (s *Server) oidcToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var res api.OIDCTokenResult
 	raw, _ := json.Marshal(p)
-	if err := s.call(r.Context(), anonymous(), api.OpIdentityOIDCToken, raw, "", &res); err != nil {
+	if err := s.call(r.Context(), anonymous(), api.OpIdentityOIDCToken, raw, nil, &res); err != nil {
 		var ae *api.Error
 		if errors.As(err, &ae) && ae.Code == api.CodeDenied {
 			code := strings.Fields(ae.Message + " invalid_grant")[0]

@@ -335,7 +335,7 @@ airctl web [--env ENV]                     # 网关模式：由 airctl-web.servi
 
 ### 4.8 接口契约、升级带来的变化（详见 `modules.md` §14–§15）
 
-- `api.Spec` 增加 `Result func() any`（结果类型的零值指针），契约生成器据此输出结果类型；`system.status` 结果增加 `contract`（契约指纹）。
+- `api.Spec.Result` 是结果类型（`reflect.Type`），契约生成器据此输出结果类型，分派器据此核对每个结果；契约指纹经 `GET /api/contract` 提供，不进任何表。
 - 新增 CLI：
 
 ```

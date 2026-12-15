@@ -27,7 +27,7 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 		t.Fatal("no client secret")
 	}
 	// the provider endpoints of the CTL service's HTTP listener
-	var disc oidc.Discovery
+	var disc api.OIDCDiscovery
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathDiscovery, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &disc) != nil || disc.Issuer != "https://ctl.test" {
 		t.Fatalf("discovery %d: %s", status, b)
 	}
@@ -60,7 +60,7 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 		t.Fatalf("EdDSA keys after the grace was set to 60s: %+v", left)
 	}
 	ok(t, "root", "setting", "system", "set", "identity.oidc.rotation_grace_seconds", "600", "--yes")
-	var set oidc.JWKSet
+	var set api.JWKSet
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) != 4 {
 		t.Fatalf("jwks after rotate %d: %d keys", status, len(set.Keys))
 	}

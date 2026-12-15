@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 )
 
 // webEnvelope decodes a web answer: the result into out (when given) and
@@ -67,6 +68,22 @@ func TestA_Access(t *testing.T) {
 	}
 	tok1 := ctlSession(t, "accusr", pw)
 	tok2 := ctlSession(t, "accusr", pw)
+	// the contract: GET /api/contract names the fingerprint this build
+	// speaks; a console request for another one, or none, is refused (409)
+	cst, cbody := ctlHTTP(t, http.MethodGet, "/api/contract", "", nil, "")
+	var served struct {
+		Result struct {
+			Fingerprint string `json:"fingerprint"`
+		} `json:"result"`
+	}
+	if cst != http.StatusOK || json.Unmarshal(cbody, &served) != nil || served.Result.Fingerprint != contract.Fingerprint {
+		t.Fatalf("GET /api/contract %d %s", cst, cbody)
+	}
+	for _, fp := range []string{"", "0000"} {
+		if st, out := ctlWeb(t, api.OpIdentityWhoami, tok1, api.Empty{}, map[string]string{"X-AirCreach-Contract": fp}); st != http.StatusConflict || !strings.Contains(out, "contract mismatch") {
+			t.Fatalf("contract %q: %d %s", fp, st, out)
+		}
+	}
 	st, body := ctlWrite(t, api.OpPolicyCapabilities, tok1, api.Empty{}, "")
 	var web api.CapabilitiesResult
 	if rev := webEnvelope(t, body, &web); st != http.StatusOK || rev == 0 || rev < web.AuthzRevision || web.Subject.Account != "accusr" {

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
@@ -180,7 +181,7 @@ func Build(d Deps) (*App, error) {
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	pol.Events = evlog
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
-		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
+		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint}
 	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
@@ -234,9 +235,12 @@ func configured(mods ...module.Module) []ds.Set {
 // table says it acts on nothing in particular.
 func complete(ops map[api.Op]module.OpDef) error {
 	var problems []string
-	for op := range api.Ops {
+	for op, spec := range api.Ops {
 		if _, ok := ops[op]; op.Control() && !ok {
 			problems = append(problems, "no definition: "+string(op))
+		}
+		if op.Control() && spec.Result == nil {
+			problems = append(problems, "no result type: "+string(op))
 		}
 	}
 	for op, d := range ops {

@@ -137,11 +137,6 @@ func ParsePublic(alg Alg, der []byte) (PublicKey, error) {
 	return PublicKey{Alg: alg, Key: k}, nil
 }
 
-// JWKSet is the public key set (jwks_uri).
-type JWKSet struct {
-	Keys []JWK `json:"keys"`
-}
-
 // JWK is one public key of the set (RFC 7517; the key type decides which
 // of crv, x, y, n and e are present).
 type JWK struct {

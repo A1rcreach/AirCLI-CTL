@@ -67,7 +67,7 @@ func (m *Module) oidcDiscovery(*module.Call) (any, error) {
 	if err := m.oidcEnabled(); err != nil {
 		return nil, err
 	}
-	return oidc.Describe(m.OIDC.Issuer, endpoints), nil
+	return api.OIDCDiscovery(oidc.Describe(m.OIDC.Issuer, endpoints)), nil
 }
 
 // SettingReader reads a run-time setting (app/setting); every
@@ -142,9 +142,9 @@ func (m *Module) oidcJWKS(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	set := oidc.JWKSet{Keys: []oidc.JWK{}}
+	set := api.JWKSet{Keys: []api.JWK{}}
 	for _, k := range ks {
-		set.Keys = append(set.Keys, oidc.PublicJWK(k.ID, keys[k.ID]))
+		set.Keys = append(set.Keys, api.JWK(oidc.PublicJWK(k.ID, keys[k.ID])))
 	}
 	return set, nil
 }

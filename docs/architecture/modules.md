@@ -1317,7 +1317,7 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 | `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `LinkOnly` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
 | `POST /api/stream/{op}` | 流式 op（`system.events`、`service.logs`）：`text/event-stream`，每个响应一个 SSE 事件，客户端断开即取消 |
 | `GET /api/session` | 当前身份（`identity.whoami`）、环境、语言、已启用的插件列表 |
-| `GET /api/contract` | 契约指纹与 op 描述（§14.1） |
+| `GET /api/contract` | 契约指纹与契约（§14.1），无需登录 |
 | `GET /api/i18n/{lang}` | 消息目录（§13.9） |
 | `GET /plugins/{id}/…` | 插件资源（§13.8） |
 | 其它 `GET` | 嵌入的 SPA 静态资源；未知路径回落到 `index.html`（客户端路由） |
@@ -1470,8 +1470,8 @@ CREATE TABLE plugins(
 - `internal/webui/assets/dist/` 不提交构建产物，只提交一个占位页（"前端未构建"）和 `.gitignore`，这样没有 Node 的环境也能 `go build`、`go test`；发布脚本再加一项检查，确认嵌入的是真实产物（构建标签 `webbuilt` 下的测试）。
 - 对齐靠两样东西，都不是版本号：
   1. **固定提交**：airctl 记录的子模块提交就是出货的前端，一对一；
-  2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端重新生成类型后编译就会在不匹配处失败，改完才能再固定新提交；构建期与连接期都会校验指纹。
-- 改一个 op 的工作流：改 Go → `go run ./tools/apigen`（把契约写进 `web/src/contract/`）→ 修前端的类型错误 → 提交前端 → 更新子模块指针 → `scripts/check.sh` 与前端的构建都通过。
+  2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端换上新的 `contract.ts` 后编译就会在不匹配处失败，改完才能再固定新提交；连接时与每个请求都校验指纹。
+- 改一个 op 的工作流：改 Go → `go run ./tools/apigen`（写 `internal/contract/`）→ 前端复制 `contract.ts` 并修类型错误 → 提交前端 → 更新子模块指针 → `scripts/check.sh` 与前端的构建都通过。
 - 开发期可以不嵌入：配置里的 `dev.web_assets_dir`（开发开关，prod/staging 拒绝）让桥直接从磁盘目录或 Vite 的构建输出提供静态资源，便于热更新。
 
 ### 13.12 依赖规则与验收标准
@@ -1487,25 +1487,26 @@ CREATE TABLE plugins(
 
 ---
 
-## 14. 规划（未实现）：前后端接口契约
+## 14. 前后端接口契约
 
-### 14.1 开发阶段：契约自动生成，指纹不一致就拒绝
+### 14.1 契约自动生成，指纹不一致就拒绝
 
-前提：开发阶段没有任何版本号，前端产物嵌在同一个二进制里（§13.11），所以"兼容"不存在，要做的是**让不一致在最早的地方失败**。
+开发阶段没有任何版本号，所以"兼容"不存在，要做的是**让不一致在最早的地方失败**。
 
-**契约是什么**：全部 op 的名字、策略类别、效果、是否流式、是否敏感、参数与结果的结构，以及错误码集合。唯一来源是代码：`api.Ops`（参数类型）加各模块的 op 表（类别、效果）。现在 `api.Spec` 只有参数类型，没有结果类型，前端拿不到结果的结构，所以 `api.Spec` 增加 `Result func() any`（结果类型的零值指针）；测试（`testkit/world`）校验每个 handler 实际返回的类型与声明一致。
+**契约是什么**：全部 op 的名字、策略类别、效果（`read` / `write` / `self_service`，与 `policy.capabilities` 同一规则）、确认档、资源（种类与参数字段）、是否流式、是否敏感、参数与结果的结构，以及错误码、原因词（`policy.ReasonCodes`）和设置项（键、范围、种类、默认值、取值约束）。唯一来源是代码：`api.Ops`（参数与结果类型）加两个平面的 op 表（类别、效果、确认档）与设置目录。
 
-**生成器** `tools/apigen`（开发工具，`go run ./tools/apigen --out <目录>`；`layers.go` 的 `tools` 行允许列表需要加入 `internal/api`、`internal/app/module`、`internal/app/wiring`，只有它使用）：
-- 用反射把 Go 类型转成简化的结构描述（对象、数组、字符串、数字、布尔、映射；字段名取 JSON tag，`omitempty` 即可选）；
-- 输出 `contract.json`（规范化：键排序、op 排序）与 `contract.ts`（每个 op 的参数/结果类型和一个带类型的 `callOp` 签名表）；
-- **指纹** = `contract.json` 规范化字节的 sha256（十六进制）。指纹是内容的哈希，不是有序的版本号：没有"新旧"之分，只有"一样"和"不一样"。
+**结果类型**：`api.Spec.Result` 是结果的 `reflect.Type`（`res[T]()`）；两个分派器把每个 handler 的结果（流式 op 的每条消息）交给 `Spec.Conforms` 核对，不符就以 `AIR-INTERNAL` 失败，不把错误的形状发出去；缺结果类型的 op 是装配错误（`wiring.tables` / `complete`，有反例测试）。
 
-**检查点（三处，全部是拒绝，不降级）**：
-1. **构建时**：`scripts/build.sh` 把前端产物复制进 `assets/dist/` 后，比较产物里的 `contract.json` 指纹与 `apigen` 当场算出的指纹；`go test`（`webbuilt` 标签）也查。不一致 → 构建失败。前端自己的构建同样会因为类型不匹配而在编译期失败（§13.11 的工作流）。
-2. **桥启动与重连时**：桥向守护进程取契约指纹（`system.status` 增加 `contract` 字段，由 `wiring` 启动时算出），与嵌入产物的指纹比较；不一致 → 桥拒绝提供 `/api/*`（返回 503，日志写明两个指纹），不会带病运行。
-3. **页面连接时与每个请求**：`GET /api/session` 返回服务端指纹，SPA 与自己编进去的指纹比较，不一致显示整页的"前后端不匹配，请刷新或联系管理员"，不发任何 op；SPA 之后的每个请求带头 `X-AirCreach-Contract: <指纹>`，桥比较，不一致返回 `409 AIR-CONFLICT`（`message: contract mismatch`）。这一条专门对付"升级之后，浏览器里还开着旧页面"（§15）。
+**生成器** `tools/apigen`（开发工具，`go run ./tools/apigen`）：用两个平面的 `wiring.Build`（空依赖）取 op 表与设置目录，反射把 Go 类型转成结构描述（字符串、整数、数字、布尔、数组、映射、未知、引用、匿名对象；字段名取 JSON tag，`omitempty` 或指针即可选，嵌入结构展开，`[]byte` 与 `time.Time` 为字符串，`json.RawMessage` 为未知；命名结构体只在 `types` 里出现一次），写出 `internal/contract/contract.json`（键与列表排序，同一输入同一字节）与 `contract.ts`（指纹常量、错误码/原因词/设置键/op 名的联合类型、全部结构体的 interface、`OpParams` / `OpResults` 映射、`ops` 与 `settings` 常量表）。它的测试（`TestCurrent`）在提交的生成物与代码不一致时失败（`go test ./...` 与 `scripts/check.sh` 都跑），另有类型转换表、指纹随内容变化、缺结果类型拒绝的测试。
 
-不变量：生成物（`contract.json`、`contract.ts`）提交在前端仓库的 `src/contract/`；它们不手改；`go run ./tools/apigen` 之后 `git diff` 为空是后端侧的一个检查（`scripts/check.sh` 增加"生成物与代码一致"一项，仿 `tools/archgraph`）。
+**指纹** = `contract.json` 字节的 sha256（十六进制），`internal/contract` 嵌入 `contract.json` 并算出 `contract.Fingerprint`。指纹是内容的哈希，不是有序的版本号：只有"一样"和"不一样"。
+
+**检查点（全部是拒绝，不降级）**：
+1. **后端提交时**：生成物与代码一致（上面的测试）。
+2. **页面连接时**：`GET /api/contract`（无需登录）应答 `{fingerprint, contract}`；SPA 与自己编进去的指纹比较，不一致就整页提示"前后端不匹配，请刷新"，不发任何 op。
+3. **每个请求**：已登录账号经网页的请求（`Via` 为 `web` 或 `web:*`）必须带头 `X-AirCreach-Contract: <指纹>`，CTL 分派器在解析参数之前比较（`dispatch.Dispatcher.Contract`，装配时取 `contract.Fingerprint`），缺少或不同 → 409 `AIR-CONFLICT`（`contract mismatch: …`），审计 intent 为 `invalid`。这一条专门对付"升级之后，浏览器里还开着旧页面"（§15）。登录、登出（还没有账号，用户的明确动作）、OIDC 的 Bearer 令牌（第三方客户端）与 CLI 不带。
+
+不变量：生成物不手改；前端仓库把 `contract.ts` 复制到自己的 `src/contract/` 后编译，后端不读前端仓库。
 
 ---
 

@@ -40,3 +40,16 @@ func TestTablesTargetFit(t *testing.T) {
 		}
 	}
 }
+
+// Every daemon operation declares its result type in the operation table
+// (the dispatcher holds results to it).
+func TestTablesResultType(t *testing.T) {
+	spec := api.Ops[api.OpSystemHealth]
+	defer func() { api.Ops[api.OpSystemHealth] = spec }()
+	bare := spec
+	bare.Result = nil
+	api.Ops[api.OpSystemHealth] = bare
+	if _, err := tables(); err == nil || !strings.Contains(err.Error(), "no result type: "+string(api.OpSystemHealth)) {
+		t.Fatalf("tables accepted an operation without a result type: %v", err)
+	}
+}

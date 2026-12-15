@@ -74,5 +74,5 @@ func toAPI(es []port.Event) []api.Event {
 // the CTL service has not read yet.
 func (m *Module) ack(c *module.Call) (any, error) {
 	p := c.Params.(*api.EventsAckParams)
-	return struct{}{}, m.Log.Prune(c.Ctx, p.Through)
+	return api.Empty{}, m.Log.Prune(c.Ctx, p.Through)
 }

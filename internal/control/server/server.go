@@ -14,6 +14,7 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
@@ -26,6 +27,10 @@ const (
 	// ConfirmHeader carries the confirmation of a write: "<tier>:<op>"
 	// (click for ordinary writes, hold for high-risk ones).
 	ConfirmHeader = "X-AirCreach-Confirm"
+	// ContractHeader carries the fingerprint of the API contract the
+	// console was built against (internal/contract): a signed-in request
+	// for another contract is refused (409, AIR-CONFLICT).
+	ContractHeader = "X-AirCreach-Contract"
 	// Via is the channel every forwarded request names.
 	Via = "web"
 	// MaxBody bounds a request body.
@@ -84,6 +89,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.login(w, r)
 	case r.URL.Path == "/api/logout" && r.Method == http.MethodPost:
 		s.logout(w, r)
+	case r.URL.Path == "/api/contract" && r.Method == http.MethodGet:
+		s.result(w, r, Contract{Fingerprint: contract.Fingerprint, Contract: contract.JSON})
 	case r.URL.Path == "/api/session" && r.Method == http.MethodGet:
 		s.forward(w, r, api.OpIdentityWhoami, json.RawMessage("{}"))
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:
@@ -100,6 +107,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.fail(w, r, http.StatusNotFound, "not found", "")
 	}
+}
+
+// Contract is GET /api/contract: the API contract this build speaks
+// (internal/contract) and its fingerprint, which needs no sign-in.
+type Contract struct {
+	Fingerprint string          `json:"fingerprint"`
+	Contract    json.RawMessage `json:"contract"`
 }
 
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
@@ -123,7 +137,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var res api.LoginResult
-	if err := s.call(r.Context(), anonymous(), api.OpIdentityLogin, body, "", &res); err != nil {
+	if err := s.call(r.Context(), anonymous(), api.OpIdentityLogin, body, nil, &res); err != nil {
 		status, msg, rid := mapError(err)
 		s.fail(w, r, status, msg, rid)
 		return
@@ -136,7 +150,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		p, _ := json.Marshal(api.LogoutParams{Token: c.Value})
-		_ = s.call(r.Context(), anonymous(), api.OpIdentityLogout, p, "", nil)
+		_ = s.call(r.Context(), anonymous(), api.OpIdentityLogout, p, nil, nil)
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	s.result(w, r, map[string]any{})
@@ -161,7 +175,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, para
 		return
 	}
 	var out json.RawMessage
-	if err := s.call(r.Context(), caller, op, params, r.Header.Get(ConfirmHeader), &out); err != nil {
+	if err := s.call(r.Context(), caller, op, params, r.Header, &out); err != nil {
 		status, msg, rid := mapError(err)
 		s.fail(w, r, status, msg, rid)
 		return
@@ -169,10 +183,13 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, para
 	s.result(w, r, out)
 }
 
-// call dispatches one request and decodes its result into out.
-func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage, confirm string, out any) error {
+// call dispatches one request, with the confirmation and the contract
+// fingerprint of the console's headers h (nil for the entry forms), and
+// decodes its result into out.
+func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage, h http.Header, out any) error {
 	var last api.Response
-	s.Dispatch(ctx, caller, s.NewID(), api.Request{ID: "1", Op: op, Params: params, Confirm: confirm}, func(r api.Response) bool {
+	req := api.Request{ID: "1", Op: op, Params: params, Confirm: h.Get(ConfirmHeader), Contract: h.Get(ContractHeader)}
+	s.Dispatch(ctx, caller, s.NewID(), req, func(r api.Response) bool {
 		last = r
 		return true
 	})

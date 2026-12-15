@@ -19,7 +19,7 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 	call := func(c ctlmodule.Caller, op api.Op, params any) *api.Error {
 		raw, _ := json.Marshal(params)
 		var last api.Response
-		w.CTL.Dispatcher.Dispatch(context.Background(), c, "rid", api.Request{ID: "1", Op: op, Params: raw}, func(r api.Response) bool {
+		w.CTL.Dispatcher.Dispatch(context.Background(), c, "rid", api.Request{ID: "1", Op: op, Params: raw, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 			last = r
 			return true
 		})

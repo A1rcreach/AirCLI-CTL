@@ -99,7 +99,7 @@ func TestCapabilities(t *testing.T) {
 func dispatched(w *World, c ctlmodule.Caller, op api.Op, params any) bool {
 	raw, _ := json.Marshal(params)
 	var last api.Response
-	w.CTL.Dispatcher.Dispatch(context.Background(), c, "prop", api.Request{ID: "1", Op: op, Params: raw}, func(r api.Response) bool {
+	w.CTL.Dispatcher.Dispatch(context.Background(), c, "prop", api.Request{ID: "1", Op: op, Params: raw, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 		last = r
 		return true
 	})
@@ -223,7 +223,7 @@ func TestCheckLimits(t *testing.T) {
 	}
 	var c api.CapabilitiesResult
 	raw, _ := json.Marshal(api.Empty{})
-	w.CTL.Dispatcher.Dispatch(context.Background(), web, "ro", api.Request{ID: "1", Op: api.OpPolicyCapabilities, Params: raw}, func(r api.Response) bool {
+	w.CTL.Dispatcher.Dispatch(context.Background(), web, "ro", api.Request{ID: "1", Op: api.OpPolicyCapabilities, Params: raw, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 		_ = json.Unmarshal(r.Result, &c)
 		return true
 	})
@@ -255,11 +255,11 @@ func login(t *testing.T, w *World, user, password string) (string, ctlmodule.Cal
 }
 
 // webCall runs op for a signed-in web caller with the confirmation its
-// definition needs.
+// definition needs and the contract fingerprint.
 func webCall(w *World, c ctlmodule.Caller, op api.Op, params, out any) *api.Error {
 	raw, _ := json.Marshal(params)
 	var last api.Response
-	w.CTL.Dispatcher.Dispatch(context.Background(), c, "web", api.Request{ID: "1", Op: op, Params: raw, Confirm: w.CTL.Dispatcher.Ops[op].Confirm.Token(op)}, func(r api.Response) bool {
+	w.CTL.Dispatcher.Dispatch(context.Background(), c, "web", api.Request{ID: "1", Op: op, Params: raw, Confirm: w.CTL.Dispatcher.Ops[op].Confirm.Token(op), Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 		last = r
 		return true
 	})

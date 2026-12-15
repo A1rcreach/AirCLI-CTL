@@ -51,12 +51,12 @@ func TestSignVerifyThroughJWKS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, _ := json.Marshal(JWKSet{Keys: []JWK{PublicJWK(k.ID, k.Public())}})
-			var set JWKSet
+			raw, _ := json.Marshal([]JWK{PublicJWK(k.ID, k.Public())})
+			var set []JWK
 			if err := json.Unmarshal(raw, &set); err != nil {
 				t.Fatal(err)
 			}
-			pub := publicFromJWK(t, set.Keys[0])
+			pub := publicFromJWK(t, set[0])
 			keys := map[string]PublicKey{k.ID: pub}
 			if got, err := Verify(tok, keys, claims.Issuer, Audience, now); err != nil || got.Subject != "alice" {
 				t.Fatalf("verify: %+v %v", got, err)

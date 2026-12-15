@@ -218,6 +218,9 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	var emit func(any) error
 	if spec.Stream {
 		emit = func(v any) error {
+			if err := spec.Conforms(req.Op, v); err != nil {
+				return err
+			}
 			b, err := json.Marshal(v)
 			if err != nil {
 				return err
@@ -343,6 +346,13 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		d.writeMu.Lock()
 	}
 	res, err := d.safeCall(op, def.Handler, call)
+	if err == nil {
+		answer := res
+		if rc, ok := res.(module.Receipt); ok {
+			answer = rc.Result
+		}
+		err = api.Ops[op].Conforms(op, answer)
+	}
 	if serial {
 		d.writeMu.Unlock()
 	}

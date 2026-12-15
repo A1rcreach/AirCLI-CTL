@@ -59,13 +59,13 @@ func newProvider(t *testing.T) *provider {
 	return p
 }
 
-func (p *provider) jwks() oidc.JWKSet {
+func (p *provider) jwks() api.JWKSet {
 	p.t.Helper()
 	res, err := p.m.oidcJWKS(call(p.ctx, module.Caller{}, &api.Empty{}))
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	return res.(oidc.JWKSet)
+	return res.(api.JWKSet)
 }
 
 func (p *provider) keys(alg string) []api.OIDCKeyInfo {
@@ -149,7 +149,7 @@ func TestJWKSListsAllAlgs(t *testing.T) {
 		t.Errorf("algorithms missing from the set: %v", want)
 	}
 	d, err := p.m.oidcDiscovery(call(p.ctx, module.Caller{}, &api.Empty{}))
-	if err != nil || strings.Join(d.(oidc.Discovery).SigningAlgs, ",") != "EdDSA,ES256,RS256" {
+	if err != nil || strings.Join(d.(api.OIDCDiscovery).SigningAlgs, ",") != "EdDSA,ES256,RS256" {
 		t.Fatalf("discovery %+v %v", d, err)
 	}
 	// the private halves are sealed, never stored as they are

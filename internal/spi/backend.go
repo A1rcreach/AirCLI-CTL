@@ -74,6 +74,10 @@ type Observation struct {
 	// Artifact is airctl's artifact on the object (a systemd drop-in;
 	// nil = none).
 	Artifact []byte
+	// Replaced, for an absent object, is the identity of another object
+	// now under the reference's name (a container recreated under the
+	// same name: its ID); "" = none.
+	Replaced string
 }
 
 // Candidate is an object of a runtime that no service may yet name.

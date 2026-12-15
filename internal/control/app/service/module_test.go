@@ -228,6 +228,10 @@ func (w *world) adopt(name, unit string) error {
 	_, err = w.call(api.OpServiceAdopt, p)
 	return err
 }
+func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {
+	return api.StateObjectResult{}, fault.New(fault.Unsupported, "the module tests have no runtime objects")
+}
+
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.system/state"}, nil
 }

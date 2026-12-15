@@ -37,7 +37,7 @@
 定位是"登记 + 监管"：
 
 - `origin=managed`：airctl 渲染并拥有产物（drop-in，没有厂商 unit 时再加底座）；
-- `origin=adopted`：收编外部 unit，airctl 只写自己的 drop-in，厂商 unit 不动；
+- `origin=adopted`：收编外部 unit，airctl 只写自己的 drop-in，厂商 unit 不动；或收养一个容器，airctl 只启停它，不创建、不改它（删除记录即释放）；
 - `origin=registered`：只登记、只监管（观测、漂移报告、监控范围），airctl 从不修改它；
 - 未登记：不在库里；监控模块把它列在"未登记"栏，**不阻止任何事**。
 
@@ -71,14 +71,16 @@ type Spec struct {
 type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
-	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（只有 registered）
+	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered 或 adopted，不能 managed）
 }
 
-// DockerSpec 是登记的容器：名字与登记时由 CTL 从 state.candidates 解析出的完整 ID。
-// 容器只观测：没有运行身份、程序、unit 与凭据，所有动作都不支持。
+// DockerSpec 是登记或收养的容器：名字、登记时由 CTL 从 state.candidates 解析出的完整 ID
+// （生命周期步骤的 expect，即对象身份），以及登记时读到的重启策略（期望，reconcile 比对）。
+// 容器没有运行身份、程序、unit 与凭据；adopted 的容器可 start/stop/restart，契约不能改。
 type DockerSpec struct {
 	Container string `json:"container"`
 	ID        string `json:"id"`
+	Restart   string `json:"restart,omitempty"` // no|always|unless-stopped|on-failure[:N]
 }
 
 type SystemdSpec struct {
@@ -183,7 +185,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `service.start/stop/restart/reload/enable/disable` | service-op | 写 / click | 先看守护进程报告的 `capabilities`（已按相位收紧：start ← stopped/failed，stop ← running/starting/degraded/paused，restart ← running/degraded/failed，reload ← running 且 unit 有 ExecReload=），不支持为 `AIR-UNSUPPORTED`（带原因，不发 plan）；支持则对应的 `service.*` 意图一步 |
 | `service.uninstall` | service-op | 写 / click | managed：`service.stop`（在运行时）→ `service.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `service.restart`），并解除收编 |
 | `service.backup` | service-op | 写 / click | `service.backup`：守护进程以登记的运行身份打包服务目录 |
-| `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install |
+| `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动） |
 | `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填）；容器（`ref.kind=docker`）只给名字，CTL 从 `state.candidates` 解析完整 ID 写进契约，找不到为 `AIR-NOTFOUND`，同一容器已有服务为 `AIR-CONFLICT`，带运行身份为 `AIR-INVALID` |
 | `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器），带不可收养原因 |
 | `service.run_as.approve/revoke`、`service.sandbox.approve/revoke` | admin-only | 写 / hold | 只改 ctl.db |
@@ -437,7 +439,7 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 | `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`service.enable/disable/start/stop`） |
 | `Settings`、`Notifier`、`Events` | 运行时设置、收件箱、CTL 业务事件 |
 
-`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份。运行态按相位比较（running 即在运行）。
+`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份。运行态按相位比较（running 即在运行）。容器：同名下换成了别的对象（`replaced`）为 `container.id` 高风险 investigate；重启策略与记录不符为 `restart_policy` 中风险 investigate；期望 running 时 failed → start（中）、stopped → start（低）、degraded → 看健康、paused 等 → investigate；期望 stopped 而在运行 → stop（中）。registered 的容器动作仍只报告。
 
 ### 4.4 触发与节奏
 

@@ -125,8 +125,11 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err := stale(c, rec); err != nil {
 		return nil, err
 	}
-	if rec.Origin == svc.OriginRegistered {
+	switch {
+	case rec.Origin == svc.OriginRegistered:
 		return nil, fault.New(fault.Conflict, "service %s is a registration and cannot be installed", name)
+	case !rec.Renders():
+		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installs nothing on it", name)
 	}
 	if err := safe(rec); err != nil {
 		return nil, err
@@ -216,7 +219,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 			return nil, err
 		}
 		ev := event{kind: lifecycleEvent[which], subject: name}
-		act := api.Step{Intent: lifecycleIntent[which], Target: name}
+		act := api.Step{Intent: lifecycleIntent[which], Target: name, Expect: rec.Spec.Identity()}
 		var st api.PlanStatus
 		if d, changed := intent(rec.Spec.Desired, which); changed {
 			next := rec
@@ -268,6 +271,9 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	}
 	if err := stale(c, rec); err != nil {
 		return nil, err
+	}
+	if !rec.Renders() && rec.Origin == svc.OriginAdopted {
+		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installed nothing on it; service delete releases it (the container stays)", name)
 	}
 	adopted := rec.Origin == svc.OriginAdopted
 	if !adopted && rec.Origin != svc.OriginManaged {
@@ -328,8 +334,8 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if err := stale(c, rec); err != nil {
 		return nil, err
 	}
-	if rec.Origin == svc.OriginRegistered {
-		return nil, fault.New(fault.Conflict, "service %s is a registration and has no service directory", name)
+	if !rec.Renders() {
+		return nil, fault.New(fault.Conflict, "service %s is %s %s and has no service directory", name, rec.Origin, rec.Spec.Runtime.Kind)
 	}
 	h, err := m.Machine.Host(c.Ctx)
 	if err != nil {

@@ -1,8 +1,9 @@
 // Package fakedocker is a Docker engine stand-in for tests: the subset
 // of the Engine API airctl uses (_ping, version, containers/json,
-// inspect, logs, stats, events, images, networks, volumes) on a unix
-// socket, with version negotiation, an authorization denial and the
-// engine's own errors injectable. No container ever runs.
+// inspect, logs, stats, start, stop, restart, events, images, networks,
+// volumes) on a unix socket, with version negotiation, an authorization
+// denial, a failing start and a container recreated under its name
+// injectable. No container ever runs: an action only changes its state.
 package fakedocker
 
 import (
@@ -31,11 +32,14 @@ type Container struct {
 	Tty                      bool
 	RestartPolicy            string
 	Memory                   int64 // the memory limit (0 = none)
-	Labels                   map[string]string
-	Ports                    []Port
-	Mounts                   []Mount
-	Networks                 []string
-	Logs                     []LogEntry
+	// FailStart, when set, is the engine's message refusing a start or
+	// restart (500).
+	FailStart string
+	Labels    map[string]string
+	Ports     []Port
+	Mounts    []Mount
+	Networks  []string
+	Logs      []LogEntry
 }
 
 // Port is a published port.
@@ -154,6 +158,26 @@ func (e *Engine) Set(c Container) {
 	e.Emit("container", "update", c.ID, c.Name)
 }
 
+// Recreate replaces the container named name by a new one of the same
+// name and settings whose ID is ID(seed), as docker rm and docker run
+// do; it reports both on the event feed.
+func (e *Engine) Recreate(name, seed string) Container {
+	e.mu.Lock()
+	i := slices.IndexFunc(e.st.Containers, func(x Container) bool { return x.Name == name })
+	if i < 0 {
+		e.mu.Unlock()
+		panic("fakedocker: no container " + name)
+	}
+	old := e.st.Containers[i]
+	c := old
+	c.ID = ID(seed)
+	e.st.Containers[i] = c
+	e.mu.Unlock()
+	e.Emit("container", "destroy", old.ID, name)
+	e.Emit("container", "create", c.ID, name)
+	return c
+}
+
 // ContainerByName returns a container.
 func (e *Engine) ContainerByName(name string) (Container, bool) { return e.container(name) }
 
@@ -268,6 +292,12 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch what {
+		case "start", "stop", "restart":
+			if r.Method != http.MethodPost {
+				fail(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			e.act(w, c, what)
 		case "json":
 			answer(w, inspect(c))
 		case "logs":
@@ -306,6 +336,32 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, http.StatusNotFound, "page not found")
 	}
+}
+
+// act starts, stops or restarts a container as the engine answers: 304
+// when it already is in that state, FailStart refusing a start or
+// restart, else 204 and the event.
+func (e *Engine) act(w http.ResponseWriter, c Container, what string) {
+	up := c.Status == "running" || c.Status == "restarting" || c.Status == "paused"
+	switch {
+	case what == "start" && up, what == "stop" && !up:
+		w.WriteHeader(http.StatusNotModified)
+		return
+	case what != "stop" && c.FailStart != "":
+		fail(w, http.StatusInternalServerError, c.FailStart)
+		return
+	}
+	c.Status, c.ExitCode = "running", 0
+	if what == "stop" {
+		c.Status = "exited"
+	}
+	e.mu.Lock()
+	if i := slices.IndexFunc(e.st.Containers, func(x Container) bool { return x.ID == c.ID }); i >= 0 {
+		e.st.Containers[i] = c
+	}
+	e.mu.Unlock()
+	e.Emit("container", what, c.ID, c.Name)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // container finds a container by ID, unique ID prefix or name.

@@ -104,8 +104,8 @@ func TestDockerRuntimeUnreachable(t *testing.T) {
 
 // A container is registered as a service by name: the CTL service
 // resolves its ID from the candidates; the service is observed only
-// (every action unsupported), with its logs (redacted), a sample, and
-// drift that only asks for an investigation.
+// (airctl never acts on a registration), with its logs (redacted), a
+// sample, and drift that is reported only.
 func TestDockerServiceObserved(t *testing.T) {
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
@@ -139,13 +139,13 @@ func TestDockerServiceObserved(t *testing.T) {
 		len(d.Docker.Mounts) != 1 || d.Docker.Ports[0].HostPort != 8080 {
 		t.Fatalf("status: %+v native %+v", info, d)
 	}
-	for _, op := range []string{"start", "stop", "restart", "reload", "enable", "disable"} {
-		if c := info.Capabilities.Ops[op]; c.OK || c.Reason == "" {
-			t.Fatalf("%s of an observed container: %+v", op, c)
+	for op, ok := range map[string]bool{"start": false, "stop": true, "restart": true, "reload": false, "enable": false, "disable": false} {
+		if c := info.Capabilities.Ops[op]; c.OK != ok || (!ok && c.Reason == "") {
+			t.Fatalf("%s of a running container: %+v", op, c)
 		}
 	}
 	if err := w.As("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeConflict {
-		t.Fatalf("stop of an observed container: %v", err)
+		t.Fatalf("stop of a registered container: %v", err)
 	}
 	var logs api.LogsResult
 	w.Must("alice", api.OpServiceLogs, api.ServiceLogsParams{Name: "web", Tail: 10}, &logs)
@@ -166,13 +166,221 @@ func TestDockerServiceObserved(t *testing.T) {
 	c.Status, c.Health, c.ExitCode = "exited", "", 137
 	e.Set(c)
 	w.Must("alice", api.OpReconcilePlan, api.ReconcilePlanParams{Services: []string{"web"}}, &plan)
-	if len(plan.Services) != 1 || len(plan.Services[0].Drift) != 1 || plan.Services[0].Drift[0].Action != "investigate" || plan.Executable != 0 {
+	if len(plan.Services) != 1 || len(plan.Services[0].Drift) != 1 || plan.Services[0].Drift[0].Action != "start" ||
+		plan.Services[0].Drift[0].Permit != "report" || plan.Executable != 0 {
 		t.Fatalf("exited container: %+v", plan)
 	}
 	e.Remove(fakedocker.ID("web"))
 	w.Must("alice", api.OpReconcilePlan, api.ReconcilePlanParams{Services: []string{"web"}}, &plan)
 	if len(plan.Services) != 1 || plan.Services[0].Drift[0].Actual != "absent" || plan.Services[0].Drift[0].Risk != "high" {
 		t.Fatalf("removed container: %+v", plan)
+	}
+}
+
+// adoptContainer adopts the container named name as a service of the
+// same name: a dry run first, then the run with its preview.
+func adoptContainer(t *testing.T, w *World, name string) api.ServiceAdoptResult {
+	t.Helper()
+	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: name}}, Name: name, Kind: "container", DryRun: true}
+	var dry, res api.ServiceAdoptResult
+	w.Must("alice", api.OpServiceAdopt, p, &dry)
+	p.DryRun, p.Preview = false, dry.Preview
+	w.Must("alice", api.OpServiceAdopt, p, &res)
+	return res
+}
+
+func containerStatus(w *World, name string) string {
+	c, _ := w.Docker.ContainerByName(name)
+	return c.Status
+}
+
+func drift(t *testing.T, w *World, name string) []api.DriftItem {
+	t.Helper()
+	var plan api.PlanResult
+	w.Must("alice", api.OpReconcilePlan, api.ReconcilePlanParams{Services: []string{name}}, &plan)
+	if len(plan.Services) != 1 {
+		t.Fatalf("plan of %s: %+v", name, plan)
+	}
+	return plan.Services[0].Drift
+}
+
+// A container is adopted by name: the dry run writes nothing, the run
+// records the container's ID, restart policy and observed state (an
+// adoption starts and stops nothing); install, uninstall and backup do
+// not apply to it; reload and enable are unsupported.
+func TestDockerAdopt(t *testing.T) {
+	w := New(t)
+	e := w.StartDocker(dockerState(), fakedocker.Options{})
+	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}, Name: "web", Kind: "container", DryRun: true}
+	var dry api.ServiceAdoptResult
+	w.Must("alice", api.OpServiceAdopt, p, &dry)
+	if d := dry.Spec.Runtime.Docker; dry.Preview == "" || d == nil || d.ID != fakedocker.ID("web") || d.Restart != "unless-stopped" ||
+		dry.Spec.Desired.State != "running" || dry.Spec.Desired.Enabled != nil {
+		t.Fatalf("dry run: %+v", dry)
+	}
+	if err := w.As("alice", api.OpServiceShow, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("the dry run recorded the service: %v", err)
+	}
+	if err := w.Daemon(api.OpStateService, api.StateServiceParams{Names: []string{"web"}}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("the dry run registered the service with the daemon: %v", err)
+	}
+	for _, r := range e.Requests() {
+		if strings.HasSuffix(r, "/start") || strings.HasSuffix(r, "/stop") || strings.HasSuffix(r, "/restart") {
+			t.Fatalf("the dry run acted on the engine: %s", r)
+		}
+	}
+	p.DryRun = false
+	if err := w.As("alice", api.OpServiceAdopt, p, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("adopt without a preview: %v", err)
+	}
+	p.Preview = "0"
+	if err := w.As("alice", api.OpServiceAdopt, p, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("adopt with a stale preview: %v", err)
+	}
+	if err := w.As("bob", api.OpServiceAdopt, p, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("non-admin adopt: %v", err)
+	}
+	p.Preview = dry.Preview
+	var res api.ServiceAdoptResult
+	w.Must("alice", api.OpServiceAdopt, p, &res)
+	if res.OpID == "" || containerStatus(w, "web") != "running" {
+		t.Fatalf("adopt: %+v (%s)", res, containerStatus(w, "web"))
+	}
+	var info api.ServiceInfo
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
+	if info.Origin != "adopted" || info.Runtime != "docker" || info.Phase != "running" || info.Target != "" || info.Desired.State != "running" {
+		t.Fatalf("adopted: %+v", info)
+	}
+	if len(drift(t, w, "web")) != 0 {
+		t.Fatalf("adopted container drifted: %+v", drift(t, w, "web"))
+	}
+	for op, code := range map[api.Op]api.Code{api.OpServiceReload: api.CodeUnsupported, api.OpServiceEnable: api.CodeUnsupported,
+		api.OpServiceInstall: api.CodeConflict, api.OpServiceBackup: api.CodeConflict} {
+		if err := w.As("alice", op, api.NameParams{Name: "web"}, nil); Code(err) != code {
+			t.Errorf("%s of an adopted container: %v", op, err)
+		}
+	}
+	no := false
+	if err := w.As("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "web", Restart: &no}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("uninstall of an adopted container: %v", err)
+	}
+	if err := w.As("alice", api.OpServiceAdopt, p, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("adopted twice: %v", err)
+	}
+	// delete releases the container: it stays as it is
+	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "web"}, nil)
+	if c, ok := e.ContainerByName("web"); !ok || c.Status != "running" {
+		t.Fatalf("delete touched the container: %+v", c)
+	}
+}
+
+// An adopted container's service starts, stops and restarts it through
+// plans whose steps expect its ID; a plan that expects another ID is
+// refused whole (what it did before is undone); a start the engine
+// refuses rolls the plan back.
+func TestDockerLifecycle(t *testing.T) {
+	w := New(t)
+	st := dockerState()
+	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("job"), Name: "job", Image: "busybox:1", Status: "exited", RestartPolicy: "no"})
+	e := w.StartDocker(st, fakedocker.Options{})
+	adoptContainer(t, w, "web")
+	adoptContainer(t, w, "job")
+	var info api.ServiceInfo
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "job"}, &info)
+	if info.Desired.State != "stopped" || info.Phase != "stopped" {
+		t.Fatalf("adopted exited container: %+v", info)
+	}
+	w.Must("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil)
+	if containerStatus(w, "web") != "exited" {
+		t.Fatalf("stop: %s", containerStatus(w, "web"))
+	}
+	if err := w.As("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeUnsupported {
+		t.Fatalf("stop of a stopped container: %v", err)
+	}
+	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
+	w.Must("alice", api.OpServiceRestart, api.NameParams{Name: "web"}, nil)
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
+	if containerStatus(w, "web") != "running" || info.Desired.State != "running" {
+		t.Fatalf("start, restart: %s %+v", containerStatus(w, "web"), info.Desired)
+	}
+
+	// one plan: start job, then stop web expecting another container
+	key := "ctl:docker-expect"
+	plan := api.Plan{RequestID: "req-" + key, Key: key, Subject: "docker", Steps: []api.Step{
+		{Intent: api.IntentServiceStart, Target: "job", Expect: fakedocker.ID("job")},
+		{Intent: api.IntentServiceStop, Target: "web", Expect: fakedocker.ID("other")}}}
+	if err := w.Daemon(api.OpPlanApply, plan, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("a plan expecting another container: %v", err)
+	}
+	if containerStatus(w, "job") != "exited" || containerStatus(w, "web") != "running" {
+		t.Fatalf("the refused plan left job %s, web %s", containerStatus(w, "job"), containerStatus(w, "web"))
+	}
+	plan.Key, plan.RequestID, plan.Steps[1].Expect = key+"-2", "req-"+key+"-2", ""
+	if err := w.Daemon(api.OpPlanApply, plan, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("a plan expecting no container: %v", err)
+	}
+
+	// the engine refuses the start: the plan rolls back
+	w.Must("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil)
+	c, _ := e.ContainerByName("web")
+	c.FailStart = "driver failed programming external connectivity"
+	e.Set(c)
+	if err := w.As("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil); err == nil || !strings.Contains(err.Error(), "external connectivity") {
+		t.Fatalf("refused start: %v", err)
+	}
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
+	if containerStatus(w, "web") != "exited" || info.Desired.State != "stopped" {
+		t.Fatalf("refused start left %s, desired %+v", containerStatus(w, "web"), info.Desired)
+	}
+}
+
+// Drift of an adopted container: stopped outside airctl is a start an
+// admin may apply (policy apply); a restart policy changed outside
+// airctl is reported; a container recreated under the same name is
+// identity drift, its service acts on nothing until it is adopted again,
+// which binds the new ID.
+func TestDockerDrift(t *testing.T) {
+	w := New(t)
+	e := w.StartDocker(dockerState(), fakedocker.Options{})
+	adoptContainer(t, w, "web")
+	w.Must("alice", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: "running", Policy: "apply"}}, nil)
+	c, _ := e.ContainerByName("web")
+	c.Status, c.Health = "exited", ""
+	e.Set(c)
+	var plan api.PlanResult
+	w.Must("alice", api.OpReconcilePlan, api.ReconcilePlanParams{Services: []string{"web"}}, &plan)
+	if plan.Executable != 1 || plan.Services[0].Drift[0].Action != "start" || plan.Services[0].Drift[0].Permit != "apply" {
+		t.Fatalf("stopped outside airctl: %+v", plan)
+	}
+	w.Must("alice", api.OpReconcileApply, api.ReconcileApplyParams{PlanID: plan.ID}, nil)
+	if containerStatus(w, "web") != "running" {
+		t.Fatalf("apply left the container %s", containerStatus(w, "web"))
+	}
+	c, _ = e.ContainerByName("web")
+	c.RestartPolicy = "always"
+	e.Set(c)
+	if d := drift(t, w, "web"); len(d) != 1 || d[0].Field != "restart_policy" || d[0].Expected != "unless-stopped" || d[0].Actual != "always" || d[0].Action != "investigate" {
+		t.Fatalf("restart policy: %+v", d)
+	}
+	c.RestartPolicy = "unless-stopped"
+	e.Set(c)
+	n := e.Recreate("web", "web2")
+	d := drift(t, w, "web")
+	if len(d) != 1 || d[0].Field != "container.id" || d[0].Risk != "high" || !strings.Contains(d[0].Actual, n.ID[:12]) {
+		t.Fatalf("recreated: %+v", d)
+	}
+	if err := w.As("alice", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeUnsupported {
+		t.Fatalf("stop of a replaced container: %v", err)
+	}
+	if containerStatus(w, "web") != "running" {
+		t.Fatal("the replacement was stopped")
+	}
+	res := adoptContainer(t, w, "web")
+	if res.Spec.Runtime.Docker.ID != n.ID || res.Spec.Desired.Policy != "apply" {
+		t.Fatalf("adopted again: %+v", res.Spec)
+	}
+	if d := drift(t, w, "web"); len(d) != 0 {
+		t.Fatalf("after adopting again: %+v", d)
 	}
 }
 

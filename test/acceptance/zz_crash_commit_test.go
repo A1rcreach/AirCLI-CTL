@@ -693,3 +693,43 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 		}
 	})
 }
+
+// TestCR_CTLAdoptCrash: service.adopt of a container is one plan
+// (the registration); the CTL service dies before it, after it or at
+// commit. After the restart the request is settled and the record and
+// the daemon's registration exist exactly when the plan committed; the
+// container keeps running either way.
+func TestCR_CTLAdoptCrash(t *testing.T) {
+	const name = "cradopt"
+	defer dockerDown(t)
+	dockerReady(t)
+	withCrashCTL(t, func() {
+		defer q("service", "delete", name)
+		for _, point := range []string{"before", "after", "commit"} {
+			t.Run(point, func(t *testing.T) {
+				committed := point != "before"
+				q("service", "delete", name)
+				head := auditHead(t)
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				r := as("adm1", "service", "adopt", "--container", "komari", "--name", name, "--kind", "container", "--yes")
+				_ = os.Remove(crashFile)
+				if r.Code == 0 {
+					t.Fatalf("adopt succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+				}
+				ctlRestart(t)
+				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+					return d.Op == string(api.OpServiceAdopt) && d.User == "adm1"
+				}), committed)
+				recorded := as("adm1", "service", "show", name).Code == 0
+				if recorded != committed || registered(t, name) != committed {
+					t.Fatalf("record=%v registration=%v, committed=%v", recorded, registered(t, name), committed)
+				}
+				if st := dockerRuntime(t); st.State != "ready" {
+					t.Fatalf("docker: %+v", st)
+				}
+			})
+		}
+	})
+}

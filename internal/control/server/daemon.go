@@ -267,6 +267,12 @@ func (d *Daemon) Candidates(context.Context) (api.CandidatesResult, error) {
 	return out, d.own(api.OpStateCandidates, api.Empty{}, &out)
 }
 
+// Object observes one runtime object (state.object).
+func (d *Daemon) Object(_ context.Context, p api.StateObjectParams) (api.StateObjectResult, error) {
+	var out api.StateObjectResult
+	return out, d.own(api.OpStateObject, p, &out)
+}
+
 // Runtimes probes every runtime's availability (state.runtimes).
 func (d *Daemon) Runtimes(context.Context) (api.RuntimeListResult, error) {
 	var out api.RuntimeListResult

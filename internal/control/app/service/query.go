@@ -50,10 +50,10 @@ func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root s
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
 		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
-	if r.Origin == svc.OriginRegistered {
-		si.Target = strings.Join(s.Monitor.Paths, ",")
-	} else {
+	if r.Renders() {
 		si.Target = svc.TargetDir(root, s)
+	} else {
+		si.Target = strings.Join(s.Monitor.Paths, ",")
 	}
 	d := desiredToAPI(s.Desired)
 	si.Desired = &d
@@ -154,7 +154,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 	f := svc.Classify(rec, apps.Kinds(), ops)
 	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Approvals: f.Approvals,
 		Expected: expected(rec, h, o)}
-	if rec.Origin != svc.OriginRegistered {
+	if rec.Renders() {
 		if art, _, err := m.render(c.Ctx, rec.Spec); err == nil {
 			res.ArtifactDigest = art.Digest
 			res.Stale = rec.Installed && art.Digest != rec.ArtifactDigest

@@ -79,11 +79,14 @@ type RuntimeSpec struct {
 	Docker  *DockerSpec  `json:"docker,omitempty"`
 }
 
-// DockerSpec is the container a registered service is: its name and
-// the ID it had when registered (the container's identity).
+// DockerSpec is the container a registered or adopted service is: its
+// name, the ID it had when recorded (the container's identity) and the
+// restart policy it had then (no|always|unless-stopped|on-failure[:N];
+// reconcile reports a different one as drift).
 type DockerSpec struct {
 	Container string `json:"container"`
 	ID        string `json:"id"`
+	Restart   string `json:"restart"`
 }
 
 // SystemdSpec is how a systemd service runs.
@@ -152,6 +155,21 @@ type Record struct {
 func (r Record) Name() string     { return r.Spec.Name }
 func (r Record) Kind() string     { return r.Spec.Kind }
 func (r Record) UnitName() string { return r.Spec.UnitName() }
+
+// Renders reports whether airctl renders an artifact for the service
+// and gives it a service directory (a managed or adopted systemd
+// service).
+func (r Record) Renders() bool { return r.Origin != OriginRegistered && r.Spec.Runtime.Systemd != nil }
+
+// Identity is the identity of the service's runtime object a plan step
+// expects: a container's ID ("" for a systemd unit, whose state is not an
+// owned object).
+func (s Spec) Identity() string {
+	if s.Runtime.Docker == nil {
+		return ""
+	}
+	return s.Runtime.Docker.ID
+}
 
 // UnitName is the unit of a systemd service ("" for another runtime).
 func (s Spec) UnitName() string {
@@ -223,7 +241,7 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 		s.DependsOn = []string{}
 	}
 	s.Monitor.normalize()
-	s.Desired.normalize(origin)
+	s.Desired.normalize(origin, s.Runtime.Kind)
 	if sd := s.Runtime.Systemd; sd != nil {
 		sd.normalize(s.Name, origin, ops)
 	}

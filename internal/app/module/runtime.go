@@ -48,10 +48,16 @@ func DomainRef(r api.RuntimeRef) machine.Ref {
 	return out
 }
 
+// short is an identity's first 12 characters (a container ID's short
+// form).
+func short(id string) string { return id[:min(12, len(id))] }
+
 // Phase is the phase of an observed object and, where the phase alone
 // does not say it, the reason.
 func Phase(o spi.Observation) (machine.Phase, string) {
 	switch {
+	case !o.Present && o.Replaced != "":
+		return machine.PhaseAbsent, "replaced: another object has its name now (" + short(o.Replaced) + ")"
 	case !o.Present:
 		return machine.PhaseAbsent, ""
 	case o.Native.Systemd != nil:

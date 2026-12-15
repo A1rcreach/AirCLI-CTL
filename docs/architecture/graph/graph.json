@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 16,
-      "loc": 6199
+      "loc": 6255
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 4959
+      "loc": 4990
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4672
+      "loc": 4725
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1980
+      "loc": 1984
     },
     {
       "level": 3,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 38,
-      "loc": 10151
+      "loc": 10212
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 40,
-      "loc": 21710
+      "loc": 21861
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 4641
+      "loc": 4657
     },
     {
       "level": 7,
@@ -127,7 +127,7 @@
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
       "loc": 1016,
-      "testLoc": 605,
+      "testLoc": 606,
       "files": [
         {
           "name": "admin.go",
@@ -260,7 +260,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3816,
+      "loc": 3847,
       "testLoc": 144,
       "files": [
         {
@@ -309,7 +309,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1650
+          "loc": 1681
         },
         {
           "name": "plan.go",
@@ -547,7 +547,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 483,
+      "loc": 489,
       "testLoc": 22,
       "files": [
         {
@@ -580,7 +580,7 @@
         },
         {
           "name": "runtime.go",
-          "loc": 65
+          "loc": 71
         }
       ],
       "imports": 11,
@@ -630,8 +630,8 @@
       "sub": 1,
       "group": "app",
       "module": "app/observe",
-      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
-      "loc": 581,
+      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted), state.object (one runtime object by its reference, recorded or not), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
+      "loc": 607,
       "testLoc": 0,
       "files": [
         {
@@ -640,7 +640,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 523
+          "loc": 549
         }
       ],
       "imports": 10,
@@ -723,7 +723,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2780,
+      "loc": 2797,
       "testLoc": 175,
       "files": [
         {
@@ -744,7 +744,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 134
+          "loc": 151
         },
         {
           "name": "linkca.go",
@@ -941,7 +941,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2991,
+      "loc": 3001,
       "testLoc": 144,
       "files": [
         {
@@ -990,7 +990,7 @@
         },
         {
           "name": "service.go",
-          "loc": 463
+          "loc": 473
         },
         {
           "name": "setting.go",
@@ -1704,7 +1704,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 953,
+      "loc": 958,
       "testLoc": 0,
       "files": [
         {
@@ -1721,7 +1721,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 164
+          "loc": 169
         },
         {
           "name": "plan.go",
@@ -1806,8 +1806,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1959,
-      "testLoc": 577,
+      "loc": 2056,
+      "testLoc": 581,
       "files": [
         {
           "name": "approval.go",
@@ -1823,11 +1823,11 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 349
+          "loc": 355
         },
         {
           "name": "module.go",
-          "loc": 321
+          "loc": 322
         },
         {
           "name": "query.go",
@@ -1839,7 +1839,7 @@
         },
         {
           "name": "write.go",
-          "loc": 373
+          "loc": 463
         }
       ],
       "imports": 12,
@@ -2138,12 +2138,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
-      "loc": 454,
-      "testLoc": 213,
+      "loc": 476,
+      "testLoc": 225,
       "files": [
         {
           "name": "reconcile.go",
-          "loc": 454
+          "loc": 476
         }
       ],
       "imports": 1,
@@ -2182,12 +2182,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 726,
+      "loc": 756,
       "testLoc": 203,
       "files": [
         {
           "name": "desired.go",
-          "loc": 67
+          "loc": 77
         },
         {
           "name": "facts.go",
@@ -2195,11 +2195,11 @@
         },
         {
           "name": "spec.go",
-          "loc": 342
+          "loc": 360
         },
         {
           "name": "validate.go",
-          "loc": 286
+          "loc": 288
         }
       ],
       "imports": 4,
@@ -2354,7 +2354,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1475,
+      "loc": 1481,
       "testLoc": 677,
       "files": [
         {
@@ -2363,7 +2363,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 343
+          "loc": 349
         },
         {
           "name": "link.go",
@@ -2530,7 +2530,7 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 589,
+      "loc": 590,
       "testLoc": 237,
       "files": [
         {
@@ -2555,7 +2555,7 @@
         },
         {
           "name": "service.go",
-          "loc": 144
+          "loc": 145
         }
       ],
       "imports": 4,
@@ -2641,17 +2641,17 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 950,
-      "testLoc": 422,
+      "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
+      "loc": 1011,
+      "testLoc": 485,
       "files": [
         {
           "name": "backend.go",
-          "loc": 446
+          "loc": 484
         },
         {
           "name": "engine.go",
-          "loc": 203
+          "loc": 226
         },
         {
           "name": "logs.go",
@@ -3441,7 +3441,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 765,
+      "loc": 769,
       "testLoc": 0,
       "files": [
         {
@@ -3454,7 +3454,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 259
+          "loc": 263
         },
         {
           "name": "creds.go",
@@ -3638,13 +3638,13 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package fakedocker is a Docker engine stand-in for tests: the subset of the Engine API airctl uses (_ping, version, containers/json, inspect, logs, stats, events, images, networks, volumes) on a unix socket, with version negotiation, an authorization denial and the engine's own errors injectable.",
-      "loc": 541,
+      "doc": "Package fakedocker is a Docker engine stand-in for tests: the subset of the Engine API airctl uses (_ping, version, containers/json, inspect, logs, stats, start, stop, restart, events, images, networks, volumes) on a unix socket, with version negotiation, an authorization denial, a failing start and a container recreated under its name injectable.",
+      "loc": 597,
       "testLoc": 0,
       "files": [
         {
           "name": "fakedocker.go",
-          "loc": 541
+          "loc": 597
         }
       ],
       "imports": 0,
@@ -3789,7 +3789,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 857,
-      "testLoc": 7593,
+      "testLoc": 7801,
       "files": [
         {
           "name": "audit.go",
@@ -6365,8 +6365,8 @@
   ],
   "stats": {
     "packages": 134,
-    "loc": 55876,
-    "testLoc": 21016,
+    "loc": 56248,
+    "testLoc": 21304,
     "edges": 596,
     "violations": 0,
     "unassigned": 0

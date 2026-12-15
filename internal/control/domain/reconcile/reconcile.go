@@ -92,8 +92,10 @@ type Target struct {
 	UID, GID    int64
 	Desired     Desired
 	Ports       []int // TCP ports the service must listen on (monitor scope)
-	// Container is the container a docker service is ("" = not one).
-	Container string
+	// Container is the container a docker service is ("" = not one),
+	// ContainerID its recorded identity and Restart its recorded restart
+	// policy.
+	Container, ContainerID, Restart string
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
 }
@@ -133,6 +135,9 @@ type Observed struct {
 	// Phase and Reason are the runtime-independent phase the daemon
 	// reported (a container's state is read from them).
 	Phase, Reason string
+	// Replaced is the ID of the container now under the name of an
+	// absent one; Restart a container's restart policy.
+	Replaced, Restart string
 }
 
 // Drift is one difference between desired and observed state.
@@ -269,9 +274,12 @@ func Diff(t Target, o Observed) []Drift {
 	return decide(t, out)
 }
 
-// containerDrift compares a container with the desired state by its
-// phase. airctl observes containers only, so every drift asks for an
-// investigation.
+// containerDrift compares a container with its record by its phase: a
+// container recreated under the same name (another ID) or removed needs
+// a human (adopt or register it again); a restart policy changed outside
+// airctl is reported; a stopped or failed container that should run is
+// started, a running one that should not is stopped (a paused or
+// unhealthy one is investigated).
 func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk string)) {
 	live := cmp.Or(o.Phase, "unknown")
 	if o.Reason != "" {
@@ -279,12 +287,20 @@ func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk
 	}
 	switch o.Phase {
 	case "absent":
+		if o.Replaced != "" {
+			add("container.id", short(t.ContainerID), short(o.Replaced)+" (recreated under the same name; adopt or register it again)", ActInvestigate, RiskHigh)
+			return
+		}
 		add("container", t.Container, "absent", ActInvestigate, RiskHigh)
 		return
 	case "", "unknown":
 		add("container", "observable", live, ActInvestigate, RiskMedium)
 		return
-	case "starting", "stopping":
+	}
+	if o.Restart != t.Restart {
+		add("restart_policy", t.Restart, o.Restart, ActInvestigate, RiskMedium)
+	}
+	if o.Phase == "starting" || o.Phase == "stopping" {
 		return
 	}
 	switch t.Desired.State {
@@ -293,12 +309,16 @@ func containerDrift(t Target, o Observed, add func(field, exp, act, action, risk
 		case "running":
 		case "degraded":
 			add("health", "healthy", live, ActInvestigate, RiskMedium)
+		case "failed":
+			add("state", RunRunning, live, ActStart, RiskMedium)
+		case "stopped":
+			add("state", RunRunning, live, ActStart, RiskLow)
 		default:
 			add("state", RunRunning, live, ActInvestigate, RiskMedium)
 		}
 	case RunStopped:
 		if o.Phase != "stopped" && o.Phase != "failed" {
-			add("state", RunStopped, live, ActInvestigate, RiskMedium)
+			add("state", RunStopped, live, ActStop, RiskMedium)
 		}
 	}
 }
@@ -414,8 +434,10 @@ type Record struct {
 	UID, GID           int64
 	Desired            Desired
 	Ports              []int
-	Container          string
-	Plain              bool
+	// Container, ContainerID and Restart: the recorded container of a
+	// docker service.
+	Container, ContainerID, Restart string
+	Plain                           bool
 }
 
 // TargetFrom builds the desired side of a service. Installed managed or
@@ -423,7 +445,7 @@ type Record struct {
 // are checked; registrations are checked for the identity they name.
 func TargetFrom(r Record) Target {
 	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest, RenderDigest: r.RenderDigest,
-		Desired: r.Desired, Ports: r.Ports, Container: r.Container, UID: -1, GID: -1,
+		Desired: r.Desired, Ports: r.Ports, Container: r.Container, ContainerID: r.ContainerID, Restart: r.Restart, UID: -1, GID: -1,
 		Rendered: r.Origin != OriginRegistered && r.Installed, Plain: r.Plain}
 	if t.Rendered {
 		t.ExecStart = r.ExecStart

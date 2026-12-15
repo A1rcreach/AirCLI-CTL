@@ -86,22 +86,30 @@ func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string)
 	})
 }
 
-// containerID is the ID of the container named name, as the daemon's
-// candidates report it.
-func (m *Module) containerID(ctx context.Context, name string) (string, error) {
+// container is what a service records of the container named name: its
+// ID as the daemon's candidates report it and its restart policy as the
+// daemon observes it (state.object), with that observation.
+func (m *Module) container(ctx context.Context, name string) (svc.DockerSpec, api.StateObjectResult, error) {
 	if err := validate.ContainerName(name); err != nil {
-		return "", err
+		return svc.DockerSpec{}, api.StateObjectResult{}, err
 	}
 	all, err := m.Machine.Candidates(ctx)
 	if err != nil {
-		return "", err
+		return svc.DockerSpec{}, api.StateObjectResult{}, err
 	}
-	for _, x := range all.Candidates {
-		if x.Ref.Docker != nil && x.Ref.Docker.Name == name {
-			return x.Ref.Docker.ID, nil
-		}
+	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool { return x.Ref.Docker != nil && x.Ref.Docker.Name == name })
+	if i < 0 {
+		return svc.DockerSpec{}, api.StateObjectResult{}, fault.New(fault.NotFound, "no container named %s (is the docker runtime ready? see runtime list)", name)
 	}
-	return "", fault.New(fault.NotFound, "no container named %s (is the docker runtime ready? see runtime list)", name)
+	ref := all.Candidates[i].Ref
+	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: ref})
+	if err != nil {
+		return svc.DockerSpec{}, o, err
+	}
+	if !o.Present || o.Native.Docker == nil {
+		return svc.DockerSpec{}, o, fault.New(fault.Conflict, "container %s is gone (%s %s)", name, o.Phase, o.Reason)
+	}
+	return svc.DockerSpec{Container: name, ID: ref.Docker.ID, Restart: o.Native.Docker.Restart}, o, nil
 }
 
 func (m *Module) create(c *module.Call) (any, error) {
@@ -171,6 +179,8 @@ func (m *Module) update(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Conflict, "service %s runs on %s; the runtime cannot change", s.Name, old.Runtime.Kind)
 	case s.UnitName() != old.UnitName():
 		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.UnitName())
+	case s.Runtime.Docker != nil && *s.Runtime.Docker != *old.Runtime.Docker:
+		return nil, fault.New(fault.Conflict, "service %s is container %s; the container cannot change (adopt it again after it was recreated)", s.Name, old.Runtime.Docker.Container)
 	}
 	if err := checkSpec(s, rec.Origin, apps.Kinds(), ops); err != nil {
 		return nil, err
@@ -225,10 +235,7 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 		return nil, err
 	}
 	d := svc.Desired{State: p.Desired.State, Enabled: p.Desired.Enabled, Policy: p.Desired.Policy}
-	if rec.Origin == svc.OriginRegistered && rec.UnitName() == "" && d.State != "" {
-		return nil, fault.New(fault.Invalid, "service %s has no unit; its desired state cannot be %s", rec.Name(), d.State)
-	}
-	if err := d.Validate(rec.Origin); err != nil {
+	if err := d.Validate(rec.Origin, rec.Spec.Runtime.Kind); err != nil {
 		return nil, err
 	}
 	ops, _, err := m.ops(c.Ctx)
@@ -270,11 +277,11 @@ func (m *Module) register(c *module.Call) (any, error) {
 		if p.Run != (api.RunIdentity{}) {
 			return nil, fault.New(fault.Invalid, "a container declares no run identity (its image decides)")
 		}
-		id, err := m.containerID(c.Ctx, d.Name)
+		ds, _, err := m.container(c.Ctx, d.Name)
 		if err != nil {
 			return nil, err
 		}
-		s.Runtime.Docker = &svc.DockerSpec{Container: d.Name, ID: id}
+		s.Runtime.Docker = &ds
 	}
 	s.Normalize(svc.OriginRegistered, ops)
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
@@ -294,18 +301,48 @@ func (m *Module) register(c *module.Call) (any, error) {
 	return result(st, "service "+p.Name+" registered"), nil
 }
 
-// adopt binds an existing object of a runtime to a created, not yet
-// installed managed service. Source unit: an external systemd unit that
-// state.candidates offers. Nothing on disk changes: install later adds
-// airctl's drop-in on top of the unit, and uninstall removes it, which
-// leaves the unit exactly as its vendor shipped it. A dry run answers the
-// contract the adoption records and its preview digest; the real run
-// must carry that digest (nothing changed since it was shown).
+// adopt binds an existing object of a runtime to a service (source unit
+// or container). A dry run answers the contract the adoption records and
+// its preview digest; the real run must carry that digest (nothing
+// changed since it was shown).
 func (m *Module) adopt(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceAdoptParams)
-	if p.Source != "unit" {
-		return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit)", p.Source)
+	switch p.Source {
+	case "unit":
+		return m.adoptUnit(c, p)
+	case "container":
+		return m.adoptContainer(c, p)
 	}
+	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container)", p.Source)
+}
+
+// previewed finishes an adoption: a dry run answers the result with its
+// preview, the real run must carry it, then records next.
+func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.Record, preview, what string, ev event) (api.ServiceAdoptResult, error) {
+	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec)}
+	switch {
+	case p.DryRun:
+		res.Message = what + " would be adopted by " + p.Name + "; adopt again with this preview to record it"
+		return res, nil
+	case p.Preview == "":
+		return res, fault.New(fault.Invalid, "adopt with dry_run first and send back its preview")
+	case p.Preview != preview:
+		return res, fault.New(fault.Conflict, "service %s or %s changed since the preview; preview again", p.Name, what)
+	}
+	st, err := m.put(c, next, next.Revision, ev, nil, nil)
+	if err != nil {
+		return res, err
+	}
+	res.OpID = st.OpID
+	return res, nil
+}
+
+// adoptUnit binds an external systemd unit that state.candidates offers
+// to a created, not yet installed managed service. Nothing on disk
+// changes: install later adds airctl's drop-in on top of the unit, and
+// uninstall removes it, which leaves the unit exactly as its vendor
+// shipped it.
+func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
 	if p.Ref.Kind != string(svc.RuntimeSystemd) || p.Ref.Systemd == nil {
 		return nil, fault.New(fault.Invalid, "a unit adoption names a systemd unit")
 	}
@@ -353,21 +390,74 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		next.Spec.Desired.Policy = svc.PolicyApply // auto is for units airctl renders from scratch
 	}
 	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + string(next.Origin) + ":" + strconv.FormatInt(rec.Revision, 10)))
-	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec)}
-	switch {
-	case p.DryRun:
-		res.Message = "unit " + unit + " would be adopted by " + p.Name + "; adopt again with this preview to record it"
-		return res, nil
-	case p.Preview == "":
-		return nil, fault.New(fault.Invalid, "adopt with dry_run first and send back its preview")
-	case p.Preview != preview:
-		return nil, fault.New(fault.Conflict, "service %s or unit %s changed since the preview; preview again", p.Name, unit)
+	res, err := m.previewed(c, p, next, preview, "unit "+unit, event{api.EventServiceAdopted, p.Name, unit})
+	if err != nil || p.DryRun {
+		return res, err
 	}
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceAdopted, p.Name, unit}, nil, nil)
+	res.Message = "unit " + unit + " adopted by " + p.Name + ". Run service install to add airctl's drop-in; service uninstall removes it again."
+	return res, nil
+}
+
+// adoptContainer binds a container (Ref names it by name) to a new
+// service, or again to the docker service of the same container name
+// after the container was recreated (its ID changed). Nothing changes on
+// the machine: the desired state is the one observed (an adoption never
+// starts or stops), the restart policy the one the container has.
+func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
+	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil {
+		return nil, fault.New(fault.Invalid, "a container adoption names a docker container")
+	}
+	name := p.Ref.Docker.Name
+	if reserved(p.Name) {
+		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+	}
+	next := svc.Record{Origin: svc.OriginAdopted, Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
+	if c.Grant.Resource.Service != nil {
+		rec, _, err := m.load(c.Ctx, p.Name)
+		if err != nil {
+			return nil, err
+		}
+		if err := stale(c, rec); err != nil {
+			return nil, err
+		}
+		if d := rec.Spec.Runtime.Docker; d == nil || d.Container != name {
+			return nil, fault.New(fault.Conflict, "service %s already exists and is not container %s", p.Name, name)
+		}
+		if rec.Kind() != p.Kind {
+			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
+		}
+		next.Revision, next.Note, next.Spec.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Spec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
+	}
+	ds, o, err := m.container(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	res.OpID = st.OpID
-	res.Message = "unit " + unit + " adopted by " + p.Name + ". Run service install to add airctl's drop-in; service uninstall removes it again."
+	if id := p.Ref.Docker.ID; id != "" && id != ds.ID {
+		return nil, fault.New(fault.Conflict, "container %s is %s now, not %s", name, ds.ID, id)
+	}
+	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeDocker), Docker: &api.DockerRef{Name: name, ID: ds.ID}}, p.Name); err != nil {
+		return nil, err
+	}
+	next.Spec.Runtime.Docker = &ds
+	next.Spec.Desired.State = svc.RunStopped
+	switch o.Phase {
+	case "running", "starting", "degraded", "paused":
+		next.Spec.Desired.State = svc.RunRunning
+	}
+	ops, _, err := m.ops(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	next.Spec.Normalize(svc.OriginAdopted, ops)
+	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
+		return nil, err
+	}
+	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + next.Spec.Desired.State + ":" + strconv.FormatInt(next.Revision, 10)))
+	res, err := m.previewed(c, p, next, preview, "container "+name, event{api.EventServiceAdopted, p.Name, "container " + name})
+	if err != nil || p.DryRun {
+		return res, err
+	}
+	res.Message = "container " + name + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on it, service delete releases it (the container stays)"
 	return res, nil
 }

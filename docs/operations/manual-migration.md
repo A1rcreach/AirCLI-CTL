@@ -406,3 +406,14 @@ COMMIT;
 ```
 4. 守护进程配置可选新段 `"runtimes": {"docker": {"socket": "/var/run/docker.sock"}}`（缺省就是这个路径；只管 rootful Docker）。
 5. 链路与 API 的变化（脚本要改）：`state.host` 不再带 `runtimes`，改读 `state.runtimes`（每次现探测）；新 op `runtime.list`、`runtime.start`、`runtime.docker.inventory`（CLI `airctl runtime list|start RUNTIME|docker inventory`）；`service create` 与 `service register` 的 `--container`（监控范围）删除，`service register --container C` 改为登记容器本身（与 `--unit` 二选一）；`native.docker.restart_policy` 叫 `restart`；角色 user 的出厂模板加了 `runtime.list`（管理员会收到出厂模板变化的提示）。
+
+
+### 7.15 收养容器（S3）：容器契约加 `restart`，新链路操作 `state.object`
+
+表结构不变。S2 登记的容器服务，契约 `runtime.docker` 里没有 `restart`（登记时读到的重启策略，reconcile 拿它比对）。airctl 不做迁移，升级后对每个容器服务手工重建：
+
+1. 列出它们：`airctl service list --json` 里 `runtime=docker` 的服务；
+2. 逐个 `airctl service delete NAME`（只忘记登记，容器不动），再 `airctl service register NAME --kind container --container C`，CTL 重新读 ID 与重启策略；
+3. 要让 airctl 启停的容器改用收养：`airctl service adopt --container C --name NAME --kind K`（先给出契约与期望运行态，确认后提交），不需要先 `service create`。
+
+链路与 API 的变化（脚本要改）：新的链路只读 `state.object`（参数 `ref`，读未登记对象的相位、原生状态与能力）；`service.adopt` 的 `source` 多了 `container`（`ref.kind=docker`，`ref.docker.name` 是容器名）；容器服务的 `service.start/stop/restart` 步骤的 `expect` 必须是登记的容器 ID；`state.service` 的结果多了 `replaced`。

@@ -2811,6 +2811,25 @@
     "ref": "LogsResult"
    }
   },
+  "state.object": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateObjectParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateObjectResult"
+   }
+  },
   "state.owned": {
    "class": "link-only",
    "effect": "read",
@@ -4999,6 +5018,13 @@
    },
    {
     "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
     "type": {
      "kind": "string"
     },
@@ -8844,6 +8870,13 @@
     "optional": false
    },
    {
+    "name": "replaced",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "native",
     "type": {
      "kind": "ref",
@@ -10025,6 +10058,62 @@
     "name": "cursor",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "StateObjectParams": [
+   {
+    "name": "ref",
+    "type": {
+     "kind": "ref",
+     "ref": "RuntimeRef"
+    },
+    "optional": false
+   }
+  ],
+  "StateObjectResult": [
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "present",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "replaced",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "native",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceNative"
+    },
+    "optional": false
+   },
+   {
+    "name": "capabilities",
+    "type": {
+     "kind": "ref",
+     "ref": "Capabilities"
     },
     "optional": false
    }

@@ -106,10 +106,22 @@ func TestDiff(t *testing.T) {
 		}, func(o *Observed) {
 			*o = Observed{Phase: "running", Listeners: map[int][]Owner{9001: {{PID: 5, Unit: "docker.service"}}}}
 		}, nil},
-		{"container stopped: investigate only", func(t *Target) {
+		{"registered container failed: start, reported only", func(t *Target) {
 			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyAuto}}
 		}, func(o *Observed) { *o = Observed{Phase: "failed", Reason: "exited with code 1"} },
-			[]want{{"state", ActInvestigate, RiskMedium, PermitReport, false}}},
+			[]want{{"state", ActStart, RiskMedium, PermitReport, false}}},
+		{"adopted container stopped: an admin may start it", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "stopped", Restart: "always"} },
+			[]want{{"state", ActStart, RiskLow, PermitApply, false}}},
+		{"adopted container recreated: a human adopts it again", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "absent", Replaced: "c2"} },
+			[]want{{"container.id", ActInvestigate, RiskHigh, PermitReport, false}}},
+		{"restart policy changed outside airctl", func(t *Target) {
+			*t = Target{Name: "web", Origin: OriginAdopted, Container: "web", ContainerID: "c1", Restart: "always", Desired: Desired{State: RunRunning, Policy: PolicyApply}}
+		}, func(o *Observed) { *o = Observed{Phase: "running", Restart: "no"} },
+			[]want{{"restart_policy", ActInvestigate, RiskMedium, PermitReport, false}}},
 		{"container unhealthy", func(t *Target) {
 			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "degraded", Reason: "health check failing"} },
@@ -117,7 +129,7 @@ func TestDiff(t *testing.T) {
 		{"container running though stopped is desired", func(t *Target) {
 			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunStopped, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "running"} },
-			[]want{{"state", ActInvestigate, RiskMedium, PermitReport, false}}},
+			[]want{{"state", ActStop, RiskMedium, PermitReport, false}}},
 		{"container gone", func(t *Target) {
 			*t = Target{Name: "web", Origin: OriginRegistered, Container: "web", Desired: Desired{State: RunRunning, Policy: PolicyReport}}
 		}, func(o *Observed) { *o = Observed{Phase: "absent"} },

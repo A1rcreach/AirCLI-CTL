@@ -101,8 +101,9 @@ const (
 var ServiceKinds = map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true}
 
 // HasDir reports whether the service has a directory under the root
-// (managed and adopted services).
-func (s Service) HasDir() bool { return s.Origin != OriginRegistered }
+// (managed and adopted systemd services; a container has its own
+// mounts).
+func (s Service) HasDir() bool { return s.Origin != OriginRegistered && s.Ref.Kind == RuntimeSystemd }
 
 // Dir is the service directory.
 func (s Service) Dir(root string) string { return path.Join(root, s.Kind, s.Name) }
@@ -124,8 +125,8 @@ func (s Service) Check() error {
 	if err := s.Ref.Check(); err != nil {
 		return fmt.Errorf("service %s: %w", s.Name, err)
 	}
-	if s.Ref.Kind == RuntimeDocker && s.Origin != OriginRegistered {
-		return fmt.Errorf("service %s: a container is only registered (observed), not managed or adopted", s.Name)
+	if s.Ref.Kind == RuntimeDocker && s.Origin == OriginManaged {
+		return fmt.Errorf("service %s: a container is registered or adopted; airctl does not create containers", s.Name)
 	}
 	if s.Program != "" && (!path.IsAbs(s.Program) || path.Clean(s.Program) != s.Program) {
 		return fmt.Errorf("service %s: program %q is not a clean absolute path", s.Name, s.Program)

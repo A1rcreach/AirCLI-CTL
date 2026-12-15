@@ -16,9 +16,11 @@ import (
 
 // Lifecycle is the machine module for a registered service's lifecycle:
 // service.start, service.stop, service.restart, service.reload,
-// service.enable and service.disable (Target = the service). It acts
-// through the service's runtime backend after checking the object
-// supports the action now; a start or restart that leaves the service
+// service.enable and service.disable (Target = the service, Expect = the
+// identity of its runtime object: a container's ID, "" for a systemd
+// unit). It refuses a step whose Expect is not the registration's
+// identity, then acts through the service's runtime backend after
+// checking the object supports the action now; a start or restart that leaves the service
 // neither running nor starting fails the plan. Each step records the
 // inverse action as its undo before acting (restart and reload have
 // none). No service names a protected unit (service.register refuses
@@ -43,16 +45,28 @@ func (l *Lifecycle) Intents() []api.Intent {
 }
 
 // Check is the static floor of a lifecycle step: a valid service name,
-// no expected digest (a systemd unit's state is not an owned object) and
-// no payload.
+// an Expect that is empty or a container ID, and no payload.
 func (l *Lifecycle) Check(s api.Step) error {
 	if err := validate.ServiceName(s.Target); err != nil {
 		return err
 	}
-	if s.Expect != "" || len(s.Payload) > 0 {
-		return fmt.Errorf("a service lifecycle step carries no expect and no payload")
+	if s.Expect != "" && validate.ContainerID(s.Expect) != nil {
+		return fmt.Errorf("a service lifecycle step expects a container ID or nothing")
+	}
+	if len(s.Payload) > 0 {
+		return fmt.Errorf("a service lifecycle step carries no payload")
 	}
 	return nil
+}
+
+// identity is what a lifecycle step expects of a registration: its
+// container's ID ("" for a systemd unit, whose state is not an owned
+// object).
+func identity(r machine.Ref) string {
+	if r.Docker != nil {
+		return r.Docker.ID
+	}
+	return ""
 }
 
 // Run checks the service supports the action now, records the undo,
@@ -62,6 +76,9 @@ func (l *Lifecycle) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	reg, err := l.registration(ctx, s.Target)
 	if err != nil {
 		return nil, err
+	}
+	if id := identity(reg.Ref); s.Expect != id {
+		return nil, fault.New(fault.Conflict, "service %s is %q on this machine, the plan expects %q", s.Target, id, s.Expect)
 	}
 	b, err := l.Backends.For(spi.RuntimeKind(reg.Ref.Kind))
 	if err != nil {

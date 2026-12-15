@@ -52,7 +52,7 @@ func FromShow(sh api.ServiceShowResult) Service {
 		f.RunUser, f.RunGroup, f.Hardening = sd.Run.User, sd.Run.Group, sd.Unit.Hardening
 	}
 	if d := sp.Runtime.Docker; d != nil {
-		r.Container = d.Container
+		r.Container, r.ContainerID, r.Restart = d.Container, d.ID, d.Restart
 	}
 	return Service{Record: r, Facts: f}
 }

@@ -4,7 +4,8 @@
 // main process's identity and the artifact digest, plus the host's
 // listening sockets), state.units (any unit by name), state.logs (a
 // service's logs by cursor, redacted), state.stats (a resource sample),
-// state.candidates (what could be adopted), state.host (the machine
+// state.candidates (what could be adopted), state.object (one runtime
+// object by its reference, recorded or not), state.host (the machine
 // layout and the runtimes' availability), state.docker.inventory (the
 // Docker engine's images, networks and volumes) and state.accounts
 // (passwd and group). Machine facts only, never a business expectation:
@@ -91,6 +92,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
 		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
 		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
+		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
@@ -154,24 +156,15 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 	if err != nil {
 		return fail(err)
 	}
-	ref := module.BackendRef(s.Ref)
-	ob, err := b.Observe(ctx, ref)
+	ob, v, err := look(ctx, b, module.BackendRef(s.Ref))
 	if err != nil {
 		return fail(err)
 	}
-	o.Present, o.RunUser = ob.Present, ob.RunUser
-	o.Native = wireNative(ob.Native)
-	ph, why := module.Phase(ob)
-	o.Phase, o.Reason = string(ph), why
+	o.Present, o.RunUser, o.Replaced = v.Present, ob.RunUser, v.Replaced
+	o.Native, o.Phase, o.Reason, o.Capabilities = v.Native, v.Phase, v.Reason, v.Capabilities
 	if n := ob.Native.Systemd; n != nil && n.MainPID > 0 && m.Procs != nil {
 		if pi, err := m.Procs.Process(n.MainPID); err == nil {
 			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
-		}
-	}
-	o.Capabilities = WireCapabilities(b.Describe(ctx, ref, ob))
-	for a, s := range o.Capabilities.Ops {
-		if s.OK && !ph.Allows(a) {
-			o.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + o.Phase}
 		}
 	}
 	if ob.Artifact != nil {
@@ -181,6 +174,39 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 		}
 	}
 	return o
+}
+
+// look observes one object through its backend: its phase, the native
+// view and what can be done with it now (an action the backend offers
+// but the phase does not allow is refused with the phase as reason).
+func look(ctx context.Context, b spi.Backend, ref spi.Ref) (spi.Observation, api.StateObjectResult, error) {
+	ob, err := b.Observe(ctx, ref)
+	if err != nil {
+		return ob, api.StateObjectResult{}, err
+	}
+	ph, why := module.Phase(ob)
+	v := api.StateObjectResult{Phase: string(ph), Reason: why, Present: ob.Present, Replaced: ob.Replaced, Native: wireNative(ob.Native),
+		Capabilities: WireCapabilities(b.Describe(ctx, ref, ob))}
+	for a, s := range v.Capabilities.Ops {
+		if s.OK && !ph.Allows(a) {
+			v.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + v.Phase}
+		}
+	}
+	return ob, v, nil
+}
+
+// object observes one runtime object by its reference (state.object).
+func (m *Module) object(c *module.Call) (any, error) {
+	r := module.DomainRef(c.Params.(*api.StateObjectParams).Ref)
+	if err := r.Check(); err != nil {
+		return nil, fault.New(fault.Invalid, "%v", err)
+	}
+	b, err := m.Backends.For(spi.RuntimeKind(r.Kind))
+	if err != nil {
+		return nil, err
+	}
+	_, v, err := look(c.Ctx, b, module.BackendRef(r))
+	return v, err
 }
 
 // wireNative is a runtime's own report on the wire.

@@ -72,6 +72,7 @@
 | `state.docker.inventory` | link-only |  | `{}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{service, tail, since, cursor}` |
+| `state.object` | link-only |  | `{ref}` |
 | `state.owned` | link-only |  | `{}` |
 | `state.runtimes` | link-only |  | `{}` |
 | `state.service` | link-only |  | `{names, artifacts}` |

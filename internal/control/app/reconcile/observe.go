@@ -22,9 +22,11 @@ type subject struct {
 	fp     string
 }
 
-// reconciled: installed managed/adopted services and registrations.
-// Prepared records have no runtime state to converge yet.
-func reconciled(r dr.Record) bool { return r.Origin == dr.OriginRegistered || r.Installed }
+// reconciled: installed managed/adopted services, containers and
+// registrations. Prepared records have no runtime state to converge yet.
+func reconciled(r dr.Record) bool {
+	return r.Origin == dr.OriginRegistered || r.Installed || r.Container != ""
+}
 
 // snapshot observes the named services (every reconciled one when names
 // is empty) through state.service and computes their drift.
@@ -104,9 +106,12 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 // failed observation (no native view) leaves only the monitor scope
 // observed.
 func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
-	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason}
+	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason, Replaced: ob.Replaced}
 	if ob.Name == "" {
 		o.Phase, o.Reason = "unknown", "the daemon has no registration"
+	}
+	if d := ob.Native.Docker; d != nil {
+		o.Restart = d.Restart
 	}
 	n := ob.Native.Systemd
 	if n == nil {

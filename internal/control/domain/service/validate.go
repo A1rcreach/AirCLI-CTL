@@ -15,6 +15,8 @@ var (
 	// a flag naming a secret: --token, --api-key=…, -password …
 	secretFlagRe = regexp.MustCompile(`(?i)^-{1,2}[a-z0-9_-]*(token|secret|passw|apikey|api[_-]key|auth|credential|private)[a-z0-9_-]*(=|$)`)
 	credNameRe   = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
+	// a container's restart policy as the daemon reports it
+	restartPolicyRe = regexp.MustCompile(`^(no|always|unless-stopped|on-failure(:[1-9][0-9]{0,5})?)$`)
 )
 
 // Validate checks a normalized spec for origin (the matrix of
@@ -47,17 +49,14 @@ func (s Spec) Validate(origin Origin) error {
 			return err
 		}
 	case s.Runtime.Docker != nil:
-		if origin != OriginRegistered {
-			return validate.Invalid("a container is registered only: airctl observes it and does not manage or adopt it")
-		}
-		if s.Desired.Enabled != nil {
-			return validate.Invalid("a container has no enabled state (its restart policy decides)")
+		if origin == OriginManaged {
+			return validate.Invalid("a container is registered or adopted: airctl does not create containers")
 		}
 	}
 	if err := s.Monitor.validate(); err != nil {
 		return err
 	}
-	if err := s.Desired.Validate(origin); err != nil {
+	if err := s.Desired.Validate(origin, s.Runtime.Kind); err != nil {
 		return err
 	}
 	return validateDependsOn(s.DependsOn)
@@ -80,6 +79,9 @@ func (r RuntimeSpec) validate() error {
 		}
 		if err := validate.ContainerName(r.Docker.Container); err != nil {
 			return err
+		}
+		if !restartPolicyRe.MatchString(r.Docker.Restart) {
+			return validate.Invalid("invalid restart policy %q (no|always|unless-stopped|on-failure[:N])", r.Docker.Restart)
 		}
 		return validate.ContainerID(r.Docker.ID)
 	}

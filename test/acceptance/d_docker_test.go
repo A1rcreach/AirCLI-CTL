@@ -71,6 +71,25 @@ func dockerDown(t *testing.T) {
 	_ = units(t).DaemonReload(ctx)
 }
 
+// dockerReady installs docker.service with its state (dockerUp), starts
+// it afresh and waits until the runtime is ready.
+func dockerReady(t *testing.T) {
+	t.Helper()
+	dockerUp(t)
+	if _, err := units(t).Restart(context.Background(), "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	var st api.RuntimeStatus
+	waitOr(t, "docker ready", func() bool { st = dockerRuntime(t); return st.State == "ready" },
+		func() string { return st.State + ": " + st.Reason })
+}
+
+// serviceInfo is a service's status as adm1 sees it.
+func serviceInfo(t *testing.T, name string) api.ServiceInfo {
+	t.Helper()
+	return decode[api.ServiceInfo](t, ok(t, "adm1", "service", "status", name))
+}
+
 func dockerRuntime(t *testing.T) api.RuntimeStatus {
 	t.Helper()
 	return decode[api.RuntimeListResult](t, ok(t, "bob", "runtime", "list")).Runtimes["docker"]
@@ -145,4 +164,37 @@ func TestD_DockerRuntime(t *testing.T) {
 	}
 	waitOr(t, "docker ready again", func() bool { st = dockerRuntime(t); return st.State == "ready" },
 		func() string { return st.State + ": " + st.Reason })
+}
+
+// D-3: a container adopted as a service (a dry run that records
+// nothing, then the adoption) is stopped and started through plans whose
+// steps expect its ID; its logs are read; reload is unsupported.
+func TestD_DockerAdopt(t *testing.T) {
+	defer dockerDown(t)
+	dockerReady(t)
+	adopt := []string{"service", "adopt", "--container", "komari", "--name", "dkadopt", "--kind", "container"}
+	dry := decode[api.ServiceAdoptResult](t, ok(t, "adm1", append(adopt, "--dry-run")...))
+	if d := dry.Spec.Runtime.Docker; d == nil || d.ID != fakedocker.ID("komari") || d.Restart != "always" || dry.Spec.Desired.State != "running" {
+		t.Fatalf("dry run: %+v", dry)
+	}
+	deny(t, api.CodeNotFound, "adm1", "service", "status", "dkadopt")
+	deny(t, api.CodeDenied, "bob", append(adopt, "--yes")...)
+	ok(t, "adm1", append(adopt, "--yes")...)
+	defer q("service", "delete", "dkadopt")
+	if info := serviceInfo(t, "dkadopt"); info.Origin != "adopted" || info.Runtime != "docker" || info.Phase != "running" {
+		t.Fatalf("adopted: %+v", info)
+	}
+	ok(t, "adm1", "service", "stop", "dkadopt", "--yes")
+	if info := serviceInfo(t, "dkadopt"); info.Phase != "stopped" || info.Desired.State != "stopped" {
+		t.Fatalf("stopped: %+v", info)
+	}
+	ok(t, "adm1", "service", "start", "dkadopt", "--yes")
+	if info := serviceInfo(t, "dkadopt"); info.Phase != "running" || info.Desired.State != "running" {
+		t.Fatalf("started: %+v", info)
+	}
+	deny(t, api.CodeUnsupported, "adm1", "service", "reload", "dkadopt", "--yes")
+	logs := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "dkadopt"))
+	if len(logs.Lines) != 2 || strings.Contains(logs.Lines[1].Text, "hunter2") {
+		t.Fatalf("logs: %+v", logs)
+	}
 }

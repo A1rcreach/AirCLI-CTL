@@ -198,26 +198,89 @@ func TestObserveDescribe(t *testing.T) {
 		t.Fatalf("native %+v", n)
 	}
 	c := b.Describe(ctx, ref("web"), o)
-	for _, a := range spi.Actions {
-		if c.Ops[a].OK || c.Ops[a].Reason != Observed {
-			t.Errorf("%s: %+v", a, c.Ops[a])
+	for a, want := range map[spi.Action]string{spi.ActStart: "not while the container is running", spi.ActStop: "", spi.ActRestart: "",
+		spi.ActReload: NoReload, spi.ActEnable: NoEnable, spi.ActDisable: NoEnable} {
+		if c.Ops[a].OK != (want == "") || c.Ops[a].Reason != want {
+			t.Errorf("running, %s: %+v", a, c.Ops[a])
 		}
 	}
 	if !c.Read[spi.ReadLogs].OK || !c.Read[spi.ReadStats].OK {
 		t.Fatalf("reads %+v", c.Read)
 	}
 	o, _ = b.Observe(ctx, ref("job"))
-	if c := b.Describe(ctx, ref("job"), o); c.Read[spi.ReadStats].OK || !c.Read[spi.ReadLogs].OK {
+	c = b.Describe(ctx, ref("job"), o)
+	if c.Read[spi.ReadStats].OK || !c.Read[spi.ReadLogs].OK {
 		t.Fatalf("exited: %+v", c.Read)
 	}
-	if o, err := b.Observe(ctx, ref("gone")); err != nil || o.Present {
+	if !c.Ops[spi.ActStart].OK || c.Ops[spi.ActStop].OK || !c.Ops[spi.ActRestart].OK {
+		t.Fatalf("exited: %+v", c.Ops)
+	}
+	o, err = b.Observe(ctx, ref("gone"))
+	if err != nil || o.Present || o.Replaced != "" {
 		t.Fatalf("absent: %+v %v", o, err)
+	}
+	if c := b.Describe(ctx, ref("gone"), o); c.Ops[spi.ActStop].Reason != NoObject || c.Read[spi.ReadLogs].Reason != NoObject {
+		t.Fatalf("absent: %+v", c)
 	}
 	if _, err := b.Observe(ctx, spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: "web", ID: "short"}}); !errors.Is(err, fault.Invalid) {
 		t.Fatalf("short ID: %v", err)
 	}
-	if err := b.Act(ctx, ref("web"), spi.ActStart); !errors.Is(err, fault.Unsupported) {
-		t.Fatalf("act: %v", err)
+	if err := b.Act(ctx, ref("web"), spi.ActReload); !errors.Is(err, fault.Unsupported) {
+		t.Fatalf("reload: %v", err)
+	}
+	if err := b.Act(ctx, ref("web"), spi.ActEnable); !errors.Is(err, fault.Unsupported) {
+		t.Fatalf("enable: %v", err)
+	}
+}
+
+// TestAct: start, stop and restart go to the engine by the container's
+// ID (an action already done is not an error); a refused start carries
+// the engine's message; a container gone is not found.
+func TestAct(t *testing.T) {
+	ctx := context.Background()
+	b, e, _ := serveEngine(t, fakedocker.Options{})
+	status := func(name string) string {
+		c, _ := e.ContainerByName(name)
+		return c.Status
+	}
+	if err := b.Act(ctx, ref("web"), spi.ActStop); err != nil || status("web") != "exited" {
+		t.Fatalf("stop: %v %s", err, status("web"))
+	}
+	if err := b.Act(ctx, ref("web"), spi.ActStop); err != nil {
+		t.Fatalf("stop again (304): %v", err)
+	}
+	if err := b.Act(ctx, ref("web"), spi.ActStart); err != nil || status("web") != "running" {
+		t.Fatalf("start: %v %s", err, status("web"))
+	}
+	if err := b.Act(ctx, ref("job"), spi.ActRestart); err != nil || status("job") != "running" {
+		t.Fatalf("restart: %v %s", err, status("job"))
+	}
+	reqs := strings.Join(e.Requests(), " ")
+	for _, p := range []string{"/containers/" + fakedocker.ID("web") + "/stop", "/containers/" + fakedocker.ID("web") + "/start", "/containers/" + fakedocker.ID("job") + "/restart"} {
+		if !strings.Contains(reqs, p) {
+			t.Errorf("no request %s in %s", p, reqs)
+		}
+	}
+	c, _ := e.ContainerByName("job")
+	c.Status, c.FailStart = "exited", "driver failed programming external connectivity"
+	e.Set(c)
+	if err := b.Act(ctx, ref("job"), spi.ActStart); !errors.Is(err, fault.Unit) || !strings.Contains(err.Error(), "external connectivity") {
+		t.Fatalf("failing start: %v", err)
+	}
+	if err := b.Act(ctx, ref("gone"), spi.ActStart); !errors.Is(err, fault.NotFound) {
+		t.Fatalf("gone: %v", err)
+	}
+}
+
+// TestReplaced: a container recreated under the same name is absent by
+// its old ID, with the new ID as Replaced.
+func TestReplaced(t *testing.T) {
+	ctx := context.Background()
+	b, e, _ := serveEngine(t, fakedocker.Options{})
+	n := e.Recreate("web", "web2")
+	o, err := b.Observe(ctx, ref("web"))
+	if err != nil || o.Present || o.Replaced != n.ID {
+		t.Fatalf("%+v %v", o, err)
 	}
 }
 

@@ -152,7 +152,7 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
 			ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
 		Dirs: []string{}}
-	if rec.Origin != svc.OriginRegistered {
+	if rec.Renders() {
 		reg.Program = svc.BinaryPath(h.Root, s)
 		reg.Dirs = subDirs(s)
 	}

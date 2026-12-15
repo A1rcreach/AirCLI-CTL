@@ -122,6 +122,10 @@ const (
 	// OpStateCandidates lists the objects of every runtime a service
 	// could adopt (link-only).
 	OpStateCandidates Op = "state.candidates"
+	// OpStateObject observes one runtime object by its reference, whether
+	// or not a service records it (link-only; what a registration or
+	// adoption records).
+	OpStateObject Op = "state.object"
 	// OpStateRuntimes probes every runtime's availability now
 	// (link-only; the layout of state.host is static, this is not).
 	OpStateRuntimes Op = "state.runtimes"
@@ -325,6 +329,7 @@ var Ops = map[Op]Spec{
 	OpStateLogs:            {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
 	OpStateStats:           {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
 	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
+	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
 	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
@@ -465,11 +470,13 @@ type RuntimeSpec struct {
 	Docker  *DockerSpec  `json:"docker,omitempty"`
 }
 
-// DockerSpec is the container a registered service is: its name and the
-// ID it had when registered.
+// DockerSpec is the container a registered or adopted service is: its
+// name, the ID it had when recorded (its identity) and the restart
+// policy it had then (drift when the engine's differs).
 type DockerSpec struct {
 	Container string `json:"container"`
 	ID        string `json:"id"`
+	Restart   string `json:"restart"`
 }
 
 // SystemdSpec is how a systemd service runs: its identity, command, unit
@@ -535,12 +542,15 @@ type ServiceLogsParams struct {
 	Cursor string `json:"cursor"`
 }
 
-// ServiceAdoptParams adopts an existing object as a service. A dry run
-// answers the contract the adoption would record and its preview digest;
-// the real run must carry that digest as Preview (the object has not
-// changed since it was shown).
+// ServiceAdoptParams adopts an existing object as a service: an
+// external unit under a created managed service (source unit), or a
+// container under a new service, or under the docker service of its name
+// again after it was recreated (source container; Ref names it by
+// name). A dry run answers the contract the adoption would record and
+// its preview digest; the real run must carry that digest as Preview
+// (the object has not changed since it was shown).
 type ServiceAdoptParams struct {
-	Source  string     `json:"source"` // unit
+	Source  string     `json:"source"` // unit|container
 	Ref     RuntimeRef `json:"ref"`
 	Name    string     `json:"name"`
 	Kind    string     `json:"kind"`
@@ -570,8 +580,8 @@ type ServiceRegisterParams struct {
 
 // DesiredState is the declared runtime state of a service.
 type DesiredState struct {
-	State   string `json:"state"`   // running|stopped ("" for a registration without unit)
-	Enabled *bool  `json:"enabled"` // null = not checked (registrations)
+	State   string `json:"state"`   // running|stopped
+	Enabled *bool  `json:"enabled"` // null = not checked (registrations; a container has none)
 	Policy  string `json:"policy"`  // report|apply|auto
 }
 
@@ -985,7 +995,7 @@ type CandidatesResult struct {
 // Candidate is an object of a runtime; Blocked says why it cannot be
 // adopted ("" = it can).
 type Candidate struct {
-	Source  string     `json:"source"` // unit
+	Source  string     `json:"source"` // unit|container
 	Ref     RuntimeRef `json:"ref"`
 	Summary string     `json:"summary"`
 	Blocked string     `json:"blocked,omitempty"`
@@ -1049,6 +1059,24 @@ type StateServiceParams struct {
 	// Artifacts adds the text of airctl's artifact (the drop-in) to each
 	// observation.
 	Artifacts bool `json:"artifacts,omitempty"`
+}
+
+// StateObjectParams names a runtime object (a container by name and
+// ID).
+type StateObjectParams struct {
+	Ref RuntimeRef `json:"ref"`
+}
+
+// StateObjectResult is one look at a runtime object: its phase, the
+// runtime's native view and what can be done with it now (as in
+// ServiceObservation).
+type StateObjectResult struct {
+	Phase        string        `json:"phase"`
+	Reason       string        `json:"reason,omitempty"`
+	Present      bool          `json:"present"`
+	Replaced     string        `json:"replaced,omitempty"`
+	Native       ServiceNative `json:"native"`
+	Capabilities Capabilities  `json:"capabilities"`
 }
 
 // StateUnitsParams names the units to read.
@@ -1179,9 +1207,12 @@ type ServiceObservation struct {
 	// Phase is the runtime-independent phase (absent, stopped, starting,
 	// running, degraded, paused, stopping, failed, unknown) and Reason
 	// what the phase alone does not say.
-	Phase          string        `json:"phase"`
-	Reason         string        `json:"reason,omitempty"`
-	Present        bool          `json:"present"`
+	Phase   string `json:"phase"`
+	Reason  string `json:"reason,omitempty"`
+	Present bool   `json:"present"`
+	// Replaced, for an absent object, is the identity of the object now
+	// under its name (a container recreated under the same name: its ID).
+	Replaced       string        `json:"replaced,omitempty"`
 	Native         ServiceNative `json:"native"`
 	Capabilities   Capabilities  `json:"capabilities"`
 	RunUser        string        `json:"run_user,omitempty"`

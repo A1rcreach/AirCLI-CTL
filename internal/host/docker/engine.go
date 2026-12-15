@@ -1,5 +1,6 @@
 // Package docker is the Docker runtime: it reads containers and the
-// engine's inventory through the Engine API (HTTP over the engine's unix
+// engine's inventory, and starts and stops containers, through the
+// Engine API (HTTP over the engine's unix
 // socket), never through the docker command.
 package docker
 
@@ -160,6 +161,28 @@ func (e *engine) get(ctx context.Context, path string, limit int64, out any) err
 		return fault.New(fault.Unit, "docker engine: unreadable answer to %s: %v", path, err)
 	}
 	return nil
+}
+
+// ActTimeout bounds a container action: a stop waits for the
+// container's stop timeout (10 s unless it sets another) before the
+// engine kills it.
+const ActTimeout = 2 * time.Minute
+
+// post sends a versioned POST without a body (a container action): 304,
+// the container already in that state, succeeds like 204.
+func (e *engine) post(ctx context.Context, path string) error {
+	full, err := e.versioned(ctx, path)
+	if err != nil {
+		return err
+	}
+	res, err := unixhttp.Client{Socket: e.socket, Timeout: ActTimeout, Limit: 64 << 10}.Do(ctx, http.MethodPost, full, "", nil)
+	if err != nil {
+		return e.transport(err)
+	}
+	if res.Status == http.StatusNotModified {
+		return nil
+	}
+	return status(res.Status, res.Body)
 }
 
 // status is the error of a failure status (nil for 2xx).

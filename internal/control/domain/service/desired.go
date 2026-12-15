@@ -30,29 +30,39 @@ type Desired struct {
 // Bool returns a pointer to b (for Desired.Enabled).
 func Bool(b bool) *bool { return &b }
 
-func (d *Desired) normalize(origin Origin) {
+// enabledRequired: a managed or adopted unit is enabled or not; a
+// registered unit's enabled state is checked only when given; a
+// container has none (its restart policy decides).
+func enabledRequired(origin Origin, rt RuntimeKind) bool {
+	return origin != OriginRegistered && rt == RuntimeSystemd
+}
+
+func (d *Desired) normalize(origin Origin, rt RuntimeKind) {
 	if d.Policy == "" {
 		d.Policy = PolicyReport
 	}
 	if d.State == "" {
 		d.State = RunRunning
 	}
-	if d.Enabled == nil && origin != OriginRegistered {
+	if d.Enabled == nil && enabledRequired(origin, rt) {
 		d.Enabled = Bool(true)
 	}
 }
 
-// Validate checks the desired state for origin. Whether "auto" is allowed
-// also depends on the service being plain (see Facts); the use case checks
-// that against the classified facts.
-func (d Desired) Validate(origin Origin) error {
+// Validate checks the desired state of a service of origin on runtime
+// rt. Whether "auto" is allowed also depends on the service being plain
+// (see Facts); the use case checks that against the classified facts.
+func (d Desired) Validate(origin Origin, rt RuntimeKind) error {
 	switch {
 	case d.State == RunRunning || d.State == RunStopped:
 	default:
 		return validate.Invalid("invalid desired state %q (running|stopped)", d.State)
 	}
-	if d.Enabled == nil && origin != OriginRegistered {
+	switch {
+	case d.Enabled == nil && enabledRequired(origin, rt):
 		return validate.Invalid("desired enabled must be set")
+	case d.Enabled != nil && rt == RuntimeDocker:
+		return validate.Invalid("a container has no enabled state (its restart policy decides)")
 	}
 	if !Policies[d.Policy] {
 		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)

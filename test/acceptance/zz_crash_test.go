@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
 
 // CR-*: every write operation type × every journal state point. The
@@ -140,6 +141,12 @@ var crashFrames = map[string]crashFrame{
 	"cert-remove":      {api.IntentCertRemove, siteRemoveFrame},
 	"cert-place":       {"", placeFrame},
 	"cert-prune":       {"", pruneFrame},
+	"docker-start": {api.IntentServiceStart, func(state string) string {
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStart, Target: "crdock", Expect: fakedocker.ID("komari")})
+	}},
+	"docker-stop": {api.IntentServiceStop, func(state string) string {
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("komari")})
+	}},
 	"runtime-start": {api.IntentRuntimeStart, func(state string) string {
 		return rawPlan(state, "runtime:docker", api.Step{Intent: api.IntentRuntimeStart, Target: "docker"})
 	}},
@@ -405,6 +412,15 @@ func crashCases(t *testing.T) []crashCase {
 			q("service", "start", "crplan")
 		}
 	}
+	// crdock is the container komari adopted, on a fresh engine
+	crdockUp := func(t *testing.T) {
+		dockerReady(t)
+		q("service", "adopt", "--container", "komari", "--name", "crdock", "--kind", "container")
+	}
+	crdockDown := func(t *testing.T) {
+		q("service", "delete", "crdock")
+		dockerDown(t)
+	}
 	crdropUp := func() {
 		reset("crdrop.service")
 		q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
@@ -426,6 +442,23 @@ func crashCases(t *testing.T) []crashCase {
 			}
 			dockerDown(t)
 		}},
+		// service.start and service.stop of an adopted container (the steps
+		// expect its ID): the container runs exactly when the start
+		// committed, is stopped exactly when the stop committed
+		{api.OpPlanApply, func(t *testing.T) { crdockUp(t); q("service", "stop", "crdock") }, []string{"%raw", "docker-start"},
+			func(t *testing.T, c bool) {
+				if ph := serviceInfo(t, "crdock").Phase; (ph == "running") != c {
+					t.Errorf("crdock %s, committed=%v", ph, c)
+				}
+				crdockDown(t)
+			}},
+		{api.OpPlanApply, crdockUp, []string{"%raw", "docker-stop"},
+			func(t *testing.T, c bool) {
+				if ph := serviceInfo(t, "crdock").Phase; (ph == "stopped") != c {
+					t.Errorf("crdock %s, committed=%v", ph, c)
+				}
+				crdockDown(t)
+			}},
 		{api.OpPlanApply, nil, []string{"sshd", "set", "MaxAuthTries", "%n"},
 			func(t *testing.T, c bool) { must("/usr/sbin/sshd", "-t") }},
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},

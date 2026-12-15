@@ -368,12 +368,21 @@ func (e *env) serviceCmd() *cobra.Command {
 		}}
 	var ap api.ServiceAdoptParams
 	var adoptDry bool
-	adopt := e.yesFlag(&cobra.Command{Use: "adopt UNIT", Short: "take over an external unit (admin): shows what is recorded, then asks", Args: cobra.ExactArgs(1),
+	var adoptContainer string
+	adopt := e.yesFlag(&cobra.Command{Use: "adopt (UNIT | --container NAME)", Short: "take over an external unit or a container (admin): shows what is recorded, then asks", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ap
-			req.Source, req.Ref = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}
+			var what string
+			switch {
+			case (len(a) == 1) == (adoptContainer != ""):
+				return usagef("name exactly one of a unit and --container")
+			case len(a) == 1:
+				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
+			default:
+				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
+			}
 			var r api.ServiceAdoptResult
-			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, fmt.Sprintf("adopt unit %s as %s?", a[0], ap.Name), func(dry bool) {
+			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, fmt.Sprintf("adopt %s as %s?", what, ap.Name), func(dry bool) {
 				fmt.Fprintln(e.out, r.Message)
 				if !dry && r.OpID != "" {
 					fmt.Fprintln(e.out, "op:", r.OpID)
@@ -382,6 +391,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		}})
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
 	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
+	adopt.Flags().StringVar(&adoptContainer, "container", "", "adopt this docker container (by name; again after it was recreated)")
 	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
 	var regUnit, regContainer string

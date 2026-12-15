@@ -26,8 +26,8 @@ const (
 )
 
 // Backend implements spi.Backend, spi.Stats, spi.Watcher, spi.Starter
-// and spi.DockerInventory over the Engine API. Containers are observed
-// only: it acts on none.
+// and spi.DockerInventory over the Engine API. It starts, stops and
+// restarts containers; it never creates, changes or removes one.
 type Backend struct {
 	Socket string // the engine's socket (the daemon configuration's runtimes.docker.socket)
 	// Units tells whether the engine is installed (its units) and starts
@@ -239,7 +239,8 @@ func native(a inspectAnswer) *spi.DockerNative {
 }
 
 // Observe inspects the container by its ID; a container the engine does
-// not know is absent.
+// not know is absent, Replaced by the ID of the container now under its
+// name when there is one (recreated).
 func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, error) {
 	c, err := containerOf(r)
 	if err != nil {
@@ -247,6 +248,9 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 	}
 	a, err := b.inspect(ctx, c.ID)
 	if errors.Is(err, fault.NotFound) {
+		if now, err := b.inspect(ctx, c.Name); err == nil && now.ID != c.ID {
+			return spi.Observation{Replaced: now.ID}, nil
+		}
 		return spi.Observation{}, nil
 	}
 	if err != nil {
@@ -255,25 +259,48 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 	return spi.Observation{Present: true, Native: spi.Native{Docker: native(a)}, RunUser: a.Config.User}, nil
 }
 
-// Observed is the reason no lifecycle action is offered on a container.
-const Observed = "airctl observes containers only; it does not start or stop them yet"
+// Reasons a container action is not offered.
+const (
+	NoReload  = "a container has no reload (a signal is not one)"
+	NoEnable  = "the container's restart policy decides whether the engine starts it; airctl does not change it"
+	NoObject  = "the container does not exist"
+	notStatus = "not while the container is "
+)
 
-// Describe: no lifecycle action (containers are observed only); logs
-// for a container that exists, stats for a running one.
+// actStatuses are the container states each action starts from: start a
+// created or exited container, stop a running, restarting or paused one,
+// restart a running or exited one.
+var actStatuses = map[spi.Action][]string{
+	spi.ActStart:   {"created", "exited"},
+	spi.ActStop:    {"running", "restarting", "paused"},
+	spi.ActRestart: {"running", "exited"},
+}
+
+// Describe: start, stop and restart by the container's state; no reload
+// and no enable/disable (the restart policy is the engine's); logs for a
+// container that exists, stats for a running one.
 func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.Capabilities {
 	yes := spi.Support{OK: true}
 	no := func(why string) spi.Support { return spi.Support{Reason: why} }
-	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{}, Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
-	for _, a := range spi.Actions {
-		c.Ops[a] = no(Observed)
-	}
+	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload), spi.ActEnable: no(NoEnable), spi.ActDisable: no(NoEnable)},
+		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
 	n := o.Native.Docker
-	switch {
-	case !o.Present || n == nil:
-		for k := range c.Read {
-			c.Read[k] = no("the container does not exist")
+	if !o.Present || n == nil {
+		for a := range actStatuses {
+			c.Ops[a] = no(NoObject)
 		}
-	case n.Status != "running":
+		for k := range c.Read {
+			c.Read[k] = no(NoObject)
+		}
+		return c
+	}
+	for a, from := range actStatuses {
+		c.Ops[a] = yes
+		if !slices.Contains(from, n.Status) {
+			c.Ops[a] = no(notStatus + n.Status)
+		}
+	}
+	if n.Status != "running" {
 		c.Read[spi.ReadStats] = no("the container is not running")
 	}
 	return c
@@ -303,9 +330,20 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 	return out, nil
 }
 
-// Act: containers are observed only.
-func (b *Backend) Act(context.Context, spi.Ref, spi.Action) error {
-	return fault.New(fault.Unsupported, Observed)
+// Act starts, stops or restarts the container by its ID (the engine's
+// own stop timeout applies); reload, enable and disable are refused.
+func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
+	c, err := containerOf(r)
+	if err != nil {
+		return err
+	}
+	switch a {
+	case spi.ActStart, spi.ActStop, spi.ActRestart:
+		return b.api().post(ctx, idPath(c.ID, "/"+string(a)))
+	case spi.ActReload:
+		return fault.New(fault.Unsupported, NoReload)
+	}
+	return fault.New(fault.Unsupported, NoEnable)
 }
 
 // statsAnswer is the part of GET /containers/{id}/stats airctl reads.

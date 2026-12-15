@@ -13,13 +13,10 @@ import (
 	"testing"
 	"time"
 
-	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
-	ctlunit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/plan"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 )
@@ -138,30 +135,6 @@ var crashFrames = map[string]crashFrame{
 	"cert-remove":   {api.IntentCertRemove, siteRemoveFrame},
 	"cert-place":    {"", placeFrame},
 	"cert-prune":    {"", pruneFrame},
-	"gateway-register": {api.IntentGatewayRegister, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"})
-	}},
-	"gateway-base": {api.IntentGatewayBase, func(state string) string {
-		return rawPlan(state, "gateway", gatewayBaseStep())
-	}},
-	"gateway-dropin": {api.IntentGatewayDropin, func(state string) string {
-		return rawPlan(state, "gateway", gatewayDropInStep())
-	}},
-	"gateway-stop": {api.IntentGatewayStop, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayStop, Target: "gateway"})
-	}},
-	"gateway-dropin-remove": {api.IntentGatewayDropinRemove, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayDropinRemove, Target: "gateway"})
-	}},
-	"gateway-base-remove": {api.IntentGatewayBaseRemove, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayBaseRemove, Target: "gateway"})
-	}},
-	"gateway-uninstall": {api.IntentGatewayUninstall, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayUninstall, Target: "gateway"})
-	}},
-	"gateway-restart": {api.IntentGatewayRestart, func(state string) string {
-		return rawPlan(state, "gateway", api.Step{Intent: api.IntentGatewayRestart, Target: "gateway"})
-	}},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -252,61 +225,6 @@ const (
 	crdropFile = "/etc/systemd/system/crdrop.service.d/50-airctl.conf"
 	sshdDropIn = "/etc/ssh/sshd_config.d/10-airctl.conf"
 )
-
-// gatewayDropInStep is the gateway.dropin step of gateway install.
-func gatewayDropInStep() api.Step {
-	b, _ := json.Marshal(api.UnitDropin{Content: ctlunit.GatewayDropIn(gwGroup)})
-	return api.Step{Intent: api.IntentGatewayDropin, Target: "gateway", Payload: b}
-}
-
-// The gateway frames' files and the marks their setups leave: a base unit
-// or drop-in carrying the mark is the setup's, not the plan's.
-const (
-	gwBase     = "/etc/systemd/system/" + gwUnit
-	gwDropIn   = "/etc/systemd/system/" + gwUnit + ".d/50-airctl.conf"
-	crashGwTag = "# crash setup\n"
-)
-
-// gatewayBaseStep is the gateway.base step of gateway install: the
-// startup configuration the CTL service renders.
-func gatewayBaseStep() api.Step {
-	b, _ := json.Marshal(api.GatewayBase{Config: string((&ctlcaddy.Runtime{Admin: gwAdmin}).Startup())})
-	return api.Step{Intent: api.IntentGatewayBase, Target: "gateway", Payload: b}
-}
-
-// gatewayRunning installs the gateway (gateway.dropin starts it) and
-// waits until it runs.
-func gatewayRunning(t *testing.T) {
-	t.Helper()
-	gatewayReinstall(t, "")
-	for i := 0; ; i++ {
-		if st, err := units(t).Status(context.Background(), gwUnit); err == nil && st.ActiveState == "active" && exists(gwAdmin) {
-			return
-		}
-		if i == 100 {
-			t.Fatal("the gateway does not run")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// gatewayReinstall puts the installed gateway back (gateway install's
-// plan), then marks file with crashGwTag.
-func gatewayReinstall(t *testing.T, file string) {
-	t.Helper()
-	rawOK(t, rawPlan("setup", "gateway", api.Step{Intent: api.IntentGatewayRegister, Target: "gateway"},
-		gatewayBaseStep(), gatewayDropInStep()))
-	if file == "" {
-		return
-	}
-	cur, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, append(cur, crashGwTag...), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // crashArchive and crashMaxAuth are what the last backup and sshd frames
 // asked for; restartPID is crplan's main process before a restart case.
@@ -668,60 +586,6 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("version file present=%v, committed=%v", c, c)
 			}
 		}},
-		// gateway install's steps: register writes nothing; base and
-		// drop-in replace the marked file exactly when the plan committed
-		// and leave the gateway unit loaded either way; a restart's plan is
-		// its receipt (the restart follows the reply, which a crash never
-		// sent) and the gateway keeps running
-		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-register"}, func(t *testing.T, c bool) {
-			if !strings.Contains(readFile(t, gwBase), "ExecStart="+gwProgram) {
-				t.Error("gateway base unit changed by gateway.register")
-			}
-		}},
-		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, gwBase) }, []string{"%raw", "gateway-base"}, func(t *testing.T, c bool) {
-			if strings.Contains(readFile(t, gwBase), crashGwTag) == c {
-				t.Errorf("gateway base unit %q, committed=%v", readFile(t, gwBase), c)
-			}
-		}},
-		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, gwDropIn) }, []string{"%raw", "gateway-dropin"}, func(t *testing.T, c bool) {
-			if strings.Contains(readFile(t, gwDropIn), crashGwTag) == c {
-				t.Errorf("gateway drop-in %q, committed=%v", readFile(t, gwDropIn), c)
-			}
-			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
-				t.Errorf("%s %+v %v", gwUnit, st, err)
-			}
-		}},
-		// gateway uninstall's steps (the gateway installed and running
-		// first): each one's effect is there exactly when the
-		// plan committed; a rolled back one leaves the gateway as it was.
-		// The restart case after them installs the gateway again.
-		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-stop"}, func(t *testing.T, c bool) {
-			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || (st.ActiveState == "active") == c {
-				t.Errorf("%s %+v %v, committed=%v", gwUnit, st, err, c)
-			}
-		}},
-		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-dropin-remove"}, func(t *testing.T, c bool) {
-			if exists(gwDropIn) == c {
-				t.Errorf("gateway drop-in present=%v, committed=%v", exists(gwDropIn), c)
-			}
-		}},
-		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-base-remove"}, func(t *testing.T, c bool) {
-			if exists(gwBase) == c || exists(gwConfig) == c {
-				t.Errorf("gateway base unit present=%v startup file present=%v, committed=%v", exists(gwBase), exists(gwConfig), c)
-			}
-		}},
-		// the receipt plan of an uninstall changes nothing: the gateway
-		// stays whole either way (the uninstall follows the reply, which
-		// a crash never sent; TestCR_CrashAfterReceipt covers the crash
-		// after it)
-		{api.OpPlanApply, gatewayRunning, []string{"%raw", "gateway-uninstall"}, func(t *testing.T, c bool) {
-			gatewayWhole(t)
-		}},
-		{api.OpPlanApply, func(t *testing.T) { gatewayReinstall(t, "") }, []string{"%raw", "gateway-restart"}, func(t *testing.T, c bool) {
-			if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.LoadState != "loaded" {
-				t.Errorf("%s %+v %v", gwUnit, st, err)
-			}
-		}},
 		// remote certificates: the record holds the new certificate (or
 		// the revocation) exactly when the plan committed
 		{api.OpPlanApply, func(t *testing.T) { ensureCrashRemote() }, []string{"%raw", "linkca-issue"}, func(t *testing.T, c bool) {
@@ -743,24 +607,9 @@ func crashCases(t *testing.T) []crashCase {
 	}
 }
 
-// gatewayWhole checks the gateway is installed and running: base unit,
-// startup file and drop-in in place, the unit active.
-func gatewayWhole(t *testing.T) {
-	t.Helper()
-	for _, f := range []string{gwBase, gwConfig, gwDropIn} {
-		if !exists(f) {
-			t.Errorf("%s missing", f)
-		}
-	}
-	if st, err := units(t).Status(context.Background(), gwUnit); err != nil || st.ActiveState != "active" {
-		t.Errorf("%s %+v %v", gwUnit, st, err)
-	}
-}
-
-// TestCR_CrashAfterReceipt: the daemon dies after the receipt of a
-// gateway uninstall or restart or of a CTL service restart is out and
-// before the work runs. Recovery settles the open work: the gateway is
-// whole, a restarted unit kept its main process, the failure event names the receipt's operation and the
+// TestCR_CrashAfterReceipt: the daemon dies after the receipt of a CTL
+// service restart (or master key rotation) is out and before the work
+// runs. Recovery settles the open work: the unit kept its main process, the failure event names the receipt's operation and the
 // administrators get one notification saying the daemon stopped before
 // carrying it out; another daemon start reports nothing again.
 func TestCR_CrashAfterReceipt(t *testing.T) {
@@ -774,13 +623,10 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 		failed     string
 		body       string
 	}{
-		{"gateway-uninstall", "adm1", []string{"gateway", "uninstall"}, api.OpPlanApply, gwUnit, api.EventGatewayUninstallFailed, "stopped before carrying it out; nothing was changed"},
-		{"gateway-restart", "adm1", []string{"gateway", "restart"}, api.OpPlanApply, gwUnit, api.EventGatewayRestartFailed, "stopped before carrying it out; nothing was changed"},
 		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, api.EventCTLRestartFailed, "stopped before carrying it out; nothing was changed"},
 		{"ctl-rekey", "root", []string{"system", "ctl", "rekey"}, api.OpSystemCTLRekey, ctlServiceUnit, api.EventCTLRestartFailed, "the master key rotation is not finished, it completes only once " + ctlServiceUnit + " restarts (restart it with airctl system ctl restart)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			gatewayRunning(t)
 			before := mainPID(t, c.unit)
 			if err := os.WriteFile(crashFile, []byte(string(c.op)+":"+module.AfterReceipt), 0o644); err != nil {
 				t.Fatal(err)
@@ -824,11 +670,6 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 			if h := decode[api.HealthResult](t, ok(t, "adm1", "health")); h.Unfinished != 0 || h.AuditChain != "ok" {
 				t.Fatalf("%+v", h)
 			}
-			var n int
-			if err := db(t).QueryRow("SELECT count(*) FROM operations WHERE idem_key=?", plan.WorkKey(r.OpID)).Scan(&n); err != nil || n != 0 {
-				t.Fatalf("work plans after the crash: %d %v", n, err)
-			}
-			gatewayWhole(t)
 			if pid := mainPID(t, c.unit); pid != before {
 				t.Errorf("%s main pid %d, was %d", c.unit, pid, before)
 			}

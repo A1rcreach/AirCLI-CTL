@@ -281,9 +281,6 @@ var Ops = map[Op]Spec{
 	OpGatewaySiteDelete: {New: p[NameParams]()},
 	OpGatewayApply:      {New: p[Empty]()},
 	OpGatewayStatus:     {New: p[Empty]()},
-	OpGatewayRestart:    {New: p[Empty]()},
-	OpGatewayUninstall:  {New: p[Empty]()},
-	OpGatewayInstall:    {New: p[Empty]()},
 
 	OpSystemCTLRestart:      {New: p[Empty](), Confirm: ConfirmHold},
 	OpSystemCTLRekey:        {New: p[Empty](), Confirm: ConfirmHold},
@@ -976,13 +973,8 @@ type StateHostResult struct {
 	// KeyMode is the key secret files are encrypted with ("host").
 	KeyMode string `json:"key_mode"`
 	// Units are the units of airctl's own services the daemon is
-	// configured with, by name ("ctl", "gateway"); a missing name is not
-	// configured.
+	// configured with, by name ("ctl"); a missing name is not configured.
 	Units map[string]string `json:"units"`
-	// GatewayGroup is the group the gateway runs with (its drop-in's
-	// Group=), whose members reach its management socket ("" when the
-	// gateway is not configured).
-	GatewayGroup string `json:"gateway_group,omitempty"`
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`

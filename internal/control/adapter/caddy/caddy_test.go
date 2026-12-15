@@ -18,12 +18,12 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\nhttps://ctl.example.org {\n" +
+	want := "\nhttps://ctl.example.org {\n\tbind fd/4 fd/5\n" +
 		"\ttls airctl-cert ctl\n" +
 		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
 		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
 		// port 80: the ACME challenge prefix alone reaches the CTL service
-		"\nhttp://ctl.example.org {\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
+		"\nhttp://ctl.example.org {\n\tbind fd/3\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
 		"\thandle {\n\t\tredir https://{host}{uri} permanent\n\t}\n}\n"
 	if string(out) != want {
 		t.Fatalf("render:\n%s\nwant:\n%s", out, want)
@@ -56,7 +56,7 @@ func TestRenderSiteWithoutCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\nhttp://new.example.org, http://www.example.org {\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
+	want := "\nhttp://new.example.org, http://www.example.org {\n\tbind fd/3\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
 		"\thandle {\n\t\trespond \"no certificate for this site yet\" 503\n\t}\n}\n"
 	if !strings.HasPrefix(string(out), want) {
 		t.Fatalf("render:\n%s\nwant prefix:\n%s", out, want)

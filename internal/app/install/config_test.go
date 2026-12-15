@@ -97,58 +97,54 @@ func TestWebSection(t *testing.T) {
 	}
 }
 
-func TestGatewaySection(t *testing.T) {
-	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
-"sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
-"apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","gateway":`
-	ok := `{"config":"/etc/gw/startup","program":"/usr/bin/gw","args":["run","--config","/etc/gw/startup"],"runtime_dir":"airctl-gateway","user":"gw","unit":"gw.service"}`
-	if _, err := ParseConfig([]byte(full + ok + "}")); err != nil {
-		t.Fatalf("valid gateway section refused: %v", err)
+// web.gateway_listen names the two addresses the gateway socket units
+// bind (host:port each, two different ones).
+func TestGatewayListen(t *testing.T) {
+	full := strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"},"gateway_listen":`
+	ok := `{"http":"0.0.0.0:80","https":"0.0.0.0:443"}`
+	c, err := ParseConfig([]byte(full + ok + "}}"))
+	if err != nil || c.Web.GatewayListen.HTTP != "0.0.0.0:80" || c.Web.GatewayListen.HTTPS != "0.0.0.0:443" {
+		t.Fatalf("valid gateway_listen: %+v %v", c.Web, err)
 	}
-	c, err := ParseConfig([]byte(full + strings.Replace(ok, `,"unit":"gw.service"`, "", 1) + "}"))
-	if err != nil || c.Gateway.Unit != "airctl-gateway.service" || c.Gateway.Group != "airctl-gateway" {
-		t.Fatalf("gateway defaults: %v %v", c.Gateway, err)
-	}
-	for name, g := range map[string]string{
-		"console socket (the CTL service's)":    strings.Replace(ok, "}", `,"console_socket":"/run/airctl-ctl/http.sock"}`, 1),
-		"management socket (the CTL service's)": strings.Replace(ok, "}", `,"admin_socket":"/run/gw/admin.sock"}`, 1),
-		"no program":                            strings.Replace(ok, `"program":"/usr/bin/gw",`, "", 1),
-		"no user":                               strings.Replace(ok, `"user":"gw",`, "", 1),
-		"no runtime directory":                  strings.Replace(ok, `"runtime_dir":"airctl-gateway",`, "", 1),
-		"runtime directory path":                strings.Replace(ok, `"airctl-gateway"`, `"/run/x"`, 1),
-		"argument with a blank":                 strings.Replace(ok, `"run",`, `"run x",`, 1),
-		"empty argument":                        strings.Replace(ok, `"run",`, `"",`, 1),
-		"group root":                            strings.Replace(ok, "}", `,"group":"root"}`, 1),
-		"group ops":                             strings.Replace(ok, "}", `,"group":"ops"}`, 1),
-		"unknown field":                         strings.Replace(ok, "{", `{"proxy":"/usr/bin/gw",`, 1),
+	for name, l := range map[string]string{
+		"no https":     `{"http":"0.0.0.0:80"}`,
+		"same address": `{"http":"0.0.0.0:80","https":"0.0.0.0:80"}`,
+		"no port":      `{"http":"0.0.0.0","https":"0.0.0.0:443"}`,
+		"port zero":    `{"http":"0.0.0.0:0","https":"0.0.0.0:443"}`,
+		"newline": `{"http":"0.0.0.0:80
+ExecStart=/bin/x","https":"0.0.0.0:443"}`,
+		"unknown field": `{"http":"0.0.0.0:80","https":"0.0.0.0:443","admin":"/run/x"}`,
 	} {
-		if _, err := ParseConfig([]byte(full + g + "}")); err == nil {
+		if _, err := ParseConfig([]byte(full + l + "}}")); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 }
 
 // placement.root is one tmpfs directory /run/<dir>/<name>; the placed
-// files belong to placement.user, never root or ops.
+// files belong to the CTL service's account, so the section needs web.
 func TestPlacementSection(t *testing.T) {
-	full := strings.TrimSuffix(validConfig, "}") + `,"placement":`
-	ok := `{"root":"/run/airctl-gateway/certs","user":"gw"}`
+	web := `,"web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
+	full := strings.TrimSuffix(validConfig, "}") + web + `,"placement":`
+	ok := `{"root":"/run/airctl-ctl/certs"}`
 	c, err := ParseConfig([]byte(full + ok + "}"))
-	if err != nil || c.Placement.Root != "/run/airctl-gateway/certs" || c.Placement.User != "gw" {
+	if err != nil || c.Placement.Root != "/run/airctl-ctl/certs" {
 		t.Fatalf("valid placement section: %+v %v", c.Placement, err)
 	}
 	for name, p := range map[string]string{
-		"outside /run":   strings.Replace(ok, "/run/airctl-gateway/certs", "/etc/certs/x", 1),
-		"too shallow":    strings.Replace(ok, "/run/airctl-gateway/certs", "/run/certs", 1),
-		"too deep":       strings.Replace(ok, "/run/airctl-gateway/certs", "/run/a/b/certs", 1),
-		"not normalized": strings.Replace(ok, "/run/airctl-gateway/certs", "/run/airctl-gateway/../certs", 1),
-		"root user":      strings.Replace(ok, `"gw"`, `"root"`, 1),
-		"ops user":       strings.Replace(ok, `"gw"`, `"ops"`, 1),
-		"owner mode":     strings.Replace(ok, "}", `,"mode":"0644"}`, 1),
+		"outside /run":   strings.Replace(ok, "/run/airctl-ctl/certs", "/etc/certs/x", 1),
+		"too shallow":    strings.Replace(ok, "/run/airctl-ctl/certs", "/run/certs", 1),
+		"too deep":       strings.Replace(ok, "/run/airctl-ctl/certs", "/run/a/b/certs", 1),
+		"not normalized": strings.Replace(ok, "/run/airctl-ctl/certs", "/run/airctl-ctl/../certs", 1),
+		"user (gone)":    strings.Replace(ok, "}", `,"user":"gw"}`, 1),
 	} {
 		if _, err := ParseConfig([]byte(full + p + "}")); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	noWeb := strings.TrimSuffix(validConfig, "}") + `,"placement":` + ok + "}"
+	if _, err := ParseConfig([]byte(noWeb)); err == nil {
+		t.Error("placement without web: accepted")
 	}
 }
 

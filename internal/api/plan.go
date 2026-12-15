@@ -51,26 +51,11 @@ const (
 	IntentSecretRemove     Intent = "secret.version.remove"
 	IntentCredSeal         Intent = "cred.seal"
 	IntentSshdFragment     Intent = "sshd.fragment.apply"
-	IntentGatewayRegister  Intent = "gateway.register"
-	IntentGatewayBase      Intent = "gateway.base"
-	IntentGatewayDropin    Intent = "gateway.dropin"
-	IntentGatewayRestart   Intent = "gateway.restart"
-	// IntentGatewayUninstall is the receipt-first uninstall: its plan
-	// (alone) commits as the receipt; after the reply the daemon runs the
-	// steps below as one journaled plan, rolled back whole on failure.
-	IntentGatewayUninstall Intent = "gateway.uninstall"
-	// gateway uninstall, in this order (the reverse of install): the
-	// unit stopped and disabled (its runtime directory, with the placed
-	// certificates, goes with it), the drop-in, the base unit and the
-	// startup file
-	IntentGatewayStop         Intent = "gateway.stop"
-	IntentGatewayDropinRemove Intent = "gateway.dropin.remove"
-	IntentGatewayBaseRemove   Intent = "gateway.base.remove"
-	IntentLinkCAIssue         Intent = "linkca.issue"
-	IntentLinkCARevoke        Intent = "linkca.revoke"
-	IntentCertKeyImport       Intent = "cert.key.import"
-	IntentCertInstall         Intent = "cert.install"
-	IntentCertRemove          Intent = "cert.remove"
+	IntentLinkCAIssue      Intent = "linkca.issue"
+	IntentLinkCARevoke     Intent = "linkca.revoke"
+	IntentCertKeyImport    Intent = "cert.key.import"
+	IntentCertInstall      Intent = "cert.install"
+	IntentCertRemove       Intent = "cert.remove"
 )
 
 // Intents are the intents a plan may hold, in the order of the list in
@@ -79,8 +64,7 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
-	IntentGatewayRegister, IntentGatewayBase, IntentGatewayDropin, IntentGatewayRestart,
-	IntentGatewayUninstall, IntentGatewayStop, IntentGatewayDropinRemove, IntentGatewayBaseRemove, IntentLinkCAIssue, IntentLinkCARevoke,
+	IntentLinkCAIssue, IntentLinkCARevoke,
 	IntentCertKeyImport, IntentCertInstall, IntentCertRemove}
 
 // MaxPlanSteps bounds a plan.
@@ -284,16 +268,6 @@ type ServiceBackup struct {
 // service rendered.
 type SshdFragment struct {
 	Content string `json:"content"`
-}
-
-// GatewayMaxConfig bounds the startup configuration of gateway.base.
-const GatewayMaxConfig = 64 << 10
-
-// GatewayBase is the payload of gateway.base: the file the gateway starts
-// from, as the CTL service rendered it. The daemon writes it to the path
-// of its configuration (gateway.config) and does not read it.
-type GatewayBase struct {
-	Config string `json:"config"`
 }
 
 // HostUser is the payload of host.user.ensure (target: the user): a user

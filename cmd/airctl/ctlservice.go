@@ -52,7 +52,11 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			defer db.Close()
 			daemon := &ctlserver.Daemon{Link: link}
-			ctl, promote, err := assembleControl(ctx, cfg, db, cur, next, daemon, log)
+			gw, err := openGateway(cfg, daemon)
+			if err != nil {
+				return err
+			}
+			ctl, promote, err := assembleControl(ctx, cfg, db, cur, next, daemon, gw, log)
 			if err != nil {
 				return err
 			}
@@ -84,6 +88,10 @@ func ctlServiceCmd() *cobra.Command {
 			go ctl.Feed.Run(ctx)
 			go ctl.Reconcile.Run(ctx)
 			go ctl.Gateway.Run(ctx)
+			if gw != nil {
+				gw.process.sup.Observer = ctl.Gateway
+				go gw.process.sup.Run(ctx)
+			}
 			go ctl.Notify.Run(ctx)
 			go ctl.Cert.Run(ctx)
 			go ctl.Redeliveries.Run(ctx)

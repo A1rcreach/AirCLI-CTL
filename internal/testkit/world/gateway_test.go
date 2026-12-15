@@ -42,27 +42,24 @@ func TestGatewaySites(t *testing.T) {
 	}
 }
 
-// apply needs the installed, running gateway; install writes the startup
-// configuration the CTL service renders (the management socket, no
-// site) and starts the gateway; apply loads the sites through the
-// management socket and records them as what last passed.
+// apply needs a ready generation of the gateway's process: it loads the
+// sites through that generation's management socket and records them as
+// what last passed; with no generation running it is refused (the
+// supervisor restarts it by itself).
 func TestGatewayApply(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	if err := w.As("bob", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob applied: %v", err)
 	}
-	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeNotInstalled {
-		t.Fatalf("apply before install: %v", err)
+	if start := w.caddyConfig(t); strings.Contains(start, "reverse_proxy") || !strings.Contains(start, "admin unix/") {
+		t.Fatalf("a new generation runs more than its startup configuration:\n%s", start)
 	}
-	if err := w.As("bob", api.OpGatewayInstall, api.Empty{}, nil); Code(err) != api.CodeDenied {
-		t.Fatalf("bob installed: %v", err)
+	w.Gateway.Crash("exited 1")
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
+		t.Fatalf("apply without a running generation: %v", err)
 	}
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
-	start, fi, err := w.Files.ReadFile(GatewayConfig, 1<<20)
-	if err != nil || strings.Contains(string(start), "reverse_proxy") || !strings.Contains(string(start), "admin unix/") || fi.UID != GatewayUID || fi.Mode != 0o640 {
-		t.Fatalf("startup file %o uid %d %v (the global block only):\n%s", fi.Mode, fi.UID, err, start)
-	}
+	w.Gateway.Start()
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	if !strings.Contains(w.caddyConfig(t), "reverse_proxy unix/"+ConsoleSocket) {
 		t.Fatalf("caddy runs:\n%s", w.caddyConfig(t))
@@ -73,10 +70,43 @@ func TestGatewayApply(t *testing.T) {
 	}
 }
 
+// The supervisor's reports: a ready generation is gateway.process_started,
+// an ended one gateway.process_exited with a notification to the
+// administrators; status shows the process as the supervisor sees it.
+func TestGatewayProcessReports(t *testing.T) {
+	w := New(t)
+	if n := w.ctlEvents(t, api.EventGatewayProcessStarted); n != 1 {
+		t.Fatalf("%d process_started events for the first generation", n)
+	}
+	w.Gateway.Crash("signal: killed")
+	if n := w.ctlEvents(t, api.EventGatewayProcessExited); n != 1 {
+		t.Fatalf("%d process_exited events", n)
+	}
+	var st api.GatewayStatusResult
+	w.Must("alice", api.OpGatewayStatus, api.Empty{}, &st)
+	if st.Phase != "backoff" || st.PID != 0 || st.LastExit != "signal: killed" {
+		t.Fatalf("status after the crash %+v", st)
+	}
+	var inbox api.NotifyListResult
+	w.Must("alice", api.OpNotifyList, api.NotifyListParams{}, &inbox)
+	found := false
+	for _, n := range inbox.Notifications {
+		found = found || strings.Contains(n.Title, "gateway process ended")
+	}
+	if !found {
+		t.Fatalf("no notification of the ended process: %+v", inbox.Notifications)
+	}
+	w.Gateway.Start()
+	w.Must("alice", api.OpGatewayStatus, api.Empty{}, &st)
+	if st.Phase != "running" || st.Generation != 2 || st.Restarts != 1 {
+		t.Fatalf("status after the restart %+v", st)
+	}
+}
+
 // caddyConfig is the configuration fakecaddy runs.
 func (w *World) caddyConfig(t *testing.T) string {
 	t.Helper()
-	running, err := fakecaddy.Running(w.Caddy.Socket)
+	running, err := fakecaddy.Running(w.Gateway.Admin().Socket)
 	if err != nil {
 		t.Fatal(err)
 	}

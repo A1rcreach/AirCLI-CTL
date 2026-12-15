@@ -11,7 +11,6 @@ const (
 	KindBaseUnit     Kind = "base-unit"
 	KindCredFile     Kind = "cred-file"
 	KindCertFile     Kind = "cert-file"
-	KindProxyConfig  Kind = "proxy-config"
 	KindSshdFragment Kind = "sshd-fragment"
 	KindHostUser     Kind = "host-user"
 	KindHostGroup    Kind = "host-group"

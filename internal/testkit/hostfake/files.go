@@ -232,20 +232,6 @@ func (f *Files) AssertSealedChain(abs string) error {
 	return nil
 }
 
-// Lstat reports an entry; a symlink is the file Symlink wrote.
-func (f *Files) Lstat(abs string) (spi.PathEntry, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.M[abs]
-	if !ok {
-		return spi.PathEntry{}, notExist(abs)
-	}
-	if t, ok := strings.CutPrefix(string(e.data), "symlink:"); ok && !e.info.IsDir {
-		return spi.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Link: t}, nil
-	}
-	return spi.PathEntry{UID: e.info.UID, Mode: e.info.Mode, Dir: e.info.IsDir, Regular: !e.info.IsDir}, nil
-}
-
 // AssertSealedTree fails for paths in Unsealed.
 func (f *Files) AssertSealedTree(abs string) error { return f.AssertSealedChain(abs) }
 

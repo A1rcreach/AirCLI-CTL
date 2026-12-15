@@ -83,12 +83,6 @@ func Files(t *testing.T, f spi.Files, root string, o Owner) {
 	}
 	link := path.Join(dir, "l")
 	must(t, "Symlink", f.Symlink("/nowhere/target", link))
-	if e, err := f.Lstat(link); err != nil || e.Link != "/nowhere/target" || e.Regular || e.Dir {
-		t.Fatalf("Lstat link: %+v %v", e, err)
-	}
-	if e, err := f.Lstat(moved); err != nil || !e.Regular || e.Mode&0o777 != 0o640 {
-		t.Fatalf("Lstat file: %+v %v", e, err)
-	}
 	if _, _, err := f.ReadFile(path.Join(dir, "missing"), 1<<10); err == nil {
 		t.Fatal("ReadFile of a missing file succeeded")
 	}

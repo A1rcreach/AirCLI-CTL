@@ -78,8 +78,8 @@ type CertKeygenResult struct {
 // key, which the daemon keeps sealed and opens itself, to a target under
 // the daemon's placement root (placement.root): <target>.crt and
 // <target>.key, each written as .tmp, synced and renamed into place. The
-// owner and the modes are the daemon's (placement.user; 0700 / 0600),
-// never the caller's. Only the CTL service calls it.
+// owner (the CTL service's account, web.delegate_user) and the modes
+// (0700 / 0600) are the daemon's, never the caller's. Only the CTL service calls it.
 const OpSystemCertPlace Op = "system.cert.place"
 
 // OpSystemCertPrune removes every placed file under the placement root

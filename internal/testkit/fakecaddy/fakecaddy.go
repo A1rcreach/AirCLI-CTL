@@ -1,7 +1,9 @@
 // Package fakecaddy is a stand-in for the caddy program in tests: the
-// harness points gateway.program at the airctl-fakecaddy binary built
-// from cmd/airctl-fakecaddy, and the base unit runs it like caddy
-// ("run --config FILE --adapter caddyfile"). It serves Caddy's admin API
+// harness points the CTL service's gateway.program at the
+// airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the CTL
+// service runs it like caddy, as its sandboxed child ("run --config FILE
+// --adapter caddyfile", the listeners inherited as descriptors 3, 4 and
+// 5). It serves Caddy's admin API
 // on the unix socket the configuration's admin directive names:
 //
 //   - POST /adapt refuses a Caddyfile containing "invalid-directive" and
@@ -10,8 +12,10 @@
 //     whose "tls CRT KEY" lines name files it cannot read as a key pair
 //     (500, the running configuration unchanged), and otherwise makes it
 //     the running configuration; the https:// sites with such a line are
-//     then served over TLS on Options.TLSAddr with that certificate, by
-//     SNI (Run: TLSAddr, the gateway account cannot bind 443);
+//     then served over TLS with that certificate, by SNI, on every
+//     listener their "bind fd/N" line names (Run: the descriptors the CTL
+//     service passes, as caddy does with network "fd"), and the http://
+//     blocks' listeners answer plain HTTP;
 //   - GET /config/ answers the running configuration, adapted.
 //
 // The adapted form of a Caddyfile is {"@caddyfile": text}: a test compares
@@ -29,21 +33,27 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// TLSAddr is where the stand-in Run starts serves its sites' TLS.
-const TLSAddr = "127.0.0.1:18443"
+// TLSAddr and HTTPAddr are the harness's public listeners (the https
+// and http sockets systemd passes the CTL service, which hands them to
+// the gateway).
+const (
+	TLSAddr  = "127.0.0.1:18443"
+	HTTPAddr = "127.0.0.1:18080"
+)
 
-// Options are a stand-in's file reader and TLS address.
+// Options are a stand-in's file reader and listeners.
 type Options struct {
 	// ReadFile reads the files a tls line names (nil: os.ReadFile).
 	ReadFile func(path string) ([]byte, error)
-	// TLSAddr is the TLS listen address ("" = certificates are checked
-	// at load but not served).
-	TLSAddr string
+	// Listener is the listener of a "bind fd/N" line (nil: certificates
+	// are checked at load but nothing is served).
+	Listener func(fd int) (net.Listener, error)
 }
 
 // LoadRefusedHost makes a load fail (a configuration Caddy cannot run).
@@ -79,8 +89,7 @@ type Admin struct {
 	done    chan error
 	opt     Options
 	certs   map[string]*tls.Certificate // SNI host → certificate of the running configuration
-	tlsLn   net.Listener
-	tlsSrv  *http.Server
+	served  map[int]*http.Server        // descriptor → its server
 }
 
 // Serve serves the admin API on socket, running initial, until Close.
@@ -90,7 +99,7 @@ func Serve(socket, initial string, opt Options) (*Admin, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(socket, 0o660); err != nil {
+	if err := os.Chmod(socket, 0o600); err != nil {
 		l.Close()
 		return nil, err
 	}
@@ -121,22 +130,11 @@ func (a *Admin) Reset(conf string) {
 // Close stops serving.
 func (a *Admin) Close() error {
 	a.mu.Lock()
-	if a.tlsSrv != nil {
-		_ = a.tlsSrv.Close()
+	for _, srv := range a.served {
+		_ = srv.Close()
 	}
 	a.mu.Unlock()
 	return a.srv.Close()
-}
-
-// ServedTLS is the address the sites' TLS is served on ("" before a
-// load with certificates or without Options.TLSAddr).
-func (a *Admin) ServedTLS() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.tlsLn == nil {
-		return ""
-	}
-	return a.tlsLn.Addr().String()
 }
 
 // siteCerts reads the key pair of every "tls CRT KEY" line of conf, by
@@ -178,11 +176,42 @@ func (a *Admin) siteCerts(conf string) (map[string]*tls.Certificate, error) {
 	return out, nil
 }
 
-// serveTLS starts the TLS listener once (call with a.mu held).
-func (a *Admin) serveTLS() error {
-	if a.opt.TLSAddr == "" || a.tlsLn != nil || len(a.certs) == 0 {
+// binds are the descriptors of the "bind fd/N" lines of conf, the https
+// blocks' and the http blocks'.
+func binds(conf string) (tlsFDs, plainFDs []int) {
+	https := false
+	for _, l := range strings.Split(conf, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasSuffix(t, "{") && !strings.HasPrefix(l, "\t") {
+			https = strings.HasPrefix(t, "https://")
+			continue
+		}
+		f := strings.Fields(t)
+		if len(f) < 2 || f[0] != "bind" {
+			continue
+		}
+		for _, a := range f[1:] {
+			n, err := strconv.Atoi(strings.TrimPrefix(a, "fd/"))
+			if err != nil || !strings.HasPrefix(a, "fd/") {
+				continue
+			}
+			if https {
+				tlsFDs = append(tlsFDs, n)
+			} else {
+				plainFDs = append(plainFDs, n)
+			}
+		}
+	}
+	return tlsFDs, plainFDs
+}
+
+// serve starts serving every listener conf binds that is not served yet
+// (call with a.mu held).
+func (a *Admin) serve(conf string) error {
+	if a.opt.Listener == nil {
 		return nil
 	}
+	tlsFDs, plainFDs := binds(conf)
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -191,16 +220,52 @@ func (a *Admin) serveTLS() error {
 		}
 		return nil, fmt.Errorf("no site for %q", h.ServerName)
 	}}
-	l, err := tls.Listen("tcp", a.opt.TLSAddr, cfg)
-	if err != nil {
-		return err
+	start := func(fd int, secure bool) error {
+		if a.served[fd] != nil {
+			return nil
+		}
+		l, err := a.opt.Listener(fd)
+		if err != nil {
+			return err
+		}
+		if secure {
+			l = tls.NewListener(l, cfg)
+		}
+		srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !secure {
+				http.Error(w, "fakecaddy http "+r.Host, http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = io.WriteString(w, "fakecaddy "+r.Host)
+		})}
+		if a.served == nil {
+			a.served = map[int]*http.Server{}
+		}
+		a.served[fd] = srv
+		go func() { _ = srv.Serve(l) }()
+		return nil
 	}
-	a.tlsLn = l
-	a.tlsSrv = &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "fakecaddy "+r.Host)
-	})}
-	go func() { _ = a.tlsSrv.Serve(l) }()
+	for _, fd := range tlsFDs {
+		if err := start(fd, true); err != nil {
+			return err
+		}
+	}
+	for _, fd := range plainFDs {
+		if err := start(fd, false); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// inherited is the listener of an inherited descriptor (Run).
+func inherited(fd int) (net.Listener, error) {
+	f := os.NewFile(uintptr(fd), "fd/"+strconv.Itoa(fd))
+	if f == nil {
+		return nil, fmt.Errorf("descriptor %d is not open", fd)
+	}
+	defer f.Close()
+	return net.FileListener(f)
 }
 
 // Run starts like caddy run with the Caddyfile at config and serves its
@@ -214,31 +279,11 @@ func Run(config string) error {
 	if sock == "" {
 		return errors.New("the configuration names no admin unix socket")
 	}
-	a, err := Serve(sock, string(b), Options{TLSAddr: TLSAddr})
+	a, err := Serve(sock, string(b), Options{Listener: inherited})
 	if err != nil {
-		return err
-	}
-	if err := notifyReady(); err != nil {
 		return err
 	}
 	return <-a.done
-}
-
-// notifyReady tells systemd the admin endpoint listens with the
-// configuration loaded (sd_notify READY=1, as caddy run does under
-// Type=notify); without NOTIFY_SOCKET it does nothing.
-func notifyReady() error {
-	addr := os.Getenv("NOTIFY_SOCKET")
-	if addr == "" {
-		return nil
-	}
-	c, err := net.Dial("unixgram", addr)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	_, err = c.Write([]byte("READY=1"))
-	return err
 }
 
 // client talks HTTP to the admin API on socket.
@@ -298,7 +343,7 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer a.mu.Unlock()
 		a.current, a.certs = string(b), certs
 		a.loads++
-		if err := a.serveTLS(); err != nil {
+		if err := a.serve(a.current); err != nil {
 			http.Error(w, "loading new config: "+err.Error(), http.StatusInternalServerError)
 		}
 	default:

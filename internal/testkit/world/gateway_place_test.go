@@ -40,25 +40,24 @@ func webSite() api.GatewaySiteSetParams {
 	return api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "web", Hosts: []string{"web.example.org"}, Cert: "web", Routes: []api.GatewayRoute{consoleRoute}}}
 }
 
-// withCertSite installs the gateway, imports certificate web and applies
+// withCertSite imports certificate web and applies
 // a site using it.
 func withCertSite(t *testing.T, w *World) {
 	t.Helper()
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 }
 
 // A site with a certificate: apply has the daemon place its chain and
-// key under the placement root (0700, files 0600, the gateway account's;
+// key under the placement root (0700, files 0600, the CTL service's
+// account, whose gateway child reads them;
 // the key the one imported) and only then loads; the configuration names
 // the placed files, the health check saw the placed leaf. A replaced
 // certificate is a new target, written before the load; the old files go
 // after it, and the placement before is recorded as previous.
 func TestGatewayPlacesCertificates(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	k := importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
@@ -70,7 +69,7 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 	di, _ := w.Files.Stat(PlacementRoot)
 	key, ki, _ := w.Files.ReadFile(base+".key", 1<<20)
 	_, ci, _ := w.Files.ReadFile(base+".crt", 1<<20)
-	if di.Mode != 0o700 || di.UID != GatewayUID || ki.Mode != 0o600 || ki.UID != GatewayUID || ci.Mode != 0o600 || ci.UID != GatewayUID {
+	if di.Mode != 0o700 || di.UID != w.ctl.UID || ki.Mode != 0o600 || ki.UID != w.ctl.UID || ci.Mode != 0o600 || ci.UID != w.ctl.UID {
 		t.Fatalf("modes dir %o/%d key %o/%d crt %o/%d", di.Mode, di.UID, ki.Mode, ki.UID, ci.Mode, ci.UID)
 	}
 	b, _ := pem.Decode(key)
@@ -107,10 +106,9 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 // passed stay.
 func TestGatewayApplyNeedsEveryCertificate(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpGatewayInstall, api.Empty{}, nil)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
-	before, loads := w.caddyConfig(t), w.Caddy.Loads()
+	before, loads := w.caddyConfig(t), w.Gateway.Admin().Loads()
 	importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
 	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error { return tx.DeleteCert("web") }); err != nil {
@@ -119,8 +117,8 @@ func TestGatewayApplyNeedsEveryCertificate(t *testing.T) {
 	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil {
 		t.Fatal("a site whose certificate is gone applied")
 	}
-	if l := placedFiles(t, w); len(l) != 0 || w.Caddy.Loads() != loads || w.caddyConfig(t) != before {
-		t.Fatalf("placed %v, %d loads, caddy runs:\n%s", l, w.Caddy.Loads()-loads, w.caddyConfig(t))
+	if l := placedFiles(t, w); len(l) != 0 || w.Gateway.Admin().Loads() != loads || w.caddyConfig(t) != before {
+		t.Fatalf("placed %v, %d loads, caddy runs:\n%s", l, w.Gateway.Admin().Loads()-loads, w.caddyConfig(t))
 	}
 }
 
@@ -158,7 +156,7 @@ func TestGatewayLoadFailureRollsBack(t *testing.T) {
 func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
 	w := New(t)
 	withCertSite(t, w)
-	loads := w.Caddy.Loads()
+	loads := w.Gateway.Admin().Loads()
 	leak := webSite()
 	leak.Site.Name, leak.Site.Hosts = "leak", []string{"leak.example.org"}
 	leak.Site.Routes = []api.GatewayRoute{{Path: "/", Upstream: "unix:" + PlacementRoot + "/x.sock"}}
@@ -166,8 +164,8 @@ func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
 	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil {
 		t.Fatalf("an upstream under the placement root applied: %s", w.caddyConfig(t))
 	}
-	if w.Caddy.Loads() != loads+1 { // the rollback's load only
-		t.Fatalf("%d loads", w.Caddy.Loads()-loads)
+	if w.Gateway.Admin().Loads() != loads+1 { // the rollback's load only
+		t.Fatalf("%d loads", w.Gateway.Admin().Loads()-loads)
 	}
 }
 

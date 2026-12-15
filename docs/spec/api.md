@@ -104,13 +104,10 @@
 | `cert.renew` | link-only | 写 | `{name}` |
 | `cert.show` | public-read |  | `{name}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
-| `gateway.install` | admin-only | 写 | `{}` |
-| `gateway.restart` | admin-only | 写 | `{}` |
 | `gateway.site.delete` | admin-only | 写 | `{name}` |
 | `gateway.site.list` | public-read |  | `{}` |
 | `gateway.site.set` | admin-only | 写 | `{site}` |
 | `gateway.status` | public-read |  | `{}` |
-| `gateway.uninstall` | admin-only | 写 | `{}` |
 | `group.add_member` | admin-only | 写 | `{group, user}` |
 | `group.create` | admin-only | 写 | `{name}` |
 | `group.delete` | admin-only | 写 | `{name}` |
@@ -231,7 +228,6 @@
 | `AIR-UNSUPPORTED` | 后端不支持该动作（如 nohup 后端只观测） | 1 |
 | `AIR-UNAVAILABLE` | CTL 服务连不上守护进程（Web 返回 503） | 6 |
 | `AIR-INTERRUPTED` | 请求执行中 CTL 服务停止；重启后补写的审计结果用它（plan 已回滚或没送到守护进程），客户端不会收到（Web 若收到按 500） | 1 |
-| `AIR-NOT-INSTALLED` | 请求作用的对象还没安装（如 `gateway install` 之前的 `gateway apply`） | 1 |
 | `AIR-INTERNAL` | 其他 | 1 |
 
 守护进程不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。
@@ -245,7 +241,7 @@ CTL 服务与守护进程之间唯一的证书落位契约（只接受 CTL 链�
   - `target`：`<placement root>/<name>`，不带扩展名；落位根目录来自守护进程配置 `placement.root`（`state.host` 的 `placement_root`），名字 `[a-z0-9][a-z0-9_-]{0,63}`。CTL 用 `<证书名>-<证书链 sha256 前 16 位>`，换证书就换目标。
   - `chain`：PEM 证书链，叶子在前，至多 64 KiB。
   - `key`：封存私钥的引用：证书名与叶子公钥（PKIX DER）的 sha256（十六进制）。守护进程在该证书的当前私钥与上一代私钥里按指纹找，自己解封；私钥明文不在请求、回复、日志与审计里。
-  - 写 `<target>.key` 与 `<target>.crt`：各自 `.tmp`（独占创建、fsync）后原子 rename，再 fsync 目录；目录 0700、文件 0600，属 `placement.user`。
+  - 写 `<target>.key` 与 `<target>.crt`：各自 `.tmp`（独占创建、fsync）后原子 rename，再 fsync 目录；目录 0700、文件 0600，属 CTL 服务账号（守护进程配置 `web.delegate_user`）。
   - 回复：两个文件的路径与叶子证书 DER 的 sha256；CTL 核对它等于自己算的指纹。
-  - 错误：目标不在根下或名字不合规、链与引用不符 `AIR-INVALID`；引用的私钥不存在、根目录的上级（网关运行目录）不存在 `AIR-NOTFOUND`；没有配置 `placement` `AIR-UNSUPPORTED`。
+  - 错误：目标不在根下或名字不合规、链与引用不符 `AIR-INVALID`；引用的私钥不存在、根目录的上级（CTL 服务的运行目录）不存在 `AIR-NOTFOUND`；没有配置 `placement` `AIR-UNSUPPORTED`。
 - `system.cert.prune {keep: [target…]}` → `{removed: [path…]}`：删除落位根目录下目标不在 `keep` 里的 `.crt`/`.key` 和所有残留 `.tmp`；根目录不存在时返回空列表。守护进程不做别的引用检查。

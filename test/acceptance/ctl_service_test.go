@@ -17,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
 // The CTL service as the harness deploys it: its own unit running as the
@@ -38,7 +37,7 @@ func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
 		"listen":  map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
-		"gateway": map[string]any{"admin_socket": gwAdmin, "tls_addr": fakecaddy.TLSAddr},
+		"gateway": map[string]any{"program": gwProgram},
 		// the CTL service reaches the daemon on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The daemon still
 		// serves the mutual TLS link (the link tests dial it directly).

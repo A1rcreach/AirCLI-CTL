@@ -356,38 +356,27 @@ func (e *env) gatewayCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpGatewaySiteDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete gateway site %s?", a[0]))
 		}})
-	apply := e.yesFlag(&cobra.Command{Use: "apply", Short: "render, validate and install the gateway configuration, then reload the gateway (admin)", Args: cobra.NoArgs,
+	apply := e.yesFlag(&cobra.Command{Use: "apply", Short: "place the sites' certificates, load the sites into the running gateway and health-check them (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpGatewayApply, api.Empty{}, "apply the gateway configuration and reload the gateway?")
 		}})
-	status := &cobra.Command{Use: "status", Short: "the gateway program's unit state", Args: cobra.NoArgs,
+	status := &cobra.Command{Use: "status", Short: "the gateway program's process (a child of the CTL service) and the placed certificates", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.GatewayStatusResult
 			return e.call(api.OpGatewayStatus, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s  %s/%s (%s)  pid %d  sites %d\n", r.Unit, r.ActiveState, r.SubState, r.LoadState, r.MainPID, r.Sites)
+				fmt.Fprintf(e.out, "%s  generation %d  pid %d  restarts %d  sites %d  sandbox %s\n", r.Phase, r.Generation, r.PID, r.Restarts, r.Sites, r.Sandbox)
+				if r.LastExit != "" {
+					fmt.Fprintf(e.out, "last exit: %s\n", r.LastExit)
+				}
+				if r.RetryAt != 0 {
+					fmt.Fprintf(e.out, "next start: %s\n", time.Unix(r.RetryAt, 0).Format(time.RFC3339))
+				}
+				for _, c := range r.Certs {
+					fmt.Fprintf(e.out, "cert %s  %s  %s\n", c.Name, c.Target, c.Fingerprint)
+				}
 			})
 		}}
-	restart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the gateway program: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("restart the gateway? Every site, the console included, drops its connections."); err != nil {
-				return err
-			}
-			var r api.Receipt
-			return e.call(api.OpGatewayRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
-		}})
-	install := e.yesFlag(&cobra.Command{Use: "install", Short: "install the gateway: base unit from the daemon configuration and hardening drop-in (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpGatewayInstall, api.Empty{}, "install the gateway unit (account, program and files from the daemon configuration)?")
-		}})
-	uninstall := e.yesFlag(&cobra.Command{Use: "uninstall", Short: "uninstall the gateway: the receipt comes back first, then stored sites and placed certificates, unit, drop-in and base unit go (event gateway.uninstalled / gateway.uninstall_failed); refused while sites are defined (admin)", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("uninstall the gateway? It stops; every site, the console included, is no longer served."); err != nil {
-				return err
-			}
-			var r api.Receipt
-			return e.call(api.OpGatewayUninstall, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
-		}})
-	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), install, apply, status, restart, uninstall)
+	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status)
 }
 
 func (e *env) aptCmd() *cobra.Command {

@@ -6,15 +6,11 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/user"
-	"strconv"
 	"time"
 
 	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
 
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
@@ -62,7 +58,7 @@ func loadMasterKeys() (cur, next *masterkey.Key, err error) {
 // link. During a rotation (next) the records are resealed under the next
 // key first, and promote reports that the daemon must still make it
 // current.
-func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, cur, next *masterkey.Key, daemon *ctlserver.Daemon, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
+func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, cur, next *masterkey.Key, daemon *ctlserver.Daemon, gw *gatewayChild, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
 	gen := ids.Random{Clock: clock.System{}}
 	keys := &identity.MasterKeys{Store: ctlwiring.View(db, ctlwiring.SealedRepo), IDs: gen, Current: cur,
 		Audit: &ctlaudit.Log{Store: ctlwiring.View(db, ctlwiring.AuditRepo), Clock: clock.System{}}}
@@ -91,9 +87,14 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if cfg.ACME != nil {
 		acme, acmeDir, acmeContact = acmeclient.Client{}, cfg.ACME.Directory, cfg.ACME.Contact
 	}
+	var gateway port.Gateway
+	var process port.GatewayProcess
+	if gw != nil {
+		gateway, process = gw.runtime, gw.process
+	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
-		Console: console(cfg.Listen), Gateway: &caddy.Runtime{Admin: cfg.GatewayAdmin(), TLSAddr: cfg.GatewayTLS()}, ServiceUser: serviceUser(), ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
@@ -151,14 +152,4 @@ func console(l ctlserver.ListenConfig) dgw.Console {
 		return dgw.Console{Addr: l.Addr}
 	}
 	return dgw.Console{Socket: l.Path}
-}
-
-// serviceUser is the name of the account this service runs as ("" when
-// the user database does not know it: gateway install then refuses).
-func serviceUser() string {
-	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
-	if err != nil {
-		return ""
-	}
-	return u.Username
 }

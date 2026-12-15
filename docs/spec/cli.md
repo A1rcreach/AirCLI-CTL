@@ -34,14 +34,11 @@
 | `airctl cert remote revoke NAME [flags]` | --yes | revoke a remote host's current certificate (admin) |
 | `airctl cert show NAME [flags]` |  | a site certificate with its chain |
 | `airctl events [flags]` | --before --follow --limit --since | unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones) |
-| `airctl gateway apply [flags]` | --yes | render, validate and install the gateway configuration, then reload the gateway (admin) |
-| `airctl gateway install [flags]` | --yes | install the gateway: base unit from the daemon configuration and hardening drop-in (admin) |
-| `airctl gateway restart [flags]` | --yes | restart the gateway program: the receipt comes back first, the restart follows it (admin) |
+| `airctl gateway apply [flags]` | --yes | place the sites' certificates, load the sites into the running gateway and health-check them (admin) |
 | `airctl gateway site delete NAME [flags]` | --yes | delete a gateway site (admin) |
 | `airctl gateway site list [flags]` |  | stored gateway sites |
 | `airctl gateway site set NAME [flags]` | --cert --host --route --yes | create or replace a gateway site (admin) |
-| `airctl gateway status [flags]` |  | the gateway program's unit state |
-| `airctl gateway uninstall [flags]` | --yes | uninstall the gateway: the receipt comes back first, then stored sites and placed certificates, unit, drop-in and base unit go (event gateway.uninstalled / gateway.uninstall_failed); refused while sites are defined (admin) |
+| `airctl gateway status [flags]` |  | the gateway program's process (a child of the CTL service) and the placed certificates |
 | `airctl group add-member GROUP USER [flags]` | --yes | add a member to an airctl group (admin) |
 | `airctl group create NAME [flags]` | --yes | create a group (admin) |
 | `airctl group delete NAME [flags]` | --yes | delete an airctl group (admin) |
@@ -97,7 +94,7 @@
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
 | `airctl service adopt UNIT [flags]` | --kind --name --yes | take over an external unit (admin) |
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
-| `airctl service builtin list [flags]` |  | airctl's own services (CTL service, gateway) and the commands that manage them |
+| `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
 | `airctl service create NAME [flags]` | --backend --container --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed service from its contract |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |

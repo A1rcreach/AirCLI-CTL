@@ -30,7 +30,7 @@ func TestWroteKeepsNoSecretContent(t *testing.T) {
 			t.Errorf("%s: %+v", k, o)
 		}
 	}
-	for _, k := range []Kind{KindDropIn, KindSshdFragment, KindProxyConfig} {
+	for _, k := range []Kind{KindDropIn, KindSshdFragment} {
 		if k.Secret() || Wrote(k, "/x", "", []byte("c")).Content == nil {
 			t.Errorf("%s lost its content", k)
 		}

@@ -96,11 +96,35 @@ func MasterKeyPlan(key string) api.Plan {
 		Steps: []api.Step{{Intent: api.IntentCredSeal, Target: api.CTLMasterKeyOwner + "/" + api.CTLMasterKey, Payload: payload}}}
 }
 
+// GatewayDropIn is the CTL unit's drop-in that passes it the gateway
+// sockets ("" without web.gateway_listen).
+func GatewayDropIn(cfg Config) string {
+	if cfg.Web == nil || cfg.Web.GatewayListen == nil {
+		return ""
+	}
+	return path.Join(cfg.UnitDir, cfg.Web.CTLUnit+".d", "airctl-gateway.conf")
+}
+
+// gatewayUnits are the gateway socket units (none without
+// web.gateway_listen).
+func (in *Installer) gatewayUnits() []string {
+	if GatewayDropIn(in.Config) == "" {
+		return nil
+	}
+	return []string{GatewayHTTPSocket, GatewayHTTPSSocket}
+}
+
 // touched lists every file the install may replace or create.
 func (in *Installer) touched() (files, dirs []string) {
 	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Release))
 	if d := MasterKeyDropIn(in.Config); d != "" {
 		files = append(files, d)
+	}
+	if d := GatewayDropIn(in.Config); d != "" {
+		files = append(files, d)
+		for _, u := range in.gatewayUnits() {
+			files = append(files, in.unitPath(u))
+		}
 	}
 	l := in.layout()
 	dirs = []string{l.Root, l.System(), l.State(), l.Secrets(), l.Creds(), l.Archives(), LibDir, EtcDir}
@@ -177,7 +201,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	files, dirs := in.touched()
-	m, err := in.Snapshots.Take(in.Release, in.Clock.Now(), files, dirs, in.unitStates(ctx, []string{SocketUnit, ServiceUnit}))
+	m, err := in.Snapshots.Take(in.Release, in.Clock.Now(), files, dirs, in.unitStates(ctx, append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)))
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
@@ -227,14 +251,29 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 			return m, err
 		}
 	}
+	if d := GatewayDropIn(in.Config); d != "" {
+		l, unit := in.Config.Web.GatewayListen, in.Config.Web.CTLUnit
+		for _, s := range []struct{ unit, name, addr string }{{GatewayHTTPSocket, "http", l.HTTP}, {GatewayHTTPSSocket, "https", l.HTTPS}} {
+			if err := in.Files.WriteFile(in.unitPath(s.unit), []byte(RenderGatewaySocket(s.name, s.addr, unit)), 0o644, 0, 0); err != nil {
+				return m, err
+			}
+		}
+		if err := in.ensureDir(path.Dir(d), 0o755, 0); err != nil {
+			return m, err
+		}
+		if err := in.Files.WriteFile(d, []byte(RenderGatewayDropIn()), 0o644, 0, 0); err != nil {
+			return m, err
+		}
+	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
-	for _, u := range []string{SocketUnit, ServiceUnit} {
+	for _, u := range append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...) {
 		if err := in.Units.Enable(ctx, u); err != nil {
 			return m, err
 		}
 	}
+	// the gateway sockets start with the CTL unit, which requires them
 	if _, err := in.Units.Start(ctx, SocketUnit); err != nil {
 		return m, err
 	}
@@ -301,7 +340,7 @@ func (in *Installer) ensureLayout(opsGID int) error {
 // Uninstall stops and removes airctl's units and command link. Data,
 // configuration, installed releases and snapshots stay.
 func (in *Installer) Uninstall(ctx context.Context) error {
-	for _, u := range []string{ServiceUnit, SocketUnit} {
+	for _, u := range append(in.gatewayUnits(), ServiceUnit, SocketUnit) {
 		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" {
 			if _, err := in.Units.Stop(ctx, u); err != nil {
 				return err
@@ -317,7 +356,10 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.Files.Remove(BinLink); err != nil && !isNotExist(err) {
 		return err
 	}
-	if d := MasterKeyDropIn(in.Config); d != "" {
+	for _, d := range []string{MasterKeyDropIn(in.Config), GatewayDropIn(in.Config)} {
+		if d == "" {
+			continue
+		}
 		if err := in.Files.Remove(d); err != nil && !isNotExist(err) {
 			return err
 		}
@@ -338,7 +380,16 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	if err != nil {
 		return nil, err
 	}
-	for _, u := range []string{ServiceUnit, SocketUnit} {
+	// the gateway sockets stop only when the snapshot has no unit file
+	// for them: a running CTL service holds their listeners, which a
+	// socket unit started again could not bind
+	stop := []string{ServiceUnit, SocketUnit}
+	for _, u := range in.gatewayUnits() {
+		if !snapshotHas(m, in.unitPath(u)) {
+			stop = append([]string{u}, stop...)
+		}
+	}
+	for _, u := range stop {
 		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" && st.ActiveState != "inactive" {
 			if _, err := in.Units.Stop(ctx, u); err != nil {
 				return m, err
@@ -377,6 +428,16 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	}
 	in.say("rolled back to the installation before %s", m.ID)
 	return m, nil
+}
+
+// snapshotHas reports whether m holds file f as a file.
+func snapshotHas(m *port.Manifest, f string) bool {
+	for _, e := range m.Entries {
+		if e.Path == f && e.Kind == port.SnapFile {
+			return true
+		}
+	}
+	return false
 }
 
 // socketGroup is the group owning api.sock: the actual primary group of

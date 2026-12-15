@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4649
+      "loc": 4803
     },
     {
       "level": 0,
@@ -18,6 +18,7 @@
       "names": [
         "L0 sshd 托管项语法",
         "L0 公钥与 authorized_keys 语法",
+        "L0 可信程序路径规则",
         "L0 契约",
         "L0 消息目录",
         "L0 秘密引用语法",
@@ -26,8 +27,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 10,
-      "loc": 3995
+      "packages": 11,
+      "loc": 4058
     },
     {
       "level": 1,
@@ -38,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4334
+      "loc": 4135
     },
     {
       "level": 2,
@@ -50,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1632
+      "loc": 1656
     },
     {
       "level": 3,
@@ -63,8 +64,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 36,
-      "loc": 8161
+      "packages": 37,
+      "loc": 8592
     },
     {
       "level": 4,
@@ -81,7 +82,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 20270
+      "loc": 19513
     },
     {
       "level": 5,
@@ -102,7 +103,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3953
+      "loc": 3920
     },
     {
       "level": 7,
@@ -112,7 +113,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1023
+      "loc": 1129
     }
   ],
   "nodes": [
@@ -124,7 +125,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 878,
+      "loc": 984,
       "testLoc": 589,
       "files": [
         {
@@ -133,7 +134,7 @@
         },
         {
           "name": "control.go",
-          "loc": 164
+          "loc": 155
         },
         {
           "name": "credexec.go",
@@ -141,11 +142,15 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 120
+          "loc": 128
         },
         {
           "name": "daemon.go",
-          "loc": 374
+          "loc": 360
+        },
+        {
+          "name": "gatewayproc.go",
+          "loc": 121
         },
         {
           "name": "local.go",
@@ -163,7 +168,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 48,
+      "imports": 52,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -254,7 +259,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3019,
+      "loc": 2979,
       "testLoc": 144,
       "files": [
         {
@@ -267,7 +272,7 @@
         },
         {
           "name": "events.go",
-          "loc": 160
+          "loc": 163
         },
         {
           "name": "forward.go",
@@ -275,7 +280,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 80
+          "loc": 75
         },
         {
           "name": "identity.go",
@@ -283,7 +288,7 @@
         },
         {
           "name": "link.go",
-          "loc": 31
+          "loc": 30
         },
         {
           "name": "oidc.go",
@@ -291,11 +296,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 1384
+          "loc": 1376
         },
         {
           "name": "plan.go",
-          "loc": 405
+          "loc": 379
         },
         {
           "name": "plane.go",
@@ -315,7 +320,7 @@
         },
         {
           "name": "wire.go",
-          "loc": 183
+          "loc": 180
         }
       ],
       "imports": 0,
@@ -431,12 +436,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 868,
-      "testLoc": 365,
+      "loc": 878,
+      "testLoc": 361,
       "files": [
         {
           "name": "config.go",
-          "loc": 383
+          "loc": 316
         },
         {
           "name": "errors.go",
@@ -444,14 +449,14 @@
         },
         {
           "name": "install.go",
-          "loc": 406
+          "loc": 449
         },
         {
           "name": "units.go",
-          "loc": 67
+          "loc": 101
         }
       ],
-      "imports": 11,
+      "imports": 10,
       "importedBy": 2,
       "x": 102.5,
       "y": 135.6,
@@ -525,7 +530,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 428,
+      "loc": 418,
       "testLoc": 22,
       "files": [
         {
@@ -534,7 +539,7 @@
         },
         {
           "name": "domainview.go",
-          "loc": 33
+          "loc": 24
         },
         {
           "name": "module.go",
@@ -546,7 +551,7 @@
         },
         {
           "name": "promise.go",
-          "loc": 112
+          "loc": 111
         },
         {
           "name": "request.go",
@@ -557,8 +562,8 @@
           "loc": 73
         }
       ],
-      "imports": 11,
-      "importedBy": 13,
+      "imports": 10,
+      "importedBy": 12,
       "x": -38,
       "y": 0,
       "z": 360
@@ -697,7 +702,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3210,
+      "loc": 2608,
       "testLoc": 96,
       "files": [
         {
@@ -709,12 +714,8 @@
           "loc": 252
         },
         {
-          "name": "gateway.go",
-          "loc": 493
-        },
-        {
           "name": "hosts.go",
-          "loc": 356
+          "loc": 346
         },
         {
           "name": "keys.go",
@@ -726,7 +727,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 319
+          "loc": 220
         },
         {
           "name": "secrets.go",
@@ -833,7 +834,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 650,
+      "loc": 609,
       "testLoc": 258,
       "files": [
         {
@@ -846,10 +847,10 @@
         },
         {
           "name": "wiring.go",
-          "loc": 447
+          "loc": 406
         }
       ],
-      "imports": 23,
+      "imports": 22,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -863,7 +864,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 759,
+      "loc": 760,
       "testLoc": 565,
       "files": [
         {
@@ -872,7 +873,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 134
+          "loc": 135
         },
         {
           "name": "sealed.go",
@@ -915,7 +916,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2498,
+      "loc": 2487,
       "testLoc": 144,
       "files": [
         {
@@ -924,7 +925,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 827
+          "loc": 816
         },
         {
           "name": "monitor.go",
@@ -990,7 +991,7 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -213.4,
+      "x": -209.4,
       "y": 57.5,
       "z": 282
     },
@@ -1015,8 +1016,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -230.4,
-      "y": 86.9,
+      "x": -223.7,
+      "y": 87.2,
       "z": 282
     },
     {
@@ -1027,22 +1028,22 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy is the CTL service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
-      "loc": 409,
-      "testLoc": 204,
+      "loc": 517,
+      "testLoc": 284,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 81
+          "loc": 84
         },
         {
           "name": "runtime.go",
-          "loc": 328
+          "loc": 433
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 2,
-      "x": -264.4,
-      "y": 86.9,
+      "x": -255.9,
+      "y": 94.5,
       "z": 282
     },
     {
@@ -1085,8 +1086,30 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -281.4,
-      "y": 57.5,
+      "x": -281.6,
+      "y": 74,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/procsup",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package procsup supervises one child process of the CTL service: it starts it, waits until it is ready, reports every generation, and restarts it with a backoff when it ends (from MinBackoff doubling up to MaxBackoff, never giving up; a run that lasted Stable resets it).",
+      "loc": 256,
+      "testLoc": 168,
+      "files": [
+        {
+          "name": "procsup.go",
+          "loc": 256
+        }
+      ],
+      "imports": 2,
+      "importedBy": 1,
+      "x": -281.6,
+      "y": 41,
       "z": 282
     },
     {
@@ -1107,8 +1130,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -264.4,
-      "y": 28,
+      "x": -255.9,
+      "y": 20.4,
       "z": 282
     },
     {
@@ -1180,8 +1203,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -230.4,
-      "y": 28,
+      "x": -223.7,
+      "y": 27.8,
       "z": 282
     },
     {
@@ -1378,7 +1401,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 804,
+      "loc": 690,
       "testLoc": 0,
       "files": [
         {
@@ -1387,14 +1410,14 @@
         },
         {
           "name": "gateway.go",
-          "loc": 382
+          "loc": 267
         },
         {
           "name": "loop.go",
-          "loc": 191
+          "loc": 192
         }
       ],
-      "imports": 10,
+      "imports": 9,
       "importedBy": 1,
       "x": 121.7,
       "y": 60.4,
@@ -1636,7 +1659,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1837,
+      "loc": 1836,
       "testLoc": 533,
       "files": [
         {
@@ -1657,7 +1680,7 @@
         },
         {
           "name": "module.go",
-          "loc": 317
+          "loc": 316
         },
         {
           "name": "query.go",
@@ -1756,12 +1779,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 340,
+      "loc": 341,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 242
+          "loc": 243
         },
         {
           "name": "classes.go",
@@ -2060,13 +2083,9 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
-      "loc": 219,
+      "loc": 205,
       "testLoc": 120,
       "files": [
-        {
-          "name": "gateway.go",
-          "loc": 14
-        },
         {
           "name": "render.go",
           "loc": 52
@@ -2077,7 +2096,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 2,
+      "importedBy": 1,
       "x": 131.3,
       "y": 5.3,
       "z": 102
@@ -2090,7 +2109,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 871,
+      "loc": 906,
       "testLoc": 0,
       "files": [
         {
@@ -2107,7 +2126,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 79
+          "loc": 114
         },
         {
           "name": "hosts.go",
@@ -2180,12 +2199,12 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1310,
-      "testLoc": 523,
+      "loc": 1288,
+      "testLoc": 507,
       "files": [
         {
           "name": "config.go",
-          "loc": 292
+          "loc": 281
         },
         {
           "name": "daemon.go",
@@ -2193,7 +2212,7 @@
         },
         {
           "name": "link.go",
-          "loc": 105
+          "loc": 94
         },
         {
           "name": "local.go",
@@ -2352,16 +2371,16 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 612,
-      "testLoc": 284,
+      "loc": 427,
+      "testLoc": 156,
       "files": [
+        {
+          "name": "baseunit.go",
+          "loc": 21
+        },
         {
           "name": "dropin.go",
           "loc": 151
-        },
-        {
-          "name": "gateway.go",
-          "loc": 205
         },
         {
           "name": "host.go",
@@ -2369,7 +2388,7 @@
         },
         {
           "name": "owned.go",
-          "loc": 72
+          "loc": 71
         },
         {
           "name": "service.go",
@@ -2377,7 +2396,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 16,
+      "importedBy": 13,
       "x": 15.4,
       "y": -86.6,
       "z": 102
@@ -2416,12 +2435,12 @@
       "group": "fault",
       "module": "fault",
       "doc": "Package fault defines the error kinds every layer reports.",
-      "loc": 88,
+      "loc": 85,
       "testLoc": 29,
       "files": [
         {
           "name": "fault.go",
-          "loc": 88
+          "loc": 85
         }
       ],
       "imports": 0,
@@ -2482,12 +2501,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package files implements spi.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
-      "loc": 230,
+      "loc": 225,
       "testLoc": 13,
       "files": [
         {
           "name": "files.go",
-          "loc": 230
+          "loc": 225
         }
       ],
       "imports": 3,
@@ -2808,7 +2827,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 154,
       "y": 0,
       "z": 270
@@ -2830,7 +2849,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 18,
+      "importedBy": 19,
       "x": 146.9,
       "y": 28.8,
       "z": 270
@@ -2893,16 +2912,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package execx is the only place that starts external processes.",
-      "loc": 159,
+      "loc": 177,
       "testLoc": 0,
       "files": [
         {
           "name": "execx.go",
-          "loc": 159
+          "loc": 177
         }
       ],
       "imports": 1,
-      "importedBy": 11,
+      "importedBy": 12,
       "x": 70,
       "y": 58,
       "z": 270
@@ -2935,7 +2954,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 1,
-      "importedBy": 6,
+      "importedBy": 7,
       "x": 45.6,
       "y": 41.1,
       "z": 270
@@ -3174,9 +3193,13 @@
       "group": "sandbox",
       "module": "sandbox",
       "doc": "Package sandbox confines a program the CTL service runs as its child (the gateway program): a Policy says only what the program needs — what it may execute, read and write, and whether it may bind a TCP port — and nothing of how that is enforced.",
-      "loc": 180,
+      "loc": 234,
       "testLoc": 127,
       "files": [
+        {
+          "name": "launcher.go",
+          "loc": 54
+        },
         {
           "name": "ptr.go",
           "loc": 6
@@ -3190,7 +3213,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 2,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": -92,
       "y": 0,
       "z": 270
@@ -3225,7 +3248,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 533,
+      "loc": 522,
       "testLoc": 0,
       "files": [
         {
@@ -3250,7 +3273,7 @@
         },
         {
           "name": "files.go",
-          "loc": 64
+          "loc": 53
         },
         {
           "name": "host.go",
@@ -3283,12 +3306,12 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spitest is the SPI's contract: suites every implementation of an interface passes, the default ones (internal/host/*) and the test doubles (internal/testkit/hostfake) alike, so a test that runs on the fake means the same on the machine.",
-      "loc": 173,
+      "loc": 167,
       "testLoc": 0,
       "files": [
         {
           "name": "spitest.go",
-          "loc": 173
+          "loc": 167
         }
       ],
       "imports": 2,
@@ -3315,8 +3338,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 0,
-      "y": 0,
+      "x": -327.9,
+      "y": 116.6,
       "z": 84
     },
     {
@@ -3370,13 +3393,13 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the base unit runs it like caddy (\"run --config FILE --adapter caddyfile\").",
-      "loc": 307,
-      "testLoc": 75,
+      "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points the CTL service's gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the CTL service runs it like caddy, as its sandboxed child (\"run --config FILE --adapter caddyfile\", the listeners inherited as descriptors 3, 4 and 5).",
+      "loc": 352,
+      "testLoc": 102,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 307
+          "loc": 352
         }
       ],
       "imports": 0,
@@ -3440,7 +3463,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1517,
+      "loc": 1504,
       "testLoc": 21,
       "files": [
         {
@@ -3461,7 +3484,7 @@
         },
         {
           "name": "files.go",
-          "loc": 275
+          "loc": 262
         },
         {
           "name": "host.go",
@@ -3520,19 +3543,45 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 615,
-      "testLoc": 6179,
+      "loc": 742,
+      "testLoc": 5989,
       "files": [
         {
+          "name": "gateway.go",
+          "loc": 148
+        },
+        {
           "name": "world.go",
-          "loc": 615
+          "loc": 594
         }
       ],
-      "imports": 32,
+      "imports": 31,
       "importedBy": 0,
       "x": -10.3,
       "y": 29.2,
       "z": -90
+    },
+    {
+      "id": "internal/trustpath",
+      "layer": "L0 可信程序路径规则",
+      "level": 0,
+      "sub": 8,
+      "group": "trustpath",
+      "module": "trustpath",
+      "doc": "Package trustpath holds a program to the trust rule of what root-owned configuration names for a service to run: the whole chain from / down to it is root's and writable by root only (the CTL service's gateway program, gateway.program).",
+      "loc": 90,
+      "testLoc": 79,
+      "files": [
+        {
+          "name": "trustpath.go",
+          "loc": 90
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 0,
+      "y": 0,
+      "z": 96
     },
     {
       "id": "internal/validate",
@@ -3542,7 +3591,7 @@
       "group": "validate",
       "module": "validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 212,
+      "loc": 228,
       "testLoc": 17,
       "files": [
         {
@@ -3551,7 +3600,7 @@
         },
         {
           "name": "validate.go",
-          "loc": 166
+          "loc": 182
         }
       ],
       "imports": 1,
@@ -3676,6 +3725,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/adapter/procsup"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/adapter/signkey"
     },
     {
@@ -3780,7 +3833,15 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/primitive/activation"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/primitive/clock"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/primitive/fsx"
     },
     {
       "from": "cmd/airctl",
@@ -3801,6 +3862,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/sshdconf"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/trustpath"
     },
     {
       "from": "cmd/airctl/credexec",
@@ -3928,10 +3993,6 @@
     },
     {
       "from": "internal/app/install",
-      "to": "internal/app/module"
-    },
-    {
-      "from": "internal/app/install",
       "to": "internal/domain/account"
     },
     {
@@ -4033,10 +4094,6 @@
     {
       "from": "internal/app/module",
       "to": "internal/domain/layout"
-    },
-    {
-      "from": "internal/app/module",
-      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/module",
@@ -4428,10 +4485,6 @@
     },
     {
       "from": "internal/app/wiring",
-      "to": "internal/domain/machine"
-    },
-    {
-      "from": "internal/app/wiring",
       "to": "internal/port"
     },
     {
@@ -4500,6 +4553,10 @@
     },
     {
       "from": "internal/control/adapter/caddy",
+      "to": "internal/sandbox"
+    },
+    {
+      "from": "internal/control/adapter/caddy",
       "to": "internal/validate"
     },
     {
@@ -4525,6 +4582,14 @@
     {
       "from": "internal/control/adapter/masterkey",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/control/adapter/procsup",
+      "to": "internal/primitive/clock"
+    },
+    {
+      "from": "internal/control/adapter/procsup",
+      "to": "internal/primitive/execx"
     },
     {
       "from": "internal/control/adapter/signkey",
@@ -4785,10 +4850,6 @@
     {
       "from": "internal/control/app/gateway",
       "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/gateway",
-      "to": "internal/control/domain/unit"
     },
     {
       "from": "internal/control/app/gateway",
@@ -5784,10 +5845,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/domain/machine"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/host/nohup"
     },
     {
@@ -5840,10 +5897,10 @@
     }
   ],
   "stats": {
-    "packages": 123,
-    "loc": 48350,
-    "testLoc": 17270,
-    "edges": 557,
+    "packages": 125,
+    "loc": 48139,
+    "testLoc": 17286,
+    "edges": 559,
     "violations": 0,
     "unassigned": 0
   }

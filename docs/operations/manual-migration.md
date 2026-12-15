@@ -154,9 +154,9 @@ CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at
 
 建表后用 `airctl identity account create NAME --role ROLE [--host 主机账号]` 建账号，再用 `airctl identity passwd NAME` 为需要网页登录的账号设口令（至少 12 个字符；口令从终端读取，不回显，或 `--from-stdin`）。守护进程配置加 `web` 段（`delegate_user`、`session_ttl_seconds`、`read_only`、`link`），CTL 服务的配置写在 `/etc/airctl/ctl-service.json`。
 
-选 TCP 链路时，两份配置里只写 `cert_file`（见 7.12）；早先按 `secret_file`、`key_file` 交付的共享密钥不再被接受，从两份配置里删掉这些字段与对应的 systemd 凭据交付，重启守护进程与 CTL 服务各一次。
+选 TCP 链路时，两份配置里只写 `cert_file`（见 7.11）；早先按 `secret_file`、`key_file` 交付的共享密钥不再被接受，从两份配置里删掉这些字段与对应的 systemd 凭据交付，重启守护进程与 CTL 服务各一次。
 
-网关：Caddy 内置，由 CTL 服务驱动：CTL 渲染启动配置与站点、请守护进程落位证书，再经 Caddy 管理接口（unix socket，0660，属网关组）校验、加载并做健康检查。守护进程配置加 `gateway` 段（`config`、`unit`、`program`、`args`、`runtime_dir`、`user`、`group`）和 `placement` 段（`root` 在网关运行目录下、`user` 为网关账户）；CTL 服务配置的 `gateway` 段给出 `admin_socket` 与 `tls_addr`（控制台路由的上游由 CTL 服务按自己的 `listen` 配置渲染）。`airctl gateway install` 之后重启 CTL 服务，使它获得网关组。然后用 `airctl gateway site set` 登记站点、`airctl gateway apply` 生效。原先手写的站点配置按站点逐个登记后删除，不保留并行的手写文件。
+网关：Caddy 是 CTL 服务的子进程（经 `airctl sandbox-exec` 进入 Landlock 沙箱），由 CTL 服务驱动：CTL 渲染站点、请守护进程落位证书，再经这一代 Caddy 自己的管理套接字校验、加载并做健康检查。见 7.9。
 
 ### 7.3 表 `ssh_keys` 改名 `sshkeys`
 
@@ -267,22 +267,24 @@ CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <
 
 CTL 服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段写 `"ctl_unit": "<unit 名>"`。`airctl system ctl restart` 重启的就是这个 unit。
 
-### 7.9 `gateway.unit` 有默认值 `gateway-caddy.service`
+### 7.9 网关改为 CTL 服务的子进程
 
-网关程序的 unit 名默认 `gateway-caddy.service`；用别的名字时在 `gateway` 段写 `"unit": "<unit 名>"`。`airctl gateway status|restart` 与 `airctl service builtin list` 读的就是这个 unit。发行版自带的 `caddy.service` 手工停用（`systemctl disable --now caddy.service`）。
+airctl 不做迁移。升级前手工处理旧的网关安装：
+- 停用并删除旧网关 unit（`systemctl disable --now airctl-gateway.service`，删掉 `/etc/systemd/system/airctl-gateway.service` 与 `airctl-gateway.service.d/`，`systemctl daemon-reload`），删掉旧的启动配置文件（守护进程配置原 `gateway.config` 指向的文件）。
+- 守护进程配置：删掉整个 `gateway` 段；`placement` 段只留 `root`，改到 CTL 服务运行目录下（`/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`）；`web` 段加 `gateway_listen {"http":"0.0.0.0:80","https":"0.0.0.0:443"}`。
+- CTL 服务配置：`gateway` 段改为 `{"program":"/usr/bin/caddy"}`（可选 `dir`，默认 `/run/airctl-ctl/gateway`），删掉 `admin_socket`、`tls_addr`；`listen` 删掉 `group`（控制台套接字 0600）。CTL unit 需要 `RuntimeDirectory=airctl-ctl`。
+- 网关程序从 `/` 起的每一级目录和程序本身都必须 root 所有、组和其他人不可写，否则 CTL 服务拒绝启动；内核没有 Landlock 时网关不会启动（`airctl gateway status` 显示原因）。
+- 旧的网关账号（如 `caddy`）与网关组（如 `airctl-gateway`）不再使用，CTL 服务账号不再需要入组，可以手工删掉。
+- 执行 `airctl admin install`（写 `airctl-http.socket`、`airctl-https.socket` 与 CTL unit 的 drop-in `airctl-gateway.conf`），再重启 CTL 服务，最后 `airctl gateway apply --yes`。
 
 ### 7.10 守护进程 unit 改名为 `airctld.socket`/`airctld.service`
 
 airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/system/airctl.socket`、`airctl.service`（`systemctl disable --now airctl.socket airctl.service` 后删除两个文件、`systemctl daemon-reload`），再执行 `airctl admin install` 写入 `airctld.socket`/`airctld.service`；之后 `airctl.service` 这个名字归 CTL 服务。
 
-### 7.11 网关改由 `airctl gateway install` 安装
-
-守护进程配置的 `gateway` 段新增 `program`（网关程序，默认 `/usr/bin/caddy`）和 `user`（运行账号，默认 `caddy`）；`admin_socket` 必须放在 `/run/<目录>/<socket>`（该目录由网关 unit 的 RuntimeDirectory 创建）。程序从 `/` 起的每一级目录和程序本身都必须 root 所有、组和其他人不可写，否则守护进程拒绝启动。升级后手工删掉以前自己写的网关 unit 文件（`/etc/systemd/system/gateway-caddy.service`，不是 airctl 底座时 install 会以 `AIR-CONFLICT` 拒绝），然后执行 `airctl gateway install --yes`，再 `airctl gateway apply --yes`（第一次 apply 启动网关）。`airctl gateway restart` 现在先返回回执再重启。
-
-### 7.12 CTL 链路用双向 TLS（可选，无 schema 变更）
+### 7.11 CTL 链路用双向 TLS（可选，无 schema 变更）
 
 要让 CTL 服务经非回环地址连到守护进程：守护进程配置 `web.link` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/etc/airctl/link.pem"}`，CTL 服务配置 `daemon` 写 `{"mode":"tcp","addr":"<守护进程主机:端口>","cert_file":"/etc/airctl/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：守护进程启动时在 `<state>/linkca/` 建链路 CA（私钥经 systemd-creds 封存），并把 CTL 的证书包写到 `cert_file`（root:<CTL 服务账号主组> 0640），到期前自动换新。CTL 服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制。
 
-### 7.13 远程 CLI 只用双向 TLS（无 schema 变更）
+### 7.12 远程 CLI 只用双向 TLS（无 schema 变更）
 
 两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：守护进程配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，CTL 配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启守护进程再重启 CTL 服务；入口的证书包由守护进程生成。每台远端主机：`airctl cert remote request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --link-cert-key ~/.config/airctl/remote.key --link-cert remote.crt`（或 `AIRCTL_LINK_CERT_KEY`/`AIRCTL_LINK_CERT`）。早先的共享链路密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。

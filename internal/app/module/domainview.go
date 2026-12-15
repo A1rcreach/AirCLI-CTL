@@ -2,20 +2,11 @@ package module
 
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // The domain's rules read the machine through their own small views; these
 // adapt the SPI to them.
-
-// Lstat reads paths for machine.CheckTrustedProgram through files.
-func Lstat(files spi.Files) func(p string) (machine.PathEntry, error) {
-	return func(p string) (machine.PathEntry, error) {
-		e, err := files.Lstat(p)
-		return machine.PathEntry(e), err
-	}
-}
 
 // Accounts reads host accounts for account.CheckRunAs through dir.
 func Accounts(dir spi.Directory) account.Directory { return accounts{dir} }

@@ -46,42 +46,17 @@ func TestSYS_CTLReceiptFirst(t *testing.T) {
 	}
 }
 
-// SYS-BUILTIN: the built-in overview lists the CTL service and the
-// gateway with their managing commands; gateway status shows the real
-// unit (installed by setup, run by the base unit) and gateway restart is
-// receipt-first: the receipt comes back, then the real systemd restarts
-// the gateway with a new main process, which gets the applied sites back
-// without an apply.
+// SYS-BUILTIN: the built-in overview lists the CTL service with its
+// managing command (the gateway is no unit: it is the CTL service's
+// child); gateway status shows the running generation.
 func TestSYS_BuiltinServices(t *testing.T) {
-	units := units(t)
-	_ = units.ResetFailed(context.Background(), gwUnit) // repeated runs (-test.count) hit StartLimitBurst
-	if st, _ := units.Status(context.Background(), gwUnit); st.ActiveState != "active" {
-		ok(t, "adm1", "gateway", "apply", "--yes")
-	}
-	cur, err := units.Status(context.Background(), gwUnit)
-	if err != nil || cur.MainPID == 0 {
-		t.Fatalf("%s %+v %v", gwUnit, cur, err)
-	}
-	before := cur.MainPID
 	l := decode[api.BuiltinListResult](t, ok(t, "bob", "service", "builtin", "list"))
-	if len(l.Services) != 2 || l.Services[0].Unit != ctlServiceUnit || l.Services[1].Unit != gwUnit || l.Services[1].ActiveState != "active" {
+	if len(l.Services) != 1 || l.Services[0].Unit != ctlServiceUnit || l.Services[0].ActiveState != "active" {
 		t.Fatalf("builtins %+v", l.Services)
 	}
+	run := gatewayRunning(t)
 	st := decode[api.GatewayStatusResult](t, ok(t, "bob", "gateway", "status"))
-	if st.Unit != gwUnit || st.ActiveState != "active" || st.MainPID != before {
+	if st.Phase != "running" || st.PID != run.PID || st.Generation != run.Generation {
 		t.Fatalf("gateway status %+v", st)
-	}
-	deny(t, api.CodeDenied, "bob", "gateway", "restart", "--yes")
-	want := caddyConf(t)
-	restartedAfterReceipt(t, units, gwUnit, before, ok(t, "root", "gateway", "restart", "--yes"))
-	// the new process starts from the startup file; the CTL service's
-	// placement loop hears the unit active with a new main PID (the
-	// daemon's unit.state_changed event) and, after its debounce, places and loads
-	// what last passed again
-	for i := 0; caddyConfOK() != want; i++ {
-		if i == 100 {
-			t.Fatal("the restarted gateway does not run the applied sites")
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }

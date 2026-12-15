@@ -21,7 +21,7 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan", "gateway"}, Requires: []module.Name{"owned.ledger", "audit.chain", "notify.notifier"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger", "audit.chain", "notify.notifier"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan
@@ -50,33 +50,6 @@ type Executor interface {
 type Finality interface {
 	Irreversible(i api.Intent) bool
 	Done(ctx context.Context, s api.Step) (bool, error)
-}
-
-// Deferred is implemented by an Executor with an intent that acts after
-// the reply: the receipt-first restart of a unit that carries the reply
-// (module.SelfRestart), the gateway's uninstall. Its plan holds it alone;
-// the operation commits as the receipt and the returned function runs
-// once the reply is out, its outcome an event (Outcomes) whose data is the
-// receipt's operation id.
-type Deferred interface {
-	After(s api.Step, opID string) (func(ctx context.Context), bool)
-	// Outcomes are the event kinds that report the step's outcome.
-	Outcomes(s api.Step) []string
-	// Interrupted reports the outcome of work a crash stopped after its
-	// receipt; work is the state of the plan it ran as (WorkKey; "" when
-	// it never started, otherwise decided by recovery).
-	Interrupted(ctx context.Context, s api.Step, opID, work string)
-}
-
-// WorkKey is the idempotency key of the plan the work of receipt opID
-// runs as (Execute), if it is one.
-func WorkKey(opID string) string { return "receipt-work:" + opID }
-
-func deferred(e Executor, s api.Step, opID string) (func(ctx context.Context), bool) {
-	if d, ok := e.(Deferred); ok {
-		return d.After(s, opID)
-	}
-	return nil, false
 }
 
 // Module is the plan executor.
@@ -163,86 +136,17 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return st, nil
 	}
 	c.OpID = op.ID()
-	s := p.Steps[0]
-	work, isDeferred := deferred(by[s.Intent], s, op.ID())
-	var follow *journal.Op
-	if isDeferred {
-		if follow, err = module.Promise(c.Ctx, m.Journal, op, Owner, p.Subject, c.Subject.UID, s); err != nil {
-			return nil, op.Abort(c.Ctx, err)
-		}
-	}
 	steps, err := m.run(c.Ctx, op, by, p)
 	if err != nil {
-		if follow != nil {
-			_ = follow.Abort(c.Ctx, err)
-		}
 		return nil, err
 	}
 	st := Status(op.Record())
 	st.Steps = steps
-	if isDeferred {
-		return module.Receipt{Result: st, Then: module.Keep(follow, string(api.OpPlanApply), work)}, nil
-	}
 	return st, nil
 }
 
-// Owner names the plan module as the owner of the work its receipts
-// promise (module.Promise).
-const Owner = "plan"
-
-// Promised settles the work deferred steps promised; the work is the step.
-func (m *Module) Promised() module.Promised { return promised{m} }
-
-type promised struct{ m *Module }
-
-func (p promised) step(work json.RawMessage) (api.Step, Deferred, bool) {
-	var s api.Step
-	if json.Unmarshal(work, &s) != nil {
-		return s, nil, false
-	}
-	d, ok := p.m.executors()[s.Intent].(Deferred)
-	return s, d, ok
-}
-
-func (p promised) Outcomes(work json.RawMessage) []string {
-	if s, d, ok := p.step(work); ok {
-		return d.Outcomes(s)
-	}
-	return nil
-}
-
-func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) {
-	s, d, ok := p.step(work)
-	if !ok {
-		return
-	}
-	state := ""
-	if w, err := p.m.Journal.ByKey(ctx, WorkKey(receipt)); err == nil {
-		state = w.State
-	}
-	d.Interrupted(ctx, s, receipt, state)
-}
-
-// Execute runs an internal plan, the work a receipt promised (the
-// gateway's uninstall): checked like a sent plan, journaled under its key
-// (a crash rolls it back at recovery), rolled back whole on failure. A
-// key already used means it ran (or rolled back) before: nothing to do.
-func (m *Module) Execute(ctx context.Context, p api.Plan) error {
-	by, err := m.check(&p)
-	if err != nil {
-		return err
-	}
-	op, prior, err := m.Journal.BeginKeyed(ctx, p.Key, string(api.OpPlanApply), p.Subject, 0, p.Redacted(), nil)
-	if err != nil || prior != nil {
-		return err
-	}
-	_, err = m.run(ctx, op, by, &p)
-	return err
-}
-
 // check holds a plan to its floor: well formed, every step's intent
-// known and its executor's check passed, an irreversible or deferred
-// step alone.
+// known and its executor's check passed, an irreversible step alone.
 func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 	if err := p.Check(); err != nil {
 		return nil, fault.New(fault.Invalid, "%v", err)
@@ -258,9 +162,6 @@ func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 		}
 		if _, ok := irreversible(e, s); ok && len(p.Steps) != 1 {
 			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
-		}
-		if _, ok := deferred(e, s, ""); ok && len(p.Steps) != 1 {
-			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) acts after the reply; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
 	return by, nil

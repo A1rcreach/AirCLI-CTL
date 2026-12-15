@@ -38,20 +38,20 @@ func runLoop(t *testing.T, w *World, debounce time.Duration) (*gateway.Module, *
 	return m, f
 }
 
-// restartGateway restarts the gateway unit: the new process runs its
-// startup configuration only and systemd removed the placed files with
-// the runtime directory; the daemon's unit.state_changed event reaches the loop.
+// restartGateway ends the gateway's generation and starts the next: it
+// runs its startup configuration only (the placed files stay: the
+// placement root is the CTL service's); its ready report reaches the
+// loop.
 func restartGateway(t *testing.T, w *World) {
 	t.Helper()
-	if _, err := w.Units.Restart(context.Background(), GatewayUnit); err != nil {
-		t.Fatal(err)
+	w.Gateway.Restart()
+}
+
+// reportReady repeats the ready report of the running generation.
+func reportReady(w *World) {
+	if g, ok := w.Gateway.Current(); ok {
+		w.CTL.Gateway.Started(g.Number, g.PID)
 	}
-	for _, f := range placedFiles(t, w) {
-		_ = w.Files.Remove(PlacementRoot + "/" + f)
-	}
-	start, _, _ := w.Files.ReadFile(GatewayConfig, 1<<20)
-	w.Caddy.Reset(string(start))
-	_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -72,28 +72,27 @@ func (w *World) servesWeb(t *testing.T) bool {
 	return strings.Contains(w.caddyConfig(t), "tls "+PlacementRoot+"/web-") && len(placedFiles(t, w)) == 2
 }
 
-// The CTL service's start: the process apply loaded is skipped (same
-// MainPID); a restarted gateway gets what last passed back after the
-// debounce, once; unit events of the same process afterwards load
-// nothing.
+// The CTL service's start: the generation apply loaded is skipped; a
+// new generation gets what last passed back after the debounce, once;
+// ready reports of the same generation afterwards load nothing.
 func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	w := New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 20*time.Millisecond)
 	time.Sleep(150 * time.Millisecond) // the certificate import's pass
-	loads := w.Caddy.Loads()
+	loads := w.Gateway.Admin().Loads()
 	time.Sleep(150 * time.Millisecond)
-	if n := w.Caddy.Loads(); n != loads {
+	if n := w.Gateway.Admin().Loads(); n != loads {
 		t.Fatalf("the loaded process was loaded again: %d loads (was %d)", n, loads)
 	}
 	restartGateway(t, w)
 	eventually(t, "sites placed after the restart", func() bool { return w.servesWeb(t) })
-	loads = w.Caddy.Loads()
+	loads = w.Gateway.Admin().Loads()
 	for range 3 {
-		_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
+		reportReady(w)
 	}
 	time.Sleep(150 * time.Millisecond)
-	if n := w.Caddy.Loads(); n != loads {
+	if n := w.Gateway.Admin().Loads(); n != loads {
 		t.Fatalf("placement triggered itself: %d loads (was %d)", n, loads)
 	}
 }
@@ -102,9 +101,8 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 func TestPlacementDebounceMerges(t *testing.T) {
 	w := New(t)
 	withCertSite(t, w)
-	m, _ := runLoop(t, w, 200*time.Millisecond)
+	runLoop(t, w, 200*time.Millisecond)
 	time.Sleep(300 * time.Millisecond) // the start pass (skipped)
-	loads := w.Caddy.Loads()
 	for range 3 {
 		restartGateway(t, w)
 	}
@@ -113,13 +111,13 @@ func TestPlacementDebounceMerges(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = m.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
+			reportReady(w)
 		}()
 	}
 	wg.Wait()
 	time.Sleep(700 * time.Millisecond)
-	if n := w.Caddy.Loads(); n != loads+1 {
-		t.Fatalf("%d loads for one burst, want 1", n-loads)
+	if n := w.Gateway.Admin().Loads(); n != 1 {
+		t.Fatalf("%d loads of the last generation for one burst, want 1", n)
 	}
 }
 
@@ -154,7 +152,7 @@ func TestPlacementFailureBacksOff(t *testing.T) {
 	eventually(t, "a failed pass", func() bool { return f.n.Load() >= 1 })
 	n := f.n.Load()
 	for range 20 {
-		_ = w.CTL.Gateway.UnitEvent(context.Background(), api.Event{Kind: api.EventUnitState, Subject: GatewayUnit, Data: "active/running"}, "")
+		reportReady(w)
 		time.Sleep(20 * time.Millisecond)
 	}
 	if f.n.Load() > n+1 {

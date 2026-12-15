@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -28,6 +29,11 @@ type Options struct {
 	Credential *syscall.Credential // drop to this identity (root caller only)
 	Dir        string
 	Stdout     interface{ Write([]byte) (int, error) } // stream stdout instead of buffering
+	// Stderr streams stderr of a Start process (nil: discarded).
+	Stderr io.Writer
+	// ExtraFiles are inherited by a Start process as descriptors 3, 4, …
+	// (the caller keeps and closes its own copies).
+	ExtraFiles []*os.File
 }
 
 // Result of a finished process.
@@ -123,12 +129,18 @@ type Process struct {
 // Start starts argv in the background under the same rules as Run
 // (absolute argv[0], no shell, explicit environment); o.Timeout does not
 // apply: the process ends with ctx or Stop. Stdout goes to o.Stdout,
-// stderr is discarded.
+// stderr to o.Stderr (nil: discarded); o.ExtraFiles are inherited from
+// descriptor 3 on.
 func Start(ctx context.Context, argv []string, o Options) (*Process, error) {
 	if len(argv) == 0 || !strings.HasPrefix(argv[0], "/") {
 		return nil, &Error{Argv: append(argv, ""), Err: errors.New("argv[0] must be an absolute path")}
 	}
-	cmd := command(ctx, argv, o, io.Discard, io.Discard)
+	stderr := io.Writer(io.Discard)
+	if o.Stderr != nil {
+		stderr = o.Stderr
+	}
+	cmd := command(ctx, argv, o, io.Discard, stderr)
+	cmd.ExtraFiles = o.ExtraFiles
 	if err := cmd.Start(); err != nil {
 		return nil, &Error{Argv: argv, Code: -1, Err: err}
 	}
@@ -142,6 +154,12 @@ func (p *Process) Wait() error {
 	<-p.done
 	return p.err
 }
+
+// PID is the process's id.
+func (p *Process) PID() int { return p.cmd.Process.Pid }
+
+// Done is closed when the process has ended (Wait then returns at once).
+func (p *Process) Done() <-chan struct{} { return p.done }
 
 // Stop kills the process group and waits for it.
 func (p *Process) Stop() {

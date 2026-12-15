@@ -15,7 +15,7 @@ func APIError(err error) *api.Error {
 		return e
 	}
 	code := map[fault.Kind]api.Code{fault.Invalid: api.CodeInvalid, fault.Unsafe: api.CodeUnsafe, fault.Denied: api.CodeDenied,
-		fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported, fault.NotInstalled: api.CodeNotInstalled,
+		fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported,
 		fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec}[fault.KindOf(err)]
 	if code == "" {
 		code = api.CodeInternal

@@ -194,12 +194,6 @@ func (r *Root) List(abs string) ([]string, error) {
 // AssertSealedChain verifies only root controls abs.
 func (r *Root) AssertSealedChain(abs string) error { return fsx.AssertSealedChain(abs) }
 
-// Lstat reports one path without following it.
-func (r *Root) Lstat(abs string) (spi.PathEntry, error) {
-	e, err := fsx.Lstat(abs)
-	return spi.PathEntry{UID: e.UID, Mode: e.Mode, Dir: e.Dir, Regular: e.Regular, Link: e.Link}, err
-}
-
 // AssertSealedTree verifies a whole tree is root-controlled.
 func (r *Root) AssertSealedTree(abs string) error { return fsx.AssertSealedTree(abs) }
 

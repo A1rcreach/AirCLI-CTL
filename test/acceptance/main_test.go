@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
 const (
@@ -93,9 +94,7 @@ func setup() {
 		must("useradd", "-m", "-s", "/bin/bash", u)
 	}
 	must("gpasswd", "-a", "adm1", "sudo")
-	must("mkdir", "-p", "/etc/airctl", "/usr/local/sbin", gwDir)
-	must("useradd", "-r", "-s", "/usr/sbin/nologin", gwUser)
-	must("chown", gwUser+":"+gwUser, gwDir)
+	must("mkdir", "-p", "/etc/airctl", "/usr/local/sbin")
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", linkUser)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakecaddy"), gwProgram)
 	// apt-get stand-in: records argv, fails for "failpkg".
@@ -105,11 +104,10 @@ func setup() {
 	cfg := map[string]any{"root": root, "ops_user": "ops", "ops_group": "ops", "unit_dir": "/etc/systemd/system",
 		"sshd_config_dir": "/etc/ssh/sshd_config.d", "sshd": "/usr/sbin/sshd", "ssh_unit": sshUnit,
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
-		"gateway": map[string]any{"unit": gwUnit, "config": gwConfig, "program": gwProgram,
-			"args": []string{"run", "--config", gwConfig, "--adapter", "caddyfile"}, "runtime_dir": gwRuntime, "user": gwUser},
-		"placement": map[string]any{"root": gwPlaced, "user": gwUser},
+		"placement": map[string]any{"root": gwPlaced},
 		"web": map[string]any{"delegate_user": linkUser,
-			"link": map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle}}}
+			"link":           map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle},
+			"gateway_listen": map[string]any{"http": fakecaddy.HTTPAddr, "https": fakecaddy.TLSAddr}}}
 	cfg["remote_cli"] = map[string]any{"cert_file": remoteBundle}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile("/etc/airctl/config.json", b, 0o600); err != nil {
@@ -120,7 +118,8 @@ func setup() {
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
 	// the CTL service holds the accounts and the policy: root sets them
-	// up through ctl.sock once it runs
+	// up through ctl.sock once it runs; it starts the gateway
+	// (gateway.program, airctl-fakecaddy) as its child
 	startCTLService()
 	// Accounts of the own account store, bound to the host users: adm1
 	// is admin; ops holds user and the test role deployer (start/stop/
@@ -139,11 +138,6 @@ func setup() {
 		}
 		fmt.Print(must(append([]string{a}, args...)...))
 	}
-	// the gateway: its base unit runs gateway.program (airctl-fakecaddy),
-	// install starts it and makes the CTL service's account a member of
-	// its group, which the CTL service holds after its next start
-	fmt.Print(must(a, "gateway", "install", "--yes"))
-	restartCTLService()
 	// the remote user's certificate for the remote CLI entry
 	issueRemoteCert(remoteCertName, remoteClientKey, remoteClientCert)
 }

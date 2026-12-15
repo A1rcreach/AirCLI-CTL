@@ -1,24 +1,21 @@
 // Package gateway is the CTL service's gateway module: it stores the
 // sites (host names, routes, upstreams) in ctl.db and makes them what the
-// gateway runs. The gateway program is driven through port.Gateway
-// (control/adapter/caddy is the one implementation): the CTL service
-// renders and loads its configuration over the program's management
-// socket. The daemon knows no gateway program: it only places
-// certificate files (system.cert.place / system.cert.prune) and runs the
-// unit. gateway apply places the certificates the sites name, loads,
-// health-checks, and rolls back to what last passed (gateway_applied,
-// gateway_placed in ctl.db) with an event and a notification on failure;
-// the placement loop (Run) does the same after the gateway unit started
-// a new process. gateway.install is one plan (host.group.ensure and
-// host.group.member for the group that reaches the management socket,
-// gateway.register, gateway.base with the startup configuration rendered
-// here, gateway.dropin). A restart is the plan gateway.restart, receipt
-// first.
+// gateway runs. The gateway program is the CTL service's child: the
+// supervisor (control/adapter/procsup) runs it confined and reports every
+// generation of its process to this module (Started, Exited, Failed); it
+// is driven through port.Gateway (control/adapter/caddy is the one
+// implementation) on the generation's management socket. The daemon
+// knows no gateway program: it only places certificate files
+// (system.cert.place / system.cert.prune). gateway apply places the
+// certificates the sites name, loads, health-checks, and rolls back to
+// what last passed (gateway_applied, gateway_placed in ctl.db) with an
+// event and a notification on failure; the placement loop (Run) does the
+// same for every new generation, which starts from its startup
+// configuration only.
 package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -31,7 +28,6 @@ import (
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -59,11 +55,6 @@ type Notifier interface {
 	Notify(ctx context.Context, d dn.Draft, eventKey string) error
 }
 
-// Plans sends the request's plan (control/app/machine.Planner).
-type Plans interface {
-	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
-}
-
 // Events publishes business events (control/app/events).
 type Events interface {
 	Publish(ctx context.Context, kind, subject, data string)
@@ -77,25 +68,23 @@ type Events interface {
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
-	Planner  Plans
 	Machine  Machine
 	Events   Events
 	Notifier Notifier
 	Gateway  port.Gateway
+	// Process is the gateway program's process (nil: no gateway is
+	// configured: gateway.program of the CTL configuration).
+	Process port.GatewayProcess
 	// Console is where the console route reaches the CTL service (its own
 	// listener, from its configuration).
 	Console dgw.Console
-	// ServiceUser is the CTL service's own account: install makes it a
-	// member of the gateway's group, which reaches the management socket.
-	ServiceUser string
-	Log         *slog.Logger
+	Log     *slog.Logger
 	// Debounce is the placement loop's quiet wait (0: Debounce).
 	Debounce time.Duration
 
 	mu        sync.Mutex // one convergence at a time
-	lm        sync.Mutex // the loop's state and the unit's name
-	unitName  string
-	placedPID uint32
+	lm        sync.Mutex // the loop's state
+	placedGen uint64
 	failing   bool
 	backoff   time.Duration
 	once      sync.Once
@@ -105,8 +94,8 @@ type Module struct {
 // Name is the module name.
 func (m *Module) Name() string { return "gateway" }
 
-// Ops is the module's operation table. Deleting a site, applying and
-// restarting can take the console itself away: they are hold-confirmed.
+// Ops is the module's operation table. Deleting a site and applying can
+// take the console itself away: they are hold-confirmed.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpGatewaySiteList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
@@ -114,9 +103,6 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.del},
 		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
 		{Op: api.OpGatewayStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
-		{Op: api.OpGatewayRestart, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.restart},
-		{Op: api.OpGatewayUninstall, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.uninstall},
-		{Op: api.OpGatewayInstall, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.install},
 	}
 }
 
@@ -215,64 +201,56 @@ func (m *Module) del(c *module.Call) (any, error) {
 	return api.OpResult{Message: "site " + name + " deleted (run gateway apply to make it effective)"}, nil
 }
 
-// apply makes the stored sites what the gateway runs (converge): placed,
-// loaded, health-checked, or rolled back to what last passed.
+// apply makes the stored sites what the gateway's running generation
+// runs (converge): placed, loaded, health-checked, or rolled back to what
+// last passed.
 func (m *Module) apply(c *module.Call) (any, error) {
-	st, err := m.state(c.Ctx)
+	g, err := m.current()
 	if err != nil {
 		return nil, err
-	}
-	if st.ActiveState != "active" {
-		return nil, fault.New(fault.NotInstalled, "the gateway %s is not running (%s): gateway install starts it", st.Unit, st.ActiveState)
 	}
 	sites, err := m.sites(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	ctx := port.Detached(c.Ctx)
-	if err := m.converge(ctx, sites); err != nil {
+	if err := m.converge(ctx, g, sites); err != nil {
 		return nil, err
 	}
 	m.publish(ctx, api.EventGatewayApplied, "gateway")
 	return api.OpResult{Message: fmt.Sprintf("%d site(s) placed, loaded and health-checked", len(sites))}, nil
 }
 
-// unit is the gateway's unit the daemon is configured with.
-func (m *Module) unit(ctx context.Context) (string, error) {
-	m.lm.Lock()
-	u := m.unitName
-	m.lm.Unlock()
-	if u != "" {
-		return u, nil
+// current is the generation of the gateway's process that is ready.
+func (m *Module) current() (port.GatewayGeneration, error) {
+	if m.Process == nil {
+		return port.GatewayGeneration{}, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the CTL service's configuration)")
 	}
-	h, err := m.Machine.Host(ctx)
-	if err != nil {
-		return "", err
+	g, ok := m.Process.Current()
+	if !ok {
+		st := m.Process.Status()
+		why := st.Phase
+		if st.LastExit != "" {
+			why += "; last: " + st.LastExit
+		}
+		return port.GatewayGeneration{}, fault.New(fault.Unit, "the gateway's process is not running (%s): it is restarted automatically", why)
 	}
-	if h.Units["gateway"] == "" {
-		return "", fault.New(fault.Unsupported, "the gateway is not configured (gateway section of the daemon configuration)")
-	}
-	m.lm.Lock()
-	m.unitName = h.Units["gateway"]
-	m.lm.Unlock()
-	return h.Units["gateway"], nil
+	return g, nil
 }
 
-// status is the gateway's unit state and the stored sites count.
+// status is the gateway's process, the stored sites count and the placed
+// certificates.
 func (m *Module) status(c *module.Call) (any, error) {
-	unit, err := m.unit(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	st, err := m.Machine.UnitState(c.Ctx, api.StateUnitsParams{Units: []string{unit}})
-	if err != nil {
-		return nil, err
+	if m.Process == nil {
+		return nil, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the CTL service's configuration)")
 	}
 	sites, err := m.sites(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	res := api.GatewayStatusResult{Unit: unit, Sites: len(sites), Certs: []api.GatewayPlacedCert{}}
+	st := m.Process.Status()
+	res := api.GatewayStatusResult{Phase: st.Phase, Generation: st.Generation, PID: st.PID, StartedAt: st.StartedAt, Restarts: st.Restarts,
+		RetryAt: st.RetryAt, LastExit: st.LastExit, Sandbox: st.Sandbox, Sites: len(sites), Certs: []api.GatewayPlacedCert{}}
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		placed, err := r.ListPlaced()
 		for _, p := range placed {
@@ -283,100 +261,5 @@ func (m *Module) status(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if len(st.Units) == 1 {
-		f := st.Units[0]
-		res.LoadState, res.ActiveState, res.SubState, res.MainPID = f.LoadState, f.ActiveState, f.SubState, f.MainPID
-	}
 	return res, nil
-}
-
-// target is the target of every gateway step: the daemon decides what it
-// is from its configuration.
-const target = "gateway"
-
-// install sends gateway.install as one plan: the gateway's group (the
-// daemon's gateway.group) with the CTL service's account as a member,
-// the unit, the startup configuration rendered here and the hardening
-// drop-in; the daemon starts the gateway. The CTL service reaches the
-// management socket with the group after its own next start (a running
-// process keeps the groups it started with).
-func (m *Module) install(c *module.Call) (any, error) {
-	h, err := m.Machine.Host(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	if h.GatewayGroup == "" {
-		return nil, fault.New(fault.Unsupported, "the gateway is not configured (gateway section of the daemon configuration)")
-	}
-	if m.ServiceUser == "" {
-		return nil, fault.New(fault.Internal, "gateway install: the CTL service's account is unknown")
-	}
-	member, err := json.Marshal(api.HostMember{User: m.ServiceUser, Present: true})
-	if err != nil {
-		return nil, err
-	}
-	base, err := json.Marshal(api.GatewayBase{Config: string(m.Gateway.Startup())})
-	if err != nil {
-		return nil, err
-	}
-	dropin, err := json.Marshal(api.UnitDropin{Content: unit.GatewayDropIn(h.GatewayGroup)})
-	if err != nil {
-		return nil, err
-	}
-	st, err := m.Planner.Apply(c, "gateway", 0,
-		api.Step{Intent: api.IntentHostGroupEnsure, Target: h.GatewayGroup},
-		api.Step{Intent: api.IntentHostGroupMember, Target: h.GatewayGroup, Payload: member},
-		api.Step{Intent: api.IntentGatewayRegister, Target: target},
-		api.Step{Intent: api.IntentGatewayBase, Target: target, Payload: base},
-		api.Step{Intent: api.IntentGatewayDropin, Target: target, Payload: dropin})
-	if err != nil {
-		return nil, err
-	}
-	return api.OpResult{OpID: st.OpID, Message: "gateway installed and started with its startup configuration; " +
-		m.ServiceUser + " joined group " + h.GatewayGroup + " and reaches the management socket after the CTL service restarts (then run gateway apply)"}, nil
-}
-
-// restart sends gateway.restart: the daemon commits it as the receipt and
-// restarts the gateway after its reply, since the console route itself
-// goes through the gateway.
-func (m *Module) restart(c *module.Call) (any, error) {
-	unit, err := m.unit(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewayRestart, Target: target})
-	if err != nil {
-		return nil, err
-	}
-	return api.Receipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " restarts after this reply"}, nil
-}
-
-// uninstall is receipt-first, like restart (the console route itself
-// goes through the gateway): the plan of gateway.uninstall commits as
-// the receipt, the daemon uninstalls after the reply in one plan rolled
-// back whole on failure, and the outcome is the event gateway.uninstalled
-// or gateway.uninstall_failed. It fails closed while sites are defined
-// (AIR-CONFLICT: delete them, so nothing still expects to be served); the
-// certificates stay, a separate cert delete removes them.
-func (m *Module) uninstall(c *module.Call) (any, error) {
-	sites, err := m.sites(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(sites) > 0 {
-		names := make([]string, len(sites))
-		for i, s := range sites {
-			names[i] = s.Name
-		}
-		return nil, fault.New(fault.Conflict, "the gateway still has sites (%s): delete them first (gateway site delete)", strings.Join(names, ", "))
-	}
-	unit, err := m.unit(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	st, err := m.Planner.Apply(c, "gateway", 0, api.Step{Intent: api.IntentGatewayUninstall, Target: target})
-	if err != nil {
-		return nil, err
-	}
-	return api.Receipt{OpID: st.OpID, Unit: unit, Message: "receipt recorded; " + unit + " is uninstalled after this reply (certificates kept; outcome: event gateway.uninstalled or gateway.uninstall_failed)"}, nil
 }

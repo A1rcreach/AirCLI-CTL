@@ -70,14 +70,11 @@ const (
 	// audit result written after its restart says so (the plan it sent,
 	// if any, rolled back or never reached the daemon).
 	CodeInterrupted Code = "AIR-INTERRUPTED"
-	// CodeNotInstalled: what the request acts on is not installed yet
-	// (gateway apply before gateway install).
-	CodeNotInstalled Code = "AIR-NOT-INSTALLED"
 )
 
 // Codes lists every error code (the message catalog has an err.* text
 // for each, see MessageKey).
-var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted, CodeNotInstalled}
+var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted}
 
 // MessageKey is the catalog key of the code's user-facing title:
 // "err." + the code without its prefix, lower case.

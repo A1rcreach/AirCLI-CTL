@@ -55,39 +55,30 @@ type Config struct {
 	// ACME is where site certificates are ordered (absent: cert acme
 	// issue is refused).
 	ACME *ACMEConfig `json:"acme,omitempty"`
-	// Gateway is how the service reaches the gateway program (absent:
-	// the defaults).
-	Gateway GatewayConfig `json:"gateway,omitzero"`
+	// Gateway is the gateway program this service runs as its child
+	// (absent: no gateway; the sockets of web.gateway_listen are then
+	// not passed either).
+	Gateway *GatewayConfig `json:"gateway,omitempty"`
 }
 
-// GatewayConfig is the gateway program's management socket (it lies in
-// the gateway's runtime directory: the daemon's gateway.runtime_dir) and
-// the TLS address the health check dials with each site's server name.
+// GatewayConfig is the gateway section: Program is the gateway program
+// (its whole chain root's: trustpath.Check), Dir the directory of its
+// generations (default DefaultGatewayDir, under this service's runtime
+// directory; emptied at start).
 type GatewayConfig struct {
-	AdminSocket string `json:"admin_socket,omitempty"`
-	TLSAddr     string `json:"tls_addr,omitempty"`
+	Program string `json:"program"`
+	Dir     string `json:"dir,omitempty"`
 }
 
-// Gateway defaults.
-const (
-	DefaultGatewayAdminSocket = "/run/airctl-gateway/admin.sock"
-	DefaultGatewayTLSAddr     = "127.0.0.1:443"
-)
+// DefaultGatewayDir is gateway.dir's default.
+const DefaultGatewayDir = "/run/airctl-ctl/gateway"
 
-// GatewayAdmin is the management socket in force.
-func (c Config) GatewayAdmin() string {
-	if c.Gateway.AdminSocket == "" {
-		return DefaultGatewayAdminSocket
+// GatewayDir is the generations' directory in force.
+func (g GatewayConfig) GatewayDir() string {
+	if g.Dir == "" {
+		return DefaultGatewayDir
 	}
-	return c.Gateway.AdminSocket
-}
-
-// GatewayTLS is the health check's TLS address in force.
-func (c Config) GatewayTLS() string {
-	if c.Gateway.TLSAddr == "" {
-		return DefaultGatewayTLSAddr
-	}
-	return c.Gateway.TLSAddr
+	return g.Dir
 }
 
 // ACMEConfig is the ACME directory (an https URL) and the account's
@@ -143,13 +134,13 @@ const (
 	ModeTCP  = "tcp"
 )
 
-// ListenConfig is the gateway-facing listener: a unix socket (mode 0660,
-// owned by the gateway's group) or a loopback TCP address.
+// ListenConfig is the gateway-facing listener: a unix socket (mode 0600:
+// the gateway is this service's child, running as its account) or a
+// loopback TCP address.
 type ListenConfig struct {
-	Mode  string `json:"mode"`
-	Path  string `json:"path,omitempty"`
-	Group string `json:"group,omitempty"`
-	Addr  string `json:"addr,omitempty"`
+	Mode string `json:"mode"`
+	Path string `json:"path,omitempty"`
+	Addr string `json:"addr,omitempty"`
 }
 
 // LinkConfig is the daemon link: api.sock (default) or TCP with mutual TLS
@@ -163,7 +154,6 @@ type LinkConfig struct {
 }
 
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$`)
-var groupRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // Parse strictly decodes a configuration and reports every problem.
 func Parse(b []byte) (Config, error) {
@@ -200,11 +190,13 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	if s := c.Gateway.AdminSocket; s != "" && (!absPath(s) || strings.ContainsAny(s, " \t\n|\"'{}")) {
-		bad("gateway.admin_socket", "want an absolute clean path without blanks, quotes, braces or |")
-	}
-	if a := c.Gateway.TLSAddr; a != "" && (!loopback(a) || strings.HasSuffix(a, ":0")) {
-		bad("gateway.tls_addr", "want a loopback host:port with a port")
+	if g := c.Gateway; g != nil {
+		if !absPath(g.Program) {
+			bad("gateway.program", "want an absolute clean path")
+		}
+		if g.Dir != "" && (!absPath(g.Dir) || strings.ContainsAny(g.Dir, " \t\n|\"'{}")) {
+			bad("gateway.dir", "want an absolute clean path without blanks, quotes, braces or |")
+		}
 	}
 	if len(c.AllowedHosts) == 0 {
 		bad("allowed_hosts", "at least one host required")
@@ -219,9 +211,6 @@ func (c Config) Validate() error {
 		if !absPath(l.Path) {
 			bad("listen.path", "want an absolute clean path")
 		}
-		if !groupRe.MatchString(l.Group) {
-			bad("listen.group", "want the gateway's group")
-		}
 		if l.Addr != "" {
 			bad("listen.addr", "set only with mode tcp")
 		}
@@ -229,8 +218,8 @@ func (c Config) Validate() error {
 		if !loopback(l.Addr) {
 			bad("listen.addr", "want a loopback address:port")
 		}
-		if l.Path != "" || l.Group != "" {
-			bad("listen", "path and group are set only with mode unix")
+		if l.Path != "" {
+			bad("listen.path", "set only with mode unix")
 		}
 	default:
 		bad("listen.mode", "choose unix or tcp (no default)")

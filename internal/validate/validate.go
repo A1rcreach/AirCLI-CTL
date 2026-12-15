@@ -3,8 +3,10 @@ package validate
 
 import (
 	"fmt"
+	"net"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -161,6 +163,20 @@ func Version(s string) error {
 	}
 	if s[0] == '.' || s[0] == '-' {
 		return Invalid("invalid version %q", s)
+	}
+	return nil
+}
+
+// HostPort accepts a TCP listen address host:port (an IP literal or a
+// name, a port 1-65535).
+func HostPort(s string) error {
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		return Invalid("%q: want host:port", s)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, " \t\n/") {
+		return Invalid("%q: want host:port (port 1-65535)", s)
 	}
 	return nil
 }

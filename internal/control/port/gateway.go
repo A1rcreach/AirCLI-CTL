@@ -56,6 +56,44 @@ type GatewayPlacement struct {
 	Certs map[string]GatewayCert
 }
 
+// GatewayGeneration is one run of the gateway program, the CTL
+// service's child: its number (from 1, growing with every start of this
+// CTL process), its process, its management socket and the loopback
+// address of the TLS listener only this generation serves (the health
+// check dials it: during an upgrade two generations share the public
+// listeners).
+type GatewayGeneration struct {
+	Number uint64
+	PID    int
+	Admin  string
+	Verify string
+}
+
+// GatewayProcess is the gateway program's process as the CTL service
+// supervises it (control/adapter/procsup with the adapter's command).
+type GatewayProcess interface {
+	// Current is the generation that is ready (ok false: none).
+	Current() (GatewayGeneration, bool)
+	// Status is the supervisor's state.
+	Status() GatewayProcessStatus
+}
+
+// GatewayProcessStatus is the state of the gateway's process: the phase
+// (starting, running, backoff, stopped), the generation, its process,
+// when it started, the restarts since the last stable run, when the next
+// start is due (backoff), how the last generation ended and the sandbox
+// it runs in.
+type GatewayProcessStatus struct {
+	Phase      string
+	Generation uint64
+	PID        int
+	StartedAt  int64
+	Restarts   int
+	RetryAt    int64
+	LastExit   string
+	Sandbox    string
+}
+
 // Gateway is the gateway program as the CTL service drives it
 // (control/adapter/caddy is the one implementation): it knows the
 // program's management endpoint, its configuration format and how a
@@ -64,16 +102,13 @@ type GatewayPlacement struct {
 // credential: the daemon places the key files, the configuration names
 // their paths only.
 type Gateway interface {
-	// Startup is the configuration the program starts from: the fixed
-	// global part (the management endpoint), no site.
-	Startup() []byte
-	// Load renders c with the placed certificates, has the program check
-	// it (refusing any use of the placement root but the certificate
-	// files) and makes it live without restarting the program.
-	Load(ctx context.Context, c gateway.Config, p GatewayPlacement) error
-	// Verify is the health check after a load: a TLS handshake with the
-	// SNI of every site with a certificate must return the leaf placed
-	// for it, and the running configuration must name its files. The
-	// timeout and the attempts are bounded.
-	Verify(ctx context.Context, c gateway.Config, p GatewayPlacement) error
+	// Load renders c with the placed certificates, has generation g
+	// check it (refusing any use of the placement root but the
+	// certificate files) and makes it live without restarting.
+	Load(ctx context.Context, g GatewayGeneration, c gateway.Config, p GatewayPlacement) error
+	// Verify is the health check after a load: a TLS handshake on g's
+	// own listener with the SNI of every site with a certificate must
+	// return the leaf placed for it, and g's running configuration must
+	// name its files. The timeout and the attempts are bounded.
+	Verify(ctx context.Context, g GatewayGeneration, c gateway.Config, p GatewayPlacement) error
 }

@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // Placement loop timing: a trigger waits Debounce of quiet before the
@@ -24,17 +25,15 @@ const (
 	MaxFailBackoff = 5 * time.Minute
 )
 
-// Run is the placement loop, until ctx ends. A pass converges the gateway
-// on the configuration that last passed (gateway_applied) when it is
-// active and its main process is not the one the last success loaded: a
-// new process runs only its startup configuration, and systemd removed
-// the placed files with its runtime directory. Triggers: the CTL
-// service's start (a pass at once), the daemon's event that the gateway
-// unit became active (UnitEvent: boot, automatic restart,
-// gateway.restart, an admin's start; the daemon subscribes to the unit
-// signals again after losing the bus) and CertChanged (a certificate
-// installed: placed even for the same process). A load changes no unit
-// state: a pass never triggers itself.
+// Run is the placement loop, until ctx ends. A pass converges the
+// gateway's running generation on the configuration that last passed
+// (gateway_applied) when it is not the generation the last success
+// loaded: a new generation runs only its startup configuration.
+// Triggers: the CTL service's start (a pass at once), a generation that
+// became ready (Started: the first one, or one the supervisor started
+// after the previous ended) and CertChanged (a certificate installed:
+// placed even for the same generation). A load starts no generation: a
+// pass never triggers itself.
 func (m *Module) Run(ctx context.Context) {
 	timer := time.NewTimer(0)
 	force := false
@@ -54,17 +53,35 @@ func (m *Module) Run(ctx context.Context) {
 	}
 }
 
-// UnitEvent is the feed handler of the daemon's unit.state_changed events: the
-// gateway unit becoming active asks for a pass.
-func (m *Module) UnitEvent(ctx context.Context, e api.Event, _ string) error {
-	if e.Kind != api.EventUnitState || !strings.HasPrefix(e.Data, "active/") {
-		return nil
-	}
-	if u, err := m.unit(ctx); err != nil || u != e.Subject {
-		return nil
-	}
+// Started is the supervisor's report that generation gen (process pid)
+// of the gateway is ready: an event, and a pass for it.
+func (m *Module) Started(gen uint64, pid int) {
+	m.publish(context.Background(), api.EventGatewayProcessStarted, "gateway", strconv.FormatUint(gen, 10))
+	m.logger().Info("gateway process ready", "generation", gen, "pid", pid)
 	m.kick(false)
-	return nil
+}
+
+// Exited is the supervisor's report that the ready generation gen ended
+// (the supervisor starts the next one after its backoff): an event and
+// the administrators' notification.
+func (m *Module) Exited(gen uint64, pid int, status string) {
+	ctx := context.Background()
+	m.publish(ctx, api.EventGatewayProcessExited, "gateway", status)
+	m.logger().Error("gateway process ended", "generation", gen, "pid", pid, "status", status)
+	m.notify(ctx, api.EventGatewayProcessExited, dn.Error, "gateway process ended",
+		fmt.Sprintf("generation %d (pid %d) %s; it is started again automatically (backoff %s up to %s)", gen, pid, status, time.Second, MaxFailBackoff))
+}
+
+// Failed is the supervisor's report that generation gen could not be
+// started or did not become ready: an event and the administrators'
+// notification naming the cause (a kernel without the sandbox among
+// them: the program never runs unconfined).
+func (m *Module) Failed(gen uint64, err error, retry time.Duration) {
+	ctx := context.Background()
+	m.publish(ctx, api.EventGatewayProcessFailed, "gateway", kindOf(err))
+	m.logger().Error("gateway process failed", "generation", gen, "err", err, "retry_after", retry)
+	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "gateway process could not start",
+		fmt.Sprintf("%v; the next attempt is in %s", err, retry))
 }
 
 // CertChanged asks for a pass, even for the process placed last, after
@@ -107,57 +124,41 @@ func (m *Module) wait() time.Duration {
 	return max(d, m.backoff)
 }
 
-// loaded records the main process that runs what converge loaded.
-func (m *Module) loaded(ctx context.Context) {
-	st, err := m.state(ctx)
-	if err != nil {
-		return
-	}
+// loaded records the generation that runs what converge loaded.
+func (m *Module) loaded(g port.GatewayGeneration) {
 	m.lm.Lock()
-	m.placedPID = st.MainPID
+	m.placedGen = g.Number
 	m.lm.Unlock()
 }
 
-func (m *Module) state(ctx context.Context) (api.UnitFact, error) {
-	u, err := m.unit(ctx)
-	if err != nil {
-		return api.UnitFact{}, err
-	}
-	st, err := m.Machine.UnitState(ctx, api.StateUnitsParams{Units: []string{u}})
-	if err != nil {
-		return api.UnitFact{}, err
-	}
-	if len(st.Units) != 1 {
-		return api.UnitFact{}, fmt.Errorf("gateway unit %s: no state", u)
-	}
-	return st.Units[0], nil
-}
-
-// pass converges on what last passed when the gateway runs a process not
-// loaded yet (or force); a failure only lengthens the next wait (what
+// pass converges on what last passed when the gateway runs a generation
+// not loaded yet (or force); a failure only lengthens the next wait (what
 // failed was rolled back by converge).
 func (m *Module) pass(ctx context.Context, force bool) {
-	st, err := m.state(ctx)
-	if err != nil || st.ActiveState != "active" {
+	if m.Process == nil {
+		return
+	}
+	g, ok := m.Process.Current()
+	if !ok {
 		return
 	}
 	m.lm.Lock()
-	placed := m.placedPID
+	placed := m.placedGen
 	m.lm.Unlock()
-	if !force && st.MainPID == placed {
+	if !force && g.Number == placed {
 		return
 	}
 	var sites []dgw.Site
-	var ok bool
-	if err = m.Store.Read(ctx, func(r Repo) error {
+	err := m.Store.Read(ctx, func(r Repo) error {
 		var err error
 		sites, ok, err = r.Applied()
 		return err
-	}); err == nil && !ok {
+	})
+	if err == nil && !ok {
 		return // nothing applied yet: the startup configuration is all there is
 	}
 	if err == nil {
-		err = m.converge(ctx, sites)
+		err = m.converge(ctx, g, sites)
 	}
 	m.lm.Lock()
 	first, recovered := err != nil && !m.failing, err == nil && m.failing
@@ -172,14 +173,14 @@ func (m *Module) pass(ctx context.Context, force bool) {
 	switch {
 	case err != nil:
 		m.logger().Error("gateway placement pass failed", "err", err, "retry_after", retry)
-		m.publish(ctx, api.EventGatewayPlacementFailed, st.Unit, kindOf(err))
+		m.publish(ctx, api.EventGatewayPlacementFailed, "gateway", kindOf(err))
 		var le loadError
 		if first && !errors.As(err, &le) { // a load failure was notified by converge
 			m.notify(ctx, api.EventGatewayPlacementFailed, dn.Error, "gateway certificate placement failed",
-				fmt.Sprintf("%v; the placement is retried on the next unit start or certificate change (backoff up to %s)", err, MaxFailBackoff))
+				fmt.Sprintf("%v; the placement is retried on the next generation or certificate change (backoff up to %s)", err, MaxFailBackoff))
 		}
 	case recovered:
-		m.publish(ctx, api.EventGatewayPlacementRecovered, st.Unit, "")
+		m.publish(ctx, api.EventGatewayPlacementRecovered, "gateway", "")
 	}
 }
 

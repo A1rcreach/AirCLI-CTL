@@ -16,7 +16,7 @@ import (
 // confirm by press-and-hold (module.ConfirmHold): privilege changes,
 // approvals, sshd and removals. Every other write is click-confirmed.
 var highRisk = []string{
-	"cert.delete", "cert.remote.revoke", "gateway.apply", "gateway.install", "gateway.restart", "gateway.site.delete", "gateway.uninstall",
+	"cert.delete", "cert.remote.revoke", "gateway.apply", "gateway.site.delete",
 	"group.delete", "group.remove_member",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
 	"identity.oidc.client.create", "identity.oidc.client.delete", "identity.oidc.key.rotate",

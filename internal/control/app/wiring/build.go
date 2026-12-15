@@ -85,8 +85,9 @@ type Deps struct {
 	Console dgw.Console
 	// Gateway drives the gateway program (control/adapter/caddy).
 	Gateway port.Gateway
-	// ServiceUser is the CTL service's own account name.
-	ServiceUser string
+	// GatewayProcess is the gateway program's process, the supervisor's
+	// (nil: no gateway configured).
+	GatewayProcess port.GatewayProcess
 }
 
 // App is the assembled control plane.
@@ -192,8 +193,8 @@ func Build(d Deps) (*App, error) {
 	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon,
 		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
 		Notifier: note, Settings: set, Requests: disp, Log: d.Log}
-	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
-		Notifier: note, Gateway: d.Gateway, Console: d.Console, ServiceUser: d.ServiceUser, Log: d.Log}
+	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
+		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
@@ -208,7 +209,7 @@ func Build(d Deps) (*App, error) {
 	cls.ops = ops
 	disp.Services = svcs
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: append(feed.Handlers(note, rec, mon, logOr(d.Log)), feed.Handler{Kind: api.EventUnitState, Apply: gw.UnitEvent}),
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs}, Redeliveries: svcs, log: d.Log}, nil
 }

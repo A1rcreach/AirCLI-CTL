@@ -99,9 +99,10 @@ const (
 	EventGatewayApplied     = "gateway.applied"
 	// the CTL service's placement loop (control/app/gateway): a pass
 	// places the applied sites' certificates and loads them again when
-	// the gateway runs a new process or a certificate was installed.
+	// a new generation of the gateway's process is ready or a certificate
+	// was installed.
 	// EventGatewayPlacementFailed at every failed pass (subject the
-	// gateway unit, data the failure's kind), with one notification to
+	// "gateway", data the failure's kind), with one notification to
 	// the administrators per run of failures; EventGatewayPlacementRecovered
 	// at the first success after such a run.
 	EventGatewayPlacementFailed    = "gateway.placement_failed"
@@ -114,21 +115,23 @@ const (
 	EventGatewayLoadFailed     = "gateway.load_failed"
 	EventGatewayRolledBack     = "gateway.rolled_back"
 	EventGatewayRollbackFailed = "gateway.rollback_failed"
-	// the outcome of a receipt-first gateway uninstall (app/plan Gateway;
-	// subject the unit, data the receipt's operation id); a failure was
-	// rolled back whole and also notifies the administrators
-	EventGatewayUninstalled     = "gateway.uninstalled"
-	EventGatewayUninstallFailed = "gateway.uninstall_failed"
+	// the gateway program's process, the CTL service's child
+	// (control/app/gateway, reported by control/adapter/procsup; subject
+	// "gateway"): a generation became ready (data its number), a ready
+	// generation ended (data how), a generation could not be started or
+	// did not become ready (data the failure's kind; the administrators
+	// are notified). The supervisor starts the next one after a backoff.
+	EventGatewayProcessStarted = "gateway.process_started"
+	EventGatewayProcessExited  = "gateway.process_exited"
+	EventGatewayProcessFailed  = "gateway.process_failed"
 )
 
-// The outcomes of a receipt-first restart (app/module SelfRestart): the CTL
-// service's and the gateway's (subject the unit, data the receipt's
-// operation id); a failure also notifies the administrators.
+// The outcomes of a receipt-first restart (app/module SelfRestart) of the
+// CTL service (subject the unit, data the receipt's operation id); a
+// failure also notifies the administrators.
 const (
-	EventCTLRestarted         = "ctl.restarted"
-	EventCTLRestartFailed     = "ctl.restart_failed"
-	EventGatewayRestarted     = "gateway.restarted"
-	EventGatewayRestartFailed = "gateway.restart_failed"
+	EventCTLRestarted     = "ctl.restarted"
+	EventCTLRestartFailed = "ctl.restart_failed"
 )
 
 // NotifyDraft is the wire form of a notification the daemon hands to the

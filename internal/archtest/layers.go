@@ -42,6 +42,7 @@ var Layers = []Layer{
 	{"internal/secretref", 0, 5, "L0 秘密引用语法", []string{"internal/fault", "internal/validate"}},
 	{"internal/authkeys", 0, 6, "L0 公钥与 authorized_keys 语法", []string{"internal/validate", "internal/primitive/sha256hex"}},
 	{"internal/sshdconf", 0, 7, "L0 sshd 托管项语法", []string{"internal/fault"}},
+	{"internal/trustpath", 0, 8, "L0 可信程序路径规则", nil},
 
 	// L1 domain (pure).
 	{"internal/domain", 1, 1, "L1 领域", []string{"internal/primitive/sha256hex", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
@@ -85,7 +86,7 @@ var Layers = []Layer{
 	// never import each other (rules control-imports and daemon-imports).
 	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/primitive/sha256hex", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
 	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
-	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/sandbox"}},
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/app", 4, 1, "控制面 L4.1 用例", []string{"internal/primitive/sha256hex", "internal/api", "internal/sshdconf", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/primitive/periodic", "internal/primitive/hashchain"}},
 	{"internal/control/app/dispatch", 4, 2, "控制面 L4.2 分派", []string{"internal/primitive/sha256hex", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module"}},

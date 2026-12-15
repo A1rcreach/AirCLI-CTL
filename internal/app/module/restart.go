@@ -10,7 +10,7 @@ import (
 )
 
 // SelfRestart restarts a unit that carries the caller's own reply: the
-// CTL service (every web request) and the gateway (the console route).
+// CTL service (every web request, and its gateway child with it).
 // The calling handler commits its journal operation first (that commit
 // is the receipt), with the promise of the restart opened before it
 // (Promise), and returns Receipt{Result, Then: Keep(promise, op,

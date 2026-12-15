@@ -43,7 +43,7 @@ root（机器侧请求）── airctl ─────────────�
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / ctl-link）→ OpDef.Resource 载入资源 → Decide（root 与链路全权；账号请求用 CTL 的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
-                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、gateway、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
+                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
                  L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, sshkeygen}
 ```
 
@@ -69,7 +69,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`；`internal/sandbox`（CTL 子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle}`；`internal/sandbox`（CTL 子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；`internal/trustpath` 是 L0 规则（root 配置点名要运行的程序，从 / 到它的整条路径只归 root）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -86,7 +86,7 @@ root（机器侧请求）── airctl ─────────────�
 |---|---|---|
 | 控制面 L1 领域 | `internal/control/domain/*`（`audit` 审计链；`policy` 授权求值：内置类别（含 Entry、Self）、admin/user、多角色并集与自定义角色的服务权限，由守护进程原样搬来，第②步在此原地重写） | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
-| 控制面 L3b 适配器 | `internal/control/adapter/*` | `control/port`、`control/domain`、`primitive`、`fault` |
+| 控制面 L3b 适配器 | `internal/control/adapter/*`（`procsup` 监督 CTL 的一个子进程，不认识它跑的是什么；`caddy` 给出网关每一代的命令并经管理套接字驱动它） | `control/port`、`control/domain`、`primitive`、`fault`、`sandbox` |
 | 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
 | 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`events`、`feed`、`gateway`、`identity`、`machine`、`monitor`、`notify`、`policy`、`reconcile`、`secret`、`service`、`settings`、`sshd`、`sshkey`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
 | 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4.1 用例 |
@@ -240,7 +240,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 4. 横切约定
 
-- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、NotInstalled、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
+- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
 - **时间**一律注入 `clock.Clock`；只有 `primitive/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
 - **ID** 一律来自 `ids.IDs`（`New()` 时间有序的 ID，`Token()`、`Secret()` 256 位随机值）；只有 `primitive/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `ids.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 的参数实现 `api.Redactor`。
@@ -485,7 +485,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ## 13. 网关与证书落位：职责与威胁模型
 
-- 职责：CTL 服务驱动网关程序（`control/port.Gateway`，Caddy 实现在 `control/adapter/caddy`）：渲染启动配置与站点配置、经管理套接字 `/adapt`、`/load`、健康检查（SNI 握手比对叶子指纹、`/config/`）、失败回滚与告警、网关重启后的重新落位。守护进程只运行 unit、写启动配置文件、落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
-- 私钥：守护进程封存，落位时自己解封，明文只写到网关运行目录（tmpfs）里的落位根目录（0700，文件 0600，属网关账号），从不经过链路、从不落持久盘。
-- 管理套接字：0660，属网关专用组（守护进程配置 `gateway.group`），运行目录 0750；CTL 服务账号在 `gateway install` 时入组。
+- 职责：网关程序是 CTL 服务的子进程（`control/adapter/procsup` 监督，`control/adapter/caddy` 给出每一代的命令并驱动它，`cmd/airctl` 把两者组合成 `control/port.GatewayProcess`）。systemd 只启动 CTL 服务；公网 80/443 由 `airctl-http.socket`、`airctl-https.socket` 绑定（守护进程配置 `web.gateway_listen`，`admin install` 写入），CTL 服务把这两个描述符原样传给子进程（Caddy `bind fd/3`、`fd/4`），每一代另有自己的回环监听（`fd/5`，健康检查只拨它）和自己的管理套接字（0600，在代际目录里）。子进程崩溃按 1 秒起翻倍、封顶 5 分钟的退避重启，永不放弃；新的一代就绪后放置循环把上次通过的配置重新加载（触发是监督者报告的代号）。CTL 服务一停，子进程随之结束（Pdeathsig 加 CTL unit 的 `KillMode=control-group`）：CTL 每次重启都会断开在途连接，这是接受的代价。守护进程只落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
+- 沙箱：子进程经 `airctl sandbox-exec` 进入 Landlock（`internal/sandbox`）：只能执行网关程序、只读系统证书与解析文件和落位根目录、只写本代目录、不能自己绑定 TCP 端口；内核不支持 Landlock 时拒绝启动（fail closed），不会不受限地运行。程序路径由 `trustpath.Check` 核对整条链只归 root。
+- 私钥：守护进程封存，落位时自己解封，明文只写到 CTL 服务运行目录（tmpfs）下的落位根目录（`placement.root`，默认 `/run/airctl-ctl/certs`；0700，文件 0600，属 CTL 服务账号），从不经过链路、从不落持久盘。
 - 威胁模型：被攻破的 CTL 服务本来就掌握网关管理接口，能让网关加载任意配置，包括读取落位根目录下的私钥文件；守护进程不再兜底这一层（不再检查站点配置）。接受这一残余风险，在 CTL 侧收紧：适配器的 `Load` 只加载自己从结构化 `gateway.Config` 渲染的配置，不接受外部配置字节；站点模型没有 `root`、`file_server` 这类能指向任意目录的指令；渲染文本和 `/adapt` 返回的 JSON 里，引用落位根目录的只能是已落位文件的 `tls` 用法，其余一律拒绝。守护进程守住的是：明文私钥不离开本机进程边界、只写到配置的落位根目录下、属主与权限由它自己的配置决定。

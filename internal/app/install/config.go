@@ -12,9 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -44,9 +41,6 @@ type Config struct {
 	// keeps and rotates (absent: no remote CLI entry). The entry itself
 	// (listener, sessions) is the CTL service's.
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
-	// Gateway configures the gateway unit the daemon installs (absent:
-	// gateway.install is unsupported).
-	Gateway *GatewayConfig `json:"gateway,omitempty"`
 	// Placement configures system.cert.place (absent: unsupported).
 	Placement *PlacementConfig `json:"placement,omitempty"`
 	// PrivilegedServices names the registered services that may run as
@@ -65,50 +59,14 @@ type RemoteCLIConfig struct {
 	CertFile string `json:"cert_file"`
 }
 
-// GatewayConfig is the gateway section: the unit the daemon renders and
-// installs. The daemon does not know the program's configuration format
-// or management interface (the CTL service's gateway adapter does):
-// Config is the file the program starts from, which gateway.base writes
-// with the content the CTL service rendered (its directory must belong
-// to the gateway account).
-type GatewayConfig struct {
-	Config string `json:"config"`
-	// Unit is the gateway's systemd unit, a unit of the daemon's own kind
-	// (gateway.install writes its base unit and drop-in; state.host
-	// reports it); default DefaultGatewayUnit.
-	Unit string `json:"unit"`
-	// Program is the gateway program the base unit runs (ExecStart=): its
-	// whole chain must be root's (CheckGatewayProgram, when the daemon
-	// starts and before every base unit write); default
-	// required.
-	Program string `json:"program"`
-	// Args are the program's arguments in ExecStart= (none by default).
-	Args []string `json:"args,omitempty"`
-	// RuntimeDir is the directory /run/<runtime_dir> the base unit makes
-	// (RuntimeDirectory=, 0750, removed when the gateway stops); required.
-	RuntimeDir string `json:"runtime_dir"`
-	// User is the account the gateway runs as: an existing non-root system
-	// account, neither ops nor the account of a registered service
-	// (checked by gateway.install); required.
-	User string `json:"user"`
-	// Group is the group the gateway's drop-in runs it with; its members
-	// (the CTL service's account, made one by gateway.install) reach the
-	// management socket; default DefaultGatewayGroup.
-	Group string `json:"group"`
-}
-
-// Spec is the gateway as the daemon runs it.
-func (g *GatewayConfig) Spec() machine.Gateway {
-	return machine.Gateway{Unit: g.Unit, Program: g.Program, Args: g.Args, Config: g.Config, RuntimeDir: g.RuntimeDir, User: g.User, Group: g.Group}
-}
-
 // PlacementConfig is the placement section (system.cert.place): Root is
 // the one directory certificates are placed under, /run/<dir>/<name>
-// (tmpfs; its parent is not the daemon's to make), and User the account
-// the placed files belong to (the directory 0700, the files 0600).
+// (tmpfs; its parent is the CTL service's runtime directory, not the
+// daemon's to make). The placed files belong to the CTL service's account
+// (web.delegate_user; the directory 0700, the files 0600): its gateway
+// child reads them.
 type PlacementConfig struct {
 	Root string `json:"root"`
-	User string `json:"user"`
 }
 
 // WebConfig is the web section: the CTL service's account, the session
@@ -126,6 +84,18 @@ type WebConfig struct {
 	// CTLUnit is the systemd unit the CTL service runs as (system ctl
 	// restart restarts it); default DefaultCTLUnit.
 	CTLUnit string `json:"ctl_unit"`
+	// GatewayListen is where the CTL service's gateway child listens
+	// (absent: no gateway): admin install writes a socket unit for each
+	// address, which the CTL service's unit requires; systemd binds them
+	// and the CTL service hands them to its child.
+	GatewayListen *GatewayListen `json:"gateway_listen,omitempty"`
+}
+
+// GatewayListen is web.gateway_listen: the HTTP and HTTPS addresses
+// (host:port; both required).
+type GatewayListen struct {
+	HTTP  string `json:"http"`
+	HTTPS string `json:"https"`
 }
 
 // Link modes and trust strategies.
@@ -158,14 +128,9 @@ type LogConfig struct {
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// The built-in units' default names (the daemon's own are fixed:
-// SocketUnit, ServiceUnit).
-const (
-	DefaultCTLUnit     = "airctl.service"
-	DefaultGatewayUnit = "airctl-gateway.service"
-	// DefaultGatewayGroup is the gateway's group (gateway.group).
-	DefaultGatewayGroup = "airctl-gateway"
-)
+// DefaultCTLUnit is the CTL service's default unit name (the daemon's
+// own are fixed: SocketUnit, ServiceUnit).
+const DefaultCTLUnit = "airctl.service"
 
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
@@ -200,6 +165,13 @@ func (c Config) Validate() error {
 		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {
 			bad("web.delegate_user", fmt.Errorf("the CTL service needs its own account (not root or the ops user)"))
 		}
+		if l := w.GatewayListen; l != nil {
+			bad("web.gateway_listen.http", validate.HostPort(l.HTTP))
+			bad("web.gateway_listen.https", validate.HostPort(l.HTTPS))
+			if l.HTTP == l.HTTPS {
+				bad("web.gateway_listen", fmt.Errorf("http and https need two addresses"))
+			}
+		}
 		bad("web.ctl_unit", validate.UnitName(w.CTLUnit))
 		l := w.Link
 		switch l.Mode {
@@ -229,40 +201,13 @@ func (c Config) Validate() error {
 			bad("remote_cli", fmt.Errorf("the remote CLI entry is the CTL service's: it needs the web section"))
 		}
 	}
-	if g := c.Gateway; g != nil {
-		bad("gateway.config", validate.AbsPath(g.Config))
-		bad("gateway.unit", validate.UnitName(g.Unit))
-		bad("gateway.program", validate.AbsPath(g.Program))
-		bad("gateway.user", validate.UserName(g.User, "gateway.user"))
-		bad("gateway.group", validate.UserName(g.Group, "gateway.group"))
-		bad("gateway.runtime_dir", validate.UserName(g.RuntimeDir, "gateway.runtime_dir"))
-		vals := map[string]string{"gateway.program": g.Program, "gateway.config": g.Config}
-		for i, a := range g.Args {
-			vals[fmt.Sprintf("gateway.args[%d]", i)] = a
-			if a == "" {
-				bad("gateway.args", fmt.Errorf("argument %d is empty", i))
-			}
-		}
-		for k, v := range vals {
-			if strings.ContainsAny(v, " \t\n\"'\\%$;") {
-				bad(k, fmt.Errorf("%q: no blanks, quotes, %%, $, ; or backslashes (it goes into the base unit)", v))
-			}
-		}
-		if g.User == c.OpsUser || g.User == "root" {
-			bad("gateway.user", fmt.Errorf("the gateway runs as its own account, not %s", g.User))
-		}
-		if g.Group == c.OpsGroup || g.Group == "root" || g.Group == g.User {
-			bad("gateway.group", fmt.Errorf("the gateway's group is its own, not %s", g.Group))
-		}
-	}
 	if p := c.Placement; p != nil {
 		bad("placement.root", validate.AbsPath(p.Root))
 		if d := path.Dir(p.Root); path.Dir(d) != "/run" || d == "/run" {
 			bad("placement.root", fmt.Errorf("%q must be /run/<directory>/<name> (tmpfs, its parent made by the unit that reads it)", p.Root))
 		}
-		bad("placement.user", validate.UserName(p.User, "placement.user"))
-		if p.User == c.OpsUser || p.User == "root" {
-			bad("placement.user", fmt.Errorf("the placed files belong to their reader's account, not %s", p.User))
+		if c.Web == nil {
+			bad("placement", fmt.Errorf("the placed files are the CTL service's gateway's: it needs the web section"))
 		}
 	}
 	seen := map[string]bool{}
@@ -328,12 +273,6 @@ func ParseConfig(b []byte) (Config, error) {
 	if c.Web != nil && c.Web.CTLUnit == "" {
 		c.Web.CTLUnit = DefaultCTLUnit
 	}
-	if c.Gateway != nil && c.Gateway.Unit == "" {
-		c.Gateway.Unit = DefaultGatewayUnit
-	}
-	if c.Gateway != nil && c.Gateway.Group == "" {
-		c.Gateway.Group = DefaultGatewayGroup
-	}
 	return c, c.Validate()
 }
 
@@ -371,13 +310,4 @@ func topLevelKeys(b []byte) (map[string]bool, error) {
 		return nil, fmt.Errorf("trailing data after the JSON object")
 	}
 	return keys, nil
-}
-
-// CheckGatewayProgram holds the gateway program to its trust rule
-// (machine.CheckTrustedProgram): the base unit runs it as ExecStart.
-func CheckGatewayProgram(fs spi.Files, program string) error {
-	if err := machine.CheckTrustedProgram(program, module.Lstat(fs)); err != nil {
-		return fault.New(fault.Unsafe, "gateway.program: %v", err)
-	}
-	return nil
 }

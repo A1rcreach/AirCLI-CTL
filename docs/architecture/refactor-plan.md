@@ -325,7 +325,7 @@
 - 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctld.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若 CTL 服务默认也叫 `airctl.service` 而守护进程不改名，两者冲突。按用户口径解读并已确认：守护进程改名为 `airctld`。
 - `web.ctl_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
 - 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultCTLUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.ctl_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.10 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
-- 已实现（T-63）：网关是守护进程托管的固定组件，不是登记服务。配置项 `gateway.program`（默认 `/usr/bin/caddy`）与 `gateway.user`（默认 `caddy`）；底座 unit 由守护进程按本地配置渲染，ExecStart 在底座里；网关 drop-in 走 `machine.CheckGatewayDropIn`（只许加固项），通用 `CheckDropIn` 不变；程序可信性 `machine.CheckTrustedProgram`（整条目录链 root 所有、组和其他人不可写，符号链接解析后同样检查），守护进程启动时和每次写底座前检查。`gateway.install` 一个计划三步（`gateway.register`、`gateway.base`、`gateway.dropin`）；`gateway apply` 网关未安装时返回 `AIR-NOT-INSTALLED`，第一次 apply 启动网关；`gateway restart` 是 `gateway.restart` 计划，守护进程沿用 `SelfRestart` 先回执再重启，回执格式同 `system ctl restart`。fakecaddy 是独立程序 `airctl-fakecaddy`，harness 把 `gateway.program` 指向它，由底座 unit 运行；测试经 Caddy 管理接口读当前配置。卸载留到第⑥步。
+- 已实现（T-63）：网关是守护进程托管的固定组件，不是登记服务。配置项 `gateway.program`（默认 `/usr/bin/caddy`）与 `gateway.user`（默认 `caddy`）；底座 unit 由守护进程按本地配置渲染，ExecStart 在底座里；网关 drop-in 走 `machine.CheckGatewayDropIn`（只许加固项），通用 `CheckDropIn` 不变；程序可信性 `machine.CheckTrustedProgram`（整条目录链 root 所有、组和其他人不可写，符号链接解析后同样检查），守护进程启动时和每次写底座前检查。`gateway.install` 一个计划三步（`gateway.register`、`gateway.base`、`gateway.dropin`）；`gateway apply` 网关未安装时拒绝，第一次 apply 启动网关；`gateway restart` 是 `gateway.restart` 计划，守护进程沿用 `SelfRestart` 先回执再重启，回执格式同 `system ctl restart`。fakecaddy 是独立程序 `airctl-fakecaddy`，harness 把 `gateway.program` 指向它，由底座 unit 运行；测试经 Caddy 管理接口读当前配置。卸载留到第⑥步。（COD-37 把这一套整体删除：网关改为 CTL 服务的子进程，见下面“gateway-child 批次”。）
 
 ---
 
@@ -394,7 +394,7 @@
 | 事件发件箱 | 守护进程 `events` + CTL 服务的取件游标（`event_cursor`） | 状态变化与事件写在同一个事务里，不会出现“改了但没通知”；CTL 服务宕机后按游标补取，不丢事件 |
 | 工作单元（`UnitOfWork`） | 两个库的应用层都只拿到作用域化的工作单元（`port.UnitOfWork[R]`），看不到整库 | 模块只能改自己拥有的表；跨表原子提交在一个事务里 |
 | 日志与恢复（`operations` + `Recoverer`） | 守护进程的每个机器改动：先写计划，副作用之前先写撤销步骤 | kill -9 后启动即可恢复到一致状态；崩溃测试按操作 × 状态点覆盖 |
-| 先回执再动作（`SelfRestart`、`plan.Deferred`） | `system.ctl.restart`、`gateway.restart`、`gateway.uninstall`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
+| 先回执再动作（`SelfRestart`） | `system.ctl.restart`、主密钥轮换后重启 CTL 服务 | 重启会断开当前连接，先把结果提交并回给调用方，再重启 |
 | 命令对象（`journal.Change`，改名后在 `app/oplog`） | 跨对象的原子改动（删服务连带删审批对应的 drop-in） | 一次提交、一次恢复 |
 | 幂等键 + 期望摘要（乐观并发） | plan（一组意图整组原子执行，幂等键查重，`plan.query` 补查）；角色版本的 `expect_version` | CTL 服务重试不会做两遍；并发修改不会互相覆盖 |
 
@@ -845,6 +845,13 @@ flowchart TD
 - 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`port.SealedColumns` 登记表与 `SealedRepo`、守护进程 `system.ctl.rekey` 与 `system.ctl.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.ctl.rekey` 与 `system.ctl.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
 - 测试与 harness：`TestCredSealGenerate`（world：新建、无 expect 覆盖被拒、按摘要替换、失败 plan 回滚删除新文件与目录、非法 target 与字节数被拒）；崩溃套件新增 `cred-seal`（planned/prepared/applied 三点，提交与否和文件是否存在一致）；harness `TestCTLServiceMasterKeyFromInstall`（主密钥由安装经守护进程封存、root 0600、owned 登记；drop-in 内容正确；拿掉 drop-in 后 CTL 服务拒绝启动并在 journal 写明原因，放回后恢复）；`TestS_CredSealLeavesNoPlaintext`（以 root 解开探针凭据，值不在 `airctl.db`、`ctl.db`、journal 备份、临时目录、journald 和回复里）。harness 不再生成主密钥，所有外部进程（含后台进程）都经 `execx`（新增 `execx.Start`），archtest 规则 exec 对测试与测试支撑同样适用。
 - 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。
+
+### 15.31 gateway-child 批次（COD-37）：网关成为 CTL 服务的子进程 <a id="t-gateway-child"></a>
+
+- 网关不再是 systemd unit：systemd 只启动 CTL 服务，公网 80/443 由 `airctl-http.socket`、`airctl-https.socket`（守护进程配置 `web.gateway_listen`，`admin install` 写入，连同 CTL unit 的 drop-in `airctl-gateway.conf`）交给 CTL 服务，CTL 服务把描述符传给子进程（Caddy `bind fd/N`）。监督在 `control/adapter/procsup`（不认识 caddy；退避 1 秒到 5 分钟、永不放弃；Pdeathsig 加 `KillMode=control-group`），每一代的命令、管理套接字与回环健康检查地址在 `control/adapter/caddy`，`cmd/airctl` 组合成 `control/port.GatewayProcess`；落位循环的触发改为监督者报告的代号。
+- 沙箱：`internal/sandbox`（Landlock，内核不支持即拒绝运行），入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec。
+- 删除：守护进程的 `gateway.*` 意图与配置段、网关的 install/restart/uninstall 操作与 CLI、网关账号与组及其入组例外、`plan.Deferred` 与 `plan.Module.Execute`（只为网关服务）、`fault.NotInstalled` 与对应错误码、`spi.Files.Lstat`、`placement.user`（落位文件属 CTL 服务账号，落位根在 CTL 服务运行目录下）、CTL 配置的 `listen.group`（网关以 CTL 服务账号运行，控制台套接字 0600）。程序可信性检查移到 L0 包 `internal/trustpath`，由 CTL 服务检查 `gateway.program`。
+- 代价（已接受）：CTL 服务每次重启都会断开在途连接。只有升级网关程序时才零停机（G-3）。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

@@ -73,7 +73,6 @@ type Builtin struct {
 // Builtins are airctl's own services.
 var Builtins = []Builtin{
 	{Name: "ctl", Manage: "airctl system ctl restart"},
-	{Name: "gateway", Manage: "airctl gateway status|restart"},
 }
 
 // Module is the service module of the control plane.

@@ -52,13 +52,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/nohup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
@@ -66,15 +64,8 @@ import (
 // Root is the managed root inside the fake filesystem.
 const Root = "/aircreach"
 
-// CTLUnit is the CTL service unit of the world's daemon; GatewayUnit
-// the gateway program's.
-const (
-	CTLUnit     = install.DefaultCTLUnit
-	GatewayUnit = install.DefaultGatewayUnit
-	// GatewayGroup is the group the gateway runs with; gateway install
-	// creates it with the CTL service's account as a member.
-	GatewayGroup = install.DefaultGatewayGroup
-)
+// CTLUnit is the CTL service unit of the world's daemon.
+const CTLUnit = install.DefaultCTLUnit
 
 // World is one in-process daemon.
 type World struct {
@@ -83,10 +74,8 @@ type World struct {
 	DB       *sqlite.DB
 	DBPath   string
 	ProcRoot string // the /proc the nohup backend reads
-	Caddy    *fakecaddy.Admin
-	// TLSAddr is where fakecaddy serves the sites' TLS (the health check
-	// dials it).
-	TLSAddr string
+	// Gateway is the CTL service's gateway process (its generations).
+	Gateway *Gateway
 	Creds   *hostfake.Creds
 	// MasterKey is the CTL service's master key (random per world).
 	MasterKey *masterkey.Key
@@ -154,19 +143,14 @@ type Options struct {
 	LinkCA bool
 }
 
-// The world's gateway: Caddy's admin API is fakecaddy on a socket in the
-// test's directory; the configuration directory belongs to the gateway
-// account.
+// The world's gateway: the CTL service's child (World.Gateway); its
+// console route reaches the CTL service's socket, and the daemon places
+// the certificates in the CTL service's runtime directory (systemd makes
+// it for the CTL unit), owned by the CTL service's account.
 const (
-	GatewayConfig  = "/etc/caddy/airctl.caddyfile"
-	GatewayUID     = 997
-	GatewayUser    = "caddy"
-	GatewayProgram = "/usr/bin/caddy"
-	ConsoleSocket  = "/run/airctl-ctl/http.sock"
-	// GatewayRuntime is the gateway's runtime directory (systemd makes it
-	// for the unit), the certificates are placed in its certs/.
-	GatewayRuntime = "/run/caddy"
-	PlacementRoot  = GatewayRuntime + "/certs"
+	ConsoleSocket = "/run/airctl-ctl/http.sock"
+	CTLRuntime    = "/run/airctl-ctl"
+	PlacementRoot = CTLRuntime + "/certs"
 )
 
 // New starts a world with an admin user "alice" (sudo) and a plain user
@@ -186,18 +170,15 @@ func NewWith(t *testing.T, o Options) *World {
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
 		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
 	}
-	_ = w.Files.EnsureDir("/etc/caddy", 0o750, GatewayUID, GatewayUID)
-	// the gateway's runtime directory, as systemd makes it for the unit
-	// (RuntimeDirectory=): the daemon places the certificates in certs/
-	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
-	_ = w.Files.EnsureDir("/run/caddy", 0o750, GatewayUID, GatewayUID)
 	w.Accounts = hostfake.NewAccounts(w.Files)
-	w.Accounts.Users_[GatewayUser] = spi.User{Name: GatewayUser, UID: GatewayUID, GID: GatewayUID, Home: "/var/lib/caddy", Shell: "/usr/sbin/nologin"}
-	w.Accounts.Groups_[GatewayUser] = &spi.Group{Name: GatewayUser, GID: GatewayUID}
-	_ = w.Files.WriteFile(GatewayProgram, []byte("caddy"), 0o755, 0, 0)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
 	w.ctl = w.Accounts.AddUser("airctl-ctl")
+	// the CTL service's runtime directory, as systemd makes it for its
+	// unit (RuntimeDirectory=): the daemon places the certificates in
+	// certs/
+	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
+	_ = w.Files.EnsureDir(CTLRuntime, 0o750, int(w.ctl.UID), int(w.ctl.GID))
 	w.ctlUID = w.ctl.UID
 	if o.RealPeer {
 		w.ctlUID = uint32(os.Getuid())
@@ -230,15 +211,8 @@ func NewWith(t *testing.T, o Options) *World {
 	w.sock = filepath.Join(dir, "api.sock")
 	w.link = filepath.Join(dir, "link.sock")
 	w.ctlSock = filepath.Join(dir, "ctl.sock")
-	w.TLSAddr = freeAddr(t)
-	caddyAdmin, err := fakecaddy.Serve(filepath.Join(dir, "caddy-admin.sock"), "", fakecaddy.Options{
-		// the placed files are in the world's files
-		ReadFile: func(p string) ([]byte, error) { b, _, err := w.Files.ReadFile(p, 1<<20); return b, err }, TLSAddr: w.TLSAddr})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Caddy = caddyAdmin
-	t.Cleanup(func() { _ = caddyAdmin.Close() })
+	w.Gateway = &Gateway{w: w, dir: dir}
+	t.Cleanup(w.Gateway.close)
 	w.start()
 	t.Cleanup(w.Stop)
 	w.startCTL()
@@ -266,9 +240,7 @@ func (w *World) start() {
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
-		Gateway: &machine.Gateway{Unit: GatewayUnit, Program: GatewayProgram, Args: []string{"run", "--config", GatewayConfig, "--adapter", "caddyfile"},
-			Config: GatewayConfig, RuntimeDir: "caddy", User: GatewayUser, Group: GatewayGroup},
-		PlacementRoot: PlacementRoot, PlacementUser: GatewayUser,
+		PlacementRoot: PlacementRoot, PlacementUser: w.ctl.Name,
 		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA,
 	})
 	if err != nil {
@@ -327,11 +299,18 @@ func (w *World) startCTL() {
 		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
-		Gateway: &ctlcaddy.Runtime{Admin: w.Caddy.Socket, TLSAddr: w.TLSAddr, Attempts: 3, Pause: 20 * time.Millisecond}, ServiceUser: w.ctl.Name, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.CTL = ctl
+	w.Gateway.mu.Lock()
+	w.Gateway.obs = ctl.Gateway
+	first := w.Gateway.gen == 0
+	w.Gateway.mu.Unlock()
+	if first {
+		w.Gateway.Start()
+	}
 	if w.ACME != nil {
 		web := httptest.NewServer(&ctlserver.Server{Challenge: ctl.Challenges.Answer})
 		t.Cleanup(web.Close)
@@ -601,15 +580,4 @@ func (w *World) CTLAudit() []ctlaudit.Record {
 		w.T.Fatal(err)
 	}
 	return rs
-}
-
-// freeAddr is a loopback address no one listens on.
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
 }

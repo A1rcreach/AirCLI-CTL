@@ -143,3 +143,99 @@ func TestInstallSocketGroup(t *testing.T) {
 		}
 	})
 }
+
+// web.gateway_listen: install writes a socket unit per address, handing
+// it to the CTL unit under its name, and the CTL unit's drop-in that
+// requires and receives both and ends the gateway child with it; the
+// sockets are enabled, started by the CTL unit; uninstall removes them.
+func TestInstallGatewaySockets(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: "airctl-ctl.service", Link: LinkConfig{Mode: LinkUnix},
+		GatewayListen: &GatewayListen{HTTP: "0.0.0.0:80", HTTPS: "[::]:443"}}
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	acc := hostfake.NewAccounts(fs)
+	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
+	acc.Users_["airctl-ctl"] = spi.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	sn := &snaps{}
+	var out bytes.Buffer
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
+		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	ctx := context.Background()
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	read := func(p string) string {
+		b, _, err := fs.ReadFile(p, 1<<12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for unit, want := range map[string][]string{
+		GatewayHTTPSocket:  {"ListenStream=0.0.0.0:80\n", "FileDescriptorName=http\n", "Service=airctl-ctl.service\n", "Accept=no\n"},
+		GatewayHTTPSSocket: {"ListenStream=[::]:443\n", "FileDescriptorName=https\n", "Service=airctl-ctl.service\n"},
+	} {
+		text := read(path.Join(cfg.UnitDir, unit))
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s misses %q:\n%s", unit, w, text)
+			}
+		}
+	}
+	drop := read(GatewayDropIn(cfg))
+	for _, w := range []string{"Wants=airctl-http.socket airctl-https.socket\n", "After=airctl-http.socket airctl-https.socket\n",
+		"Sockets=airctl-http.socket airctl-https.socket\n", "KillMode=control-group\n"} {
+		if !strings.Contains(drop, w) {
+			t.Errorf("drop-in misses %q:\n%s", w, drop)
+		}
+	}
+	if GatewayDropIn(cfg) != path.Join(cfg.UnitDir, "airctl-ctl.service.d", "airctl-gateway.conf") {
+		t.Fatalf("drop-in path %s", GatewayDropIn(cfg))
+	}
+	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, GatewayHTTPSocket), path.Join(cfg.UnitDir, GatewayHTTPSSocket)} {
+		if !contains(sn.taken, p) {
+			t.Errorf("snapshot misses %s", p)
+		}
+	}
+	calls := strings.Join(units.CallLog(), "\n")
+	if !strings.Contains(calls, "enable "+GatewayHTTPSocket) || !strings.Contains(calls, "enable "+GatewayHTTPSSocket) || strings.Contains(calls, "start "+GatewayHTTPSocket) {
+		t.Fatalf("calls:\n%s", calls)
+	}
+	// a rollback to a snapshot that has the socket units leaves them
+	// running (the CTL service holds their listeners); one without them
+	// stops them
+	for _, has := range []bool{true, false} {
+		for _, u := range []string{GatewayHTTPSocket, GatewayHTTPSSocket} {
+			if _, err := units.Start(ctx, u); err != nil {
+				t.Fatal(err)
+			}
+			for i, e := range sn.m.Entries {
+				if e.Path == path.Join(cfg.UnitDir, u) {
+					sn.m.Entries[i].Kind = map[bool]string{true: port.SnapFile, false: port.SnapAbsent}[has]
+				}
+			}
+		}
+		before := len(units.CallLog())
+		if _, err := in.Rollback(ctx, "s1"); err != nil {
+			t.Fatal(err)
+		}
+		calls := strings.Join(units.CallLog()[before:], "\n")
+		if stopped := strings.Contains(calls, "stop "+GatewayHTTPSocket) && strings.Contains(calls, "stop "+GatewayHTTPSSocket); stopped == has {
+			t.Fatalf("snapshot has the socket units %v, calls:\n%s", has, calls)
+		}
+	}
+	if err := in.Uninstall(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, GatewayHTTPSocket)} {
+		if ok, _ := fs.Exists(p); ok {
+			t.Errorf("%s left after uninstall", p)
+		}
+	}
+	// no gateway_listen: none of it
+	cfg.Web.GatewayListen = nil
+	if GatewayDropIn(cfg) != "" {
+		t.Fatal("a gateway drop-in without gateway_listen")
+	}
+}

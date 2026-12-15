@@ -16,9 +16,8 @@ const (
 )
 
 // Receipt is the receipt of a receipt-first operation (the restart of
-// the CTL service or the gateway, the gateway's uninstall): the work
-// follows this reply and its outcome is an event (<module>.restarted /
-// <module>.restart_failed, gateway.uninstalled / gateway.uninstall_failed).
+// the CTL service, its master key rotation): the work follows this reply
+// and its outcome is an event (ctl.restarted / ctl.restart_failed).
 type Receipt struct {
 	OpID    string `json:"op_id"`
 	Unit    string `json:"unit"`

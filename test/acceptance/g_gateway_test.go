@@ -3,86 +3,167 @@
 package acceptance
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
-// The gateway of the acceptance config (the daemon's: unit, program,
-// arguments, runtime directory, file, account; the placement root in the
-// runtime directory). The program is airctl-fakecaddy (no Caddy in the
-// harness) installed root-owned as gateway.program: setup runs gateway
-// install, so the real systemd runs it from the base unit the daemon
-// renders with the startup configuration the CTL service rendered, and
-// the CTL service drives its management socket exactly as it would
-// drive Caddy's (POST /adapt, POST /load, GET /config/) and checks the
-// TLS it serves (fakecaddy.TLSAddr). The console route reaches the CTL
-// service's own HTTP listener (ctlHTTPAddr).
+// The gateway of the acceptance config: the CTL service's child. The
+// program is airctl-fakecaddy (no Caddy in the harness) installed
+// root-owned as the CTL service's gateway.program; admin install wrote
+// the two socket units (web.gateway_listen: fakecaddy.HTTPAddr and
+// fakecaddy.TLSAddr) and the CTL unit's drop-in that passes them, so the
+// real systemd binds the public listeners and the CTL service hands them
+// to every generation it starts (confined by Landlock through airctl
+// sandbox-exec). Each generation has its own directory under gwDir: its
+// startup file and its management socket, which the CTL service drives
+// exactly as it would drive Caddy's (POST /adapt, POST /load, GET
+// /config/). The placement root is in the CTL service's runtime
+// directory. The console route reaches the CTL service's own HTTP
+// listener (ctlHTTPAddr).
 const (
-	gwUnit    = "gateway-caddy.service"
-	gwUser    = "caddyacc"
-	gwDir     = "/etc/caddy-acc"
-	gwConfig  = gwDir + "/airctl.caddyfile"
-	gwRuntime = "caddy-acc"
-	gwAdmin   = "/run/" + gwRuntime + "/admin.sock"
-	gwPlaced  = "/run/" + gwRuntime + "/certs"
+	gwDir    = "/run/airctl-ctl/gateway"
+	gwPlaced = "/run/airctl-ctl/certs"
 	// gwProgram is airctl-fakecaddy installed root-owned (gateway.program)
 	gwProgram = "/usr/local/libexec/airctl-acc/caddy"
-	// gwGroup is the gateway's group (the daemon's default gateway.group)
-	gwGroup = "airctl-gateway"
 )
+
+// gwRunningStatus is gateway status ("" phase while the CTL service does
+// not answer).
+func gwRunningStatus() api.GatewayStatusResult {
+	var st api.GatewayStatusResult
+	r := as("root", "gateway", "status")
+	if r.Code == 0 {
+		_ = json.Unmarshal([]byte(r.Out), &st)
+	}
+	return st
+}
+
+// gwGenDir is generation n's directory.
+func gwGenDir(n uint64) string { return filepath.Join(gwDir, "gen-"+strconv.FormatUint(n, 10)) }
+
+// gatewayRunning waits up to 20 s for a running generation and returns
+// its status.
+func gatewayRunning(t *testing.T) api.GatewayStatusResult {
+	t.Helper()
+	return gatewayRunningWhere(t, "a running generation", func(api.GatewayStatusResult) bool { return true })
+}
+
+// gatewayRunningWhere waits up to 20 s for a running generation that
+// passes cond.
+func gatewayRunningWhere(t *testing.T, what string, cond func(api.GatewayStatusResult) bool) api.GatewayStatusResult {
+	t.Helper()
+	var st api.GatewayStatusResult
+	for i := 0; i < 200; i++ {
+		st = gwRunningStatus()
+		if st.Phase == "running" && st.PID != 0 && exists(filepath.Join(gwGenDir(st.Generation), "admin.sock")) && cond(st) {
+			return st
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("the gateway has no %s: %+v", what, st)
+	return st
+}
+
+// gwAdmin is the running generation's management socket.
+func gwAdmin(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(gwGenDir(gatewayRunning(t).Generation), "admin.sock")
+}
 
 // caddyConf is the configuration fakecaddy runs, read through its
 // management socket.
 func caddyConf(t *testing.T) string {
 	t.Helper()
-	running, err := fakecaddy.Running(gwAdmin)
+	running, err := fakecaddy.Running(gwAdmin(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return running
 }
 
-// caddyConfOK is caddyConf, "" while the management socket does not
-// answer (a gateway restarting).
+// caddyConfOK is caddyConf, "" while no generation answers.
 func caddyConfOK() string {
-	running, _ := fakecaddy.Running(gwAdmin)
+	st := gwRunningStatus()
+	if st.Phase != "running" {
+		return ""
+	}
+	running, _ := fakecaddy.Running(filepath.Join(gwGenDir(st.Generation), "admin.sock"))
 	return running
 }
 
-func TestG_GatewayApplyLoadsThroughCaddyAdmin(t *testing.T) {
-	base := readFile(t, "/etc/systemd/system/"+gwUnit)
-	if !strings.Contains(base, "ExecStart="+gwProgram+" run --config "+gwConfig+" --adapter caddyfile") || !strings.Contains(base, "User="+gwUser) || !strings.Contains(base, "RuntimeDirectoryMode=0750") {
-		t.Fatalf("gateway base unit:\n%s", base)
+// procField is a field of /proc/<pid>/status ("" when the process is
+// gone).
+func procField(pid int, field string) string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return ""
 	}
-	if drop := readFile(t, "/etc/systemd/system/"+gwUnit+".d/50-airctl.conf"); strings.Contains(drop, "ExecStart") || strings.Contains(drop, "User=") || !strings.Contains(drop, "Group="+gwGroup) {
-		t.Fatalf("gateway drop-in:\n%s", drop)
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, field+":"); ok {
+			return strings.TrimSpace(v)
+		}
 	}
-	if !memberOf(gwGroup, linkUser) {
-		t.Fatalf("%s is not a member of %s", linkUser, gwGroup)
+	return ""
+}
+
+// G-CHILD: admin install wrote the gateway's socket units and the CTL
+// unit's drop-in; the gateway runs as the CTL service's child, under the
+// CTL service's account, with no_new_privs and Landlock, from its
+// generation's startup file (the management socket 0600), and serves the
+// public listeners systemd binds.
+func TestG_GatewayIsTheCTLServiceChild(t *testing.T) {
+	for _, s := range []struct{ unit, name, addr string }{{"airctl-http.socket", "http", fakecaddy.HTTPAddr}, {"airctl-https.socket", "https", fakecaddy.TLSAddr}} {
+		u := readFile(t, "/etc/systemd/system/"+s.unit)
+		if !strings.Contains(u, "ListenStream="+s.addr+"\n") || !strings.Contains(u, "FileDescriptorName="+s.name+"\n") || !strings.Contains(u, "Service="+ctlServiceUnit+"\n") {
+			t.Fatalf("%s:\n%s", s.unit, u)
+		}
+		if a, _ := unitState(t, s.unit); a != "active" {
+			t.Fatalf("%s is %s", s.unit, a)
+		}
 	}
-	// the management socket: 0660 of the gateway's group
-	mode, owner := stat(t, gwAdmin)
-	if mode.Perm() != 0o660 || owner != gwUser+":"+gwGroup {
+	drop := readFile(t, "/etc/systemd/system/"+ctlServiceUnit+".d/airctl-gateway.conf")
+	if !strings.Contains(drop, "Sockets=airctl-http.socket airctl-https.socket\n") || !strings.Contains(drop, "KillMode=control-group\n") ||
+		!strings.Contains(drop, "Wants=airctl-http.socket airctl-https.socket\n") {
+		t.Fatalf("CTL unit drop-in:\n%s", drop)
+	}
+	st := gatewayRunning(t)
+	if !strings.HasPrefix(st.Sandbox, "landlock ABI ") {
+		t.Fatalf("gateway status %+v", st)
+	}
+	ctl := mainPID(t, ctlServiceUnit)
+	if pp := procField(st.PID, "PPid"); pp != strconv.Itoa(int(ctl)) {
+		t.Fatalf("the gateway %d has parent %s, the CTL service is %d", st.PID, pp, ctl)
+	}
+	uid := strings.TrimSpace(must("id", "-u", linkUser))
+	if f := strings.Fields(procField(st.PID, "Uid")); len(f) == 0 || f[0] != uid {
+		t.Fatalf("the gateway runs as uid %v, the CTL service's account is %s", f, uid)
+	}
+	if nnp := procField(st.PID, "NoNewPrivs"); nnp != "1" {
+		t.Fatalf("the gateway's NoNewPrivs is %q", nnp)
+	}
+	admin := filepath.Join(gwGenDir(st.Generation), "admin.sock")
+	if mode, owner := stat(t, admin); mode.Perm() != 0o600 || !strings.HasPrefix(owner, linkUser+":") {
 		t.Fatalf("management socket %v %s", mode, owner)
 	}
+	start := readFile(t, filepath.Join(gwGenDir(st.Generation), "caddyfile"))
+	if !strings.Contains(start, "admin unix/"+admin+"|0600") || !strings.Contains(start, "persist_config off") || strings.Contains(start, "reverse_proxy") {
+		t.Fatalf("startup configuration:\n%s", start)
+	}
+}
+
+func TestG_GatewayApplyLoadsThroughCaddyAdmin(t *testing.T) {
 	deny(t, api.CodeDenied, "alice", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "apply", "--yes")
-	// the file the gateway starts from: the global block only (no
-	// autosave) the CTL service rendered
-	start := readFile(t, gwConfig)
-	if !strings.Contains(start, "admin unix/"+gwAdmin+"|0660") || !strings.Contains(start, "persist_config off") || strings.Contains(start, "reverse_proxy") {
-		t.Fatalf("startup configuration:\n%s", start)
-	}
-	fi, err := os.Stat(gwConfig)
-	if err != nil || fi.Mode().Perm() != 0o640 || fi.Sys().(*syscall.Stat_t).Uid == 0 {
-		t.Fatalf("%s %v %v", gwConfig, fi, err)
-	}
 	conf := caddyConf(t)
 	if !strings.Contains(conf, "acc.example.org") {
 		t.Fatalf("caddy runs:\n%s", conf)

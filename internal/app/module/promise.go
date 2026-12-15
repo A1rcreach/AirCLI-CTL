@@ -14,8 +14,7 @@ import (
 // outcome. One a crash left open is settled at recovery (Promises):
 // unless its outcome was already reported, its owner reports it
 // (Promised.Interrupted), exactly once however often the daemon starts.
-// The receipt-first ops share it: plan.apply of a deferred step
-// (gateway.restart, gateway.uninstall) and the CTL service's restart
+// The receipt-first ops use it: the CTL service's restart
 // (system.ctl.restart, system.ctl.rekey, its promotion).
 const PromiseType = "receipt.after"
 

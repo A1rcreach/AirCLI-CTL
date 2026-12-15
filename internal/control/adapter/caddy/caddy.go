@@ -28,7 +28,10 @@ const ACMEChallengePath = "/.well-known/acme-challenge/"
 // redirects everything else to https; a site without one (not issued
 // yet) gets no https block at all, and its port 80 block forwards the
 // challenge prefix and answers everything else 503, so a first ACME order
-// can be validated and nothing is served in clear.
+// can be validated and nothing is served in clear. Every https block
+// binds the inherited public listener and the generation's own loopback
+// one ("bind fd/4 fd/5"), every port 80 block the inherited port 80
+// listener ("bind fd/3"): Caddy opens no socket of its own.
 func renderSites(c gateway.Config) ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -44,7 +47,7 @@ func renderSites(c gateway.Config) ([]byte, error) {
 		}
 		rest := "\t\trespond \"no certificate for this site yet\" 503\n"
 		if s.Cert != "" {
-			fmt.Fprintf(&b, "\n%s {\n", hosts("https://"))
+			fmt.Fprintf(&b, "\n%s {\n\tbind fd/%d fd/%d\n", hosts("https://"), FDHTTPS, FDVerify)
 			fmt.Fprintf(&b, "\ttls %s %s\n", certMarker, s.Cert)
 			for i, rt := range s.Routes {
 				if rt.Path == "/" {
@@ -57,8 +60,8 @@ func renderSites(c gateway.Config) ([]byte, error) {
 			b.WriteString("}\n")
 			rest = "\t\tredir https://{host}{uri} permanent\n"
 		}
-		fmt.Fprintf(&b, "\n%s {\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n%s\t}\n}\n",
-			hosts("http://"), ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console), rest)
+		fmt.Fprintf(&b, "\n%s {\n\tbind fd/%d\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n%s\t}\n}\n",
+			hosts("http://"), FDHTTP, ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console), rest)
 	}
 	return []byte(b.String()), nil
 }

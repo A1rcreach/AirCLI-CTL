@@ -12,32 +12,27 @@ const (
 	// OpGatewayApply renders the stored sites, validates and installs the
 	// gateway configuration and reloads the gateway service.
 	OpGatewayApply Op = "gateway.apply"
-	// OpGatewayStatus shows the gateway program's unit state.
+	// OpGatewayStatus shows the gateway process (the CTL service's
+	// child) and the placed certificates.
 	OpGatewayStatus Op = "gateway.status"
-	// OpGatewayRestart restarts the gateway program, receipt first
-	// (Receipt; the outcome is gateway.restarted or
-	// gateway.restart_failed).
-	OpGatewayRestart Op = "gateway.restart"
-	// OpGatewayInstall installs the gateway: one plan checks its account and
-	// program, writes the base unit the daemon renders from its
-	// configuration and the hardening drop-in.
-	OpGatewayInstall Op = "gateway.install"
-	// OpGatewayUninstall uninstalls the gateway in one plan, the reverse
-	// of install: stored sites and placed certificates, unit stopped and
-	// disabled, drop-in, base unit and startup file. Refused while sites
-	// are defined (AIR-CONFLICT); certificates stay (cert delete).
-	OpGatewayUninstall Op = "gateway.uninstall"
 )
 
-// GatewayStatusResult is the gateway program's unit state and how many
-// sites are stored.
+// GatewayStatusResult is the gateway's process as the CTL service
+// supervises it and how many sites are stored. Phase is starting,
+// running, backoff (RetryAt is the next start) or stopped; Restarts
+// counts the starts since the last stable run; Sandbox names the
+// confinement ("" when the kernel offers none: the process does not
+// start).
 type GatewayStatusResult struct {
-	Unit        string `json:"unit"`
-	LoadState   string `json:"load_state"`
-	ActiveState string `json:"active_state"`
-	SubState    string `json:"sub_state"`
-	MainPID     uint32 `json:"main_pid"`
-	Sites       int    `json:"sites"`
+	Phase      string `json:"phase"`
+	Generation uint64 `json:"generation"`
+	PID        int    `json:"pid"`
+	StartedAt  int64  `json:"started_at"`
+	Restarts   int    `json:"restarts"`
+	RetryAt    int64  `json:"retry_at,omitempty"`
+	LastExit   string `json:"last_exit,omitempty"`
+	Sandbox    string `json:"sandbox"`
+	Sites      int    `json:"sites"`
 	// Certs are the certificates of the configuration that last passed:
 	// where each is placed and its leaf's sha256, and the placement
 	// before it.

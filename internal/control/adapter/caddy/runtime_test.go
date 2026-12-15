@@ -10,9 +10,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/sandbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
@@ -41,21 +45,44 @@ func placedPair(t *testing.T, dir, name string) port.GatewayCert {
 	return c
 }
 
+// loopbacks are listeners standing in for the descriptors a generation
+// inherits (FDHTTP, FDHTTPS, FDVerify).
+func loopbacks(t *testing.T) map[int]net.Listener {
+	t.Helper()
+	ls := map[int]net.Listener{}
+	for _, fd := range []int{FDHTTP, FDHTTPS, FDVerify} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		ls[fd] = l
+	}
+	return ls
+}
+
 func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "admin.sock")
-	l, err := (&fakeListen{}).addr()
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := fakecaddy.Serve(sock, "", fakecaddy.Options{TLSAddr: l})
+	ls := loopbacks(t)
+	admin, err := fakecaddy.Serve(sock, head(sock), fakecaddy.Options{Listener: func(fd int) (net.Listener, error) {
+		if l := ls[fd]; l != nil {
+			return l, nil
+		}
+		return nil, fmt.Errorf("descriptor %d", fd)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	r := &Runtime{Admin: sock, TLSAddr: l, Attempts: 2, Pause: 10 * time.Millisecond}
-	if !strings.Contains(string(r.Startup()), "admin unix/"+sock+"|0660") || fakecaddy.AdminSocket(string(r.Startup())) != sock {
-		t.Fatalf("startup:\n%s", r.Startup())
+	g := port.GatewayGeneration{Number: 1, Admin: sock, Verify: ls[FDVerify].Addr().String()}
+	r := &Runtime{Attempts: 2, Pause: 10 * time.Millisecond}
+	if !strings.Contains(head(sock), "admin unix/"+sock+"|0600") || fakecaddy.AdminSocket(head(sock)) != sock {
+		t.Fatalf("startup:\n%s", head(sock))
+	}
+	ctx := context.Background()
+	if err := r.Ready(ctx, g); err != nil {
+		t.Fatalf("ready: %v", err)
 	}
 	cfg := gateway.Config{Console: gateway.Console{Addr: "127.0.0.1:1"},
 		Sites: []gateway.Site{{Name: "a", Hosts: []string{"a.example.org"}, Cert: "site", Routes: []gateway.Route{{Path: "/", Upstream: "127.0.0.1:2"}}}}}
@@ -64,23 +91,22 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := port.GatewayPlacement{Root: root, Certs: map[string]port.GatewayCert{"site": placedPair(t, root, "site-1")}}
-	ctx := context.Background()
-	if err := r.Load(ctx, cfg, p); err != nil {
+	if err := r.Load(ctx, g, cfg, p); err != nil {
 		t.Fatal(err)
 	}
 	if admin.Loads() != 1 {
 		t.Fatalf("%d loads", admin.Loads())
 	}
-	if err := r.Verify(ctx, cfg, p); err != nil {
+	if err := r.Verify(ctx, g, cfg, p); err != nil {
 		t.Fatalf("health check: %v", err)
 	}
 	// a leaf other than the one placed fails the health check
 	other := p.Certs["site"]
 	other.Fingerprint = placedPair(t, root, "site-2").Fingerprint
-	if err := r.Verify(ctx, cfg, port.GatewayPlacement{Root: root, Certs: map[string]port.GatewayCert{"site": other}}); err == nil {
+	if err := r.Verify(ctx, g, cfg, port.GatewayPlacement{Root: root, Certs: map[string]port.GatewayCert{"site": other}}); err == nil {
 		t.Fatal("a different leaf passed the health check")
 	}
-	if err := r.Load(ctx, cfg, port.GatewayPlacement{Root: root}); err == nil || admin.Loads() != 1 {
+	if err := r.Load(ctx, g, cfg, port.GatewayPlacement{Root: root}); err == nil || admin.Loads() != 1 {
 		t.Fatalf("a certificate without placed files loaded: %v", err)
 	}
 	// nothing but the placed files may name the placement root: an
@@ -88,8 +114,77 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	bad := cfg
 	bad.Sites = append([]gateway.Site{}, cfg.Sites...)
 	bad.Sites[0].Routes = []gateway.Route{{Path: "/", Upstream: "unix:" + root + "/x.sock"}}
-	if err := r.Load(ctx, bad, p); fault.KindOf(err) != fault.Unsafe || admin.Loads() != 1 {
+	if err := r.Load(ctx, g, bad, p); fault.KindOf(err) != fault.Unsafe || admin.Loads() != 1 {
 		t.Fatalf("an upstream under the placement root: %v", err)
+	}
+	// another generation's admin socket is not this one's
+	if err := r.Ready(ctx, port.GatewayGeneration{Number: 2, Admin: filepath.Join(dir, "none.sock")}); err == nil {
+		t.Fatal("a generation without an admin endpoint is ready")
+	}
+}
+
+// recordLauncher records the policy and wraps argv like the sandbox does.
+type recordLauncher struct{ pol sandbox.Policy }
+
+func (l *recordLauncher) Command(p sandbox.Policy, argv []string) ([]string, error) {
+	l.pol = p
+	return append([]string{"/sandbox", "--"}, argv...), nil
+}
+
+// Command makes a generation: its own directory with the startup file
+// naming its admin socket, the sandboxed argv with a policy that writes
+// only that directory and reads the placement root, the three inherited
+// descriptors and its own loopback address; Release removes the
+// directory.
+func TestRuntimeCommandMakesAGeneration(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "certs")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[int]*os.File{}
+	for fd, l := range loopbacks(t) {
+		f, err := l.(*net.TCPListener).File()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		files[fd] = f
+	}
+	lr := &recordLauncher{}
+	r := &Runtime{Program: "/usr/bin/caddy", Dir: filepath.Join(dir, "gw"), HTTP: files[FDHTTP], HTTPS: files[FDHTTPS], Sandbox: lr,
+		Root: func(context.Context) (string, error) { return root, nil }}
+	if _, err := (&Runtime{Dir: dir, Sandbox: lr}).Command(1); fault.KindOf(err) != fault.Unsupported {
+		t.Fatalf("no public listeners: %v", err)
+	}
+	c, err := r.Command(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gdir := filepath.Join(dir, "gw", "gen-7")
+	want := []string{"/sandbox", "--", "/usr/bin/caddy", "run", "--config", filepath.Join(gdir, "caddyfile"), "--adapter", "caddyfile"}
+	if strings.Join(c.Argv, " ") != strings.Join(want, " ") {
+		t.Fatalf("argv %q", c.Argv)
+	}
+	if c.Generation.Number != 7 || c.Generation.Admin != filepath.Join(gdir, "admin.sock") || !strings.HasPrefix(c.Generation.Verify, "127.0.0.1:") {
+		t.Fatalf("generation %+v", c.Generation)
+	}
+	b, err := os.ReadFile(filepath.Join(gdir, "caddyfile"))
+	if err != nil || fakecaddy.AdminSocket(string(b)) != c.Generation.Admin {
+		t.Fatalf("startup file: %s %v", b, err)
+	}
+	if len(c.Files) != 3 || c.Files[0] != files[FDHTTP] || c.Files[1] != files[FDHTTPS] {
+		t.Fatalf("files %v", c.Files)
+	}
+	if strings.Join(lr.pol.Write, ",") != gdir || !slices.Contains(lr.pol.Read, root) || strings.Join(lr.pol.Exec, ",") != "/usr/bin/caddy" || lr.pol.BindTCP {
+		t.Fatalf("policy %+v", lr.pol)
+	}
+	if !slices.Contains(c.Env, "HOME="+filepath.Join(gdir, "data")) {
+		t.Fatalf("env %q", c.Env)
+	}
+	c.Release()
+	if _, err := os.Stat(gdir); !os.IsNotExist(err) {
+		t.Fatalf("generation directory after Release: %v", err)
 	}
 }
 

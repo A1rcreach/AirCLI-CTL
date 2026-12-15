@@ -9,6 +9,10 @@ import (
 const (
 	SocketUnit  = "airctld.socket"
 	ServiceUnit = "airctld.service"
+	// GatewayHTTPSocket and GatewayHTTPSSocket bind web.gateway_listen
+	// for the CTL service, which hands them to its gateway child.
+	GatewayHTTPSocket  = "airctl-http.socket"
+	GatewayHTTPSSocket = "airctl-https.socket"
 )
 
 // RenderSocket renders airctld.socket: api.sock is 0660 root:group, group
@@ -64,4 +68,36 @@ func RenderService(binary, config string) (string, error) {
 		"SystemCallArchitectures=native\n\n" +
 		"[Install]\n" +
 		"WantedBy=multi-user.target\n", nil
+}
+
+// RenderGatewaySocket renders a gateway socket unit: systemd binds addr
+// and passes it to the CTL unit under name (FileDescriptorName=, read
+// through primitive/activation); the unit never accepts itself.
+func RenderGatewaySocket(name, addr, ctlUnit string) string {
+	return "[Unit]\n" +
+		"Description=airctl gateway " + name + " socket\n\n" +
+		"[Socket]\n" +
+		"ListenStream=" + addr + "\n" +
+		"Accept=no\n" +
+		"FileDescriptorName=" + name + "\n" +
+		"Service=" + ctlUnit + "\n\n" +
+		"[Install]\n" +
+		"WantedBy=sockets.target\n"
+}
+
+// RenderGatewayDropIn renders the CTL unit's gateway drop-in: the unit
+// pulls in both sockets and receives them (Sockets=); Wants=, not
+// Requires=: stopping a socket unit (admin uninstall or rollback) must
+// not stop the CTL service, which keeps the listeners it holds; KillMode=
+// control-group ends the gateway child with the CTL service however it
+// stops (with the child's own parent-death signal).
+func RenderGatewayDropIn() string {
+	both := GatewayHTTPSocket + " " + GatewayHTTPSSocket
+	return "# airctl: the gateway is this service's child. Do not edit.\n" +
+		"[Unit]\n" +
+		"Wants=" + both + "\n" +
+		"After=" + both + "\n\n" +
+		"[Service]\n" +
+		"Sockets=" + both + "\n" +
+		"KillMode=control-group\n"
 }

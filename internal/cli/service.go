@@ -348,7 +348,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		}})
 	sbApprove.Flags().StringVar(&sb.Reason, "reason", "", "reason")
 
-	builtin := &cobra.Command{Use: "list", Short: "airctl's own services (CTL service, gateway) and the commands that manage them", Args: cobra.NoArgs,
+	builtin := &cobra.Command{Use: "list", Short: "airctl's own services (the CTL service) and the commands that manage them", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.BuiltinListResult
 			return e.call(api.OpServiceBuiltinList, api.Empty{}, &r, func() {

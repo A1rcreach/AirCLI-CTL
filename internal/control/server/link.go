@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/user"
-	"strconv"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -77,27 +75,18 @@ func NewLink(c LinkConfig) (Link, error) {
 	return nil, fmt.Errorf("daemon.mode %q", c.Mode)
 }
 
-// Listen opens the gateway-facing listener: a unix socket with mode 0660
-// and the gateway's group, or loopback TCP.
+// Listen opens the gateway-facing listener: a unix socket with mode 0600
+// (the gateway runs as this service's account), or loopback TCP.
 func Listen(c ListenConfig) (net.Listener, error) {
 	if c.Mode == ModeTCP {
 		return net.Listen("tcp", c.Addr)
 	}
-	g, err := user.LookupGroup(c.Group)
-	if err != nil {
-		return nil, fmt.Errorf("listen.group: %w", err)
-	}
-	gid, _ := strconv.Atoi(g.Gid)
 	_ = os.Remove(c.Path)
 	l, err := net.Listen("unix", c.Path)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chown(c.Path, -1, gid); err != nil {
-		l.Close()
-		return nil, fmt.Errorf("listen.group: %w", err)
-	}
-	if err := os.Chmod(c.Path, 0o660); err != nil {
+	if err := os.Chmod(c.Path, 0o600); err != nil {
 		l.Close()
 		return nil, err
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
-	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock","group":"caddy"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false}`
+	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false}`
 	tcp := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"tcp","addr":"10.0.0.5:7443","cert_file":"/etc/airctl/link.pem"},"session_ttl_seconds":3600,"read_only":false}`
 	for _, ok := range []string{unix, tcp} {
 		if _, err := Parse([]byte(ok)); err != nil {
@@ -56,10 +56,9 @@ func TestRemoteListen(t *testing.T) {
 	}
 }
 
-// The gateway section: absent means the defaults; admin_socket is an
-// absolute clean path that fits the gateway's "admin unix/<path>|mode"
-// line (no blanks, quotes, braces or |); tls_addr is a loopback
-// address with a port, where the health check reaches the gateway.
+// The gateway section: absent means no gateway; program is an absolute
+// clean path (its chain is checked at start, trustpath), dir defaults
+// to DefaultGatewayDir.
 func TestGatewayConfig(t *testing.T) {
 	cfg := func(gw string) string {
 		c := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false`
@@ -69,40 +68,25 @@ func TestGatewayConfig(t *testing.T) {
 		return c + "}"
 	}
 	c, err := Parse([]byte(cfg("")))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || c.Gateway != nil {
+		t.Fatalf("absent: %+v %v", c.Gateway, err)
 	}
-	if c.GatewayAdmin() != DefaultGatewayAdminSocket || c.GatewayTLS() != DefaultGatewayTLSAddr {
-		t.Fatalf("defaults: %q %q", c.GatewayAdmin(), c.GatewayTLS())
+	c, err = Parse([]byte(cfg(`"program":"/usr/bin/caddy"`)))
+	if err != nil || c.Gateway.Program != "/usr/bin/caddy" || c.Gateway.GatewayDir() != DefaultGatewayDir {
+		t.Fatalf("defaults: %+v %v", c.Gateway, err)
 	}
-	c, err = Parse([]byte(cfg(`"admin_socket":"/run/gw/admin.sock","tls_addr":"127.0.0.1:8443"`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.GatewayAdmin() != "/run/gw/admin.sock" || c.GatewayTLS() != "127.0.0.1:8443" {
-		t.Fatalf("configured: %q %q", c.GatewayAdmin(), c.GatewayTLS())
-	}
-	for _, good := range []string{`"admin_socket":"/run/airctl-gateway/admin.sock"`, `"tls_addr":"[::1]:443"`, `"tls_addr":"127.0.0.2:443"`} {
-		if _, err := Parse([]byte(cfg(good))); err != nil {
-			t.Errorf("%s refused: %v", good, err)
-		}
+	c, err = Parse([]byte(cfg(`"program":"/usr/bin/caddy","dir":"/run/airctl-ctl/gw"`)))
+	if err != nil || c.Gateway.GatewayDir() != "/run/airctl-ctl/gw" {
+		t.Fatalf("dir: %+v %v", c.Gateway, err)
 	}
 	bad := map[string]string{
-		"relative socket":      `"admin_socket":"run/gw/admin.sock"`,
-		"unclean socket":       `"admin_socket":"/run/gw/../admin.sock"`,
-		"trailing slash":       `"admin_socket":"/run/gw/"`,
-		"blank in socket":      `"admin_socket":"/run/gw/ad min.sock"`,
-		"tab in socket":        `"admin_socket":"/run/gw/ad\tmin.sock"`,
-		"mode in socket":       `"admin_socket":"/run/gw/admin.sock|0666"`,
-		"quote in socket":      `"admin_socket":"/run/gw/ad\"min.sock"`,
-		"apostrophe in socket": `"admin_socket":"/run/gw/ad'min.sock"`,
-		"brace in socket":      `"admin_socket":"/run/gw/{admin}.sock"`,
-		"any address":          `"tls_addr":"0.0.0.0:443"`,
-		"remote address":       `"tls_addr":"192.0.2.10:443"`,
-		"host name":            `"tls_addr":"localhost:443"`,
-		"no port":              `"tls_addr":"127.0.0.1"`,
-		"port zero":            `"tls_addr":"127.0.0.1:0"`,
-		"unknown field":        `"admin":"/run/gw/admin.sock"`,
+		"no program":       `"dir":"/run/airctl-ctl/gw"`,
+		"relative program": `"program":"caddy"`,
+		"unclean program":  `"program":"/usr/bin/../caddy"`,
+		"relative dir":     `"program":"/usr/bin/caddy","dir":"run/gw"`,
+		"blank in dir":     `"program":"/usr/bin/caddy","dir":"/run/g w"`,
+		"brace in dir":     `"program":"/usr/bin/caddy","dir":"/run/{gw}"`,
+		"old admin socket": `"program":"/usr/bin/caddy","admin_socket":"/run/gw/admin.sock"`,
 	}
 	for name, gw := range bad {
 		_, err := Parse([]byte(cfg(gw)))
@@ -110,7 +94,7 @@ func TestGatewayConfig(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 			continue
 		}
-		if name != "unknown field" && !strings.Contains(err.Error(), "gateway.") {
+		if name != "old admin socket" && !strings.Contains(err.Error(), "gateway.") {
 			t.Errorf("%s: the error does not name the field: %v", name, err)
 		}
 	}

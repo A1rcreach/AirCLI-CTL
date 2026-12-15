@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,11 +33,26 @@ func selfSigned(t *testing.T, dir, host string) (crt, key string, der []byte) {
 }
 
 // A load whose tls line names readable files serves the site over TLS
-// with that certificate (by SNI); one naming a missing file is refused
-// with 500 and the running configuration stays.
+// with that certificate (by SNI) on every descriptor its bind line names,
+// and the http block's descriptor answers plain HTTP; one naming a
+// missing file is refused with 500 and the running configuration stays.
 func TestLoadServesTLS(t *testing.T) {
 	dir := t.TempDir()
-	a, err := Serve(filepath.Join(dir, "admin.sock"), "", Options{TLSAddr: "127.0.0.1:0"})
+	ls := map[int]net.Listener{}
+	for _, fd := range []int{3, 4, 5} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ls[fd] = l
+	}
+	listener := func(fd int) (net.Listener, error) {
+		if l := ls[fd]; l != nil {
+			return l, nil
+		}
+		return nil, fmt.Errorf("descriptor %d is not open", fd)
+	}
+	a, err := Serve(filepath.Join(dir, "admin.sock"), "", Options{Listener: listener})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,21 +66,31 @@ func TestLoadServesTLS(t *testing.T) {
 		return resp.StatusCode
 	}
 	crt, key, der := selfSigned(t, dir, "a.example.org")
-	good := "{\n\tadmin unix/" + a.Socket + "\n}\n\nhttps://a.example.org {\n\ttls " + crt + " " + key + "\n\treverse_proxy 127.0.0.1:1\n}\n"
+	good := "{\n\tadmin unix/" + a.Socket + "\n}\n\nhttps://a.example.org {\n\tbind fd/4 fd/5\n\ttls " + crt + " " + key + "\n\treverse_proxy 127.0.0.1:1\n}\n\nhttp:// {\n\tbind fd/3\n}\n"
 	if code := load(good); code != http.StatusOK {
 		t.Fatalf("load: %d", code)
 	}
-	conn, err := tls.Dial("tcp", a.ServedTLS(), &tls.Config{ServerName: "a.example.org", InsecureSkipVerify: true})
+	for _, fd := range []int{4, 5} {
+		conn, err := tls.Dial("tcp", ls[fd].Addr().String(), &tls.Config{ServerName: "a.example.org", InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatalf("fd %d: %v", fd, err)
+		}
+		got := sha256.Sum256(conn.ConnectionState().PeerCertificates[0].Raw)
+		conn.Close()
+		if got != sha256.Sum256(der) {
+			t.Fatalf("fd %d served another certificate", fd)
+		}
+	}
+	if _, err := tls.Dial("tcp", ls[4].Addr().String(), &tls.Config{ServerName: "other.example.org", InsecureSkipVerify: true}); err == nil {
+		t.Fatal("a host without a site got a certificate")
+	}
+	resp, err := http.Get("http://" + ls[3].Addr().String() + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := sha256.Sum256(conn.ConnectionState().PeerCertificates[0].Raw)
-	conn.Close()
-	if got != sha256.Sum256(der) {
-		t.Fatal("served another certificate")
-	}
-	if _, err := tls.Dial("tcp", a.ServedTLS(), &tls.Config{ServerName: "other.example.org", InsecureSkipVerify: true}); err == nil {
-		t.Fatal("a host without a site got a certificate")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("http listener: %s", resp.Status)
 	}
 	missing := strings.ReplaceAll(good, key, filepath.Join(dir, "gone.key"))
 	if code := load(missing); code != http.StatusInternalServerError {

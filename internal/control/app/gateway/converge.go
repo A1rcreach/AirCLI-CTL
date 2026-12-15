@@ -25,8 +25,8 @@ type loadError struct{ error }
 
 func (e loadError) Unwrap() error { return e.error }
 
-// converge makes sites what the gateway runs: every certificate they
-// name is placed by the daemon (system.cert.place) under a new target,
+// converge makes sites what generation g of the gateway runs: every
+// certificate they name is placed by the daemon (system.cert.place) under a new target,
 // then the gateway loads the configuration rendered from the model and
 // passes the health check. A certificate missing or not installed leaves
 // everything alone (nothing placed, nothing loaded); a placement failure
@@ -36,7 +36,7 @@ func (e loadError) Unwrap() error { return e.error }
 // checked again) and alerts. Success records sites and the placement
 // (the previous one is kept) and only then prunes the files of every
 // other target.
-func (m *Module) converge(ctx context.Context, sites []dgw.Site) error {
+func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites []dgw.Site) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	h, err := m.Machine.Host(ctx)
@@ -70,25 +70,25 @@ func (m *Module) converge(ctx context.Context, sites []dgw.Site) error {
 	}); err != nil {
 		return err
 	}
-	if err := m.attempt(ctx, root, sites, want); err != nil {
+	if err := m.attempt(ctx, g, root, sites, want); err != nil {
 		var le loadError
 		if !errors.As(err, &le) {
 			m.prune(ctx, targets(placed))
 			return fmt.Errorf("gateway: nothing loaded: %w", err)
 		}
-		return m.rollback(ctx, err, root, sites, want, applied, hasApplied, placed)
+		return m.rollback(ctx, g, err, root, sites, want, applied, hasApplied, placed)
 	}
 	if err := m.Store.Write(ctx, func(r Repo) error { return r.PutApplied(sites, want, m.Env.Now().Unix()) }); err != nil {
 		return err
 	}
 	m.prune(ctx, targets(want))
-	m.loaded(ctx)
+	m.loaded(g)
 	return nil
 }
 
 // attempt places refs and loads sites with them, then health-checks;
 // a load or health check failure is a loadError.
-func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, refs []port.GatewayPlaced) error {
+func (m *Module) attempt(ctx context.Context, g port.GatewayGeneration, root string, sites []dgw.Site, refs []port.GatewayPlaced) error {
 	p := port.GatewayPlacement{Root: root, Certs: map[string]port.GatewayCert{}}
 	for _, r := range refs {
 		c := r.Current
@@ -104,10 +104,10 @@ func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, ref
 	}
 	module.Crashpoint("ctl.gateway:placed")
 	cfg := dgw.Config{Sites: sites, Console: m.Console}
-	if err := m.Gateway.Load(ctx, cfg, p); err != nil {
+	if err := m.Gateway.Load(ctx, g, cfg, p); err != nil {
 		return loadError{fmt.Errorf("gateway load: %w", err)}
 	}
-	if err := m.Gateway.Verify(ctx, cfg, p); err != nil {
+	if err := m.Gateway.Verify(ctx, g, cfg, p); err != nil {
 		return loadError{fmt.Errorf("gateway health check: %w", err)}
 	}
 	module.Crashpoint("ctl.gateway:loaded")
@@ -120,7 +120,7 @@ func (m *Module) attempt(ctx context.Context, root string, sites []dgw.Site, ref
 // administrators' notification either way. Configuration and placement
 // identical to what last passed have nothing to roll back to: the
 // failure is reported as is.
-func (m *Module) rollback(ctx context.Context, cause error, root string, sites []dgw.Site, want []port.GatewayPlaced,
+func (m *Module) rollback(ctx context.Context, g port.GatewayGeneration, cause error, root string, sites []dgw.Site, want []port.GatewayPlaced,
 	applied []dgw.Site, hasApplied bool, placed []port.GatewayPlaced) error {
 	m.publish(ctx, api.EventGatewayLoadFailed, "gateway", kindOf(cause))
 	var prev []port.GatewayPlaced
@@ -132,7 +132,7 @@ func (m *Module) rollback(ctx context.Context, cause error, root string, sites [
 			fmt.Sprintf("%v; this is the configuration that last passed, there is nothing older to roll back to. %s", cause, repair(root)))
 		return cause
 	}
-	if err := m.attempt(ctx, root, applied, prev); err != nil {
+	if err := m.attempt(ctx, g, root, applied, prev); err != nil {
 		m.publish(ctx, api.EventGatewayRollbackFailed, "gateway", kindOf(err))
 		m.notify(ctx, api.EventGatewayRollbackFailed, dn.Error, "gateway load failed and the rollback failed too",
 			fmt.Sprintf("load: %v; rollback: %v. %s", cause, err, repair(root)))
@@ -148,8 +148,8 @@ func (m *Module) rollback(ctx context.Context, cause error, root string, sites [
 // repair is the manual repair an administrator runs when the gateway
 // could not be brought back.
 func repair(root string) string {
-	return "Repair by hand: airctl gateway status (the unit), journalctl -u <unit> (the gateway's own log), " +
-		"fix the site or certificate, then airctl gateway restart and airctl gateway apply; the placed files are under " + root
+	return "Repair by hand: airctl gateway status (the gateway's process), journalctl -u <the CTL service's unit> (the gateway logs there), " +
+		"fix the site or certificate, then airctl gateway apply; the placed files are under " + root
 }
 
 func (m *Module) notify(ctx context.Context, topic string, sev dn.Severity, title, body string) {

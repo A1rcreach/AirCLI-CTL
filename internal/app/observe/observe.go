@@ -43,9 +43,9 @@ type Host struct {
 	State string
 	// Units are the units of airctl's own services by name.
 	Units map[string]string
-	// GatewayGroup is the gateway's group, PlacementRoot where
-	// system.cert.place writes ("" when not configured).
-	GatewayGroup, PlacementRoot string
+	// PlacementRoot is where system.cert.place writes ("" when not
+	// configured).
+	PlacementRoot string
 }
 
 type Module struct {
@@ -232,7 +232,7 @@ func (m *Module) host(*module.Call) (any, error) {
 		}
 	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, State: h.State, KeyMode: m.Creds.KeyMode(), Units: units,
-		GatewayGroup: h.GatewayGroup, PlacementRoot: h.PlacementRoot}, nil
+		PlacementRoot: h.PlacementRoot}, nil
 }
 
 func (m *Module) accounts(*module.Call) (any, error) {

@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
@@ -69,10 +68,6 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	gen := ids.Random{Clock: clk}
 	l := layout.Layout{Root: cfg.Root}
 	allowed := []string{cfg.Root, cfg.UnitDir, cfg.SshdConfig, "/etc/sudoers.d"}
-	if cfg.Gateway != nil {
-		// the startup file's directory (not the rest of the gateway's)
-		allowed = append(allowed, path.Dir(cfg.Gateway.Config))
-	}
 	if cfg.Placement != nil {
 		// the placement root only (not the rest of its runtime directory)
 		allowed = append(allowed, cfg.Placement.Root)
@@ -154,17 +149,8 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if remote != nil {
 		deps.Links[api.LinkRemote] = remote.cert
 	}
-	if g := cfg.Gateway; g != nil {
-		if err := install.CheckGatewayProgram(fs, g.Program); err != nil {
-			units.Close()
-			db.Close()
-			return nil, err
-		}
-		spec := g.Spec()
-		deps.Gateway = &spec
-	}
 	if p := cfg.Placement; p != nil {
-		deps.PlacementRoot, deps.PlacementUser = p.Root, p.User
+		deps.PlacementRoot, deps.PlacementUser = p.Root, cfg.Web.DelegateUser
 	}
 	a, err := wiring.Build(deps)
 	if err != nil {

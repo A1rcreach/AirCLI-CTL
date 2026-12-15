@@ -1,12 +1,12 @@
 package api
 
 // Identity operations: the own account store's passwords and the
-// delegation sessions of the CTL service.
+// delegation sessions of the control service.
 const (
 	// OpIdentityLogin checks a password and opens a delegation session
-	// (CTL service connections only).
+	// (control service connections only).
 	OpIdentityLogin Op = "identity.login"
-	// OpIdentityLogout ends a delegation session (CTL service only).
+	// OpIdentityLogout ends a delegation session (control service only).
 	OpIdentityLogout Op = "identity.logout"
 	// OpIdentitySessionList lists an account's login sessions (its own;
 	// an administrator anyone's); OpIdentitySessionRevoke ends one;
@@ -79,7 +79,7 @@ type AccountInfo struct {
 
 // LoginParams is a login attempt.
 type LoginParams struct {
-	User     string `json:"user"`
+	User     string `json:"account"`
 	Password string `json:"password"`
 	// TOTP is the current code when the account has a second factor.
 	TOTP string `json:"totp,omitempty"`
@@ -88,10 +88,10 @@ type LoginParams struct {
 // Redacted drops the password and the code.
 func (p *LoginParams) Redacted() any { return LoginParams{User: p.User} }
 
-// LoginResult is an opened session: the delegation token the CTL service
+// LoginResult is an opened session: the delegation token the control service
 // presents on the user's requests, bound to the user and its expiry.
 type LoginResult struct {
-	User      string `json:"user"`
+	User      string `json:"account"`
 	Token     string `json:"token"`
 	ExpiresAt int64  `json:"expires_at"`
 }
@@ -106,7 +106,7 @@ func (p *LogoutParams) Redacted() any { return LogoutParams{} }
 
 // PasswdParams sets a password.
 type PasswdParams struct {
-	User     string `json:"user"`
+	User     string `json:"account"`
 	Password string `json:"password"`
 }
 
@@ -116,7 +116,7 @@ func (p *PasswdParams) Redacted() any { return PasswdParams{User: p.User} }
 // TOTPBeginResult is the secret being bound, shown once: base32 for manual
 // entry and the otpauth:// URI for a QR code.
 type TOTPBeginResult struct {
-	User   string `json:"user"`
+	User   string `json:"account"`
 	Secret string `json:"secret"`
 	URI    string `json:"uri"`
 }
@@ -132,7 +132,7 @@ func (p *TOTPCodeParams) Redacted() any { return TOTPCodeParams{} }
 // TOTPDisableParams removes a second factor; Code is required on one's
 // own account unless the caller is an administrator.
 type TOTPDisableParams struct {
-	User string `json:"user"`
+	User string `json:"account"`
 	Code string `json:"code,omitempty"`
 }
 
@@ -142,7 +142,7 @@ func (p *TOTPDisableParams) Redacted() any { return TOTPDisableParams{User: p.Us
 // SessionListParams names the account whose sessions to list (empty: the
 // caller's).
 type SessionListParams struct {
-	User string `json:"user"`
+	User string `json:"account"`
 }
 
 // SessionRevokeParams names a session by its id.
@@ -152,14 +152,14 @@ type SessionRevokeParams struct {
 
 // SessionRevokeAllParams names the account whose sessions all end.
 type SessionRevokeAllParams struct {
-	User string `json:"user"`
+	User string `json:"account"`
 }
 
-// SessionInfo is one login session; the token never leaves the CTL
+// SessionInfo is one login session; the token never leaves the control
 // service (only its sha256 is stored).
 type SessionInfo struct {
 	ID         string `json:"id"`
-	User       string `json:"user"`
+	User       string `json:"account"`
 	Via        string `json:"via"`
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`

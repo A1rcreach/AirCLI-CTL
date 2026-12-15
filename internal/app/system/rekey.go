@@ -13,7 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// MasterKey is the CTL service's master key on the machine: the sealed
+// MasterKey is the control service's master key on the machine: the sealed
 // current and next keys and the CTL unit's drop-in that loads them.
 type MasterKey struct {
 	// Seal runs a cred.seal step (the plan's credential executor).
@@ -36,23 +36,23 @@ type Ledger interface {
 	Record(objs ...machine.Owned) journal.Change
 }
 
-const undoCTLReload = "system.ctl.daemon-reload"
+const undoCTLReload = "system.control.daemon-reload"
 
-// ctlRekey starts a master key rotation: the daemon seals a fresh key as
-// ctl-master-next, the drop-in loads both keys, and the CTL service
-// restarts after the receipt. At its start the CTL service reseals every
+// ctlRekey starts a master key rotation: the host agent seals a fresh key as
+// ctl-master-next, the drop-in loads both keys, and the control service
+// restarts after the receipt. At its start the control service reseals every
 // sealed row under the next key and asks for the promotion.
 func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no CTL service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
 	}
 	if ok, err := k.Files.Exists(k.Next); err != nil {
 		return nil, err
 	} else if ok {
-		return nil, fault.New(fault.Conflict, "a master key rotation is in progress: it completes once the CTL service restarts (airctl system ctl restart)")
+		return nil, fault.New(fault.Conflict, "a master key rotation is in progress: it completes once the control service restarts (airctl system control restart)")
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCTLRekey), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekey), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -77,13 +77,13 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 
 // ctlRekeyPromote makes the next key the current one: its ciphertext
 // replaces the current file, the next file goes and the drop-in loads one
-// key again; the CTL service restarts after the receipt. With no next key
-// the promotion already happened (the CTL service checked that its
+// key again; the control service restarts after the receipt. With no next key
+// the promotion already happened (the control service checked that its
 // records are sealed under the key it loaded) and the reply is success.
 func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no CTL service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
 	}
 	ok, err := k.Files.Exists(k.Next)
 	if err != nil {
@@ -96,7 +96,7 @@ func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCTLRekeyPromote), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekeyPromote), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -149,10 +149,10 @@ func (m *Module) writeDropIn(ctx context.Context, op *journal.Op, text string) e
 	return m.CTL.Units.DaemonReload(ctx)
 }
 
-// restartReceipt commits op as the receipt of the CTL service's restart,
+// restartReceipt commits op as the receipt of the control service's restart,
 // which follows the reply. The promise of the restart opens first: a
 // crash after the receipt and before the restart is reported at recovery
-// (ctl.restart_failed and a notification); the CTL service keeps running
+// (control.restart_failed and a notification); the control service keeps running
 // as it was and an administrator restarts it.
 func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, changes ...journal.Change) (any, error) {
 	unit := m.CTL.Unit
@@ -168,11 +168,11 @@ func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, chan
 		Then: module.Keep(promise, op.Record().Type, m.restart().After(op.ID()))}, nil
 }
 
-// Owner names the system module as the owner of the CTL service restarts
+// Owner names the system module as the owner of the control service restarts
 // its receipts promise (module.Promise).
 const Owner = "system"
 
-// Promised settles the CTL service restarts receipts promised; the work
+// Promised settles the control service restarts receipts promised; the work
 // is the receipt's op.
 func (m *Module) Promised() module.Promised { return promised{m} }
 
@@ -185,17 +185,17 @@ func (p promised) Outcomes(work json.RawMessage) []string { return p.m.restart()
 func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) {
 	r := p.m.restart()
 	var op api.Op
-	if json.Unmarshal(work, &op) == nil && (op == api.OpSystemCTLRekey || op == api.OpSystemCTLRekeyPromote) {
-		r.Unfinished = "the master key rotation is not finished, it completes only once " + r.Unit + " restarts"
+	if json.Unmarshal(work, &op) == nil && (op == api.OpSystemControlRekey || op == api.OpSystemControlRekeyPromote) {
+		r.Unfinished = api.NotifyBody(api.EventControlRestartFailed) + "_rekey"
 	}
 	r.Interrupted(ctx, work, receipt)
 }
 
 func (m *Module) restart() module.SelfRestart {
-	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Restarted: api.EventCTLRestarted, RestartFailed: api.EventCTLRestartFailed, Title: "CTL service restart failed", Retry: "airctl system ctl restart"}
+	return module.SelfRestart{Env: m.Env, Units: m.CTL.Units, Unit: m.CTL.Unit, Restarted: api.EventControlRestarted, RestartFailed: api.EventControlRestartFailed, Retry: "airctl system control restart"}
 }
 
-// RegisterCompensators registers the daemon-reload that follows a
+// RegisterCompensators registers the host agent-reload that follows a
 // restored drop-in.
 func (m *Module) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoCTLReload, func(ctx context.Context, _ string) error { return m.CTL.Units.DaemonReload(ctx) })

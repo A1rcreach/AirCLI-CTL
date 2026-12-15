@@ -1,9 +1,9 @@
-// Package service is the CTL service's service module: the contracts of
+// Package service is the control service's service module: the contracts of
 // managed services, adoptions of external units and registrations, with
 // their privilege approvals, kept in ctl.db. A change to the machine is
-// rendered here (control/domain/unit) and sent to the daemon as one plan
+// rendered here (control/domain/unit) and sent to the host agent as one plan
 // per request; every write also re-registers the service's machine facts
-// (service.register / service.forget), so the daemon's registry follows
+// (service.register / service.forget), so the host agent's registry follows
 // the record. The record itself is committed after the plan (pending
 // change, control/app/machine): business data and machine never disagree.
 package service
@@ -45,7 +45,7 @@ type Repo interface {
 	ListDrift() ([]reconcile.State, error)
 }
 
-// Machine reads what the daemon reports.
+// Machine reads what the host agent reports.
 type Machine interface {
 	ServiceState(ctx context.Context, p api.StateServiceParams) (api.StateServiceResult, error)
 	UnitState(ctx context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error)
@@ -73,7 +73,7 @@ type Events interface {
 }
 
 // Builtin is one of airctl's own services (service.builtin.list): the
-// catalogue is business data; its unit is the one the daemon is
+// catalogue is business data; its unit is the one the host agent is
 // configured with (state.host).
 type Builtin struct {
 	Name   string
@@ -82,7 +82,7 @@ type Builtin struct {
 
 // Builtins are airctl's own services.
 var Builtins = []Builtin{
-	{Name: "ctl", Manage: "airctl system ctl restart"},
+	{Name: "control", Manage: "airctl system control restart"},
 }
 
 // Module is the service module of the control plane.
@@ -112,24 +112,24 @@ func (m *Module) Name() string { return "service" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	one, none := m.resource, module.NoResource
-	svcOp, pub, admin := policy.ServiceOp, policy.PublicRead, policy.AdminOnly
+	svcOp, pub, admin := policy.ServiceOp, policy.RoleRead, policy.AdminOnly
 	r, w := module.Read, module.Write
-	click, hold := api.ConfirmClick, api.ConfirmHold
+	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
-		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: click, Resource: m.createResource, Handler: m.create},
-		{Op: api.OpServiceRedeliver, Class: policy.LinkOnly, Effect: w, Confirm: click, Resource: redeliverResource, Handler: m.redeliverOne},
-		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: click, Resource: m.updateResource, Handler: m.update},
-		{Op: api.OpServiceSetDesired, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.setDesired},
-		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: hold, Resource: one, Handler: m.delete},
-		{Op: api.OpServiceInstall, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.install},
-		{Op: api.OpServiceStart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
-		{Op: api.OpServiceStop, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
-		{Op: api.OpServiceRestart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
-		{Op: api.OpServiceReload, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
-		{Op: api.OpServiceEnable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
-		{Op: api.OpServiceDisable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
-		{Op: api.OpServiceUninstall, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.uninstall},
-		{Op: api.OpServiceBackup, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.backup},
+		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceRedeliver, Class: policy.Internal, Effect: w, Confirm: standard, Resource: redeliverResource, Handler: m.redeliverOne},
+		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.updateResource, Handler: m.update},
+		{Op: api.OpServiceDesiredStateSet, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.setDesired},
+		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: critical, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceInstall, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.install},
+		{Op: api.OpServiceStart, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
+		{Op: api.OpServiceStop, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
+		{Op: api.OpServiceRestart, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceReload, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
+		{Op: api.OpServiceEnable, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
+		{Op: api.OpServiceDisable, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
+		{Op: api.OpServiceUninstall, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.uninstall},
+		{Op: api.OpServiceBackup, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.backup},
 		{Op: api.OpServiceList, Class: pub, Effect: r, Resource: none, Handler: m.list},
 		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
 		{Op: api.OpServiceExport, Class: pub, Effect: r, Resource: one, Handler: m.export},
@@ -139,12 +139,12 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceCandidates, Class: admin, Effect: r, Resource: none, Handler: m.candidates},
 		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
-		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.register},
-		{Op: api.OpServiceRunAsApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveRunAs},
-		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
-		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveSandbox},
-		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: standard, Resource: one, Handler: m.register},
+		{Op: api.OpServiceRunAsGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.approveRunAs},
+		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
+		{Op: api.OpServiceSandboxGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.approveSandbox},
+		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}, m.extOps()...)
 }
@@ -184,7 +184,7 @@ func targetName(params any) string {
 	return ""
 }
 
-// ops is the ops identity plain services run as (from the daemon's
+// ops is the ops identity plain services run as (from the host agent's
 // machine layout).
 func (m *Module) ops(ctx context.Context) (svc.Identity, api.StateHostResult, error) {
 	h, err := m.Machine.Host(ctx)
@@ -307,7 +307,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Approva
 func safe(rec svc.Record) error {
 	var ve *validate.Error
 	if err := rec.Spec.Validate(rec.Origin); errors.As(err, &ve) && ve.Unsafe {
-		return fault.New(fault.Unsafe, "the stored contract of %s is unsafe (%s); fix it with service update before using it", rec.Name(), ve.Msg)
+		return fault.New(fault.SafetyCheck, "the stored contract of %s is unsafe (%s); fix it with service update before using it", rec.Name(), ve.Msg)
 	}
 	return nil
 }

@@ -16,10 +16,10 @@ func installPlain(t *testing.T, w *World, name string) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: name}, nil)
 }
 
-func explain(t *testing.T, w *World, as, user, op, res string) api.PolicyExplainResult {
+func explain(t *testing.T, w *World, as, user, op, res string) api.AccessExplainResult {
 	t.Helper()
-	var r api.PolicyExplainResult
-	w.Must(as, api.OpPolicyExplain, api.PolicyExplainParams{Subject: user, Op: op, Resource: res}, &r)
+	var r api.AccessExplainResult
+	w.Must(as, api.OpAccessExplain, api.AccessExplainParams{Subject: user, Op: op, Resource: res}, &r)
 	return r
 }
 
@@ -32,7 +32,7 @@ func TestPolicyMatrix(t *testing.T) {
 	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+	w.Must("alice", api.OpServiceRunAsGrant, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
 	// ops operates plain services through a custom role an administrator
 	// created (no role is preset)
 	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
@@ -46,17 +46,17 @@ func TestPolicyMatrix(t *testing.T) {
 		rule string
 	}
 	rows := []row{
-		{"alice", api.OpServiceStop, "web", "", "builtin:admin"},
-		{"root", api.OpServiceStop, "web", "", "builtin:admin"},
-		{"ops", api.OpServiceStop, "web", "", "role:deployer@1"},
-		{"ops", api.OpServiceStart, "web", "", "role:deployer@1"},
-		{"ops", api.OpServiceRestart, "web", "", "role:deployer@1"},
-		{"ops", api.OpServiceUninstall, "web", api.CodeDenied, "default-deny"},
-		{"ops", api.OpServiceDelete, "web", api.CodeDenied, "default-deny"},
-		{"ops", api.OpServiceStop, "priv", api.CodeDenied, "default-deny"},
-		{"bob", api.OpServiceStop, "web", api.CodeDenied, "default-deny"},
-		{"bob", api.OpServiceStatus, "web", "", "role:user@1"},
-		{"bob", api.OpServiceUnit, "web", api.CodeDenied, "default-deny"},
+		{"alice", api.OpServiceStop, "web", "", "builtin/admin"},
+		{"root", api.OpServiceStop, "web", "", "builtin/admin"},
+		{"ops", api.OpServiceStop, "web", "", "role/deployer@1"},
+		{"ops", api.OpServiceStart, "web", "", "role/deployer@1"},
+		{"ops", api.OpServiceRestart, "web", "", "role/deployer@1"},
+		{"ops", api.OpServiceUninstall, "web", api.CodeDenied, "builtin/deny"},
+		{"ops", api.OpServiceDelete, "web", api.CodeDenied, "builtin/deny"},
+		{"ops", api.OpServiceStop, "priv", api.CodeDenied, "builtin/deny"},
+		{"bob", api.OpServiceStop, "web", api.CodeDenied, "builtin/deny"},
+		{"bob", api.OpServiceStatus, "web", "", "role/member@1"},
+		{"bob", api.OpServiceUnit, "web", api.CodeDenied, "builtin/deny"},
 	}
 	for _, r := range rows {
 		ex := explain(t, w, "alice", r.user, string(r.op), r.name)
@@ -84,14 +84,14 @@ func TestPolicyMatrix(t *testing.T) {
 		t.Fatalf("plain-only rule reached privileged service: %v", err)
 	}
 	// an edit takes effect on the next request
-	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{}}, nil)
 	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
 	if err := w.As("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("removed rule still works: %v", err)
 	}
-	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 2, Rules: []api.RoleRule{
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 2, Rules: []api.RoleRule{
 		{Ops: []string{"service.stop"}, Selector: api.ServiceSelector{Names: []string{"priv"}}}}}, nil)
-	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow || ex.Decision.Rule != "role:bob@3" {
+	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow || ex.Decision.Rule != "role/bob@3" {
 		t.Fatalf("rule without plain_only: %+v", ex)
 	}
 	if ex := explain(t, w, "alice", "bob", "service.stop", "web"); ex.Decision.Allow {
@@ -101,11 +101,11 @@ func TestPolicyMatrix(t *testing.T) {
 
 func TestPolicyRuleValidation(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "bob"}, nil)
+	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "bob"}, nil)
 	edit := func(as, role string, rules ...api.RoleRule) error {
-		return w.As(as, api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: role, ExpectVersion: 1, Rules: rules}, nil)
+		return w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: role, ExpectVersion: 1, Rules: rules}, nil)
 	}
-	for _, ops := range [][]string{{"user.create"}, {"policy.role.edit"}, {"reconcile.correct"}, {"service.run_as.approve"}, {"*"}, {"user.*"}} {
+	for _, ops := range [][]string{{"host_user.create"}, {"access.role.edit"}, {"reconcile.correct"}, {"service.run_as.grant"}, {"*"}, {"user.*"}} {
 		if err := edit("alice", "bob", api.RoleRule{Ops: ops}); Code(err) != api.CodeInvalid {
 			t.Errorf("rule %v: %v", ops, err)
 		}
@@ -121,15 +121,15 @@ func TestPolicyRuleValidation(t *testing.T) {
 		t.Errorf("non-admin edited: %v", err)
 	}
 	// explaining someone else's decisions requires admin
-	if err := w.As("bob", api.OpPolicyExplain, api.PolicyExplainParams{Subject: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpAccessExplain, api.AccessExplainParams{Subject: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
 		t.Errorf("bob explained ops: %v", err)
 	}
 	ex := explain(t, w, "bob", "", "service.create", "x")
 	if ex.Decision.Allow || ex.Subject != "bob" || len(ex.Trace) == 0 {
 		t.Errorf("self explain: %+v", ex)
 	}
-	var pol api.PolicyResult
-	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
+	var pol api.AccessResult
+	w.Must("alice", api.OpAccessShow, api.Empty{}, &pol)
 	// no custom role is preset: only the built-in ones and bob's own
 	if len(pol.Roles) != 3 || pol.Roles[1].Version != 1 || pol.Roles[2].Name != "bob" || pol.Roles[2].Version != 1 {
 		t.Errorf("roles %+v", pol.Roles)
@@ -141,7 +141,7 @@ func TestPolicyRuleValidation(t *testing.T) {
 func TestRuleCoversProposedService(t *testing.T) {
 	w := New(t)
 	w.Permit("bob", "service.create", "service.install")
-	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
 		{Ops: []string{"service.create", "service.install"}, Selector: api.ServiceSelector{Kinds: []string{"server"}, PlainOnly: true}}}}, nil)
 	if err := create(w, "bob", "mine", nil); err != nil {
 		t.Fatalf("permitted create: %v", err)
@@ -160,12 +160,12 @@ func TestRuleCoversProposedService(t *testing.T) {
 // The audit names the rule that decided.
 func TestAuditRecordsRule(t *testing.T) {
 	w := New(t)
-	_ = w.As("bob", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	_ = w.As("bob", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	// the control plane decides, so its audit holds the refusal
 	recs := w.CTLAudit()
 	found := false
 	for _, r := range recs {
-		if r.Op == string(api.OpUserCreate) && r.Decision == "deny" && r.Rule == "default-deny" {
+		if r.Op == string(api.OpHostUserCreate) && r.Decision == "deny" && r.Rule == "builtin/deny" {
 			found = true
 		}
 	}

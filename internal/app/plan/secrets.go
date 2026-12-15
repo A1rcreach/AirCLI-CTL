@@ -17,14 +17,14 @@ import (
 )
 
 // Secrets is the machine module of secret files: secret.version.seal
-// encrypts a value the CTL service sends (inline, never persisted) into
+// encrypts a value the control service sends (inline, never persisted) into
 // a version's file; secret.version.remove deletes a version's file. The
 // path follows from the secret's name and version (secretref.VersionPath
 // under the state directory); no step names a path.
 //
-// The floor of remove holds whatever the CTL service decided: a file a
+// The floor of remove holds whatever the control service decided: a file a
 // unit drop-in refers to is not deleted (conflict), so a version still
-// delivered to a service survives a prune even when the CTL service's
+// delivered to a service survives a prune even when the control service's
 // records say otherwise.
 type Secrets struct {
 	Creds     spi.Creds

@@ -43,7 +43,7 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 }
 
 // checkSpec validates a normalized contract for origin. Whether the run
-// identity exists and may be used is the daemon's floor (service.register).
+// identity exists and may be used is the host agent's floor (service.register).
 func checkSpec(s svc.Spec, origin svc.Origin, approvals []string, ops svc.Identity) error {
 	if err := s.Validate(origin); err != nil {
 		return err
@@ -87,8 +87,8 @@ func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string)
 }
 
 // container is what a service records of the container named name: its
-// ID as the daemon's candidates report it and its restart policy as the
-// daemon observes it (state.object), with that observation.
+// ID as the host agent's candidates report it and its restart policy as the
+// host agent observes it (state.object), with that observation.
 func (m *Module) container(ctx context.Context, name string) (svc.DockerSpec, api.StateObjectResult, error) {
 	if err := validate.ContainerName(name); err != nil {
 		return svc.DockerSpec{}, api.StateObjectResult{}, err
@@ -113,9 +113,9 @@ func (m *Module) container(ctx context.Context, name string) (svc.DockerSpec, ap
 }
 
 // workload is what a service records of the workload ns/kind/name: its
-// UID as the daemon's candidates report it and the replicas a start
+// UID as the host agent's candidates report it and the replicas a start
 // restores (its replicas now, at least 1; none for a DaemonSet), with the
-// daemon's observation and why it is only observed (a GitOps tool
+// host agent's observation and why it is only observed (a GitOps tool
 // manages it: "" = adoptable).
 func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api.StateObjectResult, string, error) {
 	k := svc.KubeSpec{Namespace: r.Namespace, Kind: r.Kind, Name: r.Name}
@@ -290,7 +290,7 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 	}
 	next := rec
 	next.Spec.Desired = d
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceDesiredSet, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceDesiredStateChanged, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +445,7 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 		return nil, fault.New(fault.NotFound, "unit %s does not exist", unit)
 	}
 	if why := cands.Candidates[i].Blocked; why != "" {
-		return nil, fault.New(fault.Unsafe, "unit %s cannot be adopted: %s", unit, why)
+		return nil, fault.New(fault.SafetyCheck, "unit %s cannot be adopted: %s", unit, why)
 	}
 	if err := m.unclaimed(c.Ctx, p.Ref, p.Name); err != nil {
 		return nil, err
@@ -568,7 +568,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		return nil, err
 	}
 	if observed != "" {
-		return nil, fault.New(fault.Unsafe, "%s is managed by %s: register it (observed) instead of adopting it", label, observed)
+		return nil, fault.New(fault.SafetyCheck, "%s is managed by %s: register it (observed) instead of adopting it", label, observed)
 	}
 	if r.UID != "" && r.UID != ks.UID {
 		return nil, fault.New(fault.Conflict, "%s is %s now, not %s", label, ks.UID, r.UID)

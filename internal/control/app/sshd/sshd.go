@@ -1,6 +1,6 @@
-// Package sshd is the CTL service's sshd module: it validates a setting,
-// renders airctl's drop-in and sends it to the daemon as a plan
-// (sshd.fragment.apply); the daemon checks it against its safety floor,
+// Package sshd is the control service's sshd module: it validates a setting,
+// renders airctl's drop-in and sends it to the host agent as a plan
+// (sshd.fragment.apply); the host agent checks it against its safety floor,
 // runs sshd -t and reloads ssh, or rolls the drop-in back.
 package sshd
 
@@ -14,7 +14,7 @@ import (
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 )
 
-// State reads what the machine has (the daemon's state.sshd).
+// State reads what the machine has (the host agent's state.sshd).
 type State interface {
 	SshdState(ctx context.Context) (api.SshdResult, error)
 }
@@ -43,8 +43,8 @@ func (m *Module) Name() string { return "sshd" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSshdShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpSshdShow, Class: policy.RoleRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
+		{Op: api.OpSshdSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource, Handler: m.set},
 	}
 }
 
@@ -77,7 +77,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	}
 	name := dsshd.Allowed[k].Name
 	if m.Events != nil {
-		m.Events.Publish(c.Ctx, api.EventSshdSet, name, v)
+		m.Events.Publish(c.Ctx, api.EventSshdUpdated, name, v)
 	}
 	return api.OpResult{OpID: st.OpID, Message: name + " " + v + " (sshd -t passed)"}, nil
 }

@@ -1,4 +1,4 @@
-// Package audit keeps the daemon's execution log (exec_log): the
+// Package audit keeps the host agent's execution log (exec_log): the
 // dispatcher writes an intent record before a request runs (a request
 // whose intent cannot be written is refused) and a result record after.
 // The hash chain is listed and verified here, every record is sent to
@@ -87,13 +87,13 @@ func (m *Module) Settle(ctx context.Context) (int, error) {
 		for _, in := range open {
 			res := in
 			res.Phase, res.Body, res.Outcome, res.Code = audit.Result, "", "error", string(api.CodeInterrupted)
-			res.Reason = "interrupted: the daemon stopped while the request ran"
+			res.Detail = "interrupted: the host agent stopped while the request ran"
 			if op, ok := planOp(r, in); ok {
 				res.OpID = op.ID
 				if op.State == "committed" {
-					res.Outcome, res.Code, res.Reason = "ok", "", in.Reason
+					res.Outcome, res.Code, res.Detail = "ok", "", in.Detail
 				} else {
-					res.Reason = "interrupted: plan " + op.State
+					res.Detail = "interrupted: plan " + op.State
 				}
 			}
 			if _, err := r.AppendAudit(res); err != nil {
@@ -123,7 +123,7 @@ func planOp(r Repo, in audit.Entry) (port.Operation, bool) {
 }
 
 // PlanSeq is the seq of the audit record of the plan.apply request that
-// ran operation opID (0 when there is none): the exec_seq the CTL service
+// ran operation opID (0 when there is none): the exec_seq the control service
 // writes into its authorization audit.
 func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
 	var seq int64
@@ -136,8 +136,8 @@ func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
 }
 
 func toRecord(e audit.Entry) api.AuditRecord {
-	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, User: e.User, Delegate: e.Delegate, Via: e.Via, Op: e.Op, Target: e.Target,
-		Request: e.Request, Decision: e.Decision, Rule: e.Rule, Reason: e.Reason, Outcome: e.Outcome, Code: e.Code,
+	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, Account: e.Account, Delegate: e.Delegate, Via: e.Via, Op: e.Op, Target: e.Target,
+		Request: e.Request, Decision: e.Decision, Rule: e.Rule, ReasonCode: e.ReasonCode, Detail: e.Detail, Outcome: e.Outcome, Code: e.Code,
 		OpID: e.OpID, RequestID: e.RequestID, Phase: e.Phase, PrevHash: e.PrevHash, Hash: e.Hash}
 }
 

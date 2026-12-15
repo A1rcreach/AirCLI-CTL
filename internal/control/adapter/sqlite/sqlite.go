@@ -1,10 +1,10 @@
-// Package sqlite is the CTL service's own database (modernc.org/sqlite,
+// Package sqlite is the control service's own database (modernc.org/sqlite,
 // pure Go): every business table — accounts, sessions, roles and their
 // versions, OIDC, audit, full service specs, approvals, credential and SSH
 // key metadata, gateway sites, monitor findings, notifications, settings
 // and the event cursor. It lives at /var/lib/airctl/ctl.db, in the state
 // directory systemd makes for airctl.service (StateDirectory=airctl, mode
-// 0700, owned by the CTL service account); the file is 0600. The daemon's
+// 0700, owned by the control service account); the file is 0600. The host agent's
 // database is a different file with eight machine tables only.
 package sqlite
 
@@ -52,8 +52,8 @@ CREATE TABLE policy_role_versions(
   version INTEGER NOT NULL CHECK(version > 0),
   rules TEXT NOT NULL,
   digest TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('factory','edit','reset','rollback')),
-  factory_digest TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK(source IN ('managed','edit','reset','rollback')),
+  template_digest TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(role, version));
 CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
@@ -139,21 +139,21 @@ CREATE TABLE monitor_findings(
   id INTEGER PRIMARY KEY,
   key TEXT NOT NULL,
   kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning')),
   declared INTEGER NOT NULL DEFAULT 0,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-CREATE TABLE policy_factory(role TEXT PRIMARY KEY CHECK(role='user'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),
   subject TEXT NOT NULL,
-  title TEXT NOT NULL, body TEXT NOT NULL,
-  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','role')),
+  title TEXT NOT NULL, body TEXT NOT NULL, -- JSON {key, args}
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','account','role')),
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
@@ -165,9 +165,9 @@ CREATE TABLE notification_events(event_key TEXT PRIMARY KEY,
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE);
 CREATE TABLE notification_reads(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-  user TEXT NOT NULL,
+  account TEXT NOT NULL,
   read_at INTEGER NOT NULL,
-  PRIMARY KEY(notification_id, user));
+  PRIMARY KEY(notification_id, account));
 CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
@@ -179,17 +179,17 @@ CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
-  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  request_id TEXT NOT NULL, account TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
   reason_code TEXT NOT NULL, roles TEXT NOT NULL, authz_revision INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE INDEX audit_target ON audit(target, seq);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
+CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
-CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
+CREATE UNIQUE INDEX event_stream_agent ON event_stream(source_seq) WHERE source='agent';
 CREATE TABLE request_commits(request_id TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE plan_pending(request_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);
@@ -204,9 +204,9 @@ CREATE TABLE reconcile_drift(
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "policy_roles", "policy_role_versions", "policy_assignments", "services", "approvals",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "policy_factory", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "user_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
+	"monitor_findings", "policy_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "user_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
 
-// DB is the CTL service's database.
+// DB is the control service's database.
 type DB struct{ db *sql.DB }
 
 // Open opens the database at path, creating it when the directory has
@@ -251,7 +251,7 @@ func private(p string, dir bool) error {
 		if dir {
 			want = "a directory with mode 0700"
 		}
-		return fault.New(fault.Unsafe, "ctl database: %s must be %s, not %s", p, want, st.Mode())
+		return fault.New(fault.SafetyCheck, "ctl database: %s must be %s, not %s", p, want, st.Mode())
 	}
 	return nil
 }

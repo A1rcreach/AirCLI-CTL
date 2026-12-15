@@ -15,8 +15,8 @@ import (
 )
 
 // wantRule is the effect and confirmation tier the operation tables give
-// an operation: the definition's for the CTL service's, the operation
-// table's for the daemon's.
+// an operation: the definition's for the control service's, the operation
+// table's for the host agent's.
 func wantRule(w *World, op api.Op) (string, string) {
 	if d, ok := w.CTL.Dispatcher.Ops[op]; ok {
 		switch d.Effect {
@@ -37,13 +37,13 @@ func wantRule(w *World, op api.Op) (string, string) {
 func capabilities(t *testing.T, w *World, user string) api.CapabilitiesResult {
 	t.Helper()
 	var c api.CapabilitiesResult
-	w.Must(user, api.OpPolicyCapabilities, api.Empty{}, &c)
+	w.Must(user, api.OpAccessCapabilities, api.Empty{}, &c)
 	return c
 }
 
-// policy.capabilities: every operation once, with the op tables' effect
+// access.capabilities: every operation once, with the op tables' effect
 // and confirmation tier; an administrator may run everything an account
-// can send (the link-only operations no account may); an account without
+// can send (the internal operations no account may); an account without
 // roles only the self class, the entries and its own resources.
 func TestCapabilities(t *testing.T) {
 	w := New(t)
@@ -62,7 +62,7 @@ func TestCapabilities(t *testing.T) {
 		if e, c := wantRule(w, op); v.Effect != e || v.Confirm != c {
 			t.Errorf("%s: effect %s confirm %s, want %s %s", op, v.Effect, v.Confirm, e, c)
 		}
-		if !v.Allow && v.ReasonCode != policy.ReasonClassLinkOnly {
+		if !v.Allow && v.ReasonCode != policy.ReasonInternalOnly {
 			t.Errorf("admin denied %s: %s", op, v.ReasonCode)
 		}
 		if v.Allow && v.ReasonCode != "" {
@@ -74,7 +74,7 @@ func TestCapabilities(t *testing.T) {
 			t.Errorf("%s: %+v", op, v)
 		}
 	}
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "user"}, nil)
+	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "member"}, nil)
 	bob := capabilities(t, w, "bob")
 	if len(bob.Subject.Roles) != 0 || bob.AuthzRevision <= admin.AuthzRevision {
 		t.Fatalf("bob without roles: %+v at %d (before %d)", bob.Subject, bob.AuthzRevision, admin.AuthzRevision)
@@ -82,15 +82,15 @@ func TestCapabilities(t *testing.T) {
 	for op, v := range bob.Ops {
 		d, local := w.CTL.Dispatcher.Ops[api.Op(op)]
 		switch {
-		case local && (d.Class == policy.Self || d.Class == policy.Entry):
+		case local && (d.Class == policy.Self || d.Class == policy.Anonymous):
 			if !v.Allow {
 				t.Errorf("bob denied %s of class %s: %s", op, d.Class, v.ReasonCode)
 			}
-		case local && d.Class == policy.SelfOrAdmin:
+		case local && d.Class == policy.OwnerOrAdmin:
 			// his own resource (the caller's by default) or none named
 		case v.Allow:
 			t.Errorf("bob without roles allowed %s", op)
-		case v.ReasonCode != policy.ReasonNoRole && v.ReasonCode != policy.ReasonClassLinkOnly:
+		case v.ReasonCode != policy.ReasonNoRole && v.ReasonCode != policy.ReasonInternalOnly:
 			t.Errorf("bob denied %s for %s", op, v.ReasonCode)
 		}
 	}
@@ -111,13 +111,13 @@ func dispatched(w *World, c ctlmodule.Caller, op api.Op, params any) bool {
 // The one decision: for every operation and resource (none, one that does
 // not exist, existing ones) and every subject (an administrator, an
 // account of the user role, one without roles, a disabled one),
-// policy.check, policy.explain and the dispatcher (for the read
+// access.check, access.explain and the dispatcher (for the read
 // operations, which the test can run) agree; capabilities equals the
 // check on no resource; the batch has one revision.
 func TestOneDecision(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Kind: "server", Ref: sdRef("web.service")}, nil)
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "user"}, nil)
+	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "member"}, nil)
 	resources := []string{"", "nothing-here", "web", "bob", "alice"}
 	var ops []api.Op
 	for op := range api.Ops {
@@ -128,34 +128,34 @@ func TestOneDecision(t *testing.T) {
 	for _, u := range []string{"alice", "bob", "ops"} {
 		var who api.WhoamiResult
 		w.Must(u, api.OpIdentityWhoami, api.Empty{}, &who)
-		callers[u] = ctlmodule.Caller{UID: who.UID, User: who.User, Roles: who.Roles, Host: who.Host, Via: "cli"}
+		callers[u] = ctlmodule.Caller{UID: who.UID, User: who.Account, Roles: who.Roles, Host: who.Host, Via: "cli"}
 	}
 	for _, u := range []string{"alice", "bob", "ops"} {
 		caps := capabilities(t, w, u)
-		var items []api.PolicyCheckItem
+		var items []api.AccessCheckItem
 		for _, op := range ops {
-			if op == api.OpAccessDescribe || op == api.OpAccessClasses {
-				continue // the daemon's dispatcher answers them to the CTL service only
+			if op == api.OpStateTarget || op == api.OpStateClasses {
+				continue // the host agent's dispatcher answers them to the control service only
 			}
 			for _, r := range resources {
 				if r != "" && api.Ops[op].Resource.Field == "" {
 					continue
 				}
-				items = append(items, api.PolicyCheckItem{Op: string(op), Resource: r})
+				items = append(items, api.AccessCheckItem{Op: string(op), Resource: r})
 			}
 		}
-		for start := 0; start < len(items); start += api.PolicyCheckMax {
-			batch := items[start:min(start+api.PolicyCheckMax, len(items))]
-			var res api.PolicyCheckResult
-			w.Must(u, api.OpPolicyCheck, api.PolicyCheckParams{Items: batch}, &res)
+		for start := 0; start < len(items); start += api.AccessCheckMax {
+			batch := items[start:min(start+api.AccessCheckMax, len(items))]
+			var res api.AccessCheckResult
+			w.Must(u, api.OpAccessCheck, api.AccessCheckParams{Items: batch}, &res)
 			if len(res.Results) != len(batch) {
 				t.Fatalf("%d results for %d items", len(res.Results), len(batch))
 			}
 			for i, it := range batch {
 				got := res.Results[i]
 				op := api.Op(it.Op)
-				var ex api.PolicyExplainResult
-				w.Must(u, api.OpPolicyExplain, api.PolicyExplainParams{Op: it.Op, Resource: it.Resource}, &ex)
+				var ex api.AccessExplainResult
+				w.Must(u, api.OpAccessExplain, api.AccessExplainParams{Op: it.Op, Resource: it.Resource}, &ex)
 				if ex.Decision.Allow != got.Allow || (!got.Allow && ex.Decision.ReasonCode != got.ReasonCode) {
 					t.Errorf("%s %s %q: check %+v, explain %+v", u, op, it.Resource, got, ex.Decision)
 				}
@@ -177,8 +177,8 @@ func TestOneDecision(t *testing.T) {
 	}
 	// a disabled account: everything refused, for its reason
 	w.Must("alice", api.OpIdentityAccountDisable, api.NameParams{Name: "bob"}, nil)
-	var res api.PolicyCheckResult
-	if err := w.As("bob", api.OpPolicyCheck, api.PolicyCheckParams{Items: []api.PolicyCheckItem{{Op: string(api.OpServiceList)}}}, &res); err == nil {
+	var res api.AccessCheckResult
+	if err := w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{{Op: string(api.OpServiceList)}}}, &res); err == nil {
 		for _, v := range res.Results {
 			if v.Allow {
 				t.Errorf("a disabled account allowed: %+v", v)
@@ -189,43 +189,43 @@ func TestOneDecision(t *testing.T) {
 
 func TestCheckLimits(t *testing.T) {
 	w := New(t)
-	items := make([]api.PolicyCheckItem, api.PolicyCheckMax+1)
+	items := make([]api.AccessCheckItem, api.AccessCheckMax+1)
 	for i := range items {
-		items[i] = api.PolicyCheckItem{Op: string(api.OpServiceList)}
+		items[i] = api.AccessCheckItem{Op: string(api.OpServiceList)}
 	}
-	if c := Code(w.As("bob", api.OpPolicyCheck, api.PolicyCheckParams{Items: items}, nil)); c != api.CodeInvalid {
+	if c := Code(w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: items}, nil)); c != api.CodeInvalid {
 		t.Fatalf("%d items: %s", len(items), c)
 	}
-	var res api.PolicyCheckResult
-	w.Must("bob", api.OpPolicyCheck, api.PolicyCheckParams{Items: items[:api.PolicyCheckMax]}, &res)
-	if len(res.Results) != api.PolicyCheckMax || res.AuthzRevision == 0 {
+	var res api.AccessCheckResult
+	w.Must("bob", api.OpAccessCheck, api.AccessCheckParams{Items: items[:api.AccessCheckMax]}, &res)
+	if len(res.Results) != api.AccessCheckMax || res.AuthzRevision == 0 {
 		t.Fatalf("%d results at %d", len(res.Results), res.AuthzRevision)
 	}
-	for _, bad := range []api.PolicyCheckItem{{Op: "no.such.op"}, {Op: string(api.OpServiceList), Resource: "web"}} {
-		if c := Code(w.As("bob", api.OpPolicyCheck, api.PolicyCheckParams{Items: []api.PolicyCheckItem{bad}}, nil)); c != api.CodeInvalid {
+	for _, bad := range []api.AccessCheckItem{{Op: "no.such.op"}, {Op: string(api.OpServiceList), Resource: "web"}} {
+		if c := Code(w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{bad}}, nil)); c != api.CodeInvalid {
 			t.Errorf("%+v: %s", bad, c)
 		}
 	}
 	// both facts ops are audited like every op, and run in the read-only mode
-	recs := w.AuthzAudit("alice", api.AuditQuery{Op: "policy.", Kind: "result", Limit: 500})
+	recs := w.AuthzAudit("alice", api.AuditQuery{Op: "access.", Kind: "result", Limit: 500})
 	seen := map[string]bool{}
 	for _, r := range recs {
 		seen[r.Op] = true
 	}
-	if !seen[string(api.OpPolicyCheck)] {
-		t.Errorf("policy.check not audited: %+v", seen)
+	if !seen[string(api.OpAccessCheck)] {
+		t.Errorf("access.check not audited: %+v", seen)
 	}
 	w.CTL.Dispatcher.WebReadOnly = true
 	defer func() { w.CTL.Dispatcher.WebReadOnly = false }()
-	web := ctlmodule.Caller{User: "bob", Roles: []string{"user"}, Host: "bob", Via: "web"}
-	for _, op := range []api.Op{api.OpPolicyCapabilities, api.OpPolicyCheck} {
-		if !dispatched(w, web, op, api.PolicyCheckParams{}) {
+	web := ctlmodule.Caller{User: "bob", Roles: []string{"member"}, Host: "bob", Via: "web"}
+	for _, op := range []api.Op{api.OpAccessCapabilities, api.OpAccessCheck} {
+		if !dispatched(w, web, op, api.AccessCheckParams{}) {
 			t.Errorf("%s refused in the read-only mode", op)
 		}
 	}
 	var c api.CapabilitiesResult
 	raw, _ := json.Marshal(api.Empty{})
-	w.CTL.Dispatcher.Dispatch(context.Background(), web, "ro", api.Request{ID: "1", Op: api.OpPolicyCapabilities, Params: raw, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
+	w.CTL.Dispatcher.Dispatch(context.Background(), web, "ro", api.Request{ID: "1", Op: api.OpAccessCapabilities, Params: raw, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {
 		_ = json.Unmarshal(r.Result, &c)
 		return true
 	})
@@ -249,7 +249,7 @@ func login(t *testing.T, w *World, user, password string) (string, ctlmodule.Cal
 	}
 	var res api.LoginResult
 	_ = json.Unmarshal(last.Result, &res)
-	c, err := w.CTL.Identity.Bearer(context.Background(), res.Token, "ctl-service", "web")
+	c, err := w.CTL.Identity.Bearer(context.Background(), res.Token, "control-service", "web")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,13 +313,13 @@ func TestSessions(t *testing.T) {
 	if e := webCall(w, b1, api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: b2.Session}, nil); e != nil {
 		t.Fatal(e)
 	}
-	if _, err := w.CTL.Identity.Bearer(context.Background(), tok1, "ctl-service", "web"); err != nil {
+	if _, err := w.CTL.Identity.Bearer(context.Background(), tok1, "control-service", "web"); err != nil {
 		t.Fatalf("the other session went too: %v", err)
 	}
 	if e := webCall(w, a1, api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: b1.Session}, nil); e != nil {
 		t.Fatal(e)
 	}
-	if _, err := w.CTL.Identity.Bearer(context.Background(), tok1, "ctl-service", "web"); ctlmodule.Code(err) != api.CodeDenied {
+	if _, err := w.CTL.Identity.Bearer(context.Background(), tok1, "control-service", "web"); ctlmodule.Code(err) != api.CodeDenied {
 		t.Fatalf("a revoked token: %v", err)
 	}
 	if e := webCall(w, a1, api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: "gone"}, nil); e == nil || e.Code != api.CodeNotFound {
@@ -344,7 +344,7 @@ func TestRevisionGrows(t *testing.T) {
 		op     api.Op
 		params any
 	}{
-		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "carol", Roles: []string{"user"}}},
+		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "carol", Roles: []string{"member"}}},
 		{api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "carol", Role: "admin"}},
 		{api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "carol", Role: "admin"}},
 		{api.OpIdentityAccountDisable, api.NameParams{Name: "carol"}},

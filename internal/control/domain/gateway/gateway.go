@@ -1,8 +1,8 @@
 // Package gateway is the pure gateway model: sites (host names served by
 // the gateway module), their routes and upstreams, and the console route
-// to the CTL service. An adapter (adapter/caddy) translates it into the
+// to the control service. An adapter (adapter/caddy) translates it into the
 // gateway program's configuration. The model holds no credential of any
-// kind: authentication is the CTL service's and the daemon's business,
+// kind: authentication is the control service's and the host agent's business,
 // and a site only names its certificate (the certificate module provides
 // it).
 package gateway
@@ -31,15 +31,15 @@ type Site struct {
 type Route struct {
 	// Path is a prefix ("/" or "/grafana").
 	Path string `json:"path"`
-	// Upstream is "console" (the CTL service, which does its own sign-in)
+	// Upstream is "console" (the control service, which does its own sign-in)
 	// or a loopback "host:port" / "unix:/path".
 	Upstream string `json:"upstream"`
 }
 
-// ConsoleUpstream is the upstream name of the CTL service.
+// ConsoleUpstream is the upstream name of the control service.
 const ConsoleUpstream = "console"
 
-// Console is where the gateway reaches the CTL service's HTTP listener:
+// Console is where the gateway reaches the control service's HTTP listener:
 // exactly one of a unix socket (default) or a loopback address.
 type Console struct {
 	Socket string
@@ -138,13 +138,13 @@ func ValidateSites(sites []Site) error {
 }
 
 // Validate checks the whole configuration: the sites (ValidateSites) and
-// that a console route has the CTL service to go to.
+// that a console route has the control service to go to.
 func (c Config) Validate() error {
 	if err := ValidateSites(c.Sites); err != nil {
 		return err
 	}
 	if (c.Console.Socket == "") == (c.Console.Addr == "") && c.usesConsole() {
-		return validate.Invalid("console route: set exactly one of the CTL service socket or address")
+		return validate.Invalid("console route: set exactly one of the control service socket or address")
 	}
 	if c.Console.Socket != "" {
 		if err := checkUpstream("unix:" + c.Console.Socket); err != nil {

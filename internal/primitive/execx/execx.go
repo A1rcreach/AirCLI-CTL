@@ -62,8 +62,8 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s exited %d: %s", e.Argv[0], e.Code, msg)
 }
 
-// Is reports the kind fault.Exec.
-func (e *Error) Is(target error) bool { return target == fault.Exec }
+// Is reports the kind fault.CommandFailed.
+func (e *Error) Is(target error) bool { return target == fault.CommandFailed }
 
 // Run executes argv and returns its result. A non-zero exit is an *Error
 // (with the Result still returned for callers that inspect it).

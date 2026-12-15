@@ -32,7 +32,7 @@ const (
 // disable); its extensions pause, kill, remove, recreate and create
 // containers and pull, tag and remove images (ext.go).
 type Backend struct {
-	Socket string // the engine's socket (the daemon configuration's runtimes.docker.socket)
+	Socket string // the engine's socket (the host agent configuration's runtimes.docker.socket)
 	// Units tells whether the engine is installed (its units) and starts
 	// and stops it (D-Bus).
 	Units spi.UnitControl
@@ -126,7 +126,7 @@ func (b *Backend) Start(ctx context.Context) error {
 	}
 	err := retry.Do(ctx, StartSettle, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
 	if err != nil {
-		return fault.New(fault.Unit, "%s is active but the engine does not answer: %v", EngineUnit, err)
+		return fault.New(fault.ServiceFailed, "%s is active but the engine does not answer: %v", EngineUnit, err)
 	}
 	return nil
 }

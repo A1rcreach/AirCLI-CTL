@@ -1,10 +1,10 @@
 # SQLite schema 与操作日志
 
-两个库，各归一个进程，互不打开对方的库：守护进程的 `airctl.db`（机器侧事实与操作日志）与 CTL 服务的 `ctl.db`（账号、策略、通知、设置与授权审计）。都用 WAL、`foreign_keys=ON`、`busy_timeout=5000`；都在第一次打开时按下面的 DDL 一次建好，不播种任何角色或授权（内置角色 `admin`、`member` 不入表）；没有 schema 版本号，也没有迁移机制：结构变化时旧表删掉重建，`docs/operations/manual-migration.md` 只作参考。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个库，各归一个进程，互不打开对方的库：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、通知、设置与授权审计）。都用 WAL、`foreign_keys=ON`、`busy_timeout=5000`；都在第一次打开时按下面的 DDL 一次建好，不播种任何角色或授权（内置角色 `admin`、`member` 不入表）；没有 schema 版本号，也没有迁移机制：结构变化时旧表删掉重建，`docs/operations/manual-migration.md` 只作参考。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
-## 守护进程库 `airctl.db`
+## 主机代理库 `airctl.db`
 
-位置 `<root>/.system/state/airctl.db`，root:root 0600，只有守护进程打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是守护进程写过的机器对象台账：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经链路只读操作 `state.owned` 给 CTL 服务，要不要纠正由 CTL 服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
+位置 `<root>/.system/state/airctl.db`，root:root 0600，只有主机代理打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是主机代理写过的机器对象台账：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经内部通道只读操作 `state.owned` 给控制服务，要不要纠正由控制服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
 
 <!-- schema:daemon:begin -->
 ```sql
@@ -25,7 +25,7 @@ CREATE TABLE services(
 CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  category TEXT NOT NULL CHECK(category IN ('service','external','system','ignored')),
   service TEXT NOT NULL DEFAULT '',
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
@@ -44,8 +44,8 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', 
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
 CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
-  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  pid INTEGER NOT NULL, account TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason_code TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
@@ -67,9 +67,9 @@ spec JSON 里的期望状态：
 
 `desired` 不参与 `spec_digest`（批准不因改期望状态失效）。reconcile 计划只在内存里，不入库；每次修正是 `operations` 里一条 `type='reconcile.apply'`，并在审计里多一条 `op='reconcile.correct'`。
 
-## CTL 服务库 `ctl.db`
+## 控制服务库 `ctl.db`
 
-位置 `/var/lib/airctl/ctl.db`（CTL 配置 `database` 可改），属主是 CTL 服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有 CTL 服务打开。OIDC 签名私钥用 CTL 主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记 CTL 读到守护进程发件箱的位置（流 `daemon.events`，经链路 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：守护进程的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），CTL 业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.set`）；`system.events` 与 `airctl events --follow` 读它。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是 CTL 各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `/var/lib/airctl/ctl.db`（控制服务配置 `database` 可改），属主是控制服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有控制服务打开。OIDC 签名私钥用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记控制服务读到主机代理发件箱的位置（流 `daemon.events`，经内部通道 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：主机代理的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），控制服务业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.updated`）；`system.events` 与 `airctl events --follow` 读它。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是控制服务各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql
@@ -103,8 +103,8 @@ CREATE TABLE policy_role_versions(
   version INTEGER NOT NULL CHECK(version > 0),
   rules TEXT NOT NULL,
   digest TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('factory','edit','reset','rollback')),
-  factory_digest TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK(source IN ('managed','edit','reset','rollback')),
+  template_digest TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(role, version));
 CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
@@ -190,21 +190,21 @@ CREATE TABLE monitor_findings(
   id INTEGER PRIMARY KEY,
   key TEXT NOT NULL,
   kind TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning')),
   declared INTEGER NOT NULL DEFAULT 0,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-CREATE TABLE policy_factory(role TEXT PRIMARY KEY CHECK(role='user'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),
   subject TEXT NOT NULL,
-  title TEXT NOT NULL, body TEXT NOT NULL,
-  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','role')),
+  title TEXT NOT NULL, body TEXT NOT NULL, -- JSON {key, args}
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','account','role')),
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
@@ -216,9 +216,9 @@ CREATE TABLE notification_events(event_key TEXT PRIMARY KEY,
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE);
 CREATE TABLE notification_reads(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-  user TEXT NOT NULL,
+  account TEXT NOT NULL,
   read_at INTEGER NOT NULL,
-  PRIMARY KEY(notification_id, user));
+  PRIMARY KEY(notification_id, account));
 CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
@@ -230,17 +230,17 @@ CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
-  request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  request_id TEXT NOT NULL, account TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   exec_seq INTEGER NOT NULL DEFAULT 0,
   reason_code TEXT NOT NULL, roles TEXT NOT NULL, authz_revision INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE INDEX audit_target ON audit(target, seq);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('daemon','ctl')),
+CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
-CREATE UNIQUE INDEX event_stream_daemon ON event_stream(source_seq) WHERE source='daemon';
+CREATE UNIQUE INDEX event_stream_agent ON event_stream(source_seq) WHERE source='agent';
 CREATE TABLE request_commits(request_id TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE plan_pending(request_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);
@@ -257,8 +257,8 @@ CREATE TABLE reconcile_drift(
 
 两个库各有一条 `audit` 链，算法相同：`hash = sha256(prev_hash || canonical_json(记录除 hash 外的字段))`，创世 `prev_hash` 为 64 个 0。
 
-- **CTL 授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带守护进程 exec_log 的 `exec_seq`）。被拒绝的请求同样一条意图一条结果；意图写不进即拒绝。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，CTL 操作，仅管理员）查询与校验。
-- **守护进程执行审计**（`airctl.db` `exec_log`）：每个请求在执行前记一条 `phase=intent`（调用方 `local-root` 或 `ctl-link` 带代理的账号与 `ctl:<规则>`；Journaled 操作带去掉敏感字段的请求），执行后记 `phase=result`（结果、错误码、journal 操作 id；plan 带各步骤结果）。意图写不进即拒绝；崩溃留下的意图在启动时按 journal 补结算（ok 或 `AIR-INTERRUPTED`）。用 `airctl audit exec list|verify|flush`（op `audit.exec.*`，守护进程操作，经 CTL 转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；每条记录按持久化位置送进 journald（`MESSAGE_ID=airctl-exec-log`、`AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`，原生协议 `/run/systemd/journal/socket`）：启动时、每 10 秒、关闭时与 `audit.exec.flush` 时，至少送达一次，失败只告警。
+- **控制服务授权审计**（`ctl.db`）：每个请求先记一条 `phase=intent`（谁、经哪个渠道、哪个操作、请求摘要、决定、规则、理由），执行后记 `phase=result`（结果、错误码；经 `plan.apply` 执行的变更带主机代理 exec_log 的 `exec_seq`）。被拒绝的请求同样一条意图一条结果；意图写不进即拒绝。用 `airctl audit authz list|verify`（op `audit.authz.list`、`audit.authz.verify`，控制服务操作，仅管理员）查询与校验。
+- **主机代理执行审计**（`airctl.db` `exec_log`）：每个请求在执行前记一条 `phase=intent`（调用方 `local-root` 或 `control-service` 带代理的账号与 `ctl:<规则>`；Journaled 操作带去掉敏感字段的请求），执行后记 `phase=result`（结果、错误码、journal 操作 id；plan 带各步骤结果）。意图写不进即拒绝；崩溃留下的意图在启动时按 journal 补结算（ok 或 `AIR-INTERRUPTED`）。用 `airctl audit exec list|verify|flush`（op `audit.exec.*`，主机代理操作，经控制服务转发，仅管理员）查询与校验，`audit.exec.verify` 从头重算；每条记录按持久化位置送进 journald（`MESSAGE_ID=airctl-exec-log`、`AIRCTL_EXEC_SEQ`、`AIRCTL_EXEC_PHASE`、`AIRCTL_EXEC_REQUEST`、`AIRCTL_EXEC_HASH`，原生协议 `/run/systemd/journal/socket`）：启动时、每 10 秒、关闭时与 `audit.exec.flush` 时，至少送达一次，失败只告警。
 
 ## 操作日志（journal）状态机
 
@@ -272,16 +272,16 @@ planned ──▶ prepared ──▶ applied ──▶ committed
 - `prepared`：外部副作用的"撤销材料"已就位（旧 unit 原文、旧 authorized_keys、旧 drop-in 存进 `state/backups/<op_id>/`，`undo` 记路径与 sha256）。
 - `applied`：外部副作用已执行。
 - `committed`：live 已核对，库内对象（services/sshkeys/…）与 `committed` 在**同一事务**提交。
-- 守护进程启动时扫描非终态的操作，交给该操作类型的 Recoverer：
+- 主机代理启动时扫描非终态的操作，交给该操作类型的 Recoverer：
   - `planned`：没有副作用 → `rolled_back`；
   - `prepared` / `applied`：核对 live；live 已等于目标 → 补提交；否则按 `undo` 还原 → `rolled_back`。
 - 每个写用例必须注册 Recoverer；架构测试检查"写操作表 = Recoverer 表"。
 
 ## 监控与通知表
 
-- `fs_items`（airctl.db）：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/unregistered/system/ignored）。时间为 unix 毫秒（严格单调）。
+- `fs_items`（airctl.db）：上次完整扫描看到的条目（路径、类型、属主、模式、分类 registered/external/system/ignored）。时间为 unix 毫秒（严格单调）。
 - `fs_scans`（airctl.db）：每次扫描（full/incremental）的开始、结束、是否完整、条目数、finding 数。
-- `monitor_findings`（ctl.db）：由 CTL 按守护进程的 `fs.scanned` 报告写入；去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；时间取扫描的开始时间；连续两次完整扫描都不再出现才标记 resolved。
-- `notifications`（ctl.db）：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 `admins`、`user`（账号）或 `role`（角色）。守护进程只发 `notify.drafted` 事件，由 CTL 读取后写入。
+- `monitor_findings`（ctl.db）：由控制服务按主机代理的 `monitor.scanned` 报告写入；去重键 `sha256(kind|subject|规范化 detail)`；同键未解决的只有一条（唯一索引）；时间取扫描的开始时间；连续两次完整扫描都不再出现才标记 resolved。
+- `notifications`（ctl.db）：收件箱本身；同 dedupe 键再次通知时 `count+1` 并清掉已读标记；受众 `admins`、`account`（账号）或 `role`（角色）。主机代理只发 `notify.drafted` 事件，由控制服务读取后写入。
 - `notification_reads`（ctl.db）：按读者记已读。
 - `notification_deliveries`（ctl.db）：每个外发通道的投递结果。

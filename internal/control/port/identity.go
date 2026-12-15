@@ -12,7 +12,7 @@ type Session struct {
 	TokenSHA256 string
 	ID          string // the public name of the session (never the token)
 	User        string
-	Via         string // the entry that opened it (web, cli-remote)
+	Via         string // the entry that opened it (web, remote-cli)
 	CreatedAt   int64
 	LastSeenAt  int64
 	ExpiresAt   int64

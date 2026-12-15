@@ -17,7 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
 
-// The CTL service dies at ctl.plan:commit: the plan of a service write is
+// The control service dies at ctl.plan:commit: the plan of a service write is
 // committed on the machine but the pending business change is not yet
 // finished in ctl.db. The restarted service settles it: the record has the
 // change once, and the request is audited ok.
@@ -35,7 +35,7 @@ func TestCR_CTLFinishesPendingAtCommit(t *testing.T) {
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
-		t.Fatal("the CTL service did not come back")
+		t.Fatal("the control service did not come back")
 	}
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
 	ctlUp()
@@ -57,10 +57,10 @@ func TestCR_CTLFinishesPendingAtCommit(t *testing.T) {
 	if err := os.WriteFile(crashFile, []byte("ctl.plan:commit"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := as("adm1", "service", "set-desired", "crcommit", "--policy", "apply", "--yes")
+	r := as("adm1", "service", "desired-state", "set", "crcommit", "--policy", "apply", "--yes")
 	_ = os.Remove(crashFile)
 	if r.Code == 0 {
-		t.Fatalf("the request succeeded although the CTL service died at ctl.plan:commit: %s", r)
+		t.Fatalf("the request succeeded although the control service died at ctl.plan:commit: %s", r)
 	}
 	ctlUp()
 	var after api.ServiceShowResult
@@ -75,7 +75,7 @@ func TestCR_CTLFinishesPendingAtCommit(t *testing.T) {
 	}
 }
 
-// ctlRestart restarts the CTL service (whatever binary is installed) and
+// ctlRestart restarts the control service (whatever binary is installed) and
 // waits until it answers.
 func ctlRestart(t *testing.T) {
 	t.Helper()
@@ -91,10 +91,10 @@ func ctlRestart(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatal("the CTL service did not come back")
+	t.Fatal("the control service did not come back")
 }
 
-// withCrashCTL runs the crashtest build as the CTL service during fn.
+// withCrashCTL runs the crashtest build as the control service during fn.
 func withCrashCTL(t *testing.T, fn func()) {
 	t.Helper()
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
@@ -155,7 +155,7 @@ func showService(t *testing.T, name string) api.ServiceShowResult {
 }
 
 // service.install is one plan of several steps (register, drop-in,
-// enable, start). The CTL service dies before the plan, after it, or at
+// enable, start). The control service dies before the plan, after it, or at
 // commit (plan committed, record not yet written): after the restart the
 // record, the audit result and the unit agree — not installed, interrupted,
 // no drop-in and not running; or installed, ok with exec_seq, the drop-in
@@ -184,11 +184,11 @@ func TestCR_CTLInstallCrash(t *testing.T) {
 				r := as("adm1", "service", "install", "crinst", "--yes")
 				_ = os.Remove(crashFile)
 				if r.Code == 0 {
-					t.Fatalf("install succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+					t.Fatalf("install succeeded although the control service died at ctl.plan:%s: %s", point, r)
 				}
 				ctlRestart(t)
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-					return d.Op == string(api.OpServiceInstall) && d.User == "adm1"
+					return d.Op == string(api.OpServiceInstall) && d.Account == "adm1"
 				}), committed)
 				sh := showService(t, "crinst")
 				a, _ := unitState(t, unit)
@@ -204,8 +204,8 @@ func TestCR_CTLInstallCrash(t *testing.T) {
 	})
 }
 
-// A secret rotation is re-delivered by the CTL service (one plan per bound
-// service, run as its own audited request). The CTL service dies before,
+// A secret rotation is re-delivered by the control service (one plan per bound
+// service, run as its own audited request). The control service dies before,
 // after or at commit of that plan: the request is settled (interrupted, or
 // ok with exec_seq), and once the queued re-delivery resumed where it had
 // not committed (the restarted service settles and resumes it), the
@@ -249,7 +249,7 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 				}
 				_ = os.Remove(crashFile)
 				if !died {
-					t.Fatalf("the CTL service did not reach ctl.plan:%s", point)
+					t.Fatalf("the control service did not reach ctl.plan:%s", point)
 				}
 				ctlRestart(t)
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
@@ -271,27 +271,27 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 	})
 }
 
-// Host accounts are business records in the CTL service and machine
-// state in the daemon: user.create (a bot: up to three steps) and
-// user.delete (an irreversible step) are interrupted at ctl.plan:before,
+// Host accounts are business records in the control service and machine
+// state in the host agent: host_user.create (a bot: up to three steps) and
+// host_user.delete (an irreversible step) are interrupted at ctl.plan:before,
 // after and commit; the request settles, and the record and the passwd
 // entry agree with the outcome.
 func TestCR_CTLAccountCrash(t *testing.T) {
 	const name = "crctl"
 	managed := func(t *testing.T) bool {
-		r := as("adm1", "user", "show", name)
+		r := as("adm1", "host-user", "show", name)
 		return r.Code == 0 && decode[api.UserInfo](t, r).Managed
 	}
 	withCrashCTL(t, func() {
-		defer q("user", "delete", name)
+		defer q("host-user", "delete", name)
 		for _, c := range []struct {
 			op    api.Op
 			setup []string
 			run   []string
 			there bool // the user exists when the change committed
 		}{
-			{api.OpUserCreate, []string{"user", "delete", name}, []string{"user", "create", name, "--kind", "bot"}, true},
-			{api.OpUserDelete, []string{"user", "create", name}, []string{"user", "delete", name}, false},
+			{api.OpHostUserCreate, []string{"host-user", "delete", name}, []string{"host-user", "create", name, "--kind", "bot"}, true},
+			{api.OpHostUserDelete, []string{"host-user", "create", name}, []string{"host-user", "delete", name}, false},
 		} {
 			for _, point := range []string{"before", "after", "commit"} {
 				t.Run(string(c.op)+"/"+point, func(t *testing.T) {
@@ -304,11 +304,11 @@ func TestCR_CTLAccountCrash(t *testing.T) {
 					r := as("adm1", append(c.run, "--yes")...)
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+						t.Fatalf("%s succeeded although the control service died at ctl.plan:%s: %s", c.op, point, r)
 					}
 					ctlRestart(t)
 					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-						return d.Op == string(c.op) && d.User == "adm1"
+						return d.Op == string(c.op) && d.Account == "adm1"
 					}), committed)
 					want := c.there == committed
 					if userExists(name) != want || managed(t) != want {
@@ -320,7 +320,7 @@ func TestCR_CTLAccountCrash(t *testing.T) {
 	})
 }
 
-// TestCR_CTLKeyCrash: the CTL service dies around sshkey.add and
+// TestCR_CTLKeyCrash: the control service dies around sshkey.add and
 // sshkey.generate at each ctl.plan point; after it restarts the key is in
 // authorized_keys and recorded exactly when the plan committed.
 func TestCR_CTLKeyCrash(t *testing.T) {
@@ -338,8 +338,8 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 		return n
 	}
 	withCrashCTL(t, func() {
-		q("user", "create", name)
-		defer q("user", "delete", name)
+		q("host-user", "create", name)
+		defer q("host-user", "delete", name)
 		q("sshkey", "add", name, "--key", keyB, "--name", "b")
 		for _, c := range []struct {
 			op    api.Op
@@ -368,11 +368,11 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 					r := as("adm1", append(c.run, "--yes")...)
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+						t.Fatalf("%s succeeded although the control service died at ctl.plan:%s: %s", c.op, point, r)
 					}
 					ctlRestart(t)
 					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-						return d.Op == string(c.op) && d.User == "adm1"
+						return d.Op == string(c.op) && d.Account == "adm1"
 					}), committed)
 					want := before
 					if committed {
@@ -387,7 +387,7 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 	})
 }
 
-// secret.set and secret.rotate run in the CTL service: it dies before,
+// secret.set and secret.rotate run in the control service: it dies before,
 // after or at commit of the plan sealing the version. The request is
 // settled; the recorded versions and the version files agree with it, and
 // the value reaches neither database nor journald.
@@ -427,11 +427,11 @@ func TestCR_CTLSecretCrash(t *testing.T) {
 					r := asIn("adm1", value, append(c.run, "--yes")...)
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+						t.Fatalf("%s succeeded although the control service died at ctl.plan:%s: %s", c.op, point, r)
 					}
 					ctlRestart(t)
 					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-						return d.Op == string(c.op) && d.User == "adm1"
+						return d.Op == string(c.op) && d.Account == "adm1"
 					}), committed)
 					want := before
 					if committed {
@@ -452,15 +452,15 @@ func TestCR_CTLSecretCrash(t *testing.T) {
 	})
 }
 
-// The CTL service dies while it records a scan report (the feed handler of
-// fs.scanned): after notifying (ctl.monitor:before) or after writing the
+// The control service dies while it records a scan report (the feed handler of
+// monitor.scanned): after notifying (ctl.monitor:before) or after writing the
 // findings (ctl.monitor:after), before the event is saved. Restarted, it
 // reads the report again: the finding is recorded and the admins are
 // notified exactly once.
 func TestCR_CTLMonitorCrash(t *testing.T) {
 	withCrashCTL(t, func() {
 		for _, point := range []string{"before", "after"} {
-			t.Run("fs.scanned/"+point, func(t *testing.T) {
+			t.Run("monitor.scanned/"+point, func(t *testing.T) {
 				stray := root + "/crctlm-" + point + ".txt"
 				if err := os.WriteFile(stray, nil, 0o644); err != nil {
 					t.Fatal(err)
@@ -483,12 +483,12 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 				}
 				_ = os.Remove(crashFile)
 				if !died {
-					t.Fatalf("the CTL service did not reach ctl.monitor:%s", point)
+					t.Fatalf("the control service did not reach ctl.monitor:%s", point)
 				}
 				ctlRestart(t)
-				waitFor(t, "the finding of "+stray, func() bool { return hasFinding(t, "unregistered", stray) })
+				waitFor(t, "the finding of "+stray, func() bool { return hasFinding(t, "external", stray) })
 				n := 0
-				for _, x := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", "monitor.unregistered")).Notifications {
+				for _, x := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", "monitor.external")).Notifications {
 					if x.Subject == stray {
 						n++
 						if x.Count != 1 {
@@ -504,7 +504,7 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 	})
 }
 
-// TestCR_CTLAssignmentCrash: the CTL service dies around identity
+// TestCR_CTLAssignmentCrash: the control service dies around identity
 // account role add and remove, inside the transaction before it commits
 // (ctl.assignment:before-commit) or right after (ctl.assignment:after).
 // Restarted, the request is settled by what committed in ctl.db: before
@@ -522,8 +522,8 @@ func TestCR_CTLAssignmentCrash(t *testing.T) {
 		return false
 	}
 	withCrashCTL(t, func() {
-		q("policy", "role", "create", role)
-		defer q("policy", "role", "delete", role)
+		q("access", "role", "create", role)
+		defer q("access", "role", "delete", role)
 		defer q("identity", "account", "role", "remove", "bob", role)
 		for _, c := range []struct {
 			verb  string
@@ -540,14 +540,14 @@ func TestCR_CTLAssignmentCrash(t *testing.T) {
 					r := as("adm1", "identity", "account", "role", c.verb, "bob", role, "--yes")
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("role %s succeeded although the CTL service died at ctl.assignment:%s: %s", c.verb, point, r)
+						t.Fatalf("role %s succeeded although the control service died at ctl.assignment:%s: %s", c.verb, point, r)
 					}
 					ctlRestart(t)
 					op := string(api.OpIdentityAccountRoleAdd)
 					if c.verb == "remove" {
 						op = string(api.OpIdentityAccountRoleRemove)
 					}
-					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == op && d.User == "adm1" })
+					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == op && d.Account == "adm1" })
 					// committed in ctl.db: ok without an exec_log seq; not
 					// committed: interrupted
 					if point == "after" && (res.Outcome != "ok" || res.ExecSeq != 0) || point != "after" && res.Code != string(api.CodeInterrupted) {
@@ -615,7 +615,7 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 func TestCR_CTLPolicyCrash(t *testing.T) {
 	const role = "crpolicy"
 	version := func(t *testing.T, name string) int64 {
-		for _, r := range decode[api.PolicyResult](t, ok(t, "adm1", "policy", "show")).Roles {
+		for _, r := range decode[api.AccessResult](t, ok(t, "adm1", "access", "show")).Roles {
 			if r.Name == name {
 				return r.Version
 			}
@@ -624,7 +624,7 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 	}
 	rules := rulesFile(role, "[{\"ops\":[\"service.stop\"]}]")
 	withCrashCTL(t, func() {
-		defer q("policy", "role", "delete", role)
+		defer q("access", "role", "delete", role)
 		cases := []struct {
 			name string
 			op   api.Op
@@ -633,18 +633,18 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 			subject string
 			after   func(before int64) int64
 		}{
-			{"create", api.OpPolicyRoleCreate, func(*testing.T) []string { return []string{"policy", "role", "create", role, "--rules", rules} },
+			{"create", api.OpAccessRoleCreate, func(*testing.T) []string { return []string{"access", "role", "create", role, "--rules", rules} },
 				role, func(int64) int64 { return 1 }},
-			{"edit", api.OpPolicyRoleEdit, func(t *testing.T) []string {
-				return []string{"policy", "role", "edit", role, "--expect-version", fmt.Sprint(version(t, role)), "--rules", rules}
+			{"edit", api.OpAccessRoleEdit, func(t *testing.T) []string {
+				return []string{"access", "role", "edit", role, "--expect-version", fmt.Sprint(version(t, role)), "--rules", rules}
 			}, role, func(b int64) int64 { return b + 1 }},
-			{"rollback", api.OpPolicyRoleRollback, func(t *testing.T) []string {
-				return []string{"policy", "role", "rollback", role, "--to", "1", "--expect-version", fmt.Sprint(version(t, role))}
+			{"rollback", api.OpAccessRoleRollback, func(t *testing.T) []string {
+				return []string{"access", "role", "rollback", role, "--to", "1", "--expect-version", fmt.Sprint(version(t, role))}
 			}, role, func(b int64) int64 { return b + 1 }},
-			{"reset", api.OpPolicyRoleReset, func(t *testing.T) []string {
-				return []string{"policy", "role", "reset", "user", "--expect-version", fmt.Sprint(version(t, "user"))}
-			}, "user", func(b int64) int64 { return b + 1 }},
-			{"delete", api.OpPolicyRoleDelete, func(*testing.T) []string { return []string{"policy", "role", "delete", role} },
+			{"reset", api.OpAccessRoleReset, func(t *testing.T) []string {
+				return []string{"access", "role", "reset", "member", "--expect-version", fmt.Sprint(version(t, "member"))}
+			}, "member", func(b int64) int64 { return b + 1 }},
+			{"delete", api.OpAccessRoleDelete, func(*testing.T) []string { return []string{"access", "role", "delete", role} },
 				role, func(int64) int64 { return -1 }},
 		}
 		for _, c := range cases {
@@ -653,10 +653,10 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 					// create and delete need the role absent or present
 					switch c.name {
 					case "create":
-						q("policy", "role", "delete", role)
+						q("access", "role", "delete", role)
 					case "delete", "edit", "rollback":
 						if version(t, role) < 0 {
-							q("policy", "role", "create", role, "--rules", rules)
+							q("access", "role", "create", role, "--rules", rules)
 						}
 					}
 					before := version(t, c.subject)
@@ -668,10 +668,10 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 					r := as("adm1", append(args, "--yes")...)
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("%s succeeded although the CTL service died at ctl.policy:%s: %s", c.name, point, r)
+						t.Fatalf("%s succeeded although the control service died at ctl.policy:%s: %s", c.name, point, r)
 					}
 					ctlRestart(t)
-					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == string(c.op) && d.User == "adm1" })
+					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == string(c.op) && d.Account == "adm1" })
 					if point == "after" && (res.Outcome != "ok" || res.ExecSeq != 0) || point != "after" && res.Code != string(api.CodeInterrupted) {
 						t.Fatalf("settled as %+v", res)
 					}
@@ -683,7 +683,7 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 						t.Fatalf("%s at version %d, want %d (was %d)", c.subject, got, want, before)
 					}
 					if want > 0 {
-						h := decode[api.PolicyRoleHistoryResult](t, ok(t, "adm1", "policy", "role", "history", c.subject))
+						h := decode[api.AccessRoleHistoryResult](t, ok(t, "adm1", "access", "role", "history", c.subject))
 						if n := int64(len(h.Versions)); n != want {
 							t.Fatalf("%s has %d versions at version %d: version and pointer diverged", c.subject, n, want)
 						}
@@ -695,9 +695,9 @@ func TestCR_CTLPolicyCrash(t *testing.T) {
 }
 
 // TestCR_CTLAdoptCrash: service.adopt of a container is one plan
-// (the registration); the CTL service dies before it, after it or at
+// (the registration); the control service dies before it, after it or at
 // commit. After the restart the request is settled and the record and
-// the daemon's registration exist exactly when the plan committed; the
+// the host agent's registration exist exactly when the plan committed; the
 // container keeps running either way.
 func TestCR_CTLAdoptCrash(t *testing.T) {
 	const name = "cradopt"
@@ -716,11 +716,11 @@ func TestCR_CTLAdoptCrash(t *testing.T) {
 				r := as("adm1", "service", "adopt", "--container", "komari", "--name", name, "--kind", "container", "--yes")
 				_ = os.Remove(crashFile)
 				if r.Code == 0 {
-					t.Fatalf("adopt succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+					t.Fatalf("adopt succeeded although the control service died at ctl.plan:%s: %s", point, r)
 				}
 				ctlRestart(t)
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-					return d.Op == string(api.OpServiceAdopt) && d.User == "adm1"
+					return d.Op == string(api.OpServiceAdopt) && d.Account == "adm1"
 				}), committed)
 				recorded := as("adm1", "service", "show", name).Code == 0
 				if recorded != committed || registered(t, name) != committed {

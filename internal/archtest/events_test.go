@@ -55,11 +55,11 @@ func apiSelectors(n ast.Node, consts map[string]string, add func(string)) {
 
 // published is the set of event kinds a plane publishes with the api
 // constants: the kind argument of every Publish/publish call under dir
-// (internal/app: the daemon; internal/control/app: the CTL service),
+// (internal/app: the host agent; internal/control/app: the control service),
 // followed through event.Kind(...), a package-level table it indexes and
 // a local variable assigned in the same function, plus the
 // event.UnitKinds the wiring hands to WatchUnits and the event{...}
-// values the CTL service module publishes once a change commits. A kind
+// values the control service module publishes once a change commits. A kind
 // written as a string literal that equals an api constant is reported:
 // those kinds are published with the constant only.
 func published(t *testing.T, root, dir string, consts map[string]string) (map[string]bool, []string) {
@@ -204,11 +204,11 @@ func published(t *testing.T, root, dir string, consts map[string]string) (map[st
 	return pub, bad
 }
 
-// Every event kind the CTL service's reconcile pass is triggered by is
-// published (with the same api constant) by the daemon for a feed trigger
-// and by the CTL service for a business trigger, so a trigger without an
+// Every event kind the control service's reconcile pass is triggered by is
+// published (with the same api constant) by the host agent for a feed trigger
+// and by the control service for a business trigger, so a trigger without an
 // end-to-end case still cannot name an event that never comes;
-// every api event constant is published by the daemon or the CTL service.
+// every api event constant is published by the host agent or the control service.
 func TestReconcileTriggersArePublished(t *testing.T) {
 	root := "../.."
 	consts := eventConsts(t, root)
@@ -219,24 +219,24 @@ func TestReconcileTriggersArePublished(t *testing.T) {
 	}
 	for _, k := range reconcile.TriggerKinds {
 		if !daemon[k] {
-			t.Errorf("reconcile trigger %q is not published by the daemon", k)
+			t.Errorf("reconcile trigger %q is not published by the host agent", k)
 		}
 	}
 	for _, k := range reconcile.BusinessKinds {
 		if !ctl[k] {
-			t.Errorf("reconcile business trigger %q is not published by the CTL service", k)
+			t.Errorf("reconcile business trigger %q is not published by the control service", k)
 		}
 	}
 	// the checker sees the publish forms in use (table, local variable,
 	// event value)
 	for _, k := range []string{"unit.state_changed", "plan.applied"} {
 		if !daemon[k] {
-			t.Errorf("checker missed the daemon's published kind %q", k)
+			t.Errorf("checker missed the host agent's published kind %q", k)
 		}
 	}
-	for _, k := range []string{"service.enabled", "service.sandbox_revoked", "service.created", "user.deleted"} {
+	for _, k := range []string{"service.enabled", "service.sandbox_revoked", "service.created", "host_user.deleted"} {
 		if !ctl[k] {
-			t.Errorf("checker missed the CTL service's published kind %q", k)
+			t.Errorf("checker missed the control service's published kind %q", k)
 		}
 	}
 	// every constant is published (an unused one would be dead code)

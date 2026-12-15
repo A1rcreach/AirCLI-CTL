@@ -1,6 +1,6 @@
 package port
 
-// HostAccount is the CTL service's record of a host user airctl created
+// HostAccount is the control service's record of a host user airctl created
 // (host_users): its kind (validate.KindHuman, KindBot or KindSystem).
 type HostAccount struct {
 	Name      string

@@ -16,14 +16,14 @@ const (
 )
 
 // AuditQuery filters the records of one audit layer (audit.authz.list:
-// the CTL service's authorization chain; audit.exec.list: the daemon's
+// the control service's authorization chain; audit.exec.list: the host agent's
 // execution chain), newest first, one page at a time. Every filter is
 // optional: Kind is the record's phase (intent, result); Subject the
 // account; Op an operation, or every operation under a prefix ending in
 // "."; Outcome an intent's decision (allow, deny, invalid) or a result's
 // outcome (ok, error, ...); Target the resource a request was about
 // ("service:web", exact); Via the entry (a channel such as web, oidc,
-// cli-remote; "web" also matches its named channels "web:<plugin>");
+// remote-cli; "web" also matches its named channels "web:<plugin>");
 // RequestID one request's records; Since and Until a time range in unix seconds
 // (Since included, Until not). Cursor is the opaque next_cursor of the
 // previous page, valid only with the same filters.

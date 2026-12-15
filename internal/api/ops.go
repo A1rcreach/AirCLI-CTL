@@ -11,33 +11,33 @@ const (
 	OpSystemStatus   Op = "system.status"
 	OpSystemEvents   Op = "system.events"
 
-	OpServiceCreate         Op = "service.create"
-	OpServiceUpdate         Op = "service.update"
-	OpServiceEnable         Op = "service.enable"
-	OpServiceShow           Op = "service.show"
-	OpServiceDelete         Op = "service.delete"
-	OpServiceInstall        Op = "service.install"
-	OpServiceStart          Op = "service.start"
-	OpServiceStop           Op = "service.stop"
-	OpServiceRestart        Op = "service.restart"
-	OpServiceReload         Op = "service.reload"
-	OpServiceStats          Op = "service.stats"
-	OpServiceCandidates     Op = "service.candidates"
-	OpServiceDisable        Op = "service.disable"
-	OpServiceUninstall      Op = "service.uninstall"
-	OpServiceList           Op = "service.list"
-	OpServiceStatus         Op = "service.status"
-	OpServiceLogs           Op = "service.logs"
-	OpServiceBuiltinList    Op = "service.builtin.list"
-	OpServiceUnit           Op = "service.unit"
-	OpServiceBackup         Op = "service.backup"
-	OpServiceAdopt          Op = "service.adopt"
-	OpServiceRegister       Op = "service.register"
-	OpServiceRunAsApprove   Op = "service.run_as.approve"
-	OpServiceRunAsRevoke    Op = "service.run_as.revoke"
-	OpServiceSandboxApprove Op = "service.sandbox.approve"
-	OpServiceSandboxRevoke  Op = "service.sandbox.revoke"
-	OpServiceSetDesired     Op = "service.set_desired"
+	OpServiceCreate          Op = "service.create"
+	OpServiceUpdate          Op = "service.update"
+	OpServiceEnable          Op = "service.enable"
+	OpServiceShow            Op = "service.show"
+	OpServiceDelete          Op = "service.delete"
+	OpServiceInstall         Op = "service.install"
+	OpServiceStart           Op = "service.start"
+	OpServiceStop            Op = "service.stop"
+	OpServiceRestart         Op = "service.restart"
+	OpServiceReload          Op = "service.reload"
+	OpServiceStats           Op = "service.stats"
+	OpServiceCandidates      Op = "service.candidates"
+	OpServiceDisable         Op = "service.disable"
+	OpServiceUninstall       Op = "service.uninstall"
+	OpServiceList            Op = "service.list"
+	OpServiceStatus          Op = "service.status"
+	OpServiceLogs            Op = "service.logs"
+	OpServiceBuiltinList     Op = "service.builtin.list"
+	OpServiceUnit            Op = "service.unit"
+	OpServiceBackup          Op = "service.backup"
+	OpServiceAdopt           Op = "service.adopt"
+	OpServiceRegister        Op = "service.register"
+	OpServiceRunAsGrant      Op = "service.run_as.grant"
+	OpServiceRunAsRevoke     Op = "service.run_as.revoke"
+	OpServiceSandboxGrant    Op = "service.sandbox.grant"
+	OpServiceSandboxRevoke   Op = "service.sandbox.revoke"
+	OpServiceDesiredStateSet Op = "service.desired_state.set"
 
 	// OpRuntimeList reports every runtime's availability.
 	OpRuntimeList Op = "runtime.list"
@@ -83,19 +83,19 @@ const (
 	OpMonitorScan     Op = "monitor.scan"
 	OpMonitorCheck    Op = "monitor.check"
 
-	OpUserCreate     Op = "user.create"
-	OpUserDelete     Op = "user.delete"
-	OpUserDisable    Op = "user.disable"
-	OpUserEnable     Op = "user.enable"
-	OpUserList       Op = "user.list"
-	OpUserShow       Op = "user.show"
-	OpUserSudoGrant  Op = "user.sudo.grant"
-	OpUserSudoRevoke Op = "user.sudo.revoke"
+	OpHostUserCreate     Op = "host_user.create"
+	OpHostUserDelete     Op = "host_user.delete"
+	OpHostUserDisable    Op = "host_user.disable"
+	OpHostUserEnable     Op = "host_user.enable"
+	OpHostUserList       Op = "host_user.list"
+	OpHostUserShow       Op = "host_user.show"
+	OpHostUserSudoGrant  Op = "host_user.sudo.grant"
+	OpHostUserSudoRevoke Op = "host_user.sudo.revoke"
 
 	OpGroupCreate       Op = "group.create"
 	OpGroupDelete       Op = "group.delete"
-	OpGroupAddMember    Op = "group.add_member"
-	OpGroupRemoveMember Op = "group.remove_member"
+	OpGroupMemberAdd    Op = "group.member.add"
+	OpGroupMemberRemove Op = "group.member.remove"
 	OpGroupList         Op = "group.list"
 
 	OpSSHKeyList     Op = "sshkey.list"
@@ -105,88 +105,88 @@ const (
 	OpSSHKeyRevoke   Op = "sshkey.revoke"
 	OpSSHKeyRotate   Op = "sshkey.rotate"
 	OpSSHKeyGenerate Op = "sshkey.generate"
-	OpSSHKeyCleanup  Op = "sshkey.cleanup"
+	OpSSHKeyPrune    Op = "sshkey.prune"
 
 	OpSshdShow Op = "sshd.show"
 	OpSshdSet  Op = "sshd.set"
-	// OpStateSshd reads the machine's sshd state for the CTL service (link-only).
+	// OpStateSshd reads the machine's sshd state for the control service (internal).
 	OpStateSshd Op = "state.sshd"
-	// OpStateOwned reads the daemon's owned ledger and its drift for the
-	// CTL service (link-only).
+	// OpStateOwned reads the host agent's owned ledger and its drift for the
+	// control service (internal).
 	OpStateOwned Op = "state.owned"
 	// OpStateService reads what the machine reports for the services on
-	// it, with the host's listeners (link-only; machine facts only, no
+	// it, with the host's listeners (internal; machine facts only, no
 	// desired state).
 	OpStateService Op = "state.service"
 	// OpStateUnits reads the state of units by name, registered to a
 	// service or not (built-in services; a unit name before a create)
-	// (link-only).
+	// (internal).
 	OpStateUnits Op = "state.units"
-	// OpStateLogs reads a registered service's logs by cursor (link-only).
+	// OpStateLogs reads a registered service's logs by cursor (internal).
 	OpStateLogs Op = "state.logs"
-	// OpStateStats samples a registered service's resources (link-only).
+	// OpStateStats samples a registered service's resources (internal).
 	OpStateStats Op = "state.stats"
 	// OpStateCandidates lists the objects of every runtime a service
-	// could adopt (link-only).
+	// could adopt (internal).
 	OpStateCandidates Op = "state.candidates"
 	// OpStateObject observes one runtime object by its reference, whether
-	// or not a service records it (link-only; what a registration or
+	// or not a service records it (internal; what a registration or
 	// adoption records).
 	OpStateObject Op = "state.object"
 	// OpStateProcess reads one live process an adoption would take over
-	// (link-only; with the values of the environment variables asked for).
+	// (internal; with the values of the environment variables asked for).
 	OpStateProcess Op = "state.process"
-	// OpStateExt answers an extension read (link-only; the CTL service's
+	// OpStateExt answers an extension read (internal; the control service's
 	// generated service.ext.* and runtime.ext.* reads forward it).
 	OpStateExt Op = "state.ext"
-	// OpExtStart starts a long extension task, receipt first (link-only):
+	// OpExtStart starts a long extension task, receipt first (internal):
 	// the outcome is the event service.ext.done or service.ext.failed.
 	OpExtStart Op = "ext.start"
-	// OpStateExtTask reads a long task's state and log (link-only).
+	// OpStateExtTask reads a long task's state and log (internal).
 	OpStateExtTask Op = "state.ext.task"
 	// OpStateRuntimes probes every runtime's availability now
-	// (link-only; the layout of state.host is static, this is not).
+	// (internal; the layout of state.host is static, this is not).
 	OpStateRuntimes Op = "state.runtimes"
 	// OpStateDockerInventory lists the Docker engine's images, networks
-	// and volumes (link-only).
+	// and volumes (internal).
 	OpStateDockerInventory Op = "state.docker.inventory"
-	// OpStateHost reads the machine layout the CTL service renders for:
+	// OpStateHost reads the machine layout the control service renders for:
 	// the managed root, the ops identity and the credential launcher
-	// (link-only).
+	// (internal).
 	OpStateHost Op = "state.host"
 	// OpStateAccounts reads the host's users and groups (passwd and group;
-	// link-only): the CTL service checks and lists accounts from it.
+	// internal): the control service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
 	// OpStateAuthKeys reads a user's authorized_keys entries and the key
-	// pairs generated for the user (link-only).
+	// pairs generated for the user (internal).
 	OpStateAuthKeys Op = "state.authkeys"
-	// OpEventsFetch reads the daemon's outbox after the CTL service's
-	// cursor, waiting up to wait_ms for a first event (link-only).
+	// OpEventsFetch reads the host agent's outbox after the control service's
+	// cursor, waiting up to wait_ms for a first event (internal).
 	OpEventsFetch Op = "events.fetch"
-	// OpEventsAck tells the daemon the CTL service saved the events
-	// through a sequence; the daemon drops them (link-only).
+	// OpEventsAck tells the host agent the control service saved the events
+	// through a sequence; the host agent drops them (internal).
 	OpEventsAck Op = "events.ack"
 
 	OpAptInstall Op = "apt.install"
 
-	// audit.exec.* is the daemon's execution audit: what the daemon ran.
+	// audit.exec.* is the host agent's execution audit: what the host agent ran.
 	OpAuditExecList   Op = "audit.exec.list"
 	OpAuditExecVerify Op = "audit.exec.verify"
 	OpAuditExecFlush  Op = "audit.exec.flush"
-	// audit.authz.* is the authorization audit: the CTL service's chain of
+	// audit.authz.* is the authorization audit: the control service's chain of
 	// decisions (intent) and their results.
 	OpAuditAuthzList   Op = "audit.authz.list"
 	OpAuditAuthzVerify Op = "audit.authz.verify"
 
-	OpPolicyShow         Op = "policy.show"
-	OpPolicyRoleCreate   Op = "policy.role.create"
-	OpPolicyRoleDelete   Op = "policy.role.delete"
-	OpPolicyRoleShow     Op = "policy.role.show"
-	OpPolicyRoleHistory  Op = "policy.role.history"
-	OpPolicyRoleEdit     Op = "policy.role.edit"
-	OpPolicyRoleReset    Op = "policy.role.reset"
-	OpPolicyRoleRollback Op = "policy.role.rollback"
-	OpPolicyExplain      Op = "policy.explain"
+	OpAccessShow         Op = "access.show"
+	OpAccessRoleCreate   Op = "access.role.create"
+	OpAccessRoleDelete   Op = "access.role.delete"
+	OpAccessRoleShow     Op = "access.role.show"
+	OpAccessRoleHistory  Op = "access.role.history"
+	OpAccessRoleEdit     Op = "access.role.edit"
+	OpAccessRoleReset    Op = "access.role.reset"
+	OpAccessRoleRollback Op = "access.role.rollback"
+	OpAccessExplain      Op = "access.explain"
 )
 
 // Spec describes an operation on the wire: its params type and framing.
@@ -199,11 +199,11 @@ type Spec struct {
 	// only their redacted form is ever hashed, logged or journaled.
 	Sensitive bool
 	// Confirm is the web confirmation tier of a daemon operation, which
-	// the CTL service forwards and enforces (the CTL service's own
+	// the control service forwards and enforces (the control service's own
 	// operations declare theirs in their definitions).
 	Confirm Confirm
-	// Resource is what the operation acts on: policy.check and
-	// policy.explain build the params naming a resource from it, and
+	// Resource is what the operation acts on: access.check and
+	// access.explain build the params naming a resource from it, and
 	// the definitions' resource loaders agree with it.
 	Resource Target
 	// Result is the type of the result (of each message, for a stream):
@@ -232,12 +232,12 @@ var Ops = withExtensions(map[Op]Spec{
 	OpIdentityLogin:             {New: p[LoginParams](), Sensitive: true, Result: res[LoginResult]()},
 	OpIdentityTOTPBegin:         {New: p[Empty](), Result: res[TOTPBeginResult]()},
 	OpIdentityTOTPConfirm:       {New: p[TOTPCodeParams](), Sensitive: true, Result: res[OpResult]()},
-	OpIdentityTOTPDisable:       {New: p[TOTPDisableParams](), Sensitive: true, Resource: Target{Kind: ResourceAccount, Field: "user"}, Result: res[OpResult]()},
+	OpIdentityTOTPDisable:       {New: p[TOTPDisableParams](), Sensitive: true, Resource: Target{Kind: ResourceAccount, Field: "account"}, Result: res[OpResult]()},
 	OpIdentityLogout:            {New: p[LogoutParams](), Sensitive: true, Result: res[OpResult]()},
-	OpIdentitySessionList:       {New: p[SessionListParams](), Resource: Target{Kind: ResourceSession, Field: "user"}, Result: res[SessionListResult]()},
+	OpIdentitySessionList:       {New: p[SessionListParams](), Resource: Target{Kind: ResourceSession, Field: "account"}, Result: res[SessionListResult]()},
 	OpIdentitySessionRevoke:     {New: p[SessionRevokeParams](), Resource: Target{Kind: ResourceSession, Field: "id"}, Result: res[OpResult]()},
-	OpIdentitySessionRevokeAll:  {New: p[SessionRevokeAllParams](), Resource: Target{Kind: ResourceSession, Field: "user"}, Result: res[OpResult]()},
-	OpIdentityPasswd:            {New: p[PasswdParams](), Sensitive: true, Resource: Target{Kind: ResourceAccount, Field: "user"}, Result: res[OpResult]()},
+	OpIdentitySessionRevokeAll:  {New: p[SessionRevokeAllParams](), Resource: Target{Kind: ResourceSession, Field: "account"}, Result: res[OpResult]()},
+	OpIdentityPasswd:            {New: p[PasswdParams](), Sensitive: true, Resource: Target{Kind: ResourceAccount, Field: "account"}, Result: res[OpResult]()},
 	OpIdentityAccountList:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[[]AccountInfo]()},
 	OpIdentityAccountCreate:     {New: p[AccountCreateParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
 	OpIdentityAccountDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
@@ -287,11 +287,11 @@ var Ops = withExtensions(map[Op]Spec{
 	OpRuntimeExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpServiceExport:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceExportResult]()},
 	OpServiceRegister:        {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceRunAsApprove:    {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceRunAsGrant:      {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsRevoke:     {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSandboxApprove:  {New: p[ApproveSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceSandboxGrant:    {New: p[ApproveSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceSandboxRevoke:   {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSetDesired:      {New: p[ServiceSetDesiredParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceDesiredStateSet: {New: p[ServiceSetDesiredParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 
 	OpSecretSet:    {New: p[SecretSetParams](), Sensitive: true, Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
 	OpSecretRotate: {New: p[SecretSetParams](), Sensitive: true, Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
@@ -314,32 +314,32 @@ var Ops = withExtensions(map[Op]Spec{
 
 	OpMonitorItems:    {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
 	OpMonitorFindings: {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
-	OpMonitorScan:     {New: p[Empty](), Confirm: ConfirmClick, Result: res[MonitorScanInfo]()},
+	OpMonitorScan:     {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
 	OpMonitorCheck:    {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
 
-	OpUserCreate:     {New: p[UserCreateParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
-	OpUserDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
-	OpUserDisable:    {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
-	OpUserEnable:     {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
-	OpUserList:       {New: p[UserListParams](), Result: res[[]UserInfo]()},
-	OpUserShow:       {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[UserInfo]()},
-	OpUserSudoGrant:  {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
-	OpUserSudoRevoke: {New: p[NameParams](), Resource: Target{Kind: ResourceUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserCreate:     {New: p[UserCreateParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserDisable:    {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserEnable:     {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserList:       {New: p[UserListParams](), Result: res[[]UserInfo]()},
+	OpHostUserShow:       {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[UserInfo]()},
+	OpHostUserSudoGrant:  {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
+	OpHostUserSudoRevoke: {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
 
 	OpGroupCreate:       {New: p[NameParams](), Resource: Target{Kind: ResourceGroup, Field: "name"}, Result: res[OpResult]()},
 	OpGroupDelete:       {New: p[NameParams](), Resource: Target{Kind: ResourceGroup, Field: "name"}, Result: res[OpResult]()},
-	OpGroupAddMember:    {New: p[GroupMemberParams](), Resource: Target{Kind: ResourceGroup, Field: "group"}, Result: res[OpResult]()},
-	OpGroupRemoveMember: {New: p[GroupMemberParams](), Resource: Target{Kind: ResourceGroup, Field: "group"}, Result: res[OpResult]()},
+	OpGroupMemberAdd:    {New: p[GroupMemberParams](), Resource: Target{Kind: ResourceGroup, Field: "group"}, Result: res[OpResult]()},
+	OpGroupMemberRemove: {New: p[GroupMemberParams](), Resource: Target{Kind: ResourceGroup, Field: "group"}, Result: res[OpResult]()},
 	OpGroupList:         {New: p[Empty](), Result: res[[]GroupInfo]()},
 
-	OpSSHKeyList:     {New: p[SSHKeyListParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[[]SSHKeyInfo]()},
-	OpSSHKeyAdd:      {New: p[SSHKeyAddParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
-	OpSSHKeyDisable:  {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
-	OpSSHKeyEnable:   {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
-	OpSSHKeyRevoke:   {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
-	OpSSHKeyRotate:   {New: p[SSHKeyRotateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
-	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[SSHKeyGenerateResult]()},
-	OpSSHKeyCleanup:  {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
+	OpSSHKeyList:     {New: p[SSHKeyListParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[[]SSHKeyInfo]()},
+	OpSSHKeyAdd:      {New: p[SSHKeyAddParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
+	OpSSHKeyDisable:  {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
+	OpSSHKeyEnable:   {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
+	OpSSHKeyRevoke:   {New: p[SSHKeyRefParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
+	OpSSHKeyRotate:   {New: p[SSHKeyRotateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
+	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[SSHKeyGenerateResult]()},
+	OpSSHKeyPrune:    {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
 
 	OpSshdShow:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
 	OpSshdSet:              {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -363,68 +363,68 @@ var Ops = withExtensions(map[Op]Spec{
 	OpEventsFetch:          {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
 	OpEventsAck:            {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
 
-	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[GatewaySiteListResult]()},
-	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpGatewaySiteDelete: {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpGatewayApply:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpGatewayStatus:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[GatewayStatusResult]()},
+	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSite}, Result: res[GatewaySiteListResult]()},
+	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSite, Field: "site.name"}, Result: res[OpResult]()},
+	OpGatewaySiteDelete: {New: p[NameParams](), Resource: Target{Kind: ResourceSite, Field: "name"}, Result: res[OpResult]()},
+	OpGatewayApply:      {New: p[Empty](), Resource: Target{Kind: ResourceSite}, Result: res[OpResult]()},
+	OpGatewayStatus:     {New: p[Empty](), Resource: Target{Kind: ResourceSite}, Result: res[GatewayStatusResult]()},
 
-	OpSystemCTLRestart:      {New: p[Empty](), Confirm: ConfirmHold, Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
-	OpSystemCTLRekey:        {New: p[Empty](), Confirm: ConfirmHold, Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
-	OpSystemCTLRekeyPromote: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
-	OpSystemConfigShow:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SystemConfigResult]()},
-	OpSettingCatalog:        {New: p[SettingCatalogParams](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingCatalogResult]()},
-	OpSettingShow:           {New: p[Empty](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingShowResult]()},
-	OpSettingSet:            {New: p[SettingSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SettingWriteResult]()},
-	OpSettingReset:          {New: p[SettingResetParams](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingWriteResult]()},
-	OpSettingSystemShow:     {New: p[Empty](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingSystemShowResult]()},
-	OpSettingSystemSet:      {New: p[SettingSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SystemSettingValue]()},
-	OpSettingPolicySet:      {New: p[SettingPolicySetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SettingPolicyResult]()},
-	OpSettingPolicyClear:    {New: p[SettingKeyParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[OpResult]()},
-	OpSystemDaemonSettings:  {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DaemonSettingsResult]()},
-	OpSystemLinkCerts:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[LinkCertsResult]()},
-	OpSystemCertKeygen:      {New: p[CertKeygenParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertKeygenResult]()},
-	OpSystemCertPlace:       {New: p[CertPlaceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPlaceResult]()},
-	OpSystemCertPrune:       {New: p[CertPruneParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPruneResult]()},
-	OpSystemRemoteVerify:    {New: p[RemoteVerifyParams](), Resource: Target{Kind: ResourceSystem}, Result: res[RemoteVerifyResult]()},
+	OpSystemControlRestart:      {New: p[Empty](), Confirm: ConfirmCritical, Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
+	OpSystemControlRekey:        {New: p[Empty](), Confirm: ConfirmCritical, Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
+	OpSystemControlRekeyPromote: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[Receipt]()},
+	OpSystemConfigShow:          {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SystemConfigResult]()},
+	OpSettingCatalog:            {New: p[SettingCatalogParams](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingCatalogResult]()},
+	OpSettingShow:               {New: p[Empty](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingShowResult]()},
+	OpSettingSet:                {New: p[SettingSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SettingWriteResult]()},
+	OpSettingReset:              {New: p[SettingResetParams](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingWriteResult]()},
+	OpSettingSystemShow:         {New: p[Empty](), Resource: Target{Kind: ResourceSetting}, Result: res[SettingSystemShowResult]()},
+	OpSettingSystemSet:          {New: p[SettingSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SystemSettingValue]()},
+	OpSettingLockSet:            {New: p[SettingLockSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SettingLockResult]()},
+	OpSettingLockClear:          {New: p[SettingKeyParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[OpResult]()},
+	OpSystemAgentSettings:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AgentSettingsResult]()},
+	OpSystemLinkCerts:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[LinkCertsResult]()},
+	OpSystemCertKeygen:          {New: p[CertKeygenParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertKeygenResult]()},
+	OpSystemCertPlace:           {New: p[CertPlaceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPlaceResult]()},
+	OpSystemCertPrune:           {New: p[CertPruneParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPruneResult]()},
+	OpSystemRemoteVerify:        {New: p[RemoteVerifyParams](), Resource: Target{Kind: ResourceSystem}, Result: res[RemoteVerifyResult]()},
 
-	OpCertLinkList:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[LinkCertsResult]()},
-	OpCertLinkRevoke:   {New: p[CertLinkRevokeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertLinkRevokeResult]()},
-	OpCertRemoteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[LinkCertsResult]()},
-	OpCertRemoteIssue:  {New: p[CertRemoteIssueParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertRemoteIssueResult]()},
-	OpCertRemoteRevoke: {New: p[CertRemoteRevokeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpCertImport:       {New: p[CertImportParams](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[CertResult]()},
-	OpCertList:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CertListResult]()},
-	OpCertShow:         {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[SiteCert]()},
-	OpCertDelete:       {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpCertRenew:        {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertResult]()},
-	OpCertACME:         {New: p[CertACMEParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertResult]()},
+	OpCertChannelList:     {New: p[Empty](), Resource: Target{Kind: ResourceChannelCert}, Result: res[LinkCertsResult]()},
+	OpCertChannelRevoke:   {New: p[CertLinkRevokeParams](), Resource: Target{Kind: ResourceChannelCert, Field: "link"}, Result: res[CertLinkRevokeResult]()},
+	OpCertRemoteCLIList:   {New: p[Empty](), Resource: Target{Kind: ResourceRemoteCLICert}, Result: res[LinkCertsResult]()},
+	OpCertRemoteCLIIssue:  {New: p[CertRemoteIssueParams](), Resource: Target{Kind: ResourceRemoteCLICert, Field: "name"}, Result: res[CertRemoteIssueResult]()},
+	OpCertRemoteCLIRevoke: {New: p[CertRemoteRevokeParams](), Resource: Target{Kind: ResourceRemoteCLICert, Field: "name"}, Result: res[OpResult]()},
+	OpCertImport:          {New: p[CertImportParams](), Sensitive: true, Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
+	OpCertList:            {New: p[Empty](), Resource: Target{Kind: ResourceCert}, Result: res[CertListResult]()},
+	OpCertShow:            {New: p[NameParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[SiteCert]()},
+	OpCertDelete:          {New: p[NameParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[OpResult]()},
+	OpCertRenew:           {New: p[NameParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
+	OpCertACME:            {New: p[CertACMEParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
 
-	OpAptInstall:     {New: p[AptInstallParams](), Confirm: ConfirmClick, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpPlanQuery:      {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpPlanApply:      {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpAccessDescribe: {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
-	OpAccessClasses:  {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[ClassesResult]()},
+	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpPlanApply:    {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpStateTarget:  {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
+	OpStateClasses: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[ClassesResult]()},
 
 	OpAuditExecList:   {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditExecListResult]()},
 	OpAuditExecVerify: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},
 	OpAuditExecFlush:  {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 
-	OpPolicyShow:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyResult]()},
-	OpPolicyRoleCreate:     {New: p[PolicyRoleParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleVersionResult]()},
-	OpPolicyRoleDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpPolicyRoleShow:       {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleResult]()},
-	OpPolicyRoleHistory:    {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleHistoryResult]()},
-	OpPolicyRoleEdit:       {New: p[PolicyRoleEditParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleVersionResult]()},
-	OpPolicyRoleReset:      {New: p[PolicyRoleResetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleVersionResult]()},
-	OpPolicyRoleRollback:   {New: p[PolicyRoleRollbackParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyRoleVersionResult]()},
-	OpPolicyExplain:        {New: p[PolicyExplainParams](), Result: res[PolicyExplainResult]()},
-	OpPolicyCapabilities:   {New: p[Empty](), Result: res[CapabilitiesResult]()},
-	OpPolicyCheck:          {New: p[PolicyCheckParams](), Result: res[PolicyCheckResult]()},
-	OpPolicyFactoryShow:    {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[PolicyFactoryResult]()},
-	OpPolicyFactoryDismiss: {New: p[PolicyFactoryDismissParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpAuditAuthzList:       {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditAuthzListResult]()},
-	OpAuditAuthzVerify:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},
+	OpAccessShow:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessResult]()},
+	OpAccessRoleCreate:      {New: p[AccessRoleParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
+	OpAccessRoleDelete:      {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpAccessRoleShow:        {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleResult]()},
+	OpAccessRoleHistory:     {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleHistoryResult]()},
+	OpAccessRoleEdit:        {New: p[AccessRoleEditParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
+	OpAccessRoleReset:       {New: p[AccessRoleResetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
+	OpAccessRoleRollback:    {New: p[AccessRoleRollbackParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
+	OpAccessExplain:         {New: p[AccessExplainParams](), Result: res[AccessExplainResult]()},
+	OpAccessCapabilities:    {New: p[Empty](), Result: res[CapabilitiesResult]()},
+	OpAccessCheck:           {New: p[AccessCheckParams](), Result: res[AccessCheckResult]()},
+	OpAccessTemplateShow:    {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessTemplateResult]()},
+	OpAccessTemplateDismiss: {New: p[AccessTemplateDismissParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpAuditAuthzList:        {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditAuthzListResult]()},
+	OpAuditAuthzVerify:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},
 })
 
 // ---- params ----
@@ -446,7 +446,7 @@ type ServiceUninstallParams struct {
 }
 
 type UserParams struct {
-	User string `json:"user"`
+	User string `json:"host_user"`
 }
 
 // EventsFetchParams: events after Since (at most Limit, default 500);
@@ -457,7 +457,7 @@ type EventsFetchParams struct {
 	WaitMs int   `json:"wait_ms"`
 }
 
-// EventsAckParams: the events through Through are saved by the CTL service.
+// EventsAckParams: the events through Through are saved by the control service.
 type EventsAckParams struct {
 	Through int64 `json:"through"`
 }
@@ -653,7 +653,7 @@ type ServiceAdoptResult struct {
 	Steps   []Intent         `json:"steps"`
 	Process *ProcessSnapshot `json:"process,omitempty"`
 	// Unit is the unit the adoption writes. Neither it nor Spec carries an
-	// environment value: each is RedactedValue (the daemon reads the
+	// environment value: each is RedactedValue (the host agent reads the
 	// values from the process when the adoption is sent).
 	Unit  string   `json:"unit,omitempty"`
 	Notes []string `json:"notes,omitempty"`
@@ -731,32 +731,32 @@ type UserListParams struct {
 
 type GroupMemberParams struct {
 	Group string `json:"group"`
-	User  string `json:"user"`
+	User  string `json:"host_user"`
 }
 
 type SSHKeyListParams struct {
-	User string `json:"user"`
+	User string `json:"host_user"`
 }
 
 type SSHKeyAddParams struct {
-	User      string `json:"user"`
+	User      string `json:"host_user"`
 	PublicKey string `json:"public_key"`
 	Name      string `json:"name"`
 }
 
 type SSHKeyRefParams struct {
-	User        string `json:"user"`
+	User        string `json:"host_user"`
 	Fingerprint string `json:"fingerprint"`
 }
 
 type SSHKeyRotateParams struct {
-	User           string `json:"user"`
+	User           string `json:"host_user"`
 	OldFingerprint string `json:"old_fingerprint"`
 	PublicKey      string `json:"public_key"`
 }
 
 type SSHKeyGenerateParams struct {
-	User string `json:"user"`
+	User string `json:"host_user"`
 	Name string `json:"name"`
 }
 
@@ -772,21 +772,21 @@ type AptInstallParams struct {
 // DecisionRecord is one record of the authorization audit: an intent
 // (who asked for what on which channel, the decision and its rule) or
 // the result that follows it (outcome, code and, for a change the
-// daemon executed through plan.apply, the seq of its exec_log entry).
+// host agent executed through plan.apply, the seq of its exec_log entry).
 type DecisionRecord struct {
 	Seq           int64    `json:"seq"`
 	TS            int64    `json:"ts"`
 	Phase         string   `json:"phase"`
 	RequestID     string   `json:"request_id"`
-	User          string   `json:"user"`
+	Account       string   `json:"account"`
 	Via           string   `json:"via"`
 	Op            string   `json:"op"`
 	Target        string   `json:"target"`
 	Request       string   `json:"request_sha256"`
 	Decision      string   `json:"decision"`
 	Rule          string   `json:"rule"`
-	Reason        string   `json:"reason"`
 	ReasonCode    string   `json:"reason_code"`
+	Detail        string   `json:"detail"`
 	Roles         []string `json:"roles"`
 	AuthzRevision int64    `json:"authz_revision"`
 	Outcome       string   `json:"outcome"`
@@ -796,8 +796,8 @@ type DecisionRecord struct {
 	Hash          string   `json:"hash"`
 }
 
-// PolicyRoleParams creates a custom role; its rules are version 1.
-type PolicyRoleParams struct {
+// AccessRoleParams creates a custom role; its rules are version 1.
+type AccessRoleParams struct {
 	Name  string     `json:"name"`
 	Note  string     `json:"note"`
 	Rules []RoleRule `json:"rules"`
@@ -810,16 +810,16 @@ type ServiceSelector struct {
 	PlainOnly bool     `json:"plain_only"`
 }
 
-// RoleRule permits operations: public reads (no selector) and service
+// RoleRule permits operations: role reads (no selector) and service
 // operations on the services the selector covers.
 type RoleRule struct {
 	Ops      []string        `json:"ops"`
 	Selector ServiceSelector `json:"selector"`
 }
 
-// PolicyRoleEditParams replaces a role's rules with a new version, when
+// AccessRoleEditParams replaces a role's rules with a new version, when
 // the version in effect is still ExpectVersion.
-type PolicyRoleEditParams struct {
+type AccessRoleEditParams struct {
 	Name          string     `json:"name"`
 	ExpectVersion int64      `json:"expect_version"`
 	Rules         []RoleRule `json:"rules"`
@@ -831,33 +831,33 @@ type PolicyRoleEditParams struct {
 // outcome dry-run.
 type DryRunner interface{ Dry() bool }
 
-func (p *PolicyRoleEditParams) Dry() bool     { return p.DryRun }
-func (p *PolicyRoleResetParams) Dry() bool    { return p.DryRun }
-func (p *PolicyRoleRollbackParams) Dry() bool { return p.DryRun }
+func (p *AccessRoleEditParams) Dry() bool     { return p.DryRun }
+func (p *AccessRoleResetParams) Dry() bool    { return p.DryRun }
+func (p *AccessRoleRollbackParams) Dry() bool { return p.DryRun }
 func (p *AccountRoleParams) Dry() bool        { return p.DryRun }
 func (p *ServiceAdoptParams) Dry() bool       { return p.DryRun }
 
-// PolicyRoleResetParams publishes the factory template of the built-in
-// role user as its new version.
-type PolicyRoleResetParams struct {
+// AccessRoleResetParams publishes the managed template of the built-in
+// role member as its new version.
+type AccessRoleResetParams struct {
 	Name          string `json:"name"`
 	ExpectVersion int64  `json:"expect_version"`
 	DryRun        bool   `json:"dry_run,omitempty"`
 }
 
-// PolicyRoleRollbackParams publishes a copy of version To as the role's
+// AccessRoleRollbackParams publishes a copy of version To as the role's
 // new version.
-type PolicyRoleRollbackParams struct {
+type AccessRoleRollbackParams struct {
 	Name          string `json:"name"`
 	To            int64  `json:"to"`
 	ExpectVersion int64  `json:"expect_version"`
 	DryRun        bool   `json:"dry_run,omitempty"`
 }
 
-// PolicyExplainParams asks how policy decides op for a subject (another
+// AccessExplainParams asks how policy decides op for a subject (another
 // account, admin only; empty = the caller) on a resource (a service,
 // user or key owner name, depending on the op).
-type PolicyExplainParams struct {
+type AccessExplainParams struct {
 	Subject  string `json:"subject"`
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
@@ -866,11 +866,11 @@ type PolicyExplainParams struct {
 // ---- results ----
 
 type WhoamiResult struct {
-	UID    uint32   `json:"uid"`
-	User   string   `json:"user"` // account name (root, ctl-service)
-	Roles  []string `json:"roles"`
-	Host   string   `json:"host,omitempty"` // bound host account
-	Unread int64    `json:"unread"`         // unread notifications
+	UID     uint32   `json:"uid"`
+	Account string   `json:"account"` // account name (root, ctl-service)
+	Roles   []string `json:"roles"`
+	Host    string   `json:"host,omitempty"` // bound host account
+	Unread  int64    `json:"unread"`         // unread notifications
 	// Delegate is the account that acted for User ("" = direct); Via is
 	// the channel the request named.
 	Delegate string `json:"delegate,omitempty"`
@@ -900,7 +900,7 @@ type ServiceInfo struct {
 	RunAs      string `json:"run_as"`
 	Privileged bool   `json:"privileged"`
 	// Phase, Reason, Native and Capabilities are the live observation
-	// (absent when the daemon could not be asked); Capabilities fold in
+	// (absent when the host agent could not be asked); Capabilities fold in
 	// the record: a registration, or a managed service not installed, has
 	// no lifecycle operation (the reason is the refusal the operation
 	// answers).
@@ -976,7 +976,7 @@ type PlanResult struct {
 type Redactor interface{ Redacted() any }
 
 // SecretSetParams creates (secret.set) or rotates (secret.rotate) a
-// secret. Value is base64 on the wire and never leaves the daemon.
+// secret. Value is base64 on the wire and never leaves the host agent.
 type SecretSetParams struct {
 	Name  string `json:"name"`
 	Value []byte `json:"value"`
@@ -1119,8 +1119,9 @@ type UnitTextResult struct {
 type Event struct {
 	Seq int64 `json:"seq"`
 	TS  int64 `json:"ts"`
-	// Source is where the event came from in the CTL service's merged
-	// stream: "daemon" (machine events) or "ctl" (business events).
+	// Source is where the event came from in the control service's
+	// merged stream: "agent" (the host agent's machine events) or
+	// "control" (the control service's business events).
 	Source  string `json:"source,omitempty"`
 	Kind    string `json:"kind"`
 	Subject string `json:"subject"`
@@ -1278,13 +1279,13 @@ type StateHostResult struct {
 	// Backups is the directory archives are published under
 	// (<backups>/<service>/<archive>).
 	Backups string `json:"backups"`
-	// State is the daemon's state directory (secret files lie under it,
+	// State is the host agent's state directory (secret files lie under it,
 	// secretref.VersionPath).
 	State string `json:"state"`
 	// KeyMode is the key secret files are encrypted with ("host").
 	KeyMode string `json:"key_mode"`
-	// Units are the units of airctl's own services the daemon is
-	// configured with, by name ("ctl"); a missing name is not configured.
+	// Units are the units of airctl's own services the host agent is
+	// configured with, by name ("control"); a missing name is not configured.
 	Units map[string]string `json:"units"`
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
@@ -1544,7 +1545,7 @@ type ListenerFact struct {
 	Unit string `json:"unit,omitempty"`
 }
 
-// OwnedResult is the daemon's owned ledger: every machine object it
+// OwnedResult is the host agent's owned ledger: every machine object it
 // wrote, the digest it wrote and the drift found since ("" = in sync,
 // modified, missing; since: unix seconds first found).
 type OwnedResult struct {
@@ -1566,26 +1567,27 @@ type SshdResult struct {
 }
 
 type AuditRecord struct {
-	Seq       int64  `json:"seq"`
-	TS        int64  `json:"ts"`
-	UID       uint32 `json:"uid"`
-	PID       int32  `json:"pid"`
-	User      string `json:"user"`
-	Delegate  string `json:"delegate"`
-	Via       string `json:"via"`
-	Op        string `json:"op"`
-	Target    string `json:"target"`
-	Request   string `json:"request_sha256"`
-	Decision  string `json:"decision"`
-	Rule      string `json:"rule"`
-	Reason    string `json:"reason"`
-	Outcome   string `json:"outcome"`
-	Code      string `json:"code"`
-	OpID      string `json:"op_id"`
-	RequestID string `json:"request_id"`
-	Phase     string `json:"phase"`
-	PrevHash  string `json:"prev_hash"`
-	Hash      string `json:"hash"`
+	Seq        int64  `json:"seq"`
+	TS         int64  `json:"ts"`
+	UID        uint32 `json:"uid"`
+	PID        int32  `json:"pid"`
+	Account    string `json:"account"`
+	Delegate   string `json:"delegate"`
+	Via        string `json:"via"`
+	Op         string `json:"op"`
+	Target     string `json:"target"`
+	Request    string `json:"request_sha256"`
+	Decision   string `json:"decision"`
+	Rule       string `json:"rule"`
+	ReasonCode string `json:"reason_code"`
+	Detail     string `json:"detail"`
+	Outcome    string `json:"outcome"`
+	Code       string `json:"code"`
+	OpID       string `json:"op_id"`
+	RequestID  string `json:"request_id"`
+	Phase      string `json:"phase"`
+	PrevHash   string `json:"prev_hash"`
+	Hash       string `json:"hash"`
 }
 
 type AuditVerifyResult struct {
@@ -1596,7 +1598,7 @@ type AuditVerifyResult struct {
 	Message string `json:"message"`
 }
 
-type PolicyResult struct {
+type AccessResult struct {
 	Roles []Role `json:"roles"`
 }
 
@@ -1613,30 +1615,30 @@ type Role struct {
 
 // RoleVersion is one immutable version of a role's rules.
 type RoleVersion struct {
-	Role          string     `json:"role"`
-	Version       int64      `json:"version"`
-	Rules         []RoleRule `json:"rules"`
-	Digest        string     `json:"digest"`
-	Source        string     `json:"source"` // factory|edit|reset|rollback
-	FactoryDigest string     `json:"factory_digest"`
-	CreatedBy     string     `json:"created_by"`
-	CreatedAt     int64      `json:"created_at"`
+	Role           string     `json:"role"`
+	Version        int64      `json:"version"`
+	Rules          []RoleRule `json:"rules"`
+	Digest         string     `json:"digest"`
+	Source         string     `json:"source"` // managed|edit|reset|rollback
+	TemplateDigest string     `json:"template_digest"`
+	CreatedBy      string     `json:"created_by"`
+	CreatedAt      int64      `json:"created_at"`
 }
 
-// PolicyRoleResult is a role and its version in effect (none for admin).
-type PolicyRoleResult struct {
+// AccessRoleResult is a role and its version in effect (none for admin).
+type AccessRoleResult struct {
 	Role    Role         `json:"role"`
 	Current *RoleVersion `json:"current"`
 }
 
-// PolicyRoleHistoryResult lists a role's versions, oldest first.
-type PolicyRoleHistoryResult struct {
+// AccessRoleHistoryResult lists a role's versions, oldest first.
+type AccessRoleHistoryResult struct {
 	Versions []RoleVersion `json:"versions"`
 }
 
-// PolicyRoleVersionResult is the version a create, edit, reset or
+// AccessRoleVersionResult is the version a create, edit, reset or
 // rollback published.
-type PolicyRoleVersionResult struct {
+type AccessRoleVersionResult struct {
 	Role    string     `json:"role"`
 	Version int64      `json:"version"`
 	Digest  string     `json:"digest"`
@@ -1663,36 +1665,36 @@ type AccountRoleResult struct {
 	Change  RoleChange `json:"change"`
 }
 
-type PolicyDecision struct {
-	Allow  bool   `json:"allow"`
-	Rule   string `json:"rule"`
-	Reason string `json:"reason"`
-	// ReasonCode is the reason as a fixed word: entry, self, admin,
-	// owner, role (allowed); unknown-op, class-link-only, no-account,
-	// not-owner, no-role, not-listed, class-admin-only, no-service-facts,
-	// selector-mismatch, no-rule, account-disabled, account-gone,
-	// unreadable (denied).
+type AccessDecision struct {
+	Allow bool   `json:"allow"`
+	Rule  string `json:"rule"`
+	// ReasonCode is the reason as a fixed word (the contract's
+	// reason_codes, catalog reason.<code>); Detail says it in English
+	// for logs and errors.
 	ReasonCode string `json:"reason_code"`
+	Detail     string `json:"detail"`
 	Scope      string `json:"scope"`
-	// Roles are the role versions held (role:<name>`<version>) and
+	// Roles are the role versions held (role/<name>@<version>) and
 	// AuthzRevision the authorization revision the decision was made on.
 	Roles         []string `json:"roles"`
 	AuthzRevision int64    `json:"authz_revision"`
 }
 
-type PolicyExplainResult struct {
+type AccessExplainResult struct {
 	Subject  string         `json:"subject"`
 	Op       string         `json:"op"`
 	Resource string         `json:"resource"`
-	Decision PolicyDecision `json:"decision"`
-	Trace    []string       `json:"trace"`
+	Decision AccessDecision `json:"decision"`
+	// Trace is how the decision was reached, step by step (catalog keys
+	// trace.*).
+	Trace []Text `json:"trace"`
 }
 
 // ---- monitor ----
 
 // MonitorItemsParams filters monitor.items by category ("" = all).
 type MonitorItemsParams struct {
-	Category string `json:"category"` // registered|unregistered|system
+	Category string `json:"category"` // service|external|system
 }
 
 // MonitorFindingsParams filters monitor.findings.
@@ -1735,10 +1737,10 @@ type MonitorScanInfo struct {
 
 // MonitorItemsResult lists items in their columns.
 type MonitorItemsResult struct {
-	Registered   []MonitorItem    `json:"registered"`
-	Unregistered []MonitorItem    `json:"unregistered"`
-	System       []MonitorItem    `json:"system"`
-	LastScan     *MonitorScanInfo `json:"last_scan,omitempty"`
+	Service  []MonitorItem    `json:"service"`
+	External []MonitorItem    `json:"external"`
+	System   []MonitorItem    `json:"system"`
+	LastScan *MonitorScanInfo `json:"last_scan,omitempty"`
 }
 
 // MonitorFinding is one finding (times in unix milliseconds).
@@ -1795,9 +1797,9 @@ type NotificationInfo struct {
 	Topic     string `json:"topic"`
 	Severity  string `json:"severity"`
 	Subject   string `json:"subject"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	Audience  string `json:"audience"` // admins | user:NAME | group:NAME
+	Title     Text   `json:"title"`
+	Body      Text   `json:"body"`     // Key "" = no body
+	Audience  string `json:"audience"` // admins | account:NAME | role:NAME
 	Count     int    `json:"count"`
 	CreatedAt int64  `json:"created_at"`
 	LastAt    int64  `json:"last_at"`
@@ -1861,14 +1863,14 @@ type AuthKeyEntry struct {
 	Disabled    bool   `json:"disabled"`
 }
 
-// GeneratedKey is a key pair the daemon generated for a user.
+// GeneratedKey is a key pair the host agent generated for a user.
 type GeneratedKey struct {
 	Path      string `json:"path"`
 	PublicKey string `json:"public_key"`
 }
 
-// FsScanned is the daemon's report of one completed scan (event
-// fs.scanned): every finding it saw, deduplicated by key. ResolveBefore is
+// FsScanned is the host agent's report of one completed scan (event
+// monitor.scanned): every finding it saw, deduplicated by key. ResolveBefore is
 // set by a complete full scan: findings last seen before it (the previous
 // complete full scan) are no longer there. The control plane keeps the
 // findings (control/app/monitor).

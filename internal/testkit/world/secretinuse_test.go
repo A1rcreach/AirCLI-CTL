@@ -100,7 +100,7 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 
 // Daemon floor: a secret.version.remove step on a file a unit drop-in
 // still loads is refused with a conflict and the file stays, whatever
-// the CTL service believes about delivered versions.
+// the control service believes about delivered versions.
 func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
 	w := New(t)
 	agentWithSecret(t, w)

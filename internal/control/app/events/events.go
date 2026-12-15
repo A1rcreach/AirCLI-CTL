@@ -1,6 +1,6 @@
-// Package events is the CTL service's merged event stream (the event_stream
-// table of ctl.db): the daemon's machine events copied in by the reader
-// (control/app/feed, source "daemon"), and the business events the CTL
+// Package events is the control service's merged event stream (the event_stream
+// table of ctl.db): the host agent's machine events copied in by the reader
+// (control/app/feed, source "daemon"), and the business events the control
 // service's own modules publish after a change committed (source "ctl").
 // system.events and airctl events --follow read it.
 package events
@@ -29,7 +29,7 @@ type Log struct {
 	subs []subscription
 }
 
-// subscription is an in-process reaction to the CTL service's own
+// subscription is an in-process reaction to the control service's own
 // business events (Subscribe).
 type subscription struct {
 	kinds map[string]bool
@@ -55,7 +55,7 @@ func (l *Log) Name() string { return "system.events" }
 
 func (l *Log) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSystemEvents, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
+		{Op: api.OpSystemEvents, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
 	}
 }
 
@@ -95,7 +95,7 @@ func (l *Log) Publish(ctx context.Context, kind, subject, data string) {
 // Append appends a business event inside the caller's write transaction:
 // the change and its event commit together.
 func (l *Log) Append(r port.EventRepo, kind, subject, data string) error {
-	_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: port.SourceCTL, Kind: kind, Subject: subject, Data: data})
+	_, err := r.AppendEvent(port.Event{TS: l.Clock.Now().Unix(), Source: port.SourceControl, Kind: kind, Subject: subject, Data: data})
 	return err
 }
 

@@ -16,7 +16,7 @@ import (
 )
 
 // The link CA's record and the remote certificate the linkca.* crash
-// frames change directly in the daemon (no CTL request).
+// frames change directly in the host agent (no CTL request).
 const (
 	linkCARecord = root + "/.system/state/linkca/issued.json"
 	crashRemote  = "crca"
@@ -68,7 +68,7 @@ func ensureCrashRemote() {
 		if err := os.WriteFile(f, []byte(crashRequest()), 0o644); err != nil {
 			panic(err)
 		}
-		must("/usr/local/bin/airctl", "cert", "remote", "issue", crashRemote, "--csr", f, "--yes")
+		must("/usr/local/bin/airctl", "cert", "remote-cli", "issue", crashRemote, "--csr", f, "--yes")
 	}
 	crashRemoteFrom = remoteSerial(crashRemote)
 }

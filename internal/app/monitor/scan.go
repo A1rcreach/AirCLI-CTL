@@ -3,9 +3,9 @@ package monitor
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -51,7 +51,7 @@ func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 		return m.failed(ctx, info, err)
 	}
 	info.Entries = len(items)
-	return m.persist(ctx, info, items, dm.UnregisteredFindings(items))
+	return m.persist(ctx, info, items, dm.ExternalFindings(items))
 }
 
 // Full scans everything: items, a bounded deep walk of every item,
@@ -70,10 +70,10 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	if err != nil {
 		return m.failed(ctx, info, err)
 	}
-	fs := dm.UnregisteredFindings(items)
+	fs := dm.ExternalFindings(items)
 	lim := m.limits()
 	for _, it := range items {
-		if !it.IsDir || (it.Category != dm.Registered && it.Category != dm.Unregistered) {
+		if !it.IsDir || (it.Category != dm.Service && it.Category != dm.External) {
 			continue
 		}
 		left := lim
@@ -172,7 +172,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 			unitOf[u] = r.Name
 		}
 		dir := r.Dir(root)
-		it := dm.Item{Path: dir, Kind: r.Kind, Name: r.Name, Category: dm.Registered, Service: r.Name}
+		it := dm.Item{Path: dir, Kind: r.Kind, Name: r.Name, Category: dm.Service, Service: r.Name}
 		itemOf[r.Name] = it
 	}
 	observed := map[string][]dm.ObservedPath{} // item path → paths
@@ -263,7 +263,7 @@ func scanRow(i api.MonitorScanInfo) port.MonitorScan {
 }
 
 // persist records the items and the scan in one write, then reports the
-// scan's findings to the control plane (event fs.scanned), which keeps
+// scan's findings to the control plane (event monitor.scanned), which keeps
 // them, resolves what two complete full scans no longer saw and notifies
 // admins of fresh warnings. A report lost to a crash is repeated by the
 // next scan: findings are a snapshot.
@@ -303,19 +303,19 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	if err != nil {
 		return info, err
 	}
-	m.Env.Events.Publish(ctx, api.EventFsScanned, m.Env.Layout.Root, string(b))
+	m.Env.Events.Publish(ctx, api.EventMonitorScanned, m.Env.Layout.Root, string(b))
 	if info.Mode == ModeFull && !info.Complete {
-		m.Env.Notify(ctx, api.NotifyDraft{Topic: "monitor.incomplete", Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
-			Title: "monitor scan stopped at a limit", Body: fmt.Sprintf("%d entries seen; some of the tree was not scanned", info.Entries),
-			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: "monitor.incomplete"})
+		m.Env.Notify(ctx, api.NotifyDraft{Topic: api.TopicMonitorScanIncomplete, Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
+			Title: api.T(api.NotifyTitle(api.TopicMonitorScanIncomplete)), Body: api.T(api.NotifyBody(api.TopicMonitorScanIncomplete), "entries", strconv.Itoa(info.Entries)),
+			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: api.TopicMonitorScanIncomplete})
 	}
 	return info, nil
 }
 
 // overflow handles lost tree events: a full scan and a warning.
 func (m *Module) overflow(ctx context.Context) {
-	m.Env.Notify(ctx, api.NotifyDraft{Topic: "monitor.overflow", Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
-		Title: "monitor lost file events; rescanning", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: "monitor.overflow"})
+	m.Env.Notify(ctx, api.NotifyDraft{Topic: api.TopicMonitorQueueOverflowed, Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
+		Title: api.T(api.NotifyTitle(api.TopicMonitorQueueOverflowed)), Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: api.TopicMonitorQueueOverflowed})
 	m.full(ctx)
 }
 

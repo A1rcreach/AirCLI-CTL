@@ -16,14 +16,14 @@ import (
 )
 
 // ViaRemote is the channel of the remote CLI entry's requests.
-const ViaRemote = "cli-remote"
+const ViaRemote = "remote-cli"
 
 // Remote serves the remote CLI entry: a TCP listener remote airctl
 // instances connect to. A connection is admitted once, by the entry's
 // mutual TLS (RemoteAdmission), and its client certificate is checked
 // again before every request (Recheck), so a revocation holds from the
 // next request on. Every request then names the channel
-// cli-remote and carries the session token of the account signed in with
+// remote-cli and carries the session token of the account signed in with
 // "identity login --remote" (none for login itself), resolved like a web
 // session.
 type Remote struct {
@@ -58,8 +58,8 @@ func timeout(t time.Duration) time.Duration {
 
 // TLSAdmission admits by mutual TLS 1.3: the entry presents the server
 // certificate of its bundle (read again for every connection, so the
-// daemon's renewal and rotation take effect at once) and requires a client
-// certificate the bundle's CA signed; the daemon then checks it is a
+// host agent's renewal and rotation take effect at once) and requires a client
+// certificate the bundle's CA signed; the host agent then checks it is a
 // current remote CLI certificate (Verify: system.remote.verify); Recheck
 // asks the same before every request.
 type TLSAdmission struct {
@@ -98,7 +98,7 @@ func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, RemotePe
 	return tc, RemotePeer{Serial: leaf.SerialNumber.Text(16), CommonName: leaf.Subject.CommonName}, nil
 }
 
-// Recheck asks the daemon again whether p is a current remote CLI
+// Recheck asks the host agent again whether p is a current remote CLI
 // certificate.
 func (t TLSAdmission) Recheck(ctx context.Context, p RemotePeer) error {
 	_, err := t.Verify(ctx, p.Serial, p.CommonName)

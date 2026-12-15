@@ -28,15 +28,15 @@ import (
 )
 
 // SiteCerts is the machine module of site certificates (refactor-plan
-// D-13): the daemon's sealed file is the only source of a site's private
+// D-13): the host agent's sealed file is the only source of a site's private
 // key. Every step targets the certificate's name; the files follow from
 // it under <state>/certs/<name>/ (root, 0700 / 0600):
 //
-//   - Keygen (the CTL service's system.cert.keygen, not a plan) makes a
+//   - Keygen (the control service's system.cert.keygen, not a plan) makes a
 //     P-256 key for an ACME order and keeps it in memory only, returning
-//     the certificate request; the key never leaves the daemon and
+//     the certificate request; the key never leaves the host agent and
 //     reaches the disk only sealed, when cert.install takes it.
-//   - cert.key.import seals a key the CTL service passes on the unix link
+//   - cert.key.import seals a key the control service passes on the unix link
 //     (the plan carries plaintext: redacted before anything is persisted)
 //     as next.cred and next.pub.
 //   - cert.install (expect: the sha256 of the current chain.pem, "" none)
@@ -47,8 +47,8 @@ import (
 //     kept as the previous one (prev.cred, prev.pub), so a renewal whose
 //     load fails can be placed back (Sealed).
 //   - cert.remove deletes the certificate's directory. Whether a site
-//     still uses it is the CTL service's to check (in the transaction
-//     that deletes its record); the daemon does not know the sites.
+//     still uses it is the control service's to check (in the transaction
+//     that deletes its record); the host agent does not know the sites.
 //
 // Every step backs up the files it changes first, so a failed or crashed
 // plan leaves them as they were; only ciphertext digests are recorded.
@@ -297,7 +297,7 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 // certificate request for domains with a one-time handle. The key stays
 // in memory only: cert.install with the handle takes it (once); it is
 // dropped after StagedKeyTTL, when StagedKeyMax newer keys wait, when a
-// newer Keygen for the same name replaces it, or when the daemon restarts
+// newer Keygen for the same name replaces it, or when the host agent restarts
 // (the order is then made again).
 func (s *SiteCerts) Keygen(name string, domains []string) (api.CertKeygenResult, error) {
 	if !api.SiteCertName.MatchString(name) {

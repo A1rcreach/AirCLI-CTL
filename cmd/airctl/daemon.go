@@ -125,7 +125,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		SshUnit:  cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds: creds, CTLUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
-		CTLUID:   ctlUID, CTLUser: ctlUser, DaemonSettings: daemonSettings(cfg),
+		CTLUID:   ctlUID, CTLUser: ctlUser, AgentSettings: daemonSettings(cfg),
 	}
 	// the watch lives as long as the process
 	ca, err := openCA(context.Background(), cfg, fs, creds, l, gen)
@@ -224,7 +224,7 @@ func runDaemon(configPath, listen string) error {
 	return err
 }
 
-// newLogger is the daemon's structured log: JSON records on stderr
+// newLogger is the host agent's structured log: JSON records on stderr
 // (journald keeps them per unit), at the configured level, each carrying
 // the request id of the context it was logged with.
 func newLogger(c install.LogConfig) *slog.Logger {
@@ -239,7 +239,7 @@ func privdropCmd() *cobra.Command {
 		}}
 }
 
-// ctlUnit is the CTL service's unit ("" without a web section).
+// ctlUnit is the control service's unit ("" without a web section).
 func ctlUnit(cfg install.Config) string {
 	if cfg.Web == nil {
 		return ""
@@ -247,8 +247,8 @@ func ctlUnit(cfg install.Config) string {
 	return cfg.Web.CTLUnit
 }
 
-// ctlAccount is the CTL service's host account (web.delegate_user): its
-// link is the daemon's only caller besides local root.
+// ctlAccount is the control service's host account (web.delegate_user): its
+// link is the host agent's only caller besides local root.
 func ctlAccount(cfg install.Config) (uint32, string, error) {
 	if cfg.Web == nil {
 		return 0, "", nil
@@ -260,7 +260,7 @@ func ctlAccount(cfg install.Config) (uint32, string, error) {
 	return u.UID, u.Name, nil
 }
 
-// openCA opens the daemon's link CA (<state>/linkca) when the web section
+// openCA opens the host agent's link CA (<state>/linkca) when the web section
 // chooses the TCP link or a remote CLI entry is configured (nil otherwise).
 func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids ids.IDs) (*linkca.CA, error) {
 	if !(cfg.Web != nil && cfg.Web.Link.Mode == install.LinkTCP) && cfg.RemoteCLI == nil {
@@ -273,7 +273,7 @@ func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Cre
 	return ca, nil
 }
 
-// linkEnd is the daemon's end of the CTL service's TCP link: its
+// linkEnd is the host agent's end of the control service's TCP link: its
 // certificate, how a connection is admitted (the TLS handshake) and what
 // keeps the certificate fresh (its renewals).
 type linkEnd struct {
@@ -283,7 +283,7 @@ type linkEnd struct {
 }
 
 // linkEnds opens the CTL link when the web section chooses the TCP link:
-// the daemon's link CA (<state>/linkca) issues the CTL service's bundle
+// the host agent's link CA (<state>/linkca) issues the control service's bundle
 // (root:<CTL group> 0640) when it has none or it nears expiry.
 func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, error) {
 	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
@@ -303,14 +303,14 @@ func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, er
 		}}, nil
 }
 
-// remoteEnd is the remote CLI entry's certificate as the daemon keeps it.
+// remoteEnd is the remote CLI entry's certificate as the host agent keeps it.
 type remoteEnd struct {
 	cert *linkca.Link
 	run  func(ctx context.Context)
 }
 
 // remoteEnds opens the remote CLI entry's server bundle when remote_cli is
-// configured (root:<CTL service group> 0640; the CTL service, which runs
+// configured (root:<control service group> 0640; the control service, which runs
 // the entry, reads it): the link CA issues and renews it.
 func remoteEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*remoteEnd, error) {
 	if cfg.RemoteCLI == nil {
@@ -329,8 +329,8 @@ func remoteEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*remoteEnd
 	}}, nil
 }
 
-// serveLink serves the TCP link of the CTL service (any address, mutual
-// TLS), every connection admitted by its handshake and counted as the CTL
+// serveLink serves the TCP link of the control service (any address, mutual
+// TLS), every connection admitted by its handshake and counted as the control
 // service.
 func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
 	if a.remote != nil {
@@ -352,9 +352,9 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger
 	return nil
 }
 
-// daemonSettings are the daemon's configured settings.
-func daemonSettings(cfg install.Config) api.DaemonSettings {
-	s := api.DaemonSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir}
+// daemonSettings are the host agent's configured settings.
+func daemonSettings(cfg install.Config) api.AgentSettings {
+	s := api.AgentSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir}
 	if w := cfg.Web; w != nil {
 		s.CTLUnit, s.CTLUser = w.CTLUnit, w.DelegateUser
 	}

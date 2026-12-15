@@ -20,24 +20,24 @@ func TestDryRunWritesNothing(t *testing.T) {
 	w.Permit("roller", "service.stop")
 	w.Permit("roller", "service.start") // version 2
 	rev := revision(t, w)
-	cur := roleShow(t, w, "user").Role.Version
-	var v api.PolicyRoleVersionResult
-	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "user", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"user.list"}}}, DryRun: true}, &v)
+	cur := roleShow(t, w, "member").Role.Version
+	var v api.AccessRoleVersionResult
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}, DryRun: true}, &v)
 	if !v.DryRun || v.Version != cur+1 || len(v.Change.Removed) == 0 {
 		t.Fatalf("edit preview %+v", v)
 	}
-	w.Must("alice", api.OpPolicyRoleReset, api.PolicyRoleResetParams{Name: "user", ExpectVersion: cur, DryRun: true}, &v)
-	w.Must("alice", api.OpPolicyRoleRollback, api.PolicyRoleRollbackParams{Name: "roller", To: 1, ExpectVersion: 2, DryRun: true}, &v)
+	w.Must("alice", api.OpAccessRoleReset, api.AccessRoleResetParams{Name: "member", ExpectVersion: cur, DryRun: true}, &v)
+	w.Must("alice", api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "roller", To: 1, ExpectVersion: 2, DryRun: true}, &v)
 	var a api.AccountRoleResult
 	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "deployer2", DryRun: true}, &a)
 	if !a.DryRun || a.Change.Accounts != 1 || len(a.Change.Added) != 1 || a.Change.Added[0].Ops[0] != "service.restart" {
 		t.Fatalf("assignment preview %+v", a)
 	}
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "user", DryRun: true}, &a)
-	if got := roleShow(t, w, "user").Role.Version; got != cur {
+	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "member", DryRun: true}, &a)
+	if got := roleShow(t, w, "member").Role.Version; got != cur {
 		t.Fatalf("a dry run published version %d", got)
 	}
-	if got := rolesOf(t, w, "bob"); slices.Contains(got, "deployer2") || !slices.Contains(got, "user") {
+	if got := rolesOf(t, w, "bob"); slices.Contains(got, "deployer2") || !slices.Contains(got, "member") {
 		t.Fatalf("a dry run changed bob's roles: %v", got)
 	}
 	if revision(t, w) != rev {
@@ -53,7 +53,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 		t.Fatalf("%d dry-run audit results, want 5", dry)
 	}
 	// a dry run is checked like the write: a stale version conflicts
-	if err := w.As("alice", api.OpPolicyRoleReset, api.PolicyRoleResetParams{Name: "user", ExpectVersion: cur + 7, DryRun: true}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpAccessRoleReset, api.AccessRoleResetParams{Name: "member", ExpectVersion: cur + 7, DryRun: true}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("stale dry run: %v", err)
 	}
 }
@@ -68,7 +68,7 @@ func TestDiffImpactCount(t *testing.T) {
 	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
 		as, err := tx.Assignments()
 		for _, roles := range as {
-			if slices.Contains(roles, "user") {
+			if slices.Contains(roles, "member") {
 				holders++
 			}
 		}
@@ -76,10 +76,10 @@ func TestDiffImpactCount(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cur := roleShow(t, w, "user").Role.Version
-	var v api.PolicyRoleVersionResult
-	w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "user", ExpectVersion: cur, Rules: []api.RoleRule{
-		{Ops: []string{"user.list"}}, {Ops: []string{"service.restart"}, Selector: api.ServiceSelector{Names: []string{"web"}}}}}, &v)
+	cur := roleShow(t, w, "member").Role.Version
+	var v api.AccessRoleVersionResult
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{
+		{Ops: []string{"host_user.list"}}, {Ops: []string{"service.restart"}, Selector: api.ServiceSelector{Names: []string{"web"}}}}}, &v)
 	if v.DryRun || v.Change.Accounts != int64(holders) || holders == 0 {
 		t.Fatalf("accounts %d, holders %d", v.Change.Accounts, holders)
 	}
@@ -89,7 +89,7 @@ func TestDiffImpactCount(t *testing.T) {
 	removed := 0
 	for _, r := range v.Change.Removed {
 		removed += len(r.Ops)
-		if slices.Contains(r.Ops, "user.list") {
+		if slices.Contains(r.Ops, "host_user.list") {
 			t.Fatal("a kept operation counted as removed")
 		}
 	}
@@ -97,7 +97,7 @@ func TestDiffImpactCount(t *testing.T) {
 		t.Fatal("nothing removed")
 	}
 	// bob already holds user: giving him a role with the same rules adds nothing
-	w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "same", Rules: []api.RoleRule{{Ops: []string{"user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "same", Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
 	var a api.AccountRoleResult
 	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "same"}, &a)
 	if a.Change.Accounts != 1 || len(a.Change.Added) != 0 || len(a.Change.Removed) != 0 {
@@ -116,13 +116,13 @@ func TestDiffImpactCount(t *testing.T) {
 func TestNoEscalation(t *testing.T) {
 	w := New(t)
 	w.Permit("bob", "service.restart", "service.stop", "service.start")
-	cur := roleShow(t, w, "user").Role.Version
+	cur := roleShow(t, w, "member").Role.Version
 	tries := []struct {
 		op     api.Op
 		params any
 	}{
-		{api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "mine", Rules: []api.RoleRule{{Ops: []string{"service.restart"}}}}},
-		{api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "user", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"service.uninstall"}}}, DryRun: true}},
+		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Ops: []string{"service.restart"}}}}},
+		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"service.uninstall"}}}, DryRun: true}},
 		{api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}},
 		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "bob2", Roles: []string{"bob"}}},
 	}

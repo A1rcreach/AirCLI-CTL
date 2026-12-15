@@ -2,38 +2,38 @@ package api
 
 import "regexp"
 
-// Link names the TCP links the daemon's link CA keeps a certificate for:
-// the CTL service's (web.link) and the remote CLI entry's (remote_cli).
+// Link names the TCP links the host agent's link CA keeps a certificate for:
+// the control service's (web.link) and the remote CLI entry's (remote_cli).
 const (
 	LinkCTL    = "ctl"
 	LinkRemote = "remote"
 )
 
-// Link CA certificates (the daemon's link CA, app/linkca): the CTL
+// Link CA certificates (the host agent's link CA, app/linkca): the CTL
 // link's client certificate (link ctl), the remote CLI entry's server
 // certificate (link remote) and the remote CLI certificates (link
 // remote/<name>; a remote host makes its own key and certificate
 // request). Signing and revocation are plans (linkca.issue,
-// linkca.revoke) the CTL service's cert module sends (cert.link.*,
-// cert.remote.*); the daemon answers its link with the record and the
+// linkca.revoke) the control service's cert module sends (cert.channel.*,
+// cert.remote_cli.*); the host agent answers its link with the record and the
 // remote admission check (system.link.certs, system.remote.verify).
 const (
-	// OpCertLinkList lists the CTL link's certificates.
-	OpCertLinkList Op = "cert.link.list"
-	// OpCertLinkRevoke revokes the CTL link's current certificate and
+	// OpCertChannelList lists the CTL link's certificates.
+	OpCertChannelList Op = "cert.channel.list"
+	// OpCertChannelRevoke revokes the CTL link's current certificate and
 	// issues the next one in the same step.
-	OpCertLinkRevoke Op = "cert.link.revoke"
-	// OpCertRemoteList lists the remote CLI certificates.
-	OpCertRemoteList Op = "cert.remote.list"
-	// OpCertRemoteIssue signs a remote host's certificate request.
-	OpCertRemoteIssue Op = "cert.remote.issue"
-	// OpCertRemoteRevoke revokes a remote host's certificate.
-	OpCertRemoteRevoke Op = "cert.remote.revoke"
-	// OpSystemLinkCerts is the daemon's record of every link CA
-	// certificate (the CTL service's link only).
+	OpCertChannelRevoke Op = "cert.channel.revoke"
+	// OpCertRemoteCLIList lists the remote CLI certificates.
+	OpCertRemoteCLIList Op = "cert.remote_cli.list"
+	// OpCertRemoteCLIIssue signs a remote host's certificate request.
+	OpCertRemoteCLIIssue Op = "cert.remote_cli.issue"
+	// OpCertRemoteCLIRevoke revokes a remote host's certificate.
+	OpCertRemoteCLIRevoke Op = "cert.remote_cli.revoke"
+	// OpSystemLinkCerts is the host agent's record of every link CA
+	// certificate (the control service's link only).
 	OpSystemLinkCerts Op = "system.link.certs"
 	// OpSystemRemoteVerify checks a presented remote CLI certificate
-	// (the CTL service's link only, for every remote request).
+	// (the control service's link only, for every remote request).
 	OpSystemRemoteVerify Op = "system.remote.verify"
 )
 
@@ -93,10 +93,10 @@ type CertRemoteRevokeParams struct {
 	Reason string `json:"reason"`
 }
 
-// CertRevoked is the data of cert.link_revoked, cert.link_revoke_failed
-// and cert.remote_revoked: who revoked which certificate and why; New*
-// is the CTL link's certificate issued in its place (cert.link_revoked
-// only), Code the failure (cert.link_revoke_failed only).
+// CertRevoked is the data of cert.channel_revoked, cert.channel_revoke_failed
+// and cert.remote_cli_revoked: who revoked which certificate and why; New*
+// is the CTL link's certificate issued in its place (cert.channel_revoked
+// only), Code the failure (cert.channel_revoke_failed only).
 type CertRevoked struct {
 	RequestID      string `json:"request_id"`
 	OpID           string `json:"op_id,omitempty"`

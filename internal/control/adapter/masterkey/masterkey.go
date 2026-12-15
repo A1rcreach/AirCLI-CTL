@@ -1,4 +1,4 @@
-// Package masterkey is the CTL service's master key: a 32-byte key
+// Package masterkey is the control service's master key: a 32-byte key
 // systemd decrypts from a systemd-creds credential at start
 // (LoadCredentialEncrypted=ctl-master:<sealed file> in the unit) into
 // $CREDENTIALS_DIRECTORY, a memory file system only the service reads.

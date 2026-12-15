@@ -1,5 +1,5 @@
 // Package authkeys is the syntax of OpenSSH public keys and authorized_keys
-// content, shared by the CTL service (validating keys) and the daemon
+// content, shared by the control service (validating keys) and the host agent
 // (editing the file). Pure: callers do all file I/O.
 package authkeys
 

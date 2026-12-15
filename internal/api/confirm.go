@@ -1,33 +1,34 @@
 package api
 
 // Confirm is the confirmation tier a web request of an operation must
-// carry ("<tier>:<op>"); the CTL service enforces it, the CLI asks [y/N]
-// itself. The CTL service's own operations declare it in their
-// definitions; the daemon's operations, which the CTL service forwards,
+// carry ("<tier>:<op>"); the control service enforces it, the CLI asks [y/N]
+// itself. The control service's own operations declare it in their
+// definitions; the host agent's operations, which the control service forwards,
 // export it here in the operation table (Spec.Confirm).
 type Confirm int
 
 // Tiers.
 const (
 	// ConfirmNone: reads, self-service operations (the caller's own settings and
-	// reading state), and the link-only writes no account sends.
+	// reading state), and the internal writes no account sends.
 	ConfirmNone Confirm = iota
-	// ConfirmClick: ordinary create/change/delete; a click and a
-	// confirmation bubble.
-	ConfirmClick
-	// ConfirmHold: high-risk (privilege changes, the CTL service's
-	// restart and rekey, the link rotation); press and hold.
-	ConfirmHold
+	// ConfirmStandard: ordinary create/change/delete; the console asks
+	// once (a confirmation bubble).
+	ConfirmStandard
+	// ConfirmCritical: high-risk (privilege changes, the control
+	// service's restart and rekey, the channel rotation); the console asks
+	// with the gesture of ui.confirm_method (press and hold, or type).
+	ConfirmCritical
 )
 
 func (c Confirm) String() string {
 	switch c {
 	case ConfirmNone:
 		return "none"
-	case ConfirmClick:
-		return "click"
-	case ConfirmHold:
-		return "hold"
+	case ConfirmStandard:
+		return "standard"
+	case ConfirmCritical:
+		return "critical"
 	}
 	return "invalid"
 }

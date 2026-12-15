@@ -11,7 +11,7 @@ import (
 type Operation struct {
 	ID string
 	// Key is the idempotency key of the plan that started the operation
-	// ("" for an operation the daemon started itself).
+	// ("" for an operation the host agent started itself).
 	Key          string
 	Type         string
 	Subject      string
@@ -137,7 +137,7 @@ type AuditRepo interface {
 type EventRepo interface {
 	AppendEvent(e Event) (Event, error)
 	ListEvents(since int64, limit int) ([]Event, error)
-	// PruneEvents drops the events through seq (acked by the CTL service).
+	// PruneEvents drops the events through seq (acked by the control service).
 	PruneEvents(through int64) error
 }
 

@@ -20,9 +20,9 @@ func TestEmailChannelRefused(t *testing.T) {
 	}
 }
 
-// The master key the daemon generates is the size the CTL service loads.
+// The master key the host agent generates is the size the control service loads.
 func TestMasterKeySizeAgrees(t *testing.T) {
 	if api.CTLMasterKeySize != masterkey.Size {
-		t.Fatalf("daemon seals %d bytes, the CTL service loads %d", api.CTLMasterKeySize, masterkey.Size)
+		t.Fatalf("daemon seals %d bytes, the control service loads %d", api.CTLMasterKeySize, masterkey.Size)
 	}
 }

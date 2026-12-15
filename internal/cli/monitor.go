@@ -27,23 +27,23 @@ func ms(t int64) string {
 }
 
 func (e *env) monitorCmd() *cobra.Command {
-	var registered, unregistered, open bool
+	var service, external, open bool
 	var window int
-	items := &cobra.Command{Use: "items", Short: "what lives under the root, registered and unregistered (admin)", Args: cobra.NoArgs,
+	items := &cobra.Command{Use: "items", Short: "what lives under the root: items of a service, external items and airctl's own (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			cat := ""
 			switch {
-			case registered && unregistered:
-				return usagef("--registered and --unregistered exclude each other")
-			case registered:
-				cat = "registered"
-			case unregistered:
-				cat = "unregistered"
+			case service && external:
+				return usagef("--service and --external exclude each other")
+			case service:
+				cat = "service"
+			case external:
+				cat = "external"
 			}
 			var r api.MonitorItemsResult
 			return e.call(api.OpMonitorItems, api.MonitorItemsParams{Category: cat}, &r, func() {
 				var rows [][]string
-				for _, col := range [][]api.MonitorItem{r.Registered, r.Unregistered, r.System} {
+				for _, col := range [][]api.MonitorItem{r.Service, r.External, r.System} {
 					for _, it := range col {
 						rows = append(rows, []string{it.Category, it.Path, it.Service, fmt.Sprintf("%d:%d", it.UID, it.GID), fmt.Sprintf("%04o", it.Mode)})
 					}
@@ -56,8 +56,8 @@ func (e *env) monitorCmd() *cobra.Command {
 				}
 			})
 		}}
-	items.Flags().BoolVar(&registered, "registered", false, "only registered items")
-	items.Flags().BoolVar(&unregistered, "unregistered", false, "only unregistered items")
+	items.Flags().BoolVar(&service, "service", false, "only the items of a service")
+	items.Flags().BoolVar(&external, "external", false, "only the items no service covers")
 	findings := &cobra.Command{Use: "findings", Short: "what the monitor reported (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorFindingsResult
@@ -85,7 +85,7 @@ func (e *env) monitorCmd() *cobra.Command {
 				fmt.Fprintf(e.out, "scan complete=%v entries=%d findings=%d\n", r.Complete, r.Entries, r.Findings)
 			})
 		}}
-	check := &cobra.Command{Use: "check NAME", Short: "post-deploy health check (exit 0 pass, 1 warn, 2 fail)", Args: cobra.ExactArgs(1),
+	check := &cobra.Command{Use: "check NAME", Short: "post-deploy health check (exit 0 pass, 1 warning, 2 fail)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.MonitorCheckResult
 			if err := e.call(api.OpMonitorCheck, api.MonitorCheckParams{Name: a[0], WindowSeconds: window}, &r, func() {
@@ -99,8 +99,8 @@ func (e *env) monitorCmd() *cobra.Command {
 				return err
 			}
 			switch r.Status {
-			case "warn":
-				return &exitStatus{1, a[0] + ": health check warn"}
+			case "warning":
+				return &exitStatus{1, a[0] + ": health check warning"}
 			case "fail":
 				return &exitStatus{2, a[0] + ": health check fail"}
 			}

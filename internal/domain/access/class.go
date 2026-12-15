@@ -7,18 +7,18 @@ type Class int
 
 // Classes.
 const (
-	PublicRead  Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
-	AdminOnly                    // admin only
-	SelfOrAdmin                  // the resource owner or admin
-	ServiceOp                    // admin, or a role permission on the service(s)
-	LinkOnly                     // local root or the CTL service itself, never on behalf of an account
+	RoleRead     Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
+	AdminOnly                     // admin only
+	OwnerOrAdmin                  // the resource owner or admin
+	ServiceOp                     // admin, or a role permission on the service(s)
+	Internal                      // local root or the control service itself, never on behalf of an account
 )
 
 func (c Class) String() string {
-	if c < PublicRead || c > LinkOnly {
+	if c < RoleRead || c > Internal {
 		return "invalid"
 	}
-	return [...]string{"", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}[c]
+	return [...]string{"", "role-read", "admin-only", "owner-or-admin", "service-op", "internal"}[c]
 }
 
 // Delegable reports whether operations of class c may be named by a role

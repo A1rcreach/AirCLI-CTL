@@ -67,7 +67,7 @@ func TestCredSealGenerate(t *testing.T) {
 	}
 	for i, bad := range []api.Step{credSeal("../x/y", "", 32), credSeal("airctl", "", 32), credSeal("a/B", "", 32),
 		credSeal("a/b", "", 15), credSeal("a/b", "", 65), {Intent: api.IntentCredSeal, Target: "a/b", Payload: json.RawMessage("{}")}} {
-		if err := w.Daemon(api.OpPlanApply, credPlan(fmt.Sprintf("ctl:cred-bad-%d", i), bad), nil); Code(err) != api.CodeUnsafe {
+		if err := w.Daemon(api.OpPlanApply, credPlan(fmt.Sprintf("ctl:cred-bad-%d", i), bad), nil); Code(err) != api.CodeSafetyCheck {
 			t.Errorf("%s %s: %v", bad.Target, bad.Payload, err)
 		}
 	}

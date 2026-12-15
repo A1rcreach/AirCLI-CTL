@@ -36,10 +36,10 @@ type Services struct {
 	OpsGroup  string
 	Clock     clock.Clock
 	// Privileged names the services that may be registered to run as
-	// root:root (the daemon configuration's privileged_services).
+	// root:root (the host agent configuration's privileged_services).
 	Privileged []string
-	// Protected are the units no service may name (the daemon's and the
-	// CTL service's own): the one place that keeps airctl from acting on
+	// Protected are the units no service may name (the host agent's and the
+	// control service's own): the one place that keeps airctl from acting on
 	// itself through a service.
 	Protected []string
 }
@@ -147,7 +147,7 @@ func (m *Services) remember(ctx context.Context, op *journal.Op, name string) er
 }
 
 // privilegedRoot reports a privileged service registered to run as
-// root:root, the one run account CheckRunAs refuses that the daemon
+// root:root, the one run account CheckRunAs refuses that the host agent
 // configuration allows; every other account of it is still checked.
 func (m *Services) privilegedRoot(r machine.Service) bool {
 	return r.RunUser == "root" && r.RunGroup == "root" && slices.Contains(m.Privileged, r.Name)
@@ -270,7 +270,7 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 		return err
 	}
 	if u.UID == 0 || g.GID == 0 {
-		return fault.New(fault.Unsafe, "refusing to archive as uid/gid 0")
+		return fault.New(fault.SafetyCheck, "refusing to archive as uid/gid 0")
 	}
 	_, opsGID, err := m.opsIDs()
 	if err != nil {

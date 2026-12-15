@@ -17,7 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
-// MaxDelegate bounds the CTL service account's connections in total.
+// MaxDelegate bounds the control service account's connections in total.
 const MaxDelegate = 16
 
 // Server is the socket transport: it accepts connections, reads kernel
@@ -29,7 +29,7 @@ type Server struct {
 	Clock      clock.Clock
 
 	// IdleTimeout closes idle connections; MaxPerUID bounds connections
-	// per uid. The CTL service's connections (all web users share its
+	// per uid. The control service's connections (all web users share its
 	// uid) have their own bound, MaxDelegate.
 	IdleTimeout time.Duration
 	MaxPerUID   int
@@ -90,7 +90,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener, adm Admission) error
 		go func() {
 			defer s.wg.Done()
 			defer func() {
-				// a panic in one connection never takes the daemon down
+				// a panic in one connection never takes the host agent down
 				if r := recover(); r != nil {
 					s.Log.Error("panic recovered in connection", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
 					c.Close()

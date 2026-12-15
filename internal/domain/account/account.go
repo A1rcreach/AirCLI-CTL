@@ -50,24 +50,24 @@ func CheckRunAs(dir Directory, user, group string) error {
 		return err
 	}
 	if validate.ReservedUsers[user] {
-		return fault.New(fault.Unsafe, "user %s is reserved and cannot be a run-as identity", user)
+		return fault.New(fault.SafetyCheck, "user %s is reserved and cannot be a run-as identity", user)
 	}
 	if validate.PrivilegedGroups[group] {
-		return fault.New(fault.Unsafe, "group %s is privileged", group)
+		return fault.New(fault.SafetyCheck, "group %s is privileged", group)
 	}
 	u, err := dir.User(user)
 	if err != nil {
 		return fault.New(fault.NotFound, "user %s does not exist", user)
 	}
 	if u.UID == 0 || u.GID == 0 {
-		return fault.New(fault.Unsafe, "user %s has uid or primary gid 0", user)
+		return fault.New(fault.SafetyCheck, "user %s has uid or primary gid 0", user)
 	}
 	g, err := dir.Group(group)
 	if err != nil {
 		return fault.New(fault.NotFound, "group %s does not exist", group)
 	}
 	if g.GID == 0 {
-		return fault.New(fault.Unsafe, "group %s has gid 0", group)
+		return fault.New(fault.SafetyCheck, "group %s has gid 0", group)
 	}
 	groups, err := dir.GroupsOf(user)
 	if err != nil {
@@ -75,7 +75,7 @@ func CheckRunAs(dir Directory, user, group string) error {
 	}
 	for _, gn := range groups {
 		if validate.PrivilegedGroups[gn] {
-			return fault.New(fault.Unsafe, "user %s is a member of privileged group %s", user, gn)
+			return fault.New(fault.SafetyCheck, "user %s is a member of privileged group %s", user, gn)
 		}
 	}
 	return nil

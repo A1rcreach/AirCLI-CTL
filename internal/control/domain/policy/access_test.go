@@ -1,21 +1,22 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
 // classes is the slice of the op table the cases below use.
 var classes = map[string]Class{
-	"user.create": AdminOnly, "identity.whoami": Self, "identity.login": Entry,
-	"user.show": PublicRead, "sshkey.add": SelfOrAdmin, "sshkey.list": SelfOrAdmin,
+	"host_user.create": AdminOnly, "identity.whoami": Self, "identity.login": Anonymous,
+	"host_user.show": RoleRead, "sshkey.add": OwnerOrAdmin, "sshkey.list": OwnerOrAdmin,
 	"service.stop": ServiceOp, "service.start": ServiceOp, "service.delete": ServiceOp,
-	"plan.apply": LinkOnly, "policy.role.edit": AdminOnly, "identity.passwd": SelfOrAdmin,
+	"plan.apply": Internal, "access.role.edit": AdminOnly, "identity.passwd": OwnerOrAdmin,
 }
 
 func TestCheckRules(t *testing.T) {
 	for op, want := range map[string]string{
-		"service.stop": "", "service.*": "", "user.show": "", "user.create": "only public reads and service operations", "user.*": "selects no service operation",
+		"service.stop": "", "service.*": "", "host_user.show": "", "host_user.create": "only public reads and service operations", "user.*": "selects no service operation",
 		"plan.apply": "only public reads and service operations", "no.such": "unknown operation", "*": "a wildcard is a prefix", "service.": "unknown operation",
 		"identity.whoami": "never part of a role", "identity.login": "only public reads and service operations",
 	} {
@@ -29,7 +30,7 @@ func TestCheckRules(t *testing.T) {
 	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "service.*"}, Selector: plain}}); err != nil {
 		t.Errorf("selector on service operations: %v", err)
 	}
-	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "user.show"}, Selector: ServiceSelector{Names: []string{"web"}}}}); err == nil || !strings.Contains(err.Error(), "is a public read") {
+	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "host_user.show"}, Selector: ServiceSelector{Names: []string{"web"}}}}); err == nil || !strings.Contains(err.Error(), "is a public read") {
 		t.Errorf("selector on a public read: %v", err)
 	}
 	if err := CheckRules(classes, []Rule{{}}); err == nil {
@@ -38,7 +39,7 @@ func TestCheckRules(t *testing.T) {
 }
 
 func TestClassNames(t *testing.T) {
-	for c := Entry; c <= LinkOnly; c++ {
+	for c := Anonymous; c <= Internal; c++ {
 		if got, ok := ParseClass(c.String()); !ok || got != c {
 			t.Errorf("class %d: %q parses as %v", c, c, got)
 		}
@@ -52,12 +53,12 @@ func TestEvaluateMatrix(t *testing.T) {
 	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Runtime: "systemd", Hardening: "strict"}
 	perms := []Version{
 		{Role: "deployer", Version: 7, Rules: []Rule{{Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}},
-		{Role: RoleUser, Version: 2, Rules: UserFactory()},
+		{Role: RoleMember, Version: 2, Rules: MemberTemplate()},
 	}
 	admin := Subject{User: "admin", Roles: []string{RoleAdmin}, Host: "root"}
 	carol := Subject{User: "carol", Roles: []string{"deployer", RoleAdmin}}
 	ops := Subject{User: "ops", Roles: []string{"deployer"}}
-	bob := Subject{User: "bob", Roles: []string{RoleUser}, Host: "bob-host"}
+	bob := Subject{User: "bob", Roles: []string{RoleMember}, Host: "bob-host"}
 	anon := Subject{}
 	svc := func(f *Facts) Resource { return Resource{Kind: Service, Name: f.Name, Service: f} }
 	cases := []struct {
@@ -68,31 +69,31 @@ func TestEvaluateMatrix(t *testing.T) {
 		rule  string
 		scope Scope
 	}{
-		{admin, "user.create", Resource{}, true, "builtin:admin", ScopeFull},
-		{carol, "user.create", Resource{}, true, "builtin:admin", ScopeFull},
-		{bob, "user.create", Resource{}, false, "default-deny", ""},
-		{bob, "identity.whoami", Resource{}, true, "builtin:self", ScopeOwn},
-		{admin, "identity.whoami", Resource{}, true, "builtin:self", ScopeOwn},
-		{anon, "identity.whoami", Resource{}, false, "default-deny", ""},
-		{anon, "identity.login", Resource{}, true, "builtin:entry", ScopePublic},
-		{anon, "user.show", Resource{}, false, "default-deny", ""},
-		{bob, "user.show", Resource{Kind: User, HostOwner: "bob-host"}, true, "role:user@2", ScopeOwn},
-		{bob, "user.show", Resource{Kind: User, HostOwner: "alice"}, true, "role:user@2", ScopePublic},
-		{ops, "user.show", Resource{Kind: User, HostOwner: "alice"}, false, "default-deny", ""},
-		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob-host"}, true, "builtin:self", ScopeOwn},
-		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob"}, false, "default-deny", ""},
-		{carol, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "carol"}, true, "builtin:admin", ScopeFull},
-		{ops, "sshkey.add", Resource{Kind: SSHKey}, false, "default-deny", ""},
-		{bob, "sshkey.list", Resource{Kind: SSHKey, HostOwner: "alice"}, false, "default-deny", ""},
-		{bob, "identity.passwd", Resource{Kind: Account, Owner: "bob"}, true, "builtin:self", ScopeOwn},
-		{ops, "service.stop", svc(plain), true, "role:deployer@7", ScopeOwn},
-		{ops, "service.stop", svc(priv), false, "default-deny", ""},
-		{ops, "service.delete", svc(plain), false, "default-deny", ""},
-		{ops, "service.stop", Resource{Kind: Service, Name: "web"}, false, "default-deny", ""},
-		{ops, "service.stop", Resource{Kind: Service, Services: []Facts{*plain, *priv}}, false, "default-deny", ""},
-		{bob, "service.stop", svc(plain), false, "default-deny", ""},
-		{admin, "plan.apply", svc(plain), false, "default-deny", ""},
-		{admin, "no.such", Resource{}, false, "default-deny", ""},
+		{admin, "host_user.create", Resource{}, true, "builtin/admin", ScopeFull},
+		{carol, "host_user.create", Resource{}, true, "builtin/admin", ScopeFull},
+		{bob, "host_user.create", Resource{}, false, "builtin/deny", ""},
+		{bob, "identity.whoami", Resource{}, true, "builtin/self", ScopeOwn},
+		{admin, "identity.whoami", Resource{}, true, "builtin/self", ScopeOwn},
+		{anon, "identity.whoami", Resource{}, false, "builtin/deny", ""},
+		{anon, "identity.login", Resource{}, true, "builtin/anonymous", ScopePublic},
+		{anon, "host_user.show", Resource{}, false, "builtin/deny", ""},
+		{bob, "host_user.show", Resource{Kind: HostUser, HostOwner: "bob-host"}, true, "role/member@2", ScopeOwn},
+		{bob, "host_user.show", Resource{Kind: HostUser, HostOwner: "alice"}, true, "role/member@2", ScopePublic},
+		{ops, "host_user.show", Resource{Kind: HostUser, HostOwner: "alice"}, false, "builtin/deny", ""},
+		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob-host"}, true, "builtin/owner", ScopeOwn},
+		{bob, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "bob"}, false, "builtin/deny", ""},
+		{carol, "sshkey.add", Resource{Kind: SSHKey, HostOwner: "carol"}, true, "builtin/admin", ScopeFull},
+		{ops, "sshkey.add", Resource{Kind: SSHKey}, false, "builtin/deny", ""},
+		{bob, "sshkey.list", Resource{Kind: SSHKey, HostOwner: "alice"}, false, "builtin/deny", ""},
+		{bob, "identity.passwd", Resource{Kind: Account, Owner: "bob"}, true, "builtin/owner", ScopeOwn},
+		{ops, "service.stop", svc(plain), true, "role/deployer@7", ScopeOwn},
+		{ops, "service.stop", svc(priv), false, "builtin/deny", ""},
+		{ops, "service.delete", svc(plain), false, "builtin/deny", ""},
+		{ops, "service.stop", Resource{Kind: Service, Name: "web"}, false, "builtin/deny", ""},
+		{ops, "service.stop", Resource{Kind: Service, Services: []Facts{*plain, *priv}}, false, "builtin/deny", ""},
+		{bob, "service.stop", svc(plain), false, "builtin/deny", ""},
+		{admin, "plan.apply", svc(plain), false, "builtin/deny", ""},
+		{admin, "no.such", Resource{}, false, "builtin/deny", ""},
 	}
 	for _, c := range cases {
 		d, _ := Evaluate(Request{Subject: c.s, Op: c.op, Class: classes[c.op], Resource: c.res}, perms)
@@ -104,8 +105,8 @@ func TestEvaluateMatrix(t *testing.T) {
 	if len(trace) < 2 {
 		t.Errorf("trace %v", trace)
 	}
-	if d.Reason != "service db is not plain: hardening strict" && d.Reason != "service db is not plain: runs as pg:" {
-		t.Errorf("reason %q", d.Reason)
+	if d.ReasonCode != ReasonOutOfScope || !slices.ContainsFunc(trace, func(s Step) bool { return strings.HasPrefix(s.Key, "trace.not_plain.") && s.Args["service"] == "db" }) {
+		t.Errorf("reason %s, trace %v", d.ReasonCode, trace)
 	}
 }
 
@@ -119,7 +120,7 @@ func TestEvaluateRoleUnion(t *testing.T) {
 		{Role: "other", Version: 1, Rules: []Rule{{Ops: []string{"service.delete"}}}},
 	}
 	both := Subject{User: "ops", Roles: []string{"starter", "stopper"}}
-	for op, rule := range map[string]string{"service.start": "role:starter@1", "service.stop": "role:stopper@4", "service.delete": ""} {
+	for op, rule := range map[string]string{"service.start": "role/starter@1", "service.stop": "role/stopper@4", "service.delete": ""} {
 		d, _ := Evaluate(Request{Subject: both, Op: op, Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, perms)
 		if d.Allow != (rule != "") || rule != "" && d.Rule != rule {
 			t.Errorf("%s: %+v", op, d)
@@ -144,13 +145,13 @@ func TestEvaluateNoRole(t *testing.T) {
 		allow bool
 		rule  string
 	}{
-		{"identity.whoami", Resource{}, true, "builtin:self"},
-		{"identity.passwd", Resource{Kind: Account, Owner: "nobody"}, true, "builtin:self"},
-		{"sshkey.add", Resource{Kind: SSHKey, HostOwner: "nobody"}, true, "builtin:self"},
-		{"identity.passwd", Resource{Kind: Account, Owner: "bob"}, false, "default-deny"},
-		{"user.show", Resource{Kind: User, HostOwner: "nobody"}, false, "no-role"},
-		{"service.start", Resource{Kind: Service, Name: "web", Service: web}, false, "no-role"},
-		{"user.create", Resource{}, false, "no-role"},
+		{"identity.whoami", Resource{}, true, "builtin/self"},
+		{"identity.passwd", Resource{Kind: Account, Owner: "nobody"}, true, "builtin/owner"},
+		{"sshkey.add", Resource{Kind: SSHKey, HostOwner: "nobody"}, true, "builtin/owner"},
+		{"identity.passwd", Resource{Kind: Account, Owner: "bob"}, false, "builtin/deny"},
+		{"host_user.show", Resource{Kind: HostUser, HostOwner: "nobody"}, false, "builtin/deny"},
+		{"service.start", Resource{Kind: Service, Name: "web", Service: web}, false, "builtin/deny"},
+		{"host_user.create", Resource{}, false, "builtin/deny"},
 	}
 	for _, c := range cases {
 		cl := classes[c.op]

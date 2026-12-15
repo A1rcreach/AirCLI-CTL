@@ -40,7 +40,7 @@ type Server struct {
 	Orders int
 	Refuse bool
 	// BeforeFinalize, when set, runs as an order is finalized (before the
-	// certificate is signed): a test restarts the daemon there.
+	// certificate is signed): a test restarts the host agent there.
 	BeforeFinalize func()
 
 	srv    *httptest.Server

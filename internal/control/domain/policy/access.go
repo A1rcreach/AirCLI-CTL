@@ -1,16 +1,16 @@
-// Package policy is the CTL service's authorization: who may perform
+// Package policy is the control service's authorization: who may perform
 // which operation on what (refactor-plan T-08: every account request is
-// decided here, the daemon only checks the link). It is the policy the
-// daemon used to evaluate: built-in classes per operation, the built-in
+// decided here, the host agent only checks the link). It is the policy the
+// host agent used to evaluate: built-in classes per operation, the built-in
 // roles admin and user, and the rules of the roles' versions in effect
 // over public reads and service operations; an account holds any number
 // of roles and their union applies. Pure: the caller loads the versions
-// and the facts of the target (access.describe for daemon-owned targets).
+// and the facts of the target (state.target for daemon-owned targets).
 package policy
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -18,19 +18,19 @@ import (
 type Class int
 
 const (
-	Entry       Class = iota + 1 // the entries' forms before an account is known (sign-in, OIDC endpoints): anyone
-	Self                         // acts only on the calling account itself: any signed-in account, never part of a role
-	PublicRead                   // a role whose version lists it; Scope from the resource (own/public), admin full
-	AdminOnly                    // admin only
-	SelfOrAdmin                  // the resource owner or admin
-	ServiceOp                    // admin, or a role rule selecting the service(s)
-	LinkOnly                     // the CTL service's own requests (link plans, background renewal): never for an account
+	Anonymous    Class = iota + 1 // the entries' forms before an account is known (sign-in, OIDC endpoints): anyone
+	Self                          // acts only on the calling account itself: any signed-in account, never part of a role
+	RoleRead                      // a role whose version lists it; Scope from the resource (own/public), admin full
+	AdminOnly                     // admin only
+	OwnerOrAdmin                  // the resource owner or admin
+	ServiceOp                     // admin, or a role rule selecting the service(s)
+	Internal                      // the control service's own requests (link plans, background renewal): never for an account
 )
 
-var classNames = [...]string{"", "entry", "self", "public-read", "admin-only", "self-or-admin", "service-op", "link-only"}
+var classNames = [...]string{"", "anonymous", "self", "role-read", "admin-only", "owner-or-admin", "service-op", "internal"}
 
 func (c Class) String() string {
-	if c < Entry || c > LinkOnly {
+	if c < Anonymous || c > Internal {
 		return "invalid"
 	}
 	return classNames[c]
@@ -38,7 +38,7 @@ func (c Class) String() string {
 
 // ParseClass is the class a name (String) stands for.
 func ParseClass(s string) (Class, bool) {
-	for c := Entry; c <= LinkOnly; c++ {
+	for c := Anonymous; c <= Internal; c++ {
 		if c.String() == s {
 			return c, true
 		}
@@ -48,18 +48,18 @@ func ParseClass(s string) (Class, bool) {
 
 // Delegable reports whether a role's rules may name operations of the
 // class: public reads and service operations.
-func (c Class) Delegable() bool { return c == PublicRead || c == ServiceOp }
+func (c Class) Delegable() bool { return c == RoleRead || c == ServiceOp }
 
 // Built-in roles: admin may do everything and is locked (it cannot be
 // changed, deleted or given rules); user is the default role (public
-// reads by its factory template; it can be edited, reset and rolled back).
+// reads by its managed template; it can be edited, reset and rolled back).
 const (
-	RoleAdmin = "admin"
-	RoleUser  = "user"
+	RoleAdmin  = "admin"
+	RoleMember = "member"
 )
 
 // BuiltinRole reports whether name is a built-in role.
-func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleUser }
+func BuiltinRole(name string) bool { return name == RoleAdmin || name == RoleMember }
 
 // Subject is the account a request runs for.
 type Subject struct {
@@ -73,17 +73,21 @@ func (s Subject) Admin() bool { return slices.Contains(s.Roles, RoleAdmin) }
 
 // Resource kinds.
 const (
-	None         = "none"
-	Service      = "service"
-	User         = "user"
-	Group        = "group"
-	SSHKey       = "sshkey"
-	Notification = "notification"
-	Secret       = "secret"
-	Account      = "account"
-	System       = "system"
-	Setting      = "setting"
-	Session      = "session"
+	None          = "none"
+	Service       = "service"
+	HostUser      = "host_user"
+	Group         = "group"
+	SSHKey        = "sshkey"
+	Notification  = "notification"
+	Secret        = "secret"
+	Account       = "account"
+	System        = "system"
+	Setting       = "setting"
+	Session       = "session"
+	Site          = "site"
+	Cert          = "cert"
+	ChannelCert   = "channel_cert"
+	RemoteCLICert = "remote_cli_cert"
 )
 
 // Facts are the facts of a service a selector selects on.
@@ -142,13 +146,14 @@ const (
 
 // Decision is the answer, with the rule that decided.
 type Decision struct {
-	Allow  bool
-	Rule   string
-	Reason string
+	Allow bool
+	Rule  string
+	// Detail says the reason in English (logs, errors, the audit).
+	Detail string
 	Scope  Scope
 	// ReasonCode is the decision's reason as a fixed word (ReasonCodes).
 	ReasonCode string
-	// Roles are the role versions the decision was made on (role:<name>`<version>).
+	// Roles are the role versions the decision was made on (role/<name>@<version>).
 	Roles []string
 	// Revision is the authorization revision the decision was made on
 	// (set by the authorizer from the snapshot it evaluated).
@@ -157,34 +162,31 @@ type Decision struct {
 
 // The fixed words of a decision's reason (Decision.ReasonCode).
 const (
-	ReasonEntry            = "entry"
-	ReasonSelf             = "self"
-	ReasonAdmin            = "admin"
-	ReasonOwner            = "owner"
-	ReasonRole             = "role"
-	ReasonUnknownOp        = "unknown-op"
-	ReasonClassLinkOnly    = "class-link-only"
-	ReasonNoAccount        = "no-account"
-	ReasonNotOwner         = "not-owner"
-	ReasonNoRole           = "no-role"
-	ReasonNotListed        = "not-listed"
-	ReasonClassAdminOnly   = "class-admin-only"
-	ReasonNoFacts          = "no-service-facts"
-	ReasonSelectorMismatch = "selector-mismatch"
-	ReasonNoRule           = "no-rule"
-	ReasonAccountDisabled  = "account-disabled"
-	ReasonAccountGone      = "account-gone"
-	ReasonUnreadable       = "unreadable"
-	ReasonAutoRenew        = "auto-renew"
-	ReasonAutoCorrect      = "auto-correct"
-	ReasonSecretRotated    = "secret-rotated"
-	ReasonInternalOp       = "internal-op"
+	ReasonAnonymous              = "anonymous"
+	ReasonSelf                   = "self"
+	ReasonAdmin                  = "admin"
+	ReasonOwner                  = "owner"
+	ReasonRole                   = "role"
+	ReasonUnknownOp              = "unknown-op"
+	ReasonInternalOnly           = "internal-only"
+	ReasonNoAccount              = "no-account"
+	ReasonNotOwner               = "not-owner"
+	ReasonNoRole                 = "no-role"
+	ReasonOutOfScope             = "out-of-scope"
+	ReasonAdminRequired          = "admin-required"
+	ReasonServiceInfoUnavailable = "service-info-unavailable"
+	ReasonNoRule                 = "no-rule"
+	ReasonAccountDisabled        = "account-disabled"
+	ReasonAccountDeleted         = "account-deleted"
+	ReasonPolicyUnavailable      = "policy-unavailable"
+	ReasonAutoRenew              = "auto-renew"
+	ReasonAutoCorrect            = "auto-correct"
+	ReasonSecretRotated          = "secret-rotated"
+	ReasonInternalOp             = "internal-op"
 )
 
 // ReasonCodes are all the fixed reason words.
-var ReasonCodes = []string{ReasonEntry, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonClassLinkOnly,
-	ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonNotListed, ReasonClassAdminOnly, ReasonNoFacts, ReasonSelectorMismatch,
-	ReasonNoRule, ReasonAccountDisabled, ReasonAccountGone, ReasonUnreadable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
+var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonPolicyUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
 
 // ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {
@@ -193,86 +195,107 @@ type ServiceSelector struct {
 	PlainOnly bool     `json:"plain_only"` // only plain services
 }
 
+// Step is one step of a decision's trace: a catalog key (trace.*) and
+// the values of its placeholders; access.explain hands the steps to the
+// reader, who renders them in its language.
+type Step struct {
+	Key  string
+	Args map[string]string
+}
+
+// NewStep builds a step from a key and name, value pairs.
+func NewStep(key string, kv ...string) Step {
+	st := Step{Key: key}
+	if len(kv) > 0 {
+		st.Args = make(map[string]string, len(kv)/2)
+		for i := 0; i+1 < len(kv); i += 2 {
+			st.Args[kv[i]] = kv[i+1]
+		}
+	}
+	return st
+}
+
 // Selects reports whether the selector covers a service, and why not.
-func (s ServiceSelector) Selects(f Facts) (bool, string) {
+func (s ServiceSelector) Selects(f Facts) (bool, Step) {
 	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
-		return false, "service " + f.Name + " is not selected by the rule"
+		return false, NewStep("trace.name_not_selected", "service", f.Name)
 	}
 	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
-		return false, "kind " + f.Kind + " is not selected by the rule"
+		return false, NewStep("trace.kind_not_selected", "service", f.Name, "kind", f.Kind)
 	}
 	if s.PlainOnly && !f.Plain {
-		return false, "service " + f.Name + " is not plain" + notPlainWhy(f)
+		return false, notPlain(f)
 	}
-	return true, ""
+	return true, Step{}
 }
 
-func notPlainWhy(f Facts) string {
+// notPlain says why a service is not plain.
+func notPlain(f Facts) Step {
 	switch {
 	case len(f.Approvals) > 0:
-		return ": has " + strings.Join(f.Approvals, ", ") + " approval"
+		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Approvals, ", "))
 	case f.Origin != "managed":
-		return ": origin " + f.Origin
+		return NewStep("trace.not_plain.origin", "service", f.Name, "origin", f.Origin)
 	case f.Kind == "system":
-		return ": kind system"
+		return NewStep("trace.not_plain.system", "service", f.Name)
 	case f.Runtime != "systemd":
-		return ": runtime " + f.Runtime
+		return NewStep("trace.not_plain.runtime", "service", f.Name, "runtime", f.Runtime)
 	case f.Hardening != "strict":
-		return ": hardening " + f.Hardening
+		return NewStep("trace.not_plain.hardening", "service", f.Name, "hardening", f.Hardening)
 	default:
-		return ": runs as " + f.RunUser + ":" + f.RunGroup
+		return NewStep("trace.not_plain.run_as", "service", f.Name, "user", f.RunUser, "group", f.RunGroup)
 	}
 }
 
-func deny(code, rule, reason string) Decision {
-	return Decision{Allow: false, Rule: rule, Reason: reason, ReasonCode: code}
+func deny(code, rule, detail string) Decision {
+	return Decision{Allow: false, Rule: rule, Detail: detail, ReasonCode: code}
 }
 
 // Evaluate decides a request against the versions in effect of the
-// subject's roles and records each step (policy.explain). Only
+// subject's roles and records each step (access.explain). Only
 // control/app/authz calls it (archtest policy-entry).
-func Evaluate(r Request, versions []Version) (Decision, []string) {
-	var trace []string
-	step := func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }
+func Evaluate(r Request, versions []Version) (Decision, []Step) {
+	var trace []Step
+	step := func(key string, kv ...string) { trace = append(trace, NewStep(key, kv...)) }
 	class := r.Class
-	if class < Entry || class > LinkOnly {
-		step("no built-in class for %s", r.Op)
-		return deny(ReasonUnknownOp, "default-deny", "unknown operation"), trace
+	if class < Anonymous || class > Internal {
+		step("trace.unknown_op", "op", r.Op)
+		return deny(ReasonUnknownOp, "builtin/deny", "unknown operation"), trace
 	}
-	step("class %s", class)
+	step("trace.class", "class", class.String())
 	switch class {
-	case LinkOnly:
-		return deny(ReasonClassLinkOnly, "default-deny", r.Op+" is sent by the CTL service itself, never for an account"), trace
-	case Entry:
-		return Decision{Allow: true, Rule: "builtin:entry", Reason: "an entry form, before an account is known", Scope: ScopePublic, ReasonCode: ReasonEntry}, trace
+	case Internal:
+		return deny(ReasonInternalOnly, "builtin/deny", r.Op+" is sent by the control service itself, never for an account"), trace
+	case Anonymous:
+		return Decision{Allow: true, Rule: "builtin/anonymous", Detail: "an entry form, before an account is known", Scope: ScopePublic, ReasonCode: ReasonAnonymous}, trace
 	}
 	if r.Subject.User == "" {
-		step("no account is signed in")
-		return deny(ReasonNoAccount, "default-deny", "requires a signed-in account"), trace
+		step("trace.no_account")
+		return deny(ReasonNoAccount, "builtin/deny", "requires a signed-in account"), trace
 	}
 	if class == Self {
-		step("acts on the calling account %s", r.Subject.User)
-		return Decision{Allow: true, Rule: "builtin:self", Reason: "acts on the caller itself", Scope: ScopeOwn, ReasonCode: ReasonSelf}, trace
+		step("trace.self", "account", r.Subject.User)
+		return Decision{Allow: true, Rule: "builtin/self", Detail: "acts on the caller itself", Scope: ScopeOwn, ReasonCode: ReasonSelf}, trace
 	}
 	if r.Subject.Admin() {
-		step("role admin")
-		return Decision{Allow: true, Rule: "builtin:admin", Reason: "admin", Scope: ScopeFull, ReasonCode: ReasonAdmin}, trace
+		step("trace.admin")
+		return Decision{Allow: true, Rule: "builtin/admin", Detail: "admin", Scope: ScopeFull, ReasonCode: ReasonAdmin}, trace
 	}
 	own := owns(r.Subject, r.Resource)
-	if class == SelfOrAdmin {
+	if class == OwnerOrAdmin {
 		if own {
-			step("resource owner %s is the subject", r.Resource.Owner)
-			return Decision{Allow: true, Rule: "builtin:self", Reason: "own resource", Scope: ScopeOwn, ReasonCode: ReasonOwner}, trace
+			step("trace.owner", "owner", r.Resource.Owner)
+			return Decision{Allow: true, Rule: "builtin/owner", Detail: "own resource", Scope: ScopeOwn, ReasonCode: ReasonOwner}, trace
 		}
-		return deny(ReasonNotOwner, "default-deny", "requires admin or the owner"), trace
+		return deny(ReasonNotOwner, "builtin/deny", "requires admin or the owner"), trace
 	}
 	if len(r.Subject.Roles) == 0 {
-		step("account %s holds no role", r.Subject.User)
-		return deny(ReasonNoRole, "no-role", "the account holds no role: only its own resources"), trace
+		step("trace.no_role", "account", r.Subject.User)
+		return deny(ReasonNoRole, "builtin/deny", "the account holds no role: only its own resources"), trace
 	}
-	step("roles %s, not admin", strings.Join(r.Subject.Roles, ","))
+	step("trace.roles", "roles", strings.Join(r.Subject.Roles, ", "))
 	switch class {
-	case PublicRead:
+	case RoleRead:
 		scope := ScopePublic
 		if own {
 			scope = ScopeOwn
@@ -283,29 +306,29 @@ func Evaluate(r Request, versions []Version) (Decision, []string) {
 			}
 			for i, ru := range v.Rules {
 				if !ru.Lists(r.Op) {
-					step("%s rule %d does not apply: it does not list %s", v.Label(), i+1, r.Op)
+					step("trace.rule_not_listing", "version", v.Label(), "rule", strconv.Itoa(i+1), "op", r.Op)
 				}
 			}
 			if slices.ContainsFunc(v.Rules, func(ru Rule) bool { return ru.Lists(r.Op) }) {
-				step("%s lists %s", v.Label(), r.Op)
-				return Decision{Allow: true, Rule: v.Label(), Reason: "a public read listed by role " + v.Role, Scope: scope, ReasonCode: ReasonRole}, trace
+				step("trace.listed", "version", v.Label(), "op", r.Op)
+				return Decision{Allow: true, Rule: v.Label(), Detail: "a read listed by role " + v.Role, Scope: scope, ReasonCode: ReasonRole}, trace
 			}
 		}
-		return deny(ReasonNotListed, "default-deny", "no role of "+strings.Join(r.Subject.Roles, ",")+" lists "+r.Op), trace
+		return deny(ReasonOutOfScope, "builtin/deny", "no role of "+strings.Join(r.Subject.Roles, ",")+" lists "+r.Op), trace
 	case AdminOnly:
-		return deny(ReasonClassAdminOnly, "default-deny", "requires admin"), trace
+		return deny(ReasonAdminRequired, "builtin/deny", "requires admin"), trace
 	case ServiceOp:
 		return grants(r, versions, step), trace
 	}
-	return deny(ReasonNoRule, "default-deny", "no rule"), trace
+	return deny(ReasonNoRule, "builtin/deny", "no rule"), trace
 }
 
 // grants matches the rules of the subject's roles (their union) for a
 // service operation: every service involved must be selected by one rule.
-func grants(r Request, versions []Version, step func(string, ...any)) Decision {
+func grants(r Request, versions []Version, step func(string, ...string)) Decision {
 	facts := targets(r.Resource)
 	if len(facts) == 0 {
-		return deny(ReasonNoFacts, "default-deny", "requires admin (no service facts to match a rule against)")
+		return deny(ReasonServiceInfoUnavailable, "builtin/deny", "requires admin (no service facts to match a rule against)")
 	}
 	code, reason := ReasonNoRule, "no rule of roles "+strings.Join(r.Subject.Roles, ",")+" covers "+r.Op
 	for _, v := range versions {
@@ -314,25 +337,35 @@ func grants(r Request, versions []Version, step func(string, ...any)) Decision {
 		}
 		for i, ru := range v.Rules {
 			if !ru.CoversOp(r.Op) {
-				step("%s rule %d does not apply: it does not cover %s", v.Label(), i+1, r.Op)
+				step("trace.rule_not_covering", "version", v.Label(), "rule", strconv.Itoa(i+1), "op", r.Op)
 				continue
 			}
-			ok, why := true, ""
+			ok, why := true, Step{}
 			for _, f := range facts {
 				if ok, why = ru.Selector.Selects(f); !ok {
 					break
 				}
 			}
 			if !ok {
-				step("%s rule %d does not apply: %s", v.Label(), i+1, why)
-				code, reason = ReasonSelectorMismatch, why
+				why.Args["version"], why.Args["rule"] = v.Label(), strconv.Itoa(i+1)
+				step(why.Key, flat(why.Args)...)
+				code, reason = ReasonOutOfScope, "no rule of roles "+strings.Join(r.Subject.Roles, ",")+" selects the services of "+r.Op
 				continue
 			}
-			step("%s rule %d matches", v.Label(), i+1)
-			return Decision{Allow: true, Rule: v.Label(), Reason: "permitted to role " + v.Role, Scope: ScopeOwn, ReasonCode: ReasonRole}
+			step("trace.rule_matches", "version", v.Label(), "rule", strconv.Itoa(i+1))
+			return Decision{Allow: true, Rule: v.Label(), Detail: "permitted to role " + v.Role, Scope: ScopeOwn, ReasonCode: ReasonRole}
 		}
 	}
-	return deny(code, "default-deny", reason)
+	return deny(code, "builtin/deny", reason)
+}
+
+// flat is a step's arguments as name, value pairs.
+func flat(args map[string]string) []string {
+	out := make([]string, 0, 2*len(args))
+	for k, v := range args {
+		out = append(out, k, v)
+	}
+	return out
 }
 
 func targets(res Resource) []Facts {

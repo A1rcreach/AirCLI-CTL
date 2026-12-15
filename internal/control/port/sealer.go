@@ -2,7 +2,7 @@ package port
 
 import "encoding/binary"
 
-// Sealer seals the CTL service's secret records under its master key
+// Sealer seals the control service's secret records under its master key
 // (AES-256-GCM; adapter/masterkey). Every record is bound to where it is
 // stored: the binding is the AEAD's additional data, so a sealed value
 // copied to another row, table or purpose does not open. OIDC signing

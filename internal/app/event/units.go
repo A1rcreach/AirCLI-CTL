@@ -9,7 +9,7 @@ import (
 )
 
 // UnitKinds are the event kinds WatchUnits publishes (the wiring passes
-// the api constants the CTL service subscribes with).
+// the api constants the control service subscribes with).
 type UnitKinds struct{ State, Job, Files Kind }
 
 // rewatch is how often WatchUnits checks the set of units, and retries a

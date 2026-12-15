@@ -68,7 +68,7 @@ var internalCallers = map[string]string{
 // group/version paths, kept in this one file of the backend.
 var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
 
-// credsOpeners may call spi.Creds.Open: the link CA (the daemon's own
+// credsOpeners may call spi.Creds.Open: the link CA (the host agent's own
 // key), the certificate placement (app/placement: the site keys, written
 // only under the placement root), the adapter and the fake that
 // implement it. A key names a package or one file of one.
@@ -104,7 +104,7 @@ func isPure(pkg string) bool {
 	return under(pkg, []string{"internal/port", "internal/spi", "internal/domain", "internal/control/port", "internal/control/domain"})
 }
 
-// dataPlane are the trees of the daemon (the root machine side); the
+// dataPlane are the trees of the host agent (the root machine side); the
 // control plane may import none of them, and none of them the control plane.
 var dataPlane = []string{"internal/app", "internal/domain", "internal/port", "internal/adapter", "internal/daemon", "internal/spi", "internal/host"}
 
@@ -216,7 +216,7 @@ func Check(root string) ([]Violation, error) {
 				return err
 			}
 			if strings.Contains(strings.ToLower(string(src)), "caddy") {
-				out = append(out, Violation{rel, "no-caddy", "the daemon knows no gateway program: Caddy (identifiers, import paths, strings, comments) belongs to internal/control/adapter/caddy"})
+				out = append(out, Violation{rel, "no-caddy", "the host agent knows no gateway program: Caddy (identifiers, import paths, strings, comments) belongs to internal/control/adapter/caddy"})
 			}
 		}
 		return nil
@@ -236,8 +236,8 @@ func Check(root string) ([]Violation, error) {
 }
 
 // gatewayNeutral reports whether rel is daemon code, which must not name
-// the gateway program (the CTL service drives it, control/port.Gateway):
-// the daemon's use cases, SPI and its implementations, ports, domain,
+// the gateway program (the control service drives it, control/port.Gateway):
+// the host agent's use cases, SPI and its implementations, ports, domain,
 // entry and its wiring in cmd. testkit/fakecaddy and the acceptance
 // harness stand in for the program and are not daemon code.
 func gatewayNeutral(rel string) bool {
@@ -310,7 +310,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 			add("spi-callers", pkg+" must not import "+target+": only the composition root (cmd), the test world and the acceptance tests pick an SPI implementation; the rest uses internal/spi")
 		}
 		if rule := planeRule(pkg, target); rule != "" {
-			add(rule, fmt.Sprintf("%s must not import %s: the control plane and the daemon share only api, fault and primitive", pkg, target))
+			add(rule, fmt.Sprintf("%s must not import %s: the control plane and the host agent share only api, fault and primitive", pkg, target))
 		} else if known && !under(target, list) {
 			add("layer", fmt.Sprintf("%s must not import %s", pkg, target))
 		}

@@ -28,7 +28,7 @@ func TestContractFingerprint(t *testing.T) {
 		})
 		return last.Error
 	}
-	bob := ctlmodule.Caller{User: "bob", Roles: []string{"user"}, Host: "bob", Via: "web"}
+	bob := ctlmodule.Caller{User: "bob", Roles: []string{"member"}, Host: "bob", Via: "web"}
 	if e := call(bob, "fp-ok", contract.Fingerprint, "{}"); e != nil {
 		t.Fatalf("the right fingerprint: %+v", e)
 	}
@@ -63,7 +63,7 @@ func TestContractFingerprint(t *testing.T) {
 
 // TestContractAgreesWithCapabilities: the generated contract says of
 // every operation what the running control plane does: the effect and
-// confirmation tier policy.capabilities reports, the resource and
+// confirmation tier access.capabilities reports, the resource and
 // framing of the operation table.
 func TestContractAgreesWithCapabilities(t *testing.T) {
 	w := New(t)
@@ -79,7 +79,7 @@ func TestContractAgreesWithCapabilities(t *testing.T) {
 	}
 	var caps api.CapabilitiesResult
 	admin := ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "cli"}
-	if e := webCall(w, admin, api.OpPolicyCapabilities, api.Empty{}, &caps); e != nil {
+	if e := webCall(w, admin, api.OpAccessCapabilities, api.Empty{}, &caps); e != nil {
 		t.Fatal(e)
 	}
 	if len(doc.Ops) != len(api.Ops) || len(caps.Ops) != len(api.Ops) {

@@ -15,7 +15,7 @@ func hostStep(intent api.Intent, target string, payload any) api.Step {
 	return s
 }
 
-// The host.* floor refuses whatever the CTL service sends: reserved
+// The host.* floor refuses whatever the control service sends: reserved
 // accounts, privileged groups other than sudo, the ops identity, unknown
 // kinds, a login shell for a service account, and an irreversible step
 // sharing its plan.
@@ -31,8 +31,8 @@ func TestHostPlanFloor(t *testing.T) {
 		{hostStep(api.IntentHostSudoersPut, "root", api.HostSudoers{Present: true})},
 		{hostStep(api.IntentHostGroupEnsure, "crew", nil), hostStep(api.IntentHostGroupRemove, "crew", nil)},
 	} {
-		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:host-floor", steps...), nil)); got != api.CodeUnsafe {
-			t.Errorf("case %d: %s, want %s", i, got, api.CodeUnsafe)
+		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:host-floor", steps...), nil)); got != api.CodeSafetyCheck {
+			t.Errorf("case %d: %s, want %s", i, got, api.CodeSafetyCheck)
 		}
 	}
 }
@@ -41,13 +41,13 @@ func TestHostPlanFloor(t *testing.T) {
 // step runs, and the whole plan rolls back.
 func TestHostSudoOnlyForLoginUsers(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "svc1", Kind: "system"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "svc1", Kind: "system"}, nil)
 	p := unitPlan("ctl:host-sudo1", hostStep(api.IntentHostSudoersPut, "svc1", api.HostSudoers{Present: true}),
 		hostStep(api.IntentHostGroupMember, "sudo", api.HostMember{User: "svc1", Present: true}))
 	if err := w.Daemon(api.OpPlanApply, p, nil); err == nil {
 		t.Fatal("sudo for a service account was applied")
 	}
-	if err := w.As("alice", api.OpUserSudoGrant, api.NameParams{Name: "svc1"}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpHostUserSudoGrant, api.NameParams{Name: "svc1"}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("CTL granted sudo to a service account: %v", err)
 	}
 }
@@ -56,17 +56,17 @@ func TestHostSudoOnlyForLoginUsers(t *testing.T) {
 // unbinds the sign-in accounts bound to it.
 func TestUserDeleteThroughPlan(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	var u api.UserInfo
-	w.Must("alice", api.OpUserShow, api.NameParams{Name: "carol"}, &u)
+	w.Must("alice", api.OpHostUserShow, api.NameParams{Name: "carol"}, &u)
 	if !u.Managed || u.Kind != "human" {
 		t.Fatalf("created %+v", u)
 	}
-	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
-	if err := w.As("alice", api.OpUserShow, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeNotFound {
+	w.Must("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil)
+	if err := w.As("alice", api.OpHostUserShow, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("deleted user still shown: %v", err)
 	}
-	if err := w.As("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("second delete: %v", err)
 	}
 }

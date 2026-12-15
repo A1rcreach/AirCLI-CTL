@@ -14,10 +14,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
-// TestPLAN_SshdSetEndToEnd: a business operation of the CTL service
+// TestPLAN_SshdSetEndToEnd: a business operation of the control service
 // (sshd set) goes out as a plan — the drop-in really changes, the
-// authorization audit holds its intent and ok result, and the daemon's
-// execution audit holds the plan.apply the CTL service's link sent, and
+// authorization audit holds its intent and ok result, and the host agent's
+// execution audit holds the plan.apply the control service's link sent, and
 // the owned ledger records the fragment.
 func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	// ssh is masked in the harness: a placeholder with ExecReload= stands
@@ -52,7 +52,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	req, okResult, execSeq := "", false, int64(0)
 	recs := authzRecords(t, "adm1", 200)
 	for _, r := range recs {
-		if r.Op == "sshd.set" && r.User == "adm1" && r.Phase == "intent" && r.Decision == "allow" {
+		if r.Op == "sshd.set" && r.Account == "adm1" && r.Phase == "intent" && r.Decision == "allow" {
 			req = r.RequestID
 		}
 	}
@@ -66,7 +66,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 	}
 	applied := false
 	for _, a := range execRecords(t, "adm1", 200) {
-		if a.Seq > head && a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" && a.OpID != "" {
+		if a.Seq > head && a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin/control-service" && a.OpID != "" {
 			applied = true
 			// the two audits are tied: the result's exec_seq is this record
 			if execSeq != a.Seq {
@@ -75,9 +75,9 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 		}
 	}
 	if !applied || execSeq <= 0 {
-		t.Fatalf("execution audit: no plan.apply from the CTL service's link (exec_seq %d)", execSeq)
+		t.Fatalf("execution audit: no plan.apply from the control service's link (exec_seq %d)", execSeq)
 	}
-	// The daemon's owned ledger holds the fragment with the digest of what
+	// The host agent's owned ledger holds the fragment with the digest of what
 	// is on disk, committed with the plan.
 	resp := raw(t, "root", `{"id":"1","op":"state.owned"}`)
 	var owned api.OwnedResult

@@ -39,7 +39,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	if _, ok := f.groups[p.Name]; ok {
 		return nil, fault.New(fault.Conflict, "a group named %s already exists", p.Name)
 	}
-	ch := change{Put: &port.HostAccount{Name: p.Name, Kind: kind, CreatedAt: m.Env.Now().Unix()}, Event: api.EventUserCreated, Subject: p.Name, Data: kind}
+	ch := change{Put: &port.HostAccount{Name: p.Name, Kind: kind, CreatedAt: m.Env.Now().Unix()}, Event: api.EventHostUserCreated, Subject: p.Name, Data: kind}
 	var steps []api.Step
 	if kind == validate.KindBot {
 		if _, ok := f.groups[validate.BotsGroup]; !ok {
@@ -79,7 +79,7 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 	if f.isMember(validate.SudoGroup, name) {
 		return nil, fault.New(fault.Conflict, "user %s has sudo; revoke it first", name)
 	}
-	st, err := m.commit(c, change{Delete: name, Event: api.EventUserDeleted, Subject: name}, name, step(api.IntentHostUserRemove, name, nil))
+	st, err := m.commit(c, change{Delete: name, Event: api.EventHostUserDeleted, Subject: name}, name, step(api.IntentHostUserRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +97,9 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		want, ev, word := validate.LoginShell, api.EventUserEnabled, "enabled"
-		if which == api.OpUserDisable {
-			want, ev, word = validate.NoLoginShell, api.EventUserDisabled, "disabled"
+		want, ev, word := validate.LoginShell, api.EventHostUserEnabled, "enabled"
+		if which == api.OpHostUserDisable {
+			want, ev, word = validate.NoLoginShell, api.EventHostUserDisabled, "disabled"
 		}
 		if u.Shell == want {
 			return api.OpResult{Message: "user " + name + " already " + word}, nil
@@ -125,7 +125,7 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if !f.isMember(validate.SudoGroup, name) {
 		steps = append(steps, step(api.IntentHostGroupMember, validate.SudoGroup, api.HostMember{User: name, Present: true}))
 	}
-	st, err := m.commit(c, change{Event: api.EventUserSudoGranted, Subject: name}, name, steps...)
+	st, err := m.commit(c, change{Event: api.EventHostUserSudoGranted, Subject: name}, name, steps...)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 		steps = append(steps, step(api.IntentHostGroupMember, validate.SudoGroup, api.HostMember{User: name, Present: false}))
 	}
 	steps = append(steps, step(api.IntentHostSudoersPut, name, api.HostSudoers{Present: false}))
-	st, err := m.commit(c, change{Event: api.EventUserSudoRevoked, Subject: name}, name, steps...)
+	st, err := m.commit(c, change{Event: api.EventHostUserSudoRevoked, Subject: name}, name, steps...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func (m *Module) member(which api.Op) module.Handler {
 		if u.UID < 1000 && p.User != h.OpsUser {
 			return nil, fault.New(fault.Denied, "user %s is a system account", p.User)
 		}
-		add := which == api.OpGroupAddMember
+		add := which == api.OpGroupMemberAdd
 		if f.isMember(p.Group, p.User) == add {
 			return api.OpResult{Message: "no change"}, nil
 		}

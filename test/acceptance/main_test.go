@@ -2,7 +2,7 @@
 
 // Package acceptance runs every scenario of docs/spec/acceptance.md against
 // a real installation: real systemd (PID 1 of the harness namespaces),
-// real accounts, sshd, visudo and journald, the daemon installed with
+// real accounts, sshd, visudo and journald, the host agent installed with
 // `airctl admin install`, and the CLI run as different Unix users.
 // It must run as root inside test/harness (scripts/harness-test.sh).
 package acceptance
@@ -122,7 +122,7 @@ func setup() {
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
-	// the CTL service holds the accounts and the policy: root sets them
+	// the control service holds the accounts and the policy: root sets them
 	// up through ctl.sock once it runs; it starts the gateway
 	// (gateway.program, airctl-fakecaddy) as its child
 	startCTLService()
@@ -132,11 +132,11 @@ func setup() {
 	// admin and user); alice holds user and operates plain services
 	// through her own custom role; bob holds user.
 	a := filepath.Join(binDir, "airctl")
-	fmt.Print(must(a, "policy", "role", "create", "alice", "--note", "acceptance", "--rules",
+	fmt.Print(must(a, "access", "role", "create", "alice", "--note", "acceptance", "--rules",
 		rulesFile("alice", `[{"ops":["service.*"],"selector":{"plain_only":true}}]`), "--yes"))
-	fmt.Print(must(a, "policy", "role", "create", deployerRole, "--note", "acceptance", "--rules",
+	fmt.Print(must(a, "access", "role", "create", deployerRole, "--note", "acceptance", "--rules",
 		rulesFile(deployerRole, `[{"ops":["service.start","service.stop","service.restart","service.backup","monitor.check"],"selector":{"plain_only":true}}]`), "--yes"))
-	for _, acc := range [][]string{{"adm1", "admin"}, {"ops", deployerRole, "user"}, {"alice", "alice", "user"}, {"bob", "user"}} {
+	for _, acc := range [][]string{{"adm1", "admin"}, {"ops", deployerRole, "member"}, {"alice", "alice", "member"}, {"bob", "member"}} {
 		args := []string{"identity", "account", "create", acc[0], "--host", acc[0], "--yes"}
 		for _, r := range acc[1:] {
 			args = append(args, "--role", r)
@@ -296,8 +296,8 @@ func db(t *testing.T) *sql.DB {
 }
 
 // rawHelper sends one raw request frame as the invoking user (used through
-// runuser) and prints the response JSON: root's goes to the daemon's
-// api.sock, everyone else's to the CTL service's ctl.sock (api.sock
+// runuser) and prints the response JSON: root's goes to the host agent's
+// api.sock, everyone else's to the control service's ctl.sock (api.sock
 // refuses them).
 func rawHelper(frame string) int {
 	sock := apiclient.CTLSocket

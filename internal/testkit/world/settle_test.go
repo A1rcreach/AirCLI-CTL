@@ -10,8 +10,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 )
 
-// The Planner sends a request's plan under ctl:<request id> as the CTL
-// service itself; the daemon commits it and the unit changes.
+// The Planner sends a request's plan under ctl:<request id> as the control
+// service itself; the host agent commits it and the unit changes.
 func TestPlannerAppliesUnderRequestKey(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
@@ -27,14 +27,14 @@ func TestPlannerAppliesUnderRequestKey(t *testing.T) {
 
 // A request a previous run left between intent and result is settled
 // through plan.query: a committed plan becomes an ok result, a request
-// whose plan never reached the daemon an interrupted error; requests
+// whose plan never reached the host agent an interrupted error; requests
 // above the head are left alone, and a second pass changes nothing.
 func TestSettleOpenRequests(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	ctx := context.Background()
 	intent := func(id string) {
-		if _, err := w.CTL.Audit.Append(ctx, audit.Record{Phase: audit.Intent, RequestID: id, User: "alice", Via: "cli", Op: "service.start", Decision: "allow"}); err != nil {
+		if _, err := w.CTL.Audit.Append(ctx, audit.Record{Phase: audit.Intent, RequestID: id, Account: "alice", Via: "cli", Op: "service.start", Decision: "allow"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,12 +78,12 @@ func TestSettleOpenRequests(t *testing.T) {
 	}
 }
 
-// plan.apply is link-only: no account reaches it through the CTL service,
+// plan.apply is internal: no account reaches it through the control service,
 // not even an administrator.
 func TestPlanApplyLinkOnly(t *testing.T) {
 	w := New(t)
 	p := unitPlan("ctl:plan-acct", api.Step{Intent: api.IntentServiceStart, Target: "x"})
 	if got := Code(w.As("alice", api.OpPlanApply, p, nil)); got != api.CodeDenied {
-		t.Fatalf("an administrator sent a plan through the CTL service: %s", got)
+		t.Fatalf("an administrator sent a plan through the control service: %s", got)
 	}
 }

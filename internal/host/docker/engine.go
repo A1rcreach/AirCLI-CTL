@@ -50,13 +50,13 @@ func (e *engine) transport(err error) error {
 	e.mu.Unlock()
 	switch {
 	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
-		return fault.New(fault.Unit, "docker engine: permission denied on %s", e.socket)
+		return fault.New(fault.ServiceFailed, "docker engine: permission denied on %s", e.socket)
 	case errors.Is(err, syscall.ENOENT):
-		return fault.New(fault.Unit, "docker engine: no socket at %s", e.socket)
+		return fault.New(fault.ServiceFailed, "docker engine: no socket at %s", e.socket)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return fault.New(fault.Unit, "docker engine: nothing listens on %s", e.socket)
+		return fault.New(fault.ServiceFailed, "docker engine: nothing listens on %s", e.socket)
 	}
-	return fault.New(fault.Unit, "docker engine: %v", err)
+	return fault.New(fault.ServiceFailed, "docker engine: %v", err)
 }
 
 // ping is GET /_ping (unversioned).
@@ -80,7 +80,7 @@ func (e *engine) version(ctx context.Context) (versionInfo, string, error) {
 		return v, "", err
 	}
 	if err := json.Unmarshal(res.Body, &v); err != nil {
-		return v, "", fault.New(fault.Unit, "docker engine: unreadable /version: %v", err)
+		return v, "", fault.New(fault.ServiceFailed, "docker engine: unreadable /version: %v", err)
 	}
 	target, err := negotiate(v.APIVersion, v.MinAPIVersion)
 	return v, target, err
@@ -92,17 +92,17 @@ func negotiate(api, min string) (string, error) {
 	target := MinAPI
 	if min != "" {
 		if _, ok := parseAPI(min); !ok {
-			return "", fault.New(fault.Unit, "docker engine: unreadable MinAPIVersion %q", min)
+			return "", fault.New(fault.ServiceFailed, "docker engine: unreadable MinAPIVersion %q", min)
 		}
 		if older(target, min) {
 			target = min
 		}
 	}
 	if _, ok := parseAPI(api); !ok {
-		return "", fault.New(fault.Unit, "docker engine: unreadable ApiVersion %q", api)
+		return "", fault.New(fault.ServiceFailed, "docker engine: unreadable ApiVersion %q", api)
 	}
 	if older(api, target) {
-		return "", fault.New(fault.Unit, "docker engine API %s is older than API %s airctl needs", api, target)
+		return "", fault.New(fault.ServiceFailed, "docker engine API %s is older than API %s airctl needs", api, target)
 	}
 	return target, nil
 }
@@ -141,7 +141,7 @@ func (e *engine) versioned(ctx context.Context, path string) (string, error) {
 }
 
 // get reads a versioned JSON answer into out: 404 is fault.NotFound,
-// another failure status fault.Unit with the engine's message.
+// another failure status fault.ServiceFailed with the engine's message.
 func (e *engine) get(ctx context.Context, path string, limit int64, out any) error {
 	return e.call(ctx, http.MethodGet, path, nil, nil, 30*time.Second, limit, out)
 }
@@ -160,7 +160,7 @@ func (e *engine) post(ctx context.Context, path string) error {
 // call sends a versioned request: body (nil = none) as JSON, header
 // beside it; the answer (up to limit) goes into out (nil = not read).
 // 304 succeeds like 204; 404 is fault.NotFound, another failure status
-// fault.Unit with the engine's message.
+// fault.ServiceFailed with the engine's message.
 func (e *engine) call(ctx context.Context, method, path string, header http.Header, body any, timeout time.Duration, limit int64, out any) error {
 	full, err := e.versioned(ctx, path)
 	if err != nil {
@@ -188,10 +188,10 @@ func (e *engine) call(ctx context.Context, method, path string, header http.Head
 		return nil
 	}
 	if res.Cut {
-		return fault.New(fault.Unit, "docker engine: the answer to %s is larger than %d bytes", path, limit)
+		return fault.New(fault.ServiceFailed, "docker engine: the answer to %s is larger than %d bytes", path, limit)
 	}
 	if err := json.Unmarshal(res.Body, out); err != nil {
-		return fault.New(fault.Unit, "docker engine: unreadable answer to %s: %v", path, err)
+		return fault.New(fault.ServiceFailed, "docker engine: unreadable answer to %s: %v", path, err)
 	}
 	return nil
 }
@@ -212,7 +212,7 @@ func status(code int, body []byte) error {
 	if code == http.StatusNotFound {
 		return fault.New(fault.NotFound, "docker engine: %s", msg)
 	}
-	return fault.New(fault.Unit, "docker engine: %d %s", code, msg)
+	return fault.New(fault.ServiceFailed, "docker engine: %d %s", code, msg)
 }
 
 // stream opens a versioned streaming GET (logs, events).

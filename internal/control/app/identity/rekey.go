@@ -17,12 +17,12 @@ type MasterKey interface {
 	ID() string
 }
 
-// AuditLog appends to the CTL service's audit chain.
+// AuditLog appends to the control service's audit chain.
 type AuditLog interface {
 	Append(ctx context.Context, r audit.Record) (int64, error)
 }
 
-// MasterKeys settles the master key at the CTL service's start.
+// MasterKeys settles the master key at the control service's start.
 type MasterKeys struct {
 	Store port.UnitOfWork[port.SealedRepo]
 	Audit AuditLog
@@ -33,10 +33,10 @@ type MasterKeys struct {
 }
 
 // OpReseal is the audit op of the reseal at start.
-const OpReseal = "system.ctl.rekey.reseal"
+const OpReseal = "system.control.rekey.reseal"
 
 // Open returns the key the service seals with and whether the rotation
-// still needs its promotion (system.ctl.rekey.promote):
+// still needs its promotion (system.control.rekey.promote):
 //
 //   - no next key: the recorded key must be the current one, or the start
 //     is refused (ctl.db sealed under another key);
@@ -65,9 +65,9 @@ func (m *MasterKeys) Open(ctx context.Context) (port.Sealer, bool, error) {
 // reseal moves every sealed row from the current key to the next one.
 func (m *MasterKeys) reseal(ctx context.Context) (port.Sealer, bool, error) {
 	req := m.IDs.New()
-	base := audit.Record{RequestID: req, User: "ctl-service", Via: "startup", Op: OpReseal}
+	base := audit.Record{RequestID: req, Account: "control-service", Via: "system", Op: OpReseal}
 	in := base
-	in.Phase, in.Decision, in.Rule, in.Reason, in.ReasonCode = audit.Intent, "allow", "startup", "master key rotation: reseal every sealed row under the next key", "rekey"
+	in.Phase, in.Decision, in.Rule, in.Detail, in.ReasonCode = audit.Intent, "allow", "internal/startup", "master key rotation: reseal every sealed row under the next key", "rekey"
 	if _, err := m.Audit.Append(ctx, in); err != nil {
 		return nil, false, fmt.Errorf("master key: reseal refused, its audit intent was not written: %w", err)
 	}

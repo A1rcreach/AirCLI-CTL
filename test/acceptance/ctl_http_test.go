@@ -16,7 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// ctlHTTP sends one request to the deployed CTL service's HTTP listener
+// ctlHTTP sends one request to the deployed control service's HTTP listener
 // (Host ctl.test, as the gateway forwards it) and returns the status and
 // body. bearer, when set, goes in the Authorization header.
 func ctlHTTP(t *testing.T, method, path, contentType string, body []byte, bearer string) (int, []byte) {
@@ -44,7 +44,7 @@ func ctlHTTP(t *testing.T, method, path, contentType string, body []byte, bearer
 	return resp.StatusCode, b
 }
 
-// ctlLogin signs a user in on the CTL service's web entry (POST
+// ctlLogin signs a user in on the control service's web entry (POST
 // /api/login), the way the browser does.
 func ctlLogin(t *testing.T, user, password, code string) error {
 	t.Helper()
@@ -79,14 +79,14 @@ func ctlOp(t *testing.T, op api.Op, token string, out any) error {
 	return json.Unmarshal(env.Result, out)
 }
 
-// ctlAuditHas reports whether the authorization audit (the CTL
+// ctlAuditHas reports whether the authorization audit (the control
 // service's chain, read with audit authz list) holds a record of op
 // with decision whose rule and reason contain the given text.
 func ctlAuditHas(t *testing.T, user, op, decision, rule, reason string) bool {
 	t.Helper()
 	for _, r := range authzRecords(t, "adm1", 500) {
-		if r.Op == op && r.Decision == decision && (user == "" || r.User == user) &&
-			strings.Contains(r.Rule, rule) && strings.Contains(r.Reason, reason) {
+		if r.Op == op && r.Decision == decision && (user == "" || r.Account == user) &&
+			strings.Contains(r.Rule, rule) && strings.Contains(r.Detail, reason) {
 			return true
 		}
 	}

@@ -129,7 +129,7 @@ func TestR_RemoteCLIOverSSHTunnel(t *testing.T) {
 		t.Fatalf("login through the tunnel: %s", r)
 	}
 	who := decode[api.WhoamiResult](t, ok(t, "root", viaTunnel("identity", "whoami")...))
-	if who.User != "bob" || who.Via != "cli-remote" {
+	if who.Account != "bob" || who.Via != "remote-cli" {
 		t.Fatalf("whoami through the tunnel: %+v", who)
 	}
 	// the tunnel carries nothing else: the sshd forwards to the entry only

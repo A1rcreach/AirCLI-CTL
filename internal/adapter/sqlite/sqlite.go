@@ -1,6 +1,6 @@
 // Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure
 // Go). The database lives in the root-only state directory and is opened
-// by the daemon only.
+// by the host agent only.
 package sqlite
 
 import (
@@ -30,7 +30,7 @@ const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  category TEXT NOT NULL CHECK(category IN ('service','external','system','ignored')),
   service TEXT NOT NULL DEFAULT '',
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
@@ -49,8 +49,8 @@ CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', 
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
 CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('intent','result')), uid INTEGER NOT NULL,
-  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
+  pid INTEGER NOT NULL, account TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason_code TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL,
   op_id TEXT NOT NULL, request_id TEXT NOT NULL, delegate TEXT NOT NULL, via TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
@@ -233,11 +233,11 @@ func (t *txn) CountOps() (port.OpCounts, error) {
 
 // ---- audit ----
 
-const auditCols = `seq,ts,phase,uid,pid,user,op,target,request_sha256,decision,rule,reason,outcome,code,op_id,request_id,delegate,via,body,prev_hash,hash`
+const auditCols = `seq,ts,phase,uid,pid,account,op,target,request_sha256,decision,rule,reason_code,detail,outcome,code,op_id,request_id,delegate,via,body,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Entry, error) {
 	var e audit.Entry
-	err := sc.Scan(&e.Seq, &e.TS, &e.Phase, &e.UID, &e.PID, &e.User, &e.Op, &e.Target, &e.Request, &e.Decision, &e.Rule, &e.Reason, &e.Outcome, &e.Code, &e.OpID, &e.RequestID, &e.Delegate, &e.Via, &e.Body, &e.PrevHash, &e.Hash)
+	err := sc.Scan(&e.Seq, &e.TS, &e.Phase, &e.UID, &e.PID, &e.Account, &e.Op, &e.Target, &e.Request, &e.Decision, &e.Rule, &e.ReasonCode, &e.Detail, &e.Outcome, &e.Code, &e.OpID, &e.RequestID, &e.Delegate, &e.Via, &e.Body, &e.PrevHash, &e.Hash)
 	return e, err
 }
 
@@ -259,8 +259,8 @@ func (t *txn) AppendAudit(e audit.Entry) (audit.Entry, error) {
 	e.Seq = seq + 1
 	e.PrevHash = prev
 	e.Hash = audit.ComputeHash(e)
-	_, err = t.exec(`INSERT INTO exec_log(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.Seq, e.TS, e.Phase, e.UID, e.PID, e.User, e.Op, e.Target, e.Request, e.Decision, e.Rule, e.Reason, e.Outcome, e.Code, e.OpID, e.RequestID, e.Delegate, e.Via, e.Body, e.PrevHash, e.Hash)
+	_, err = t.exec(`INSERT INTO exec_log(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.Seq, e.TS, e.Phase, e.UID, e.PID, e.Account, e.Op, e.Target, e.Request, e.Decision, e.Rule, e.ReasonCode, e.Detail, e.Outcome, e.Code, e.OpID, e.RequestID, e.Delegate, e.Via, e.Body, e.PrevHash, e.Hash)
 	return e, err
 }
 
@@ -297,7 +297,7 @@ func (t *txn) QueryAudit(f port.AuditFilter) ([]audit.Entry, error) {
 
 // auditWhere is the condition of an audit filter.
 func auditWhere(f port.AuditFilter) (string, []any) {
-	w := (&sqlwhere.Where{}).Eq("phase", f.Phase).Eq("user", f.User).AnyEq(f.Outcome, "decision", "outcome").
+	w := (&sqlwhere.Where{}).Eq("phase", f.Phase).Eq("account", f.User).AnyEq(f.Outcome, "decision", "outcome").
 		Eq("target", f.Target).Scoped("via", f.Via).Eq("request_id", f.RequestID).
 		Cmp("ts", ">=", f.Since).Cmp("ts", "<", f.Until).Cmp("seq", "<", f.Before)
 	if f.OpPrefix {

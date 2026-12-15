@@ -125,7 +125,7 @@ func (b *Backend) podLog(ctx context.Context, c *client, ns, name string, q url.
 	defer body.Close()
 	raw, err := io.ReadAll(io.LimitReader(body, maxPodLog))
 	if err != nil {
-		return nil, fault.New(fault.Unit, "kubernetes API: read the log of pod %s: %v", name, err)
+		return nil, fault.New(fault.ServiceFailed, "kubernetes API: read the log of pod %s: %v", name, err)
 	}
 	var out []logLine
 	for _, s := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {

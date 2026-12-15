@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/sandbox"
 )
 
-// sandboxExecCmd runs a program confined (internal/sandbox): the CTL
+// sandboxExecCmd runs a program confined (internal/sandbox): the control
 // service starts its child as "airctl sandbox-exec --parent <its pid>
 // --policy <json> -- program args...". The child exits at once when its
 // parent is already gone (the window before Pdeathsig applies); Enter
@@ -18,7 +18,7 @@ import (
 func sandboxExecCmd() *cobra.Command {
 	var parent int
 	var policy string
-	c := &cobra.Command{Use: "sandbox-exec --parent PID --policy JSON -- PROGRAM [ARGS...]", Short: "run a program confined (started by the CTL service)", Hidden: true,
+	c := &cobra.Command{Use: "sandbox-exec --parent PID --policy JSON -- PROGRAM [ARGS...]", Short: "run a program confined (started by the control service)", Hidden: true,
 		Args: cobra.MinimumNArgs(1), DisableFlagsInUseLine: true,
 		RunE: func(cmd *cobra.Command, argv []string) error {
 			if parent <= 0 || os.Getppid() != parent {

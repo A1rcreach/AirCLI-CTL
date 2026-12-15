@@ -164,7 +164,7 @@ func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duratio
 		}
 		grace = killWait
 	}
-	return fault.New(fault.Unit, "process %d did not exit after SIGKILL", todo[0].PID)
+	return fault.New(fault.ServiceFailed, "process %d did not exit after SIGKILL", todo[0].PID)
 }
 
 // killWait is how long Stop waits for the processes SIGKILL was sent to.

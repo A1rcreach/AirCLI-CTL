@@ -6,8 +6,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// Built-in services: the service module lists the CTL service, pointing
-// at the module that manages it (the gateway is the CTL service's child,
+// Built-in services: the service module lists the control service, pointing
+// at the module that manages it (the gateway is the control service's child,
 // not a unit); the gateway module shows its process.
 func TestBuiltinServices(t *testing.T) {
 	w := New(t)
@@ -16,7 +16,7 @@ func TestBuiltinServices(t *testing.T) {
 	}
 	var l api.BuiltinListResult
 	w.Must("bob", api.OpServiceBuiltinList, api.Empty{}, &l)
-	if len(l.Services) != 1 || l.Services[0].Unit != CTLUnit || l.Services[0].Manage != "airctl system ctl restart" {
+	if len(l.Services) != 1 || l.Services[0].Unit != CTLUnit || l.Services[0].Manage != "airctl system control restart" {
 		t.Fatalf("builtins %+v", l.Services)
 	}
 	var st api.GatewayStatusResult

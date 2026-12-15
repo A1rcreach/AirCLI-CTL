@@ -13,7 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
-// Extensions is what the runtime-scope extensions reach on the daemon.
+// Extensions is what the runtime-scope extensions reach on the host agent.
 type Extensions interface {
 	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
 	ExtStart(ctx context.Context, p api.ExtCall) (api.OpResult, error)
@@ -32,9 +32,9 @@ func (m *Module) extOps() []module.OpDef {
 		}
 		def := module.OpDef{Op: d.Op(), Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.ext(d)}
 		if d.Write() {
-			def.Effect, def.Confirm = module.Write, api.ConfirmClick
+			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
 			if d.Danger == api.DangerHigh {
-				def.Confirm = api.ConfirmHold
+				def.Confirm = api.ConfirmCritical
 			}
 		}
 		out = append(out, def)
@@ -43,7 +43,7 @@ func (m *Module) extOps() []module.OpDef {
 }
 
 // ext is the handler of one runtime-scope extension: a read goes to the
-// daemon (state.ext); a long task starts receipt first on the daemon
+// host agent (state.ext); a long task starts receipt first on the host agent
 // (ext.start, its registry credential named by the secret's current
 // version, opened only there); any other write is one plan step
 // service.ext with the runtime as target.

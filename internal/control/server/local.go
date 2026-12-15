@@ -12,7 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/peercred"
 )
 
-// LocalSocket is the CTL service's socket for the local CLI. Any local
+// LocalSocket is the control service's socket for the local CLI. Any local
 // user may connect (mode 0666); the peer's uid, read from the kernel,
 // decides who it is.
 const LocalSocket = apiclient.CTLSocket

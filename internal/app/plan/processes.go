@@ -105,7 +105,7 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 		return nil, err
 	}
 	if reg.Ref.Kind != machine.RuntimeSystemd || reg.Origin != "managed" {
-		return nil, fault.New(fault.Unsafe, "a process is handed over only to a managed systemd service; %s is not", s.Target)
+		return nil, fault.New(fault.SafetyCheck, "a process is handed over only to a managed systemd service; %s is not", s.Target)
 	}
 	all, err := p.Procs.All()
 	if err != nil {
@@ -117,14 +117,14 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	}
 	ps := module.MachineProcs(all)
 	if why := machine.ProcessBlocked(ps, id.PID); why != "" {
-		return nil, fault.New(fault.Unsafe, "process %d cannot be adopted: %s", id.PID, why)
+		return nil, fault.New(fault.SafetyCheck, "process %d cannot be adopted: %s", id.PID, why)
 	}
 	u, err := p.Directory.User(reg.RunUser)
 	if err != nil {
 		return nil, err
 	}
 	if u.UID != all[i].UID {
-		return nil, fault.New(fault.Unsafe, "process %d runs as uid %d, service %s as %s (uid %d)", id.PID, all[i].UID, s.Target, reg.RunUser, u.UID)
+		return nil, fault.New(fault.SafetyCheck, "process %d runs as uid %d, service %s as %s (uid %d)", id.PID, all[i].UID, s.Target, reg.RunUser, u.UID)
 	}
 	snap, err := p.Procs.Snapshot(id.PID)
 	if err != nil {

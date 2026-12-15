@@ -89,7 +89,7 @@ func TestWebSection(t *testing.T) {
 		"no link mode":     strings.Replace(unix, `"mode":"unix"`, "", 1),
 		"delegate is root": strings.Replace(unix, "airctl-ctl", "root", 1),
 		"delegate is ops":  strings.Replace(unix, "airctl-ctl", "ops", 1),
-		"session ttl here": strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the CTL service's own setting
+		"session ttl here": strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the control service's own setting
 	} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -122,7 +122,7 @@ ExecStart=/bin/x","https":"0.0.0.0:443"}`,
 }
 
 // placement.root is one tmpfs directory /run/<dir>/<name>; the placed
-// files belong to the CTL service's account, so the section needs web.
+// files belong to the control service's account, so the section needs web.
 func TestPlacementSection(t *testing.T) {
 	web := `,"web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
 	full := strings.TrimSuffix(validConfig, "}") + web + `,"placement":`
@@ -185,7 +185,7 @@ func TestConfigPrivilegedServices(t *testing.T) {
 	}
 }
 
-// The daemon refuses to start unless its configuration is root's alone.
+// The host agent refuses to start unless its configuration is root's alone.
 func TestLoadConfigRootOnly(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mode     uint32

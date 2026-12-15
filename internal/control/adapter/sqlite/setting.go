@@ -84,15 +84,15 @@ func (t *txn) BumpSettingsRevision(account string) (int64, error) {
 	return rev, err
 }
 
-func (t *txn) ListSettingPolicies() ([]port.SettingPolicy, error) {
+func (t *txn) ListSettingPolicies() ([]port.SettingLock, error) {
 	rows, err := t.tx.Query(`SELECT key,lock,floor,updated_by,updated_at FROM setting_policies ORDER BY key`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []port.SettingPolicy
+	var out []port.SettingLock
 	for rows.Next() {
-		var p port.SettingPolicy
+		var p port.SettingLock
 		var lock sql.NullString
 		var floor sql.NullInt64
 		if err := rows.Scan(&p.Key, &lock, &floor, &p.UpdatedBy, &p.UpdatedAt); err != nil {
@@ -109,7 +109,7 @@ func (t *txn) ListSettingPolicies() ([]port.SettingPolicy, error) {
 	return out, rows.Err()
 }
 
-func (t *txn) PutSettingPolicy(p port.SettingPolicy) error {
+func (t *txn) PutSettingPolicy(p port.SettingLock) error {
 	_, err := t.exec(`INSERT INTO setting_policies(key,lock,floor,updated_by,updated_at) VALUES(?,?,?,?,?)
   ON CONFLICT(key) DO UPDATE SET lock=excluded.lock, floor=excluded.floor, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
 		p.Key, p.Lock, p.Floor, p.UpdatedBy, p.UpdatedAt)

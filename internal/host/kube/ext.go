@@ -408,7 +408,7 @@ func (b *Backend) target(ctx context.Context, c *client, k spi.KubeRef, w worklo
 		}
 		var t map[string]any
 		if err := json.Unmarshal(r.Template, &t); err != nil {
-			return nil, false, fault.New(fault.Unit, "kubernetes API: unreadable template of revision %d", n)
+			return nil, false, fault.New(fault.ServiceFailed, "kubernetes API: unreadable template of revision %d", n)
 		}
 		if md, ok := t["metadata"].(map[string]any); ok {
 			if ls, ok := md["labels"].(map[string]any); ok {

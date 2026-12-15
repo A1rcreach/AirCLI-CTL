@@ -52,7 +52,7 @@ func pemKey(k *ecdsa.PrivateKey) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: ec})
 }
 
-// The daemon's site certificate intents: import stages a given key;
+// The host agent's site certificate intents: import stages a given key;
 // install makes it current with a chain that certifies it (and refuses
 // one that does not, or a stale expect, leaving the files as they were);
 // system.cert.keygen makes an order's key in memory only and an install
@@ -124,7 +124,7 @@ func TestSiteCertIntents(t *testing.T) {
 		siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: []byte("not a key")}),
 		siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: "junk"}),
 	} {
-		if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-bad-"+string(rune('a'+i)), bad), nil); Code(err) != api.CodeUnsafe {
+		if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-bad-"+string(rune('a'+i)), bad), nil); Code(err) != api.CodeSafetyCheck {
 			t.Errorf("%d: %v", i, err)
 		}
 	}

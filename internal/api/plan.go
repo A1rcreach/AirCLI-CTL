@@ -5,17 +5,17 @@ import (
 	"fmt"
 )
 
-// The link protocol between the CTL service and the daemon: the CTL
+// The link protocol between the control service and the host agent: the control
 // service renders a business change into a plan — an ordered list of
-// machine intents carrying an idempotency key — and the daemon runs the
+// machine intents carrying an idempotency key — and the host agent runs the
 // whole plan as one journaled operation: every step or none (its undo
 // steps roll the done ones back). A plan sent again under the same key
-// is not run again; plan.query answers what became of it, so a CTL
+// is not run again; plan.query answers what became of it, so a control
 // service that stopped between sending a plan and committing its own
 // side asks after a restart and finishes (docs/architecture/daemon-spi.md
 // §7).
 const (
-	// OpPlanApply runs a plan (the CTL service's link only).
+	// OpPlanApply runs a plan (the control service's link only).
 	OpPlanApply Op = "plan.apply"
 	// OpPlanQuery reports the operation a plan's idempotency key started.
 	OpPlanQuery Op = "plan.query"
@@ -74,7 +74,7 @@ var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentService
 // MaxPlanSteps bounds a plan.
 const MaxPlanSteps = 64
 
-// Step is one intent of a plan. Expect is the digest the CTL service
+// Step is one intent of a plan. Expect is the digest the control service
 // believes the owned object has now ("" for a new object): a different
 // one refuses the whole plan (AIR-CONFLICT). The payload is decoded
 // strictly by the intent's handler.
@@ -86,11 +86,11 @@ type Step struct {
 }
 
 // Plan is a business change rendered into machine steps. RequestID is
-// the CTL service's request (written to the daemon's exec_log to match
+// the control service's request (written to the host agent's exec_log to match
 // the two audit layers); Key makes the plan idempotent; Revision is the
-// CTL service's version of the object the plan applies, stored by the
-// daemon and never interpreted. Target is the resource the CTL request
-// was about (its audit target, "service:web"): the daemon's exec_log
+// control service's version of the object the plan applies, stored by the
+// host agent and never interpreted. Target is the resource the CTL request
+// was about (its audit target, "service:web"): the host agent's exec_log
 // records the plan under it.
 type Plan struct {
 	RequestID string `json:"request_id"`
@@ -101,7 +101,7 @@ type Plan struct {
 	Steps     []Step `json:"steps"`
 }
 
-// AuditTarget is the target the daemon's audit records the plan under.
+// AuditTarget is the target the host agent's audit records the plan under.
 func (p *Plan) AuditTarget() string { return p.Target }
 
 // CarriesPlaintext reports whether the plan holds secret plaintext (the
@@ -149,7 +149,7 @@ type PlanQueryParams struct {
 
 // PlanStatus is what became of a plan: the journal operation it started
 // and its state (planned … committed, rolled_back). ExecSeq is the seq
-// of the daemon's audit record of the plan.apply request that ran it, 0
+// of the host agent's audit record of the plan.apply request that ran it, 0
 // while there is none.
 type PlanStatus struct {
 	Key     string `json:"idempotency_key"`
@@ -169,7 +169,7 @@ type StepResult struct {
 	Objects []string `json:"objects,omitempty"`
 }
 
-// WithExecSeq sets the seq of the daemon's audit record of the plan's
+// WithExecSeq sets the seq of the host agent's audit record of the plan's
 // request, unless the status has one (a repeated key reports the first).
 func (s PlanStatus) WithExecSeq(seq int64) any {
 	if s.ExecSeq == 0 {
@@ -179,7 +179,7 @@ func (s PlanStatus) WithExecSeq(seq int64) any {
 }
 
 // ValidKey reports whether k is an idempotency key: 8 to 128 characters
-// of [A-Za-z0-9._:-] (the CTL service uses "ctl:<request id>").
+// of [A-Za-z0-9._:-] (the control service uses "ctl:<request id>").
 func ValidKey(k string) bool {
 	if len(k) < 8 || len(k) > 128 {
 		return false
@@ -225,7 +225,7 @@ func (p Plan) Check() error {
 }
 
 // UnitDropin is the payload of unit.dropin.apply: the complete drop-in
-// (<unit>.d/50-airctl.conf) the CTL service rendered. The daemon writes
+// (<unit>.d/50-airctl.conf) the control service rendered. The host agent writes
 // its fixed base unit beside it when the unit has no fragment.
 type UnitDropin struct {
 	Content string `json:"content"`
@@ -239,32 +239,32 @@ type ProcessStop struct {
 }
 
 // ServiceRegistration is the payload of service.register (target: the
-// service name): the machine facts the daemon keeps of a service, and
-// the directories to ensure. It carries no contract: the daemon watches,
+// service name): the machine facts the host agent keeps of a service, and
+// the directories to ensure. It carries no contract: the host agent watches,
 // observes and backs up from these facts only.
 type ServiceRegistration struct {
 	Kind   string     `json:"kind"`   // server|workspace|agents|container|system: the directory root/<kind>/<name>
 	Origin string     `json:"origin"` // managed|adopted|registered
 	Ref    RuntimeRef `json:"ref"`    // the object in its runtime
-	// Installed is whether the CTL service has installed airctl's
-	// artifact on the unit (the daemon watches installed units).
+	// Installed is whether the control service has installed airctl's
+	// artifact on the unit (the host agent watches installed units).
 	Installed bool  `json:"installed"`
-	Revision  int64 `json:"revision"` // the CTL service's revision of the service (stored, never interpreted)
+	Revision  int64 `json:"revision"` // the control service's revision of the service (stored, never interpreted)
 	// RunUser/RunGroup is the account the service runs as (backups are
-	// taken as it); "" when the CTL service does not know it.
+	// taken as it); "" when the control service does not know it.
 	RunUser  string `json:"run_user"`
 	RunGroup string `json:"run_group"`
 	// Program is the absolute program the unit runs ("" if none).
 	Program string         `json:"program"`
 	Monitor MonitorTargets `json:"monitor"`
 	// Dirs are subdirectories of the service directory (relative paths,
-	// parents first) the daemon ensures, owned by the ops group; the kind
+	// parents first) the host agent ensures, owned by the ops group; the kind
 	// and service directories are always ensured for a service with a
 	// directory (managed, adopted). Created ones go again on rollback.
 	Dirs []string `json:"dirs"`
 }
 
-// MonitorTargets is what the daemon's monitor attributes to a service.
+// MonitorTargets is what the host agent's monitor attributes to a service.
 type MonitorTargets struct {
 	Paths        []string `json:"paths"`
 	Ports        []int    `json:"ports"`
@@ -273,13 +273,13 @@ type MonitorTargets struct {
 
 // ServiceBackup is the payload of service.backup (target: the service
 // name): the archive file to write under the service's backup directory,
-// a name the CTL service chose. The daemon archives the service directory
+// a name the control service chose. The host agent archives the service directory
 // as the registered run identity.
 type ServiceBackup struct {
 	Archive string `json:"archive"`
 }
 
-// SshdFragment is the payload of sshd.fragment.apply: the drop-in the CTL
+// SshdFragment is the payload of sshd.fragment.apply: the drop-in the control
 // service rendered.
 type SshdFragment struct {
 	Content string `json:"content"`
@@ -302,7 +302,7 @@ type HostMember struct {
 
 // HostSudoers is the payload of host.sudoers.put (target: the user): the
 // user's sudoers drop-in is written (Present; its one line is fixed by
-// the daemon) or removed.
+// the host agent) or removed.
 type HostSudoers struct {
 	Present bool `json:"present"`
 }
@@ -320,7 +320,7 @@ type SSHKeysDelta struct {
 }
 
 // SSHKeysGenerate is the payload of ssh.keys.generate (target: the user;
-// expect as for ssh.keys.apply): the daemon generates a key pair whose
+// expect as for ssh.keys.apply): the host agent generates a key pair whose
 // private half stays in its generated-keys directory (in the
 // user's subdirectory, named File), and
 // adds the public half (with Comment) to the user's authorized_keys.
@@ -333,7 +333,7 @@ type SSHKeysGenerate struct {
 const SecretMaxValue = 64 << 10
 
 // SecretSeal is the payload of secret.version.seal (target: the secret's
-// name): the daemon encrypts Value with systemd-creds into the version's
+// name): the host agent encrypts Value with systemd-creds into the version's
 // file (secretref.VersionPath under its state directory), which must not
 // exist yet, and proves it decrypts. Value is sensitive: it is redacted
 // (Plan.Redacted) before the plan is persisted or audited.
@@ -343,9 +343,9 @@ type SecretSeal struct {
 }
 
 // CredSeal is the payload of cred.seal (target: <owner>/<name>): the
-// daemon seals a value with systemd-creds into the credential file the
+// host agent seals a value with systemd-creds into the credential file the
 // layout derives from the target (<state>/creds/<owner>/<name>.cred,
-// owned cred-file). Generate is the one source so far: the daemon draws
+// owned cred-file). Generate is the one source so far: the host agent draws
 // Bytes random bytes and seals them at once, so the value never leaves
 // it. Expect "" requires that no file exists yet; otherwise it is the
 // sha256 of the ciphertext the step replaces. The undo removes the new
@@ -365,7 +365,7 @@ const (
 	CredGenerateMax = 64
 )
 
-// The CTL service's master key: the daemon seals it (cred.seal generate)
+// The control service's master key: the host agent seals it (cred.seal generate)
 // into <state>/creds/airctl/ctl-master.cred and the CTL unit's drop-in
 // loads it with LoadCredentialEncrypted=ctl-master:<file>.
 const (
@@ -387,7 +387,7 @@ func MasterKeyDropIn(current, next string) string {
 }
 
 // SecretRemove is the payload of secret.version.remove (target: the
-// secret's name): the daemon deletes the version's file, unless a unit
+// secret's name): the host agent deletes the version's file, unless a unit
 // drop-in refers to it (conflict); the ciphertext is kept as the undo.
 type SecretRemove struct {
 	Version int `json:"version"`

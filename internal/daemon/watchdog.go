@@ -26,7 +26,7 @@ func WatchdogInterval(lookup func(string) string, pid int) (time.Duration, error
 	return time.Duration(n) * time.Microsecond / 2, nil
 }
 
-// Watchdog sends WATCHDOG=1 every interval until ctx ends (the daemon
+// Watchdog sends WATCHDOG=1 every interval until ctx ends (the host agent
 // starts it after READY=1; systemd restarts the unit if the beats stop).
 func Watchdog(ctx context.Context, every time.Duration, notify func(string) error) {
 	if every <= 0 {

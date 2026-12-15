@@ -98,7 +98,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	if p.rollback {
 		p.log.add("rolled back")
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeExec, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
 	}
 	p.log.add("committed")
 	return api.PlanStatus{State: "committed"}, f.Finish(c.Ctx, c.RequestID, data)
@@ -125,7 +125,7 @@ func (u unbind) HostUserDeleted(_ context.Context, n string) error {
 	return nil
 }
 
-// machine is the daemon's passwd and group.
+// machine is the host agent's passwd and group.
 type machine struct{ res api.StateAccountsResult }
 
 func (m *machine) Accounts(context.Context) (api.StateAccountsResult, error) { return m.res, nil }
@@ -162,13 +162,13 @@ func call(t *testing.T, m *Module, op api.Op, params any) error {
 // then the event is published.
 func TestCreateBotPlanThenRecord(t *testing.T) {
 	m, log, pl, _, st := setup(t)
-	if err := call(t, m, api.OpUserCreate, &api.UserCreateParams{Name: "robo", Kind: "bot"}); err != nil {
+	if err := call(t, m, api.OpHostUserCreate, &api.UserCreateParams{Name: "robo", Kind: "bot"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := pl.last(); got != "host.group.ensure bots; host.user.ensure robo; host.group.member bots" {
 		t.Fatalf("plan %s", got)
 	}
-	want := []string{"pending", "committed", "group bots", "put robo", "unpending", "event user.created robo"}
+	want := []string{"pending", "committed", "group bots", "put robo", "unpending", "event host_user.created robo"}
 	if !slices.Equal(*log, want) {
 		t.Fatalf("order %v, want %v", *log, want)
 	}
@@ -181,7 +181,7 @@ func TestCreateBotPlanThenRecord(t *testing.T) {
 func TestRolledBackWritesNothing(t *testing.T) {
 	m, log, pl, _, st := setup(t)
 	pl.rollback = true
-	if err := call(t, m, api.OpUserCreate, &api.UserCreateParams{Name: "carol"}); err == nil {
+	if err := call(t, m, api.OpHostUserCreate, &api.UserCreateParams{Name: "carol"}); err == nil {
 		t.Fatal("a rolled-back create succeeded")
 	}
 	if len(st.users) != 0 || len(st.pending) != 0 || slices.ContainsFunc(*log, func(s string) bool { return strings.HasPrefix(s, "event") }) {
@@ -196,13 +196,13 @@ func TestDeleteUnbindsThenForgets(t *testing.T) {
 	m, log, pl, ma, st := setup(t)
 	st.users["carol"] = port.HostAccount{Name: "carol", Kind: "human"}
 	ma.res.Users = []api.HostUserFact{{Name: "carol", UID: 1001, GID: 1001, Shell: "/bin/bash"}}
-	if err := call(t, m, api.OpUserDelete, &api.NameParams{Name: "carol"}); err != nil {
+	if err := call(t, m, api.OpHostUserDelete, &api.NameParams{Name: "carol"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := pl.last(); got != "host.user.remove carol" {
 		t.Fatalf("plan %s", got)
 	}
-	want := []string{"pending", "committed", "unbind carol", "delete carol", "delete keys carol", "unpending", "event user.deleted carol"}
+	want := []string{"pending", "committed", "unbind carol", "delete carol", "delete keys carol", "unpending", "event host_user.deleted carol"}
 	if !slices.Equal(*log, want) {
 		t.Fatalf("order %v, want %v", *log, want)
 	}
@@ -223,10 +223,10 @@ func TestRefusals(t *testing.T) {
 		name string
 		code error
 	}{
-		{api.OpUserDelete, "carol", fault.Conflict},
-		{api.OpUserDisable, "alice", fault.Conflict},
-		{api.OpUserSudoGrant, "svc", fault.Invalid},
-		{api.OpUserDelete, "root", fault.Denied},
+		{api.OpHostUserDelete, "carol", fault.Conflict},
+		{api.OpHostUserDisable, "alice", fault.Conflict},
+		{api.OpHostUserSudoGrant, "svc", fault.Invalid},
+		{api.OpHostUserDelete, "root", fault.Denied},
 	} {
 		err := call(t, m, c.op, &api.NameParams{Name: c.name})
 		if !errors.Is(err, c.code) {

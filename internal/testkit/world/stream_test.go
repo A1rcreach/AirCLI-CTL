@@ -20,13 +20,13 @@ func stream(t *testing.T, w *World) []api.Event {
 	return evs
 }
 
-// sshd set publishes the business event sshd.set from the CTL service
+// sshd set publishes the business event sshd.updated from the control service
 // after the plan committed; a refused or failed set publishes nothing.
 func TestCTLBusinessEventAfterCommit(t *testing.T) {
 	w := New(t)
 	count := func() (n int, last api.Event) {
 		for _, e := range stream(t, w) {
-			if e.Kind == "sshd.set" {
+			if e.Kind == "sshd.updated" {
 				n, last = n+1, e
 			}
 		}
@@ -34,7 +34,7 @@ func TestCTLBusinessEventAfterCommit(t *testing.T) {
 	}
 	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
 	n, e := count()
-	if n != 1 || e.Source != "ctl" || e.Subject != "MaxAuthTries" || e.Data != "4" {
+	if n != 1 || e.Source != "control" || e.Subject != "MaxAuthTries" || e.Data != "4" {
 		t.Fatalf("after a committed set: %d %+v", n, e)
 	}
 	if err := w.As("alice", api.OpSshdSet, api.SshdSetParams{Key: "Match", Value: "all"}, nil); err == nil {
@@ -45,14 +45,14 @@ func TestCTLBusinessEventAfterCommit(t *testing.T) {
 		t.Fatal("set with a failing sshd -t succeeded")
 	}
 	if n, _ := count(); n != 1 {
-		t.Fatalf("a refused or rolled-back set published sshd.set (%d)", n)
+		t.Fatalf("a refused or rolled-back set published sshd.updated (%d)", n)
 	}
 	daemon := false
 	for _, e := range stream(t, w) {
-		daemon = daemon || (e.Source == "daemon" && e.Kind == "plan.applied")
+		daemon = daemon || (e.Source == "agent" && e.Kind == "plan.applied")
 	}
 	if !daemon {
-		t.Fatal("the merged stream lacks the daemon's plan.apply")
+		t.Fatal("the merged stream lacks the host agent's plan.apply")
 	}
 }
 
@@ -63,7 +63,7 @@ func TestOutboxCursorResume(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
-		w.App.Scheduler.Daemon.Publish(ctx, "daemon.test", "resume", "")
+		w.App.Scheduler.Daemon.Publish(ctx, "agent.test", "resume", "")
 	}
 	w.Sync()
 	copied := func() map[int64]int {
@@ -71,7 +71,7 @@ func TestOutboxCursorResume(t *testing.T) {
 		_ = w.CTLDB.Read(ctx, func(tx port.Tx) error {
 			es, err := tx.ListEvents(0, 10000)
 			for _, e := range es {
-				if e.Source == "daemon" {
+				if e.Source == "agent" {
 					m[e.SourceSeq]++
 				}
 			}
@@ -80,8 +80,8 @@ func TestOutboxCursorResume(t *testing.T) {
 		return m
 	}
 	before := copied()
-	restarted := *w.CTL.Feed // same store and source: a new run of the CTL service
-	w.App.Scheduler.Daemon.Publish(ctx, "daemon.test", "resume", "after")
+	restarted := *w.CTL.Feed // same store and source: a new run of the control service
+	w.App.Scheduler.Daemon.Publish(ctx, "agent.test", "resume", "after")
 	if err := restarted.Pass(ctx, 0); err != nil {
 		t.Fatal(err)
 	}

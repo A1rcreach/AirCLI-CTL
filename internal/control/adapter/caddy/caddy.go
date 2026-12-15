@@ -1,10 +1,10 @@
-// Package caddy is the CTL service's gateway adapter for Caddy
+// Package caddy is the control service's gateway adapter for Caddy
 // (port.Gateway): it renders the gateway model into a Caddyfile, checks
 // and loads it through Caddy's admin API on its unix socket and checks
 // that Caddy serves the placed certificates. The rendered configuration
 // holds no credential — the console route is a plain reverse proxy to the
-// CTL service, which signs users in itself, and certificates are named
-// by the paths of the files the daemon placed.
+// control service, which signs users in itself, and certificates are named
+// by the paths of the files the host agent placed.
 package caddy
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 )
 
-// ACMEChallengePath is the one prefix port 80 forwards to the CTL service
+// ACMEChallengePath is the one prefix port 80 forwards to the control service
 // (control/server.ACMEChallengePrefix).
 const ACMEChallengePath = "/.well-known/acme-challenge/"
 
@@ -24,7 +24,7 @@ const ACMEChallengePath = "/.well-known/acme-challenge/"
 // automatic HTTPS off): a site with a certificate gets an https block
 // whose tls line is the certificate marker ("tls airctl-cert <name>",
 // which Runtime turns into the files placed for it), and its port 80
-// block forwards the ACME challenge prefix to the CTL service and
+// block forwards the ACME challenge prefix to the control service and
 // redirects everything else to https; a site without one (not issued
 // yet) gets no https block at all, and its port 80 block forwards the
 // challenge prefix and answers everything else 503, so a first ACME order

@@ -104,13 +104,13 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 	return out, nil
 }
 
-// observed converts the daemon's machine facts into the domain's. A
+// observed converts the host agent's machine facts into the domain's. A
 // failed observation (no native view) leaves only the monitor scope
 // observed.
 func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
 	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason, Replaced: ob.Replaced}
 	if ob.Name == "" {
-		o.Phase, o.Reason = "unknown", "the daemon has no registration"
+		o.Phase, o.Reason = "unknown", "the host agent has no registration"
 	}
 	if d := ob.Native.Docker; d != nil {
 		o.Restart = d.Restart

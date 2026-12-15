@@ -33,7 +33,7 @@ type ExtDescriptor struct {
 	Danger  string `json:"danger,omitempty"` // a write's: normal|high
 	Undo    string `json:"undo,omitempty"`   // a write's: reversible|final
 	Panel   string `json:"panel,omitempty"`  // the panel it belongs to (PanelDescriptor.ID)
-	// Long: a background task of the daemon, not a plan step: a receipt
+	// Long: a background task of the host agent, not a plan step: a receipt
 	// first, the outcome as an event, the log kept for its operation id.
 	Long bool `json:"long,omitempty"`
 	// Replaces: the act replaces the object (created, recreated,
@@ -67,16 +67,32 @@ type ExtParam struct {
 	Kind     string `json:"kind"`
 	Required bool   `json:"required"`
 	// Values are an enum's choices; Default is the value an omitted
-	// field means (nil: none); Min bounds an int.
-	Values  []string `json:"values,omitempty"`
-	Default any      `json:"default,omitempty"`
-	Min     *int64   `json:"min,omitempty"`
+	// field means (nil: none); Min and Max bound an int (inclusive);
+	// From says which extension read lists the valid values.
+	Values  []string        `json:"values,omitempty"`
+	Default any             `json:"default,omitempty"`
+	Min     *int64          `json:"min,omitempty"`
+	Max     *int64          `json:"max,omitempty"`
+	From    *ExtParamSource `json:"from,omitempty"`
 }
+
+// ExtParamSource says where a parameter's valid values come from: the
+// extension read Read of the same runtime (called for the same service),
+// each element of its result's array List, the element's field Field.
+type ExtParamSource struct {
+	Read  string `json:"read"`
+	List  string `json:"list"`
+	Field string `json:"field"`
+}
+
+// KubeMaxReplicas is the most replicas a scale sets (the service layer's
+// bound; a stop, not a scale, takes a workload to zero).
+const KubeMaxReplicas = 1000
 
 // ExtKillSignals are the signals service.ext.docker.kill sends.
 var ExtKillSignals = []string{"KILL", "TERM", "INT", "HUP", "QUIT", "USR1", "USR2"}
 
-func minimum(n int64) *int64 { return &n }
+func bound(n int64) *int64 { return &n }
 
 func withParams(d ExtDescriptor, ps ...ExtParam) ExtDescriptor {
 	d.Params = ps
@@ -170,13 +186,14 @@ var Extensions = []ExtDescriptor{
 		ExtParam{Name: "image", Kind: ExtParamString, Required: true}, ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
 	extWrite[Empty]("docker", ExtDockerImagePrune, ExtScopeRuntime, DangerHigh, UndoFinal),
 	withParams(extWrite[ExtKubeScaleParams]("kube", ExtKubeScale, ExtScopeService, DangerNormal, UndoReversible),
-		ExtParam{Name: "replicas", Kind: ExtParamInt, Required: true, Min: minimum(0)}),
+		ExtParam{Name: "replicas", Kind: ExtParamInt, Required: true, Min: bound(1), Max: bound(KubeMaxReplicas)}),
 	extRead[ExtServiceParams, ExtKubePodsResult]("kube", ExtKubePods, ExtScopeService, "kube.pods"),
 	extRead[ExtServiceParams, ExtKubeRelatedResult]("kube", ExtKubeRelated, ExtScopeService, "kube.related"),
 	extRead[ExtServiceParams, ExtKubeHPAResult]("kube", ExtKubeHPA, ExtScopeService, "kube.hpa"),
 	extRead[ExtServiceParams, ExtKubeHistoryResult]("kube", ExtKubeHistory, ExtScopeService, "kube.history"),
 	withParams(extWrite[ExtKubeRollbackParams]("kube", ExtKubeRollback, ExtScopeService, DangerHigh, UndoFinal),
-		ExtParam{Name: "revision", Kind: ExtParamInt, Required: true, Min: minimum(1)}),
+		ExtParam{Name: "revision", Kind: ExtParamInt, Required: true, Min: bound(1),
+			From: &ExtParamSource{Read: ExtKubeHistory, List: "revisions", Field: "revision"}}),
 }
 
 // Panels is the complete set of runtime panels.
@@ -324,7 +341,7 @@ type ExtImageRemoveParams struct {
 
 // DockerCreate is the container a managed Docker service's install
 // creates and starts (the plan-only extension create): rendered from
-// the contract by the CTL service.
+// the contract by the control service.
 type DockerCreate struct {
 	Container string            `json:"container"`
 	Image     string            `json:"image"`
@@ -347,7 +364,7 @@ type ExtCall struct {
 	Params  json.RawMessage `json:"params"`
 	// Credential is the sealed credential a long task may use (the
 	// registry credential of a pull): the secret's name and version,
-	// whose file the daemon opens for the task alone.
+	// whose file the host agent opens for the task alone.
 	Credential *SecretVersion `json:"credential,omitempty"`
 }
 

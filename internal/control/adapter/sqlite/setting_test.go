@@ -67,16 +67,16 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("values outlived their account: %d %v", n, err)
 	}
 	if err := s.Write(ctx, func(tx port.Tx) error {
-		return tx.PutSettingPolicy(port.SettingPolicy{Key: "ui.x", UpdatedBy: "a", UpdatedAt: 1})
+		return tx.PutSettingPolicy(port.SettingLock{Key: "ui.x", UpdatedBy: "a", UpdatedAt: 1})
 	}); err == nil {
 		t.Error("a policy with neither lock nor floor stored")
 	}
 	floor, lock := int64(900), `"UTC"`
 	w(func(tx port.Tx) error {
-		return tx.PutSettingPolicy(port.SettingPolicy{Key: "ui.a", Floor: &floor, UpdatedBy: "a", UpdatedAt: 1})
+		return tx.PutSettingPolicy(port.SettingLock{Key: "ui.a", Floor: &floor, UpdatedBy: "a", UpdatedAt: 1})
 	})
 	w(func(tx port.Tx) error {
-		return tx.PutSettingPolicy(port.SettingPolicy{Key: "ui.b", Lock: &lock, UpdatedBy: "a", UpdatedAt: 1})
+		return tx.PutSettingPolicy(port.SettingLock{Key: "ui.b", Lock: &lock, UpdatedBy: "a", UpdatedAt: 1})
 	})
 	w(func(tx port.Tx) error {
 		ps, err := tx.ListSettingPolicies()

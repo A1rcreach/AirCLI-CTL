@@ -8,7 +8,7 @@ import (
 func all(string) bool { return true }
 
 func ints() Desc {
-	return Desc{Key: "ui.hold", Scope: User, Kind: Int, Default: "1200", Min: 800, Max: 3000, Step: 100, Category: Interaction, Security: true, Lockable: true, Floor: true}
+	return Desc{Key: "ui.hold", Scope: Account, Kind: Int, Default: "1200", Min: 800, Max: 3000, Step: 100, Category: Interaction, Security: true, Lockable: true, Floor: true}
 }
 
 func TestCheck(t *testing.T) {
@@ -35,7 +35,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
-	ok := Set{Owner: "ui", Items: []Desc{ints(), {Key: "ui.theme", Scope: User, Kind: Enum, Values: []string{"dark", "light"}, Default: "\"dark\"", Category: Appearance}}}
+	ok := Set{Owner: "ui", Items: []Desc{ints(), {Key: "ui.theme", Scope: Account, Kind: Enum, Values: []string{"dark", "light"}, Default: "\"dark\"", Category: Appearance}}}
 	sys := Set{Owner: "identity", Items: []Desc{{Key: "identity.max", Scope: System, Kind: Int, Default: "5", Min: 3, Max: 20, Step: 1, Category: Security}}}
 	r, err := NewRegistry(all, sys, ok)
 	if err != nil {
@@ -52,13 +52,13 @@ func TestRegistry(t *testing.T) {
 		t.Error("unknown key found")
 	}
 	bad := []Set{
-		{Owner: "ui", Items: []Desc{{Key: "other.x", Scope: User, Kind: Bool, Default: "true", Category: Layout}}},
-		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "1", Category: Layout}}},
-		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Security}}},
+		{Owner: "ui", Items: []Desc{{Key: "other.x", Scope: Account, Kind: Bool, Default: "true", Category: Layout}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: Account, Kind: Bool, Default: "1", Category: Layout}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: Account, Kind: Bool, Default: "true", Category: Security}}},
 		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: System, Kind: Bool, Default: "true", Category: Security, Lockable: true}}},
-		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Layout, Floor: true}}},
-		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Layout, Public: true}}},
-		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Int, Default: "1", Min: 1, Max: 2, Category: Layout}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: Account, Kind: Bool, Default: "true", Category: Layout, Floor: true}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: Account, Kind: Bool, Default: "true", Category: Layout, Public: true}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: Account, Kind: Int, Default: "1", Min: 1, Max: 2, Category: Layout}}},
 		{Owner: "u.i", Items: nil},
 	}
 	for i, s := range bad {

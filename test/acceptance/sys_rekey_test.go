@@ -54,7 +54,7 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 	return id, out
 }
 
-// SYS-REKEY: system ctl rekey (root) seals a next key, the CTL service
+// SYS-REKEY: system control rekey (root) seals a next key, the control service
 // restarts on both keys, reseals every sealed row under the next key
 // (audit intent and result in its chain) and has it made current; then
 // one key is loaded again, every row changed, the recorded key ID
@@ -78,8 +78,8 @@ func TestSYS_CTLRekey(t *testing.T) {
 	if err != nil || len(before) == 0 || before["totp:bob"] == nil {
 		t.Fatalf("before: %d rows (bob's TOTP secret sealed: %v) %v", len(before), before["totp:bob"] != nil, err)
 	}
-	deny(t, api.CodeDenied, "bob", "system", "ctl", "rekey", "--yes")
-	ok(t, "root", "system", "ctl", "rekey", "--yes")
+	deny(t, api.CodeDenied, "bob", "system", "control", "rekey", "--yes")
+	ok(t, "root", "system", "control", "rekey", "--yes")
 	var id string
 	var after map[string][]byte
 	done := false
@@ -91,10 +91,10 @@ func TestSYS_CTLRekey(t *testing.T) {
 		id, after = ctlSealed(t)
 		done = id != idBefore
 	}
-	// the promotion restarts the CTL service after its receipt
+	// the promotion restarts the control service after its receipt
 	time.Sleep(2 * time.Second)
 	if done && !ctlAnswers() {
-		t.Fatal("the CTL service did not come back after the promotion")
+		t.Fatal("the control service did not come back after the promotion")
 	}
 	if !done {
 		t.Fatalf("rotation did not finish: next present=%v, key id changed=%v", exists(ctlNextFile), id != idBefore)
@@ -118,7 +118,7 @@ func TestSYS_CTLRekey(t *testing.T) {
 		t.Fatal(err)
 	}
 	var phases []string
-	rows, err := d.Query("SELECT phase || ':' || outcome FROM audit WHERE op='system.ctl.rekey.reseal' ORDER BY seq")
+	rows, err := d.Query("SELECT phase || ':' || outcome FROM audit WHERE op='system.control.rekey.reseal' ORDER BY seq")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestSYS_CTLRekey(t *testing.T) {
 		t.Fatalf("login with the code after the rotation: %v", err)
 	}
 	// OIDC signs with keys resealed under the new key
-	ok(t, "root", "identity", "account", "create", "rekey-svc", "--role", "user", "--yes")
+	ok(t, "root", "identity", "account", "create", "rekey-svc", "--role", "member", "--yes")
 	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "rekey-cli",
 		"--account", "rekey-svc", "--sign-alg", string(oidc.ES256), "--yes"))
 	form := url.Values{"grant_type": {oidc.GrantClient}, "client_id": {"rekey-cli"}, "client_secret": {created.Secret}}
@@ -154,7 +154,7 @@ func TestSYS_CTLRekey(t *testing.T) {
 		t.Fatalf("token after the rotation: %d", status)
 	}
 	var who api.WhoamiResult
-	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil || who.User != "rekey-svc" {
+	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil || who.Account != "rekey-svc" {
 		t.Fatalf("whoami: %+v %v", who, err)
 	}
 	ok(t, "root", "identity", "oidc", "client", "delete", "rekey-cli", "--yes")

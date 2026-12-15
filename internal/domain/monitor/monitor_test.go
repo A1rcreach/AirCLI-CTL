@@ -24,14 +24,14 @@ func TestClassify(t *testing.T) {
 		{Path: "/r/server/b", Kind: "server", Name: "b", IsDir: true},
 		{Path: "/r/workspace/shared", Kind: "workspace", Name: "shared", IsDir: true},
 	}, recs, "/r")
-	want := map[string]Category{"/r/server": Ignored, "/r/.system": System, "/r/stray": Unregistered,
-		"/r/server/a": Registered, "/r/server/b": Unregistered, "/r/workspace/shared": Registered}
+	want := map[string]Category{"/r/server": Ignored, "/r/.system": System, "/r/stray": External,
+		"/r/server/a": Service, "/r/server/b": External, "/r/workspace/shared": Service}
 	for _, it := range got {
 		if want[it.Path] != it.Category {
 			t.Errorf("%s: %s, want %s", it.Path, it.Category, want[it.Path])
 		}
 	}
-	if len(UnregisteredFindings(got)) != 2 {
+	if len(ExternalFindings(got)) != 2 {
 		t.Fatal("unregistered findings")
 	}
 }
@@ -67,7 +67,7 @@ func TestEntryFindingsAndKeys(t *testing.T) {
 	if f := EntryFindings(it, Entry{Path: "/r/server/a/t", Type: TypeDir, Mode: 0o1777}); len(f) != 0 {
 		t.Fatalf("sticky dir: %+v", f)
 	}
-	if Key(KindUnregistered, "s", "a  b") != Key(KindUnregistered, "s", "a b") || Key(KindUnregistered, "s", "a") == Key(KindExternalDep, "s", "a") {
+	if Key(KindExternal, "s", "a  b") != Key(KindExternal, "s", "a b") || Key(KindExternal, "s", "a") == Key(KindExternalDep, "s", "a") {
 		t.Fatal("key normalization")
 	}
 }

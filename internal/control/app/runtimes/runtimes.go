@@ -1,9 +1,9 @@
-// Package runtimes is the CTL service's runtime module: which service
+// Package runtimes is the control service's runtime module: which service
 // runtimes the machine has and how available each is (runtime.list),
 // starting an installed but stopped engine through a plan
 // (runtime.start), and the Docker engine's inventory beside containers
 // (runtime.docker.inventory), and the runtime-scope extensions of the
-// operation contract (runtime.ext.<runtime>.<name>, ext.go). The daemon owns the facts (state.host,
+// operation contract (runtime.ext.<runtime>.<name>, ext.go). The host agent owns the facts (state.host,
 // state.docker.inventory) and the action (plan step runtime.start).
 package runtimes
 
@@ -17,7 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// Machine reads what the daemon has.
+// Machine reads what the host agent has.
 type Machine interface {
 	Runtimes(ctx context.Context) (api.RuntimeListResult, error)
 	DockerInventory(ctx context.Context) (api.DockerInventory, error)
@@ -49,8 +49,8 @@ func (m *Module) Name() string { return "runtime" }
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
 	return append([]module.OpDef{
-		{Op: api.OpRuntimeList, Class: policy.PublicRead, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpRuntimeStart, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: sys, Handler: m.start},
+		{Op: api.OpRuntimeList, Class: policy.RoleRead, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpRuntimeStart, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.start},
 		{Op: api.OpRuntimeDockerInventory, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
 	}, m.extOps()...)
 }
@@ -68,7 +68,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 	}
 	st, ok := rs.Runtimes[p.Runtime]
 	if !ok {
-		return nil, api.Errorf(api.CodeNotFound, "runtime %q: the daemon has no such runtime", p.Runtime)
+		return nil, api.Errorf(api.CodeNotFound, "runtime %q: the host agent has no such runtime", p.Runtime)
 	}
 	if st.State != "stopped" {
 		return nil, api.Errorf(api.CodeConflict, "runtime %s is %s%s: only a stopped runtime can be started", p.Runtime, st.State, reason(st))

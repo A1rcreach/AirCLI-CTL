@@ -33,7 +33,7 @@ func (l Layout) System() string { return path.Join(l.Root, ".system") }
 // State is the root-only state directory.
 func (l Layout) State() string { return path.Join(l.System(), "state") }
 
-// LinkCA holds the daemon's link CA (app/linkca).
+// LinkCA holds the host agent's link CA (app/linkca).
 func (l Layout) LinkCA() string { return path.Join(l.State(), "linkca") }
 
 // Certs holds a directory per site certificate (sealed key, chain).
@@ -51,7 +51,7 @@ func (l Layout) Keys() string { return path.Join(l.State(), "generated-keys") }
 // Secrets holds the encrypted secret versions (<name>/<v>.cred).
 func (l Layout) Secrets() string { return path.Join(l.State(), "secrets") }
 
-// Creds holds the credentials the daemon sealed (cred.seal):
+// Creds holds the credentials the host agent sealed (cred.seal):
 // <owner>/<name>.cred.
 func (l Layout) Creds() string { return path.Join(l.State(), "creds") }
 

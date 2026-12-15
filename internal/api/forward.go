@@ -2,24 +2,24 @@ package api
 
 import "encoding/json"
 
-// The CTL service authorizes every request of an account (refactor-plan
-// T-08); the daemon only checks that a request comes over the
-// authenticated link (ctl-link) or from local root (local-root). The CTL
-// service decides in two steps: access.describe asks the daemon for the
+// The control service authorizes every request of an account (refactor-plan
+// T-08); the host agent only checks that a request comes over the
+// authenticated channel (control-service) or from local root (local-root). The control
+// service decides in two steps: state.target asks the host agent for the
 // facts policy needs about the target of an operation it does not own,
 // then the request is forwarded carrying Acting: who the account is and
-// the grant the CTL service decided on. The daemon runs the handler with
+// the grant the control service decided on. The host agent runs the handler with
 // that grant; a write whose target changed since describe fails the
 // revision check (AIR-CONFLICT).
 
-// OpAccessDescribe reports the facts policy needs about the target of an
-// operation (the CTL service's link only).
-const OpAccessDescribe Op = "access.describe"
+// OpStateTarget reports the facts policy needs about the target of an
+// operation (the control service's link only).
+const OpStateTarget Op = "state.target"
 
-// OpAccessClasses lists the policy class of every daemon operation (the
-// CTL service's link and local root only): the CTL service checks which
+// OpStateClasses lists the policy class of every daemon operation (the
+// control service's link and local root only): the control service checks which
 // operations a permission may name.
-const OpAccessClasses Op = "access.classes"
+const OpStateClasses Op = "state.classes"
 
 // ClassesResult maps each daemon operation to its policy class name.
 type ClassesResult struct {
@@ -27,11 +27,11 @@ type ClassesResult struct {
 }
 
 // Acting is the account a forwarded request runs for and the grant the
-// CTL service decided on. Only the CTL service's link may send one.
+// control service decided on. Only the control service's link may send one.
 type Acting struct {
 	// User is the account; UID its host uid (0 when unbound), for the
 	// journal and the audit record.
-	User string `json:"user"`
+	User string `json:"account"`
 	UID  uint32 `json:"uid,omitempty"`
 	// Host is the host user bound to the account (empty when unbound).
 	Host string `json:"host,omitempty"`
@@ -48,13 +48,16 @@ const (
 	ScopePublic = "public"
 )
 
-// Grant is the CTL service's decision on a forwarded request.
+// Grant is the control service's decision on a forwarded request.
 type Grant struct {
-	Rule   string `json:"rule"`
-	Reason string `json:"reason"`
-	Scope  string `json:"scope"`
-	// Revision is the target's revision access.describe reported: the
-	// daemon refuses a write when the target has changed since.
+	Rule string `json:"rule"`
+	// ReasonCode is the decision's reason as a fixed word (the contract's
+	// reason_codes); Detail says it in English for logs and errors.
+	ReasonCode string `json:"reason_code"`
+	Detail     string `json:"detail"`
+	Scope      string `json:"scope"`
+	// Revision is the target's revision state.target reported: the
+	// host agent refuses a write when the target has changed since.
 	Revision int64 `json:"revision,omitempty"`
 }
 
@@ -65,7 +68,7 @@ type DescribeParams struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Described is the answer to access.describe: the built-in class of the
+// Described is the answer to state.target: the built-in class of the
 // operation and the facts of its target.
 type Described struct {
 	Class    string   `json:"class"`

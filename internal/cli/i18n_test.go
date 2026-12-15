@@ -48,10 +48,10 @@ func TestLanguageAndErrorText(t *testing.T) {
 		t.Errorf("flag over env: %s", l)
 	}
 	err := api.Errorf(api.CodeNotFound, "service web")
-	if got := ErrorText(err, "zh-CN"); got != "未找到（AIR-NOTFOUND）：service web" {
+	if got := ErrorText(err, "zh-CN"); got != "未找到（AIR-NOT-FOUND）：service web" {
 		t.Errorf("zh: %q", got)
 	}
-	if got := ErrorText(err, "en"); got != "not found (AIR-NOTFOUND): service web" {
+	if got := ErrorText(err, "en"); got != "not found (AIR-NOT-FOUND): service web" {
 		t.Errorf("en: %q", got)
 	}
 	root := NewRoot(io.Discard, strings.NewReader(""), "zh-CN")

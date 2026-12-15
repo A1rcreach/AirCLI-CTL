@@ -41,9 +41,9 @@ func (m *Module) sessionOps() []module.OpDef {
 		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
 	}
 	return []module.OpDef{
-		{Op: api.OpIdentitySessionList, Class: policy.SelfOrAdmin, Effect: module.Read, Resource: owner, Handler: m.sessionList},
-		{Op: api.OpIdentitySessionRevoke, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: api.ConfirmClick, Resource: of, Handler: m.sessionRevoke},
-		{Op: api.OpIdentitySessionRevokeAll, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: all, Handler: m.sessionRevokeAll},
+		{Op: api.OpIdentitySessionList, Class: policy.OwnerOrAdmin, Effect: module.Read, Resource: owner, Handler: m.sessionList},
+		{Op: api.OpIdentitySessionRevoke, Class: policy.OwnerOrAdmin, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.sessionRevoke},
+		{Op: api.OpIdentitySessionRevokeAll, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: all, Handler: m.sessionRevokeAll},
 	}
 }
 

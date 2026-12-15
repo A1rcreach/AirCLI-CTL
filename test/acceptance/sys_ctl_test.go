@@ -30,8 +30,8 @@ func restartedAfterReceipt(t *testing.T, units spi.UnitObserver, unit string, be
 	t.Fatalf("%s was not restarted (main pid still %d)", unit, before)
 }
 
-// SYS-CTL: system ctl restart answers with the receipt, then the real
-// systemd restarts the deployed CTL service, which comes back with its
+// SYS-CTL: system control restart answers with the receipt, then the real
+// systemd restarts the deployed control service, which comes back with its
 // master key.
 func TestSYS_CTLReceiptFirst(t *testing.T) {
 	m := units(t)
@@ -39,15 +39,15 @@ func TestSYS_CTLReceiptFirst(t *testing.T) {
 	if err != nil || st.MainPID == 0 {
 		t.Fatalf("%s %+v %v", ctlServiceUnit, st, err)
 	}
-	deny(t, api.CodeDenied, "bob", "system", "ctl", "restart", "--yes")
-	restartedAfterReceipt(t, m, ctlServiceUnit, st.MainPID, ok(t, "root", "system", "ctl", "restart", "--yes"))
+	deny(t, api.CodeDenied, "bob", "system", "control", "restart", "--yes")
+	restartedAfterReceipt(t, m, ctlServiceUnit, st.MainPID, ok(t, "root", "system", "control", "restart", "--yes"))
 	if !ctlAnswers() {
-		t.Fatal("the CTL service did not answer after the restart")
+		t.Fatal("the control service did not answer after the restart")
 	}
 }
 
-// SYS-BUILTIN: the built-in overview lists the CTL service with its
-// managing command (the gateway is no unit: it is the CTL service's
+// SYS-BUILTIN: the built-in overview lists the control service with its
+// managing command (the gateway is no unit: it is the control service's
 // child); gateway status shows the running generation.
 func TestSYS_BuiltinServices(t *testing.T) {
 	l := decode[api.BuiltinListResult](t, ok(t, "bob", "service", "builtin", "list"))

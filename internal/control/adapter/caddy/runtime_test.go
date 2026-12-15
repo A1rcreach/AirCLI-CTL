@@ -114,7 +114,7 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	bad := cfg
 	bad.Sites = append([]gateway.Site{}, cfg.Sites...)
 	bad.Sites[0].Routes = []gateway.Route{{Path: "/", Upstream: "unix:" + root + "/x.sock"}}
-	if err := r.Load(ctx, g, bad, p); fault.KindOf(err) != fault.Unsafe || admin.Loads() != 1 {
+	if err := r.Load(ctx, g, bad, p); fault.KindOf(err) != fault.SafetyCheck || admin.Loads() != 1 {
 		t.Fatalf("an upstream under the placement root: %v", err)
 	}
 	// another generation's admin socket is not this one's

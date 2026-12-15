@@ -21,11 +21,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/webui"
 )
 
-// ctlServiceCmd runs the CTL service (systemd runs it as its own account
+// ctlServiceCmd runs the control service (systemd runs it as its own account
 // behind the gateway module).
 func ctlServiceCmd() *cobra.Command {
 	var config string
-	c := &cobra.Command{Use: "ctl-service", Short: "CTL service: the HTTP service of the web console (run by systemd)", Hidden: true, Args: cobra.NoArgs,
+	c := &cobra.Command{Use: "ctl-service", Short: "control service: the HTTP service of the web console (run by systemd)", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := os.ReadFile(config)
 			if err != nil {
@@ -64,8 +64,8 @@ func ctlServiceCmd() *cobra.Command {
 			if err := ctl.Identity.Sweep(ctx); err != nil {
 				return err
 			}
-			// a changed factory template of user is only announced
-			if err := ctl.Policy.CheckFactory(ctx); err != nil {
+			// a changed managed template of user is only announced
+			if err := ctl.Policy.CheckTemplate(ctx); err != nil {
 				return err
 			}
 			// requests a previous run left between its audit intent and
@@ -77,7 +77,7 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			go ctl.SettleOpen(ctx, head, 2*time.Second)
 			if promote {
-				// the records are under the next key: the daemon makes it
+				// the records are under the next key: the host agent makes it
 				// current and restarts this service; a failure is retried at
 				// the next start (the service runs on the next key meanwhile)
 				go func() {
@@ -124,6 +124,6 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			return nil
 		}}
-	c.Flags().StringVar(&config, "config", ctlserver.ConfigPath, "CTL service configuration")
+	c.Flags().StringVar(&config, "config", ctlserver.ConfigPath, "control service configuration")
 	return c
 }

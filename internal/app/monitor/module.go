@@ -1,7 +1,7 @@
 // Package monitor is the read-only watch over the managed root: it lists
 // what lives there (registered vs unregistered), discovers external path
 // dependencies and reports each scan's findings to the control plane
-// (event fs.scanned; control/app/monitor keeps them), and runs post-deploy
+// (event monitor.scanned; control/app/monitor keeps them), and runs post-deploy
 // health checks. It reports only: none of its
 // ports can change the host (archtest forbids Backend, Files, Accounts).
 package monitor
@@ -36,7 +36,7 @@ var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
 	Requires: []module.Name{"service.registry", "notify.notifier"},
-	Emits:    []string{"fs"},
+	Emits:    []string{"monitor"},
 }
 
 // Repo is what the module persists: items and scans.

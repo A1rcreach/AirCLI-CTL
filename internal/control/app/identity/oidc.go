@@ -19,7 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// OIDC is the provider setting: the issuer URL the CTL service is
+// OIDC is the provider setting: the issuer URL the control service is
 // reached at ("" = the provider is off).
 type OIDC struct {
 	Issuer string
@@ -29,7 +29,7 @@ var endpoints = oidc.Endpoints{Authorize: api.OIDCPathAuthorize, Token: api.OIDC
 
 // oidcOps is the OIDC provider: discovery and JWKS (public), the
 // authorization code with PKCE (an account consents through the
-// console), the token endpoint (CTL service only), client registration
+// console), the token endpoint (control service only), client registration
 // and signing key rotation (admin).
 func (m *Module) oidcOps() []module.OpDef {
 	named := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
@@ -42,17 +42,17 @@ func (m *Module) oidcOps() []module.OpDef {
 		}
 		return policy.Resource{Kind: policy.System, Name: "oidc-client:" + n}, nil
 	}
-	local, click, hold := module.Write, api.ConfirmClick, api.ConfirmHold
+	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpIdentityOIDCDiscovery, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcDiscovery},
-		{Op: api.OpIdentityOIDCJWKS, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcJWKS},
-		{Op: api.OpIdentityOIDCAuthorize, Class: policy.Self, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcAuthorize},
-		{Op: api.OpIdentityOIDCToken, Class: policy.Entry, Effect: local, Confirm: click, Resource: module.NoResource, Handler: m.oidcToken},
+		{Op: api.OpIdentityOIDCDiscovery, Class: policy.Anonymous, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcDiscovery},
+		{Op: api.OpIdentityOIDCJWKS, Class: policy.Anonymous, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcJWKS},
+		{Op: api.OpIdentityOIDCAuthorize, Class: policy.Self, Effect: local, Confirm: standard, Resource: module.NoResource, Handler: m.oidcAuthorize},
+		{Op: api.OpIdentityOIDCToken, Class: policy.Anonymous, Effect: local, Confirm: standard, Resource: module.NoResource, Handler: m.oidcToken},
 		{Op: api.OpIdentityOIDCClientList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.oidcClientList},
-		{Op: api.OpIdentityOIDCClientCreate, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.oidcClientCreate},
-		{Op: api.OpIdentityOIDCClientDelete, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.oidcClientDelete},
+		{Op: api.OpIdentityOIDCClientCreate, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.oidcClientCreate},
+		{Op: api.OpIdentityOIDCClientDelete, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.oidcClientDelete},
 		{Op: api.OpIdentityOIDCKeyList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.oidcKeyList},
-		{Op: api.OpIdentityOIDCKeyRotate, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: module.SystemResource, Handler: m.oidcKeyRotate},
+		{Op: api.OpIdentityOIDCKeyRotate, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: module.SystemResource, Handler: m.oidcKeyRotate},
 	}
 }
 
@@ -298,7 +298,7 @@ func (m *Module) oidcAuthorize(c *module.Call) (any, error) {
 }
 
 // oidcError is a token endpoint refusal; its message starts with the
-// RFC 6749 error code the CTL service reports.
+// RFC 6749 error code the control service reports.
 func oidcError(code string) error { return fault.New(fault.Denied, "%s", code) }
 
 // client authenticates a client at the token endpoint.
@@ -314,7 +314,7 @@ func (m *Module) client(ctx context.Context, id, secret string) (port.OIDCClient
 	return cl, nil
 }
 
-// oidcToken redeems a code or client credentials. Only the CTL service
+// oidcToken redeems a code or client credentials. Only the control service
 // calls it (it is the HTTP token endpoint).
 func (m *Module) oidcToken(c *module.Call) (any, error) {
 	if err := m.oidcEnabled(); err != nil {

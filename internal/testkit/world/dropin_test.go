@@ -89,7 +89,7 @@ func TestPlanDropInFloor(t *testing.T) {
 		"exec-reload": dropInStep(w, "planweb.service", goodDropIn+"ExecReload=/bin/kill -HUP $MAINPID\n"),
 	} {
 		err := w.Daemon(api.OpPlanApply, unitPlan("ctl:floor-"+name, s), nil)
-		if Code(err) != api.CodeUnsafe {
+		if Code(err) != api.CodeSafetyCheck {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

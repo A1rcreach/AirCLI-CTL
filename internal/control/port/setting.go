@@ -16,9 +16,9 @@ type UserSetting struct {
 	UpdatedAt int64
 }
 
-// SettingPolicy is an administrator's constraint on a user item: a locked
+// SettingLock is an administrator's constraint on a user item: a locked
 // value, a floor, or both.
-type SettingPolicy struct {
+type SettingLock struct {
 	Key       string
 	Lock      *string // canonical JSON
 	Floor     *int64
@@ -41,9 +41,9 @@ type SettingRepo interface {
 	// BumpSettingsRevision counts one change of an account's values and
 	// returns the new revision (fault.NotFound: no such account).
 	BumpSettingsRevision(account string) (int64, error)
-	ListSettingPolicies() ([]SettingPolicy, error)
+	ListSettingPolicies() ([]SettingLock, error)
 	// PutSettingPolicy creates or replaces a policy.
-	PutSettingPolicy(p SettingPolicy) error
+	PutSettingPolicy(p SettingLock) error
 	// DeleteSettingPolicy deletes a policy (false: there was none).
 	DeleteSettingPolicy(key string) (bool, error)
 }

@@ -58,7 +58,7 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 }
 
 // info builds the API view of a record with its live state (ok false: the
-// daemon could not be asked).
+// host agent could not be asked).
 func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
@@ -76,7 +76,7 @@ func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root s
 	}
 	switch {
 	case !ok:
-		si.Phase, si.Reason = "unknown", "the daemon could not be asked"
+		si.Phase, si.Reason = "unknown", "the host agent could not be asked"
 	case o.Error != "":
 		si.Phase, si.Reason = "unknown", o.Error
 	default:
@@ -302,7 +302,7 @@ func (m *Module) unit(c *module.Call) (any, error) {
 }
 
 // builtinList is the overview of the built-in services' units: the list
-// is business data; the daemon reports the units' state.
+// is business data; the host agent reports the units' state.
 func (m *Module) builtinList(c *module.Call) (any, error) {
 	res := api.BuiltinListResult{Services: []api.BuiltinService{}}
 	h, err := m.Machine.Host(c.Ctx)

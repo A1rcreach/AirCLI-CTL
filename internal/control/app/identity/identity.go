@@ -71,7 +71,7 @@ type Module struct {
 	Inbox     Inbox
 	Roles     Roles
 	Sessions  Sessions
-	// ServiceUID is the CTL service's own host uid (never bound).
+	// ServiceUID is the control service's own host uid (never bound).
 	ServiceUID uint32
 	OIDC       OIDC
 	// Sealer seals the OIDC signing keys and the TOTP secrets under the
@@ -108,7 +108,7 @@ var loginRefused = fault.New(fault.Denied, "sign-in refused: wrong user name, pa
 // Channels an entry names on the callers it resolves.
 const (
 	ViaCLI    = "cli"        // ctl.sock
-	ViaRemote = "cli-remote" // the remote CLI listener
+	ViaRemote = "remote-cli" // the remote CLI listener
 	ViaWeb    = "web"        // the web console (or "web:plugin:<id>")
 )
 
@@ -332,19 +332,19 @@ func (m *Module) Ops() []module.OpDef {
 	local := module.Write
 	ops := []module.OpDef{
 		{Op: api.OpIdentityWhoami, Class: policy.Self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
-		{Op: api.OpIdentityLogin, Class: policy.Entry, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.login},
-		{Op: api.OpIdentityLogout, Class: policy.Entry, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
-		{Op: api.OpIdentityPasswd, Class: policy.SelfOrAdmin, Effect: local, Confirm: api.ConfirmClick, Resource: user, Handler: m.passwd},
+		{Op: api.OpIdentityLogin, Class: policy.Anonymous, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.login},
+		{Op: api.OpIdentityLogout, Class: policy.Anonymous, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.logout},
+		{Op: api.OpIdentityPasswd, Class: policy.OwnerOrAdmin, Effect: local, Confirm: api.ConfirmStandard, Resource: user, Handler: m.passwd},
 		// begin/confirm act only on the caller's own account
-		{Op: api.OpIdentityTOTPBegin, Class: policy.Self, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
-		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
-		{Op: api.OpIdentityTOTPDisable, Class: policy.SelfOrAdmin, Effect: local, Confirm: api.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
+		{Op: api.OpIdentityTOTPBegin, Class: policy.Self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.totpBegin},
+		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.totpConfirm},
+		{Op: api.OpIdentityTOTPDisable, Class: policy.OwnerOrAdmin, Effect: local, Confirm: api.ConfirmStandard, Resource: totpUser, Handler: m.totpDisable},
 	}
 	return append(append(append(ops, m.accountOps()...), m.oidcOps()...), m.sessionOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {
-	r := api.WhoamiResult{UID: c.Caller.UID, User: c.Caller.User, Roles: c.Caller.Roles, Host: c.Caller.Host,
+	r := api.WhoamiResult{UID: c.Caller.UID, Account: c.Caller.User, Roles: c.Caller.Roles, Host: c.Caller.Host,
 		Delegate: c.Caller.Delegate, Via: c.Caller.Via}
 	r.Unread = m.Inbox.Unread(c.Ctx, c.Caller, c.Caller.Subject().Admin())
 	return r, nil

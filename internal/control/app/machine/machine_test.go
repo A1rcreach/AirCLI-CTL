@@ -87,7 +87,7 @@ func (f *finisher) Finish(_ context.Context, id string, data []byte) error {
 }
 
 // Settle applies the pending change of a committed plan, drops the one of
-// a rolled-back plan and of a plan that never reached the daemon, and a
+// a rolled-back plan and of a plan that never reached the host agent, and a
 // second (and third) run changes nothing: no change applied twice, no
 // second audit result.
 func TestSettlePendingIdempotent(t *testing.T) {

@@ -16,10 +16,10 @@ import (
 // writeInputs are the flags a write command needs before it gets to
 // its question (its own checks of missing input come first).
 var writeInputs = map[string][]string{
-	"cert acme": {"--domain", "a.example.org"}, "cert remote issue": {"--csr", "/dev/null"},
-	"identity oidc key rotate": {"--alg", "EdDSA"}, "policy role reset": {"--expect-version", "1"},
-	"policy role rollback": {"--expect-version", "1", "--to", "1"},
-	"cert link revoke":     {"--serial", "ab", "--reason", "x"}, "cert remote revoke": {"--reason", "x"},
+	"cert acme": {"--domain", "a.example.org"}, "cert remote-cli issue": {"--csr", "/dev/null"},
+	"identity oidc key rotate": {"--alg", "EdDSA"}, "access role reset": {"--expect-version", "1"},
+	"access role rollback": {"--expect-version", "1", "--to", "1"},
+	"cert channel revoke":  {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
 	"service register": {"--unit", "x.service"},
 	"service adopt":    {"--container", "x"},
@@ -35,13 +35,13 @@ var noQuestion = map[string]bool{"identity login": true, "identity logout": true
 // question (to ask about it): without a daemon they stop at that read,
 // before anything is written.
 var readsFirst = map[string]bool{"identity account role add": true, "identity account role remove": true, "identity passwd": true, "identity totp disable": true,
-	"service set-desired": true, "service uninstall": true,
+	"service desired-state set": true, "service uninstall": true,
 	// the previewed writes ask for the change with dry_run first and show it
-	"policy role reset": true, "policy role rollback": true, "service adopt": true}
+	"access role reset": true, "access role rollback": true, "service adopt": true}
 
 // fileInputs are the commands that read their input from files before
 // the question; the test leaves their file checks to their own tests.
-var fileInputs = map[string]bool{"cert import": true, "policy role edit": true, "service update": true}
+var fileInputs = map[string]bool{"cert import": true, "access role edit": true, "service update": true}
 
 // TestEveryWriteOpPromptsYN: every command of a write operation asks
 // [y/N] before it sends anything, on this host and with --remote alike
@@ -115,7 +115,7 @@ func commandPaths(t *testing.T) [][]string {
 				walk(k, p)
 				continue
 			}
-			if _, ok := api.Ops[opOf(p)]; ok && strings.Join(p, " ") != "cert remote request" {
+			if _, ok := api.Ops[opOf(p)]; ok && strings.Join(p, " ") != "cert remote-cli request" {
 				paths = append(paths, p)
 			}
 		}

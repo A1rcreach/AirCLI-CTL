@@ -155,7 +155,7 @@ func TestExtLogsClear(t *testing.T) {
 		t.Fatal("not done")
 	}
 	b2, _, _ := serveEngine(t, fakedocker.Options{RootDir: "relative"})
-	if _, err := b2.ExtAct(ctx, &web, extLogsClear, nil); !errors.Is(err, fault.Unsafe) {
+	if _, err := b2.ExtAct(ctx, &web, extLogsClear, nil); !errors.Is(err, fault.SafetyCheck) {
 		t.Fatalf("log elsewhere: %v", err)
 	}
 }
@@ -300,7 +300,7 @@ func TestExtCreate(t *testing.T) {
 	}
 	web := spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: "web"}}
 	u, _ := json.Marshal(createUndo{Name: "web", Service: "web"})
-	if err := b.ExtUndo(ctx, &web, extCreate, u); !errors.Is(err, fault.Unsafe) || stateOf(e, "web") != "running" {
+	if err := b.ExtUndo(ctx, &web, extCreate, u); !errors.Is(err, fault.SafetyCheck) || stateOf(e, "web") != "running" {
 		t.Fatalf("foreign container: %v", err)
 	}
 }

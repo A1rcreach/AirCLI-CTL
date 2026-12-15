@@ -1,4 +1,4 @@
-// Package audit is the CTL service's audit chain: every request gets an
+// Package audit is the control service's audit chain: every request gets an
 // intent record before anything happens and a result record after;
 // each record chains the hash of the one before it.
 package audit
@@ -17,13 +17,13 @@ const (
 
 // Record is one audit record. An intent carries what was asked and the
 // authorization decision; its result carries the outcome, the error code
-// and the daemon's exec_log seq when the request reached the machine.
+// and the host agent's exec_log seq when the request reached the machine.
 type Record struct {
 	Seq       int64  `json:"seq"`
 	TS        int64  `json:"ts"`
 	Phase     string `json:"phase"`
 	RequestID string `json:"request_id"`
-	User      string `json:"user"`
+	Account   string `json:"account"`
 	Via       string `json:"via"`
 	Op        string `json:"op"`
 	// Target is the resource the request was about (policy
@@ -32,7 +32,7 @@ type Record struct {
 	Request  string `json:"request_sha256"`
 	Decision string `json:"decision"` // allow|deny|invalid (intent)
 	Rule     string `json:"rule"`
-	Reason   string `json:"reason"`
+	Detail   string `json:"detail"` // the reason in English, with the error message of a failure
 	// ReasonCode, Roles and AuthzRevision say what an intent was decided
 	// on: the reason as a fixed word, the role versions held and the
 	// authorization revision.

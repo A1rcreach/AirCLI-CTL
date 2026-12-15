@@ -7,8 +7,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
-// registryDDL is the services table of the daemon's registrations (it
-// replaces the contract table in the schema when the daemon's service
+// registryDDL is the services table of the host agent's registrations (it
+// replaces the contract table in the schema when the host agent's service
 // module goes).
 const registryDDL = `CREATE TABLE services(
   name TEXT PRIMARY KEY,

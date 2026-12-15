@@ -16,14 +16,14 @@ func (k Kind) Error() string { return string(k) }
 
 // The kinds.
 const (
-	Invalid     Kind = "invalid input"
-	Unsafe      Kind = "unsafe"
-	Denied      Kind = "denied"
-	NotFound    Kind = "not found"
-	Conflict    Kind = "conflict"
-	Unsupported Kind = "not supported"
-	Unit        Kind = "unit failed"
-	Exec        Kind = "command failed"
+	Invalid       Kind = "invalid input"
+	SafetyCheck   Kind = "safety check failed"
+	Denied        Kind = "denied"
+	NotFound      Kind = "not found"
+	Conflict      Kind = "conflict"
+	Unsupported   Kind = "not supported"
+	ServiceFailed Kind = "service failed"
+	CommandFailed Kind = "command failed"
 	// Internal is a fault of airctl itself (a recovered panic): never the
 	// caller's doing.
 	Internal Kind = "internal error"
@@ -31,7 +31,7 @@ const (
 
 // Kinds lists every kind, most specific first (KindOf reports the first
 // match).
-var Kinds = []Kind{Unsafe, Invalid, Denied, NotFound, Conflict, Unsupported, Unit, Exec, Internal}
+var Kinds = []Kind{SafetyCheck, Invalid, Denied, NotFound, Conflict, Unsupported, ServiceFailed, CommandFailed, Internal}
 
 type kinded struct {
 	kind Kind

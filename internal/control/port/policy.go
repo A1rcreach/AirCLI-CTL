@@ -24,11 +24,11 @@ type PolicyRepo interface {
 	// Current returns the version in effect of each named role that has
 	// one (admin has none).
 	Current(roles []string) ([]policy.Version, error)
-	// FactoryNotice is the notice of user's factory template (a fresh
-	// database holds its own template's, adopted); PutFactoryNotice
+	// TemplateNotice is the notice of user's managed template (a fresh
+	// database holds its own template's, adopted); PutTemplateNotice
 	// replaces it.
-	FactoryNotice() (policy.FactoryNotice, error)
-	PutFactoryNotice(n policy.FactoryNotice) error
+	TemplateNotice() (policy.TemplateNotice, error)
+	PutTemplateNotice(n policy.TemplateNotice) error
 	// AuthzRevision is the authorization revision: it only grows, and
 	// ctl.db triggers bump it in the transaction of every change to what
 	// an account may do (a role created or deleted, a version published,

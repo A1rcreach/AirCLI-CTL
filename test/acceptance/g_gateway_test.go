@@ -16,18 +16,18 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
-// The gateway of the acceptance config: the CTL service's child. The
+// The gateway of the acceptance config: the control service's child. The
 // program is airctl-fakecaddy (no Caddy in the harness) installed
-// root-owned as the CTL service's gateway.program; admin install wrote
+// root-owned as the control service's gateway.program; admin install wrote
 // the two socket units (web.gateway_listen: fakecaddy.HTTPAddr and
 // fakecaddy.TLSAddr) and the CTL unit's drop-in that passes them, so the
-// real systemd binds the public listeners and the CTL service hands them
+// real systemd binds the public listeners and the control service hands them
 // to every generation it starts (confined by Landlock through airctl
 // sandbox-exec). Each generation has its own directory under gwDir: its
-// startup file and its management socket, which the CTL service drives
+// startup file and its management socket, which the control service drives
 // exactly as it would drive Caddy's (POST /adapt, POST /load, GET
-// /config/). The placement root is in the CTL service's runtime
-// directory. The console route reaches the CTL service's own HTTP
+// /config/). The placement root is in the control service's runtime
+// directory. The console route reaches the control service's own HTTP
 // listener (ctlHTTPAddr).
 const (
 	gwDir    = "/run/airctl-ctl/gateway"
@@ -36,7 +36,7 @@ const (
 	gwProgram = "/usr/local/libexec/airctl-acc/caddy"
 )
 
-// gwRunningStatus is gateway status ("" phase while the CTL service does
+// gwRunningStatus is gateway status ("" phase while the control service does
 // not answer).
 func gwRunningStatus() api.GatewayStatusResult {
 	var st api.GatewayStatusResult
@@ -116,8 +116,8 @@ func procField(pid int, field string) string {
 }
 
 // G-CHILD: admin install wrote the gateway's socket units and the CTL
-// unit's drop-in; the gateway runs as the CTL service's child, under the
-// CTL service's account, with no_new_privs and Landlock, from its
+// unit's drop-in; the gateway runs as the control service's child, under the
+// control service's account, with no_new_privs and Landlock, from its
 // generation's startup file (the management socket 0600), and serves the
 // public listeners systemd binds.
 func TestG_GatewayIsTheCTLServiceChild(t *testing.T) {
@@ -141,11 +141,11 @@ func TestG_GatewayIsTheCTLServiceChild(t *testing.T) {
 	}
 	ctl := mainPID(t, ctlServiceUnit)
 	if pp := procField(st.PID, "PPid"); pp != strconv.Itoa(int(ctl)) {
-		t.Fatalf("the gateway %d has parent %s, the CTL service is %d", st.PID, pp, ctl)
+		t.Fatalf("the gateway %d has parent %s, the control service is %d", st.PID, pp, ctl)
 	}
 	uid := strings.TrimSpace(must("id", "-u", linkUser))
 	if f := strings.Fields(procField(st.PID, "Uid")); len(f) == 0 || f[0] != uid {
-		t.Fatalf("the gateway runs as uid %v, the CTL service's account is %s", f, uid)
+		t.Fatalf("the gateway runs as uid %v, the control service's account is %s", f, uid)
 	}
 	if nnp := procField(st.PID, "NoNewPrivs"); nnp != "1" {
 		t.Fatalf("the gateway's NoNewPrivs is %q", nnp)
@@ -171,7 +171,7 @@ func TestG_GatewayApplyLoadsThroughCaddyAdmin(t *testing.T) {
 	// Caddy refuses the load: apply fails and the gateway runs what last
 	// passed again
 	ok(t, "adm1", "gateway", "site", "set", "acc", "--host", "acc.example.org", "--host", fakecaddy.LoadRefusedHost, "--route", "/=console", "--yes")
-	deny(t, api.CodeUnit, "adm1", "gateway", "apply", "--yes")
+	deny(t, api.CodeServiceFailed, "adm1", "gateway", "apply", "--yes")
 	if caddyConf(t) != conf {
 		t.Fatal("the gateway does not run what last passed after a failed load")
 	}

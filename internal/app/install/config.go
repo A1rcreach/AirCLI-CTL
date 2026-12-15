@@ -16,10 +16,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// ConfigPath is the daemon configuration (root:root, sealed).
+// ConfigPath is the host agent configuration (root:root, sealed).
 const ConfigPath = "/etc/airctl/config.json"
 
-// Config is the daemon configuration.
+// Config is the host agent configuration.
 type Config struct {
 	Root       string `json:"root"`
 	OpsUser    string `json:"ops_user"`
@@ -31,15 +31,15 @@ type Config struct {
 	SshUnit    string `json:"ssh_unit"`
 	AptGet     string `json:"apt_get"`
 	Socket     string `json:"socket"`
-	// Log configures the daemon's structured log (JSON on stderr, which
+	// Log configures the host agent's structured log (JSON on stderr, which
 	// journald stores with the unit's fields).
 	Log LogConfig `json:"log"`
-	// Web enables the web console: the CTL service may present delegation
+	// Web enables the web console: the control service may present delegation
 	// tokens (absent: no connection may act for another user).
 	Web *WebConfig `json:"web,omitempty"`
-	// RemoteCLI is the remote CLI entry's credential, which the daemon
+	// RemoteCLI is the remote CLI entry's credential, which the host agent
 	// keeps and rotates (absent: no remote CLI entry). The entry itself
-	// (listener, sessions) is the CTL service's.
+	// (listener, sessions) is the control service's.
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
 	// Placement configures system.cert.place (absent: unsupported).
 	Placement *PlacementConfig `json:"placement,omitempty"`
@@ -60,7 +60,7 @@ type RuntimesConfig struct {
 	Kube   KubeRuntimeConfig   `json:"kube"`
 }
 
-// KubeRuntimeConfig is how the daemon reaches its Kubernetes cluster:
+// KubeRuntimeConfig is how the host agent reaches its Kubernetes cluster:
 // the administrator's kubeconfig ("" = the first of the distributions'
 // places that exists: k3s, RKE2, k0s, MicroK8s, kubeadm), the namespaces
 // whose workloads can be services (empty = all but kube-system,
@@ -78,44 +78,44 @@ type DockerRuntimeConfig struct {
 	Socket string `json:"socket"`
 }
 
-// RemoteCLIConfig is the remote CLI section of the daemon: the entry's
+// RemoteCLIConfig is the remote CLI section of the host agent: the entry's
 // server bundle the link CA issues (certificate named api.RemoteServerName,
-// its key, the CA certificate; root:<CTL service group> 0640) while remote
-// hosts present certificates the link CA signed (cert.remote.issue). The
-// daemon renews it and reports its generation (system.config.show).
+// its key, the CA certificate; root:<control service group> 0640) while remote
+// hosts present certificates the link CA signed (cert.remote_cli.issue). The
+// host agent renews it and reports its generation (system.config.show).
 type RemoteCLIConfig struct {
 	CertFile string `json:"cert_file"`
 }
 
 // PlacementConfig is the placement section (system.cert.place): Root is
 // the one directory certificates are placed under, /run/<dir>/<name>
-// (tmpfs; its parent is the CTL service's runtime directory, not the
-// daemon's to make). The placed files belong to the CTL service's account
+// (tmpfs; its parent is the control service's runtime directory, not the
+// host agent's to make). The placed files belong to the control service's account
 // (web.delegate_user; the directory 0700, the files 0600): its gateway
 // child reads them.
 type PlacementConfig struct {
 	Root string `json:"root"`
 }
 
-// WebConfig is the web section: the CTL service's account, the session
+// WebConfig is the web section: the control service's account, the session
 // lifetime and the read-only switch. Every field but ctl_unit (default
 // DefaultCTLUnit) is required when the section is present. Any enabled account of the account store with a
 // password may sign in on the web; root is not an account.
 type WebConfig struct {
-	// DelegateUser is the account the CTL service runs as: the daemon
-	// takes its link connections as the CTL service (the session
-	// lifetime, the web's read-only mode and the OIDC issuer are the CTL
+	// DelegateUser is the account the control service runs as: the host agent
+	// takes its link connections as the control service (the session
+	// lifetime, the web's read-only mode and the OIDC issuer are the control
 	// service's own configuration).
 	DelegateUser string `json:"delegate_user"`
-	// Link is how the CTL service reaches the daemon.
+	// Link is how the control service reaches the host agent.
 	Link LinkConfig `json:"link"`
-	// CTLUnit is the systemd unit the CTL service runs as (system ctl
+	// CTLUnit is the systemd unit the control service runs as (system ctl
 	// restart restarts it); default DefaultCTLUnit.
 	CTLUnit string `json:"ctl_unit"`
-	// GatewayListen is where the CTL service's gateway child listens
+	// GatewayListen is where the control service's gateway child listens
 	// (absent: no gateway): admin install writes a socket unit for each
-	// address, which the CTL service's unit requires; systemd binds them
-	// and the CTL service hands them to its child.
+	// address, which the control service's unit requires; systemd binds them
+	// and the control service hands them to its child.
 	GatewayListen *GatewayListen `json:"gateway_listen,omitempty"`
 }
 
@@ -128,21 +128,21 @@ type GatewayListen struct {
 
 // Link modes and trust strategies.
 const (
-	// LinkUnix (default): the CTL service dials api.sock; SO_PEERCRED
+	// LinkUnix (default): the control service dials api.sock; SO_PEERCRED
 	// identifies its account.
 	LinkUnix = "unix"
-	// LinkTCP (alternative): the daemon also listens on TCP, on any
-	// address, and admits a connection by its TLS handshake: the daemon's
-	// link CA issues the CTL service a client certificate (the bundle at
+	// LinkTCP (alternative): the host agent also listens on TCP, on any
+	// address, and admits a connection by its TLS handshake: the host agent's
+	// link CA issues the control service a client certificate (the bundle at
 	// cert_file).
 	LinkTCP = "tcp"
 )
 
-// LinkConfig is the CTL service → daemon link. The mode has no default.
+// LinkConfig is the control service → daemon link. The mode has no default.
 type LinkConfig struct {
 	Mode   string `json:"mode"`
 	Listen string `json:"listen,omitempty"`
-	// CertFile is where the link CA writes the CTL service's bundle (mode
+	// CertFile is where the link CA writes the control service's bundle (mode
 	// tcp; under /etc/airctl).
 	CertFile string `json:"cert_file,omitempty"`
 }
@@ -156,7 +156,7 @@ type LogConfig struct {
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// DefaultCTLUnit is the CTL service's default unit name (the daemon's
+// DefaultCTLUnit is the control service's default unit name (the host agent's
 // own are fixed: SocketUnit, ServiceUnit).
 const DefaultCTLUnit = "airctl.service"
 
@@ -200,7 +200,7 @@ func (c Config) Validate() error {
 	if w := c.Web; w != nil {
 		bad("web.delegate_user", validate.UserName(w.DelegateUser, "web.delegate_user"))
 		if w.DelegateUser == "root" || w.DelegateUser == c.OpsUser {
-			bad("web.delegate_user", fmt.Errorf("the CTL service needs its own account (not root or the ops user)"))
+			bad("web.delegate_user", fmt.Errorf("the control service needs its own account (not root or the ops user)"))
 		}
 		if l := w.GatewayListen; l != nil {
 			bad("web.gateway_listen.http", validate.HostPort(l.HTTP))
@@ -235,7 +235,7 @@ func (c Config) Validate() error {
 			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", EtcDir))
 		}
 		if c.Web == nil {
-			bad("remote_cli", fmt.Errorf("the remote CLI entry is the CTL service's: it needs the web section"))
+			bad("remote_cli", fmt.Errorf("the remote CLI entry is the control service's: it needs the web section"))
 		}
 	}
 	if p := c.Placement; p != nil {
@@ -244,7 +244,7 @@ func (c Config) Validate() error {
 			bad("placement.root", fmt.Errorf("%q must be /run/<directory>/<name> (tmpfs, its parent made by the unit that reads it)", p.Root))
 		}
 		if c.Web == nil {
-			bad("placement", fmt.Errorf("the placed files are the CTL service's gateway's: it needs the web section"))
+			bad("placement", fmt.Errorf("the placed files are the control service's gateway's: it needs the web section"))
 		}
 	}
 	seen := map[string]bool{}

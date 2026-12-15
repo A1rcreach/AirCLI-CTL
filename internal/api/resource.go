@@ -11,17 +11,21 @@ type ResourceKind string
 
 // Resource kinds.
 const (
-	ResourceNone         ResourceKind = "none"
-	ResourceSystem       ResourceKind = "system"
-	ResourceService      ResourceKind = "service"
-	ResourceUser         ResourceKind = "user"
-	ResourceGroup        ResourceKind = "group"
-	ResourceSSHKey       ResourceKind = "sshkey"
-	ResourceNotification ResourceKind = "notification"
-	ResourceSecret       ResourceKind = "secret"
-	ResourceAccount      ResourceKind = "account"
-	ResourceSetting      ResourceKind = "setting"
-	ResourceSession      ResourceKind = "session"
+	ResourceNone          ResourceKind = "none"
+	ResourceSystem        ResourceKind = "system"
+	ResourceService       ResourceKind = "service"
+	ResourceHostUser      ResourceKind = "host_user"
+	ResourceGroup         ResourceKind = "group"
+	ResourceSSHKey        ResourceKind = "sshkey"
+	ResourceNotification  ResourceKind = "notification"
+	ResourceSecret        ResourceKind = "secret"
+	ResourceAccount       ResourceKind = "account"
+	ResourceSetting       ResourceKind = "setting"
+	ResourceSession       ResourceKind = "session"
+	ResourceSite          ResourceKind = "site"            // a gateway site, by name
+	ResourceCert          ResourceKind = "cert"            // a site certificate, by name
+	ResourceChannelCert   ResourceKind = "channel_cert"    // an internal channel certificate, by link
+	ResourceRemoteCLICert ResourceKind = "remote_cli_cert" // a remote CLI certificate, by remote host
 )
 
 // Target is what an operation acts on: the kind of resource and the

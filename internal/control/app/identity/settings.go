@@ -17,7 +17,7 @@ const (
 // login lockout and the OIDC key grace.
 func (m *Module) Settings() ds.Set {
 	return ds.Set{Owner: "identity", Items: []ds.Desc{
-		{Key: "identity.columns", Scope: ds.User, Kind: ds.List, Values: []string{"name", "roles", "host", "totp", "disabled", "locked_until", "created_at"}, MaxItems: 7,
+		{Key: "identity.columns", Scope: ds.Account, Kind: ds.List, Values: []string{"name", "roles", "host", "totp", "disabled", "locked_until", "created_at"}, MaxItems: 7,
 			Default: `["name","roles","host","totp","disabled","locked_until","created_at"]`, Category: ds.Lists, Order: 80},
 		// fewer than 3 failures locks out a mistyping owner, more than 20
 		// leaves guessing too cheap; a lock under a minute does not slow a

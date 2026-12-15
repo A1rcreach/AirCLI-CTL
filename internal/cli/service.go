@@ -287,12 +287,12 @@ func (e *env) serviceShow() *cobra.Command {
 		}}
 }
 
-// setDesired: `service set-desired NAME [flags]`. Only the given flags
+// setDesired: `service desired-state set NAME [flags]`. Only the given flags
 // change; the rest is read from the current record first.
 func (e *env) setDesired() *cobra.Command {
 	var state, policy string
 	var enabled bool
-	c := e.yesFlag(&cobra.Command{Use: "set-desired NAME", Short: "set the desired state reconcile converges to", Args: cobra.ExactArgs(1),
+	c := e.yesFlag(&cobra.Command{Use: "set NAME", Short: "set the desired state reconcile converges to", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			var si api.ServiceInfo
 			asJSON := e.json
@@ -316,7 +316,7 @@ func (e *env) setDesired() *cobra.Command {
 			if f.Changed("policy") {
 				d.Policy = policy
 			}
-			return e.write(api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: a[0], Desired: d}, fmt.Sprintf("set desired state of %s?", a[0]))
+			return e.write(api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: a[0], Desired: d}, fmt.Sprintf("set desired state of %s?", a[0]))
 		}})
 	f := c.Flags()
 	f.StringVar(&state, "state", "", "running|stopped")
@@ -513,25 +513,25 @@ func (e *env) serviceCmd() *cobra.Command {
 	rf.StringVar(&rp.Note, "note", "", "note")
 
 	var ra api.ApproveRunAsParams
-	raApprove := e.yesFlag(&cobra.Command{Use: "approve NAME", Short: "approve the contract's run-as identity (admin)", Args: cobra.ExactArgs(1),
+	raGrant := e.yesFlag(&cobra.Command{Use: "grant NAME", Short: "grant the contract's run-as identity (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ra
 			req.Name = a[0]
-			return e.write(api.OpServiceRunAsApprove, req, fmt.Sprintf("approve %s to run as %s:%s?", a[0], ra.User, ra.Group))
+			return e.write(api.OpServiceRunAsGrant, req, fmt.Sprintf("grant %s to run as %s:%s?", a[0], ra.User, ra.Group))
 		}})
-	raApprove.Flags().StringVar(&ra.User, "user", "", "run-as user (must be the contract's)")
-	raApprove.Flags().StringVar(&ra.Group, "group", "", "run-as group (must be the contract's)")
-	raApprove.Flags().StringVar(&ra.Reason, "reason", "", "reason")
+	raGrant.Flags().StringVar(&ra.User, "user", "", "run-as user (must be the contract's)")
+	raGrant.Flags().StringVar(&ra.Group, "group", "", "run-as group (must be the contract's)")
+	raGrant.Flags().StringVar(&ra.Reason, "reason", "", "reason")
 	var sb api.ApproveSandboxParams
-	sbApprove := e.yesFlag(&cobra.Command{Use: "approve NAME", Short: "approve the contract's relaxed hardening (admin)", Args: cobra.ExactArgs(1),
+	sbGrant := e.yesFlag(&cobra.Command{Use: "grant NAME", Short: "grant the contract's relaxed hardening (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := sb
 			req.Name = a[0]
-			return e.write(api.OpServiceSandboxApprove, req, fmt.Sprintf("approve relaxed hardening for %s?", a[0]))
+			return e.write(api.OpServiceSandboxGrant, req, fmt.Sprintf("grant relaxed hardening for %s?", a[0]))
 		}})
-	sbApprove.Flags().StringVar(&sb.Reason, "reason", "", "reason")
+	sbGrant.Flags().StringVar(&sb.Reason, "reason", "", "reason")
 
-	builtin := &cobra.Command{Use: "list", Short: "airctl's own services (the CTL service) and the commands that manage them", Args: cobra.NoArgs,
+	builtin := &cobra.Command{Use: "list", Short: "airctl's own services (the control service) and the commands that manage them", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.BuiltinListResult
 			return e.call(api.OpServiceBuiltinList, api.Empty{}, &r, func() {
@@ -559,9 +559,9 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceBackup, "backup", "archive the service directory as the service user", "back up"),
 		adopt,
 		register,
-		e.setDesired(),
-		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),
-		group("sandbox", "sandbox exceptions", sbApprove, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
+		group("desired-state", "the desired state reconcile converges to", e.setDesired()),
+		group("run-as", "run-as exceptions", raGrant, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),
+		group("sandbox", "sandbox exceptions", sbGrant, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
 	)
 }
 

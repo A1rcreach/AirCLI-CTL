@@ -1,4 +1,4 @@
-// Package sandbox confines a program the CTL service runs as its child
+// Package sandbox confines a program the control service runs as its child
 // (the gateway program): a Policy says only what the program needs —
 // what it may execute, read and write, and whether it may bind a TCP
 // port — and nothing of how that is enforced. Landlock enforces it now:

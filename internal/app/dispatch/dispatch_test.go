@@ -24,7 +24,7 @@ type fixture struct {
 	fail  bool
 }
 
-// ctlUID is the CTL service's host uid in these tests.
+// ctlUID is the control service's host uid in these tests.
 const ctlUID = 900
 
 // store adapts the test store to the narrow views the dispatcher holds.
@@ -57,11 +57,11 @@ func setup(t *testing.T, uid uint32) *fixture {
 	st := store{f.store, &f.fail}
 	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &hostfake.Clock{}, IDs: &hostfake.IDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	pub, r := access.PublicRead, module.Read
+	pub, r := access.RoleRead, module.Read
 	f.d.defs = map[api.Op]module.OpDef{
 		api.OpIdentityWhoami: {Op: api.OpIdentityWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			f.calls++
-			return api.WhoamiResult{UID: c.Subject.UID, User: c.Subject.User}, nil
+			return api.WhoamiResult{UID: c.Subject.UID, Account: c.Subject.User}, nil
 		}},
 		api.OpSystemEvents: {Op: api.OpSystemEvents, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			for i := 1; i <= 3; i++ {
@@ -111,7 +111,7 @@ func session(t *testing.T, f *fixture, uid uint32) *Session {
 	return s
 }
 
-// The daemon knows two callers: local root and the CTL service's link;
+// The host agent knows two callers: local root and the control service's link;
 // any other uid is refused when it connects. Without an acting account
 // both act under their built-in rule.
 func TestBuiltinCallers(t *testing.T) {
@@ -119,7 +119,7 @@ func TestBuiltinCallers(t *testing.T) {
 	if _, err := f.d.Open(context.Background(), access.Peer{UID: 1000, GID: 1000, PID: 42}); api.AsError(err).Code != api.CodeDenied {
 		t.Fatalf("uid 1000 connected: %v", err)
 	}
-	for uid, rule := range map[uint32]string{0: "builtin:local-root", ctlUID: "builtin:ctl-link"} {
+	for uid, rule := range map[uint32]string{0: "builtin/local-root", ctlUID: "builtin/control-service"} {
 		s := session(t, f, uid)
 		if r := f.call(t, s, map[string]any{"id": "1", "op": "audit.exec.verify", "params": map[string]any{}}); !r[0].OK {
 			t.Fatalf("uid %d: %+v", uid, r)

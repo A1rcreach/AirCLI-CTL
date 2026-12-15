@@ -15,13 +15,13 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- insta
 CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
-  CHECK((name = 'admin') = (current_version IS NULL)));               -- 建库插入 admin、user
+  CHECK((name = 'admin') = (current_version IS NULL)));               -- 建库插入 admin、member
 CREATE TABLE policy_role_versions(
   role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
   version INTEGER NOT NULL CHECK(version > 0),
   rules TEXT NOT NULL, digest TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('factory','edit','reset','rollback')),
-  factory_digest TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK(source IN ('managed','edit','reset','rollback')),
+  template_digest TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(role, version));                                          -- 不可变：UPDATE 触发器拒绝
 
@@ -82,7 +82,7 @@ CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NO
 CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL CHECK(category IN ('registered','unregistered','system','ignored')),
+  category TEXT NOT NULL CHECK(category IN ('service','external','system','ignored')),
   service TEXT NOT NULL DEFAULT '',
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
@@ -100,10 +100,10 @@ CREATE TABLE fs_scans(
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warn','error')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),
   subject TEXT NOT NULL,
-  title TEXT NOT NULL, body TEXT NOT NULL,
-  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','user','group')),
+  title TEXT NOT NULL, body TEXT NOT NULL,       -- JSON {key, args}
+  audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','account','role')),
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
@@ -122,7 +122,7 @@ CREATE TABLE notification_deliveries(  -- 非 inbox 通道的投递记录（首�
 
 -- journal / 审计 / 事件 ----------------------------------------------------
 CREATE TABLE operations(id TEXT PRIMARY KEY,
-  idem_key TEXT NOT NULL DEFAULT '',                -- CTL 服务 plan 的幂等键；守护进程自己发起的操作为空
+  idem_key TEXT NOT NULL DEFAULT '',                -- 控制服务 plan 的幂等键；主机代理自己发起的操作为空
   type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL,          -- 敏感 op 只存 Redacted 计划
   undo TEXT NOT NULL DEFAULT '[]',
@@ -132,9 +132,9 @@ CREATE TABLE operations(id TEXT PRIMARY KEY,
 CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';  -- 同一个键只建一个操作（plan.query 按它查）
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, uid INTEGER NOT NULL,
-  pid INTEGER NOT NULL, user TEXT NOT NULL, op TEXT NOT NULL,
+  pid INTEGER NOT NULL, account TEXT NOT NULL, op TEXT NOT NULL,
   request_sha256 TEXT NOT NULL,                     -- 敏感 op：Redacted 请求的摘要
-  decision TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
+  decision TEXT NOT NULL, rule TEXT NOT NULL, reason_code TEXT NOT NULL, detail TEXT NOT NULL,
   outcome TEXT NOT NULL, code TEXT NOT NULL, op_id TEXT NOT NULL,
   request_id TEXT NOT NULL,                         -- 分派器生成的请求 ID（日志、响应同一个）
   delegate TEXT NOT NULL,                           -- 代为执行的委托账号；直连为空
@@ -178,9 +178,9 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
 
-### 1.x CTL 服务自有库 `ctl.db`
+### 1.x 控制服务自有库 `ctl.db`
 
-CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列；`settings_revision` 个人设置修订号）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`policy_factory`（user 出厂模板的提示与决定）、`notifications`（`resolved_at`：提示已结束）、`notification_reads`、`notification_deliveries`、`settings`（系统值，规范 JSON）、`user_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线）、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+控制服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-SAFETY-CHECK`）。打开参数与主机代理库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列；`settings_revision` 个人设置修订号）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`policy_template`（user 预置模板的提示与决定）、`notifications`（`resolved_at`：提示已结束）、`notification_reads`、`notification_deliveries`、`settings`（系统值，规范 JSON）、`user_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线）、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上主机代理的 `exec_log`）、`event_cursor`（从主机代理发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 ## 2. API op 表
 
@@ -188,19 +188,19 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 
 | op | 类别 | W | S | 资源 |
 |---|---|---|---|---|
-| identity.whoami / system.health / system.status / system.events | PublicRead | | | none |
+| identity.whoami / system.health / system.status / system.events | RoleRead | | | none |
 | service.create ★语义变更 | ServiceOp | W | | service（Proposed） |
 | service.update ★ | ServiceOp | W | | service（现有 + Proposed） |
 | service.delete / install / uninstall / start / stop / restart / enable ★ / disable | ServiceOp | W | | service |
-| service.list / show ★ / status / logs | PublicRead（Scope 裁剪） | | | service 或 none |
+| service.list / show ★ / status / logs | RoleRead（Scope 裁剪） | | | service 或 none |
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
 | service.adopt / register | AdminOnly（不可下放） | W | | service |
-| service.run_as.approve / run_as.revoke / sandbox.approve / sandbox.revoke（`control/app/service`） | AdminOnly（不可下放） | W | | service |
-| service.set_desired | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
-| reconcile.plan | PublicRead（只有能 apply 的主体拿到 plan id） | | | none/service |
+| service.run_as.grant / run_as.revoke / sandbox.approve / sandbox.revoke（`control/app/service`） | AdminOnly（不可下放） | W | | service |
+| service.desired_state.set | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
+| reconcile.plan | RoleRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
-| reconcile.status ★ | PublicRead | | | none |
+| reconcile.status ★ | RoleRead | | | none |
 | monitor.items ★ / monitor.findings ★ | AdminOnly | | | none |
 | monitor.scan ★ | AdminOnly | W（只写 monitor_*） | | none |
 | monitor.check ★ | ServiceOp | | | service |
@@ -208,23 +208,23 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 | secret.list ★ / secret.show ★ | AdminOnly | | | secret |
 | secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
 | notify.list ★ / notify.count ★ | Self（admin 另见 admins 受众） | | | none |
-| notify.read ★ / notify.unread ★ / notify.read_all ★ | SelfOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
-| user.* / group.* | AdminOnly（list/show 为 PublicRead） | W | | user/group |
-| sshkey.list | SelfOrAdmin | | | sshkey |
-| sshkey.add / disable / enable / revoke / rotate | SelfOrAdmin | W | | sshkey |
-| sshkey.generate / sshkey.cleanup | AdminOnly | W | | user |
-| sshd.show / sshd.set | PublicRead / AdminOnly | | | system |
+| notify.read ★ / notify.unread ★ / notify.read_all ★ | OwnerOrAdmin（Owner=调用者） | W（只写 notification_reads） | | notification |
+| user.* / group.* | AdminOnly（list/show 为 RoleRead） | W | | user/group |
+| sshkey.list | OwnerOrAdmin | | | sshkey |
+| sshkey.add / disable / enable / revoke / rotate | OwnerOrAdmin | W | | sshkey |
+| sshkey.generate / sshkey.prune | AdminOnly | W | | user |
+| sshd.show / sshd.set | RoleRead / AdminOnly | | | system |
 | apt.install | AdminOnly | W | | system |
 | audit.exec.list / verify / flush | AdminOnly | | | system |
-| policy.show / role.show / role.history / role.create / role.edit / role.reset / role.rollback / role.delete ★ | AdminOnly（不可下放；edit、reset、rollback、delete 为 hold，create 为 click；修改带 expect_version） | W | | system |
-| identity.account.list / create / delete / disable / enable / role.add / role.remove / bind / unbind | AdminOnly（Local；delete、disable、role.add、role.remove、bind、unbind 为 hold，其余 click；delete、disable 同时吊销会话） | | | account |
+| access.show / role.show / role.history / role.create / role.edit / role.reset / role.rollback / role.delete ★ | AdminOnly（不可下放；edit、reset、rollback、delete 为 critical，create 为 standard；修改带 expect_version） | W | | system |
+| identity.account.list / create / delete / disable / enable / role.add / role.remove / bind / unbind | AdminOnly（Local；delete、disable、role.add、role.remove、bind、unbind 为 critical，其余 standard；delete、disable 同时吊销会话） | | | account |
 | identity.whoami | Self | | | 任意 |
-| identity.login / identity.logout | 只接受 CTL 服务账号的连接（Local，click） | | | system |
-| identity.passwd | SelfOrAdmin（Local，click；改后该用户会话全部失效） | | | user |
-| gateway.site.list | PublicRead | | | system |
-| gateway.site.set | AdminOnly（click） | W | | system |
-| gateway.site.delete / gateway.apply | AdminOnly（hold；apply 由 CTL 落位、经网关管理接口校验并热加载、健康检查，失败回滚） | W | | system |
-| policy.explain ★ | Self（只能解释自己；admin 可 `--subject`） | | | 任意 |
+| identity.login / identity.logout | 只接受控制服务账号的连接（Local，standard） | | | system |
+| identity.passwd | OwnerOrAdmin（Local，standard；改后该用户会话全部失效） | | | user |
+| gateway.site.list | RoleRead | | | system |
+| gateway.site.set | AdminOnly（standard） | W | | system |
+| gateway.site.delete / gateway.apply | AdminOnly（critical；apply 由控制服务落位、经网关管理接口校验并热加载、健康检查，失败回滚） | W | | system |
+| access.explain ★ | Self（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
 `notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
 
@@ -238,18 +238,18 @@ airctl service create NAME --kind K --exec ARG... [--workdir D] [--env K=V]... [
                            [--depends-on NAME]...           # 预留：只存储展示
 airctl service update NAME --from-file spec.json            # 整体替换（CAS）
 airctl service show NAME [--json]                           # 契约 + Facts + 漂移摘要
-airctl service set-desired NAME [--state running|stopped] [--enabled true|false] [--policy report|apply|auto]
+airctl service desired-state set NAME [--state running|stopped] [--enabled true|false] [--policy report|apply|auto]
 airctl reconcile plan [NAME...] | apply PLAN_ID | status
-airctl monitor items [--unregistered|--registered] | findings [--open] | scan | check NAME
+airctl monitor items [--service|--external] | findings [--open] | scan | check NAME
 airctl secret set NAME [--from-stdin] | rotate NAME [--from-stdin] | list | show NAME | delete NAME | prune NAME
 airctl notify list [--unread] [--topic T] [--severity S] | read ID...|--all | unread ID... | count
-airctl policy show | role create NAME | role delete NAME | grant ROLE --ops OP... [--service N]... [--kind K]... [--allow-privileged]
+airctl access show | role create NAME | role delete NAME | grant ROLE --ops OP... [--service N]... [--kind K]... [--allow-privileged]
              | revoke ID | explain [--as USER] OP [RESOURCE]
 airctl ui [--port N]                                        # 本地通知页（无特权，127.0.0.1）
-airctl user create NAME --kind human|bot|system
+airctl host-user create NAME --kind human|bot|system
 ```
 
-退出码：0 成功；1 业务失败/warn（`monitor check` 的 warn）；2 拒绝或 fail（`monitor check` 的 fail）；3 连接/协议错误。
+退出码：0 成功；1 业务失败/warning（`monitor check` 的 warning）；2 拒绝或 fail（`monitor check` 的 fail）；3 连接/协议错误。
 
 ## 4. 规划（未实现）：变更
 
@@ -280,7 +280,7 @@ airctl user create NAME --kind human|bot|system
 | `backup.show` ★、`backup.verify` ★ | AdminOnly | | backup | |
 | `backup.prune` ★ | AdminOnly | 本地写 | system | `dry_run` 只列出 |
 | `metrics.show` ★ | AdminOnly | | system | 指标族 JSON；`text=true` 返回文本 |
-| `system.status` / `identity.whoami` | PublicRead | | none | 结果增加 `environment`、`release` |
+| `system.status` / `identity.whoami` | RoleRead | | none | 结果增加 `environment`、`release` |
 
 资源种类新增 `backup`。写 op 全部走 §9 的"先意图后结果"。
 
@@ -300,7 +300,7 @@ airctl daemon --env ENV [--config-dir DIR]        # 隐藏命令；--listen 删�
 ### 4.7 网页前端带来的变化（详见 `modules.md` §13）
 
 - 线协议：`Request` 增加可选字段 `as`（委托连接代表的主机用户）与 `via`（渠道标注）；`Response` 增加可选 `request_id`。
-- 策略类别新增 `AdminConsole`：管理员专用，且只能经非委托的直连；`policy.role.create/role.delete/grant/revoke`、`identity.account.*` 写操作、`user.sudo.grant/revoke`、`sshd.set`、`service.run_as.approve`、`service.sandbox.approve` 与全部 `plugin.*` 写 op 归入此类（实现时这些 op 的类别从 `AdminOnly` 改为 `AdminConsole`）。
+- 策略类别新增 `AdminConsole`：管理员专用，且只能经非委托的直连；`access.role.create/role.delete/grant/revoke`、`identity.account.*` 写操作、`host_user.sudo.grant/revoke`、`sshd.set`、`service.run_as.grant`、`service.sandbox.grant` 与全部 `plugin.*` 写 op 归入此类（实现时这些 op 的类别从 `AdminOnly` 改为 `AdminConsole`）。
 - 新增 op（`plugin.*`，模块 `app/plugin`）：
 
 | op | 类别 | W | 资源 | 说明 |
@@ -308,7 +308,7 @@ airctl daemon --env ENV [--config-dir DIR]        # 隐藏命令；--listen 删�
 | `plugin.install` ★ | AdminConsole | W（journal） | plugin | 参数含压缩包（≤ 2 MiB） |
 | `plugin.remove` ★ | AdminConsole | W（journal） | plugin | |
 | `plugin.enable` ★、`plugin.disable` ★ | AdminConsole | 本地写 | plugin | |
-| `plugin.list` ★、`plugin.show` ★ | PublicRead | | none / plugin | 普通用户只看到已启用的 |
+| `plugin.list` ★、`plugin.show` ★ | RoleRead | | none / plugin | 普通用户只看到已启用的 |
 
 - 新表：
 

@@ -14,11 +14,11 @@ import (
 )
 
 // Transport tests run the real server with the kernel peer credential as
-// the caller: the test process's uid stands for the CTL service.
+// the caller: the test process's uid stands for the control service.
 func start(t *testing.T) *world.World {
 	t.Helper()
 	if os.Getuid() == 0 {
-		t.Skip("as root the test process is local root, not the CTL service")
+		t.Skip("as root the test process is local root, not the control service")
 	}
 	return world.NewWith(t, world.Options{RealPeer: true, MaxPerUID: 4})
 }
@@ -67,7 +67,7 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 	if err != nil || !r.OK || r.ID != "1" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	// the daemon audited the request as the CTL service, with the
+	// the host agent audited the request as the control service, with the
 	// kernel's uid and pid of this process
 	var recs api.AuditExecListResult
 	if err := w.Daemon(api.OpAuditExecList, api.AuditQuery{Limit: 20}, &recs); err != nil {
@@ -75,7 +75,7 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 	}
 	found := false
 	for _, a := range recs.Records {
-		if a.Op == string(api.OpSystemHealth) && a.User == "ctl-service" && a.UID == uint32(os.Getuid()) && a.PID == int32(os.Getpid()) {
+		if a.Op == string(api.OpSystemHealth) && a.Account == "control-service" && a.UID == uint32(os.Getuid()) && a.PID == int32(os.Getpid()) {
 			found = true
 		}
 	}
@@ -116,7 +116,7 @@ func TestOversizeFrameClosesConnection(t *testing.T) {
 	}
 }
 
-// The CTL service's link may hold more connections than MaxPerUID (it
+// The control service's link may hold more connections than MaxPerUID (it
 // carries every account's requests).
 func TestCTLLinkConnectionAllowance(t *testing.T) {
 	w := start(t)
@@ -128,7 +128,7 @@ func TestCTLLinkConnectionAllowance(t *testing.T) {
 }
 
 // A peer that hangs up during a long wait (events.fetch) gives its
-// connection slot back at once, not when the wait ends: the CTL service
+// connection slot back at once, not when the wait ends: the control service
 // restarting many times in a row is not refused for its dead connections.
 func TestHangUpEndsWait(t *testing.T) {
 	w := start(t)

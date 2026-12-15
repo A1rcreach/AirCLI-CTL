@@ -26,7 +26,7 @@ import (
 )
 
 // CR-*: every write operation type × every journal state point. The
-// daemon is the crashtest build; it SIGKILLs itself when it reaches the
+// host agent is the crashtest build; it SIGKILLs itself when it reaches the
 // state named in /run/airctl-crashpoint. systemd brings it back on the next
 // connection, recovery runs before it serves, and then:
 //   - the operation is committed or rolled_back (nothing unfinished),
@@ -132,7 +132,7 @@ var crashFrames = map[string]crashFrame{
 		return rawPlan(state, "crcred", credStep(crashCredName))
 	}},
 	"rekey-promote": {"", func(state string) string {
-		b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpSystemCTLRekeyPromote, "params": api.Empty{}})
+		b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpSystemControlRekeyPromote, "params": api.Empty{}})
 		return string(b)
 	}},
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
@@ -195,7 +195,7 @@ var crashFrames = map[string]crashFrame{
 }
 
 // crh and crhg are the host user and group the host.* frames change
-// directly in the daemon (no CTL record); crhSudoers is crh's drop-in.
+// directly in the host agent (no CTL record); crhSudoers is crh's drop-in.
 const (
 	crh        = "crh"
 	crhg       = "crhg"
@@ -279,7 +279,7 @@ var (
 )
 
 // crregStep registers crreg, a registration-only service (its unit does
-// not exist, no directory) that exists only in the daemon's registry.
+// not exist, no directory) that exists only in the host agent's registry.
 func crregStep() api.Step {
 	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
 		Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "crreg.service"}},
@@ -331,7 +331,7 @@ func rawOK(t *testing.T, frame string) {
 	}
 }
 
-// registered reports whether the daemon's registry has name.
+// registered reports whether the host agent's registry has name.
 func registered(t *testing.T, name string) bool {
 	var n int
 	if err := db(t).QueryRow("SELECT count(*) FROM services WHERE name=?", name).Scan(&n); err != nil {
@@ -347,7 +347,7 @@ func rawPlan(state, subject string, steps ...api.Step) string {
 	return string(b)
 }
 
-// crashDropIn is a drop-in within the daemon's floor (the registered ops
+// crashDropIn is a drop-in within the host agent's floor (the registered ops
 // identity of crdrop), marked so the check can tell it from the one
 // service install wrote; the plan expects the drop-in there.
 const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGroup=ops\nSupplementaryGroups=\n" +
@@ -356,7 +356,7 @@ const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGrou
 	"RestrictSUIDSGID=yes\nLockPersonality=yes\nRestrictNamespaces=yes\nCapabilityBoundingSet=\n"
 
 // crs is the secret the secret.version.* frames change directly in the
-// daemon (no CTL record); crashSecretVersion the version a frame seals or
+// host agent (no CTL record); crashSecretVersion the version a frame seals or
 // removes and crashSecretValue the value it seals.
 const (
 	crs    = "crs"
@@ -384,7 +384,7 @@ func credStep(name string) api.Step {
 // promotion crash case.
 var crashKeyDigest string
 
-// crashCTLPID is the CTL service's main pid before a restart case runs:
+// crashCTLPID is the control service's main pid before a restart case runs:
 // a restart that reached no crash point answered with its receipt while
 // the old process may still answer, so the case waits for the new one.
 var crashCTLPID uint32
@@ -484,10 +484,10 @@ func crashCases(t *testing.T) []crashCase {
 		q("service", "install", "crdrop")
 	}
 	return []crashCase{
-		// service.* runs in the CTL service: its writes reach the daemon as
+		// service.* runs in the control service: its writes reach the host agent as
 		// plan.apply (the %raw cases below) and the CTL side is crashed at
 		// ctl.plan:* (TestCR_CTLSettlesInterrupted, TestCR_CTLFinishesPendingAtCommit).
-		// sshd set goes CTL service → plan.apply (sshd.fragment.apply)
+		// sshd set goes control service → plan.apply (sshd.fragment.apply)
 		// runtime.start: docker.service (fakedocker) stopped before each
 		// run; committed leaves the engine running, rolled back stopped
 		{api.OpPlanApply, func(t *testing.T) {
@@ -572,22 +572,22 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpAptInstall, nil, []string{"apt", "install", "jq"}, nil},
 		// receipt-first restarts: a crash before the receipt commits rolls
 		// back (nothing was restarted); no applied step
-		{api.OpSystemCTLRestart, func(t *testing.T) {
+		{api.OpSystemControlRestart, func(t *testing.T) {
 			st, err := units(t).Status(context.Background(), ctlServiceUnit)
 			if err != nil || st.MainPID == 0 {
 				t.Fatalf("%s %+v %v", ctlServiceUnit, st, err)
 			}
 			crashCTLPID = st.MainPID
-		}, []string{"system", "ctl", "restart"}, nil},
+		}, []string{"system", "control", "restart"}, nil},
 		// a rotation that crashed rolls back whole: no next key, the
-		// drop-in loads the current key alone (the CTL service is not
+		// drop-in loads the current key alone (the control service is not
 		// restarted before the commit); the restart case before it waited
 		// for the new CTL process, the CLI needs it answering
-		{api.OpSystemCTLRekey, func(t *testing.T) {
+		{api.OpSystemControlRekey, func(t *testing.T) {
 			if !ctlAnswers() {
 				t.Fatal("ctl service does not answer")
 			}
-		}, []string{"system", "ctl", "rekey"}, func(t *testing.T, c bool) {
+		}, []string{"system", "control", "rekey"}, func(t *testing.T, c bool) {
 			if c || exists(ctlNextFile) {
 				t.Errorf("committed=%v next key present=%v", c, exists(ctlNextFile))
 			}
@@ -598,7 +598,7 @@ func crashCases(t *testing.T) []crashCase {
 		// a promotion that crashed rolls back whole: the current key file,
 		// the next key file and the drop-in are as before (the setup seals
 		// a next key that the CTL unit does not load)
-		{api.OpSystemCTLRekeyPromote, func(t *testing.T) {
+		{api.OpSystemControlRekeyPromote, func(t *testing.T) {
 			expect := ""
 			if b, err := os.ReadFile(ctlNextFile); err == nil {
 				expect = sha256hex.Sum(b)
@@ -615,8 +615,8 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("drop-in after recovery:\n%s", b)
 			}
 		}},
-		// policy.* are the CTL service's (ctl.db transactions, no daemon journal)
-		// plan.apply has no CLI command (the CTL service's link sends it);
+		// policy.* are the control service's (ctl.db transactions, no daemon journal)
+		// plan.apply has no CLI command (the control service's link sends it);
 		// root sends the plan to api.sock. A crashed plan rolls back whole.
 		// One case per machine intent (the completeness check below).
 		{api.OpPlanApply, func(t *testing.T) { crplanUp(); q("service", "stop", "crplan") }, []string{"%raw", "units"},
@@ -696,7 +696,7 @@ func crashCases(t *testing.T) []crashCase {
 				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
 			}
 		}},
-		// host.*: the CTL service's account plans; removals cannot be undone,
+		// host.*: the control service's account plans; removals cannot be undone,
 		// so a crash after one ran commits it (recovery checks the account).
 		{api.OpPlanApply, func(t *testing.T) { hostSetup(t, false, false) }, []string{"%raw", "user-ensure"}, func(t *testing.T, c bool) {
 			if userExists(crh) != c {
@@ -764,7 +764,7 @@ func crashCases(t *testing.T) []crashCase {
 			}
 		}},
 		// the sealed value reaches neither airctl.db (journal, audit) nor
-		// ctl.db nor journald, whatever the phase the daemon died in
+		// ctl.db nor journald, whatever the phase the host agent died in
 		{api.OpPlanApply, nil, []string{"%raw", "secret-seal"}, func(t *testing.T, c bool) {
 			if exists(crsFile()) != c {
 				t.Errorf("version file present=%v, committed=%v", !c, c)
@@ -823,10 +823,10 @@ func crashCases(t *testing.T) []crashCase {
 	}
 }
 
-// TestCR_CrashAfterReceipt: the daemon dies after the receipt of a CTL
+// TestCR_CrashAfterReceipt: the host agent dies after the receipt of a control
 // service restart (or master key rotation) is out and before the work
 // runs. Recovery settles the open work: the unit kept its main process, the failure event names the receipt's operation and the
-// administrators get one notification saying the daemon stopped before
+// administrators get one notification saying the host agent stopped before
 // carrying it out; another daemon start reports nothing again.
 func TestCR_CrashAfterReceipt(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
@@ -839,8 +839,8 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 		failed     string
 		body       string
 	}{
-		{"ctl-restart", "root", []string{"system", "ctl", "restart"}, api.OpSystemCTLRestart, ctlServiceUnit, api.EventCTLRestartFailed, "stopped before carrying it out; nothing was changed"},
-		{"ctl-rekey", "root", []string{"system", "ctl", "rekey"}, api.OpSystemCTLRekey, ctlServiceUnit, api.EventCTLRestartFailed, "the master key rotation is not finished, it completes only once " + ctlServiceUnit + " restarts (restart it with airctl system ctl restart)"},
+		{"ctl-restart", "root", []string{"system", "control", "restart"}, api.OpSystemControlRestart, ctlServiceUnit, api.EventControlRestartFailed, api.NotifyBody(api.EventControlRestartFailed) + "_interrupted"},
+		{"ctl-rekey", "root", []string{"system", "control", "rekey"}, api.OpSystemControlRekey, ctlServiceUnit, api.EventControlRestartFailed, api.NotifyBody(api.EventControlRestartFailed) + "_rekey"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			before := mainPID(t, c.unit)
@@ -851,7 +851,7 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 			for i := 0; exists(crashFile); i++ {
 				if i == 100 {
 					_ = os.Remove(crashFile)
-					t.Fatal("the daemon did not reach the crash point after the receipt")
+					t.Fatal("the host agent did not reach the crash point after the receipt")
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
@@ -866,8 +866,8 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 					}
 				}
 				for _, n := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", c.failed)).Notifications {
-					if strings.Contains(n.Body, r.OpID) {
-						if !strings.Contains(n.Body, c.body) {
+					if n.Body.Args["op"] == r.OpID {
+						if n.Body.Key != c.body || n.Body.Args["retry"] != "airctl system control restart" || n.Body.Args["unit"] != c.unit {
 							t.Fatalf("notification %+v", n)
 						}
 						notices += n.Count
@@ -898,15 +898,15 @@ func TestCR_CrashAfterReceipt(t *testing.T) {
 			if e, n := reported(); e != 1 || n != 1 {
 				t.Fatalf("after another start: %d failure events, %d notifications", e, n)
 			}
-			if c.op != api.OpSystemCTLRekey {
+			if c.op != api.OpSystemControlRekey {
 				return
 			}
 			// the rotation waits for the restart, and says so; the restart
 			// finishes it
-			if out := deny(t, api.CodeConflict, "root", "system", "ctl", "rekey", "--yes"); !strings.Contains(out.Err+out.Out, "airctl system ctl restart") {
+			if out := deny(t, api.CodeConflict, "root", "system", "control", "rekey", "--yes"); !strings.Contains(out.Err+out.Out, "airctl system control restart") {
 				t.Fatalf("rekey while pending: %+v", out)
 			}
-			ok(t, "root", "system", "ctl", "restart", "--yes")
+			ok(t, "root", "system", "control", "restart", "--yes")
 			for i := 0; exists(ctlNextFile) || !ctlAnswers(); i++ {
 				if i == 300 {
 					t.Fatalf("rotation did not finish after the restart: next present=%v", exists(ctlNextFile))
@@ -966,14 +966,14 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 					if r.Code != 0 {
 						t.Fatalf("operation failed before reaching %s: %s", state, r)
 					}
-					if c.op == api.OpSystemCTLRestart {
+					if c.op == api.OpSystemControlRestart {
 						restartedAfterReceipt(t, units(t), ctlServiceUnit, crashCTLPID, r)
 					}
 					t.Skipf("%s has no %s step (database-only operation)", c.op, state)
 				}
 				hit++
 				if r.Code == 0 {
-					t.Fatalf("client reported success although the daemon died: %s", r)
+					t.Fatalf("client reported success although the host agent died: %s", r)
 				}
 				waitDaemon(t)
 				st := lastOpState(t, c.op)
@@ -1020,9 +1020,9 @@ func TestCR_CrashRecoveryEveryWriteOp(t *testing.T) {
 	t.Logf("%d crash points exercised", hit)
 }
 
-// TestCR_CTLSettlesInterrupted: the CTL service dies between its audit
+// TestCR_CTLSettlesInterrupted: the control service dies between its audit
 // intent and result, once before it sends the plan and once after the
-// daemon committed it. After a restart the open request is settled
+// host agent committed it. After a restart the open request is settled
 // through plan.query: AIR-INTERRUPTED with no change, or ok (exec_seq
 // present) with the change in place.
 func TestCR_CTLSettlesInterrupted(t *testing.T) {
@@ -1039,7 +1039,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
-		t.Fatal("the CTL service did not come back")
+		t.Fatal("the control service did not come back")
 	}
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
 	ctlUp()
@@ -1057,7 +1057,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		r := as("adm1", "sshd", "set", "MaxAuthTries", c.value, "--yes")
 		_ = os.Remove(crashFile)
 		if r.Code == 0 {
-			t.Fatalf("%s: the request succeeded although the CTL service died: %s", c.point, r)
+			t.Fatalf("%s: the request succeeded although the control service died: %s", c.point, r)
 		}
 		ctlUp()
 		var res api.DecisionRecord
@@ -1067,7 +1067,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			recs := oldestFirst(decode[api.AuditAuthzListResult](t, out).Records)
 			req := ""
 			for _, d := range recs {
-				if d.Op == "sshd.set" && d.User == "adm1" && d.Phase == "intent" {
+				if d.Op == "sshd.set" && d.Account == "adm1" && d.Phase == "intent" {
 					req = d.RequestID
 				}
 			}
@@ -1095,13 +1095,13 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		}
 	}
 	// reconcile.apply is a CTL operation: it reaches the machine only as
-	// the plan it sends. The CTL service dies before or after that plan;
+	// the plan it sends. The control service dies before or after that plan;
 	// Settle closes the request (interrupted with the unit still stopped,
 	// or ok with the exec_seq of the committed plan and the unit started).
 	_ = m.ResetFailed(ctx, "crapply.service")
 	q("service", "create", "crapply", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crapply")
-	q("service", "set-desired", "crapply", "--policy", "apply")
+	q("service", "desired-state", "set", "crapply", "--policy", "apply")
 	defer func() {
 		q("service", "uninstall", "crapply")
 		q("service", "delete", "crapply")
@@ -1122,7 +1122,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			r := as("adm1", "reconcile", "apply", id, "--yes")
 			_ = os.Remove(crashFile)
 			if r.Code == 0 {
-				t.Fatalf("the request succeeded although the CTL service died at ctl.plan:%s: %s", c.point, r)
+				t.Fatalf("the request succeeded although the control service died at ctl.plan:%s: %s", c.point, r)
 			}
 			ctlUp()
 			var res api.DecisionRecord
@@ -1130,7 +1130,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 				recs := authzRecords(t, "adm1", 500)
 				req := ""
 				for _, d := range recs {
-					if d.Op == "reconcile.apply" && d.User == "adm1" && d.Phase == "intent" {
+					if d.Op == "reconcile.apply" && d.Account == "adm1" && d.Phase == "intent" {
 						req = d.RequestID
 					}
 				}
@@ -1157,16 +1157,16 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		})
 	}
 	// The reconciler's automatic correction: the unit is stopped outside
-	// airctl, the CTL service's pass sends the correction and dies before
+	// airctl, the control service's pass sends the correction and dies before
 	// or after the plan. Settle closes the request (interrupted, or ok
 	// with the exec_seq of the committed plan); the restarted service's
 	// next pass converges the unit either way.
 	_ = m.ResetFailed(ctx, "crauto.service")
 	q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crauto")
-	q("service", "set-desired", "crauto", "--policy", "auto")
+	q("service", "desired-state", "set", "crauto", "--policy", "auto")
 	defer func() {
-		_ = as("adm1", "service", "set-desired", "crauto", "--policy", "report", "--yes")
+		_ = as("adm1", "service", "desired-state", "set", "crauto", "--policy", "report", "--yes")
 		q("service", "uninstall", "crauto")
 		q("service", "delete", "crauto")
 		_ = m.ResetFailed(ctx, "crauto.service")
@@ -1199,7 +1199,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		}
 		_ = os.Remove(crashFile)
 		if !died {
-			t.Fatalf("%s: the CTL service did not reach its crash point", c.point)
+			t.Fatalf("%s: the control service did not reach its crash point", c.point)
 		}
 		ctlUp()
 		var res api.DecisionRecord
@@ -1207,7 +1207,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			recs := authzRecords(t, "adm1", 500)
 			req := ""
 			for _, d := range recs {
-				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && strings.Contains(d.Reason, "(service crauto)") {
+				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && d.Account == "system:reconcile" && strings.Contains(d.Detail, "(service crauto)") {
 					req = d.RequestID
 					break // the first correction after the round began
 				}
@@ -1248,7 +1248,7 @@ func mainPID(t *testing.T, unit string) uint32 {
 	return st.MainPID
 }
 
-// settledAtStart checks the exec_log of a crashed plan: the daemon wrote
+// settledAtStart checks the exec_log of a crashed plan: the host agent wrote
 // the intent before it ran and settled the result at start from the
 // journal (ok when committed, AIR-INTERRUPTED when rolled back); no plan
 // intent is left without a result.

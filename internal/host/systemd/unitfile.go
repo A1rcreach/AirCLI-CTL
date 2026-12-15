@@ -34,7 +34,7 @@ type Store struct {
 	IDs        ids.IDs // names the verification copies
 	// Base renders the base unit of a unit without a fragment; IsBase
 	// tells a base unit Remove may delete (the composition root passes
-	// the daemon's rules).
+	// the host agent's rules).
 	Base   func(unit string) []byte
 	IsBase func(text []byte) bool
 }

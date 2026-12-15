@@ -110,7 +110,7 @@ type KubeState struct {
 func KubePhase(s KubeState) (Phase, string) {
 	switch {
 	case s.Replicas == 0 && s.DaemonSet:
-		return PhaseStopped, "no node matches the daemon set"
+		return PhaseStopped, "no node matches the host agent set"
 	case s.Replicas == 0 && s.Ready > 0:
 		return PhaseStopping, fmt.Sprintf("%d pods still ready", s.Ready)
 	case s.Replicas == 0:

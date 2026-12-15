@@ -27,7 +27,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Contract is the module's place in the daemon: it reports the tasks'
+// Contract is the module's place in the host agent: it reports the tasks'
 // outcomes (service.ext.done, service.ext.failed).
 var Contract = module.Contract{Module: "task", Emits: []string{"service"}}
 
@@ -50,7 +50,7 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link := access.LinkOnly
+	link := access.Internal
 	return []module.OpDef{
 		{Op: api.OpExtStart, Class: link, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.start},
 		{Op: api.OpStateExtTask, Class: link, Effect: module.Read, Resource: module.SystemResource, Handler: m.read},
@@ -234,12 +234,12 @@ func (p promised) Outcomes(json.RawMessage) []string {
 	return []string{api.EventServiceExtDone, api.EventServiceExtFailed}
 }
 
-// Interrupted reports a task the daemon stopped before it ended: failed,
+// Interrupted reports a task the host agent stopped before it ended: failed,
 // whatever part of it the engine finished stays.
 func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) {
 	var w work
 	_ = json.Unmarshal(raw, &w)
 	_ = p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0)
-	_ = p.m.Files.WriteFile(p.m.endPath(receipt), []byte("failed: the daemon stopped before the task ended"), 0o600, 0, 0)
+	_ = p.m.Files.WriteFile(p.m.endPath(receipt), []byte("failed: the host agent stopped before the task ended"), 0o600, 0, 0)
 	p.m.Env.Events.Publish(ctx, api.EventServiceExtFailed, w.Call.Runtime+" "+w.Call.Name, receipt)
 }

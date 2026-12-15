@@ -2,7 +2,7 @@ package install
 
 import "testing"
 
-// The daemon's remote_cli section names the entry's server bundle, under
+// The host agent's remote_cli section names the entry's server bundle, under
 // /etc/airctl.
 func TestRemoteCLISection(t *testing.T) {
 	cfg := func(remote string) string {

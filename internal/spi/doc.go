@@ -1,4 +1,4 @@
-// Package spi (L2) is the daemon's service provider interface: the only
+// Package spi (L2) is the host agent's service provider interface: the only
 // way it touches the machine. It holds the interfaces and data types of
 // the machine primitives (files, units and unit files, backends,
 // processes and ports, host accounts, credentials, sshd, the reverse

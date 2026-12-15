@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -86,18 +87,19 @@ func (m *Module) renew(ctx context.Context, c dcert.Cert) error {
 func (m *Module) renewFailed(ctx context.Context, c dcert.Cert, cause error) {
 	next := m.Env.Now().Add(RenewBackoff)
 	m.log().Warn("automatic certificate renewal failed", "cert", c.Name, "err", cause, "next", next)
-	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: "cert.renew_failed", Severity: dn.Warn, Subject: c.Name,
-		Title:    fmt.Sprintf("certificate %s was not renewed", c.Name),
-		Body:     fmt.Sprintf("%v; it expires %s, the next try is after %s", cause, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), next.UTC().Format(time.RFC3339)),
+	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.TopicCertRenewalFailed, Severity: dn.Warn, Subject: c.Name,
+		Title: dn.T(api.NotifyTitle(api.TopicCertRenewalFailed), "name", c.Name),
+		Body: dn.T(api.NotifyBody(api.TopicCertRenewalFailed), "error", cause.Error(), "not_after", time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339),
+			"next", next.UTC().Format(time.RFC3339)),
 		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("cert-renew-failed:%s:%d", c.Name, c.NotAfter))
 	m.mark(ctx, c, func(r *dcert.Cert) { r.RenewAfter = next.Unix() })
 }
 
 // expiring tells the administrators once per expiry date.
 func (m *Module) expiring(ctx context.Context, c dcert.Cert) {
-	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: "cert.expiring", Severity: dn.Warn, Subject: c.Name,
-		Title:    fmt.Sprintf("certificate %s expires %s", c.Name, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339)),
-		Body:     "names: " + fmt.Sprint(c.Domains) + "; source: " + c.Source,
+	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.TopicCertExpiring, Severity: dn.Warn, Subject: c.Name,
+		Title:    dn.T(api.NotifyTitle(api.TopicCertExpiring), "name", c.Name, "not_after", time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339)),
+		Body:     dn.T(api.NotifyBody(api.TopicCertExpiring), "domains", strings.Join(c.Domains, ", "), "source", c.Source),
 		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("cert-expiry:%s:%d", c.Name, c.NotAfter)); err != nil {
 		return
 	}

@@ -19,8 +19,8 @@ import (
 )
 
 // CERT-IMPORT: an administrator (only) imports and deletes a site certificate with the CLI;
-// the key travels CLI → CTL service → daemon over unix sockets and ends
-// only in the daemon's sealed file (the plaintext is nowhere on disk, in
+// the key travels CLI → control service → daemon over unix sockets and ends
+// only in the host agent's sealed file (the plaintext is nowhere on disk, in
 // the journal or in the output: TestCertPrivateKeyNeverStored's machine
 // half); the record lists the leaf's names; delete removes the files.
 func TestCERT_ImportListDelete(t *testing.T) {
@@ -57,7 +57,7 @@ func TestCERT_ImportListDelete(t *testing.T) {
 		t.Errorf("the private key (DER) found in %v", l)
 	}
 	if !exists(root+"/.system/state/certs/tlsc/key.cred") || readFile(t, root+"/.system/state/certs/tlsc/chain.pem") != chain {
-		t.Fatal("the daemon has no sealed key and chain")
+		t.Fatal("the host agent has no sealed key and chain")
 	}
 	l := decode[api.CertListResult](t, ok(t, "bob", "cert", "list"))
 	if len(l.Certs) != 1 || l.Certs[0].Name != "tlsc" || l.Certs[0].Domains[0] != "tls.example.org" {
@@ -66,6 +66,6 @@ func TestCERT_ImportListDelete(t *testing.T) {
 	deny(t, api.CodeDenied, "bob", "cert", "delete", "tlsc", "--yes")
 	ok(t, "adm1", "cert", "delete", "tlsc", "--yes")
 	if exists(root + "/.system/state/certs/tlsc") {
-		t.Fatal("delete left the daemon's files")
+		t.Fatal("delete left the host agent's files")
 	}
 }

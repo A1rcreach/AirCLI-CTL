@@ -1,8 +1,8 @@
-// Package acme is the CTL service's ACME client (port.ACME) over
+// Package acme is the control service's ACME client (port.ACME) over
 // golang.org/x/crypto/acme (the only package allowed to import it): it
 // registers the account and turns a certificate request into a chain by
 // the RFC 8555 order flow with HTTP-01 challenges. The certificate's key
-// never reaches it: the order is finalized with the daemon's request.
+// never reaches it: the order is finalized with the host agent's request.
 package acme
 
 import (

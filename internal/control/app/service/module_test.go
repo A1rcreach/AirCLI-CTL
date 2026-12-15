@@ -137,7 +137,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	if p.rollback {
 		p.log.add("rolled back %s", c.RequestID)
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeExec, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
 	}
 	p.log.add("committed %s", c.RequestID)
 	return api.PlanStatus{State: "committed"}, f.Finish(c.Ctx, c.RequestID, data)
@@ -162,7 +162,7 @@ func (e events) Append(_ port.EventRepo, kind, subject, _ string) error {
 }
 func (e events) Published(string) {}
 
-// machine is the daemon: every registered service is observed as obs
+// machine is the host agent: every registered service is observed as obs
 // says (absent: no unit yet), units listed in units exist.
 type machine struct {
 	obs   map[string]api.ServiceObservation
@@ -204,7 +204,7 @@ func (m *machine) Candidates(context.Context) (api.CandidatesResult, error) {
 	return out, nil
 }
 
-// observed is a systemd service in phase (absent: no unit yet) with what the daemon
+// observed is a systemd service in phase (absent: no unit yet) with what the host agent
 // allows in that phase.
 func observed(phase, digest string) api.ServiceObservation {
 	allowed := map[string][]string{"start": {"stopped", "failed"}, "stop": {"running", "starting"}, "restart": {"running", "failed"},
@@ -323,7 +323,7 @@ func expectSteps(t *testing.T, what string, got []string, want ...string) {
 }
 
 // Every write sends one plan whose steps are in order, and every plan
-// re-registers (or forgets) the service so the daemon's registry follows
+// re-registers (or forgets) the service so the host agent's registry follows
 // the record.
 func TestWritePlanStepOrder(t *testing.T) {
 	w := newWorld(t)
@@ -334,7 +334,7 @@ func TestWritePlanStepOrder(t *testing.T) {
 	up.Runtime.Systemd.Exec.Argv = []string{"bin/web", "--port", "9090"}
 	w.must(api.OpServiceUpdate, &api.ServiceUpdateParams{Spec: SpecToAPI(up)})
 	expectSteps(t, "update", w.plans.last(), reg)
-	w.must(api.OpServiceSetDesired, &api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: svc.RunStopped, Enabled: svc.Bool(true), Policy: svc.PolicyReport}})
+	w.must(api.OpServiceDesiredStateSet, &api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: svc.RunStopped, Enabled: svc.Bool(true), Policy: svc.PolicyReport}})
 	expectSteps(t, "set-desired", w.plans.last(), reg)
 	w.must(api.OpServiceInstall, &api.NameParams{Name: "web"})
 	expectSteps(t, "install", w.plans.last(), reg, string(api.IntentUnitDropinApply), string(api.IntentServiceEnable), string(api.IntentServiceStart))
@@ -417,7 +417,7 @@ func TestRolledBackPlanWritesNothing(t *testing.T) {
 }
 
 // install refuses an exception whose approval no longer matches the
-// contract, and sends nothing to the daemon.
+// contract, and sends nothing to the host agent.
 func TestInstallRefusesStaleApproval(t *testing.T) {
 	w := newWorld(t)
 	s := spec("web")
@@ -448,11 +448,11 @@ func TestUnsafeContractRefusedOnWriteNotRead(t *testing.T) {
 	s.Runtime.Systemd.Exec.Env = map[string]string{"API_TOKEN": "plaintext"}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged})
 	w.put(svc.Record{Spec: spec("ok"), Origin: svc.OriginManaged})
-	if _, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"}); fault.KindOf(err) != fault.Unsafe {
+	if _, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"}); fault.KindOf(err) != fault.SafetyCheck {
 		t.Fatalf("install of an unsafe contract: %v", err)
 	}
 	w.mach.units["vendor.service"] = true
-	if err := w.adopt("web", "vendor.service"); fault.KindOf(err) != fault.Unsafe {
+	if err := w.adopt("web", "vendor.service"); fault.KindOf(err) != fault.SafetyCheck {
 		t.Fatalf("adopt onto an unsafe contract: %v", err)
 	}
 	if _, err := w.call(api.OpServiceUpdate, &api.ServiceUpdateParams{Spec: SpecToAPI(s)}); err == nil {

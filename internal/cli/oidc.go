@@ -10,7 +10,7 @@ import (
 )
 
 // oidcCmd administers the OIDC provider: relying-party clients and the
-// signing keys (admin). The protocol endpoints are served by the CTL
+// signing keys (admin). The protocol endpoints are served by the control
 // service.
 func (e *env) oidcCmd() *cobra.Command {
 	clientList := &cobra.Command{Use: "list", Short: "list OIDC clients (admin)", Args: cobra.NoArgs,

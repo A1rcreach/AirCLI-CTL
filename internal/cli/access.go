@@ -25,7 +25,7 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 	return &cobra.Command{Use: "capabilities", Short: "what you may do: the verdict of every operation on no particular resource", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.CapabilitiesResult
-			return e.call(api.OpPolicyCapabilities, api.Empty{}, &r, func() {
+			return e.call(api.OpAccessCapabilities, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "%s (roles %s), authorization revision %d", r.Subject.Account, strings.Join(r.Subject.Roles, ","), r.AuthzRevision)
 				if r.WebReadOnly {
 					fmt.Fprint(e.out, ", the web is read-only")
@@ -49,16 +49,16 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 // checkCmd asks for the caller's verdicts on operations, each on a
 // resource (OP=RESOURCE) or on none (OP).
 func (e *env) checkCmd() *cobra.Command {
-	return &cobra.Command{Use: "check OP[=RESOURCE]...", Short: fmt.Sprintf("whether you may run operations on resources (at most %d)", api.PolicyCheckMax),
+	return &cobra.Command{Use: "check OP[=RESOURCE]...", Short: fmt.Sprintf("whether you may run operations on resources (at most %d)", api.AccessCheckMax),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var p api.PolicyCheckParams
+			var p api.AccessCheckParams
 			for _, s := range a {
 				op, res, _ := strings.Cut(s, "=")
-				p.Items = append(p.Items, api.PolicyCheckItem{Op: op, Resource: res})
+				p.Items = append(p.Items, api.AccessCheckItem{Op: op, Resource: res})
 			}
-			var r api.PolicyCheckResult
-			return e.call(api.OpPolicyCheck, p, &r, func() {
+			var r api.AccessCheckResult
+			return e.call(api.OpAccessCheck, p, &r, func() {
 				var rows [][]string
 				for i, v := range r.Results {
 					rows = append(rows, verdictRow(p.Items[i].Op, p.Items[i].Resource, v))
@@ -84,15 +84,15 @@ func (e *env) sessionCmd() *cobra.Command {
 					rows = append(rows, []string{s.ID + cur, s.User, s.Via, time.Unix(s.CreatedAt, 0).Format(time.RFC3339),
 						time.Unix(s.LastSeenAt, 0).Format(time.RFC3339), time.Unix(s.ExpiresAt, 0).Format(time.RFC3339)})
 				}
-				e.table("ID\tUSER\tVIA\tCREATED\tLAST SEEN\tEXPIRES", rows)
+				e.table("ID\tACCOUNT\tVIA\tCREATED\tLAST SEEN\tEXPIRES", rows)
 			})
 		}}
-	list.Flags().StringVar(&user, "user", "", "another account's sessions (admin)")
+	list.Flags().StringVar(&user, "account", "", "another account's sessions (admin)")
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "end a session: its token is refused from the next request on", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: a[0]}, "revoke session "+a[0]+"?")
 		}})
-	revokeAll := e.yesFlag(&cobra.Command{Use: "revoke-all USER", Short: "end every session of an account (admin)", Args: cobra.ExactArgs(1),
+	revokeAll := e.yesFlag(&cobra.Command{Use: "revoke-all ACCOUNT", Short: "end every session of an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: a[0]}, "revoke every session of "+a[0]+"?")
 		}})

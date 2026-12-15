@@ -26,7 +26,7 @@ func (f *failures) Handle(_ context.Context, r slog.Record) error {
 func (f *failures) WithAttrs([]slog.Attr) slog.Handler { return f }
 func (f *failures) WithGroup(string) slog.Handler      { return f }
 
-// runLoop starts the CTL service's placement loop with a short debounce.
+// runLoop starts the control service's placement loop with a short debounce.
 func runLoop(t *testing.T, w *World, debounce time.Duration) (*gateway.Module, *failures) {
 	t.Helper()
 	m := w.CTL.Gateway
@@ -40,7 +40,7 @@ func runLoop(t *testing.T, w *World, debounce time.Duration) (*gateway.Module, *
 
 // restartGateway ends the gateway's generation and starts the next: it
 // runs its startup configuration only (the placed files stay: the
-// placement root is the CTL service's); its ready report reaches the
+// placement root is the control service's); its ready report reaches the
 // loop.
 func restartGateway(t *testing.T, w *World) {
 	t.Helper()
@@ -72,7 +72,7 @@ func (w *World) servesWeb(t *testing.T) bool {
 	return strings.Contains(w.caddyConfig(t), "tls "+PlacementRoot+"/web-") && len(placedFiles(t, w)) == 2
 }
 
-// The CTL service's start: the generation apply loaded is skipped; a
+// The control service's start: the generation apply loaded is skipped; a
 // new generation gets what last passed back after the debounce, once;
 // ready reports of the same generation afterwards load nothing.
 func TestPlacementFollowsGatewayProcess(t *testing.T) {

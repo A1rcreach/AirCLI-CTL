@@ -10,14 +10,14 @@ const (
 	SocketUnit  = "airctld.socket"
 	ServiceUnit = "airctld.service"
 	// GatewayHTTPSocket and GatewayHTTPSSocket bind web.gateway_listen
-	// for the CTL service, which hands them to its gateway child.
+	// for the control service, which hands them to its gateway child.
 	GatewayHTTPSocket  = "airctl-http.socket"
 	GatewayHTTPSSocket = "airctl-https.socket"
 )
 
 // RenderSocket renders airctld.socket: api.sock is 0660 root:group, group
-// being the CTL service's primary group, so only root (machine-side
-// requests) and the CTL service (everyone else's requests, authorized
+// being the control service's primary group, so only root (machine-side
+// requests) and the control service (everyone else's requests, authorized
 // by the control plane and forwarded) may connect; other users get
 // EACCES and go through ctl.sock.
 func RenderSocket(socket, group string) string {
@@ -88,8 +88,8 @@ func RenderGatewaySocket(name, addr, ctlUnit string) string {
 // RenderGatewayDropIn renders the CTL unit's gateway drop-in: the unit
 // pulls in both sockets and receives them (Sockets=); Wants=, not
 // Requires=: stopping a socket unit (admin uninstall or rollback) must
-// not stop the CTL service, which keeps the listeners it holds; KillMode=
-// control-group ends the gateway child with the CTL service however it
+// not stop the control service, which keeps the listeners it holds; KillMode=
+// control-group ends the gateway child with the control service however it
 // stops (with the child's own parent-death signal).
 func RenderGatewayDropIn() string {
 	both := GatewayHTTPSocket + " " + GatewayHTTPSSocket

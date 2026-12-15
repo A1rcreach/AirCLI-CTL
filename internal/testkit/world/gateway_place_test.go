@@ -49,8 +49,8 @@ func withCertSite(t *testing.T, w *World) {
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 }
 
-// A site with a certificate: apply has the daemon place its chain and
-// key under the placement root (0700, files 0600, the CTL service's
+// A site with a certificate: apply has the host agent place its chain and
+// key under the placement root (0700, files 0600, the control service's
 // account, whose gateway child reads them;
 // the key the one imported) and only then loads; the configuration names
 // the placed files, the health check saw the placed leaf. A replaced
@@ -170,8 +170,8 @@ func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
 }
 
 // cert delete is refused while a site references the certificate (the
-// CTL service's check, in the transaction that records the deletion);
-// once no site does, it goes, and the daemon removes it without a check
+// control service's check, in the transaction that records the deletion);
+// once no site does, it goes, and the host agent removes it without a check
 // of its own.
 func TestCertDeleteRefusedWhileASiteReferences(t *testing.T) {
 	w := New(t)

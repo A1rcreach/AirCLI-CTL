@@ -23,7 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Runtime is Caddy as the CTL service runs and drives it: the command of
+// Runtime is Caddy as the control service runs and drives it: the command of
 // every generation of its process (Command: the program confined by the
 // sandbox, the public listeners and the generation's own loopback
 // listener inherited, a startup file naming the generation's admin
@@ -43,7 +43,7 @@ type Runtime struct {
 	HTTP, HTTPS *os.File
 	// Sandbox confines the program.
 	Sandbox sandbox.Launcher
-	// Root is the daemon's placement root ("" none), which the program may
+	// Root is the host agent's placement root ("" none), which the program may
 	// read.
 	Root func(ctx context.Context) (string, error)
 	// Timeout bounds one request or handshake (0 = 5s); Attempts bounds
@@ -73,7 +73,7 @@ var readable = []string{"/etc/ssl", "/etc/ca-certificates", "/usr/share/ca-certi
 
 // head is the fixed global block of a generation: the admin endpoint on
 // its socket (0600: this service's account alone), automatic HTTPS off
-// (every certificate is one the daemon placed: Caddy never obtains one
+// (every certificate is one the host agent placed: Caddy never obtains one
 // nor adds redirects of its own), no autosave (Caddy never writes a
 // configuration to disk: this service is its one source), and the grace
 // period a stop (Drain) gives the open connections.
@@ -100,7 +100,7 @@ type Child struct {
 // "<program> run --config <file> --adapter caddyfile".
 func (r *Runtime) Command(n uint64) (Child, error) {
 	if r.HTTP == nil || r.HTTPS == nil {
-		return Child{}, fault.New(fault.Unsupported, "the gateway has no public listeners (the http and https sockets systemd passes the CTL service)")
+		return Child{}, fault.New(fault.Unsupported, "the gateway has no public listeners (the http and https sockets systemd passes the control service)")
 	}
 	dir := filepath.Join(r.Dir, "gen-"+strconv.FormatUint(n, 10))
 	data := filepath.Join(dir, "data")
@@ -133,7 +133,7 @@ func (r *Runtime) Command(n uint64) (Child, error) {
 			return fail(fmt.Errorf("the placement root: %w", err))
 		}
 		if root != "" {
-			// made now when nothing is placed yet (the daemon takes it over:
+			// made now when nothing is placed yet (the host agent takes it over:
 			// it is this service's account's, 0700), so the generation may
 			// read what is placed later
 			if err := os.MkdirAll(root, 0o700); err != nil {
@@ -168,10 +168,10 @@ func (r *Runtime) Command(n uint64) (Child, error) {
 func (r *Runtime) Drain(ctx context.Context, g port.GatewayGeneration) error {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodPost, "/stop", "", nil)
 	if err != nil {
-		return fault.New(fault.Unit, "caddy admin /stop: %v", err)
+		return fault.New(fault.ServiceFailed, "caddy admin /stop: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return fault.New(fault.Unit, "caddy admin /stop: %d", res.Status)
+		return fault.New(fault.ServiceFailed, "caddy admin /stop: %d", res.Status)
 	}
 	return nil
 }
@@ -226,7 +226,7 @@ func checkText(conf string, p port.GatewayPlacement) error {
 		}
 		f := strings.Fields(l)
 		if len(f) != 3 || f[0] != "tls" || !files[f[1]] || !files[f[2]] {
-			return fault.New(fault.Unsafe, "gateway configuration line %d uses the placement root %s other than for placed certificate files", i+1, p.Root)
+			return fault.New(fault.SafetyCheck, "gateway configuration line %d uses the placement root %s other than for placed certificate files", i+1, p.Root)
 		}
 	}
 	return nil
@@ -262,7 +262,7 @@ func nameChar(c byte) bool {
 func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return fault.New(fault.Unit, "caddy admin /adapt: unreadable result: %v", err)
+		return fault.New(fault.ServiceFailed, "caddy admin /adapt: unreadable result: %v", err)
 	}
 	files := placedFiles(p)
 	var walk func(v any) error
@@ -271,7 +271,7 @@ func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 		case map[string]any:
 			for k, e := range x {
 				if mentions(k, p.Root) {
-					return fault.New(fault.Unsafe, "the adapted gateway configuration uses the placement root as a key")
+					return fault.New(fault.SafetyCheck, "the adapted gateway configuration uses the placement root as a key")
 				}
 				if err := walk(e); err != nil {
 					return err
@@ -291,9 +291,9 @@ func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 				return checkText(x, p)
 			}
 			if validate.Within(p.Root, x) {
-				return fault.New(fault.Unsafe, "the adapted gateway configuration names %s, not a placed certificate file", x)
+				return fault.New(fault.SafetyCheck, "the adapted gateway configuration names %s, not a placed certificate file", x)
 			}
-			return fault.New(fault.Unsafe, "the adapted gateway configuration uses the placement root other than for placed certificate files")
+			return fault.New(fault.SafetyCheck, "the adapted gateway configuration uses the placement root other than for placed certificate files")
 		}
 		return nil
 	}
@@ -315,11 +315,11 @@ func (r *Runtime) client(admin string) unixhttp.Client {
 func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte) ([]byte, error) {
 	res, err := r.client(admin).Do(ctx, http.MethodPost, endpoint, "text/caddyfile", conf)
 	if err != nil {
-		return nil, fault.New(fault.Unit, "caddy admin %s: %v", endpoint, err)
+		return nil, fault.New(fault.ServiceFailed, "caddy admin %s: %v", endpoint, err)
 	}
 	body := res.Body
 	if res.Status != http.StatusOK {
-		kind := fault.Unit
+		kind := fault.ServiceFailed
 		if endpoint == "/adapt" && res.Status == http.StatusBadRequest {
 			kind = fault.Invalid
 		}
@@ -338,7 +338,7 @@ func (r *Runtime) adapt(ctx context.Context, admin string, conf []byte, p port.G
 		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || len(out.Result) == 0 {
-		return fault.New(fault.Unit, "caddy admin /adapt: unreadable result")
+		return fault.New(fault.ServiceFailed, "caddy admin /adapt: unreadable result")
 	}
 	return checkAdapted(out.Result, p)
 }
@@ -361,10 +361,10 @@ func (r *Runtime) Load(ctx context.Context, g port.GatewayGeneration, c gateway.
 func (r *Runtime) running(ctx context.Context, g port.GatewayGeneration) (string, error) {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodGet, "/config/", "", nil)
 	if err != nil {
-		return "", fault.New(fault.Unit, "caddy admin /config/: %v", err)
+		return "", fault.New(fault.ServiceFailed, "caddy admin /config/: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return "", fault.New(fault.Unit, "caddy admin /config/: %d", res.Status)
+		return "", fault.New(fault.ServiceFailed, "caddy admin /config/: %d", res.Status)
 	}
 	return string(res.Body), nil
 }
@@ -392,7 +392,7 @@ func (r *Runtime) Verify(ctx context.Context, g port.GatewayGeneration, c gatewa
 		case <-time.After(pause):
 		}
 	}
-	return fault.New(fault.Unit, "the gateway does not serve the placed certificates after %d attempts: %v", attempts, err)
+	return fault.New(fault.ServiceFailed, "the gateway does not serve the placed certificates after %d attempts: %v", attempts, err)
 }
 
 func (r *Runtime) verify(ctx context.Context, g port.GatewayGeneration, c gateway.Config, p port.GatewayPlacement) error {

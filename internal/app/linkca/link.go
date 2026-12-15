@@ -8,13 +8,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// Link is one mutual TLS link's certificate as the daemon keeps it: the
+// Link is one mutual TLS link's certificate as the host agent keeps it: the
 // CTL link's client certificate, or (Server) the remote CLI entry's
 // server certificate. Rotate is the only way its certificate changes:
 // the hourly renewal (Ensure) and a revocation (the plan of
-// cert.link.revoke, app/plan.LinkCA) both go through it. A rotation
+// cert.channel.revoke, app/plan.LinkCA) both go through it. A rotation
 // issues the next generation and revokes the one before at once; the
-// holder reads the new bundle for its next connection, and the daemon
+// holder reads the new bundle for its next connection, and the host agent
 // drops a connection still on the revoked certificate at its next frame.
 type Link struct {
 	CA   *CA

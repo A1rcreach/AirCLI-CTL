@@ -17,7 +17,7 @@ import (
 
 // The harness has no cluster: airctl-fakekube.service serves a fake
 // Kubernetes API on loopback from a state file and writes the kubeconfig
-// the daemon is configured with (runtimes.kube.kubeconfig, namespaces
+// the host agent is configured with (runtimes.kube.kubeconfig, namespaces
 // default and team).
 const (
 	kubeconfigFile = "/etc/airctl-test/kubeconfig"
@@ -114,7 +114,7 @@ func TestK_KubeRuntime(t *testing.T) {
 	if _, ok := seen["kube-system/coredns"]; ok {
 		t.Fatalf("a system namespace: %+v", seen)
 	}
-	deny(t, api.CodeUnsafe, "adm1", "service", "adopt", "--workload", "default/deployment/argo", "--name", "kargo", "--kind", "server", "--yes")
+	deny(t, api.CodeSafetyCheck, "adm1", "service", "adopt", "--workload", "default/deployment/argo", "--name", "kargo", "--kind", "server", "--yes")
 	ok(t, "adm1", "service", "register", "kargo", "--kind", "server", "--workload", "default/deployment/argo", "--yes")
 	defer q("service", "delete", "kargo")
 	deny(t, api.CodeConflict, "adm1", "service", "stop", "kargo", "--yes")
@@ -200,7 +200,7 @@ func TestK_KubeAdopt(t *testing.T) {
 	deny(t, api.CodeUnsupported, "adm1", "service", "stop", "kapi", "--yes")
 	deny(t, api.CodeUnsupported, "adm1", "service", "ext", "kube", "scale", "kapi", "--params", `{"replicas":2}`, "--yes")
 
-	// every open watch ends with 410 Gone: the daemon lists again
+	// every open watch ends with 410 Gone: the host agent lists again
 	st, err := units(t).Status(context.Background(), kubeUnit)
 	if err != nil || st.MainPID == 0 {
 		t.Fatalf("%s: %+v %v", kubeUnit, st, err)

@@ -18,9 +18,9 @@ import (
 )
 
 // ViaRemote is the channel of a remote CLI's requests.
-const ViaRemote = "cli-remote"
+const ViaRemote = "remote-cli"
 
-// remote is how this CLI reaches a CTL service on another host: its
+// remote is how this CLI reaches a control service on another host: its
 // remote CLI entry, the mutual TLS credential that admits the connection
 // and the file holding the session token of the account signed in with
 // "identity login". The credential is the certificate the link CA issued
@@ -59,9 +59,9 @@ func (r remote) token() string {
 }
 
 // socketFor picks the local socket of a request: --socket if given;
-// root's machine-side (daemon) operations go straight to the daemon's
+// root's machine-side (daemon) operations go straight to the host agent's
 // api.sock; everything else (and every request of other users) goes to
-// the CTL service's ctl.sock, which authorizes it and forwards daemon
+// the control service's ctl.sock, which authorizes it and forwards daemon
 // operations over its link.
 func (e *env) socketFor(op api.Op) string {
 	switch {
@@ -93,15 +93,15 @@ func (e *env) connect(op api.Op, withToken bool) (*apiclient.Client, apiclient.E
 	return c, env, err
 }
 
-// login signs an account in on the CTL service's remote CLI entry and stores the session
+// login signs an account in on the control service's remote CLI entry and stores the session
 // token (mode 0600); the token itself is never printed.
 func (e *env) login() *cobra.Command {
 	var code string
 	var fromStdin bool
-	c := &cobra.Command{Use: "login ACCOUNT", Short: "sign an account in on a remote CTL service (--remote) and keep its session token", Args: cobra.ExactArgs(1),
+	c := &cobra.Command{Use: "login ACCOUNT", Short: "sign an account in on a remote control service (--remote) and keep its session token", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if !e.remote.on() {
-				return usagef("login is for a remote CTL service (--remote); the local CLI is identified by its uid")
+				return usagef("login is for a remote control service (--remote); the local CLI is identified by its uid")
 			}
 			pw, err := e.readSecret(fromStdin)
 			if err != nil {
@@ -135,7 +135,7 @@ func (e *env) logout() *cobra.Command {
 	return &cobra.Command{Use: "logout", Short: "end the remote session (--remote) and forget its token", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if !e.remote.on() {
-				return usagef("logout is for a remote CTL service (--remote)")
+				return usagef("logout is for a remote control service (--remote)")
 			}
 			tok := e.remote.token()
 			if tok == "" {

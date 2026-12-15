@@ -15,7 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// R-*: desired vs actual state against real systemd. The CTL service
+// R-*: desired vs actual state against real systemd. The control service
 // reconciles: a pass on every daemon event (unit signals, owned drift,
 // service changes), compared through state.service, corrections sent as
 // plans; the fallback pass (reconcile.fallback_seconds) is not needed here.
@@ -104,7 +104,7 @@ func removeSvc(t *testing.T, name string) {
 	t.Cleanup(func() {
 		_ = os.RemoveAll("/etc/systemd/system/" + name + ".service.d")
 		_ = units(t).DaemonReload(context.Background())
-		_ = as("adm1", "service", "set-desired", name, "--policy", "report", "--yes")
+		_ = as("adm1", "service", "desired-state", "set", name, "--policy", "report", "--yes")
 		_ = as("adm1", "service", "uninstall", name, "--yes")
 		_ = as("adm1", "service", "delete", name, "--yes")
 		_ = units(t).ResetFailed(context.Background(), name+".service")
@@ -131,12 +131,12 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 		t.Fatalf("reconcile status %+v", st)
 	}
 	// (install itself may have shown a transient drift: count from here)
-	n0 := eventCount(t, "reconcile.drift", "r1")
+	n0 := eventCount(t, "service.drifted", "r1")
 	stays(t, "report policy", func() bool { a, _ := unitState(t, "r1.service"); return a == "inactive" })
-	if n := eventCount(t, "reconcile.drift", "r1"); n0 == 0 || n != n0 {
+	if n := eventCount(t, "service.drifted", "r1"); n0 == 0 || n != n0 {
 		t.Fatalf("drift events %d then %d for an unchanged drift", n0, n)
 	}
-	ok(t, "alice", "service", "set-desired", "r1", "--policy", "auto", "--yes")
+	ok(t, "alice", "service", "desired-state", "set", "r1", "--policy", "auto", "--yes")
 	waitFor(t, "r1 active again", func() bool { a, _ := unitState(t, "r1.service"); return a == "active" })
 	if r := planOf(t, "alice", "r1"); r.Drifted != 0 {
 		t.Fatalf("still drifted: %+v", r)
@@ -145,21 +145,21 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "r1 enabled again", func() bool { _, f := unitState(t, "r1.service"); return f == "enabled" })
-	if !eventSeen(t, "reconcile.corrected", "r1") || !eventSeen(t, "reconcile.drift", "r1") {
-		t.Fatal("no reconcile.drift / reconcile.corrected events for r1")
+	if !eventSeen(t, "service.corrected", "r1") || !eventSeen(t, "service.drifted", "r1") {
+		t.Fatal("no service.drifted / service.corrected events for r1")
 	}
-	// the CTL service audits each correction as its own action; the
-	// result names the daemon's audit record of the plan it sent
+	// the control service audits each correction as its own action; the
+	// result names the host agent's audit record of the plan it sent
 	recs := authzRecords(t, "adm1", 500)
 	mine := map[string]bool{}
 	for _, d := range recs {
-		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && d.Via == "internal" && d.ReasonCode == "auto-correct" && strings.Contains(d.Reason, "(service r1)") {
+		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.Account == "system:reconcile" && d.Via == "system" && d.ReasonCode == "auto-correct" && strings.Contains(d.Detail, "(service r1)") {
 			mine[d.RequestID] = true
 		}
 	}
 	plans := map[int64]bool{}
 	for _, a := range execRecords(t, "adm1", 500) {
-		if a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" {
+		if a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin/control-service" {
 			plans[a.Seq] = true
 		}
 	}
@@ -184,7 +184,7 @@ func TestR_2_RunAsDriftOnlyReported(t *testing.T) {
 	createDemo(t, "r2")
 	removeSvc(t, "r2")
 	ok(t, "alice", "service", "install", "r2", "--yes")
-	ok(t, "alice", "service", "set-desired", "r2", "--policy", "auto", "--yes")
+	ok(t, "alice", "service", "desired-state", "set", "r2", "--policy", "auto", "--yes")
 	ctx := context.Background()
 	if err := os.MkdirAll("/etc/systemd/system/r2.service.d", 0o755); err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestR_3_Ports(t *testing.T) {
 		"--exec", "18081", "--port", "18081", "--port", "18082", "--yes")
 	removeSvc(t, "r3")
 	ok(t, "alice", "service", "install", "r3", "--yes")
-	ok(t, "alice", "service", "set-desired", "r3", "--policy", "auto", "--yes")
+	ok(t, "alice", "service", "desired-state", "set", "r3", "--policy", "auto", "--yes")
 	waitFor(t, "r3 listening", func() bool {
 		_, has := driftOf(planOf(t, "alice", "r3"), "r3")["port:18081"]
 		return !has
@@ -250,7 +250,7 @@ func TestR_4_ApplyRefusedWhenStateChanged(t *testing.T) {
 	createDemo(t, "r4")
 	removeSvc(t, "r4")
 	ok(t, "alice", "service", "install", "r4", "--yes")
-	ok(t, "alice", "service", "set-desired", "r4", "--policy", "apply", "--yes")
+	ok(t, "alice", "service", "desired-state", "set", "r4", "--policy", "apply", "--yes")
 	ctx := context.Background()
 	if _, err := units(t).Stop(ctx, "r4.service"); err != nil {
 		t.Fatal(err)

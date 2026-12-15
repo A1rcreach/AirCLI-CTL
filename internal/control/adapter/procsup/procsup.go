@@ -1,10 +1,10 @@
-// Package procsup supervises one child process of the CTL service: it
+// Package procsup supervises one child process of the control service: it
 // starts it, waits until it is ready, reports every generation, and
 // restarts it with a backoff when it ends (from MinBackoff doubling up to
 // MaxBackoff, never giving up; a run that lasted Stable resets it). It
 // knows nothing of the program it runs: the command of each generation,
 // the readiness probe and the observer are the caller's. The child is in
-// its own process group, gets SIGKILL when the CTL service dies
+// its own process group, gets SIGKILL when the control service dies
 // (Pdeathsig) and is stopped by its exact process group only.
 //
 // When the executable it watches (Watch) is replaced, the supervisor

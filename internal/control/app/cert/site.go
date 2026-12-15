@@ -87,7 +87,7 @@ const Kind = "cert"
 
 // change is the pending change of a site certificate request: the record
 // to put (with a newly registered ACME account) or the name to delete.
-// The plan's commit applies it (Finish), so a CTL service that dies
+// The plan's commit applies it (Finish), so a control service that dies
 // between the two applies it when it settles the request.
 type change struct {
 	Put     *dcert.Cert       `json:"put,omitempty"`
@@ -145,7 +145,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 	return nil
 }
 
-// siteImport hands the key to the daemon (cert.key.import: unix link
+// siteImport hands the key to the host agent (cert.key.import: unix link
 // only, redacted before anything is persisted) and installs the chain in
 // the same plan, then stores the public record. The key is dropped when
 // the request ends; it is never in ctl.db.
@@ -182,7 +182,7 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 }
 
 // siteDelete refuses a certificate a gateway site names, removes the
-// daemon's files (cert.remove) and then the record.
+// host agent's files (cert.remove) and then the record.
 func (m *Module) siteDelete(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
 	if err := validName(name); err != nil {
@@ -193,7 +193,7 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	// the reference check and the pending deletion are one transaction:
-	// the daemon does not know the sites, this is the only check
+	// the host agent does not know the sites, this is the only check
 	if err := m.Planner.Begin(c); err != nil {
 		return nil, err
 	}

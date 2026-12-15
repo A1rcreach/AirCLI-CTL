@@ -8,11 +8,11 @@ import (
 
 var nameRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// Reserved names: root is not an account; the CTL service and the remote
+// Reserved names: root is not an account; the control service and the remote
 // CLI entry present accounts and are none.
 const (
 	Root       = "root"
-	CTLService = "ctl-service"
+	CTLService = "control-service"
 	RemoteCLI  = "remote-cli"
 )
 

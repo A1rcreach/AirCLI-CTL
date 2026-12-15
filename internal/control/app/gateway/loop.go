@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -29,7 +28,7 @@ const (
 // gateway's running generation on the configuration that last passed
 // (gateway_applied) when it is not the generation the last success
 // loaded: a new generation runs only its startup configuration.
-// Triggers: the CTL service's start (a pass at once), a generation that
+// Triggers: the control service's start (a pass at once), a generation that
 // became ready (Started: the first one, or one the supervisor started
 // after the previous ended) and CertChanged (a certificate installed:
 // placed even for the same generation). A load starts no generation: a
@@ -68,8 +67,8 @@ func (m *Module) Exited(gen uint64, pid int, status string) {
 	ctx := context.Background()
 	m.publish(ctx, api.EventGatewayProcessExited, "gateway", status)
 	m.logger().Error("gateway process ended", "generation", gen, "pid", pid, "status", status)
-	m.notify(ctx, api.EventGatewayProcessExited, dn.Error, "gateway process ended",
-		fmt.Sprintf("generation %d (pid %d) %s; it is started again automatically (backoff %s up to %s)", gen, pid, status, time.Second, MaxFailBackoff))
+	m.notify(ctx, api.EventGatewayProcessExited, dn.Error, "generation", strconv.FormatInt(int64(gen), 10), "pid", strconv.Itoa(pid), "status", status,
+		"backoff_min", time.Second.String(), "backoff_max", MaxFailBackoff.String())
 }
 
 // Failed is the supervisor's report that generation gen could not be
@@ -80,8 +79,7 @@ func (m *Module) Failed(gen uint64, err error, retry time.Duration) {
 	ctx := context.Background()
 	m.publish(ctx, api.EventGatewayProcessFailed, "gateway", kindOf(err))
 	m.logger().Error("gateway process failed", "generation", gen, "err", err, "retry_after", retry)
-	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "gateway process could not start",
-		fmt.Sprintf("%v; the next attempt is in %s", err, retry))
+	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "error", err.Error(), "retry", retry.String())
 }
 
 // CertChanged asks for a pass, even for the process placed last, after
@@ -176,8 +174,7 @@ func (m *Module) pass(ctx context.Context, force bool) {
 		m.publish(ctx, api.EventGatewayPlacementFailed, "gateway", kindOf(err))
 		var le loadError
 		if first && !errors.As(err, &le) { // a load failure was notified by converge
-			m.notify(ctx, api.EventGatewayPlacementFailed, dn.Error, "gateway certificate placement failed",
-				fmt.Sprintf("%v; the placement is retried on the next generation or certificate change (backoff up to %s)", err, MaxFailBackoff))
+			m.notify(ctx, api.EventGatewayPlacementFailed, dn.Error, "error", err.Error(), "backoff_max", MaxFailBackoff.String())
 		}
 	case recovered:
 		m.publish(ctx, api.EventGatewayPlacementRecovered, "gateway", "")

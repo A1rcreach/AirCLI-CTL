@@ -45,10 +45,10 @@ var requestIDRe = regexp.MustCompile(`\(request ([A-Za-z0-9-]+)\)$`)
 // caller on a channel (identity.Module.Bearer).
 type Bearer func(ctx context.Context, token, delegate, via string) (module.Caller, error)
 
-// Server is the CTL service's HTTP handler: it resolves the session
+// Server is the control service's HTTP handler: it resolves the session
 // cookie or Bearer token to an account and hands each operation to the
 // control plane's dispatcher, which authorizes it and runs it or forwards
-// it to the daemon.
+// it to the host agent.
 type Server struct {
 	AllowedHosts []string
 	Dispatch     Dispatch
@@ -198,7 +198,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: res.Token, Path: "/", HttpOnly: true, Secure: true,
 		SameSite: http.SameSiteStrictMode, Expires: time.Unix(res.ExpiresAt, 0)})
-	s.result(w, r, map[string]any{"user": res.User, "expires_at": res.ExpiresAt})
+	s.result(w, r, map[string]any{"account": res.User, "expires_at": res.ExpiresAt})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -273,8 +273,8 @@ func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, para
 // statuses maps API codes to HTTP statuses (the one place it happens).
 var statuses = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeDenied: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound,
-	api.CodeConflict: http.StatusConflict, api.CodeContract: http.StatusConflict, api.CodeUnsafe: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
-	api.CodeUnit: http.StatusBadGateway, api.CodeExec: http.StatusBadGateway, api.CodeInternal: http.StatusInternalServerError,
+	api.CodeConflict: http.StatusConflict, api.CodeContract: http.StatusConflict, api.CodeSafetyCheck: http.StatusUnprocessableEntity, api.CodeUnsupported: http.StatusNotImplemented, api.CodeUnavailable: http.StatusServiceUnavailable, api.CodeInterrupted: http.StatusInternalServerError,
+	api.CodeServiceFailed: http.StatusBadGateway, api.CodeCommandFailed: http.StatusBadGateway, api.CodeInternal: http.StatusInternalServerError,
 }
 
 // mapError turns an error (an API error or a fault kind) into status,

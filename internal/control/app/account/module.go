@@ -1,10 +1,10 @@
-// Package account is the CTL service's host account module: login users
+// Package account is the control service's host account module: login users
 // (human and bot), service accounts, sudo grants and airctl-owned groups.
 // What airctl created is business data in ctl.db (host_users,
 // host_groups); every change to the machine is one plan of host.* intents
-// sent to the daemon, and the record follows only after the plan
+// sent to the host agent, and the record follows only after the plan
 // committed (pending change, control/app/machine). Machine facts (passwd,
-// group) come from the daemon (state.accounts).
+// group) come from the host agent (state.accounts).
 package account
 
 import (
@@ -32,7 +32,7 @@ type Repo interface {
 	DeleteKeys(user string) error
 }
 
-// Machine reads what the daemon reports.
+// Machine reads what the host agent reports.
 type Machine interface {
 	Accounts(ctx context.Context) (api.StateAccountsResult, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
@@ -75,22 +75,22 @@ func (m *Module) Name() string { return "account" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	admin, pub := policy.AdminOnly, policy.PublicRead
+	admin, pub := policy.AdminOnly, policy.RoleRead
 	r, w := module.Read, module.Write
-	click, hold := api.ConfirmClick, api.ConfirmHold
+	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpUserCreate, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userCreate},
-		{Op: api.OpUserDelete, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.userDelete},
-		{Op: api.OpUserDisable, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userShell(api.OpUserDisable)},
-		{Op: api.OpUserEnable, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userShell(api.OpUserEnable)},
-		{Op: api.OpUserList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.userList},
-		{Op: api.OpUserShow, Class: pub, Effect: r, Resource: userResource, Handler: m.userShow},
-		{Op: api.OpUserSudoGrant, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.grantSudo},
-		{Op: api.OpUserSudoRevoke, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.revokeSudo},
-		{Op: api.OpGroupCreate, Class: admin, Effect: w, Confirm: click, Resource: groupResource, Handler: m.groupCreate},
-		{Op: api.OpGroupDelete, Class: admin, Effect: w, Confirm: hold, Resource: groupResource, Handler: m.groupDelete},
-		{Op: api.OpGroupAddMember, Class: admin, Effect: w, Confirm: click, Resource: groupResource, Handler: m.member(api.OpGroupAddMember)},
-		{Op: api.OpGroupRemoveMember, Class: admin, Effect: w, Confirm: hold, Resource: groupResource, Handler: m.member(api.OpGroupRemoveMember)},
+		{Op: api.OpHostUserCreate, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userCreate},
+		{Op: api.OpHostUserDelete, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.userDelete},
+		{Op: api.OpHostUserDisable, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserDisable)},
+		{Op: api.OpHostUserEnable, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserEnable)},
+		{Op: api.OpHostUserList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.userList},
+		{Op: api.OpHostUserShow, Class: pub, Effect: r, Resource: userResource, Handler: m.userShow},
+		{Op: api.OpHostUserSudoGrant, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.grantSudo},
+		{Op: api.OpHostUserSudoRevoke, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.revokeSudo},
+		{Op: api.OpGroupCreate, Class: admin, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.groupCreate},
+		{Op: api.OpGroupDelete, Class: admin, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.groupDelete},
+		{Op: api.OpGroupMemberAdd, Class: admin, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.member(api.OpGroupMemberAdd)},
+		{Op: api.OpGroupMemberRemove, Class: admin, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.member(api.OpGroupMemberRemove)},
 		{Op: api.OpGroupList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.groupList},
 	}
 }
@@ -103,7 +103,7 @@ func userResource(_ context.Context, _ module.Caller, params any) (policy.Resour
 	case *api.UserCreateParams:
 		name = p.Name
 	}
-	return policy.Resource{Kind: policy.User, Name: name, HostOwner: name}, nil
+	return policy.Resource{Kind: policy.HostUser, Name: name, HostOwner: name}, nil
 }
 
 func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
@@ -117,7 +117,7 @@ func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resou
 	return policy.Resource{Kind: policy.Group, Name: name}, nil
 }
 
-// facts are the host's users and groups as the daemon reports them.
+// facts are the host's users and groups as the host agent reports them.
 type facts struct {
 	users  map[string]api.HostUserFact
 	groups map[string]api.HostGroupFact
@@ -214,7 +214,7 @@ func (m *Module) managedGroup(ctx context.Context, name string) error {
 		return err
 	}
 	if validate.PrivilegedGroups[name] {
-		return fault.New(fault.Unsafe, "group %s is privileged and never managed through airctl", name)
+		return fault.New(fault.SafetyCheck, "group %s is privileged and never managed through airctl", name)
 	}
 	var ok bool
 	if err := m.Store.Read(ctx, func(tx Repo) error { var err error; ok, err = tx.HasHostGroup(name); return err }); err != nil {

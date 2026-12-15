@@ -17,9 +17,9 @@ import (
 )
 
 // The remote CLI entry of the acceptance config is mutual TLS on every
-// address: the daemon's link CA issues the entry's server bundle; the
+// address: the host agent's link CA issues the entry's server bundle; the
 // remote user (root here) makes its own key and certificate request and
-// an administrator has it signed (cert remote issue).
+// an administrator has it signed (cert remote-cli issue).
 const (
 	remoteListen  = "0.0.0.0:7445"
 	remoteBundle  = "/etc/airctl/remote.pem"
@@ -40,19 +40,19 @@ var remoteAddr = net.JoinHostPort(hostIP(), "7445")
 // has the link CA sign it as name into cert.
 func issueRemoteCert(name, key, cert string) {
 	must("mkdir", "-p", "/root/.config/airctl")
-	csr := must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", key)
+	csr := must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", key)
 	f := "/tmp/airctl-" + name + ".csr"
 	if err := os.WriteFile(f, []byte(csr), 0o644); err != nil {
 		panic(err)
 	}
-	must("/usr/local/bin/airctl", "cert", "remote", "issue", name, "--csr", f, "--out", cert, "--yes")
+	must("/usr/local/bin/airctl", "cert", "remote-cli", "issue", name, "--csr", f, "--out", cert, "--yes")
 }
 
 func remote(args ...string) []string {
 	return append([]string{"--remote", remoteAddr, "--link-cert-key", remoteClientKey, "--link-cert", remoteClientCert, "--session-file", remoteSession}, args...)
 }
 
-// R-CLI: a remote airctl reaches the CTL service's remote CLI entry with
+// R-CLI: a remote airctl reaches the control service's remote CLI entry with
 // its certificate, signs an account in and acts exactly as that account;
 // without a valid certificate or a session it gets nothing, and a revoked
 // certificate is refused from its next request on.
@@ -71,14 +71,14 @@ func TestR_RemoteCLI(t *testing.T) {
 		t.Fatalf("login: %s", r)
 	}
 	who := decode[api.WhoamiResult](t, ok(t, "root", remote("identity", "whoami")...))
-	if who.User != "bob" || !slices.Equal(who.Roles, []string{"user"}) || who.Delegate != "remote-cli" || who.Via != "cli-remote" {
+	if who.Account != "bob" || !slices.Equal(who.Roles, []string{"member"}) || who.Delegate != "remote-cli" || who.Via != "remote-cli" {
 		t.Fatalf("whoami remote: %+v", who)
 	}
 	// bob's rights, not root's (the local caller): admin operations are refused
 	deny(t, api.CodeDenied, "root", remote("identity", "account", "list")...)
 	// a certificate with another key is refused before any request
 	other := "/root/.config/airctl/other.key"
-	must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", other)
+	must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", other)
 	if r := as("root", "--remote", remoteAddr, "--link-cert-key", other, "--link-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
 		t.Fatal("a certificate with another key admitted")
 	}
@@ -90,12 +90,12 @@ func TestR_RemoteCLI(t *testing.T) {
 	// a second remote host: only an administrator issues and revokes;
 	// once revoked, its next request is refused
 	tmpKey, tmpCert, tmpSession := "/root/.config/airctl/tmp.key", "/root/.config/airctl/tmp.crt", "/root/.config/airctl/tmp-session"
-	csr := must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", tmpKey)
+	csr := must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", tmpKey)
 	if err := os.WriteFile("/tmp/airctl-tmp.csr", []byte(csr), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	deny(t, api.CodeDenied, "bob", "cert", "remote", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes")
-	issued := decode[api.CertRemoteIssueResult](t, ok(t, "adm1", "cert", "remote", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes"))
+	deny(t, api.CodeDenied, "bob", "cert", "remote-cli", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes")
+	issued := decode[api.CertRemoteIssueResult](t, ok(t, "adm1", "cert", "remote-cli", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes"))
 	if err := os.WriteFile(tmpCert, []byte(issued.Cert.Certificate), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -111,8 +111,8 @@ func TestR_RemoteCLI(t *testing.T) {
 	if r := remoteRequest(t, held, "1"); r.Error != nil && strings.Contains(r.Error.Message, "revoked") {
 		t.Fatalf("before the revocation: %+v", r)
 	}
-	deny(t, api.CodeDenied, "bob", "cert", "remote", "revoke", "tmp", "--reason", "x", "--yes")
-	ok(t, "adm1", "cert", "remote", "revoke", "tmp", "--reason", "acceptance", "--yes")
+	deny(t, api.CodeDenied, "bob", "cert", "remote-cli", "revoke", "tmp", "--reason", "x", "--yes")
+	ok(t, "adm1", "cert", "remote-cli", "revoke", "tmp", "--reason", "acceptance", "--yes")
 	// its next request is refused and the connection closes
 	if r := remoteRequest(t, held, "2"); r.Error == nil || r.Error.Code != api.CodeDenied || !strings.Contains(r.Error.Message, "revoked") {
 		t.Fatalf("an open connection's next request after the revocation: %+v", r)
@@ -123,7 +123,7 @@ func TestR_RemoteCLI(t *testing.T) {
 	if r := as("root", tmp("identity", "whoami")...); r.Code == 0 {
 		t.Fatal("a revoked certificate admitted")
 	}
-	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "remote", "list"))
+	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "remote-cli", "list"))
 	var revoked bool
 	for _, c := range list.Certs {
 		if c.Link == "remote/tmp" && c.Serial == issued.Cert.Serial {
@@ -163,7 +163,7 @@ func remoteConn(t *testing.T, certFile, keyFile string) net.Conn {
 // answer.
 func remoteRequest(t *testing.T, c net.Conn, id string) api.Response {
 	t.Helper()
-	if err := api.WriteFrame(c, api.Request{ID: id, Op: api.OpIdentityWhoami, Via: "cli-remote", Params: json.RawMessage("{}")}); err != nil {
+	if err := api.WriteFrame(c, api.Request{ID: id, Op: api.OpIdentityWhoami, Via: "remote-cli", Params: json.RawMessage("{}")}); err != nil {
 		t.Fatal(err)
 	}
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))

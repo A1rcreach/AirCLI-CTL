@@ -13,9 +13,9 @@ import (
 // with the receipt's operation, committed once the work reported its
 // outcome. One a crash left open is settled at recovery (Promises):
 // unless its outcome was already reported, its owner reports it
-// (Promised.Interrupted), exactly once however often the daemon starts.
-// The receipt-first ops use it: the CTL service's restart
-// (system.ctl.restart, system.ctl.rekey, its promotion).
+// (Promised.Interrupted), exactly once however often the host agent starts.
+// The receipt-first ops use it: the control service's restart
+// (system.control.restart, system.control.rekey, its promotion).
 const PromiseType = "receipt.after"
 
 // AfterReceipt is the crash point after a receipt is out and before the
@@ -92,7 +92,7 @@ func (p Promises) settle(ctx context.Context, op port.Operation) {
 }
 
 // reported tells whether an outcome event of receipt opID is recorded.
-// Recovery runs before the daemon serves, so the CTL service has not yet
+// Recovery runs before the host agent serves, so the control service has not yet
 // fetched (and pruned) an event reported before the crash.
 func (p Promises) reported(ctx context.Context, opID string, kinds []string) bool {
 	var seq int64

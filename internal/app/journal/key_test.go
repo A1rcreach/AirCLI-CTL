@@ -48,7 +48,7 @@ func TestIdempotencyKey(t *testing.T) {
 	if err != nil || prior != nil || other == nil || other.ID() == op.ID() {
 		t.Fatalf("another key: %v %+v %v", other, prior, err)
 	}
-	// operations the daemon starts itself carry no key and never collide
+	// operations the host agent starts itself carry no key and never collide
 	for range 2 {
 		if _, err := s.Begin(ctx, "a", "loop", 0, nil, nil); err != nil {
 			t.Fatal(err)

@@ -33,17 +33,17 @@ func (m *Module) accountOps() []module.OpDef {
 		}
 		return policy.Resource{Kind: policy.Account, Name: n, Owner: n}, nil
 	}
-	local, click, hold := module.Write, api.ConfirmClick, api.ConfirmHold
+	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
 		{Op: api.OpIdentityAccountList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.accountList},
-		{Op: api.OpIdentityAccountCreate, Class: policy.AdminOnly, Effect: local, Confirm: click, Resource: named, Handler: m.accountCreate},
-		{Op: api.OpIdentityAccountDelete, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { return errDelete })},
-		{Op: api.OpIdentityAccountDisable, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { a.Disabled = true; return nil })},
-		{Op: api.OpIdentityAccountEnable, Class: policy.AdminOnly, Effect: local, Confirm: click, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.Disabled = false; return nil })},
-		{Op: api.OpIdentityAccountRoleAdd, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.roleAdd},
-		{Op: api.OpIdentityAccountRoleRemove, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.roleRemove},
-		{Op: api.OpIdentityAccountBind, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.bind},
-		{Op: api.OpIdentityAccountUnbind, Class: policy.AdminOnly, Effect: local, Confirm: hold, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.HostUser, a.HostUID = "", 0; return nil })},
+		{Op: api.OpIdentityAccountCreate, Class: policy.AdminOnly, Effect: local, Confirm: standard, Resource: named, Handler: m.accountCreate},
+		{Op: api.OpIdentityAccountDelete, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { return errDelete })},
+		{Op: api.OpIdentityAccountDisable, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { a.Disabled = true; return nil })},
+		{Op: api.OpIdentityAccountEnable, Class: policy.AdminOnly, Effect: local, Confirm: standard, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.Disabled = false; return nil })},
+		{Op: api.OpIdentityAccountRoleAdd, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.roleAdd},
+		{Op: api.OpIdentityAccountRoleRemove, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.roleRemove},
+		{Op: api.OpIdentityAccountBind, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.bind},
+		{Op: api.OpIdentityAccountUnbind, Class: policy.AdminOnly, Effect: local, Confirm: critical, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.HostUser, a.HostUID = "", 0; return nil })},
 	}
 }
 
@@ -51,7 +51,7 @@ func (m *Module) accountOps() []module.OpDef {
 var errDelete = errors.New("delete")
 
 // accountName validates a new account name: a user-name shape that is
-// not reserved for root or the CTL service.
+// not reserved for root or the control service.
 func accountName(n string) error {
 	if err := did.ValidName(n, "account"); err != nil {
 		return err
@@ -99,7 +99,7 @@ func (m *Module) host(name string) (string, uint32, error) {
 		return "", 0, fault.New(fault.Invalid, "root needs no binding: uid 0 is always admin")
 	}
 	if m.ServiceUID != 0 && u.UID == m.ServiceUID {
-		return "", 0, fault.New(fault.Invalid, "%s is the CTL service account", name)
+		return "", 0, fault.New(fault.Invalid, "%s is the control service account", name)
 	}
 	return u.Name, u.UID, nil
 }

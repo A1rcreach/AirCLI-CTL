@@ -63,7 +63,7 @@ func TestSettingCatalog(t *testing.T) {
 		}
 	}
 	hold := keys["ui.confirm_hold_ms"]
-	if hold.Scope != "user" || hold.Kind != "int" || string(hold.Default) != "1200" || *hold.Min != 800 || *hold.Max != 3000 || *hold.Step != 100 ||
+	if hold.Scope != "account" || hold.Kind != "int" || string(hold.Default) != "1200" || *hold.Min != 800 || *hold.Max != 3000 || *hold.Step != 100 ||
 		!hold.Security || !hold.Lockable || !hold.Floor {
 		t.Errorf("ui.confirm_hold_ms: %+v", hold)
 	}
@@ -115,18 +115,18 @@ func TestUserSettings(t *testing.T) {
 	// a floor raises what is in force and refuses values below it; only
 	// an administrator sets one, only on an item that allows it
 	floor := int64(1500)
-	if err := w.As("bob", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob set a policy: %v", err)
 	}
-	if err := w.As("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.theme", Floor: &floor}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.theme", Floor: &floor}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("floor on an enum: %v", err)
 	}
-	if err := w.As("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.theme", Lock: json.RawMessage(`"light"`)}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.theme", Lock: json.RawMessage(`"light"`)}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("lock on an item that is not lockable: %v", err)
 	}
-	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil)
+	w.Must("alice", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil)
 	s = show("bob")
-	if string(s.Effective["ui.confirm_hold_ms"]) != "1500" || string(s.Values["ui.confirm_hold_ms"]) != "900" || *s.Policies["ui.confirm_hold_ms"].Floor != 1500 || s.Policies["ui.confirm_hold_ms"].UpdatedBy != "alice" {
+	if string(s.Effective["ui.confirm_hold_ms"]) != "1500" || string(s.Values["ui.confirm_hold_ms"]) != "900" || *s.Locks["ui.confirm_hold_ms"].Floor != 1500 || s.Locks["ui.confirm_hold_ms"].UpdatedBy != "alice" {
 		t.Fatalf("under a floor: %+v", s)
 	}
 	if _, err := set("bob", "ui.confirm_hold_ms", "1000"); Code(err) != api.CodeDenied {
@@ -136,15 +136,15 @@ func TestUserSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// a lock wins over every value
-	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.time_zone", Lock: json.RawMessage(`"UTC"`)}, nil)
+	w.Must("alice", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.time_zone", Lock: json.RawMessage(`"UTC"`)}, nil)
 	if _, err := set("bob", "ui.time_zone", `"local"`); Code(err) != api.CodeDenied {
 		t.Fatalf("a locked item: %v", err)
 	}
 	if string(show("bob").Effective["ui.time_zone"]) != `"UTC"` {
 		t.Fatal("lock not in force")
 	}
-	w.Must("alice", api.OpSettingPolicyClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil)
-	if err := w.As("alice", api.OpSettingPolicyClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil); Code(err) != api.CodeNotFound {
+	w.Must("alice", api.OpSettingLockClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil)
+	if err := w.As("alice", api.OpSettingLockClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("clearing no policy: %v", err)
 	}
 	// reset: one key, then all
@@ -294,7 +294,7 @@ func TestInteractionSettings(t *testing.T) {
 	if err := set("bob", "ui.confirm_method", `"type"`); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_method", Lock: json.RawMessage(`"hold"`)}, nil)
+	w.Must("alice", api.OpSettingLockSet, api.SettingLockSetParams{Key: "ui.confirm_method", Lock: json.RawMessage(`"hold"`)}, nil)
 	var s api.SettingShowResult
 	w.Must("bob", api.OpSettingShow, api.Empty{}, &s)
 	if string(s.Effective["ui.confirm_method"]) != `"hold"` || string(s.Values["ui.confirm_method"]) != `"type"` {
@@ -320,10 +320,10 @@ func TestPluginSettings(t *testing.T) {
 	if len(items) != 7 || c.Categories["plugins"]["zh-CN"] != "插件" {
 		t.Fatalf("plugin items: %d, category %v", len(items), c.Categories["plugins"])
 	}
-	if it := items["plugin.risk_detail"]; it.Scope != "user" || string(it.Default) != `"full"` || !slices.Equal(it.Values, []string{"summary", "full"}) {
+	if it := items["plugin.risk_detail"]; it.Scope != "account" || string(it.Default) != `"full"` || !slices.Equal(it.Values, []string{"summary", "full"}) {
 		t.Errorf("risk_detail: %+v", it)
 	}
-	if it := items["plugin.notify_events"]; it.Scope != "user" || it.Kind != "list" || len(it.Values) != 4 || string(it.Default) != `["installed","updated","permission_changed","globally_disabled"]` {
+	if it := items["plugin.notify_events"]; it.Scope != "account" || it.Kind != "list" || len(it.Values) != 4 || string(it.Default) != `["installed","updated","permission_changed","globally_disabled"]` {
 		t.Errorf("notify_events: %+v", it)
 	}
 	for _, k := range []string{"plugin.allow_forms", "plugin.allow_popups", "plugin.allow_external_origins", "plugin.allow_inspector"} {

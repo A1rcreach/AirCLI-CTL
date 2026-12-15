@@ -12,7 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
-// gatewayObserver is what hears the world's gateway process: the CTL
+// gatewayObserver is what hears the world's gateway process: the control
 // service's gateway module (procsup.Observer's reports, and the gate of
 // a handover).
 type gatewayObserver interface {
@@ -23,7 +23,7 @@ type gatewayObserver interface {
 	Gate(ctx context.Context, g ctlport.GatewayGeneration, commit func()) error
 }
 
-// Gateway is the world's gateway process, standing in for the CTL
+// Gateway is the world's gateway process, standing in for the control
 // service's supervisor (port.GatewayProcess): every generation is a
 // fakecaddy on its own admin socket in the test's directory, started
 // from the startup configuration only, serving its sites' TLS on its own

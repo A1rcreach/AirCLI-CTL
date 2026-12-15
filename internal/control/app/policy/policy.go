@@ -1,6 +1,6 @@
 // Package policy owns the access policy: the roles and their immutable
-// versions (policy.show, policy.role.show/history, policy.role.create/
-// edit/reset/rollback/delete). admin is locked; user starts at its factory
+// versions (access.show, access.role.show/history, access.role.create/
+// edit/reset/rollback/delete). admin is locked; member starts at its managed
 // template and is edited, reset and rolled back like a custom role. Every
 // change appends a version and moves the role's pointer in one
 // transaction, when the version in effect is the one the caller saw.
@@ -34,15 +34,15 @@ type Repo interface {
 type Module struct {
 	Env   module.Env
 	Store port.UnitOfWork[Repo]
-	// Classes are the policy classes of every operation (the daemon's,
+	// Classes are the policy classes of every operation (the host agent's,
 	// asked over the link, and the control plane's own): a rule may name
 	// public reads and service operations only.
 	Classes Classes
-	// Notifier tells the administrators that the factory template of
-	// user changed (CheckFactory) and ends that notification once it is
+	// Notifier tells the administrators that the managed template of
+	// user changed (CheckTemplate) and ends that notification once it is
 	// decided.
 	Notifier Notifier
-	// Events publishes policy.factory_changed.
+	// Events publishes access.template_changed.
 	Events Events
 }
 
@@ -73,13 +73,6 @@ func diffOps(have, want []policy.Rule) (added, dropped []string) {
 	return added, dropped
 }
 
-func list(ops []string) string {
-	if len(ops) == 0 {
-		return "nothing"
-	}
-	return strings.Join(ops, ", ")
-}
-
 // Classes lists the operations' policy classes.
 type Classes interface {
 	Classes(ctx context.Context) (map[string]policy.Class, error)
@@ -98,17 +91,17 @@ func (m *Module) Name() string { return "policy" }
 func (m *Module) Ops() []module.OpDef {
 	sys, w, r := module.SystemResource, module.Write, module.Read
 	return []module.OpDef{
-		{Op: api.OpPolicyShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpPolicyRoleShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleShow},
-		{Op: api.OpPolicyRoleHistory, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleHistory},
-		{Op: api.OpPolicyRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmClick, Resource: sys, Handler: m.roleCreate},
-		{Op: api.OpPolicyRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleEdit},
-		{Op: api.OpPolicyRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleReset},
-		{Op: api.OpPolicyRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleRollback},
-		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleDelete},
-		{Op: api.OpPolicyFactoryShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.factoryShow},
-		// ignoring a template changes nothing an account may do: click
-		{Op: api.OpPolicyFactoryDismiss, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmClick, Resource: sys, Handler: m.factoryDismiss},
+		{Op: api.OpAccessShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.policyShow},
+		{Op: api.OpAccessRoleShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleShow},
+		{Op: api.OpAccessRoleHistory, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleHistory},
+		{Op: api.OpAccessRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.roleCreate},
+		{Op: api.OpAccessRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleEdit},
+		{Op: api.OpAccessRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleReset},
+		{Op: api.OpAccessRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleRollback},
+		{Op: api.OpAccessRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleDelete},
+		{Op: api.OpAccessTemplateShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.templateShow},
+		// ignoring a template changes nothing an account may do: standard
+		{Op: api.OpAccessTemplateDismiss, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.templateDismiss},
 	}
 }
 
@@ -126,11 +119,11 @@ func rulesAPI(rs []policy.Rule) []api.RoleRule {
 
 func versionAPI(v policy.Version) api.RoleVersion {
 	return api.RoleVersion{Role: v.Role, Version: v.Version, Rules: rulesAPI(v.Rules), Digest: v.Digest, Source: v.Source,
-		FactoryDigest: v.FactoryDigest, CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt}
+		TemplateDigest: v.TemplateDigest, CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt}
 }
 
 func (m *Module) policyShow(c *module.Call) (any, error) {
-	res := api.PolicyResult{Roles: []api.Role{}}
+	res := api.AccessResult{Roles: []api.Role{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		rs, err := tx.ListRoles()
 		for _, r := range rs {
@@ -143,7 +136,7 @@ func (m *Module) policyShow(c *module.Call) (any, error) {
 
 func (m *Module) roleShow(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	var res api.PolicyRoleResult
+	var res api.AccessRoleResult
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		r, err := tx.Role(name)
 		if err != nil {
@@ -166,7 +159,7 @@ func (m *Module) roleShow(c *module.Call) (any, error) {
 
 func (m *Module) roleHistory(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	res := api.PolicyRoleHistoryResult{Versions: []api.RoleVersion{}}
+	res := api.AccessRoleHistoryResult{Versions: []api.RoleVersion{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		if _, err := tx.Role(name); err != nil {
 			return err
@@ -209,7 +202,7 @@ func (m *Module) rules(ctx context.Context, in []api.RoleRule) ([]policy.Rule, e
 }
 
 func (m *Module) roleCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyRoleParams)
+	p := c.Params.(*api.AccessRoleParams)
 	if err := identity.ValidName(p.Name, "role"); err != nil {
 		return nil, err
 	}
@@ -235,7 +228,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	module.Crashpoint("ctl.policy:after")
-	return api.PolicyRoleVersionResult{Role: p.Name, Version: 1, Digest: v.Digest, Change: m.Change(nil, rules, 0)}, nil
+	return api.AccessRoleVersionResult{Role: p.Name, Version: 1, Digest: v.Digest, Change: m.Change(nil, rules, 0)}, nil
 }
 
 // Change is the API form of what replacing have with want does for
@@ -294,8 +287,8 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 			return nil
 		}
 		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, policy.Digest(v.Rules), c.Caller.User, m.Env.Now().Unix()
-		if name == policy.RoleUser {
-			v.FactoryDigest = policy.Digest(policy.UserFactory())
+		if name == policy.RoleMember {
+			v.TemplateDigest = policy.Digest(policy.MemberTemplate())
 		}
 		if err := tx.AddVersion(v); err != nil {
 			return err
@@ -306,14 +299,14 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 		return nil, err
 	}
 	if dry {
-		return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: policy.Digest(v.Rules), DryRun: true, Change: change}, nil
+		return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: policy.Digest(v.Rules), DryRun: true, Change: change}, nil
 	}
 	module.Crashpoint("ctl.policy:after")
-	return api.PolicyRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
+	return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
 }
 
 func (m *Module) roleEdit(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyRoleEditParams)
+	p := c.Params.(*api.AccessRoleEditParams)
 	rules, err := m.rules(c.Ctx, p.Rules)
 	if err != nil {
 		return nil, err
@@ -324,9 +317,9 @@ func (m *Module) roleEdit(c *module.Call) (any, error) {
 }
 
 func (m *Module) roleReset(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyRoleResetParams)
-	if p.Name != policy.RoleUser {
-		return nil, fault.New(fault.Invalid, "only the built-in role user has a factory template")
+	p := c.Params.(*api.AccessRoleResetParams)
+	if p.Name != policy.RoleMember {
+		return nil, fault.New(fault.Invalid, "only the built-in role member has a managed template")
 	}
 	var adopted bool
 	res, err := m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
@@ -336,16 +329,16 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 				return policy.Version{}, err
 			}
 		}
-		return policy.Version{Rules: policy.UserFactory(), Source: policy.SourceReset}, nil
+		return policy.Version{Rules: policy.MemberTemplate(), Source: policy.SourceReset}, nil
 	})
 	if err == nil && adopted {
-		m.decided(c.Ctx, policy.Digest(policy.UserFactory()))
+		m.decided(c.Ctx, policy.Digest(policy.MemberTemplate()))
 	}
 	return res, err
 }
 
 func (m *Module) roleRollback(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyRoleRollbackParams)
+	p := c.Params.(*api.AccessRoleRollbackParams)
 	if p.To <= 0 || p.To == p.ExpectVersion {
 		return nil, fault.New(fault.Invalid, "to: an earlier version than the one in effect")
 	}

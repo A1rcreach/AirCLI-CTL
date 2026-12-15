@@ -15,11 +15,11 @@ import (
 )
 
 // I-OIDC-ALGS: each of the three algorithms signs once against the real
-// CTL service: the token's header names the client's algorithm and a key
-// of the published JWK set of that algorithm, and the CTL service accepts
+// control service: the token's header names the client's algorithm and a key
+// of the published JWK set of that algorithm, and the control service accepts
 // the token as the client's account.
 func TestI_OIDCEachAlg(t *testing.T) {
-	ok(t, "root", "identity", "account", "create", "alg-svc", "--role", "user", "--yes")
+	ok(t, "root", "identity", "account", "create", "alg-svc", "--role", "member", "--yes")
 	var set api.JWKSet
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil {
 		t.Fatalf("jwks %d", status)
@@ -43,7 +43,7 @@ func TestI_OIDCEachAlg(t *testing.T) {
 			t.Fatalf("%s token header %+v (jwks says %q)", alg, h, inSet[h.Kid])
 		}
 		var who api.WhoamiResult
-		if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil || who.User != "alg-svc" || who.Via != "oidc" {
+		if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil || who.Account != "alg-svc" || who.Via != "oidc" {
 			t.Fatalf("%s whoami: %+v %v", alg, who, err)
 		}
 		ok(t, "root", "identity", "oidc", "client", "delete", id, "--yes")

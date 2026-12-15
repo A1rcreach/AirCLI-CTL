@@ -64,7 +64,7 @@ func (k *Keys) Check(s api.Step) error {
 		return err
 	}
 	if validate.ReservedUsers[s.Target] {
-		return fault.New(fault.Unsafe, "keys of %s are not managed by airctl", s.Target)
+		return fault.New(fault.SafetyCheck, "keys of %s are not managed by airctl", s.Target)
 	}
 	switch s.Intent {
 	case api.IntentSSHKeysApply:
@@ -108,10 +108,10 @@ func (k *Keys) user(name string) (spi.User, error) {
 		return u, fault.New(fault.NotFound, "user %s does not exist", name)
 	}
 	if u.UID == 0 || (u.UID < 1000 && name != k.OpsUser) {
-		return u, fault.New(fault.Unsafe, "keys of system account %s are not managed by airctl", name)
+		return u, fault.New(fault.SafetyCheck, "keys of system account %s are not managed by airctl", name)
 	}
 	if u.Home == "" || !strings.HasPrefix(u.Home, "/") {
-		return u, fault.New(fault.Unsafe, "user %s has no absolute home directory", name)
+		return u, fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)
 	}
 	return u, nil
 }
@@ -168,7 +168,7 @@ func (k *Keys) generate(ctx context.Context, op *journal.Op, user string, g api.
 }
 
 // apply changes u's authorized_keys by exactly p, if it still has the
-// content the CTL service read (expect).
+// content the control service read (expect).
 func (k *Keys) apply(ctx context.Context, op *journal.Op, u spi.User, expect string, p api.SSHKeysDelta) error {
 	cred := spi.Cred{UID: u.UID, GID: u.GID}
 	content, _, err := k.Dropped.ReadKeys(ctx, cred, u.Home)

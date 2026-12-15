@@ -135,7 +135,7 @@ func TestPA_ProcessAdopt(t *testing.T) {
 	if info := serviceInfo(t, name); info.Origin != "managed" || !info.Installed || info.Phase != "running" {
 		t.Fatalf("handed over: %+v", info)
 	}
-	// the daemon read the value when the adoption was sent
+	// the host agent read the value when the adoption was sent
 	if show := decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", name)); show.Spec.Runtime.Systemd.Exec.Env["APP_MODE"] != "accept" {
 		t.Fatalf("the contract lost the value: %+v", show.Spec.Runtime.Systemd.Exec)
 	}

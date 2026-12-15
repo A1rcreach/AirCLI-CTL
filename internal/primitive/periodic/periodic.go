@@ -1,5 +1,5 @@
 // Package periodic runs a task at once and then every period until its
-// context ends: the CTL service's daily notification prune and hourly
+// context ends: the control service's daily notification prune and hourly
 // certificate scan.
 package periodic
 

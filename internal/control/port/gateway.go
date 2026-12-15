@@ -37,26 +37,26 @@ type GatewayPlaced struct {
 }
 
 // GatewayCertRef is a placed certificate: the target it was placed at,
-// the chain, the sha256 of its sealed key's public key (the daemon's
+// the chain, the sha256 of its sealed key's public key (the host agent's
 // reference) and of its leaf.
 type GatewayCertRef struct {
 	Target, Chain, KeyFingerprint, LeafFingerprint string
 }
 
 // GatewayCert is a certificate placed for the gateway: its name, the
-// files the daemon wrote and the sha256 (hex) of the leaf's DER.
+// files the host agent wrote and the sha256 (hex) of the leaf's DER.
 type GatewayCert struct {
 	Name, Chain, Key, Fingerprint string
 }
 
-// GatewayPlacement is what a load runs with: the daemon's placement root
+// GatewayPlacement is what a load runs with: the host agent's placement root
 // and the certificates placed under it, by certificate name.
 type GatewayPlacement struct {
 	Root  string
 	Certs map[string]GatewayCert
 }
 
-// GatewayGeneration is one run of the gateway program, the CTL
+// GatewayGeneration is one run of the gateway program, the control
 // service's child: its number (from 1, growing with every start of this
 // CTL process), its process, its management socket and the loopback
 // address of the TLS listener only this generation serves (the health
@@ -69,7 +69,7 @@ type GatewayGeneration struct {
 	Verify string
 }
 
-// GatewayProcess is the gateway program's process as the CTL service
+// GatewayProcess is the gateway program's process as the control service
 // supervises it (control/adapter/procsup with the adapter's command).
 type GatewayProcess interface {
 	// Current is the generation that is ready (ok false: none).
@@ -94,12 +94,12 @@ type GatewayProcessStatus struct {
 	Sandbox    string
 }
 
-// Gateway is the gateway program as the CTL service drives it
+// Gateway is the gateway program as the control service drives it
 // (control/adapter/caddy is the one implementation): it knows the
 // program's management endpoint, its configuration format and how a
 // certificate is named in it. It loads only what it renders itself from
 // the model: no caller hands it configuration text. It holds no
-// credential: the daemon places the key files, the configuration names
+// credential: the host agent places the key files, the configuration names
 // their paths only.
 type Gateway interface {
 	// Load renders c with the placed certificates, has generation g

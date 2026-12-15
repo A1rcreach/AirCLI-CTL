@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -23,15 +22,16 @@ func ids(args []string) ([]int64, error) {
 	return out, nil
 }
 
-// title is a notification's title in the reader's language: the catalog
-// text of notify.<topic> with its subject, or the stored title when the
-// topic has no catalog entry.
-func (e *env) title(n api.NotificationInfo) string {
-	if s, ok := e.cat.Lookup("notify." + n.Topic); ok {
-		return strings.ReplaceAll(s, "{subject}", n.Subject)
+// text renders a backend text in the reader's language.
+func (e *env) text(t api.Text) string {
+	if t.Key == "" {
+		return ""
 	}
-	return n.Title
+	return e.cat.T(t.Key, t.Args)
 }
+
+// title is a notification's title in the reader's language.
+func (e *env) title(n api.NotificationInfo) string { return e.text(n.Title) }
 
 func (e *env) notifyCmd() *cobra.Command {
 	var p api.NotifyListParams

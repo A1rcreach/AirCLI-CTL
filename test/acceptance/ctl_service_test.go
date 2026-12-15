@@ -19,7 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 )
 
-// The CTL service as the harness deploys it: its own unit running as the
+// The control service as the harness deploys it: its own unit running as the
 // link account, its state directory holding ctl.db, its runtime directory
 // holding the local socket of the CLI.
 const (
@@ -31,16 +31,16 @@ const (
 	ctlHTTPAddr      = "127.0.0.1:7446"
 )
 
-// startCTLService installs the CTL service's configuration and unit and
-// starts it; the daemon must already listen on the link.
+// startCTLService installs the control service's configuration and unit and
+// starts it; the host agent must already listen on the link.
 func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
 		"listen": map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
 		// a generation handed over drains for up to a minute (G-UPGRADE)
 		"gateway": map[string]any{"program": gwProgram, "grace_seconds": 60},
-		// the CTL service reaches the daemon on api.sock: plans carrying
-		// secret plaintext travel only on the unix link. The daemon still
+		// the control service reaches the host agent on api.sock: plans carrying
+		// secret plaintext travel only on the unix link. The host agent still
 		// serves the mutual TLS link (the link tests dial it directly).
 		"daemon":       map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
 		"local_socket": ctlSock, "database": ctlDB,
@@ -73,7 +73,7 @@ func startCTLService() {
 	}
 }
 
-// restartCTLService restarts the CTL service unit and waits until it
+// restartCTLService restarts the control service unit and waits until it
 // answers (it picks up group memberships at start).
 func restartCTLService() {
 	units, err := systemd.Dial("")
@@ -88,7 +88,7 @@ func restartCTLService() {
 	}
 }
 
-// ctlAnswers waits up to 10 s for the CTL service to answer a frame on
+// ctlAnswers waits up to 10 s for the control service to answer a frame on
 // its local socket.
 func ctlAnswers() bool {
 	for i := 0; i < 100; i++ {
@@ -108,10 +108,10 @@ func ctlAnswers() bool {
 	return false
 }
 
-// TestCTLServiceMasterKeyFromInstall: admin install had the daemon seal
+// TestCTLServiceMasterKeyFromInstall: admin install had the host agent seal
 // the master key at the layout's path (root-only, a systemd-creds
 // ciphertext, an owned cred-file) and wrote the CTL unit's drop-in that
-// loads it; without that drop-in the CTL service refuses to start, and
+// loads it; without that drop-in the control service refuses to start, and
 // with it back the service starts and signs again.
 func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
 	key := root + "/.system/state/creds/airctl/ctl-master.cred"
@@ -162,21 +162,21 @@ func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
 	}
 	if !refused {
 		st, _ := m.Status(ctx, ctlServiceUnit)
-		t.Fatalf("the CTL service runs without its master key: %+v", st)
+		t.Fatalf("the control service runs without its master key: %+v", st)
 	}
 	if out, _ := sh("journalctl", "-u", ctlServiceUnit, "-o", "cat", "--no-pager", "-n", "50"); !strings.Contains(out, "master key: CREDENTIALS_DIRECTORY is not set") {
 		t.Errorf("no refusal reason in the journal:\n%s", out)
 	}
 	restore()
 	if !ctlAnswers() {
-		t.Fatal("the CTL service did not come back with its master key")
+		t.Fatal("the control service did not come back with its master key")
 	}
 	if r := as("root", "identity", "oidc", "key", "list"); r.Code != 0 {
 		t.Fatalf("key list after restart: %s", r)
 	}
 }
 
-// TestCTLServiceLocalSocket: the deployed CTL service answers on its local
+// TestCTLServiceLocalSocket: the deployed control service answers on its local
 // socket through the control dispatcher, and keeps ctl.db private to its
 // account.
 func TestCTLServiceLocalSocket(t *testing.T) {
@@ -212,8 +212,8 @@ func TestCTLServiceLocalSocket(t *testing.T) {
 	}
 }
 
-// TestCTLServiceAPISocketPrivate: api.sock is 0660 root:<CTL service's
-// primary group>: root and the CTL service connect, anyone else gets
+// TestCTLServiceAPISocketPrivate: api.sock is 0660 root:<control service's
+// primary group>: root and the control service connect, anyone else gets
 // EACCES (and goes through ctl.sock).
 func TestCTLServiceAPISocketPrivate(t *testing.T) {
 	mode, owner := stat(t, apiclient.DefaultSocket)

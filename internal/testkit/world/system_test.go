@@ -20,29 +20,29 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// system.ctl.restart: the receipt (a committed journal operation) comes
+// system.control.restart: the receipt (a committed journal operation) comes
 // back first; the restart follows it; a failed restart notifies the
 // administrators. Only administrators may ask.
 func TestCTLReceiptFirst(t *testing.T) {
 	w := New(t)
 	var r api.Receipt
-	if err := w.As("bob", api.OpSystemCTLRestart, api.Empty{}, &r); err == nil {
-		t.Fatal("an account of the user role restarted the CTL service")
+	if err := w.As("bob", api.OpSystemControlRestart, api.Empty{}, &r); err == nil {
+		t.Fatal("an account of the user role restarted the control service")
 	}
 	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+CTLUnit, []byte("[Service]\nExecStart=/usr/local/bin/airctl ctl-service\n"), 0o644, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpSystemCTLRestart, api.Empty{}, &r)
+	w.Must("alice", api.OpSystemControlRestart, api.Empty{}, &r)
 	if r.OpID == "" || r.Unit != CTLUnit {
 		t.Fatalf("receipt %+v", r)
 	}
 	waitFor(t, "the restart", func() bool { return slices.Contains(w.Units.CallLog(), "restart "+CTLUnit) })
 
 	w.Units.FailOn[CTLUnit] = true
-	w.Must("alice", api.OpSystemCTLRestart, api.Empty{}, &r)
+	w.Must("alice", api.OpSystemControlRestart, api.Empty{}, &r)
 	waitFor(t, "the failure notification", func() bool {
 		for _, n := range list(t, w, "alice") {
-			if n.Topic == api.EventCTLRestartFailed {
+			if n.Topic == api.EventControlRestartFailed {
 				return true
 			}
 		}

@@ -23,7 +23,7 @@ var (
 	labelRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
 )
 
-// Error is a validation failure of kind fault.Invalid (fault.Unsafe when
+// Error is a validation failure of kind fault.Invalid (fault.SafetyCheck when
 // Unsafe: the input is well-formed but would leak or
 // weaken something, e.g. a secret in a plain field).
 type Error struct {
@@ -33,15 +33,15 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-// Is reports the error kind: fault.Unsafe when Unsafe, else fault.Invalid.
+// Is reports the error kind: fault.SafetyCheck when Unsafe, else fault.Invalid.
 func (e *Error) Is(target error) bool {
-	return target == fault.Unsafe && e.Unsafe || target == fault.Invalid && !e.Unsafe
+	return target == fault.SafetyCheck && e.Unsafe || target == fault.Invalid && !e.Unsafe
 }
 
 // Invalid is a validation failure of kind fault.Invalid.
 func Invalid(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
 
-// Unsafe is a validation failure of kind fault.Unsafe: the input is
+// Unsafe is a validation failure of kind fault.SafetyCheck: the input is
 // well-formed but would leak or weaken something.
 func Unsafe(format string, a ...any) error {
 	return &Error{Msg: fmt.Sprintf(format, a...), Unsafe: true}

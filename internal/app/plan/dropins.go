@@ -21,7 +21,7 @@ import (
 )
 
 // DropIns executes unit.dropin.apply and unit.dropin.remove: airctl's
-// drop-in (<unit>.d/50-airctl.conf) of a service unit, rendered by the CTL
+// drop-in (<unit>.d/50-airctl.conf) of a service unit, rendered by the control
 // service and held to the floor of domain/machine before it is written.
 //
 // The floor of apply does not trust the CTL beyond the drop-in text: the
@@ -42,7 +42,7 @@ type DropIns struct {
 	OpsGroup  string
 	Protected []string
 	// Privileged names the services whose drop-in may run them as root
-	// (the daemon configuration's privileged_services).
+	// (the host agent configuration's privileged_services).
 	Privileged []string
 }
 
@@ -124,7 +124,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 			return nil, err
 		}
 		if run, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, reg.Name)); err != nil {
-			return nil, fault.New(fault.Unsafe, "drop-in of %s: %v", s.Target, err)
+			return nil, fault.New(fault.SafetyCheck, "drop-in of %s: %v", s.Target, err)
 		}
 		if err := d.floor(s.Target, reg, run); err != nil {
 			return nil, err
@@ -167,7 +167,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		return nil, err
 	}
 	if st.LoadState != "loaded" {
-		return nil, fault.New(fault.Unit, "unit %s did not load (%s)", s.Target, st.LoadState)
+		return nil, fault.New(fault.ServiceFailed, "unit %s did not load (%s)", s.Target, st.LoadState)
 	}
 	return []machine.Owned{obj}, nil
 }
@@ -178,7 +178,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 // directory.
 func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error {
 	if run.User != reg.RunUser || (reg.RunGroup != "" && run.Group != reg.RunGroup) {
-		return fault.New(fault.Unsafe, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
+		return fault.New(fault.SafetyCheck, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
 	}
 	if !run.Exception(d.OpsUser, d.OpsGroup) {
 		return nil
@@ -188,7 +188,7 @@ func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error
 			continue
 		}
 		if err := d.Files.AssertSealedChain(prog); err != nil {
-			return fault.New(fault.Unsafe, "exception service %s: program is not sealed: %v", reg.Name, err)
+			return fault.New(fault.SafetyCheck, "exception service %s: program is not sealed: %v", reg.Name, err)
 		}
 	}
 	fi, err := d.Files.Stat(reg.Dir(d.Root))
@@ -196,7 +196,7 @@ func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error
 		return err
 	}
 	if fi.Mode&0o022 != 0 || fi.UID != 0 {
-		return fault.New(fault.Unsafe, "exception service %s: directory must be root-owned and not group/other writable (mode %o)", reg.Name, fi.Mode)
+		return fault.New(fault.SafetyCheck, "exception service %s: directory must be root-owned and not group/other writable (mode %o)", reg.Name, fi.Mode)
 	}
 	return nil
 }
@@ -216,7 +216,7 @@ func (d *DropIns) registration(ctx context.Context, unit string) (machine.Servic
 			return r, nil
 		}
 	}
-	return machine.Service{}, fault.New(fault.Unsafe, "unit %s belongs to no registered service; register it in the same plan before its drop-in", unit)
+	return machine.Service{}, fault.New(fault.SafetyCheck, "unit %s belongs to no registered service; register it in the same plan before its drop-in", unit)
 }
 
 // fragment is the unit file the drop-in extends ("" with base = airctl

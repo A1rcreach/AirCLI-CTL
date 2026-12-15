@@ -20,23 +20,23 @@ const (
 	OpSettingSystemShow Op = "setting.system.show"
 	// OpSettingSystemSet sets a system value; it is in force at once.
 	OpSettingSystemSet Op = "setting.system.set"
-	// OpSettingPolicySet locks a user item or sets its floor.
-	OpSettingPolicySet Op = "setting.policy.set"
-	// OpSettingPolicyClear drops a user item's policy.
-	OpSettingPolicyClear Op = "setting.policy.clear"
+	// OpSettingLockSet locks a user item or sets its floor.
+	OpSettingLockSet Op = "setting.lock.set"
+	// OpSettingLockClear drops a user item's policy.
+	OpSettingLockClear Op = "setting.lock.clear"
 )
 
 // The System section's configured part.
 const (
-	// OpSystemConfigShow shows the daemon's and the CTL service's
+	// OpSystemConfigShow shows the host agent's and the control service's
 	// configured settings (configuration files, in force until a restart)
 	// and the links' certificate generations.
 	OpSystemConfigShow Op = "system.config.show"
-	// OpSystemDaemonSettings is the daemon's own part of the System
+	// OpSystemAgentSettings is the host agent's own part of the System
 	// section (its configured settings and link generations), read only;
-	// only the CTL service's link and local root may ask
-	// (system.config.show merges it with the CTL service's part).
-	OpSystemDaemonSettings Op = "system.daemon.settings"
+	// only the control service's link and local root may ask
+	// (system.config.show merges it with the control service's part).
+	OpSystemAgentSettings Op = "system.agent.settings"
 )
 
 // SettingCatalogParams carries the digest of the catalog the caller holds
@@ -63,7 +63,7 @@ type LocalizedNames map[string]string
 // each element matches as a whole), MaxItems for a list.
 type SettingItem struct {
 	Key      string          `json:"key"`
-	Scope    string          `json:"scope"` // user | system
+	Scope    string          `json:"scope"` // account | system
 	Kind     string          `json:"kind"`  // int | bool | enum | list
 	Default  json.RawMessage `json:"default"`
 	Min      *int64          `json:"min,omitempty"`
@@ -98,14 +98,14 @@ type SettingShowResult struct {
 	CatalogDigest   string                     `json:"catalog_digest"`
 	Revision        int64                      `json:"revision"`
 	Values          map[string]json.RawMessage `json:"values"`
-	Policies        map[string]SettingPolicy   `json:"policies"`
+	Locks           map[string]SettingLock     `json:"locks"`
 	Effective       map[string]json.RawMessage `json:"effective"`
 	SystemEffective map[string]json.RawMessage `json:"system_effective"`
 }
 
-// SettingPolicy is an administrator's constraint on a user item: Lock is
+// SettingLock is an administrator's constraint on a user item: Lock is
 // the locked value (JSON), Floor the lowest value in force.
-type SettingPolicy struct {
+type SettingLock struct {
 	Lock      json.RawMessage `json:"lock,omitempty"`
 	Floor     *int64          `json:"floor,omitempty"`
 	UpdatedBy string          `json:"updated_by"`
@@ -145,18 +145,18 @@ type SystemSettingValue struct {
 	UpdatedAt int64           `json:"updated_at,omitempty"`
 }
 
-// SettingPolicySetParams locks user item Key to Lock (JSON) or sets its
+// SettingLockSetParams locks user item Key to Lock (JSON) or sets its
 // Floor, or both; the item must allow it.
-type SettingPolicySetParams struct {
+type SettingLockSetParams struct {
 	Key   string          `json:"key"`
 	Lock  json.RawMessage `json:"lock,omitempty"`
 	Floor *int64          `json:"floor,omitempty"`
 }
 
-// SettingPolicyResult is a user item's policy after setting.policy.set.
-type SettingPolicyResult struct {
+// SettingLockResult is a user item's policy after setting.lock.set.
+type SettingLockResult struct {
 	Key string `json:"key"`
-	SettingPolicy
+	SettingLock
 }
 
 // SettingKeyParams names an item.
@@ -164,39 +164,39 @@ type SettingKeyParams struct {
 	Key string `json:"key"`
 }
 
-// DaemonSettingsResult is the daemon's part of the System section.
-type DaemonSettingsResult struct {
-	Daemon DaemonSettings `json:"daemon"`
-	Links  []LinkSummary  `json:"links"`
+// AgentSettingsResult is the host agent's part of the System section.
+type AgentSettingsResult struct {
+	Daemon AgentSettings    `json:"agent"`
+	Links  []ChannelSummary `json:"channels"`
 }
 
 // SystemConfigResult is the System section's configured part. It carries
-// no key material: a link's certificate is named only by its generation.
+// no key material: a channel's certificate is named only by its generation.
 type SystemConfigResult struct {
-	Daemon DaemonSettings `json:"daemon"`
-	CTL    CTLSettings    `json:"ctl"`
-	Links  []LinkSummary  `json:"links"`
+	Daemon AgentSettings    `json:"agent"`
+	CTL    ControlSettings  `json:"control"`
+	Links  []ChannelSummary `json:"channels"`
 }
 
-// DaemonSettings are the daemon's own settings.
-type DaemonSettings struct {
+// AgentSettings are the host agent's own settings.
+type AgentSettings struct {
 	Root    string `json:"root"`
 	Socket  string `json:"socket"`
 	UnitDir string `json:"unit_dir"`
-	// CTLUnit and CTLUser are the daemon's view of the CTL service
+	// CTLUnit and CTLUser are the host agent's view of the control service
 	// (web.ctl_unit, web.delegate_user; "" without a web section).
-	CTLUnit string `json:"ctl_unit"`
-	CTLUser string `json:"ctl_user"`
+	CTLUnit string `json:"control_unit"`
+	CTLUser string `json:"control_user"`
 }
 
-// CTLSettings are the CTL service's settings (Configured false: no web
-// section).
-type CTLSettings struct {
+// ControlSettings are the control service's settings (Configured false:
+// no web section).
+type ControlSettings struct {
 	Configured        bool   `json:"configured"`
 	SessionTTLSeconds int    `json:"session_ttl_seconds"`
 	ReadOnly          bool   `json:"read_only"`
-	LinkMode          string `json:"link_mode"`
-	LinkListen        string `json:"link_listen"`
+	LinkMode          string `json:"channel_mode"`
+	LinkListen        string `json:"channel_listen"`
 	OIDCIssuer        string `json:"oidc_issuer"`
 	// RemoteCLIListen is the remote CLI entry's loopback listener ("":
 	// none), RemoteCLISessionTTL the lifetime of its sessions.
@@ -204,8 +204,9 @@ type CTLSettings struct {
 	RemoteCLISessionTTL int    `json:"remote_cli_session_ttl_seconds"`
 }
 
-// LinkSummary is one configured link's current certificate generation.
-type LinkSummary struct {
-	Link    string `json:"link"`
+// ChannelSummary is one configured internal channel's current
+// certificate generation.
+type ChannelSummary struct {
+	Link    string `json:"channel"`
 	Current int    `json:"current"`
 }

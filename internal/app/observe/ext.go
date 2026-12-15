@@ -62,7 +62,7 @@ func (m *Module) ext(c *module.Call) (any, error) {
 	if d.Result == reflect.TypeFor[api.ExtLogsExportResult]() {
 		var lr api.ExtLogsExportResult
 		if err := json.Unmarshal(raw, &lr); err != nil {
-			return nil, fault.New(fault.Unit, "%s: unreadable answer: %v", d.Name, err)
+			return nil, fault.New(fault.ServiceFailed, "%s: unreadable answer: %v", d.Name, err)
 		}
 		lines := strings.Split(lr.Text, "\n")
 		for i, l := range lines {

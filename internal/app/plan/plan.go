@@ -1,4 +1,4 @@
-// Package plan runs the CTL service's plans: an ordered list of machine
+// Package plan runs the control service's plans: an ordered list of machine
 // intents under an idempotency key, executed as one journaled operation
 // — every step or none. Each intent family is a machine module (an
 // Executor); the plan module only orders them, keys them and rolls them
@@ -105,11 +105,11 @@ func irreversible(e Executor, s api.Step) (Finality, bool) {
 // Ops is the module's operation table. A crashed plan rolls back whole
 // (recovery replays the undo steps), unless it is an irreversible step
 // that already took effect: then it commits. Only
-// local root and the CTL service itself send plans (link-only); the
+// local root and the control service itself send plans (internal); the
 // confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpPlanApply, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apply,
+		{Op: api.OpPlanApply, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apply,
 			Recover: journal.Recoverer{Verify: m.verify}},
 	}
 }
@@ -159,10 +159,10 @@ func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 			return nil, fault.New(fault.Unsupported, "plan: step %d: intent %s has no machine module yet", i, s.Intent)
 		}
 		if err := e.Check(s); err != nil {
-			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
+			return nil, fault.New(fault.SafetyCheck, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
 		}
 		if _, ok := irreversible(e, s); ok && len(p.Steps) != 1 {
-			return nil, fault.New(fault.Unsafe, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
+			return nil, fault.New(fault.SafetyCheck, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
 	return by, nil

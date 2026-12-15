@@ -3,12 +3,12 @@ package api
 // The facts of the caller's own permissions (the web console's access
 // module and the CLI consume them; nothing is decided on the client).
 const (
-	OpPolicyCapabilities Op = "policy.capabilities"
-	OpPolicyCheck        Op = "policy.check"
+	OpAccessCapabilities Op = "access.capabilities"
+	OpAccessCheck        Op = "access.check"
 )
 
-// PolicyCheckMax is the most items one policy.check answers.
-const PolicyCheckMax = 200
+// AccessCheckMax is the most items one access.check answers.
+const AccessCheckMax = 200
 
 // Effects a verdict reports: read changes nothing; write changes the
 // system or its records (it has a confirmation tier, the web's read-only
@@ -23,7 +23,7 @@ const (
 
 // Verdict is how policy decides one operation for the caller: allowed or
 // not (with the reason code of a denial, one of the policy's reason
-// codes), the effect and the web confirmation tier (none, click, hold).
+// codes), the effect and the web confirmation tier (none, standard, critical).
 type Verdict struct {
 	Allow      bool   `json:"allow"`
 	ReasonCode string `json:"reason_code,omitempty"`
@@ -46,22 +46,22 @@ type CapabilitiesResult struct {
 	Ops           map[string]Verdict `json:"ops"`
 }
 
-// PolicyCheckItem is one operation on one resource (its name; empty for
+// AccessCheckItem is one operation on one resource (its name; empty for
 // none).
-type PolicyCheckItem struct {
+type AccessCheckItem struct {
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
 }
 
-// PolicyCheckParams asks for the caller's verdicts on up to
-// PolicyCheckMax items.
-type PolicyCheckParams struct {
-	Items []PolicyCheckItem `json:"items"`
+// AccessCheckParams asks for the caller's verdicts on up to
+// AccessCheckMax items.
+type AccessCheckParams struct {
+	Items []AccessCheckItem `json:"items"`
 }
 
-// PolicyCheckResult answers the items in order, all at one authorization
+// AccessCheckResult answers the items in order, all at one authorization
 // revision.
-type PolicyCheckResult struct {
+type AccessCheckResult struct {
 	AuthzRevision int64     `json:"authz_revision"`
 	Results       []Verdict `json:"results"`
 }

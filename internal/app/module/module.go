@@ -18,7 +18,7 @@ import (
 
 // Call is one authorized invocation. Grant is the only proof of
 // authorization; modules never decide roles themselves (the grant comes
-// from the CTL service). Read operations shape their output by Grant.Decision.Scope.
+// from the control service). Read operations shape their output by Grant.Decision.Scope.
 type Call struct {
 	Ctx     context.Context
 	Subject access.Subject
@@ -32,7 +32,7 @@ type Call struct {
 
 // Receipt is the result of a handler whose effect must follow its reply:
 // the dispatcher sends Result first and then runs Then in the background
-// (detached from the request), e.g. restarting the CTL service a web
+// (detached from the request), e.g. restarting the control service a web
 // request came through.
 type Receipt struct {
 	Result any

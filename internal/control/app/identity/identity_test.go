@@ -96,7 +96,7 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 		KeyGen: hostfake.SigningKeys{}, Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
+	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"member"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func named(ctx context.Context, name string, params any) *module.Call {
 		Resource: policy.Resource{Kind: policy.Account, Name: name, Owner: name}}, Params: params}
 }
 
-// Local connections: root is admin, the CTL service is itself, a bound
+// Local connections: root is admin, the control service is itself, a bound
 // uid is its account, an unbound uid or a disabled account is refused;
 // no host group or uid range matters.
 func TestResolve(t *testing.T) {
@@ -123,9 +123,9 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("root: %+v %v", s, err)
 	}
 	if s, err := m.ResolveUID(ctx, 900); err == nil {
-		t.Fatalf("the CTL service's own uid resolved: %+v", s)
+		t.Fatalf("the control service's own uid resolved: %+v", s)
 	}
-	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"user"}) || s.Host != "bob" {
+	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Host != "bob" {
 		t.Fatalf("bob: %+v %v", s, err)
 	}
 	if _, err := m.ResolveUID(ctx, 1003); err == nil {
@@ -151,7 +151,7 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// Sign-in issues a token bound to the account and an expiry; only the CTL
+// Sign-in issues a token bound to the account and an expiry; only the control
 // service may sign in; any enabled account with a password can, bound or
 // not.
 func TestLoginAndRepresent(t *testing.T) {

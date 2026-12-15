@@ -53,7 +53,14 @@ func typescript(doc Doc, fp string) []byte {
 	}
 	b.WriteString("} as const;\n\n")
 	settings, _ := json.MarshalIndent(doc.Settings, "", "  ")
-	fmt.Fprintf(&b, "export const settings = %s as const;\n", settings)
+	fmt.Fprintf(&b, "export const settings = %s as const;\n\n", settings)
+	msgKeys := make([]string, 0, len(doc.Messages))
+	for _, m := range doc.Messages {
+		msgKeys = append(msgKeys, m.Key)
+	}
+	union(&b, "MessageKey", msgKeys)
+	msgs, _ := json.MarshalIndent(doc.Messages, "", "  ")
+	fmt.Fprintf(&b, "export const messages = %s as const;\n", msgs)
 	exts, _ := json.MarshalIndent(doc.Extensions, "", "  ")
 	fmt.Fprintf(&b, "\nexport const extensions = %s as const;\n", exts)
 	kinds, _ := json.MarshalIndent(doc.ServiceKinds, "", "  ")

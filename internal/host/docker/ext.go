@@ -463,10 +463,10 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 	}
 	want := filepath.Join(info.DockerRootDir, "containers", id, id+"-json.log")
 	if info.DockerRootDir == "" || !filepath.IsAbs(want) || a.LogPath != want {
-		return fault.New(fault.Unsafe, "the container's log is at %q, not at %q", a.LogPath, want)
+		return fault.New(fault.SafetyCheck, "the container's log is at %q, not at %q", a.LogPath, want)
 	}
 	if err := os.Truncate(want, 0); err != nil {
-		return fault.New(fault.Unit, "clearing the container's log: %v", err)
+		return fault.New(fault.ServiceFailed, "clearing the container's log: %v", err)
 	}
 	return nil
 }
@@ -515,7 +515,7 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 			return err
 		}
 		if a.Config.Labels[LabelService] != u.Service || u.Service == "" {
-			return fault.New(fault.Unsafe, "container %s is not the one airctl created for service %s; it stays", u.Name, u.Service)
+			return fault.New(fault.SafetyCheck, "container %s is not the one airctl created for service %s; it stays", u.Name, u.Service)
 		}
 		return e.call(ctx, http.MethodDelete, idPath(a.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
 	}
@@ -622,10 +622,10 @@ func (b *Backend) ExtLong(ctx context.Context, name string, params, secret []byt
 		if err := d.Decode(&m); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
-			return fault.New(fault.Unit, "docker engine: reading the pull's progress: %v", err)
+			return fault.New(fault.ServiceFailed, "docker engine: reading the pull's progress: %v", err)
 		}
 		if m.Error != "" {
-			return fault.New(fault.Unit, "docker engine: pull %s: %s", p.Image, printable(m.Error))
+			return fault.New(fault.ServiceFailed, "docker engine: pull %s: %s", p.Image, printable(m.Error))
 		}
 		line := strings.TrimSpace(strings.Join(slices.DeleteFunc([]string{m.ID, m.Status, m.Progress}, func(s string) bool { return s == "" }), " "))
 		progress(printable(line))
@@ -753,7 +753,7 @@ func (b *Backend) startChecked(ctx context.Context, id string) error {
 		return err
 	}
 	if a.State.Status != "running" {
-		return fault.New(fault.Unit, "the container is %s after its start (exit code %d)", a.State.Status, a.State.ExitCode)
+		return fault.New(fault.ServiceFailed, "the container is %s after its start (exit code %d)", a.State.Status, a.State.ExitCode)
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
-// ExitUnavailable is the exit status when the daemon cannot be reached.
+// ExitUnavailable is the exit status when the host agent cannot be reached.
 const ExitUnavailable = 6
 
 type env struct {
@@ -74,7 +74,7 @@ func commandKey(c *cobra.Command) string {
 }
 
 // ErrorText renders an error for the terminal: API errors get the
-// catalog title of their code, then the daemon's detail.
+// catalog title of their code, then the host agent's detail.
 func ErrorText(err error, lang string) string {
 	var ae *api.Error
 	if !errors.As(err, &ae) {
@@ -101,10 +101,10 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.SetOut(out)
-	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the CTL service's "+apiclient.CTLSocket+"; root's machine-side requests: the daemon's "+apiclient.DefaultSocket+")")
+	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the control service's "+apiclient.CTLSocket+"; root's machine-side requests: the host agent's "+apiclient.DefaultSocket+")")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
-	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote CTL service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
-	root.PersistentFlags().StringVar(&e.remote.certFile, "link-cert", os.Getenv("AIRCTL_LINK_CERT"), "--remote credential: your remote CLI certificate (from cert remote issue; default AIRCTL_LINK_CERT)")
+	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote control service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
+	root.PersistentFlags().StringVar(&e.remote.certFile, "link-cert", os.Getenv("AIRCTL_LINK_CERT"), "--remote credential: your remote CLI certificate (from cert remote-cli issue; default AIRCTL_LINK_CERT)")
 	root.PersistentFlags().StringVar(&e.remote.certKeyFile, "link-cert-key", os.Getenv("AIRCTL_LINK_CERT_KEY"), "--remote credential: the private key of your remote CLI certificate (default AIRCTL_LINK_CERT_KEY; yours, mode 0600)")
 	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
@@ -258,11 +258,11 @@ func carryPreview(p api.DryRunner, out any) {
 // setDry sets the dry_run field of previewable params.
 func setDry(p api.DryRunner, dry bool) {
 	switch p := p.(type) {
-	case *api.PolicyRoleEditParams:
+	case *api.AccessRoleEditParams:
 		p.DryRun = dry
-	case *api.PolicyRoleResetParams:
+	case *api.AccessRoleResetParams:
 		p.DryRun = dry
-	case *api.PolicyRoleRollbackParams:
+	case *api.AccessRoleRollbackParams:
 		p.DryRun = dry
 	case *api.AccountRoleParams:
 		p.DryRun = dry

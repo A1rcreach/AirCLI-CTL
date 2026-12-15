@@ -35,7 +35,7 @@ func deadDropIn(cur string) string {
 
 // A start or restart that leaves its unit not running fails the plan and
 // the whole plan rolls back, the drop-in written before it included. The
-// daemon dies before the steps (planned, prepared) or the running check
+// host agent dies before the steps (planned, prepared) or the running check
 // fails them; the applied point is never reached.
 func TestCR_PlanStartCheckRollsBack(t *testing.T) {
 	must(filepath.Join(binDir, "airctl-crash"), "admin", "install")
@@ -76,7 +76,7 @@ func TestCR_PlanStartCheckRollsBack(t *testing.T) {
 				_ = os.Remove(crashFile)
 				switch {
 				case state != "applied" && !crashed:
-					t.Fatalf("the daemon did not die at %s: %s", state, out)
+					t.Fatalf("the host agent did not die at %s: %s", state, out)
 				case state == "applied" && crashed:
 					t.Fatal("a plan whose unit is not running reached applied")
 				case !crashed && strings.Contains(out, `"ok":true`):

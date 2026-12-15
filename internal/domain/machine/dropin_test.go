@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Good is a drop-in shaped like the CTL service renders it.
+// Good is a drop-in shaped like the control service renders it.
 const Good = `# airctl
 [Unit]
 Description=demo

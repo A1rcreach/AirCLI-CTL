@@ -14,9 +14,9 @@ func APIError(err error) *api.Error {
 	if errors.As(err, &e) {
 		return e
 	}
-	code := map[fault.Kind]api.Code{fault.Invalid: api.CodeInvalid, fault.Unsafe: api.CodeUnsafe, fault.Denied: api.CodeDenied,
+	code := map[fault.Kind]api.Code{fault.Invalid: api.CodeInvalid, fault.SafetyCheck: api.CodeSafetyCheck, fault.Denied: api.CodeDenied,
 		fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported,
-		fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec}[fault.KindOf(err)]
+		fault.ServiceFailed: api.CodeServiceFailed, fault.CommandFailed: api.CodeCommandFailed}[fault.KindOf(err)]
 	if code == "" {
 		code = api.CodeInternal
 	}

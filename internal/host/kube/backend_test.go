@@ -60,12 +60,12 @@ func TestLoadRefuses(t *testing.T) {
 		remote                      bool
 		kind                        error
 	}{
-		{"exec plugin", "https://127.0.0.1:6443", "", "    exec:\n      command: /bin/sh\n", 0o600, false, fault.Unsafe},
-		{"auth provider", "https://127.0.0.1:6443", "", "    auth-provider:\n      name: gcp\n", 0o600, false, fault.Unsafe},
-		{"insecure", "https://127.0.0.1:6443", "    insecure-skip-tls-verify: true\n", tok, 0o600, false, fault.Unsafe},
-		{"group writable", "https://127.0.0.1:6443", "", tok, 0o620, false, fault.Unsafe},
-		{"remote address", "https://203.0.113.5:6443", "", tok, 0o600, false, fault.Unsafe},
-		{"remote name", "https://k8s.example.org:6443", "", tok, 0o600, false, fault.Unsafe},
+		{"exec plugin", "https://127.0.0.1:6443", "", "    exec:\n      command: /bin/sh\n", 0o600, false, fault.SafetyCheck},
+		{"auth provider", "https://127.0.0.1:6443", "", "    auth-provider:\n      name: gcp\n", 0o600, false, fault.SafetyCheck},
+		{"insecure", "https://127.0.0.1:6443", "    insecure-skip-tls-verify: true\n", tok, 0o600, false, fault.SafetyCheck},
+		{"group writable", "https://127.0.0.1:6443", "", tok, 0o620, false, fault.SafetyCheck},
+		{"remote address", "https://203.0.113.5:6443", "", tok, 0o600, false, fault.SafetyCheck},
+		{"remote name", "https://k8s.example.org:6443", "", tok, 0o600, false, fault.SafetyCheck},
 		{"plain http", "http://127.0.0.1:8080", "", tok, 0o600, false, fault.Invalid},
 		{"token file", "https://127.0.0.1:6443", "", "    tokenFile: /x\n", 0o600, false, fault.Unsupported},
 		{"no credential", "https://127.0.0.1:6443", "", "    token: ''\n", 0o600, false, fault.Invalid},

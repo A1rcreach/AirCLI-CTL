@@ -1,7 +1,7 @@
 // Package monitor is the control plane's side of the root watch: it keeps
-// the findings of the daemon's scans. The daemon (app/monitor) scans,
+// the findings of the host agent's scans. The host agent (app/monitor) scans,
 // lists the items and runs health checks — machine facts — and reports
-// each scan's findings as an fs.scanned event; this module, as the feed
+// each scan's findings as an monitor.scanned event; this module, as the feed
 // handler of that event, deduplicates them into ctl.db (monitor_findings),
 // resolves what two complete full scans no longer saw, notifies admins of
 // fresh warnings and answers monitor.findings.
@@ -10,7 +10,6 @@ package monitor
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -58,7 +57,7 @@ func (m *Module) log() *slog.Logger {
 	return m.Log
 }
 
-// Ingest records one scan report (the feed handler of fs.scanned). It is
+// Ingest records one scan report (the feed handler of monitor.scanned). It is
 // idempotent under the event key: fresh warnings are notified first, each
 // keyed by the event and the finding, so a replay notifies nothing twice;
 // then the findings are written with the scan's own time, so a replay
@@ -85,8 +84,9 @@ func (m *Module) Ingest(ctx context.Context, e api.Event, key string) error {
 		return err
 	}
 	for _, f := range fresh {
-		d := dn.Draft{Topic: "monitor." + f.Kind, Severity: dn.Warn, Subject: f.Subject,
-			Title: clip(fmt.Sprintf("%s: %s", f.Kind, f.Subject), dn.MaxTitle), Body: clip(f.Detail, dn.MaxBody),
+		topic := api.TopicMonitorFinding + f.Kind
+		d := dn.Draft{Topic: topic, Severity: dn.Warn, Subject: f.Subject,
+			Title: dn.T(api.NotifyTitle(topic), "subject", f.Subject), Body: dn.T(api.NotifyBody("monitor.finding"), "detail", clip(f.Detail, dn.MaxArg)),
 			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: "monitor:" + f.Key}
 		if err := m.Notifier.Notify(ctx, d, key+":"+f.Key); err != nil {
 			return err

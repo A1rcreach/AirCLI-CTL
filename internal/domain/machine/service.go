@@ -8,9 +8,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Service is the daemon's registration of a service: the machine facts
-// the CTL service sends with every change of the service
-// (service.register). It carries no contract; the daemon watches,
+// Service is the host agent's registration of a service: the machine facts
+// the control service sends with every change of the service
+// (service.register). It carries no contract; the host agent watches,
 // observes, backs up and enforces its floor from these facts only.
 type Service struct {
 	Name   string
@@ -19,7 +19,7 @@ type Service struct {
 	Ref    Ref    // the object in its runtime
 	// Installed is whether airctl's artifact is on the unit.
 	Installed bool
-	Revision  int64 // the CTL service's revision (stored, never interpreted)
+	Revision  int64 // the control service's revision (stored, never interpreted)
 	RunUser   string
 	RunGroup  string
 	Program   string // the absolute program the unit runs ("" if none)

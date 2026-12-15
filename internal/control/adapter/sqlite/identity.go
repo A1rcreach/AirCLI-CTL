@@ -338,20 +338,20 @@ func (t *txn) PruneOIDC(now, graceSeconds int64) (int64, error) {
 // ---- policy ----
 
 // builtinRoles presets the built-in roles of a fresh database: admin
-// (locked, no version) and user at version 1, its factory template.
+// (locked, no version) and member at version 1, its managed template.
 func builtinRoles(t *txn) error {
 	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'everything',NULL,'airctl',0)`, policy.RoleAdmin); err != nil {
 		return err
 	}
-	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: public reads',1,'airctl',0)`, policy.RoleUser); err != nil {
+	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: everyday reads',1,'airctl',0)`, policy.RoleMember); err != nil {
 		return err
 	}
-	rules := policy.UserFactory()
+	rules := policy.MemberTemplate()
 	d := policy.Digest(rules)
-	if err := t.PutFactoryNotice(policy.FactoryNotice{Digest: d, Version: 1, State: policy.FactoryAdopted, DecidedBy: "airctl"}); err != nil {
+	if err := t.PutTemplateNotice(policy.TemplateNotice{Digest: d, Version: 1, State: policy.TemplateAdopted, DecidedBy: "airctl"}); err != nil {
 		return err
 	}
-	return t.insertVersion(policy.Version{Role: policy.RoleUser, Version: 1, Rules: rules, Digest: d, Source: policy.SourceFactory, FactoryDigest: d, CreatedBy: "airctl"})
+	return t.insertVersion(policy.Version{Role: policy.RoleMember, Version: 1, Rules: rules, Digest: d, Source: policy.SourceManaged, TemplateDigest: d, CreatedBy: "airctl"})
 }
 
 const roleCols = `name,builtin,note,coalesce(current_version,0),created_by,created_at`
@@ -429,12 +429,12 @@ func (t *txn) insertVersion(v policy.Version) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.exec(`INSERT INTO policy_role_versions(role,version,rules,digest,source,factory_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		v.Role, v.Version, string(rules), v.Digest, v.Source, v.FactoryDigest, v.CreatedBy, v.CreatedAt)
+	_, err = t.exec(`INSERT INTO policy_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		v.Role, v.Version, string(rules), v.Digest, v.Source, v.TemplateDigest, v.CreatedBy, v.CreatedAt)
 	return err
 }
 
-const versionCols = `role,version,rules,digest,source,factory_digest,created_by,created_at`
+const versionCols = `role,version,rules,digest,source,template_digest,created_by,created_at`
 
 func (t *txn) versions(where string, args ...any) ([]policy.Version, error) {
 	rows, err := t.tx.Query(`SELECT `+versionCols+` FROM policy_role_versions `+where, args...)
@@ -446,7 +446,7 @@ func (t *txn) versions(where string, args ...any) ([]policy.Version, error) {
 	for rows.Next() {
 		var v policy.Version
 		var rules string
-		if err := rows.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.FactoryDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.TemplateDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(rules), &v.Rules); err != nil {
@@ -478,10 +478,10 @@ func (t *txn) AuthzRevision() (int64, error) {
 	return n, err
 }
 
-func (t *txn) FactoryNotice() (policy.FactoryNotice, error) {
-	var n policy.FactoryNotice
+func (t *txn) TemplateNotice() (policy.TemplateNotice, error) {
+	var n policy.TemplateNotice
 	var added, dropped string
-	err := t.tx.QueryRow(`SELECT digest,version,added,dropped,state,decided_by,decided_at FROM policy_factory WHERE role='user'`).
+	err := t.tx.QueryRow(`SELECT digest,version,added,dropped,state,decided_by,decided_at FROM policy_template WHERE role='member'`).
 		Scan(&n.Digest, &n.Version, &added, &dropped, &n.State, &n.DecidedBy, &n.DecidedAt)
 	if err != nil {
 		return n, err
@@ -492,10 +492,10 @@ func (t *txn) FactoryNotice() (policy.FactoryNotice, error) {
 	return n, json.Unmarshal([]byte(dropped), &n.Dropped)
 }
 
-func (t *txn) PutFactoryNotice(n policy.FactoryNotice) error {
+func (t *txn) PutTemplateNotice(n policy.TemplateNotice) error {
 	added, _ := json.Marshal(append([]string{}, n.Added...))
 	dropped, _ := json.Marshal(append([]string{}, n.Dropped...))
-	_, err := t.exec(`INSERT INTO policy_factory(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('user',?,?,?,?,?,?,?)
+	_, err := t.exec(`INSERT INTO policy_template(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('member',?,?,?,?,?,?,?)
   ON CONFLICT(role) DO UPDATE SET digest=excluded.digest, version=excluded.version, added=excluded.added, dropped=excluded.dropped,
   state=excluded.state, decided_by=excluded.decided_by, decided_at=excluded.decided_at `, n.Digest, n.Version, string(added), string(dropped), n.State, n.DecidedBy, n.DecidedAt)
 	return err

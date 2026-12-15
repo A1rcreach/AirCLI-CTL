@@ -10,7 +10,7 @@ import (
 )
 
 // opClasses is the class of every operation a role's rules can name: the
-// daemon's (as it reports them over the link) and the control plane's.
+// host agent's (as it reports them over the link) and the control plane's.
 func opClasses(t *testing.T) map[string]policy.Class {
 	t.Helper()
 	daemon, err := dwiring.Build(dwiring.Deps{})
@@ -58,20 +58,20 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 	}
 }
 
-// TestUserFactoryIsThePublicReads: the factory template of role user is
+// TestMemberTemplateIsTheRoleReads: the managed template of role member is
 // the explicit list of every public read of the operation table, and
 // nothing else.
-func TestUserFactoryIsThePublicReads(t *testing.T) {
+func TestMemberTemplateIsTheRoleReads(t *testing.T) {
 	var reads []string
 	for op, c := range opClasses(t) {
-		if c == policy.PublicRead {
+		if c == policy.RoleRead {
 			reads = append(reads, op)
 		}
 	}
 	slices.Sort(reads)
-	f := policy.UserFactory()
+	f := policy.MemberTemplate()
 	if len(f) != 1 || !f[0].Selector.Empty() || !slices.Equal(f[0].Ops, reads) {
-		t.Fatalf("factory template of user %+v, public reads %v", f, reads)
+		t.Fatalf("managed template of user %+v, public reads %v", f, reads)
 	}
 }
 
@@ -99,13 +99,13 @@ func wildcards(op string) []string {
 	return out
 }
 
-// TestAdminOnlyNeverInNonAdminRole: no admin-only (or self-or-admin)
+// TestAdminOnlyNeverInNonAdminRole: no admin-only (or owner-or-admin)
 // operation can be put into a role, by name or wildcard, with or without
 // a selector; and even a stored version that names one (written past the
 // check) never grants it: the class decides first.
 func TestAdminOnlyNeverInNonAdminRole(t *testing.T) {
 	classes := opClasses(t)
-	ops := opsOf(classes, policy.AdminOnly, policy.SelfOrAdmin)
+	ops := opsOf(classes, policy.AdminOnly, policy.OwnerOrAdmin)
 	if len(ops) == 0 {
 		t.Fatal("no admin-only operation in the table")
 	}
@@ -115,19 +115,19 @@ func TestAdminOnlyNeverInNonAdminRole(t *testing.T) {
 }
 
 // TestInternalNeverInAnyRole: the control plane's internal operations
-// (link-only: sent by the CTL service itself) are part of no role, user
+// (internal: sent by the control service itself) are part of no role, user
 // included, and a forged version naming one grants nothing.
 func TestInternalNeverInAnyRole(t *testing.T) {
 	classes := opClasses(t)
-	ops := opsOf(classes, policy.LinkOnly)
+	ops := opsOf(classes, policy.Internal)
 	if len(ops) == 0 {
-		t.Fatal("no link-only operation in the table")
+		t.Fatal("no internal operation in the table")
 	}
 	for _, op := range ops {
 		neverGranted(t, classes, op)
-		for _, r := range policy.UserFactory() {
+		for _, r := range policy.MemberTemplate() {
 			if r.CoversOp(op) {
-				t.Errorf("the user factory covers %s", op)
+				t.Errorf("the member template covers %s", op)
 			}
 		}
 	}

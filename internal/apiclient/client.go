@@ -12,14 +12,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// DefaultSocket is the daemon socket path.
+// DefaultSocket is the host agent socket path.
 const DefaultSocket = "/run/airctl/api.sock"
 
-// CTLSocket is the CTL service's local socket: the CLI's endpoint for
+// CTLSocket is the control service's local socket: the CLI's endpoint for
 // every request except root's machine-side ones.
 const CTLSocket = "/run/airctl-ctl/ctl.sock"
 
-// UnavailableError means the daemon could not be reached.
+// UnavailableError means the host agent could not be reached.
 type UnavailableError struct{ Err error }
 
 func (e *UnavailableError) Error() string { return "airctl daemon unavailable: " + e.Err.Error() }
@@ -30,7 +30,7 @@ type Client struct {
 	seq atomic.Int64
 }
 
-// Dial connects to the daemon socket.
+// Dial connects to the host agent socket.
 func Dial(path string) (*Client, error) {
 	c, err := net.DialTimeout("unix", path, 5*time.Second)
 	if err != nil {
@@ -39,7 +39,7 @@ func Dial(path string) (*Client, error) {
 	return &Client{c: c}, nil
 }
 
-// Wrap makes a client of an open connection (the CTL service's TCP link
+// Wrap makes a client of an open connection (the control service's TCP link
 // after its hello frame).
 func Wrap(c net.Conn) *Client { return &Client{c: c} }
 
@@ -67,7 +67,7 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 // send a token.
 type Envelope struct {
 	Token, Via string
-	// Acting is the account a CTL service request is forwarded for.
+	// Acting is the account a control service request is forwarded for.
 	Acting *api.Acting
 }
 

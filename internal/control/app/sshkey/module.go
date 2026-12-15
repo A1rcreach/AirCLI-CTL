@@ -1,7 +1,7 @@
-// Package sshkey is the CTL service's SSH key module: the keys of login
+// Package sshkey is the control service's SSH key module: the keys of login
 // users. Which keys were added through airctl (name, status) is business
 // data in ctl.db (sshkeys); authorized_keys itself is machine state the
-// daemon reads (state.authkeys) and changes (ssh.keys.* intents) with the
+// host agent reads (state.authkeys) and changes (ssh.keys.* intents) with the
 // user's identity. Every change is one plan; its record follows only after
 // the plan committed (pending change, control/app/machine). External keys
 // (no record) are read-only, and the last active key is never disabled or
@@ -33,7 +33,7 @@ type Repo interface {
 	port.PendingRepo
 }
 
-// Machine reads what the daemon reports.
+// Machine reads what the host agent reports.
 type Machine interface {
 	Accounts(ctx context.Context) (api.StateAccountsResult, error)
 	AuthKeys(ctx context.Context, user string) (api.StateAuthKeysResult, error)
@@ -66,17 +66,17 @@ func (m *Module) Name() string { return "sshkey" }
 // of one user: the resource owner is that user (the caller's host user
 // when the request names nobody).
 func (m *Module) Ops() []module.OpDef {
-	self, admin, w := policy.SelfOrAdmin, policy.AdminOnly, module.Write
-	click, hold := api.ConfirmClick, api.ConfirmHold
+	self, admin, w := policy.OwnerOrAdmin, policy.AdminOnly, module.Write
+	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
 		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpSSHKeyAdd, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.add},
-		{Op: api.OpSSHKeyDisable, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
-		{Op: api.OpSSHKeyEnable, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
-		{Op: api.OpSSHKeyRevoke, Class: self, Effect: w, Confirm: hold, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
-		{Op: api.OpSSHKeyRotate, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.rotate},
-		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: w, Confirm: click, Resource: owner, Handler: m.generate},
-		{Op: api.OpSSHKeyCleanup, Class: admin, Effect: w, Confirm: click, Resource: owner, Handler: m.cleanup},
+		{Op: api.OpSSHKeyAdd, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Class: self, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: w, Confirm: standard, Resource: owner, Handler: m.generate},
+		{Op: api.OpSSHKeyPrune, Class: admin, Effect: w, Confirm: standard, Resource: owner, Handler: m.cleanup},
 	}
 }
 
@@ -127,14 +127,14 @@ func (m *Module) target(ctx context.Context, name string) error {
 			return fault.New(fault.Denied, "keys of system account %s are not managed by airctl", name)
 		}
 		if !strings.HasPrefix(u.Home, "/") {
-			return fault.New(fault.Unsafe, "user %s has no absolute home directory", name)
+			return fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)
 		}
 		return nil
 	}
 	return fault.New(fault.NotFound, "user %s does not exist", name)
 }
 
-// live is a user's authorized_keys as the daemon read it.
+// live is a user's authorized_keys as the host agent read it.
 type live struct {
 	api.StateAuthKeysResult
 }
@@ -185,7 +185,7 @@ func (m *Module) records(ctx context.Context, user string) (map[string]port.SSHK
 }
 
 // Describe lists a user's keys: the authorized_keys entries joined with
-// airctl's records (control/app/account's user.show uses it too).
+// airctl's records (control/app/account's host_user.show uses it too).
 func (m *Module) Describe(ctx context.Context, user string) ([]api.SSHKeyInfo, error) {
 	l, err := m.live(ctx, user)
 	if err != nil {

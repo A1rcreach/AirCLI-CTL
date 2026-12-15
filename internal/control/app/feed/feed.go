@@ -1,10 +1,10 @@
-// Package feed reads the daemon's outbox into the control plane: every
+// Package feed reads the host agent's outbox into the control plane: every
 // event is copied into the merged stream (event_stream), and the events a
 // handler is registered for are acted on (a notification draft becomes an
 // inbox notification, a scan report becomes monitor findings, a deleted
 // host user unbinds its accounts). How far it
 // has read is kept in ctl.db (event_cursor); events it has saved are acked
-// to the daemon (events.ack), which then drops them.
+// to the host agent (events.ack), which then drops them.
 //
 // Delivery to handlers is at least once: an event is acted on first, then
 // copied together with the cursor in one transaction, so a crash in
@@ -27,19 +27,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
-// Stream is the cursor name of the daemon's event log.
+// Stream is the cursor name of the host agent's event log.
 const Stream = "daemon.events"
 
 // Event kinds the reader acts on; every other event is only copied.
 const (
 	KindDraft = api.EventNotifyDraft
-	KindScan  = api.EventFsScanned
+	KindScan  = api.EventMonitorScanned
 )
 
 // batch is how many events one pass reads at most.
 const batch = 500
 
-// Source reads the daemon's outbox after a sequence (events.fetch),
+// Source reads the host agent's outbox after a sequence (events.fetch),
 // waiting up to wait for a first event, and acks what was saved.
 type Source interface {
 	Events(ctx context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error)
@@ -80,7 +80,7 @@ type Reconciler interface {
 	Trigger()
 }
 
-// Scans records the daemon's scan reports (control/app/monitor).
+// Scans records the host agent's scan reports (control/app/monitor).
 type Scans interface {
 	Ingest(ctx context.Context, e api.Event, key string) error
 }
@@ -187,7 +187,7 @@ func (r *Reader) save(ctx context.Context, evs []api.Event) error {
 	last := evs[len(evs)-1].Seq
 	err := r.Store.Write(context.WithoutCancel(ctx), func(c Repo) error {
 		for _, e := range evs {
-			if _, err := c.AppendEvent(port.Event{TS: e.TS, Source: port.SourceDaemon, SourceSeq: e.Seq, Kind: e.Kind, Subject: e.Subject, Data: e.Data}); err != nil {
+			if _, err := c.AppendEvent(port.Event{TS: e.TS, Source: port.SourceAgent, SourceSeq: e.Seq, Kind: e.Kind, Subject: e.Subject, Data: e.Data}); err != nil {
 				return err
 			}
 		}
@@ -238,8 +238,8 @@ func (b *Backoff) Succeed() int {
 	return n
 }
 
-// Run reads continuously, each fetch waiting for the daemon's next event
-// (long poll); failed passes (the daemon is unavailable) are retried with
+// Run reads continuously, each fetch waiting for the host agent's next event
+// (long poll); failed passes (the host agent is unavailable) are retried with
 // exponential backoff from 1 s to 30 s, reset by the first success.
 func (r *Reader) Run(ctx context.Context) {
 	b := Backoff{Min: time.Second, Max: 30 * time.Second}
@@ -267,6 +267,6 @@ func (r *Reader) Run(ctx context.Context) {
 
 // draft is the inbox's form of a daemon draft (validated by the inbox).
 func draft(d api.NotifyDraft) dn.Draft {
-	return dn.Draft{Topic: d.Topic, Severity: dn.Severity(d.Severity), Subject: d.Subject, Title: d.Title, Body: d.Body,
+	return dn.Draft{Topic: d.Topic, Severity: dn.Severity(d.Severity), Subject: d.Subject, Title: dn.Text(d.Title), Body: dn.Text(d.Body),
 		Audience: dn.Audience{Kind: dn.AudienceKind(d.Audience.Kind), Value: d.Audience.Name}, DedupeKey: d.DedupeKey}
 }

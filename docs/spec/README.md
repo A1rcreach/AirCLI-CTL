@@ -5,10 +5,10 @@
 | # | 决定 |
 |---|---|
 | D1 | Go 1.27.3 |
-| D2 | 两个进程：root 守护进程 `airctld`（`airctl daemon`）执行全部机器侧写；CTL 服务（`airctl ctl-service`，专用账号）持有账号、授权、通知与设置，账号请求都经它转发 |
-| D3 | 客户端以调用者身份连 CTL 服务的 socket，SO_PEERCRED 认人；不经 sudo 跳转 |
+| D2 | 两个进程：root 主机代理 `airctld`（`airctl daemon`）执行全部机器侧写；控制服务（`airctl ctl-service`，专用账号）持有账号、授权、通知与设置，账号请求都经它转发 |
+| D3 | 客户端以调用者身份连控制服务的 socket，SO_PEERCRED 认人；不经 sudo 跳转 |
 | D4 | modernc.org/sqlite（纯 Go，`CGO_ENABLED=0`） |
-| D5 | 守护进程常驻，socket 激活（`Accept=no`，`Type=notify`） |
+| D5 | 主机代理常驻，socket 激活（`Accept=no`，`Type=notify`） |
 | D6 | 路径解析只用 `openat2`（服务器内核 7.0.0-1020-oracle） |
 | D7 | 审计链头哈希定期写 journald |
 | D8 | CLI 用 cobra |

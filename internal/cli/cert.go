@@ -38,10 +38,10 @@ func (e *env) certCmd() *cobra.Command {
 	list := &cobra.Command{Use: "list", Short: "remote CLI certificates (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.LinkCertsResult
-			return e.call(api.OpCertRemoteList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
+			return e.call(api.OpCertRemoteCLIList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
 		}}
 	var csrFile, out string
-	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the link CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
+	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the internal CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if csrFile == "" {
 				return usagef("issue needs --csr FILE")
@@ -54,7 +54,7 @@ func (e *env) certCmd() *cobra.Command {
 				return err
 			}
 			var r api.CertRemoteIssueResult
-			return e.call(api.OpCertRemoteIssue, api.CertRemoteIssueParams{Name: a[0], CSR: string(csr)}, &r, func() {
+			return e.call(api.OpCertRemoteCLIIssue, api.CertRemoteIssueParams{Name: a[0], CSR: string(csr)}, &r, func() {
 				if out != "" {
 					if err := os.WriteFile(out, []byte(r.Cert.Certificate), 0o644); err != nil {
 						fmt.Fprintln(e.out, "write", out+":", err)
@@ -66,7 +66,7 @@ func (e *env) certCmd() *cobra.Command {
 				fmt.Fprint(e.out, r.Cert.Certificate)
 			})
 		}})
-	issue.Flags().StringVar(&csrFile, "csr", "", "the certificate request (from airctl cert remote request)")
+	issue.Flags().StringVar(&csrFile, "csr", "", "the certificate request (from airctl cert remote-cli request)")
 	issue.Flags().StringVar(&out, "out", "", "write the certificate (and the CA certificate) to this file instead of stdout")
 	var reason string
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke NAME", Short: "revoke a remote host's current certificate (admin)", Args: cobra.ExactArgs(1),
@@ -74,40 +74,40 @@ func (e *env) certCmd() *cobra.Command {
 			if reason == "" {
 				return usagef("revoke needs --reason TEXT")
 			}
-			return e.write(api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: a[0], Reason: reason}, fmt.Sprintf("revoke remote certificate %s? Its next request is refused.", a[0]))
+			return e.write(api.OpCertRemoteCLIRevoke, api.CertRemoteRevokeParams{Name: a[0], Reason: reason}, fmt.Sprintf("revoke remote certificate %s? Its next request is refused.", a[0]))
 		}})
 	revoke.Flags().StringVar(&reason, "reason", "", "why (1 to 200 characters, kept in the audit and the event)")
 	return group("cert", "certificates", e.certImportCmd(), e.certACMECmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
 		e.certLinkCmd(),
-		group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
+		group("remote-cli", "remote CLI client certificates (the mutual TLS remote CLI entry)", request, list, issue, revoke))
 }
 
-// certLinkCmd is the CTL link's client certificate: list it, or revoke it
-// (the daemon issues the next one in the same step).
+// certLinkCmd is the internal channel's client certificate: list it, or revoke it
+// (the host agent issues the next one in the same step).
 func (e *env) certLinkCmd() *cobra.Command {
-	list := &cobra.Command{Use: "list", Short: "the CTL link's certificates (admin)", Args: cobra.NoArgs,
+	list := &cobra.Command{Use: "list", Short: "the internal channel certificates (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.LinkCertsResult
-			return e.call(api.OpCertLinkList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
+			return e.call(api.OpCertChannelList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
 		}}
 	var serial, reason string
-	revoke := e.yesFlag(&cobra.Command{Use: "revoke LINK", Short: "revoke the CTL link's current certificate; the daemon issues the next one at once (admin)", Args: cobra.ExactArgs(1),
+	revoke := e.yesFlag(&cobra.Command{Use: "revoke CHANNEL", Short: "revoke the internal channel's current certificate; the host agent issues the next one at once (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if serial == "" || reason == "" {
 				return usagef("revoke needs --serial HEX and --reason TEXT")
 			}
-			if err := e.confirm(fmt.Sprintf("revoke link certificate %s (serial %s)? The daemon issues the next one; a connection still using it is dropped at its next request.", a[0], serial)); err != nil {
+			if err := e.confirm(fmt.Sprintf("revoke internal channel certificate %s (serial %s)? The host agent issues the next one; a connection still using it is dropped at its next request.", a[0], serial)); err != nil {
 				return err
 			}
 			var r api.CertLinkRevokeResult
-			return e.call(api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: a[0], Serial: serial, Reason: reason}, &r, func() {
+			return e.call(api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: a[0], Serial: serial, Reason: reason}, &r, func() {
 				fmt.Fprintf(e.out, "revoked %s gen %d %s; current gen %d %s (fingerprint %s), op %s\n", r.Revoked.Link, r.Revoked.Generation, r.Revoked.Serial,
 					r.Current.Generation, r.Current.Serial, r.Current.Fingerprint, r.OpID)
 			})
 		}})
-	revoke.Flags().StringVar(&serial, "serial", "", "the serial to revoke (lower-case hex, from cert link list); a renewal in between is a conflict")
+	revoke.Flags().StringVar(&serial, "serial", "", "the serial to revoke (lower-case hex, from cert channel list); a renewal in between is a conflict")
 	revoke.Flags().StringVar(&reason, "reason", "", "why (1 to 200 characters, kept in the audit and the event)")
-	return group("link", "the CTL link's client certificate", list, revoke)
+	return group("channel", "the internal channel certificates (control service to host agent)", list, revoke)
 }
 
 // printLinkCerts prints link CA certificates, one per line.
@@ -123,11 +123,11 @@ func (e *env) printLinkCerts(r api.LinkCertsResult) {
 }
 
 // certImportCmd imports a site certificate: the chain is public, the key
-// file must be the caller's (mode 0600 at most) and goes to the daemon
+// file must be the caller's (mode 0600 at most) and goes to the host agent
 // only.
 func (e *env) certImportCmd() *cobra.Command {
 	var chainFile, keyFile string
-	c := e.yesFlag(&cobra.Command{Use: "import NAME", Short: "import a site certificate and its private key; the key goes to the daemon only (admin)", Args: cobra.ExactArgs(1),
+	c := e.yesFlag(&cobra.Command{Use: "import NAME", Short: "import a site certificate and its private key; the key goes to the host agent only (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if chainFile == "" || keyFile == "" {
 				return usagef("import needs --chain FILE and --key FILE")
@@ -155,10 +155,10 @@ func (e *env) certImportCmd() *cobra.Command {
 }
 
 // certACMECmd orders a site certificate from the configured ACME
-// directory; the key is made and kept by the daemon.
+// directory; the key is made and kept by the host agent.
 func (e *env) certACMECmd() *cobra.Command {
 	var domains []string
-	c := e.yesFlag(&cobra.Command{Use: "acme NAME", Short: "order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin)", Args: cobra.ExactArgs(1),
+	c := e.yesFlag(&cobra.Command{Use: "acme NAME", Short: "order a site certificate from the configured ACME directory; the host agent makes and keeps the key (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if len(domains) == 0 {
 				return usagef("acme needs --domain (repeatable)")

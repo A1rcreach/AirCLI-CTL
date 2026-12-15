@@ -1,5 +1,5 @@
 // Package peercred reads the kernel credentials of the process at the
-// other end of a unix socket (SO_PEERCRED). The daemon uses it to know
+// other end of a unix socket (SO_PEERCRED). The host agent uses it to know
 // who connected to api.sock; the web bridge uses it to know the gateway
 // connected to its socket.
 package peercred

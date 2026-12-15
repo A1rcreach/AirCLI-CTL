@@ -21,7 +21,7 @@ func TestTablesSelfCheck(t *testing.T) {
 	if _, err := tables(); err == nil || !strings.Contains(err.Error(), "no definition: system.health") {
 		t.Fatalf("empty tables: %v", err)
 	}
-	ok := module.OpDef{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}
+	ok := module.OpDef{Op: api.OpSystemHealth, Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}
 	bad := []struct {
 		name string
 		defs []module.OpDef
@@ -29,21 +29,21 @@ func TestTablesSelfCheck(t *testing.T) {
 	}{
 		{"duplicate", []module.OpDef{ok, ok}, "duplicate definition: system.health"},
 		{"class", []module.OpDef{{Op: api.OpSystemHealth, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "no policy class"},
-		{"effect", []module.OpDef{{Op: api.OpSystemHealth, Class: access.PublicRead, Resource: module.NoResource, Handler: handler}}, "no effect"},
-		{"incomplete", []module.OpDef{{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read}}, "incomplete definition"},
-		{"recover", []module.OpDef{{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler,
+		{"effect", []module.OpDef{{Op: api.OpSystemHealth, Class: access.RoleRead, Resource: module.NoResource, Handler: handler}}, "no effect"},
+		{"incomplete", []module.OpDef{{Op: api.OpSystemHealth, Class: access.RoleRead, Effect: module.Read}}, "incomplete definition"},
+		{"recover", []module.OpDef{{Op: api.OpSystemHealth, Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: handler,
 			Recover: journal.Recoverer{Verify: func(_ context.Context, _ port.Operation) (bool, journal.Change, error) {
 				return false, journal.Change{}, nil
 			}}}},
 			"recoverer on a non-journaled op"},
-		{"control plane", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}},
-			"control-plane op defined in the daemon: identity.whoami"},
+		{"control plane", []module.OpDef{{Op: api.OpIdentityWhoami, Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}},
+			"control-plane op defined in the host agent: identity.whoami"},
 		// the exported tier is bound both ways to writes an account can send
 		{"admin write without a tier", []module.OpDef{{Op: api.OpPlanApply, Class: access.AdminOnly, Effect: module.Journaled,
 			Resource: module.NoResource, Handler: handler}}, "confirmation tier none does not fit effect journaled"},
-		{"link-only write with a tier", []module.OpDef{{Op: api.OpSystemCTLRestart, Class: access.LinkOnly, Effect: module.Journaled,
-			Resource: module.NoResource, Handler: handler}}, "confirmation tier hold does not fit effect journaled"},
-		{"unknown", []module.OpDef{{Op: "nope.nope", Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "unknown op: nope.nope"},
+		{"internal write with a tier", []module.OpDef{{Op: api.OpSystemControlRestart, Class: access.Internal, Effect: module.Journaled,
+			Resource: module.NoResource, Handler: handler}}, "confirmation tier critical does not fit effect journaled"},
+		{"unknown", []module.OpDef{{Op: "nope.nope", Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: handler}}, "unknown op: nope.nope"},
 	}
 	for _, c := range bad {
 		if _, err := tables(c.defs); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -73,8 +73,8 @@ func TestBuildFromContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// access.describe and access.classes are answered by the dispatcher;
-	// the control-plane operations are the CTL service's
+	// state.target and state.classes are answered by the dispatcher;
+	// the control-plane operations are the control service's
 	want := len(api.Ops) - 2
 	for op := range api.Ops {
 		if op.Control() {

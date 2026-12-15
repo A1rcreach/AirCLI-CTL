@@ -1,5 +1,5 @@
-// Package machine is the daemon's safety floor for machine intents: rules
-// that hold whatever the CTL service renders, so a compromised CTL service
+// Package machine is the host agent's safety floor for machine intents: rules
+// that hold whatever the control service renders, so a compromised control service
 // can change services only within them and never gains root
 // (daemon-spi §7.3). The rules are fixed and know no business model.
 package machine
@@ -48,7 +48,7 @@ func (r Run) Exception(opsUser, opsGroup string) bool {
 }
 
 // CheckDropIn enforces the floor on a unit drop-in: whitelisted settings
-// only; a non-root User= and Group= (a privileged service, one the daemon
+// only; a non-root User= and Group= (a privileged service, one the host agent
 // configuration lists, may name root for both, and nothing else changes
 // for it); the hardening settings present and not weakened; no
 // capabilities or supplementary groups; and one ExecStart whose program

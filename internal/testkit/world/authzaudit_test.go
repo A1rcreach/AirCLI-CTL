@@ -20,11 +20,11 @@ func TestAuthorizationAuditQuery(t *testing.T) {
 	var intent, result, denied bool
 	for _, r := range recs {
 		switch {
-		case r.Op == "identity.whoami" && r.User == "bob" && r.Phase == "intent" && r.Decision == "allow":
+		case r.Op == "identity.whoami" && r.Account == "bob" && r.Phase == "intent" && r.Decision == "allow":
 			intent = true
-		case r.Op == "identity.whoami" && r.User == "bob" && r.Phase == "result" && r.Outcome == "ok":
+		case r.Op == "identity.whoami" && r.Account == "bob" && r.Phase == "result" && r.Outcome == "ok":
 			result = true
-		case r.Op == "audit.authz.list" && r.User == "bob" && r.Decision == "deny":
+		case r.Op == "audit.authz.list" && r.Account == "bob" && r.Decision == "deny":
 			denied = true
 		}
 	}

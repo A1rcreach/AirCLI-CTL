@@ -38,7 +38,7 @@ func (g gate) Recheck(_ context.Context, p RemotePeer) error {
 }
 
 // The remote CLI entry: after its admission a request without a token
-// runs anonymously on cli-remote (login), one with a token runs as its
+// runs anonymously on remote-cli (login), one with a token runs as its
 // session's account, and a request naming another channel or an acting
 // user is refused.
 func TestRemoteEntry(t *testing.T) {

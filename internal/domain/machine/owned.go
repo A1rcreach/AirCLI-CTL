@@ -2,7 +2,7 @@ package machine
 
 import "github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
-// Kind is the type of a machine object the daemon owns.
+// Kind is the type of a machine object the host agent owns.
 type Kind string
 
 // The kinds of owned objects (refactor-plan, owned table).
@@ -16,7 +16,7 @@ const (
 	KindHostGroup    Kind = "host-group"
 )
 
-// Drift is how the machine differs from what the daemon last wrote.
+// Drift is how the machine differs from what the host agent last wrote.
 type Drift string
 
 const (
@@ -25,10 +25,10 @@ const (
 	Missing  Drift = "missing"  // someone removed it
 )
 
-// Owned is one machine object the daemon wrote: where it is, which
+// Owned is one machine object the host agent wrote: where it is, which
 // service it belongs to ("" = none), the digest and content written, and
 // the drift found since (with when it was first found, unix seconds).
-// Gone marks an object the daemon removed: committing it forgets the row.
+// Gone marks an object the host agent removed: committing it forgets the row.
 type Owned struct {
 	Kind    Kind
 	Path    string
@@ -55,10 +55,10 @@ func Wrote(kind Kind, path, service string, content []byte) Owned {
 	return o
 }
 
-// Removed is the owned record of an object the daemon removed.
+// Removed is the owned record of an object the host agent removed.
 func Removed(kind Kind, path string) Owned { return Owned{Kind: kind, Path: path, Gone: true} }
 
-// Judge compares what the daemon wrote with what is on the machine now
+// Judge compares what the host agent wrote with what is on the machine now
 // (exists false: the object is absent).
 func Judge(o Owned, actual []byte, exists bool) Drift {
 	switch {

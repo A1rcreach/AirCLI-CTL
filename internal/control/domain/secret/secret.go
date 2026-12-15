@@ -1,4 +1,4 @@
-// Package secret holds the CTL service's pure rules about secrets: the
+// Package secret holds the control service's pure rules about secrets: the
 // bounds of the note stored with one.
 package secret
 

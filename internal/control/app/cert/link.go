@@ -15,9 +15,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// The link CA's certificates (the daemon's record, read over the link as
-// system.link.certs): the CTL link's client certificate (cert.link.*) and
-// the remote CLI certificates (cert.remote.*).
+// The link CA's certificates (the host agent's record, read over the link as
+// system.link.certs): the CTL link's client certificate (cert.channel.*) and
+// the remote CLI certificates (cert.remote_cli.*).
 
 // KindRevoke is the pending change kind of a certificate revocation: its
 // data is the event (api.CertRevoked) the plan's commit writes (Finish
@@ -31,7 +31,7 @@ func checkReason(r string) error {
 	return validate.Text(r, "reason", 200)
 }
 
-// linkCerts are the daemon's certificates of the links keep accepts.
+// linkCerts are the host agent's certificates of the links keep accepts.
 func (m *Module) linkCerts(ctx context.Context, keep func(link string) bool) (api.LinkCertsResult, error) {
 	all, err := m.Machine.LinkCerts(ctx)
 	out := api.LinkCertsResult{Certs: []api.LinkCert{}}
@@ -152,8 +152,8 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 }
 
 // linkRevoke revokes the CTL link's current certificate and has the
-// daemon issue the next one in the same plan step (linkca.issue on the
-// target ctl): the CTL link is never without a certificate, the CTL
+// host agent issue the next one in the same plan step (linkca.issue on the
+// target ctl): the CTL link is never without a certificate, the control
 // service reads the new bundle at its next dial, and a connection still
 // on the revoked certificate is dropped at its next frame.
 func (m *Module) linkRevoke(c *module.Call) (any, error) {
@@ -166,18 +166,18 @@ func (m *Module) linkRevoke(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "link %q: only %s can be revoked", p.Link, api.LinkCTL)
 	}
 	if !serialPattern.MatchString(p.Serial) {
-		return nil, fault.New(fault.Invalid, "serial %q: lower-case hexadecimal, as cert link list shows it", p.Serial)
+		return nil, fault.New(fault.Invalid, "serial %q: lower-case hexadecimal, as cert channel list shows it", p.Serial)
 	}
 	if err := checkReason(p.Reason); err != nil {
 		return nil, err
 	}
-	// from here on a failure is recorded (cert.link_revoke_failed): the
+	// from here on a failure is recorded (cert.channel_revoke_failed): the
 	// request was well-formed and the revocation did not happen
 	ev := api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Link: api.LinkCTL, Serial: p.Serial, Reason: p.Reason}
 	res, err := m.linkRevokeRun(c, &ev)
 	if err != nil {
 		ev.Code = string(module.Code(err))
-		m.publish(c.Ctx, api.EventCertLinkRevokeFailed, ev)
+		m.publish(c.Ctx, api.EventCertChannelRevokeFailed, ev)
 		return nil, err
 	}
 	return res, nil
@@ -235,8 +235,8 @@ func subjectOf(link string) string {
 }
 
 // Revocations finishes a revocation whose plan committed: it writes the
-// event (cert.link_revoked with the certificate issued in its place, or
-// cert.remote_revoked) and deletes the pending row in one transaction;
+// event (cert.channel_revoked with the certificate issued in its place, or
+// cert.remote_cli_revoked) and deletes the pending row in one transaction;
 // a revoked CTL link certificate also notifies the administrators
 // (once per serial). It runs again harmlessly: a finished revocation
 // has no pending row left.
@@ -262,9 +262,9 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 		return err
 	}
 	ev.OpID = st.OpID
-	kind := api.EventCertRemoteRevoked
+	kind := api.EventCertRemoteCLIRevoked
 	if ev.Link == api.LinkCTL {
-		kind = api.EventCertLinkRevoked
+		kind = api.EventCertChannelRevoked
 		all, err := m.linkCerts(ctx, isCTL)
 		if err != nil {
 			return err
@@ -274,9 +274,9 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 				ev.NewSerial, ev.NewFingerprint, ev.NewGeneration = c.Serial, c.Fingerprint, c.Generation
 			}
 		}
-		if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventCertLinkRevoked, Severity: dn.Warn, Subject: api.LinkCTL,
-			Title: "CTL link certificate revoked: " + ev.Serial, Body: "by " + ev.By + ": " + ev.Reason,
-			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: api.EventCertLinkRevoked + ":" + ev.Serial}, ""); err != nil {
+		if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventCertChannelRevoked, Severity: dn.Warn, Subject: api.LinkCTL,
+			Title: dn.T(api.NotifyTitle(api.EventCertChannelRevoked), "serial", ev.Serial), Body: dn.T(api.NotifyBody(api.EventCertChannelRevoked), "by", ev.By, "reason", ev.Reason),
+			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: api.EventCertChannelRevoked + ":" + ev.Serial}, ""); err != nil {
 			return err
 		}
 	}

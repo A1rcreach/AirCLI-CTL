@@ -38,7 +38,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	defer clear(step.Payload)
 	ch := change{Put: &port.SecretMeta{Name: p.Name, Current: 1, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now},
 		Versions: []port.SecretVersion{{Name: p.Name, Version: 1, State: port.SecretActive, CreatedAt: now}},
-		Event:    api.EventSecretSet, Subject: p.Name, Data: "version 1"}
+		Event:    api.EventSecretUpdated, Subject: p.Name, Data: "version 1"}
 	st, err := m.commit(c, ch, p.Name, step)
 	if err != nil {
 		return nil, err
@@ -86,8 +86,9 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if m.Notifier != nil {
-		_ = m.Notifier.Notify(c.Ctx, dn.Draft{Topic: "secret.rotated", Severity: dn.Info, Subject: p.Name,
-			Title: fmt.Sprintf("secret %s rotated to version %d", p.Name, next), Body: "bound services: " + cmp.Or(strings.Join(services, ", "), "(none)"),
+		_ = m.Notifier.Notify(c.Ctx, dn.Draft{Topic: api.TopicSecretRotated, Severity: dn.Info, Subject: p.Name,
+			Title:    dn.T(api.NotifyTitle(api.TopicSecretRotated), "name", p.Name, "version", fmt.Sprint(next)),
+			Body:     dn.T(api.NotifyBody(api.TopicSecretRotated), "services", cmp.Or(strings.Join(services, ", "), "-")),
 			Audience: dn.Audience{Kind: dn.Admins}}, "")
 	}
 	m.Redeliver.Wake()

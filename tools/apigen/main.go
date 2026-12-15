@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -27,6 +28,8 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
 // Dir is where the contract lives, relative to the repository root.
@@ -65,6 +68,45 @@ type Input struct {
 	ErrorCodes  []string
 	ReasonCodes []string
 	Settings    []api.SettingItem
+	Messages    []Message
+}
+
+// MessagePrefixes are the catalog keys the backend's texts use: titles
+// and bodies of notifications, the reasons of decisions and the steps of
+// their traces.
+var MessagePrefixes = []string{"notify.", "reason.", "trace."}
+
+// Message is one catalog text the backend's texts (api.Text, reason
+// codes) name: its key, its placeholders and its text in every locale.
+type Message struct {
+	Key    string            `json:"key"`
+	Params []string          `json:"params"`
+	Text   map[string]string `json:"text"`
+}
+
+var placeholder = regexp.MustCompile(`\{([a-z_]+)\}`)
+
+// messages reads the backend's texts from the catalog.
+func messages() []Message {
+	var out []Message
+	for _, k := range i18n.For("en").Keys() {
+		if !slices.ContainsFunc(MessagePrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			continue
+		}
+		m := Message{Key: k, Params: []string{}, Text: map[string]string{}}
+		for _, l := range i18n.Locales() {
+			s, _ := i18n.For(l).Lookup(k)
+			m.Text[l] = s
+		}
+		for _, p := range placeholder.FindAllStringSubmatch(m.Text["en"], -1) {
+			if !slices.Contains(m.Params, p[1]) {
+				m.Params = append(m.Params, p[1])
+			}
+		}
+		slices.Sort(m.Params)
+		out = append(out, m)
+	}
+	return out
 }
 
 // collect reads the input from the code: the operation table, both
@@ -72,7 +114,9 @@ type Input struct {
 // dependencies), the error codes, the reason words and the setting
 // catalog.
 func collect() (Input, error) {
-	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Clone(policy.ReasonCodes)}
+	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Concat(policy.ReasonCodes, access.ReasonCodes)}
+	slices.Sort(in.ReasonCodes)
+	in.ReasonCodes = slices.Compact(in.ReasonCodes)
 	for _, c := range api.Codes {
 		in.ErrorCodes = append(in.ErrorCodes, string(c))
 	}
@@ -90,9 +134,9 @@ func collect() (Input, error) {
 			o.Class, o.Confirm = d.Class.String(), d.Confirm.String()
 			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: api.EffectRead, ctlmodule.Write: api.EffectWrite, ctlmodule.SelfService: api.EffectSelfService}[d.Effect]
 		} else {
-			// a daemon operation: the web rule the CTL service applies to
+			// a daemon operation: the web rule the control service applies to
 			// what it forwards (a confirmation tier makes it a write)
-			o.Class, o.Confirm, o.Effect = policy.LinkOnly.String(), spec.Confirm.String(), api.EffectRead
+			o.Class, o.Confirm, o.Effect = policy.Internal.String(), spec.Confirm.String(), api.EffectRead
 			if d, ok := daemon.Ops[op]; ok {
 				o.Class = d.Class.String()
 			}
@@ -108,6 +152,7 @@ func collect() (Input, error) {
 		return Input{}, fmt.Errorf("setting catalog: %w", err)
 	}
 	in.Settings = res.(api.SettingCatalogResult).Items
+	in.Messages = messages()
 	return in, nil
 }
 
@@ -177,6 +222,9 @@ type Doc struct {
 	ErrorCodes   []string  `json:"error_codes"`
 	ReasonCodes  []string  `json:"reason_codes"`
 	Settings     []Setting `json:"settings"`
+	// Messages are the catalog texts api.Text keys and reason codes
+	// (reason.<code>) name, with their placeholders.
+	Messages []Message `json:"messages"`
 }
 
 // Generate renders the contract: contract.json (sorted keys and lists,
@@ -205,6 +253,8 @@ func Generate(in Input) ([]byte, []byte, error) {
 			Values: s.Values, Pattern: s.Pattern, MaxItems: s.MaxItems})
 	}
 	sort.Slice(doc.Settings, func(i, j int) bool { return doc.Settings[i].Key < doc.Settings[j].Key })
+	doc.Messages = slices.Clone(in.Messages)
+	sort.Slice(doc.Messages, func(i, j int) bool { return doc.Messages[i].Key < doc.Messages[j].Key })
 	for _, d := range api.Extensions {
 		if !d.PlanOnly {
 			if d.Params == nil {

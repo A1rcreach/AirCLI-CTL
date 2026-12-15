@@ -14,19 +14,19 @@ import (
 // extOps are the operations of the service-scope extensions, generated
 // from the operation contract (api.Extensions): a read is a public read
 // like service.logs; a write is a service operation like service.restart
-// (confirmed by a click), a high-danger one admin only (held).
+// (standard confirmation), a high-danger one admin only (critical confirmation).
 func (m *Module) extOps() []module.OpDef {
 	var out []module.OpDef
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeService {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Class: policy.PublicRead, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
+		def := module.OpDef{Op: d.Op(), Class: policy.RoleRead, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
 		switch {
 		case d.Write() && d.Danger == api.DangerHigh:
-			def.Class, def.Effect, def.Confirm = policy.AdminOnly, module.Write, api.ConfirmHold
+			def.Class, def.Effect, def.Confirm = policy.AdminOnly, module.Write, api.ConfirmCritical
 		case d.Write():
-			def.Class, def.Effect, def.Confirm = policy.ServiceOp, module.Write, api.ConfirmClick
+			def.Class, def.Effect, def.Confirm = policy.ServiceOp, module.Write, api.ConfirmStandard
 		}
 		out = append(out, def)
 	}
@@ -48,7 +48,7 @@ func extRefusal(rec svc.Record, d api.ExtDescriptor) string {
 }
 
 // ext is the handler of one service-scope extension: a read goes to the
-// daemon (state.ext); a write is one plan step service.ext on the
+// host agent (state.ext); a write is one plan step service.ext on the
 // service's object (expecting its identity), alone in its plan when it
 // is final, and an act that replaces the object binds the record to the
 // object it leaves once the plan committed.
@@ -116,7 +116,7 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 }
 
 // scaled is rec with the replicas a scale sets: the replicas a start
-// restores follow (the daemon registry learns them with the plan).
+// restores follow (the host agent registry learns them with the plan).
 func scaled(rec svc.Record, replicas int) svc.Record {
 	k := *rec.Spec.Runtime.Kube
 	k.Replicas = replicas

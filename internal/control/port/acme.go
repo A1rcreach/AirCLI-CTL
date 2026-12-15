@@ -14,7 +14,7 @@ type ACMEResponder interface {
 
 // ACME is the ACME client (control/adapter/acme, the only importer of
 // golang.org/x/crypto/acme). It never holds a certificate's key: an order
-// is finalized with the daemon's certificate request.
+// is finalized with the host agent's certificate request.
 type ACME interface {
 	// Register creates (or finds) the account of key; it returns its URL.
 	Register(ctx context.Context, directory string, key crypto.Signer, contact []string) (string, error)

@@ -21,7 +21,7 @@ type Request struct {
 	ID     string          `json:"id"`
 	Op     Op              `json:"op"`
 	Params json.RawMessage `json:"params"`
-	// Token is a delegation token (identity.login) the CTL service
+	// Token is a delegation token (identity.login) the control service
 	// presents for the logged-in user; only the delegate account's
 	// connections may send one. Via names the channel ("web"); Confirm is
 	// the confirmation of a write on a delegated request ("<tier>:<op>").
@@ -31,8 +31,8 @@ type Request struct {
 	// Contract is the fingerprint of the API contract a web request was
 	// built against (internal/contract).
 	Contract string `json:"contract,omitempty"`
-	// Acting is the account a request forwarded by the CTL service runs
-	// for, with the CTL service's grant (forward.go).
+	// Acting is the account a request forwarded by the control service runs
+	// for, with the control service's grant (forward.go).
 	Acting *Acting `json:"acting,omitempty"`
 }
 
@@ -44,12 +44,12 @@ type Response struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
 	More   bool            `json:"more,omitempty"`
-	// RequestID is the daemon's id of the request: the same id is in the
+	// RequestID is the host agent's id of the request: the same id is in the
 	// journal log and the audit record (airctl prints it on errors).
 	RequestID string `json:"request_id,omitempty"`
 	// AuthzRevision is the control plane's authorization revision the
 	// request was decided on; a write answers with one no older than its
-	// own change (0 from the daemon itself and on errors).
+	// own change (0 from the host agent itself and on errors).
 	AuthzRevision int64 `json:"authz_revision,omitempty"`
 }
 
@@ -57,30 +57,30 @@ type Response struct {
 type Code string
 
 const (
-	CodeInvalid  Code = "AIR-INVALID"
-	CodeDenied   Code = "AIR-DENIED"
-	CodeNotFound Code = "AIR-NOTFOUND"
-	CodeConflict Code = "AIR-CONFLICT"
-	CodeUnsafe   Code = "AIR-UNSAFE"
-	CodeUnit     Code = "AIR-UNIT"
-	CodeExec     Code = "AIR-EXEC"
-	CodeInternal Code = "AIR-INTERNAL"
+	CodeInvalid       Code = "AIR-INVALID"
+	CodeDenied        Code = "AIR-DENIED"
+	CodeNotFound      Code = "AIR-NOT-FOUND"
+	CodeConflict      Code = "AIR-CONFLICT"
+	CodeSafetyCheck   Code = "AIR-SAFETY-CHECK"
+	CodeServiceFailed Code = "AIR-SERVICE-FAILED"
+	CodeCommandFailed Code = "AIR-COMMAND-FAILED"
+	CodeInternal      Code = "AIR-INTERNAL"
 	// CodeUnsupported: the service's runtime cannot do this now (its capabilities say why).
 	CodeUnsupported Code = "AIR-UNSUPPORTED"
-	// CodeUnavailable: the CTL service cannot reach the daemon.
+	// CodeUnavailable: the control service cannot reach the host agent.
 	CodeUnavailable Code = "AIR-UNAVAILABLE"
-	// CodeInterrupted: the CTL service stopped while the request ran; the
+	// CodeInterrupted: the control service stopped while the request ran; the
 	// audit result written after its restart says so (the plan it sent,
-	// if any, rolled back or never reached the daemon).
+	// if any, rolled back or never reached the host agent).
 	CodeInterrupted Code = "AIR-INTERRUPTED"
 	// CodeContract: the web console was built for another API contract
-	// than the CTL service speaks (its fingerprint differs): reload it.
+	// than the control service speaks (its fingerprint differs): reload it.
 	CodeContract Code = "AIR-CONTRACT"
 )
 
 // Codes lists every error code (the message catalog has an err.* text
 // for each, see MessageKey).
-var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeUnsafe, CodeUnit, CodeExec, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted, CodeContract}
+var Codes = []Code{CodeInvalid, CodeDenied, CodeNotFound, CodeConflict, CodeSafetyCheck, CodeServiceFailed, CodeCommandFailed, CodeInternal, CodeUnsupported, CodeUnavailable, CodeInterrupted, CodeContract}
 
 // MessageKey is the catalog key of the code's user-facing title:
 // "err." + the code without its prefix, lower case.
@@ -93,7 +93,7 @@ func (c Code) ExitCode() int {
 	switch c {
 	case CodeInvalid:
 		return 2
-	case CodeDenied, CodeUnsafe:
+	case CodeDenied, CodeSafetyCheck:
 		return 3
 	case CodeNotFound:
 		return 4
@@ -106,7 +106,7 @@ func (c Code) ExitCode() int {
 	}
 }
 
-// Error is the structured error carried on the wire and used inside the daemon.
+// Error is the structured error carried on the wire and used inside the host agent.
 type Error struct {
 	Code    Code   `json:"code"`
 	Message string `json:"message"`

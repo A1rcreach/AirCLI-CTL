@@ -1,5 +1,5 @@
 // Command websync puts the AirCLI-Web build output into
-// internal/webui/site, which the airctl binary embeds and the CTL service
+// internal/webui/site, which the airctl binary embeds and the control service
 // serves as the console. It refuses a build made against another API
 // contract: the build's contract-fingerprint.txt (the fingerprint of the
 // contract.ts it was compiled with) must be this repository's

@@ -57,9 +57,9 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/app/svc/tx.go:unit-of-work":                      false, // a module reaches the whole transaction
 		"internal/app/svc3/bad.go:clock":                           false, // time.Now outside the clock adapter
 		"internal/app/svc3/bad.go:ids":                             false, // crypto/rand outside the ids adapter
-		"internal/control/app/x/bad.go:control-imports":            false, // the control plane reaches into the daemon
+		"internal/control/app/x/bad.go:control-imports":            false, // the control plane reaches into the host agent
 		"internal/control/domain/y/bad.go:pure":                    false, // control domain is pure too
-		"internal/app/svc4/bad.go:daemon-imports":                  false, // the daemon reaches into the control plane
+		"internal/app/svc4/bad.go:daemon-imports":                  false, // the host agent reaches into the control plane
 		"internal/control/app/x/seal.go:sealed":                    false, // a sealed table the rekey does not know
 		"internal/app/svc5/creds.go:creds-open":                    false, // a credential opened outside the link CA
 		"internal/app/svc7/bad.go:no-caddy":                        false, // daemon code names the gateway program

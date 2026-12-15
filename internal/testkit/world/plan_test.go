@@ -99,7 +99,7 @@ func TestPlanApplyUnitsIdempotent(t *testing.T) {
 	}
 }
 
-// A business operation's authorization result names the daemon's audit
+// A business operation's authorization result names the host agent's audit
 // record of the plan it sent (sshd.set end to end).
 func TestSshdSetExecSeqTiesAudits(t *testing.T) {
 	w := New(t)
@@ -152,7 +152,7 @@ func TestPlanApplyRollsBackWhole(t *testing.T) {
 }
 
 // The safety floor refuses before anything runs: a service on a
-// protected unit (the daemon's, the CTL service's), a lifecycle step
+// protected unit (the host agent's, the control service's), a lifecycle step
 // with an expect digest.
 func TestPlanApplySafetyFloor(t *testing.T) {
 	w := New(t)
@@ -160,9 +160,9 @@ func TestPlanApplySafetyFloor(t *testing.T) {
 		step api.Step
 		code api.Code
 	}{
-		{api.Step{Intent: api.IntentServiceRegister, Target: "own", Payload: registration("airctld.service")}, api.CodeUnsafe},
-		{api.Step{Intent: api.IntentServiceRegister, Target: "ctl", Payload: registration(CTLUnit)}, api.CodeUnsafe},
-		{api.Step{Intent: api.IntentServiceStart, Target: "x", Expect: "abc"}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "own", Payload: registration("airctld.service")}, api.CodeSafetyCheck},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "ctl", Payload: registration(CTLUnit)}, api.CodeSafetyCheck},
+		{api.Step{Intent: api.IntentServiceStart, Target: "x", Expect: "abc"}, api.CodeSafetyCheck},
 	} {
 		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:plan-floor", c.step), nil)); got != c.code {
 			t.Errorf("%+v: %s, want %s", c.step, got, c.code)
@@ -176,7 +176,7 @@ func TestPlanApplySafetyFloor(t *testing.T) {
 
 // plan.query: the idempotency lookup of the link protocol. A key no plan
 // used is not found, a malformed key is refused, and only an admin
-// caller (today root or an admin; the CTL service's link once link
+// caller (today root or an admin; the control service's link once link
 // admission lands) may ask.
 func TestPlanQuery(t *testing.T) {
 	w := New(t)

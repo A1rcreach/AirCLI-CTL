@@ -42,7 +42,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// Daemon is everything the control plane asks the daemon over the link.
+// Daemon is everything the control plane asks the host agent over the link.
 type Daemon interface {
 	dispatch.Daemon
 	setting.Daemon
@@ -72,7 +72,7 @@ type Deps struct {
 	Sealer port.Sealer
 	KeyGen port.SigningKeys
 	// ACME orders site certificates from ACMEDirectory (nil or "": the
-	// CTL service's configuration has no acme section).
+	// control service's configuration has no acme section).
 	ACME          port.ACME
 	ACMEDirectory string
 	ACMEContact   []string
@@ -80,14 +80,14 @@ type Deps struct {
 	Daemon        Daemon
 	Channels      []port.NotifyChannel
 	Log           *slog.Logger
-	// ServiceUID is the CTL service's own uid (never bound to an account).
+	// ServiceUID is the control service's own uid (never bound to an account).
 	ServiceUID uint32
 	Sessions   identity.Sessions
 	OIDCIssuer string
-	// CTL is the CTL service's configured part of the System section;
+	// CTL is the control service's configured part of the System section;
 	// its ReadOnly refuses every write over the web.
-	CTL api.CTLSettings
-	// Console is where the gateway's console route reaches the CTL
+	CTL api.ControlSettings
+	// Console is where the gateway's console route reaches the control
 	// service (its own HTTP listener).
 	Console dgw.Console
 	// Gateway drives the gateway program (control/adapter/caddy).
@@ -101,7 +101,7 @@ type Deps struct {
 type App struct {
 	Dispatcher *dispatch.Dispatcher
 	Identity   *identity.Module
-	// Policy checks the factory template of user at startup.
+	// Policy checks the managed template of user at startup.
 	Policy    *policy.Module
 	Notify    *notify.Module
 	Feed      *feed.Reader
@@ -130,7 +130,7 @@ func (a *App) Head(ctx context.Context) (int64, error) {
 }
 
 // SettleOpen settles the requests open at or below upTo, retrying every
-// interval while the daemon is unavailable or still recovering a plan.
+// interval while the host agent is unavailable or still recovering a plan.
 func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 	for {
 		open, err := a.Settle(ctx, upTo)
@@ -149,7 +149,7 @@ func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 }
 
 // Settle writes the missing audit results of the requests a previous run
-// of the CTL service left open (intent at or below upTo, the chain head
+// of the control service left open (intent at or below upTo, the chain head
 // when this run started); it returns how many are still open. Once none
 // is, it wakes the re-delivery loop, so the entries queued before are
 // resumed on settled records.
@@ -162,7 +162,7 @@ func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
 }
 
 // Build assembles the control plane (the composition root of its use
-// cases; the CTL service's main and the test worlds both call it).
+// cases; the control service's main and the test worlds both call it).
 func Build(d Deps) (*App, error) {
 	if d.LoginDecoy == "" {
 		return nil, errors.New("control plane: no login decoy hash (made at the start)")
@@ -253,7 +253,7 @@ func complete(ops map[api.Op]module.OpDef) error {
 		}
 		spec := api.Ops[op]
 		// the definition declares the confirmation tier, the operation
-		// table only the daemon's
+		// table only the host agent's
 		if spec.Confirm != api.ConfirmNone {
 			problems = append(problems, "confirmation tier in the operation table: "+string(op))
 		}

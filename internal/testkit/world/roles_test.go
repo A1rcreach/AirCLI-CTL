@@ -44,7 +44,7 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	}
 	role(api.OpIdentityAccountRoleAdd, "stopper")
 	role(api.OpIdentityAccountRoleAdd, "restarter")
-	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"restarter", "stopper", "user"}) {
+	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"member", "restarter", "stopper"}) {
 		t.Fatalf("roles %v", got)
 	}
 	if !allowed(api.OpServiceRestart) || !allowed(api.OpServiceStop) {
@@ -60,7 +60,7 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "ghost"}, nil); Code(err) != api.CodeNotFound {
 		t.Errorf("unknown role: %v", err)
 	}
-	if err := w.As("alice", api.OpPolicyRoleDelete, api.NameParams{Name: "stopper"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpAccessRoleDelete, api.NameParams{Name: "stopper"}, nil); Code(err) != api.CodeConflict {
 		t.Errorf("deleted a role still held: %v", err)
 	}
 	role(api.OpIdentityAccountRoleRemove, "stopper")
@@ -70,14 +70,14 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	if err := w.As("root", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "stopper"}, nil); Code(err) != api.CodeNotFound {
 		t.Errorf("remove of a role not held: %v", err)
 	}
-	w.Must("alice", api.OpPolicyRoleDelete, api.NameParams{Name: "stopper"}, nil)
+	w.Must("alice", api.OpAccessRoleDelete, api.NameParams{Name: "stopper"}, nil)
 	if err := w.As("bob", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}, nil); Code(err) != api.CodeDenied {
 		t.Errorf("an account of the user role assigned itself admin: %v", err)
 	}
 }
 
 // TestNoRoleOnlySelf: an account holding no role reaches only what acts
-// on itself (class self) and its own resources; public reads and
+// on itself (class self) and its own resources; role reads and
 // service operations need a role.
 func TestNoRoleOnlySelf(t *testing.T) {
 	w := New(t)
@@ -86,7 +86,7 @@ func TestNoRoleOnlySelf(t *testing.T) {
 	w.Account("nora", "", "nora")
 	var who api.WhoamiResult
 	w.Must("nora", api.OpIdentityWhoami, api.Empty{}, &who)
-	if who.User != "nora" || len(who.Roles) != 0 {
+	if who.Account != "nora" || len(who.Roles) != 0 {
 		t.Fatalf("whoami %+v", who)
 	}
 	w.Must("nora", api.OpNotifyCount, api.Empty{}, nil)
@@ -99,10 +99,10 @@ func TestNoRoleOnlySelf(t *testing.T) {
 		t.Errorf("a public read without a role: %v", err)
 	}
 	ex := explain(t, w, "nora", "", "service.status", "web")
-	if ex.Decision.Allow || ex.Decision.Rule != "no-role" {
+	if ex.Decision.Allow || ex.Decision.Rule != "builtin/deny" || ex.Decision.ReasonCode != "no-role" {
 		t.Errorf("explain %+v", ex.Decision)
 	}
-	if ex := explain(t, w, "nora", "", "sshkey.list", "nora"); !ex.Decision.Allow || ex.Decision.Rule != "builtin:self" {
+	if ex := explain(t, w, "nora", "", "sshkey.list", "nora"); !ex.Decision.Allow || ex.Decision.Rule != "builtin/owner" {
 		t.Errorf("own resource: %+v", ex.Decision)
 	}
 }
@@ -111,9 +111,9 @@ func TestNoRoleOnlySelf(t *testing.T) {
 // role: the policy module refuses to permit one.
 func TestSelfOpNeverPermitted(t *testing.T) {
 	w := New(t)
-	_ = w.As("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "r"}, nil)
-	for _, op := range []string{"identity.whoami", "notify.list", "policy.explain", "identity.totp.begin"} {
-		err := w.As("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{op}}}}, nil)
+	_ = w.As("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "r"}, nil)
+	for _, op := range []string{"identity.whoami", "notify.list", "access.explain", "identity.totp.begin"} {
+		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{op}}}}, nil)
 		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "never part of a role") {
 			t.Errorf("%s: %v", op, err)
 		}
@@ -125,22 +125,22 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 func TestAdminImmutable(t *testing.T) {
 	w := New(t)
 	for _, as := range []string{"root", "alice"} {
-		if err := w.As(as, api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: "admin", Note: "changed"}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleCreate, api.AccessRoleParams{Name: "admin", Note: "changed"}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s changed admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpPolicyRoleDelete, api.NameParams{Name: "admin"}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleDelete, api.NameParams{Name: "admin"}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s deleted admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"service.stop"}}}}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"service.stop"}}}}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s added a rule to admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpPolicyRoleRollback, api.PolicyRoleRollbackParams{Name: "admin", To: 1, ExpectVersion: 2}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "admin", To: 1, ExpectVersion: 2}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s rolled admin back: %v", as, err)
 		}
 	}
-	var pol api.PolicyResult
-	w.Must("alice", api.OpPolicyShow, api.Empty{}, &pol)
-	if pol.Roles[0].Name != "admin" || !pol.Roles[0].Builtin || pol.Roles[1].Name != "user" || !pol.Roles[1].Builtin {
+	var pol api.AccessResult
+	w.Must("alice", api.OpAccessShow, api.Empty{}, &pol)
+	if pol.Roles[0].Name != "admin" || !pol.Roles[0].Builtin || pol.Roles[1].Name != "member" || !pol.Roles[1].Builtin {
 		t.Errorf("built-in roles %+v", pol.Roles)
 	}
 }

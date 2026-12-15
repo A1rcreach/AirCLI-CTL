@@ -14,7 +14,7 @@ import (
 // Snapshot is the authorization data of one caller as one read
 // transaction saw it (control/app/authz.Snapshot).
 type Snapshot interface {
-	Decide(op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string)
+	Decide(op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []policy.Step)
 	Revision() int64
 	Roles() []string
 }
@@ -26,8 +26,8 @@ type Snapshots func(ctx context.Context, c module.Caller) Snapshot
 type Lookup func(ctx context.Context, name string) (module.Caller, error)
 
 // AccessModule serves the facts of what a caller may do:
-// policy.capabilities (every operation on no particular resource),
-// policy.check (a batch of operations on resources) and policy.explain
+// access.capabilities (every operation on no particular resource),
+// access.check (a batch of operations on resources) and access.explain
 // (one decision with its rule trace, for the caller or, admin only,
 // another account). Each decides with the dispatcher's own rule, targets
 // and policy: there is no second path to a decision.
@@ -44,9 +44,9 @@ func (m *AccessModule) Name() string { return "access" }
 func (m *AccessModule) Ops() []module.OpDef {
 	none := module.NoResource
 	return []module.OpDef{
-		{Op: api.OpPolicyCapabilities, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.capabilities},
-		{Op: api.OpPolicyCheck, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.check},
-		{Op: api.OpPolicyExplain, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.explain},
+		{Op: api.OpAccessCapabilities, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.capabilities},
+		{Op: api.OpAccessCheck, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.check},
+		{Op: api.OpAccessExplain, Class: policy.Self, Effect: module.Read, Resource: none, Handler: m.explain},
 	}
 }
 
@@ -66,7 +66,7 @@ func (m *AccessModule) verdict(op api.Op, d policy.Decision) api.Verdict {
 	return v
 }
 
-// classes is the class of each daemon operation, as the daemon reports
+// classes is the class of each daemon operation, as the host agent reports
 // it (none without a daemon).
 func (m *AccessModule) classes(ctx context.Context) (map[string]policy.Class, error) {
 	if m.D.Daemon == nil {
@@ -75,11 +75,11 @@ func (m *AccessModule) classes(ctx context.Context) (map[string]policy.Class, er
 	return m.D.Daemon.Classes(ctx)
 }
 
-// bare is the class and target of op on no particular resource: a CTL
+// bare is the class and target of op on no particular resource: a control
 // service operation's from its loader for zero params, a daemon
 // operation's the bare kind the operation table declares, with the class
-// the daemon reports (the two operations its dispatcher answers itself
-// only the CTL service may send: link-only; the daemon keeps the table
+// the host agent reports (the two operations its dispatcher answers itself
+// only the control service may send: internal; the host agent keeps the table
 // once asked).
 func (m *AccessModule) bare(ctx context.Context, caller module.Caller, op api.Op) (policy.Class, policy.Resource, error) {
 	spec := api.Ops[op]
@@ -93,7 +93,7 @@ func (m *AccessModule) bare(ctx context.Context, caller module.Caller, op api.Op
 	}
 	class, ok := classes[string(op)]
 	if !ok {
-		class = policy.LinkOnly
+		class = policy.Internal
 	}
 	return class, policy.Resource{Kind: string(spec.Resource.Of())}, nil
 }
@@ -120,13 +120,13 @@ func (m *AccessModule) capabilities(c *module.Call) (any, error) {
 // naming no resource as capabilities does, one naming a resource as the
 // dispatcher does for a request naming it.
 func (m *AccessModule) check(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyCheckParams)
-	if len(p.Items) > api.PolicyCheckMax {
-		return nil, fault.New(fault.Invalid, "at most %d items, got %d", api.PolicyCheckMax, len(p.Items))
+	p := c.Params.(*api.AccessCheckParams)
+	if len(p.Items) > api.AccessCheckMax {
+		return nil, fault.New(fault.Invalid, "at most %d items, got %d", api.AccessCheckMax, len(p.Items))
 	}
 	ctx := context.WithoutCancel(c.Ctx)
 	snap := m.Snapshots(ctx, c.Caller)
-	out := api.PolicyCheckResult{AuthzRevision: snap.Revision(), Results: make([]api.Verdict, 0, len(p.Items))}
+	out := api.AccessCheckResult{AuthzRevision: snap.Revision(), Results: make([]api.Verdict, 0, len(p.Items))}
 	for i, it := range p.Items {
 		op := api.Op(it.Op)
 		class, res, err := m.decideTarget(ctx, c.Caller, op, it.Resource)
@@ -158,7 +158,7 @@ func (m *AccessModule) decideTarget(ctx context.Context, caller module.Caller, o
 }
 
 func (m *AccessModule) explain(c *module.Call) (any, error) {
-	p := c.Params.(*api.PolicyExplainParams)
+	p := c.Params.(*api.AccessExplainParams)
 	subj := c.Caller
 	if p.Subject != "" && p.Subject != subj.User {
 		if !c.Caller.Subject().Admin() {
@@ -177,8 +177,17 @@ func (m *AccessModule) explain(c *module.Call) (any, error) {
 		return nil, err
 	}
 	dec, trace := m.Snapshots(ctx, subj).Decide(api.Op(p.Op), class, res)
-	return api.PolicyExplainResult{Subject: subj.User, Op: p.Op, Resource: p.Resource,
-		Decision: api.PolicyDecision{Allow: dec.Allow, Rule: dec.Rule, Reason: dec.Reason, ReasonCode: dec.ReasonCode, Scope: string(dec.Scope),
+	return api.AccessExplainResult{Subject: subj.User, Op: p.Op, Resource: p.Resource,
+		Decision: api.AccessDecision{Allow: dec.Allow, Rule: dec.Rule, Detail: dec.Detail, ReasonCode: dec.ReasonCode, Scope: string(dec.Scope),
 			Roles: dec.Roles, AuthzRevision: dec.Revision},
-		Trace: trace}, nil
+		Trace: steps(trace)}, nil
+}
+
+// steps is a decision's trace as texts for the reader.
+func steps(trace []policy.Step) []api.Text {
+	out := make([]api.Text, 0, len(trace))
+	for _, st := range trace {
+		out = append(out, api.Text{Key: st.Key, Args: st.Args})
+	}
+	return out
 }

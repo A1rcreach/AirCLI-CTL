@@ -1,10 +1,10 @@
-// Package linkca is the daemon's link CA, the root of trust of the mutual
+// Package linkca is the host agent's link CA, the root of trust of the mutual
 // TLS links (D-13): it keeps the CA (the certificate in the clear, the
 // private key sealed with systemd-creds and opened only here, archtest
 // rule creds-open), issues and revokes the client certificates of the
-// links and makes the daemon's server certificate. Admission
+// links and makes the host agent's server certificate. Admission
 // (daemon.MutualTLSAdmission) verifies a client against this CA and its
-// revocations; the CA never leaves the daemon.
+// revocations; the CA never leaves the host agent.
 package linkca
 
 import (
@@ -36,14 +36,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// ServerName is the name in the daemon's server certificate.
+// ServerName is the name in the host agent's server certificate.
 const ServerName = api.LinkServerName
 
-// Lifetimes: the CA, an issued client certificate, the daemon's own
-// server certificate (made in memory, its key never leaves the daemon;
+// Lifetimes: the CA, an issued client certificate, the host agent's own
+// server certificate (made in memory, its key never leaves the host agent;
 // renewed Renew before it expires) and the remote CLI entry's server
 // certificate. No client checks a server certificate's revocation, so
-// the entry's, whose key sits in a file the CTL service reads, is
+// the entry's, whose key sits in a file the control service reads, is
 // short-lived instead: EntryLifetime, renewed by the hourly check once
 // fewer than EntryRenew remain (and at once by a rotation). A leaked
 // entry key impersonates the entry for at most EntryLifetime.
@@ -414,7 +414,7 @@ func (c *CA) VerifyRemote(serial, commonName string) (string, error) {
 	return name, nil
 }
 
-// serverCert is the daemon's server certificate, made in memory and
+// serverCert is the host agent's server certificate, made in memory and
 // renewed before it expires.
 func (c *CA) serverCert() (*tls.Certificate, error) {
 	c.mu.Lock()

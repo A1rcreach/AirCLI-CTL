@@ -17,7 +17,7 @@ import (
 
 // render renders airctl's drop-in of a managed or adopted contract with
 // the current version of every credential's secret (its file follows
-// from secretref.VersionPath under the daemon's state directory), and
+// from secretref.VersionPath under the host agent's state directory), and
 // reports the version it delivers per credential.
 func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[string]int, error) {
 	h, err := m.Machine.Host(ctx)
@@ -63,12 +63,12 @@ func (m *Module) observe(ctx context.Context, name string, artifact bool) (api.S
 	for _, o := range st.Services {
 		if o.Name == name {
 			if o.Error != "" {
-				return o, fault.New(fault.Unit, "service %s: %s", name, o.Error)
+				return o, fault.New(fault.ServiceFailed, "service %s: %s", name, o.Error)
 			}
 			return o, nil
 		}
 	}
-	return api.ServiceObservation{}, fault.New(fault.NotFound, "the daemon has no registration of service %s", name)
+	return api.ServiceObservation{}, fault.New(fault.NotFound, "the host agent has no registration of service %s", name)
 }
 
 // active: the service runs or is starting.
@@ -87,7 +87,7 @@ func capable(name, action string, o api.ServiceObservation) error {
 
 // approved enforces the approvals a contract needs: an exception (another
 // run account, relaxed hardening) needs an approval bound to the current
-// contract. The daemon's drop-in floor sees the exception in the drop-in
+// contract. The host agent's drop-in floor sees the exception in the drop-in
 // itself and then checks the sealed program chain and the service
 // directory.
 func approved(rec svc.Record, apps svc.Approvals, ops svc.Identity) error {
@@ -114,7 +114,7 @@ func approved(rec svc.Record, apps svc.Approvals, ops svc.Identity) error {
 }
 
 // install writes airctl's drop-in, enables the unit and starts it (or
-// restarts it when it runs) in one plan; the daemon rolls the whole plan
+// restarts it when it runs) in one plan; the host agent rolls the whole plan
 // back when the unit is not running afterwards.
 func (m *Module) install(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
@@ -379,7 +379,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	return result(st, msg), nil
 }
 
-// backup archives the service directory (service.backup: the daemon reads
+// backup archives the service directory (service.backup: the host agent reads
 // it as the registered run identity and publishes the archive under its
 // backups directory).
 func (m *Module) backup(c *module.Call) (any, error) {

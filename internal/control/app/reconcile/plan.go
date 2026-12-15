@@ -10,7 +10,7 @@ import (
 )
 
 // storedPlan is an admin's plan kept in memory until applied or expired.
-// Plans do not survive a restart of the CTL service.
+// Plans do not survive a restart of the control service.
 type storedPlan struct {
 	scope   []string
 	digest  string

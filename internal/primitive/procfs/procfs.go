@@ -216,7 +216,7 @@ func (p *Proc) Cmdline(pid uint32) ([]string, error) {
 	return nulSplit(b), nil
 }
 
-// Environ is the environment pid started with, by name. Only the daemon
+// Environ is the environment pid started with, by name. Only the host agent
 // reads it (root), and only to carry the variables an admin chose.
 func (p *Proc) Environ(pid uint32) (map[string]string, error) {
 	b, err := p.read(pid, "environ")

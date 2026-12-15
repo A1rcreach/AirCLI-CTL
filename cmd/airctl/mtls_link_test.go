@@ -17,9 +17,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
-// The CTL's MutualTLSLink dials the daemon's mutual TLS admission with the
-// bundle file and verifies the daemon by its link name; a missing bundle
-// is the daemon being unavailable.
+// The CTL's MutualTLSLink dials the host agent's mutual TLS admission with the
+// bundle file and verifies the host agent by its link name; a missing bundle
+// is the host agent being unavailable.
 func TestMutualTLSLinkDial(t *testing.T) {
 	fs := hostfake.NewFiles("/state", "/etc/airctl")
 	ca := newCA(t, fs, "/state/linkca")

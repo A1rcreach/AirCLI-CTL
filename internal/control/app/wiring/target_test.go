@@ -16,13 +16,13 @@ func TestCompleteTargetFit(t *testing.T) {
 	loader := func(context.Context, module.Caller, any) (policy.Resource, error) { return policy.Resource{}, nil }
 	err := complete(map[api.Op]module.OpDef{
 		api.OpIdentitySessionRevoke: {Op: api.OpIdentitySessionRevoke, Resource: module.NoResource},
-		api.OpPolicyCheck:           {Op: api.OpPolicyCheck, Resource: loader},
+		api.OpAccessCheck:           {Op: api.OpAccessCheck, Resource: loader},
 	})
 	if err == nil {
 		t.Fatal("complete accepted misfitting definitions")
 	}
 	for _, want := range []string{"resource loader does not fit target session: " + string(api.OpIdentitySessionRevoke),
-		"resource loader does not fit target none: " + string(api.OpPolicyCheck)} {
+		"resource loader does not fit target none: " + string(api.OpAccessCheck)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no %q in %v", want, err)
 		}
@@ -32,12 +32,12 @@ func TestCompleteTargetFit(t *testing.T) {
 // Every control-plane operation declares its result type in the
 // operation table (the dispatcher holds results to it).
 func TestCompleteResultType(t *testing.T) {
-	spec := api.Ops[api.OpPolicyCheck]
-	defer func() { api.Ops[api.OpPolicyCheck] = spec }()
+	spec := api.Ops[api.OpAccessCheck]
+	defer func() { api.Ops[api.OpAccessCheck] = spec }()
 	bare := spec
 	bare.Result = nil
-	api.Ops[api.OpPolicyCheck] = bare
-	if err := complete(map[api.Op]module.OpDef{}); err == nil || !strings.Contains(err.Error(), "no result type: "+string(api.OpPolicyCheck)) {
+	api.Ops[api.OpAccessCheck] = bare
+	if err := complete(map[api.Op]module.OpDef{}); err == nil || !strings.Contains(err.Error(), "no result type: "+string(api.OpAccessCheck)) {
 		t.Fatalf("complete accepted an operation without a result type: %v", err)
 	}
 }

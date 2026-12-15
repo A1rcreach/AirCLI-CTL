@@ -1,5 +1,5 @@
-// Package reconcile compares the desired state of a service (the CTL
-// service's records) with what the daemon reports of the machine
+// Package reconcile compares the desired state of a service (the control
+// service's records) with what the host agent reports of the machine
 // (state.service, state.owned) and returns the drift. It is pure: the
 // application layer collects Observed through platform adapters, calls
 // Diff, and decides through Permit what a policy lets it do.
@@ -36,7 +36,7 @@ const (
 
 // Permissions under the service's policy.
 const (
-	PermitAuto   = "auto"   // the daemon may run it itself
+	PermitAuto   = "auto"   // the host agent may run it itself
 	PermitApply  = "apply"  // an admin may run it through a plan
 	PermitReport = "report" // only reported
 )
@@ -135,7 +135,7 @@ type Observed struct {
 	MainPID                                         uint32
 	Process                                         *Process        // nil = no main process or unreadable
 	Listeners                                       map[int][]Owner // desired port → owners (empty = not listening)
-	// Phase and Reason are the runtime-independent phase the daemon
+	// Phase and Reason are the runtime-independent phase the host agent
 	// reported (a container's state is read from them).
 	Phase, Reason string
 	// Replaced is the identity of the object now under the name of an
@@ -427,7 +427,7 @@ func Summary(ds []Drift) string {
 	return strings.Join(parts, "; ")
 }
 
-// Record is what the CTL service knows of one service on the machine: its
+// Record is what the control service knows of one service on the machine: its
 // registration, the expectations its contract renders to (ExecStart, run
 // identity resolved to ids, -1 = missing; the digest of the installed
 // artifact), its desired state and policy, the monitored scope, and

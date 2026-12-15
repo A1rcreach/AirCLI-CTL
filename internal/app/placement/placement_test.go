@@ -121,7 +121,7 @@ func TestPlaceRefusesAKeyTheChainDoesNotCertify(t *testing.T) {
 func TestPlaceNeedsThePlacementAccount(t *testing.T) {
 	p, fs, m := setup(t)
 	p.User = "nobody-here"
-	if _, err := p.Place(context.Background(), root+"/site-1", m); fault.KindOf(err) != fault.Unsafe {
+	if _, err := p.Place(context.Background(), root+"/site-1", m); fault.KindOf(err) != fault.SafetyCheck {
 		t.Fatalf("%v, want Unsafe", err)
 	}
 	if ok, _ := fs.Exists(root); ok {

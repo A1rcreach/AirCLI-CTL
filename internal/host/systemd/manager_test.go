@@ -62,7 +62,7 @@ func TestErrorsMapToCodes(t *testing.T) {
 	}
 	f.Add(&fakesystemd.Unit{Name: "bad.service", FailStart: true})
 	r, err := m.Start(ctx, "bad.service")
-	if r != "failed" || fault.KindOf(err) != fault.Unit {
+	if r != "failed" || fault.KindOf(err) != fault.ServiceFailed {
 		t.Fatalf("failed job: %v %v", r, err)
 	}
 	if _, err := m.Status(ctx, "ghost.service"); !errors.Is(err, fault.NotFound) {

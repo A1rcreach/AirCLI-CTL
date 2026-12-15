@@ -115,7 +115,7 @@ func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) (spi.LogChun
 		err = frames(body, emit)
 	}
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return out, fault.New(fault.Unit, "docker engine: reading logs: %v", err)
+		return out, fault.New(fault.ServiceFailed, "docker engine: reading logs: %v", err)
 	}
 	if last.at > 0 {
 		out.Cursor = last.String()

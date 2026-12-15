@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 18,
-      "loc": 7795
+      "loc": 7852
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 5766
+      "loc": 5851
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 5276
+      "loc": 5381
     },
     {
       "level": 2,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 40,
-      "loc": 13829
+      "loc": 13839
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 41,
-      "loc": 23979
+      "loc": 24007
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 5142
+      "loc": 5143
     },
     {
       "level": 7,
@@ -260,12 +260,16 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 4567,
+      "loc": 4652,
       "testLoc": 201,
       "files": [
         {
           "name": "access.go",
           "loc": 67
+        },
+        {
+          "name": "accesstemplate.go",
+          "loc": 37
         },
         {
           "name": "auditquery.go",
@@ -277,19 +281,19 @@
         },
         {
           "name": "confirm.go",
-          "loc": 42
+          "loc": 43
         },
         {
           "name": "events.go",
-          "loc": 212
+          "loc": 240
         },
         {
           "name": "ext.go",
-          "loc": 455
+          "loc": 472
         },
         {
           "name": "forward.go",
-          "loc": 82
+          "loc": 85
         },
         {
           "name": "gateway.go",
@@ -313,7 +317,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1891
+          "loc": 1893
         },
         {
           "name": "plan.go",
@@ -324,20 +328,20 @@
           "loc": 21
         },
         {
-          "name": "policyfactory.go",
-          "loc": 37
-        },
-        {
           "name": "resource.go",
-          "loc": 67
+          "loc": 71
         },
         {
           "name": "setting.go",
-          "loc": 211
+          "loc": 212
         },
         {
           "name": "sitecert.go",
           "loc": 181
+        },
+        {
+          "name": "text.go",
+          "loc": 29
         },
         {
           "name": "wire.go",
@@ -379,7 +383,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/audit",
-      "doc": "Package audit keeps the daemon's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
+      "doc": "Package audit keeps the host agent's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
       "loc": 255,
       "testLoc": 100,
       "files": [
@@ -401,12 +405,12 @@
       "sub": 2,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 646,
+      "loc": 648,
       "testLoc": 277,
       "files": [
         {
           "name": "dispatch.go",
-          "loc": 477
+          "loc": 479
         },
         {
           "name": "forward.go",
@@ -524,7 +528,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/linkca",
-      "doc": "Package linkca is the daemon's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the daemon's server certificate.",
+      "doc": "Package linkca is the host agent's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the host agent's server certificate.",
       "loc": 615,
       "testLoc": 149,
       "files": [
@@ -604,7 +608,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/monitor",
-      "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies and reports each scan's findings to the control plane (event fs.scanned; control/app/monitor keeps them), and runs post-deploy health checks.",
+      "doc": "Package monitor is the read-only watch over the managed root: it lists what lives there (registered vs unregistered), discovers external path dependencies and reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them), and runs post-deploy health checks.",
       "loc": 732,
       "testLoc": 0,
       "files": [
@@ -638,7 +642,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/observe",
-      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
+      "doc": "Package observe answers the control service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
       "loc": 832,
       "testLoc": 0,
       "files": [
@@ -672,7 +676,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/outbox",
-      "doc": "Package outbox hands the daemon's recorded events (the events table) to the CTL service: events.fetch reads after the CTL service's cursor, waiting up to a bound for the next event when there is none yet, and events.ack drops what the CTL service saved.",
+      "doc": "Package outbox hands the host agent's recorded events (the events table) to the control service: events.fetch reads after the control service's cursor, waiting up to a bound for the next event when there is none yet, and events.ack drops what the control service saved.",
       "loc": 78,
       "testLoc": 0,
       "files": [
@@ -694,7 +698,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/owned",
-      "doc": "Package owned keeps the ledger of machine objects the daemon wrote (the owned table): plan.apply commits what it wrote in the operation's own transaction, and a background pass compares each object with the machine and records drift.",
+      "doc": "Package owned keeps the ledger of machine objects the host agent wrote (the owned table): plan.apply commits what it wrote in the operation's own transaction, and a background pass compares each object with the machine and records drift.",
       "loc": 129,
       "testLoc": 0,
       "files": [
@@ -716,7 +720,7 @@
       "sub": 0,
       "group": "app",
       "module": "app/placement",
-      "doc": "Package placement is the daemon's certificate placement: it writes a certificate chain and the private key the daemon keeps sealed to a target under one configured root, nothing else.",
+      "doc": "Package placement is the host agent's certificate placement: it writes a certificate chain and the private key the host agent keeps sealed to a target under one configured root, nothing else.",
       "loc": 245,
       "testLoc": 163,
       "files": [
@@ -738,7 +742,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/plan",
-      "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
+      "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
       "loc": 3182,
       "testLoc": 175,
       "files": [
@@ -808,7 +812,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/registry",
-      "doc": "Package registry is the read side of the daemon's service registrations (written by the service.register / service.forget plan steps, app/plan): the monitor, the observer and the unit watcher read the machine facts of services from it.",
+      "doc": "Package registry is the read side of the host agent's service registrations (written by the service.register / service.forget plan steps, app/plan): the monitor, the observer and the unit watcher read the machine facts of services from it.",
       "loc": 77,
       "testLoc": 0,
       "files": [
@@ -830,7 +834,7 @@
       "sub": 1,
       "group": "app",
       "module": "app/sshd",
-      "doc": "Package sshd is the daemon's sshd machine module: the link-only read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the CTL service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
+      "doc": "Package sshd is the host agent's sshd machine module: the internal read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the control service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
       "loc": 136,
       "testLoc": 0,
       "files": [
@@ -905,7 +909,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 646,
+      "loc": 648,
       "testLoc": 313,
       "files": [
         {
@@ -914,7 +918,7 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 81
+          "loc": 83
         },
         {
           "name": "wiring.go",
@@ -964,7 +968,7 @@
       "sub": 6,
       "group": "authkeys",
       "module": "authkeys",
-      "doc": "Package authkeys is the syntax of OpenSSH public keys and authorized_keys content, shared by the CTL service (validating keys) and the daemon (editing the file).",
+      "doc": "Package authkeys is the syntax of OpenSSH public keys and authorized_keys content, shared by the control service (validating keys) and the host agent (editing the file).",
       "loc": 280,
       "testLoc": 65,
       "files": [
@@ -987,8 +991,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 3254,
-      "testLoc": 144,
+      "loc": 3255,
+      "testLoc": 247,
       "files": [
         {
           "name": "access.go",
@@ -1000,7 +1004,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 877
+          "loc": 878
         },
         {
           "name": "ext.go",
@@ -1086,7 +1090,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package acme is the CTL service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
+      "doc": "Package acme is the control service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
       "loc": 101,
       "testLoc": 63,
       "files": [
@@ -1136,7 +1140,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package caddy is the CTL service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
+      "doc": "Package caddy is the control service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
       "loc": 529,
       "testLoc": 284,
       "files": [
@@ -1184,7 +1188,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package masterkey is the CTL service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted=ctl-master:\u003csealed file\u003e in the unit) into $CREDENTIALS_DIRECTORY, a memory file system only the service reads.",
+      "doc": "Package masterkey is the control service's master key: a 32-byte key systemd decrypts from a systemd-creds credential at start (LoadCredentialEncrypted=ctl-master:\u003csealed file\u003e in the unit) into $CREDENTIALS_DIRECTORY, a memory file system only the service reads.",
       "loc": 116,
       "testLoc": 112,
       "files": [
@@ -1206,7 +1210,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package procsup supervises one child process of the CTL service: it starts it, waits until it is ready, reports every generation, and restarts it with a backoff when it ends (from MinBackoff doubling up to MaxBackoff, never giving up; a run that lasted Stable resets it).",
+      "doc": "Package procsup supervises one child process of the control service: it starts it, waits until it is ready, reports every generation, and restarts it with a backoff when it ends (from MinBackoff doubling up to MaxBackoff, never giving up; a run that lasted Stable resets it).",
       "loc": 422,
       "testLoc": 284,
       "files": [
@@ -1250,9 +1254,9 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 2276,
-      "testLoc": 708,
+      "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
+      "loc": 2286,
+      "testLoc": 751,
       "files": [
         {
           "name": "account.go",
@@ -1280,7 +1284,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 215
+          "loc": 225
         },
         {
           "name": "sealed.go",
@@ -1327,7 +1331,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package account is the CTL service's host account module: login users (human and bot), service accounts, sudo grants and airctl-owned groups.",
+      "doc": "Package account is the control service's host account module: login users (human and bot), service accounts, sudo grants and airctl-owned groups.",
       "loc": 708,
       "testLoc": 236,
       "files": [
@@ -1361,7 +1365,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package audit writes and reads the CTL service's audit chain.",
+      "doc": "Package audit writes and reads the control service's audit chain.",
       "loc": 190,
       "testLoc": 0,
       "files": [
@@ -1392,12 +1396,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's authorizer (L4.1): it evaluates the policy (control/domain/policy) against the versions in effect of the roles the caller holds (their union).",
-      "loc": 157,
+      "loc": 158,
       "testLoc": 140,
       "files": [
         {
           "name": "authz.go",
-          "loc": 157
+          "loc": 158
         }
       ],
       "imports": 6,
@@ -1413,8 +1417,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 1061,
+      "doc": "Package cert is the control service's certificate module.",
+      "loc": 1066,
       "testLoc": 37,
       "files": [
         {
@@ -1423,7 +1427,7 @@
         },
         {
           "name": "cert.go",
-          "loc": 112
+          "loc": 115
         },
         {
           "name": "link.go",
@@ -1431,7 +1435,7 @@
         },
         {
           "name": "renew.go",
-          "loc": 150
+          "loc": 152
         },
         {
           "name": "settings.go",
@@ -1455,13 +1459,13 @@
       "sub": 2,
       "group": "control",
       "module": "control/app",
-      "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the daemon with the grant) and write the audit result.",
-      "loc": 529,
+      "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
+      "loc": 538,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 184
+          "loc": 193
         },
         {
           "name": "dispatch.go",
@@ -1481,7 +1485,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package events is the CTL service's merged event stream (the event_stream table of ctl.db): the daemon's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the CTL service's own modules publish after a change committed (source \"ctl\").",
+      "doc": "Package events is the control service's merged event stream (the event_stream table of ctl.db): the host agent's machine events copied in by the reader (control/app/feed, source \"daemon\"), and the business events the control service's own modules publish after a change committed (source \"ctl\").",
       "loc": 186,
       "testLoc": 0,
       "files": [
@@ -1503,7 +1507,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package feed reads the daemon's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
+      "doc": "Package feed reads the host agent's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
       "loc": 272,
       "testLoc": 30,
       "files": [
@@ -1525,13 +1529,13 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 802,
+      "doc": "Package gateway is the control service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
+      "loc": 790,
       "testLoc": 0,
       "files": [
         {
           "name": "converge.go",
-          "loc": 238
+          "loc": 231
         },
         {
           "name": "gateway.go",
@@ -1539,7 +1543,7 @@
         },
         {
           "name": "loop.go",
-          "loc": 192
+          "loc": 189
         },
         {
           "name": "settings.go",
@@ -1547,7 +1551,7 @@
         },
         {
           "name": "upgrade.go",
-          "loc": 76
+          "loc": 74
         }
       ],
       "imports": 10,
@@ -1628,7 +1632,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 238,
+      "loc": 256,
       "testLoc": 0,
       "files": [
         {
@@ -1645,7 +1649,7 @@
         },
         {
           "name": "module.go",
-          "loc": 185
+          "loc": 203
         }
       ],
       "imports": 6,
@@ -1661,7 +1665,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package monitor is the control plane's side of the root watch: it keeps the findings of the daemon's scans.",
+      "doc": "Package monitor is the control plane's side of the root watch: it keeps the findings of the host agent's scans.",
       "loc": 144,
       "testLoc": 0,
       "files": [
@@ -1731,17 +1735,17 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package policy owns the access policy: the roles and their immutable versions (policy.show, policy.role.show/history, policy.role.create/ edit/reset/rollback/delete).",
-      "loc": 554,
+      "doc": "Package policy owns the access policy: the roles and their immutable versions (access.show, access.role.show/history, access.role.create/ edit/reset/rollback/delete).",
+      "loc": 556,
       "testLoc": 0,
       "files": [
         {
-          "name": "factory.go",
-          "loc": 168
-        },
-        {
           "name": "policy.go",
           "loc": 386
+        },
+        {
+          "name": "template.go",
+          "loc": 170
         }
       ],
       "imports": 8,
@@ -1757,7 +1761,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
+      "doc": "Package reconcile is the control service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the host agent reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
       "loc": 987,
       "testLoc": 0,
       "files": [
@@ -1807,7 +1811,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package runtimes is the CTL service's runtime module: which service runtimes the machine has and how available each is (runtime.list), starting an installed but stopped engine through a plan (runtime.start), and the Docker engine's inventory beside containers (runtime.docker.inventory), and the runtime-scope extensions of the operation contract (runtime.ext.\u003cruntime\u003e.\u003cname\u003e, ext.go).",
+      "doc": "Package runtimes is the control service's runtime module: which service runtimes the machine has and how available each is (runtime.list), starting an installed but stopped engine through a plan (runtime.start), and the Docker engine's inventory beside containers (runtime.docker.inventory), and the runtime-scope extensions of the operation contract (runtime.ext.\u003cruntime\u003e.\u003cname\u003e, ext.go).",
       "loc": 201,
       "testLoc": 0,
       "files": [
@@ -1833,8 +1837,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package secret is the CTL service's secret module.",
-      "loc": 492,
+      "doc": "Package secret is the control service's secret module.",
+      "loc": 493,
       "testLoc": 0,
       "files": [
         {
@@ -1847,7 +1851,7 @@
         },
         {
           "name": "write.go",
-          "loc": 171
+          "loc": 172
         }
       ],
       "imports": 8,
@@ -1863,9 +1867,9 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
+      "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
       "loc": 2987,
-      "testLoc": 649,
+      "testLoc": 677,
       "files": [
         {
           "name": "approval.go",
@@ -1951,7 +1955,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package sshd is the CTL service's sshd module: it validates a setting, renders airctl's drop-in and sends it to the daemon as a plan (sshd.fragment.apply); the daemon checks it against its safety floor, runs sshd -t and reloads ssh, or rolls the drop-in back.",
+      "doc": "Package sshd is the control service's sshd module: it validates a setting, renders airctl's drop-in and sends it to the host agent as a plan (sshd.fragment.apply); the host agent checks it against its safety floor, runs sshd -t and reloads ssh, or rolls the drop-in back.",
       "loc": 83,
       "testLoc": 0,
       "files": [
@@ -1973,7 +1977,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package sshkey is the CTL service's SSH key module: the keys of login users.",
+      "doc": "Package sshkey is the control service's SSH key module: the keys of login users.",
       "loc": 581,
       "testLoc": 286,
       "files": [
@@ -2037,7 +2041,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package audit is the CTL service's audit chain: every request gets an intent record before anything happens and a result record after; each record chains the hash of the one before it.",
+      "doc": "Package audit is the control service's audit chain: every request gets an intent record before anything happens and a result record after; each record chains the hash of the one before it.",
       "loc": 67,
       "testLoc": 0,
       "files": [
@@ -2059,7 +2063,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package cert is the model of a site certificate (refactor-plan D-13): the public record the CTL service keeps in ctl.db.",
+      "doc": "Package cert is the model of a site certificate (refactor-plan D-13): the public record the control service keeps in ctl.db.",
       "loc": 41,
       "testLoc": 0,
       "files": [
@@ -2081,7 +2085,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the CTL service.",
+      "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the control service.",
       "loc": 171,
       "testLoc": 0,
       "files": [
@@ -2130,12 +2134,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 96,
-      "testLoc": 30,
+      "loc": 141,
+      "testLoc": 33,
       "files": [
         {
           "name": "notify.go",
-          "loc": 96
+          "loc": 141
         }
       ],
       "imports": 1,
@@ -2177,13 +2181,13 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 608,
-      "testLoc": 328,
+      "doc": "Package policy is the control service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the host agent only checks the link).",
+      "loc": 641,
+      "testLoc": 330,
       "files": [
         {
           "name": "access.go",
-          "loc": 353
+          "loc": 386
         },
         {
           "name": "change.go",
@@ -2207,7 +2211,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
+      "doc": "Package reconcile compares the desired state of a service (the control service's records) with what the host agent reports of the machine (state.service, state.owned) and returns the drift.",
       "loc": 491,
       "testLoc": 237,
       "files": [
@@ -2229,7 +2233,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package secret holds the CTL service's pure rules about secrets: the bounds of the note stored with one.",
+      "doc": "Package secret holds the control service's pure rules about secrets: the bounds of the note stored with one.",
       "loc": 19,
       "testLoc": 0,
       "files": [
@@ -2431,7 +2435,7 @@
       "sub": 2,
       "group": "control",
       "module": "control",
-      "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
+      "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
       "loc": 1713,
       "testLoc": 855,
       "files": [
@@ -2520,12 +2524,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 166,
+      "loc": 189,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 139
+          "loc": 162
         },
         {
           "name": "class.go",
@@ -2533,7 +2537,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 16,
+      "importedBy": 17,
       "x": 23.7,
       "y": 84.7,
       "z": 102
@@ -2568,12 +2572,12 @@
       "group": "domain",
       "module": "domain/audit",
       "doc": "Package audit defines the tamper-evident audit chain.",
-      "loc": 65,
+      "loc": 69,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 65
+          "loc": 69
         }
       ],
       "imports": 1,
@@ -2611,7 +2615,7 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/machine",
-      "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
+      "doc": "Package machine is the host agent's safety floor for machine intents: rules that hold whatever the control service renders, so a compromised control service can change services only within them and never gains root (daemon-spi §7.3).",
       "loc": 813,
       "testLoc": 290,
       "files": [
@@ -2831,7 +2835,7 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the daemon's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
+      "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
       "loc": 2260,
       "testLoc": 357,
       "files": [
@@ -3049,7 +3053,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 79.4,
       "y": 81.8,
       "z": 24
@@ -3061,7 +3065,7 @@
       "sub": 0,
       "group": "port",
       "module": "port",
-      "doc": "Package port (L2) declares the daemon's storage and its injected sources: the store and its repositories, the clock, ids, the exec sink and the release snapshots.",
+      "doc": "Package port (L2) declares the host agent's storage and its injected sources: the store and its repositories, the clock, ids, the exec sink and the release snapshots.",
       "loc": 251,
       "testLoc": 0,
       "files": [
@@ -3251,7 +3255,7 @@
       "sub": 3,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package hashchain is the tamper-evident chain both audit logs use (the daemon's exec_log and the CTL service's authorization audit): each record's hash is sha256(prev_hash || canonical JSON of the record), the first record's prev_hash is Genesis, and seqs follow without gaps.",
+      "doc": "Package hashchain is the tamper-evident chain both audit logs use (the host agent's exec_log and the control service's authorization audit): each record's hash is sha256(prev_hash || canonical JSON of the record), the first record's prev_hash is Genesis, and seqs follow without gaps.",
       "loc": 40,
       "testLoc": 21,
       "files": [
@@ -3345,7 +3349,7 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package periodic runs a task at once and then every period until its context ends: the CTL service's daily notification prune and hourly certificate scan.",
+      "doc": "Package periodic runs a task at once and then every period until its context ends: the control service's daily notification prune and hourly certificate scan.",
       "loc": 24,
       "testLoc": 32,
       "files": [
@@ -3502,7 +3506,7 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package tlsbundle reads a mutual TLS bundle: PEM with a certificate (a link's client, or the remote CLI entry's server), its private key and the CA certificate (written by the daemon's link CA in one atomic write).",
+      "doc": "Package tlsbundle reads a mutual TLS bundle: PEM with a certificate (a link's client, or the remote CLI entry's server), its private key and the CA certificate (written by the host agent's link CA in one atomic write).",
       "loc": 76,
       "testLoc": 0,
       "files": [
@@ -3546,7 +3550,7 @@
       "sub": 0,
       "group": "sandbox",
       "module": "sandbox",
-      "doc": "Package sandbox confines a program the CTL service runs as its child (the gateway program): a Policy says only what the program needs — what it may execute, read and write, and whether it may bind a TCP port — and nothing of how that is enforced.",
+      "doc": "Package sandbox confines a program the control service runs as its child (the gateway program): a Policy says only what the program needs — what it may execute, read and write, and whether it may bind a TCP port — and nothing of how that is enforced.",
       "loc": 234,
       "testLoc": 127,
       "files": [
@@ -3601,7 +3605,7 @@
       "sub": 0,
       "group": "spi",
       "module": "spi",
-      "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
+      "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
       "loc": 913,
       "testLoc": 0,
       "files": [
@@ -3693,7 +3697,7 @@
       "sub": 7,
       "group": "sshdconf",
       "module": "sshdconf",
-      "doc": "Package sshdconf is the syntax of airctl's sshd drop-in, shared by both planes: the allow list of managed settings, normalizing a requested setting and rendering the drop-in (the CTL service), and the safety floor every rendered drop-in must pass plus the parsers of what the machine has (the daemon).",
+      "doc": "Package sshdconf is the syntax of airctl's sshd drop-in, shared by both planes: the allow list of managed settings, normalizing a requested setting and rendering the drop-in (the control service), and the safety floor every rendered drop-in must pass plus the parsers of what the machine has (the host agent).",
       "loc": 129,
       "testLoc": 0,
       "files": [
@@ -3759,7 +3763,7 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points the CTL service's gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the CTL service runs it like caddy, as its sandboxed child (\"run --config FILE --adapter caddyfile\", the listeners inherited as descriptors 3, 4 and 5).",
+      "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points the control service's gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the control service runs it like caddy, as its sandboxed child (\"run --config FILE --adapter caddyfile\", the listeners inherited as descriptors 3, 4 and 5).",
       "loc": 431,
       "testLoc": 172,
       "files": [
@@ -4004,9 +4008,9 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
+      "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 878,
-      "testLoc": 8760,
+      "testLoc": 8797,
       "files": [
         {
           "name": "audit.go",
@@ -4034,7 +4038,7 @@
       "sub": 8,
       "group": "trustpath",
       "module": "trustpath",
-      "doc": "Package trustpath holds a program to the trust rule of what root-owned configuration names for a service to run: the whole chain from / down to it is root's and writable by root only (the CTL service's gateway program, gateway.program).",
+      "doc": "Package trustpath holds a program to the trust rule of what root-owned configuration names for a service to run: the whole chain from / down to it is root's and writable by root only (the control service's gateway program, gateway.program).",
       "loc": 90,
       "testLoc": 79,
       "files": [
@@ -4082,7 +4086,7 @@
       "sub": 3,
       "group": "webui",
       "module": "webui",
-      "doc": "Package webui holds the web console the CTL service serves: the AirCLI-Web build output in site/, which tools/websync puts there after checking it was built against this build's API contract.",
+      "doc": "Package webui holds the web console the control service serves: the AirCLI-Web build output in site/, which tools/websync puts there after checking it was built against this build's API contract.",
       "loc": 30,
       "testLoc": 29,
       "files": [
@@ -4105,19 +4109,19 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 430,
+      "loc": 487,
       "testLoc": 129,
       "files": [
         {
           "name": "main.go",
-          "loc": 323
+          "loc": 373
         },
         {
           "name": "ts.go",
-          "loc": 107
+          "loc": 114
         }
       ],
-      "imports": 6,
+      "imports": 8,
       "importedBy": 0,
       "x": -71.1,
       "y": -51.6,
@@ -4178,7 +4182,7 @@
       "sub": 0,
       "group": "tools",
       "module": "tools/websync",
-      "doc": "Command websync puts the AirCLI-Web build output into internal/webui/site, which the airctl binary embeds and the CTL service serves as the console.",
+      "doc": "Command websync puts the AirCLI-Web build output into internal/webui/site, which the airctl binary embeds and the control service serves as the console.",
       "loc": 88,
       "testLoc": 56,
       "files": [
@@ -6668,6 +6672,14 @@
       "to": "internal/control/domain/service"
     },
     {
+      "from": "tools/apigen",
+      "to": "internal/domain/access"
+    },
+    {
+      "from": "tools/apigen",
+      "to": "internal/i18n"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     },
@@ -6678,9 +6690,9 @@
   ],
   "stats": {
     "packages": 139,
-    "loc": 65494,
-    "testLoc": 23562,
-    "edges": 620,
+    "loc": 65780,
+    "testLoc": 23778,
+    "edges": 622,
     "violations": 0,
     "unassigned": 0
   }

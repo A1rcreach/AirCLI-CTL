@@ -20,20 +20,20 @@ const (
 	debounce   = 250 * time.Millisecond
 )
 
-// TriggerKinds are the daemon events that ask for a pass (through the
+// TriggerKinds are the host agent events that ask for a pass (through the
 // feed, control/app/feed): unit state and unit file changes, a changed
 // runtime object, drift of an owned object and a committed plan.
-var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventRuntimeObjectChanged, api.EventOwnedDrift,
+var TriggerKinds = []string{api.EventUnitState, api.EventUnitJob, api.EventUnitFiles, api.EventRuntimeObjectChanged, api.EventManagedFileDrifted,
 	api.EventPlanApplied}
 
-// BusinessKinds are the CTL service's own business events that ask for a
+// BusinessKinds are the control service's own business events that ask for a
 // pass (subscribed on the merged stream, control/app/events, by the
 // wiring): the service record changes that move the desired state or the
 // expected facts.
-var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesiredSet, api.EventServiceInstalled, api.EventServiceUninstalled,
+var BusinessKinds = []string{api.EventServiceCreated, api.EventServiceDesiredStateChanged, api.EventServiceInstalled, api.EventServiceUninstalled,
 	api.EventServiceRegistered, api.EventServiceAdopted, api.EventServiceUpdated, api.EventServiceDeleted, api.EventServiceStarted,
 	api.EventServiceStopped, api.EventServiceRestarted, api.EventServiceEnabled, api.EventServiceDisabled,
-	api.EventServiceRunAsApproved, api.EventServiceRunAsRevoked, api.EventServiceSandboxApproved,
+	api.EventServiceRunAsGranted, api.EventServiceRunAsRevoked, api.EventServiceSandboxGranted,
 	api.EventServiceSandboxRevoked, api.EventServiceRedelivered}
 
 // Kinds are the event kinds a pass is triggered by (control/app/feed).
@@ -100,7 +100,7 @@ func (m *Module) fallback(ctx context.Context) time.Duration {
 // and the runtime phase observed (reconcile_drift), announces a phase
 // that differs from the last pass's (service.phase_changed), announces
 // only a changed drift fingerprint
-// (reconcile.drift / reconcile.converged event and notification) and
+// (service.drifted / service.converged event and notification) and
 // issues the corrections the auto policy permits within the rate budget.
 func (m *Module) Pass(ctx context.Context) {
 	m.pass.Lock()
@@ -201,15 +201,15 @@ type change struct {
 // the admins (drift text never carries secrets: it is built from the
 // contract and machine facts, not from env values).
 func (m *Module) announce(ctx context.Context, c change) {
-	d := dn.Draft{Topic: "reconcile.drift", Subject: c.name, Audience: dn.Audience{Kind: dn.Admins},
-		DedupeKey: "reconcile.drift:" + c.name}
+	d := dn.Draft{Topic: api.EventServiceDrifted, Subject: c.name, Audience: dn.Audience{Kind: dn.Admins},
+		DedupeKey: "service.drifted:" + c.name}
 	if len(c.drift) == 0 {
-		m.publish(ctx, "reconcile.converged", c.name, "")
-		d.Topic, d.Severity, d.Title, d.DedupeKey = "reconcile.converged", dn.Info, c.name+" converged", "reconcile.converged:"+c.name
+		m.publish(ctx, api.EventServiceConverged, c.name, "")
+		d.Topic, d.Severity, d.Title, d.DedupeKey = api.EventServiceConverged, dn.Info, dn.T(api.NotifyTitle(api.EventServiceConverged), "service", c.name), "service.converged:"+c.name
 	} else {
 		sum := dr.Summary(c.drift)
-		m.publish(ctx, "reconcile.drift", c.name, sum)
-		d.Severity, d.Title, d.Body = severity(c.drift), c.name+" drifted from its desired state", truncate(sum, dn.MaxBody)
+		m.publish(ctx, api.EventServiceDrifted, c.name, sum)
+		d.Severity, d.Title, d.Body = severity(c.drift), dn.T(api.NotifyTitle(api.EventServiceDrifted), "service", c.name), dn.T(api.NotifyBody(api.EventServiceDrifted), "drift", truncate(sum, dn.MaxArg))
 	}
 	if m.Notifier != nil {
 		if err := m.Notifier.Notify(ctx, d, ""); err != nil {
@@ -251,7 +251,7 @@ func (m *Module) budget(ctx context.Context, name string) bool {
 		m.suppressed[name] = true
 		m.mu.Unlock()
 		if first {
-			m.publish(ctx, "reconcile.suppressed", name, "auto corrections paused: limit reached within the window")
+			m.publish(ctx, api.EventServiceCorrectionSuppressed, name, "auto corrections paused: limit reached within the window")
 		}
 		return false
 	}

@@ -12,31 +12,31 @@ import (
 // opNames are the operations without a command of their own name:
 // notify.read_all is "notify read --all".
 var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
-	// the OIDC protocol endpoints, served over HTTP by the CTL service
+	// the OIDC protocol endpoints, served over HTTP by the control service
 	api.OpIdentityOIDCDiscovery: true, api.OpIdentityOIDCJWKS: true, api.OpIdentityOIDCAuthorize: true, api.OpIdentityOIDCToken: true,
-	// the link protocol: the CTL service sends its plans and asks after them
-	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateStats: true, api.OpStateCandidates: true, api.OpStateHost: true, api.OpStateDockerInventory: true, api.OpStateRuntimes: true, api.OpStateObject: true, api.OpStateProcess: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpAccessDescribe: true, api.OpStateExt: true, api.OpExtStart: true, api.OpStateExtTask: true,
-	// the CTL service asks these over the link (no user command)
-	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true,
-	// the CTL service's cert module reads the link CA's record, and its
+	// the link protocol: the control service sends its plans and asks after them
+	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateStats: true, api.OpStateCandidates: true, api.OpStateHost: true, api.OpStateDockerInventory: true, api.OpStateRuntimes: true, api.OpStateObject: true, api.OpStateProcess: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpStateTarget: true, api.OpStateExt: true, api.OpExtStart: true, api.OpStateExtTask: true,
+	// the control service asks these over the link (no user command)
+	api.OpStateClasses: true, api.OpSystemAgentSettings: true,
+	// the control service's cert module reads the link CA's record, and its
 	// remote CLI entry checks every client certificate
 	api.OpSystemLinkCerts: true, api.OpSystemRemoteVerify: true,
-	// the CTL service's ACME order asks the daemon for a key and its CSR
+	// the control service's ACME order asks the host agent for a key and its CSR
 	api.OpSystemCertKeygen: true,
 	api.OpSystemCertPlace:  true,
 	api.OpSystemCertPrune:  true,
-	// the CTL service's background renewal (principal system:cert-renew)
+	// the control service's background renewal (principal system:cert-renew)
 	api.OpCertRenew: true,
 	// the reconciler's automatic correction (principal system:reconcile)
 	api.OpReconcileCorrect: true,
 	// the re-delivery after a secret rotation (principal system:secret-rotation)
 	api.OpServiceRedeliver: true,
-	// the CTL service asks for the promotion after resealing at its start
-	api.OpSystemCTLRekeyPromote: true}
+	// the control service asks for the promotion after resealing at its start
+	api.OpSystemControlRekeyPromote: true}
 
 // localCommands run on this host alone, without an operation: the
 // remote host makes its key and certificate request.
-var localCommands = map[string]bool{"cert remote request": true}
+var localCommands = map[string]bool{"cert remote-cli request": true}
 
 // opOf maps a command path to its operation name: the path joined by ".",
 // "-" written "_", and top-level commands under "system.".

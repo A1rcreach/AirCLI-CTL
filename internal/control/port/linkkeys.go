@@ -1,6 +1,6 @@
 package port
 
-// LinkStatus is a link key as the CTL service holds it: the current
+// LinkStatus is a link key as the control service holds it: the current
 // version and the previous one while its grace period lasts (0 otherwise).
 type LinkStatus struct {
 	Current  int

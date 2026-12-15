@@ -134,7 +134,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	return api.OpResult{OpID: st.OpID, Message: "key " + old.Fingerprint + " replaced by " + k.Fingerprint}, nil
 }
 
-// generate has the daemon create a key pair whose private half stays in
+// generate has the host agent create a key pair whose private half stays in
 // root's generated-keys directory and installs the public half for the
 // user.
 func (m *Module) generate(c *module.Call) (any, error) {
@@ -182,7 +182,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// cleanup has the daemon delete a user's generated private keys (their
+// cleanup has the host agent delete a user's generated private keys (their
 // records stay: the public halves remain authorized until revoked).
 func (m *Module) cleanup(c *module.Call) (any, error) {
 	user := c.Params.(*api.UserParams).User

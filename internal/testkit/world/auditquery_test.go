@@ -22,7 +22,7 @@ func TestAuditFilters(t *testing.T) {
 	}
 	var deny string
 	for _, r := range all {
-		if r.User == "bob" && r.Op == string(api.OpSystemConfigShow) && r.Phase == "intent" {
+		if r.Account == "bob" && r.Op == string(api.OpSystemConfigShow) && r.Phase == "intent" {
 			deny = r.Decision
 		}
 	}
@@ -34,11 +34,11 @@ func TestAuditFilters(t *testing.T) {
 		q  api.AuditQuery
 		ok func(api.DecisionRecord) bool
 	}{
-		{api.AuditQuery{Subject: "bob"}, func(r api.DecisionRecord) bool { return r.User == "bob" }},
+		{api.AuditQuery{Subject: "bob"}, func(r api.DecisionRecord) bool { return r.Account == "bob" }},
 		{api.AuditQuery{Op: string(api.OpServiceList)}, func(r api.DecisionRecord) bool { return r.Op == string(api.OpServiceList) }},
 		{api.AuditQuery{Op: "system."}, func(r api.DecisionRecord) bool { return strings.HasPrefix(r.Op, "system.") }},
 		{api.AuditQuery{Kind: "intent"}, func(r api.DecisionRecord) bool { return r.Phase == "intent" }},
-		{api.AuditQuery{Kind: "result", Subject: "bob"}, func(r api.DecisionRecord) bool { return r.Phase == "result" && r.User == "bob" }},
+		{api.AuditQuery{Kind: "result", Subject: "bob"}, func(r api.DecisionRecord) bool { return r.Phase == "result" && r.Account == "bob" }},
 		{api.AuditQuery{Outcome: deny}, func(r api.DecisionRecord) bool { return r.Decision == deny || r.Outcome == deny }},
 		{api.AuditQuery{Since: mid}, func(r api.DecisionRecord) bool { return r.TS >= mid }},
 		{api.AuditQuery{Until: mid + 1}, func(r api.DecisionRecord) bool { return r.TS < mid+1 }},

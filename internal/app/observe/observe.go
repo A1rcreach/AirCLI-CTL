@@ -1,4 +1,4 @@
-// Package observe answers the CTL service's machine reads over the link:
+// Package observe answers the control service's machine reads over the link:
 // state.service (what each registered service's runtime reports: its
 // phase, the runtime's native view, what can be done with it now, the
 // main process's identity and the artifact digest, plus the host's
@@ -11,7 +11,7 @@
 // layout and the runtimes' availability), state.docker.inventory (the
 // Docker engine's images, networks and volumes) and state.accounts
 // (passwd and group). Machine facts only, never a business expectation:
-// the CTL service compares them with its own records. It also probes the
+// the control service compares them with its own records. It also probes the
 // runtimes and follows their change feeds (Run, Watch).
 package observe
 
@@ -49,7 +49,7 @@ const (
 	DefaultLogLines = 100
 )
 
-// Registry lists the daemon's service registrations.
+// Registry lists the host agent's service registrations.
 type Registry interface {
 	All(ctx context.Context) ([]machine.Service, error)
 }
@@ -87,7 +87,7 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link, r, sys := access.LinkOnly, module.Read, module.SystemResource
+	link, r, sys := access.Internal, module.Read, module.SystemResource
 	return []module.OpDef{
 		{Op: api.OpStateService, Class: link, Effect: r, Resource: sys, Handler: m.state},
 		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
@@ -346,7 +346,7 @@ func (m *Module) stats(c *module.Call) (any, error) {
 }
 
 // candidates lists every runtime's objects (registered ones too: the
-// CTL service filters by its records).
+// control service filters by its records).
 func (m *Module) candidates(c *module.Call) (any, error) {
 	res := api.CandidatesResult{Candidates: []api.Candidate{}}
 	for _, b := range m.Backends.All() {

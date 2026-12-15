@@ -7,8 +7,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// CTLService is the CTL service's unit as the system module drives it
-// ("" Unit: no CTL service is configured).
+// CTLService is the control service's unit as the system module drives it
+// ("" Unit: no control service is configured).
 type CTLService struct {
 	Unit  string
 	Units spi.UnitControl
@@ -16,15 +16,15 @@ type CTLService struct {
 	Key MasterKey
 }
 
-// ctlRestart restarts the CTL service with the receipt first (see
-// module.SelfRestart): a web request arrives through the CTL service
+// ctlRestart restarts the control service with the receipt first (see
+// module.SelfRestart): a web request arrives through the control service
 // itself, so restarting before replying would cut the reply.
 func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	unit := m.CTL.Unit
 	if unit == "" {
-		return nil, fault.New(fault.Unsupported, "no CTL service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCTLRestart), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRestart), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
 	if err != nil {
 		return nil, err
 	}

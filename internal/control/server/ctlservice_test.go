@@ -85,12 +85,12 @@ func TestLoginSetsCookieAndForwardsToken(t *testing.T) {
 	if d.calls[0].op != api.OpIdentityLogin || d.calls[0].token != "" || d.calls[0].via != Via {
 		t.Errorf("login call %+v", d.calls[0])
 	}
-	w = do(s, http.MethodPost, "/api/op/secret.delete", `{"name":"x"}`, map[string]string{"Cookie": SessionCookie + "=tok-1", ConfirmHeader: "hold:secret.delete", ContractHeader: "fp-1"})
+	w = do(s, http.MethodPost, "/api/op/secret.delete", `{"name":"x"}`, map[string]string{"Cookie": SessionCookie + "=tok-1", ConfirmHeader: "critical:secret.delete", ContractHeader: "fp-1"})
 	if w.Code != 200 {
 		t.Fatalf("op %d %s", w.Code, w.Body)
 	}
 	c := d.calls[1]
-	if c.op != api.OpSecretDelete || c.token != "tok-1" || c.confirm != "hold:secret.delete" || c.contract != "fp-1" || c.via != Via || c.params != `{"name":"x"}` {
+	if c.op != api.OpSecretDelete || c.token != "tok-1" || c.confirm != "critical:secret.delete" || c.contract != "fp-1" || c.via != Via || c.params != `{"name":"x"}` {
 		t.Errorf("forwarded %+v", c)
 	}
 	w = do(s, http.MethodPost, "/api/logout", "{}", map[string]string{"Cookie": SessionCookie + "=tok-1"})
@@ -108,10 +108,10 @@ func TestRequestsRefusedBeforeTheDaemon(t *testing.T) {
 		host               string
 		want               int
 	}{
-		{"no session", http.MethodPost, "/api/op/user.list", nil, "", 401},
+		{"no session", http.MethodPost, "/api/op/host_user.list", nil, "", 401},
 		{"wrong host", http.MethodGet, "/api/session", ok, "evil.example", 403},
-		{"no request header", http.MethodPost, "/api/op/user.list", map[string]string{"Cookie": ok["Cookie"], RequestHeader: ""}, "", 403},
-		{"form content type", http.MethodPost, "/api/op/user.list", map[string]string{"Cookie": ok["Cookie"], "Content-Type": "text/plain"}, "", 403},
+		{"no request header", http.MethodPost, "/api/op/host_user.list", map[string]string{"Cookie": ok["Cookie"], RequestHeader: ""}, "", 403},
+		{"form content type", http.MethodPost, "/api/op/host_user.list", map[string]string{"Cookie": ok["Cookie"], "Content-Type": "text/plain"}, "", 403},
 		{"unknown op", http.MethodPost, "/api/op/nope", ok, "", 404},
 		{"login through op", http.MethodPost, "/api/op/identity.login", ok, "", 404},
 	}
@@ -154,7 +154,7 @@ func TestErrorMapping(t *testing.T) {
 	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 403 {
 		t.Errorf("denied: %d", w.Code)
 	}
-	d.err = &api.Error{Code: api.CodeUnavailable, Message: "the daemon is unavailable: dial"}
+	d.err = &api.Error{Code: api.CodeUnavailable, Message: "the host agent is unavailable: dial"}
 	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 503 {
 		t.Errorf("unavailable: %d", w.Code)
 	}

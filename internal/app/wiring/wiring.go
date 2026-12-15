@@ -70,26 +70,26 @@ type Deps struct {
 	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); system.config.show reports their generation.
 	Links map[string]*linkca.Link
-	// LinkCA is the daemon's link CA (nil: neither the TCP link nor a remote CLI entry
+	// LinkCA is the host agent's link CA (nil: neither the TCP link nor a remote CLI entry
 	// chooses mutual_tls).
 	LinkCA *linkca.CA
 	Creds  spi.Creds
 	// CredExec is the stable airctl path units use as the credential
 	// launcher (/usr/local/bin/airctl).
 	CredExec string
-	// CTLUID and CTLUser are the CTL service's account: its link is the
+	// CTLUID and CTLUser are the control service's account: its link is the
 	// only caller besides local root.
 	CTLUID      uint32
 	CTLUser     string
 	WebReadOnly bool
-	// DaemonSettings are the daemon's configured settings (system.daemon.settings).
-	DaemonSettings api.DaemonSettings
-	// CTLUnit is the CTL service's unit ("" = no CTL service).
+	// AgentSettings are the host agent's configured settings (system.agent.settings).
+	AgentSettings api.AgentSettings
+	// CTLUnit is the control service's unit ("" = no control service).
 	CTLUnit string
 	// MasterKeyDropIn is the CTL unit's drop-in loading its master key
-	// ("" = no CTL service).
+	// ("" = no control service).
 	MasterKeyDropIn string
-	// DaemonUnit is the daemon's own unit; plans may not touch it.
+	// DaemonUnit is the host agent's own unit; plans may not touch it.
 	DaemonUnit string
 	// PlacementRoot and PlacementUser configure system.cert.place (""
 	// root: not configured).
@@ -133,7 +133,7 @@ func Build(d Deps) (*App, error) {
 	}
 	sshdMachine := &sshd.Module{Sshd: d.Sshd, Files: d.Files, Units: d.Units, Unit: d.SshUnit}
 	parts := []part{
-		// notify hands the modules' notification drafts to the CTL service
+		// notify hands the modules' notification drafts to the control service
 		// as "notify.drafted" events (the inbox lives in ctl.db).
 		{module.Contract{Module: "notify", Emits: []string{"notify"}, Provides: []module.Name{"notify.notifier"}}, func(*registry) any {
 			return notices{bus.For("notify")}
@@ -158,7 +158,7 @@ func Build(d Deps) (*App, error) {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit},
+					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"control": d.CTLUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},
 		{outbox.Contract, func(r *registry) any {
@@ -197,7 +197,7 @@ func Build(d Deps) (*App, error) {
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
-				Settings: d.DaemonSettings}
+				Settings: d.AgentSettings}
 		}},
 	}
 	built, err := assemble(parts)
@@ -222,7 +222,7 @@ func Build(d Deps) (*App, error) {
 	// and the key's fingerprint) and changes no file: a crash leaves
 	// nothing to undo
 	j.Recoverer(string(api.OpSystemCertKeygen), journal.Recoverer{})
-	// the work a receipt promised (the CTL service's restart, a long task)
+	// the work a receipt promised (the control service's restart, a long task)
 	j.Recoverer(module.PromiseType, module.Promises{Journal: journal.NewScope(j, nothing), Log: bus,
 		Owners: map[string]module.Promised{system.Owner: built["system"].(*system.Module).Promised(), task.Owner: built["task"].(*task.Module).Promised()}}.Recoverer())
 	for _, p := range parts {
@@ -237,7 +237,7 @@ func Build(d Deps) (*App, error) {
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module)}
+		Daemon: bus.For("agent"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module)}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 
@@ -274,7 +274,7 @@ type compensating interface{ RegisterCompensators(*journal.Journal) }
 func checkContracts(parts []part) error {
 	var problems []string
 	owner := map[string]string{}
-	emitted := map[string]bool{event.Kind(api.EventUnitState).Source(): true, "daemon": true}
+	emitted := map[string]bool{event.Kind(api.EventUnitState).Source(): true, "agent": true}
 	for _, p := range parts {
 		for _, r := range p.contract.Owns {
 			if o, dup := owner[r]; dup {
@@ -321,14 +321,14 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			// the operation table exports the web confirmation tier: every
 			// write an account can send has one, nothing else does
-			if c := api.Ops[d.Op].Confirm; (d.Effect.Write() && d.Class != access.LinkOnly) != (c != api.ConfirmNone) || c.String() == "invalid" {
+			if c := api.Ops[d.Op].Confirm; (d.Effect.Write() && d.Class != access.Internal) != (c != api.ConfirmNone) || c.String() == "invalid" {
 				problems = append(problems, "confirmation tier "+c.String()+" does not fit effect "+d.Effect.String()+" and class "+d.Class.String()+": "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))
 			}
 			if d.Op.Control() {
-				problems = append(problems, "control-plane op defined in the daemon: "+string(d.Op))
+				problems = append(problems, "control-plane op defined in the host agent: "+string(d.Op))
 			}
 			if d.Resource != nil && noResource(d.Resource) != (api.Ops[d.Op].Resource.Of() == api.ResourceNone) {
 				problems = append(problems, "resource loader does not fit target "+string(api.Ops[d.Op].Resource.Of())+": "+string(d.Op))
@@ -340,8 +340,8 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 		if !op.Control() && spec.Result == nil {
 			problems = append(problems, "no result type: "+string(op))
 		}
-		if op == api.OpAccessDescribe || op == api.OpAccessClasses || op.Control() {
-			continue // the dispatcher answers access.describe and access.classes itself; the CTL service owns the control-plane ops
+		if op == api.OpStateTarget || op == api.OpStateClasses || op.Control() {
+			continue // the dispatcher answers state.target and state.classes itself; the control service owns the control-plane ops
 		}
 		if _, ok := defs[op]; !ok {
 			problems = append(problems, "no definition: "+string(op))
@@ -378,8 +378,8 @@ func scope[R any](store port.Store, view func(port.Tx) R) port.UnitOfWork[R] {
 	return scoped[R]{store, view}
 }
 
-// notices hands the daemon's notifications to the CTL service: each draft
-// is a "notify" event the CTL service reads (event_cursor) into its inbox.
+// notices hands the host agent's notifications to the control service: each draft
+// is a "notify" event the control service reads (event_cursor) into its inbox.
 type notices struct{ pub event.Publisher }
 
 func (n notices) Notify(ctx context.Context, d api.NotifyDraft) {

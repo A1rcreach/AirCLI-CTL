@@ -25,7 +25,7 @@ func TestKeysPlanFloor(t *testing.T) {
 	}
 }
 
-// A key change applies only to the authorized_keys the CTL service read:
+// A key change applies only to the authorized_keys the control service read:
 // a stale digest is a conflict and nothing changes.
 func TestKeysApplyChecksDigest(t *testing.T) {
 	w := New(t)
@@ -56,7 +56,7 @@ func TestKeyGenerateAndCleanup(t *testing.T) {
 	if len(keys) != 1 || keys[0].Fingerprint != res.Fingerprint || !keys[0].Managed || keys[0].Name != "deploy" || !keys[0].Live {
 		t.Fatalf("keys %+v", keys)
 	}
-	w.Must("alice", api.OpSSHKeyCleanup, api.UserParams{User: "bob"}, nil)
+	w.Must("alice", api.OpSSHKeyPrune, api.UserParams{User: "bob"}, nil)
 	if w.Files.M[res.PrivatePath] != nil {
 		t.Fatal("private key kept")
 	}
@@ -70,10 +70,10 @@ func TestKeyGenerateAndCleanup(t *testing.T) {
 // user of the same name inherits none.
 func TestUserDeleteDropsKeys(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	w.Must("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "carol", PublicKey: keyA, Name: "laptop"}, nil)
-	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	var keys []api.SSHKeyInfo
 	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "carol"}, &keys)
 	for _, k := range keys {

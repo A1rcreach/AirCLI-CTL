@@ -17,7 +17,7 @@ import (
 )
 
 // Kind names an event "<source>.<fact>"; the source is the module (or
-// "unit" for systemd signals, "daemon" for the daemon itself).
+// "unit" for systemd signals, "agent" for the host agent itself).
 type Kind string
 
 // Source is the part of k before the first dot.

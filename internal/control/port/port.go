@@ -9,7 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 )
 
-// Store runs transactions on the CTL service's database. Write runs fn in
+// Store runs transactions on the control service's database. Write runs fn in
 // one write transaction (committed when fn returns nil).
 type Store interface {
 	Read(ctx context.Context, fn func(Tx) error) error
@@ -47,8 +47,8 @@ type Tx interface {
 	MonitorRepo
 }
 
-// CursorRepo keeps how far the CTL service has read a stream of the
-// daemon (event_cursor).
+// CursorRepo keeps how far the control service has read a stream of the
+// host agent (event_cursor).
 type CursorRepo interface {
 	// Cursor returns the last sequence read of a stream (0 when none).
 	Cursor(stream string) (int64, error)
@@ -57,13 +57,13 @@ type CursorRepo interface {
 
 // The sources of an Event.
 const (
-	SourceDaemon = "daemon"
-	SourceCTL    = "ctl"
+	SourceAgent   = "agent"
+	SourceControl = "control"
 )
 
 // Event is one entry of the merged event stream (event_stream): a daemon
-// event copied in (SourceDaemon, SourceSeq its daemon sequence) or a
-// business event of the CTL service (SourceCTL).
+// event copied in (SourceAgent, SourceSeq its daemon sequence) or a
+// business event of the control service (SourceControl).
 type Event struct {
 	Seq       int64
 	TS        int64
@@ -75,9 +75,9 @@ type Event struct {
 }
 
 // EventRepo is the merged event stream. Owned by control/app/events and
-// the daemon event reader (control/app/feed).
+// the host agent event reader (control/app/feed).
 type EventRepo interface {
-	// AppendEvent appends e; a daemon event already copied (same
+	// AppendEvent appends e; a host agent event already copied (same
 	// SourceSeq) is ignored and reports false.
 	AppendEvent(e Event) (bool, error)
 	// ListEvents returns up to limit events after seq.

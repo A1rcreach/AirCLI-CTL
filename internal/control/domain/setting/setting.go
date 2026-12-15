@@ -36,8 +36,8 @@ const (
 type Scope string
 
 const (
-	User   Scope = "user"   // one value per account, the account changes it (within the policy)
-	System Scope = "system" // one value for the system, administrators change it
+	Account Scope = "account" // one value per account, the account changes it (within the policy)
+	System  Scope = "system"  // one value for the system, administrators change it
 )
 
 // Category groups items in the panels; each scope has its own.
@@ -57,8 +57,8 @@ const (
 
 // categories are the valid categories of each scope, in panel order.
 var categories = map[Scope][]Category{
-	User:   {Appearance, Locale, Interaction, Notifications, Lists, Layout, Plugins},
-	System: {Security, Operations, Plugins},
+	Account: {Appearance, Locale, Interaction, Notifications, Lists, Layout, Plugins},
+	System:  {Security, Operations, Plugins},
 }
 
 // Categories returns a scope's categories in panel order.
@@ -81,8 +81,8 @@ type Desc struct {
 	Category Category
 	Order    int  // order within the category
 	Security bool // security relevant
-	Lockable bool // an administrator may lock it (User only)
-	Floor    bool // an administrator may set a floor (User, Int, Security only)
+	Lockable bool // an administrator may lock it (Account only)
+	Floor    bool // an administrator may set a floor (Account, Int, Security only)
 	// Public sends a System item to every signed-in account (setting.show);
 	// the others only administrators see (setting.system.show).
 	Public bool
@@ -197,7 +197,7 @@ type Registry struct {
 
 // NewRegistry checks and joins the sets: owners unique and plain; keys
 // "<owner>.<name>" and unique; the default passes Check and is canonical;
-// the category belongs to the scope; Lockable and Floor only on User items,
+// the category belongs to the scope; Lockable and Floor only on Account items,
 // Floor only on a security relevant Int; Public only on System items;
 // every key, value and used category has its texts.
 func NewRegistry(texts Texts, sets ...Set) (*Registry, error) {
@@ -233,7 +233,7 @@ func NewRegistry(texts Texts, sets ...Set) (*Registry, error) {
 			if !slices.Contains(categories[d.Scope], d.Category) {
 				p("category %q is not one of scope %q", d.Category, d.Scope)
 			}
-			if (d.Lockable || d.Floor) && d.Scope != User {
+			if (d.Lockable || d.Floor) && d.Scope != Account {
 				p("only a user item can be locked or floored")
 			}
 			if d.Floor && (d.Kind != Int || !d.Security) {
@@ -262,7 +262,7 @@ func NewRegistry(texts Texts, sets ...Set) (*Registry, error) {
 		return nil, fmt.Errorf("setting registry: %s", strings.Join(problems, "; "))
 	}
 	rank := func(d Desc) (int, int) {
-		return slices.Index([]Scope{User, System}, d.Scope), slices.Index(categories[d.Scope], d.Category)
+		return slices.Index([]Scope{Account, System}, d.Scope), slices.Index(categories[d.Scope], d.Category)
 	}
 	sort.SliceStable(r.items, func(i, j int) bool {
 		a, b := r.items[i], r.items[j]
@@ -305,7 +305,7 @@ func Digest(catalog any) string {
 	return hex.EncodeToString(s[:])
 }
 
-// Policy is an administrator's constraint on a User item.
+// Policy is an administrator's constraint on a Account item.
 type Policy struct {
 	Lock      *string // the locked value (canonical JSON)
 	Floor     *int64  // the lowest value in force
@@ -313,7 +313,7 @@ type Policy struct {
 	UpdatedAt int64
 }
 
-// Effective resolves a User item: the lock, else the account's value (or
+// Effective resolves a Account item: the lock, else the account's value (or
 // the default) raised to the floor.
 func Effective(d Desc, value *string, p *Policy) string {
 	if p != nil && p.Lock != nil {
@@ -329,7 +329,7 @@ func Effective(d Desc, value *string, p *Policy) string {
 	return v
 }
 
-// Allowed checks an account may set a User item to a canonical value under
+// Allowed checks an account may set a Account item to a canonical value under
 // the policy: not while it is locked, not below the floor.
 func Allowed(d Desc, value string, p *Policy) error {
 	if p == nil {

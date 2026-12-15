@@ -57,9 +57,9 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyRead, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.markAll},
 	}
 }
 
@@ -124,7 +124,7 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error 
 func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient {
 	var users []string
 	switch a.Kind {
-	case dn.User:
+	case dn.Account:
 		users = []string{a.Value}
 	case dn.Role:
 		users, _ = m.Members.Members(ctx, a.Value)
@@ -172,7 +172,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "limit must be 1..200")
 	}
 	if f.Severity != "" && f.Severity != string(dn.Info) && f.Severity != string(dn.Warn) && f.Severity != string(dn.Error) {
-		return nil, fault.New(fault.Invalid, "severity must be info, warn or error")
+		return nil, fault.New(fault.Invalid, "severity must be info, warning or error")
 	}
 	if len(f.Topic) > 64 || strings.ContainsAny(f.Topic, " \t\n") {
 		return nil, fault.New(fault.Invalid, "bad topic")
@@ -182,7 +182,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		vs, err := tx.ListNotifications(reader(c), f)
 		for _, v := range vs {
 			res.Notifications = append(res.Notifications, api.NotificationInfo{ID: v.ID, Topic: v.Topic, Severity: string(v.Severity),
-				Subject: v.Subject, Title: v.Title, Body: v.Body, Audience: audience(v.Audience), Count: v.Count,
+				Subject: v.Subject, Title: api.Text(v.Title), Body: api.Text(v.Body), Audience: audience(v.Audience), Count: v.Count,
 				CreatedAt: v.CreatedAt, LastAt: v.LastAt, Read: v.Read, ReadAt: v.ReadAt})
 		}
 		return err

@@ -58,7 +58,7 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
 		if err := db.Write(ctx, func(tx port.Tx) error {
-			_, err := tx.AppendAudit(audit.Entry{TS: int64(i), Phase: audit.Intent, User: "alice", Op: "x", Decision: "allow", Outcome: "ok"})
+			_, err := tx.AppendAudit(audit.Entry{TS: int64(i), Phase: audit.Intent, Account: "alice", Op: "x", Decision: "allow", Outcome: "ok"})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -76,19 +76,19 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 	if b := verify(); b != 0 {
 		t.Fatalf("clean chain bad at %d", b)
 	}
-	db.Exec(`UPDATE exec_log SET user='mallory' WHERE seq=3`)
+	db.Exec(`UPDATE exec_log SET account='mallory' WHERE seq=3`)
 	if b := verify(); b != 3 {
 		t.Fatalf("tamper not detected, bad=%d", b)
 	}
-	db.Exec(`UPDATE exec_log SET user='alice' WHERE seq=3`)
+	db.Exec(`UPDATE exec_log SET account='alice' WHERE seq=3`)
 	db.Exec(`DELETE FROM exec_log WHERE seq=2`)
 	if b := verify(); b != 3 {
 		t.Fatalf("deletion not detected, bad=%d", b)
 	}
 }
 
-// The daemon keeps exactly its machine-side tables (refactor-plan 2.1);
-// the business tables are the CTL service's (ctl.db).
+// The host agent keeps exactly its machine-side tables (refactor-plan 2.1);
+// the business tables are the control service's (ctl.db).
 func TestDaemonSchemaTables(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "airctl.db"))
 	if err != nil {

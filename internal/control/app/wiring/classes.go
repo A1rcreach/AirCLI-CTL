@@ -11,7 +11,7 @@ import (
 )
 
 // classes is the class of every operation a role may be permitted: the
-// daemon's operations as it reports them, and the control plane's own
+// host agent's operations as it reports them, and the control plane's own
 // from its operation table (the service module's ops live here).
 type classes struct {
 	daemon policy.Classes

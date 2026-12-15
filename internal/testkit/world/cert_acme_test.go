@@ -20,8 +20,8 @@ import (
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 )
 
-// ACME through the CTL service against the fake server: only an
-// administrator orders; the daemon makes the key (sealed on install, the
+// ACME through the control service against the fake server: only an
+// administrator orders; the host agent makes the key (sealed on install, the
 // CTL never sees it), the CTL answers the HTTP-01 challenge of the order
 // in progress and nothing else; the account key is sealed in ctl.db and
 // reused by the next order; without a configured directory it is refused.
@@ -98,10 +98,10 @@ func TestCertACMEIssue(t *testing.T) {
 	}
 }
 
-// The daemon restarting while an order is in flight loses the staged key:
-// cert.install answers AIR-NOT-FOUND, and the CTL service keeps no record
-// of the certificate (nor of the account it registered) and the daemon no
-// file. The keygen read is the CTL link's alone, and the daemon's journal
+// The host agent restarting while an order is in flight loses the staged key:
+// cert.install answers AIR-NOT-FOUND, and the control service keeps no record
+// of the certificate (nor of the account it registered) and the host agent no
+// file. The keygen read is the CTL link's alone, and the host agent's journal
 // keeps its name and fingerprint (never the handle).
 func TestCertACMERestartLosesTheKey(t *testing.T) {
 	w := NewWith(t, Options{ACME: true})

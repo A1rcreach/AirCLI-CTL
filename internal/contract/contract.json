@@ -1,7 +1,197 @@
 {
  "ops": {
-  "access.classes": {
-   "class": "link-only",
+  "access.capabilities": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CapabilitiesResult"
+   }
+  },
+  "access.check": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessCheckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessCheckResult"
+   }
+  },
+  "access.explain": {
+   "class": "self",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessExplainParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessExplainResult"
+   }
+  },
+  "access.role.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessRoleParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleVersionResult"
+   }
+  },
+  "access.role.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "access.role.edit": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessRoleEditParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleVersionResult"
+   }
+  },
+  "access.role.history": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleHistoryResult"
+   }
+  },
+  "access.role.reset": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessRoleResetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleVersionResult"
+   }
+  },
+  "access.role.rollback": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessRoleRollbackParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleVersionResult"
+   }
+  },
+  "access.role.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AccessRoleResult"
+   }
+  },
+  "access.show": {
+   "class": "admin-only",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -16,11 +206,30 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "ClassesResult"
+    "ref": "AccessResult"
    }
   },
-  "access.describe": {
-   "class": "link-only",
+  "access.template.dismiss": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccessTemplateDismissParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "access.template.show": {
+   "class": "admin-only",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -31,17 +240,17 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "DescribeParams"
+    "ref": "Empty"
    },
    "result": {
     "kind": "ref",
-    "ref": "Described"
+    "ref": "AccessTemplateResult"
    }
   },
   "apt.install": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -155,12 +364,12 @@
   "cert.acme": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -171,15 +380,53 @@
     "ref": "CertResult"
    }
   },
-  "cert.delete": {
+  "cert.channel.list": {
    "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
+   "effect": "read",
+   "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "channel_cert",
     "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "LinkCertsResult"
+   }
+  },
+  "cert.channel.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "channel_cert",
+    "field": "link"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "CertLinkRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CertLinkRevokeResult"
+   }
+  },
+  "cert.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -193,12 +440,12 @@
   "cert.import": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -209,52 +456,14 @@
     "ref": "CertResult"
    }
   },
-  "cert.link.list": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "LinkCertsResult"
-   }
-  },
-  "cert.link.revoke": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "CertLinkRevokeParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "CertLinkRevokeResult"
-   }
-  },
   "cert.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "cert",
     "field": ""
    },
    "params": {
@@ -266,15 +475,15 @@
     "ref": "CertListResult"
    }
   },
-  "cert.remote.issue": {
+  "cert.remote_cli.issue": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "remote_cli_cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -285,14 +494,14 @@
     "ref": "CertRemoteIssueResult"
    }
   },
-  "cert.remote.list": {
+  "cert.remote_cli.list": {
    "class": "admin-only",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "remote_cli_cert",
     "field": ""
    },
    "params": {
@@ -304,15 +513,15 @@
     "ref": "LinkCertsResult"
    }
   },
-  "cert.remote.revoke": {
+  "cert.remote_cli.revoke": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "remote_cli_cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -324,14 +533,14 @@
    }
   },
   "cert.renew": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -343,14 +552,14 @@
    }
   },
   "cert.show": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "cert",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -362,7 +571,7 @@
    }
   },
   "events.ack": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -381,7 +590,7 @@
    }
   },
   "events.fetch": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -403,7 +612,7 @@
    }
   },
   "ext.start": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -424,11 +633,11 @@
   "gateway.apply": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "site",
     "field": ""
    },
    "params": {
@@ -443,12 +652,12 @@
   "gateway.site.delete": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "site",
+    "field": "name"
    },
    "params": {
     "kind": "ref",
@@ -460,13 +669,13 @@
    }
   },
   "gateway.site.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "site",
     "field": ""
    },
    "params": {
@@ -481,12 +690,12 @@
   "gateway.site.set": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "site",
+    "field": "site.name"
    },
    "params": {
     "kind": "ref",
@@ -498,13 +707,13 @@
    }
   },
   "gateway.status": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
+    "kind": "site",
     "field": ""
    },
    "params": {
@@ -516,29 +725,10 @@
     "ref": "GatewayStatusResult"
    }
   },
-  "group.add_member": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "group",
-    "field": "group"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "GroupMemberParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
   "group.create": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -557,7 +747,7 @@
   "group.delete": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -574,7 +764,7 @@
    }
   },
   "group.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -595,10 +785,10 @@
     }
    }
   },
-  "group.remove_member": {
+  "group.member.add": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -614,10 +804,184 @@
     "ref": "OpResult"
    }
   },
+  "group.member.remove": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "group",
+    "field": "group"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GroupMemberParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.disable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.enable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.list": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "UserInfo"
+    }
+   }
+  },
+  "host_user.show": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "UserInfo"
+   }
+  },
+  "host_user.sudo.grant": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "host_user.sudo.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "host_user",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "identity.account.bind": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -636,7 +1000,7 @@
   "identity.account.create": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -655,7 +1019,7 @@
   "identity.account.delete": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -674,7 +1038,7 @@
   "identity.account.disable": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -693,7 +1057,7 @@
   "identity.account.enable": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -734,7 +1098,7 @@
   "identity.account.role.add": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -753,7 +1117,7 @@
   "identity.account.role.remove": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -772,7 +1136,7 @@
   "identity.account.unbind": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -789,9 +1153,9 @@
    }
   },
   "identity.login": {
-   "class": "entry",
+   "class": "anonymous",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -808,9 +1172,9 @@
    }
   },
   "identity.logout": {
-   "class": "entry",
+   "class": "anonymous",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -829,7 +1193,7 @@
   "identity.oidc.authorize": {
    "class": "self",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -848,7 +1212,7 @@
   "identity.oidc.client.create": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -867,7 +1231,7 @@
   "identity.oidc.client.delete": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -906,7 +1270,7 @@
    }
   },
   "identity.oidc.discovery": {
-   "class": "entry",
+   "class": "anonymous",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -925,7 +1289,7 @@
    }
   },
   "identity.oidc.jwks": {
-   "class": "entry",
+   "class": "anonymous",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -968,7 +1332,7 @@
   "identity.oidc.key.rotate": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -985,9 +1349,9 @@
    }
   },
   "identity.oidc.token": {
-   "class": "entry",
+   "class": "anonymous",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -1004,14 +1368,14 @@
    }
   },
   "identity.passwd": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
     "kind": "account",
-    "field": "user"
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -1023,14 +1387,14 @@
    }
   },
   "identity.session.list": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "session",
-    "field": "user"
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -1042,9 +1406,9 @@
    }
   },
   "identity.session.revoke": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1063,12 +1427,12 @@
   "identity.session.revoke_all": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "session",
-    "field": "user"
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -1082,7 +1446,7 @@
   "identity.totp.begin": {
    "class": "self",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1101,7 +1465,7 @@
   "identity.totp.confirm": {
    "class": "self",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -1118,14 +1482,14 @@
    }
   },
   "identity.totp.disable": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
     "kind": "account",
-    "field": "user"
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -1215,7 +1579,7 @@
   "monitor.scan": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1270,7 +1634,7 @@
    }
   },
   "notify.read": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -1289,7 +1653,7 @@
    }
   },
   "notify.read_all": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -1308,7 +1672,7 @@
    }
   },
   "notify.unread": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -1327,7 +1691,7 @@
    }
   },
   "plan.apply": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1364,257 +1728,10 @@
     "ref": "PlanStatus"
    }
   },
-  "policy.capabilities": {
-   "class": "self",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "CapabilitiesResult"
-   }
-  },
-  "policy.check": {
-   "class": "self",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyCheckParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyCheckResult"
-   }
-  },
-  "policy.explain": {
-   "class": "self",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyExplainParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyExplainResult"
-   }
-  },
-  "policy.factory.dismiss": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyFactoryDismissParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "policy.factory.show": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyFactoryResult"
-   }
-  },
-  "policy.role.create": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyRoleParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleVersionResult"
-   }
-  },
-  "policy.role.delete": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "policy.role.edit": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyRoleEditParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleVersionResult"
-   }
-  },
-  "policy.role.history": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleHistoryResult"
-   }
-  },
-  "policy.role.reset": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyRoleResetParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleVersionResult"
-   }
-  },
-  "policy.role.rollback": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "PolicyRoleRollbackParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleVersionResult"
-   }
-  },
-  "policy.role.show": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyRoleResult"
-   }
-  },
-  "policy.show": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "PolicyResult"
-   }
-  },
   "reconcile.apply": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1631,9 +1748,9 @@
    }
   },
   "reconcile.correct": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1650,7 +1767,7 @@
    }
   },
   "reconcile.plan": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1669,7 +1786,7 @@
    }
   },
   "reconcile.status": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1728,7 +1845,7 @@
   "runtime.ext.docker.image.prune": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1747,7 +1864,7 @@
   "runtime.ext.docker.image.pull": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1766,7 +1883,7 @@
   "runtime.ext.docker.image.remove": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1785,7 +1902,7 @@
   "runtime.ext.docker.image.tag": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1821,7 +1938,7 @@
    }
   },
   "runtime.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1842,7 +1959,7 @@
   "runtime.start": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1861,7 +1978,7 @@
   "secret.delete": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1899,7 +2016,7 @@
   "secret.prune": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1918,7 +2035,7 @@
   "secret.rotate": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -1937,7 +2054,7 @@
   "secret.set": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": true,
    "resource": {
@@ -1975,7 +2092,7 @@
   "service.adopt": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -1994,7 +2111,7 @@
   "service.backup": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2011,7 +2128,7 @@
    }
   },
   "service.builtin.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2051,7 +2168,7 @@
   "service.create": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2070,7 +2187,7 @@
   "service.delete": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2086,10 +2203,29 @@
     "ref": "OpResult"
    }
   },
+  "service.desired_state.set": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceSetDesiredParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "service.disable": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2108,7 +2244,7 @@
   "service.enable": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2125,7 +2261,7 @@
    }
   },
   "service.export": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2146,7 +2282,7 @@
   "service.ext.docker.kill": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2165,7 +2301,7 @@
   "service.ext.docker.logs.clear": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2182,7 +2318,7 @@
    }
   },
   "service.ext.docker.logs.export": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2203,7 +2339,7 @@
   "service.ext.docker.pause": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2222,7 +2358,7 @@
   "service.ext.docker.purge": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2241,7 +2377,7 @@
   "service.ext.docker.recreate": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2260,7 +2396,7 @@
   "service.ext.docker.remove": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2277,7 +2413,7 @@
    }
   },
   "service.ext.docker.top": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2298,7 +2434,7 @@
   "service.ext.docker.unpause": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2315,7 +2451,7 @@
    }
   },
   "service.ext.kube.history": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2334,7 +2470,7 @@
    }
   },
   "service.ext.kube.hpa": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2353,7 +2489,7 @@
    }
   },
   "service.ext.kube.pods": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2372,7 +2508,7 @@
    }
   },
   "service.ext.kube.related": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2393,7 +2529,7 @@
   "service.ext.kube.rollout.undo": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2412,7 +2548,7 @@
   "service.ext.kube.scale": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2431,7 +2567,7 @@
   "service.install": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2448,7 +2584,7 @@
    }
   },
   "service.list": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2467,7 +2603,7 @@
    }
   },
   "service.logs": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2486,9 +2622,9 @@
    }
   },
   "service.redeliver": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2507,7 +2643,7 @@
   "service.register": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2526,7 +2662,7 @@
   "service.reload": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2545,7 +2681,7 @@
   "service.restart": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2561,10 +2697,10 @@
     "ref": "OpResult"
    }
   },
-  "service.run_as.approve": {
+  "service.run_as.grant": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2583,7 +2719,7 @@
   "service.run_as.revoke": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2599,10 +2735,10 @@
     "ref": "OpResult"
    }
   },
-  "service.sandbox.approve": {
+  "service.sandbox.grant": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2621,7 +2757,7 @@
   "service.sandbox.revoke": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2637,27 +2773,8 @@
     "ref": "OpResult"
    }
   },
-  "service.set_desired": {
-   "class": "service-op",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "service",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "ServiceSetDesiredParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
   "service.show": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2678,7 +2795,7 @@
   "service.start": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2695,7 +2812,7 @@
    }
   },
   "service.stats": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2714,7 +2831,7 @@
    }
   },
   "service.status": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2735,7 +2852,7 @@
   "service.stop": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2754,7 +2871,7 @@
   "service.uninstall": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2792,7 +2909,7 @@
   "service.update": {
    "class": "service-op",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2827,10 +2944,10 @@
     "ref": "SettingCatalogResult"
    }
   },
-  "setting.policy.clear": {
+  "setting.lock.clear": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2846,10 +2963,10 @@
     "ref": "OpResult"
    }
   },
-  "setting.policy.set": {
+  "setting.lock.set": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2858,11 +2975,11 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "SettingPolicySetParams"
+    "ref": "SettingLockSetParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "SettingPolicyResult"
+    "ref": "SettingLockResult"
    }
   },
   "setting.reset": {
@@ -2925,7 +3042,7 @@
   "setting.system.set": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2963,7 +3080,7 @@
   "sshd.set": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -2980,7 +3097,7 @@
    }
   },
   "sshd.show": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2999,14 +3116,14 @@
    }
   },
   "sshkey.add": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3017,34 +3134,15 @@
     "ref": "OpResult"
    }
   },
-  "sshkey.cleanup": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "sshkey",
-    "field": "user"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "UserParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
   "sshkey.disable": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3056,14 +3154,14 @@
    }
   },
   "sshkey.enable": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3077,12 +3175,12 @@
   "sshkey.generate": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3094,14 +3192,14 @@
    }
   },
   "sshkey.list": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3115,15 +3213,34 @@
     }
    }
   },
-  "sshkey.revoke": {
-   "class": "self-or-admin",
+  "sshkey.prune": {
+   "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UserParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sshkey.revoke": {
+   "class": "owner-or-admin",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "sshkey",
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3135,14 +3252,14 @@
    }
   },
   "sshkey.rotate": {
-   "class": "self-or-admin",
+   "class": "owner-or-admin",
    "effect": "write",
-   "confirm": "click",
+   "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
     "kind": "sshkey",
-    "field": "user"
+    "field": "host_user"
    },
    "params": {
     "kind": "ref",
@@ -3154,7 +3271,7 @@
    }
   },
   "state.accounts": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3173,7 +3290,7 @@
    }
   },
   "state.authkeys": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3192,7 +3309,7 @@
    }
   },
   "state.candidates": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3210,8 +3327,27 @@
     "ref": "CandidatesResult"
    }
   },
+  "state.classes": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ClassesResult"
+   }
+  },
   "state.docker.inventory": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3230,7 +3366,7 @@
    }
   },
   "state.ext": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3249,7 +3385,7 @@
    }
   },
   "state.ext.task": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3268,7 +3404,7 @@
    }
   },
   "state.host": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3287,7 +3423,7 @@
    }
   },
   "state.logs": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3306,7 +3442,7 @@
    }
   },
   "state.object": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3325,7 +3461,7 @@
    }
   },
   "state.owned": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3344,7 +3480,7 @@
    }
   },
   "state.process": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3363,7 +3499,7 @@
    }
   },
   "state.runtimes": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3382,7 +3518,7 @@
    }
   },
   "state.service": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3401,7 +3537,7 @@
    }
   },
   "state.sshd": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3420,7 +3556,7 @@
    }
   },
   "state.stats": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3438,8 +3574,27 @@
     "ref": "Sample"
    }
   },
+  "state.target": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "DescribeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Described"
+   }
+  },
   "state.units": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3457,8 +3612,27 @@
     "ref": "StateUnitsResult"
    }
   },
+  "system.agent.settings": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "AgentSettingsResult"
+   }
+  },
   "system.cert.keygen": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3477,7 +3651,7 @@
    }
   },
   "system.cert.place": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3496,7 +3670,7 @@
    }
   },
   "system.cert.prune": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3533,10 +3707,10 @@
     "ref": "SystemConfigResult"
    }
   },
-  "system.ctl.rekey": {
+  "system.control.rekey": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -3552,8 +3726,8 @@
     "ref": "Receipt"
    }
   },
-  "system.ctl.rekey.promote": {
-   "class": "link-only",
+  "system.control.rekey.promote": {
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3571,10 +3745,10 @@
     "ref": "Receipt"
    }
   },
-  "system.ctl.restart": {
+  "system.control.restart": {
    "class": "admin-only",
    "effect": "write",
-   "confirm": "hold",
+   "confirm": "critical",
    "stream": false,
    "sensitive": false,
    "resource": {
@@ -3588,29 +3762,10 @@
    "result": {
     "kind": "ref",
     "ref": "Receipt"
-   }
-  },
-  "system.daemon.settings": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "DaemonSettingsResult"
    }
   },
   "system.events": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": true,
@@ -3632,7 +3787,7 @@
    }
   },
   "system.health": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3651,7 +3806,7 @@
    }
   },
   "system.link.certs": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3670,7 +3825,7 @@
    }
   },
   "system.remote.verify": {
-   "class": "link-only",
+   "class": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3689,7 +3844,7 @@
    }
   },
   "system.status": {
-   "class": "public-read",
+   "class": "role-read",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3705,161 +3860,6 @@
    "result": {
     "kind": "ref",
     "ref": "StatusResult"
-   }
-  },
-  "user.create": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "UserCreateParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "user.delete": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "user.disable": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "user.enable": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "click",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "user.list": {
-   "class": "public-read",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "UserListParams"
-   },
-   "result": {
-    "kind": "array",
-    "elem": {
-     "kind": "ref",
-     "ref": "UserInfo"
-    }
-   }
-  },
-  "user.show": {
-   "class": "public-read",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "UserInfo"
-   }
-  },
-  "user.sudo.grant": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "user.sudo.revoke": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "hold",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "user",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
    }
   }
  },
@@ -4123,7 +4123,12 @@
      "name": "revision",
      "kind": "int",
      "required": true,
-     "min": 1
+     "min": 1,
+     "from": {
+      "read": "history",
+      "list": "revisions",
+      "field": "revision"
+     }
     }
    ]
   },
@@ -4140,7 +4145,8 @@
      "name": "replicas",
      "kind": "int",
      "required": true,
-     "min": 0
+     "min": 1,
+     "max": 1000
     }
    ]
   }
@@ -4197,6 +4203,443 @@
   }
  ],
  "types": {
+  "AccessCheckItem": [
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccessCheckParams": [
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "AccessCheckItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessCheckResult": [
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "results",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Verdict"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessDecision": [
+   {
+    "name": "allow",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "AccessExplainParams": [
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccessExplainResult": [
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resource",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decision",
+    "type": {
+     "kind": "ref",
+     "ref": "AccessDecision"
+    },
+    "optional": false
+   },
+   {
+    "name": "trace",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Text"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessResult": [
+   {
+    "name": "roles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Role"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessRoleEditParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "AccessRoleHistoryResult": [
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleVersion"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessRoleParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "RoleRule"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "AccessRoleResetParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "AccessRoleResult": [
+   {
+    "name": "role",
+    "type": {
+     "kind": "ref",
+     "ref": "Role"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "ref",
+     "ref": "RoleVersion"
+    },
+    "optional": true
+   }
+  ],
+  "AccessRoleRollbackParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "to",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "AccessRoleVersionResult": [
+   {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "change",
+    "type": {
+     "kind": "ref",
+     "ref": "RoleChange"
+    },
+    "optional": false
+   }
+  ],
+  "AccessTemplateDismissParams": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccessTemplateResult": [
+   {
+    "name": "digest",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "current_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "added",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "dropped",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "decided_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "decided_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "AccountBindParams": [
    {
     "name": "name",
@@ -4371,6 +4814,64 @@
     "type": {
      "kind": "ref",
      "ref": "RoleChange"
+    },
+    "optional": false
+   }
+  ],
+  "AgentSettings": [
+   {
+    "name": "root",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "socket",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "control_unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "control_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AgentSettingsResult": [
+   {
+    "name": "agent",
+    "type": {
+     "kind": "ref",
+     "ref": "AgentSettings"
+    },
+    "optional": false
+   },
+   {
+    "name": "channels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ChannelSummary"
+     }
     },
     "optional": false
    }
@@ -4606,7 +5107,7 @@
     "optional": false
    },
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -4662,7 +5163,14 @@
     "optional": false
    },
    {
-    "name": "reason",
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
     "type": {
      "kind": "string"
     },
@@ -4845,64 +5353,6 @@
     "name": "manage",
     "type": {
      "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "CTLSettings": [
-   {
-    "name": "configured",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": false
-   },
-   {
-    "name": "session_ttl_seconds",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "read_only",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": false
-   },
-   {
-    "name": "link_mode",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "link_listen",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "oidc_issuer",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "remote_cli_listen",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "remote_cli_session_ttl_seconds",
-    "type": {
-     "kind": "integer"
     },
     "optional": false
    }
@@ -5347,6 +5797,22 @@
     "optional": false
    }
   ],
+  "ChannelSummary": [
+   {
+    "name": "channel",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "ClassesResult": [
    {
     "name": "classes",
@@ -5355,6 +5821,64 @@
      "elem": {
       "kind": "string"
      }
+    },
+    "optional": false
+   }
+  ],
+  "ControlSettings": [
+   {
+    "name": "configured",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "session_ttl_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "read_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_listen",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "oidc_issuer",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remote_cli_listen",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remote_cli_session_ttl_seconds",
+    "type": {
+     "kind": "integer"
     },
     "optional": false
    }
@@ -5380,64 +5904,6 @@
      "kind": "array",
      "elem": {
       "kind": "string"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "DaemonSettings": [
-   {
-    "name": "root",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "socket",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "unit_dir",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "ctl_unit",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "ctl_user",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "DaemonSettingsResult": [
-   {
-    "name": "daemon",
-    "type": {
-     "kind": "ref",
-     "ref": "DaemonSettings"
-    },
-    "optional": false
-   },
-   {
-    "name": "links",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "LinkSummary"
      }
     },
     "optional": false
@@ -5473,7 +5939,7 @@
     "optional": false
    },
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -5522,14 +5988,14 @@
     "optional": false
    },
    {
-    "name": "reason",
+    "name": "reason_code",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "reason_code",
+    "name": "detail",
     "type": {
      "kind": "string"
     },
@@ -6973,7 +7439,7 @@
     "optional": false
    },
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -7534,22 +8000,6 @@
     "optional": false
    }
   ],
-  "LinkSummary": [
-   {
-    "name": "link",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "current",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
   "ListenerFact": [
    {
     "name": "port",
@@ -7598,7 +8048,7 @@
   ],
   "LoginParams": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -7621,7 +8071,7 @@
   ],
   "LoginResult": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -7921,7 +8371,7 @@
   ],
   "MonitorItemsResult": [
    {
-    "name": "registered",
+    "name": "service",
     "type": {
      "kind": "array",
      "elem": {
@@ -7932,7 +8382,7 @@
     "optional": false
    },
    {
-    "name": "unregistered",
+    "name": "external",
     "type": {
      "kind": "array",
      "elem": {
@@ -8054,14 +8504,16 @@
    {
     "name": "title",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "Text"
     },
     "optional": false
    },
    {
     "name": "body",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "Text"
     },
     "optional": false
    },
@@ -8704,7 +9156,7 @@
   ],
   "PasswdParams": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -8876,442 +9328,6 @@
      }
     },
     "optional": true
-   }
-  ],
-  "PolicyCheckItem": [
-   {
-    "name": "op",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "resource",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "PolicyCheckParams": [
-   {
-    "name": "items",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "PolicyCheckItem"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyCheckResult": [
-   {
-    "name": "authz_revision",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "results",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "Verdict"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyDecision": [
-   {
-    "name": "allow",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": false
-   },
-   {
-    "name": "rule",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "reason",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "reason_code",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "scope",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "roles",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "authz_revision",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "PolicyExplainParams": [
-   {
-    "name": "subject",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "op",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "resource",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "PolicyExplainResult": [
-   {
-    "name": "subject",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "op",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "resource",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "decision",
-    "type": {
-     "kind": "ref",
-     "ref": "PolicyDecision"
-    },
-    "optional": false
-   },
-   {
-    "name": "trace",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyFactoryDismissParams": [
-   {
-    "name": "digest",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "PolicyFactoryResult": [
-   {
-    "name": "digest",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "current_version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "added",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "dropped",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "decided_by",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "decided_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   }
-  ],
-  "PolicyResult": [
-   {
-    "name": "roles",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "Role"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyRoleEditParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "expect_version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "rules",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "RoleRule"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   }
-  ],
-  "PolicyRoleHistoryResult": [
-   {
-    "name": "versions",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "RoleVersion"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyRoleParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "note",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "rules",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "RoleRule"
-     }
-    },
-    "optional": false
-   }
-  ],
-  "PolicyRoleResetParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "expect_version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   }
-  ],
-  "PolicyRoleResult": [
-   {
-    "name": "role",
-    "type": {
-     "kind": "ref",
-     "ref": "Role"
-    },
-    "optional": false
-   },
-   {
-    "name": "current",
-    "type": {
-     "kind": "ref",
-     "ref": "RoleVersion"
-    },
-    "optional": true
-   }
-  ],
-  "PolicyRoleRollbackParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "to",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "expect_version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   }
-  ],
-  "PolicyRoleVersionResult": [
-   {
-    "name": "role",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "digest",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   },
-   {
-    "name": "change",
-    "type": {
-     "kind": "ref",
-     "ref": "RoleChange"
-    },
-    "optional": false
    }
   ],
   "ProcessFact": [
@@ -9785,7 +9801,7 @@
     "optional": false
    },
    {
-    "name": "factory_digest",
+    "name": "template_digest",
     "type": {
      "kind": "string"
     },
@@ -9942,7 +9958,7 @@
   ],
   "SSHKeyAddParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -9965,7 +9981,7 @@
   ],
   "SSHKeyGenerateParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -10062,7 +10078,7 @@
   ],
   "SSHKeyListParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -10071,7 +10087,7 @@
   ],
   "SSHKeyRefParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -10087,7 +10103,7 @@
   ],
   "SSHKeyRotateParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -11386,7 +11402,7 @@
     "optional": false
    },
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -11430,7 +11446,7 @@
   ],
   "SessionListParams": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -11452,7 +11468,7 @@
   ],
   "SessionRevokeAllParams": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -11654,7 +11670,7 @@
     "optional": false
    }
   ],
-  "SettingPolicy": [
+  "SettingLock": [
    {
     "name": "lock",
     "type": {
@@ -11684,7 +11700,7 @@
     "optional": false
    }
   ],
-  "SettingPolicyResult": [
+  "SettingLockResult": [
    {
     "name": "key",
     "type": {
@@ -11721,7 +11737,7 @@
     "optional": false
    }
   ],
-  "SettingPolicySetParams": [
+  "SettingLockSetParams": [
    {
     "name": "key",
     "type": {
@@ -11805,12 +11821,12 @@
     "optional": false
    },
    {
-    "name": "policies",
+    "name": "locks",
     "type": {
      "kind": "map",
      "elem": {
       "kind": "ref",
-      "ref": "SettingPolicy"
+      "ref": "SettingLock"
      }
     },
     "optional": false
@@ -12403,28 +12419,28 @@
   ],
   "SystemConfigResult": [
    {
-    "name": "daemon",
+    "name": "agent",
     "type": {
      "kind": "ref",
-     "ref": "DaemonSettings"
+     "ref": "AgentSettings"
     },
     "optional": false
    },
    {
-    "name": "ctl",
+    "name": "control",
     "type": {
      "kind": "ref",
-     "ref": "CTLSettings"
+     "ref": "ControlSettings"
     },
     "optional": false
    },
    {
-    "name": "links",
+    "name": "channels",
     "type": {
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "LinkSummary"
+      "ref": "ChannelSummary"
      }
     },
     "optional": false
@@ -12628,7 +12644,7 @@
   ],
   "TOTPBeginResult": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -12660,7 +12676,7 @@
   ],
   "TOTPDisableParams": [
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -12670,6 +12686,25 @@
     "name": "code",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "Text": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "args",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": true
    }
@@ -12840,7 +12875,7 @@
   ],
   "UserParams": [
    {
-    "name": "user",
+    "name": "host_user",
     "type": {
      "kind": "string"
     },
@@ -12886,7 +12921,7 @@
     "optional": false
    },
    {
-    "name": "user",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -12940,47 +12975,54 @@
   "workspace"
  ],
  "error_codes": [
+  "AIR-COMMAND-FAILED",
   "AIR-CONFLICT",
   "AIR-CONTRACT",
   "AIR-DENIED",
-  "AIR-EXEC",
   "AIR-INTERNAL",
   "AIR-INTERRUPTED",
   "AIR-INVALID",
-  "AIR-NOTFOUND",
+  "AIR-NOT-FOUND",
+  "AIR-SAFETY-CHECK",
+  "AIR-SERVICE-FAILED",
   "AIR-UNAVAILABLE",
-  "AIR-UNIT",
-  "AIR-UNSAFE",
   "AIR-UNSUPPORTED"
  ],
  "reason_codes": [
+  "account-deleted",
   "account-disabled",
-  "account-gone",
   "admin",
+  "admin-required",
+  "anonymous",
   "auto-correct",
   "auto-renew",
-  "class-admin-only",
-  "class-link-only",
-  "entry",
+  "bad-envelope",
+  "control-service",
+  "delegate-limit",
+  "delegation-refused",
+  "internal-only",
   "internal-op",
+  "invalid-request",
+  "local-root",
   "no-account",
   "no-role",
   "no-rule",
-  "no-service-facts",
-  "not-listed",
   "not-owner",
+  "not-reachable",
+  "out-of-scope",
   "owner",
+  "plaintext-over-tcp",
+  "policy-unavailable",
   "role",
   "secret-rotated",
-  "selector-mismatch",
   "self",
-  "unknown-op",
-  "unreadable"
+  "service-info-unavailable",
+  "unknown-op"
  ],
  "settings": [
   {
    "key": "audit.columns",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "time",
@@ -13004,7 +13046,7 @@
   },
   {
    "key": "audit.default_range",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "24h",
    "values": [
@@ -13016,7 +13058,7 @@
   },
   {
    "key": "cert.columns",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "name",
@@ -13047,7 +13089,7 @@
   },
   {
    "key": "gateway.columns",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "name",
@@ -13065,7 +13107,7 @@
   },
   {
    "key": "identity.columns",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "name",
@@ -13116,19 +13158,19 @@
   },
   {
    "key": "notify.desktop",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": false
   },
   {
    "key": "notify.toast_min_severity",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
-   "default": "warn",
+   "default": "warning",
    "values": [
     "off",
     "error",
-    "warn",
+    "warning",
     "info"
    ]
   },
@@ -13158,7 +13200,7 @@
   },
   {
    "key": "plugin.notify_events",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "installed",
@@ -13176,7 +13218,7 @@
   },
   {
    "key": "plugin.risk_detail",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "full",
    "values": [
@@ -13203,7 +13245,7 @@
   },
   {
    "key": "service.columns",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [
     "name",
@@ -13225,7 +13267,7 @@
   },
   {
    "key": "service.list_width",
-   "scope": "user",
+   "scope": "account",
    "kind": "int",
    "default": 360,
    "min": 280,
@@ -13234,7 +13276,7 @@
   },
   {
    "key": "service.logs_tail",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "500",
    "values": [
@@ -13246,19 +13288,19 @@
   },
   {
    "key": "service.logs_timestamps",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": true
   },
   {
    "key": "service.logs_wrap",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": false
   },
   {
    "key": "ui.byte_unit",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "iec",
    "values": [
@@ -13268,7 +13310,7 @@
   },
   {
    "key": "ui.confirm_hold_ms",
-   "scope": "user",
+   "scope": "account",
    "kind": "int",
    "default": 1200,
    "min": 800,
@@ -13277,7 +13319,7 @@
   },
   {
    "key": "ui.confirm_method",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "hold",
    "values": [
@@ -13287,7 +13329,7 @@
   },
   {
    "key": "ui.density",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "comfortable",
    "values": [
@@ -13297,7 +13339,7 @@
   },
   {
    "key": "ui.font_scale",
-   "scope": "user",
+   "scope": "account",
    "kind": "int",
    "default": 100,
    "min": 90,
@@ -13306,13 +13348,13 @@
   },
   {
    "key": "ui.inspector_open",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": false
   },
   {
    "key": "ui.locale",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "auto",
    "values": [
@@ -13323,7 +13365,7 @@
   },
   {
    "key": "ui.motion",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "system",
    "values": [
@@ -13333,7 +13375,7 @@
   },
   {
    "key": "ui.shortcuts_go_to",
-   "scope": "user",
+   "scope": "account",
    "kind": "list",
    "default": [],
    "pattern": "[a-z0-9]( [a-z0-9]){0,2}=[a-z][a-z0-9_-]{0,31}",
@@ -13341,13 +13383,13 @@
   },
   {
    "key": "ui.sidebar_collapsed",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": false
   },
   {
    "key": "ui.theme",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "dark",
    "values": [
@@ -13359,7 +13401,7 @@
   },
   {
    "key": "ui.time_format",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "locale",
    "values": [
@@ -13369,13 +13411,13 @@
   },
   {
    "key": "ui.time_relative",
-   "scope": "user",
+   "scope": "account",
    "kind": "bool",
    "default": true
   },
   {
    "key": "ui.time_zone",
-   "scope": "user",
+   "scope": "account",
    "kind": "enum",
    "default": "local",
    "values": [
@@ -13385,7 +13427,7 @@
   },
   {
    "key": "ui.toast_duration_ms",
-   "scope": "user",
+   "scope": "account",
    "kind": "int",
    "default": 5000,
    "min": 3000,
@@ -13394,12 +13436,1012 @@
   },
   {
    "key": "ui.tooltip_delay_ms",
-   "scope": "user",
+   "scope": "account",
    "kind": "int",
    "default": 300,
    "min": 0,
    "max": 1500,
    "step": 100
+  }
+ ],
+ "messages": [
+  {
+   "key": "notify.access.template_changed.body",
+   "params": [
+    "added",
+    "digest",
+    "dropped",
+    "role",
+    "version"
+   ],
+   "text": {
+    "en": "Version {version} of role {role} is still in effect. A reset to the new template adds: {added}; drops: {dropped}.\nReview with: airctl access template show\nAdopt with: airctl access role reset {role} --expect-version {version}\nIgnore with: airctl access template dismiss {digest}",
+    "zh-CN": "{role} 角色仍在使用第 {version} 版。重置到新模板会增加：{added}；移除：{dropped}。\n查看：airctl access template show\n采用：airctl access role reset {role} --expect-version {version}\n忽略：airctl access template dismiss {digest}"
+   }
+  },
+  {
+   "key": "notify.access.template_changed.title",
+   "params": [
+    "role"
+   ],
+   "text": {
+    "en": "The managed template of role {role} changed",
+    "zh-CN": "{role} 角色的预置模板已更新"
+   }
+  },
+  {
+   "key": "notify.cert.channel_revoked.body",
+   "params": [
+    "by",
+    "reason"
+   ],
+   "text": {
+    "en": "Revoked by {by}: {reason}",
+    "zh-CN": "由 {by} 吊销：{reason}"
+   }
+  },
+  {
+   "key": "notify.cert.channel_revoked.title",
+   "params": [
+    "serial"
+   ],
+   "text": {
+    "en": "Internal channel certificate revoked: {serial}",
+    "zh-CN": "内部通道证书已吊销：{serial}"
+   }
+  },
+  {
+   "key": "notify.cert.expiring.body",
+   "params": [
+    "domains",
+    "source"
+   ],
+   "text": {
+    "en": "Names: {domains}; source: {source}.",
+    "zh-CN": "域名：{domains}；来源：{source}。"
+   }
+  },
+  {
+   "key": "notify.cert.expiring.title",
+   "params": [
+    "name",
+    "not_after"
+   ],
+   "text": {
+    "en": "Certificate {name} expires {not_after}",
+    "zh-CN": "证书 {name} 将于 {not_after} 过期"
+   }
+  },
+  {
+   "key": "notify.cert.renewal_failed.body",
+   "params": [
+    "error",
+    "next",
+    "not_after"
+   ],
+   "text": {
+    "en": "{error}. It expires {not_after}; the next try is after {next}.",
+    "zh-CN": "{error}。证书将于 {not_after} 过期，下次尝试在 {next} 之后。"
+   }
+  },
+  {
+   "key": "notify.cert.renewal_failed.title",
+   "params": [
+    "name"
+   ],
+   "text": {
+    "en": "Certificate {name} was not renewed",
+    "zh-CN": "证书 {name} 续期失败"
+   }
+  },
+  {
+   "key": "notify.control.restart_failed.body",
+   "params": [
+    "op",
+    "reason",
+    "unit"
+   ],
+   "text": {
+    "en": "Restart of {unit} (operation {op}) failed: {reason}",
+    "zh-CN": "{unit} 重启失败（操作 {op}）：{reason}"
+   }
+  },
+  {
+   "key": "notify.control.restart_failed.body_interrupted",
+   "params": [
+    "op",
+    "retry",
+    "unit"
+   ],
+   "text": {
+    "en": "Restart of {unit} (operation {op}) did not run: the host agent stopped before carrying it out. Nothing was changed; {unit} keeps running as it was. Restart it with: {retry}",
+    "zh-CN": "{unit} 的重启（操作 {op}）没有执行：主机代理在执行前停止了。没有任何改动，{unit} 照常运行。可以手动重启：{retry}"
+   }
+  },
+  {
+   "key": "notify.control.restart_failed.body_rekey",
+   "params": [
+    "op",
+    "retry",
+    "unit"
+   ],
+   "text": {
+    "en": "Restart of {unit} (operation {op}) did not run: the host agent stopped before carrying it out. The master key rotation is not finished; it completes only once {unit} restarts. Restart it with: {retry}",
+    "zh-CN": "{unit} 的重启（操作 {op}）没有执行：主机代理在执行前停止了。主密钥轮换尚未完成，{unit} 重启后才会完成。可以手动重启：{retry}"
+   }
+  },
+  {
+   "key": "notify.control.restart_failed.title",
+   "params": [
+    "unit"
+   ],
+   "text": {
+    "en": "Control service restart failed: {unit}",
+    "zh-CN": "控制服务重启失败：{unit}"
+   }
+  },
+  {
+   "key": "notify.gateway.load_failed.body",
+   "params": [
+    "error",
+    "root"
+   ],
+   "text": {
+    "en": "{error}. This is the configuration that last passed; there is nothing older to roll back to. Repair by hand: check airctl gateway status and the gateway log (journalctl -u on the control service unit), fix the site or certificate, then run airctl gateway apply. The placed files are under {root}.",
+    "zh-CN": "{error}。这已是上一次通过检查的配置，没有更早的配置可以回滚。手动修复：查看 airctl gateway status 和网关日志（控制服务单元的 journalctl -u），修正站点或证书后运行 airctl gateway apply。已放置的文件在 {root}。"
+   }
+  },
+  {
+   "key": "notify.gateway.load_failed.title",
+   "params": [],
+   "text": {
+    "en": "Gateway load failed",
+    "zh-CN": "网关加载失败"
+   }
+  },
+  {
+   "key": "notify.gateway.placement_failed.body",
+   "params": [
+    "backoff_max",
+    "error"
+   ],
+   "text": {
+    "en": "{error}. The placement is retried on the next generation or certificate change (backoff up to {backoff_max}).",
+    "zh-CN": "{error}。下一代网关或证书变化时会重试放置（退避最长 {backoff_max}）。"
+   }
+  },
+  {
+   "key": "notify.gateway.placement_failed.title",
+   "params": [],
+   "text": {
+    "en": "Gateway certificate placement failed",
+    "zh-CN": "网关证书放置失败"
+   }
+  },
+  {
+   "key": "notify.gateway.process_exited.body",
+   "params": [
+    "backoff_max",
+    "backoff_min",
+    "generation",
+    "pid",
+    "status"
+   ],
+   "text": {
+    "en": "Generation {generation} (pid {pid}) {status}. It is started again automatically (backoff {backoff_min} up to {backoff_max}).",
+    "zh-CN": "第 {generation} 代（pid {pid}）{status}。会自动重新启动（退避 {backoff_min}，最长 {backoff_max}）。"
+   }
+  },
+  {
+   "key": "notify.gateway.process_exited.title",
+   "params": [],
+   "text": {
+    "en": "Gateway process ended",
+    "zh-CN": "网关进程已结束"
+   }
+  },
+  {
+   "key": "notify.gateway.process_failed.body",
+   "params": [
+    "error",
+    "retry"
+   ],
+   "text": {
+    "en": "{error}. The next attempt is in {retry}.",
+    "zh-CN": "{error}。{retry} 后再次尝试。"
+   }
+  },
+  {
+   "key": "notify.gateway.process_failed.title",
+   "params": [],
+   "text": {
+    "en": "Gateway process could not start",
+    "zh-CN": "网关进程无法启动"
+   }
+  },
+  {
+   "key": "notify.gateway.rollback_failed.body",
+   "params": [
+    "error",
+    "rollback_error",
+    "root"
+   ],
+   "text": {
+    "en": "Load: {error}; rollback: {rollback_error}. Repair by hand: check airctl gateway status and the gateway log (journalctl -u on the control service unit), fix the site or certificate, then run airctl gateway apply. The placed files are under {root}.",
+    "zh-CN": "加载：{error}；回滚：{rollback_error}。手动修复：查看 airctl gateway status 和网关日志（控制服务单元的 journalctl -u），修正站点或证书后运行 airctl gateway apply。已放置的文件在 {root}。"
+   }
+  },
+  {
+   "key": "notify.gateway.rollback_failed.title",
+   "params": [],
+   "text": {
+    "en": "Gateway load failed and the rollback failed too",
+    "zh-CN": "网关加载失败，回滚也失败了"
+   }
+  },
+  {
+   "key": "notify.gateway.rolled_back.body",
+   "params": [
+    "error"
+   ],
+   "text": {
+    "en": "{error}. The gateway runs the configuration that last passed again (its health check passed).",
+    "zh-CN": "{error}。网关已重新运行上一次通过检查的配置（健康检查已通过）。"
+   }
+  },
+  {
+   "key": "notify.gateway.rolled_back.title",
+   "params": [],
+   "text": {
+    "en": "Gateway load failed; rolled back",
+    "zh-CN": "网关加载失败，已回滚"
+   }
+  },
+  {
+   "key": "notify.gateway.upgrade_failed.body",
+   "params": [
+    "error",
+    "old"
+   ],
+   "text": {
+    "en": "The replaced gateway program did not take over: {error}. Generation {old} keeps serving. Fix or put back the program file: a change of it is tried again.",
+    "zh-CN": "替换后的网关程序没有接管：{error}。第 {old} 代继续提供服务。修正或放回程序文件后会再次尝试。"
+   }
+  },
+  {
+   "key": "notify.gateway.upgrade_failed.title",
+   "params": [],
+   "text": {
+    "en": "Gateway upgrade failed",
+    "zh-CN": "网关升级失败"
+   }
+  },
+  {
+   "key": "notify.gateway.upgraded.body",
+   "params": [
+    "generation",
+    "old",
+    "pid"
+   ],
+   "text": {
+    "en": "The replaced gateway program took over: generation {generation} (pid {pid}) serves instead of generation {old}.",
+    "zh-CN": "替换后的网关程序已接管：第 {generation} 代（pid {pid}）取代第 {old} 代提供服务。"
+   }
+  },
+  {
+   "key": "notify.gateway.upgraded.title",
+   "params": [],
+   "text": {
+    "en": "Gateway upgraded",
+    "zh-CN": "网关已升级"
+   }
+  },
+  {
+   "key": "notify.journal.recovered.body",
+   "params": [
+    "committed",
+    "failed",
+    "rolled_back"
+   ],
+   "text": {
+    "en": "Committed {committed}, rolled back {rolled_back}, failed {failed}.",
+    "zh-CN": "已提交 {committed} 个，已回滚 {rolled_back} 个，失败 {failed} 个。"
+   }
+  },
+  {
+   "key": "notify.journal.recovered.title",
+   "params": [],
+   "text": {
+    "en": "Unfinished operations recovered at startup",
+    "zh-CN": "启动时恢复了未完成的操作"
+   }
+  },
+  {
+   "key": "notify.monitor.external.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "Item no service covers: {subject}",
+    "zh-CN": "没有服务覆盖的内容：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.external_dep.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "External dependency: {subject}",
+    "zh-CN": "外部依赖：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.external_unit.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "Unit outside the services: {subject}",
+    "zh-CN": "服务之外的单元：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.finding.body",
+   "params": [
+    "detail"
+   ],
+   "text": {
+    "en": "{detail}",
+    "zh-CN": "{detail}"
+   }
+  },
+  {
+   "key": "notify.monitor.owner_mismatch.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "Owner mismatch: {subject}",
+    "zh-CN": "属主不符：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.path_missing.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "Declared path missing: {subject}",
+    "zh-CN": "声明的路径不存在：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.queue_overflowed.title",
+   "params": [],
+   "text": {
+    "en": "Monitor lost file events; rescanning",
+    "zh-CN": "监控丢失了文件事件，正在重新扫描"
+   }
+  },
+  {
+   "key": "notify.monitor.scan_incomplete.body",
+   "params": [
+    "entries"
+   ],
+   "text": {
+    "en": "{entries} entries seen; part of the tree was not scanned.",
+    "zh-CN": "已扫描 {entries} 项，目录树的一部分没有扫描。"
+   }
+  },
+  {
+   "key": "notify.monitor.scan_incomplete.title",
+   "params": [],
+   "text": {
+    "en": "Monitor scan stopped at a limit",
+    "zh-CN": "监控扫描在上限处停止"
+   }
+  },
+  {
+   "key": "notify.monitor.symlink_escape.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "Symlink leaves its directory: {subject}",
+    "zh-CN": "符号链接指向目录之外：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.world_writable.title",
+   "params": [
+    "subject"
+   ],
+   "text": {
+    "en": "World-writable path: {subject}",
+    "zh-CN": "所有人可写的路径：{subject}"
+   }
+  },
+  {
+   "key": "notify.secret.rotated.body",
+   "params": [
+    "services"
+   ],
+   "text": {
+    "en": "Bound services: {services}",
+    "zh-CN": "绑定的服务：{services}"
+   }
+  },
+  {
+   "key": "notify.secret.rotated.title",
+   "params": [
+    "name",
+    "version"
+   ],
+   "text": {
+    "en": "Secret {name} rotated to version {version}",
+    "zh-CN": "密钥 {name} 已轮换到第 {version} 版"
+   }
+  },
+  {
+   "key": "notify.service.converged.title",
+   "params": [
+    "service"
+   ],
+   "text": {
+    "en": "{service} is back in its desired state",
+    "zh-CN": "{service} 已回到期望状态"
+   }
+  },
+  {
+   "key": "notify.service.drifted.body",
+   "params": [
+    "drift"
+   ],
+   "text": {
+    "en": "{drift}",
+    "zh-CN": "{drift}"
+   }
+  },
+  {
+   "key": "notify.service.drifted.title",
+   "params": [
+    "service"
+   ],
+   "text": {
+    "en": "{service} drifted from its desired state",
+    "zh-CN": "{service} 偏离了期望状态"
+   }
+  },
+  {
+   "key": "notify.service.redelivery_failed.body",
+   "params": [
+    "error",
+    "every"
+   ],
+   "text": {
+    "en": "{error}. The service keeps the previous version; the re-delivery is retried (every {every} at the latest).",
+    "zh-CN": "{error}。服务继续使用上一版，稍后会重试（最长间隔 {every}）。"
+   }
+  },
+  {
+   "key": "notify.service.redelivery_failed.title",
+   "params": [
+    "secret",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "Re-delivering secret {secret} version {version} to service {service} failed",
+    "zh-CN": "向服务 {service} 重新投递密钥 {secret} 第 {version} 版失败"
+   }
+  },
+  {
+   "key": "reason.account-deleted",
+   "params": [],
+   "text": {
+    "en": "The account has been deleted",
+    "zh-CN": "账号已删除"
+   }
+  },
+  {
+   "key": "reason.account-disabled",
+   "params": [],
+   "text": {
+    "en": "The account is disabled",
+    "zh-CN": "账号已停用"
+   }
+  },
+  {
+   "key": "reason.admin",
+   "params": [],
+   "text": {
+    "en": "Allowed to role admin",
+    "zh-CN": "admin 角色允许"
+   }
+  },
+  {
+   "key": "reason.admin-required",
+   "params": [],
+   "text": {
+    "en": "Requires admin",
+    "zh-CN": "需要管理员"
+   }
+  },
+  {
+   "key": "reason.anonymous",
+   "params": [],
+   "text": {
+    "en": "An entry form, before an account is known",
+    "zh-CN": "登录前的入口表单，此时还不知道账号"
+   }
+  },
+  {
+   "key": "reason.auto-correct",
+   "params": [],
+   "text": {
+    "en": "Automatic correction of a drifted service",
+    "zh-CN": "自动纠正发生漂移的服务"
+   }
+  },
+  {
+   "key": "reason.auto-renew",
+   "params": [],
+   "text": {
+    "en": "Automatic certificate renewal",
+    "zh-CN": "证书自动续期"
+   }
+  },
+  {
+   "key": "reason.bad-envelope",
+   "params": [],
+   "text": {
+    "en": "The request envelope is malformed",
+    "zh-CN": "请求信封格式错误"
+   }
+  },
+  {
+   "key": "reason.control-service",
+   "params": [],
+   "text": {
+    "en": "The control service itself",
+    "zh-CN": "控制服务自身"
+   }
+  },
+  {
+   "key": "reason.delegate-limit",
+   "params": [],
+   "text": {
+    "en": "Too many delegated requests at once",
+    "zh-CN": "同时代理的请求过多"
+   }
+  },
+  {
+   "key": "reason.delegation-refused",
+   "params": [],
+   "text": {
+    "en": "Acting for another account is refused on this channel",
+    "zh-CN": "这个通道不允许代表其他账号操作"
+   }
+  },
+  {
+   "key": "reason.internal-only",
+   "params": [],
+   "text": {
+    "en": "An internal request of the control service; never open to an account",
+    "zh-CN": "控制服务自己的内部请求，永远不对账号开放"
+   }
+  },
+  {
+   "key": "reason.internal-op",
+   "params": [],
+   "text": {
+    "en": "An internal task may run only its own operation",
+    "zh-CN": "内部任务只能执行它自己的操作"
+   }
+  },
+  {
+   "key": "reason.invalid-request",
+   "params": [],
+   "text": {
+    "en": "The request is invalid",
+    "zh-CN": "请求无效"
+   }
+  },
+  {
+   "key": "reason.local-root",
+   "params": [],
+   "text": {
+    "en": "Local root on the host",
+    "zh-CN": "本机 root"
+   }
+  },
+  {
+   "key": "reason.no-account",
+   "params": [],
+   "text": {
+    "en": "Requires a signed-in account",
+    "zh-CN": "需要先登录账号"
+   }
+  },
+  {
+   "key": "reason.no-role",
+   "params": [],
+   "text": {
+    "en": "The account holds no role: only its own resources",
+    "zh-CN": "账号没有任何角色：只能操作自己的资源"
+   }
+  },
+  {
+   "key": "reason.no-rule",
+   "params": [],
+   "text": {
+    "en": "No rule of the account's roles covers this operation",
+    "zh-CN": "账号所持角色的规则都不覆盖这项操作"
+   }
+  },
+  {
+   "key": "reason.not-owner",
+   "params": [],
+   "text": {
+    "en": "Requires admin or the owner of the resource",
+    "zh-CN": "需要管理员或资源属主"
+   }
+  },
+  {
+   "key": "reason.not-reachable",
+   "params": [],
+   "text": {
+    "en": "Only local root and the control service reach the host agent",
+    "zh-CN": "只有本机 root 和控制服务能访问主机代理"
+   }
+  },
+  {
+   "key": "reason.out-of-scope",
+   "params": [],
+   "text": {
+    "en": "No rule of the account's roles covers this operation on this resource",
+    "zh-CN": "账号所持角色的规则都不覆盖对这个资源的这项操作"
+   }
+  },
+  {
+   "key": "reason.owner",
+   "params": [],
+   "text": {
+    "en": "The caller owns the resource",
+    "zh-CN": "调用者是资源的属主"
+   }
+  },
+  {
+   "key": "reason.plaintext-over-tcp",
+   "params": [],
+   "text": {
+    "en": "A request over TCP must use TLS",
+    "zh-CN": "通过 TCP 的请求必须使用 TLS"
+   }
+  },
+  {
+   "key": "reason.policy-unavailable",
+   "params": [],
+   "text": {
+    "en": "The authorization data could not be read",
+    "zh-CN": "无法读取授权数据"
+   }
+  },
+  {
+   "key": "reason.role",
+   "params": [],
+   "text": {
+    "en": "Allowed by a rule of a role the account holds",
+    "zh-CN": "账号所持角色的规则允许"
+   }
+  },
+  {
+   "key": "reason.secret-rotated",
+   "params": [],
+   "text": {
+    "en": "Re-delivery after a secret rotation",
+    "zh-CN": "密钥轮换后的重新投递"
+   }
+  },
+  {
+   "key": "reason.self",
+   "params": [],
+   "text": {
+    "en": "Acts on the calling account itself",
+    "zh-CN": "作用于调用者自己的账号"
+   }
+  },
+  {
+   "key": "reason.service-info-unavailable",
+   "params": [],
+   "text": {
+    "en": "The service facts a rule is matched against are unavailable; requires admin",
+    "zh-CN": "无法取得用来匹配规则的服务信息，需要管理员"
+   }
+  },
+  {
+   "key": "reason.unknown-op",
+   "params": [],
+   "text": {
+    "en": "Unknown operation",
+    "zh-CN": "未知的操作"
+   }
+  },
+  {
+   "key": "trace.account_deleted",
+   "params": [
+    "account"
+   ],
+   "text": {
+    "en": "Account {account} no longer exists",
+    "zh-CN": "账号 {account} 已不存在"
+   }
+  },
+  {
+   "key": "trace.account_disabled",
+   "params": [
+    "account"
+   ],
+   "text": {
+    "en": "Account {account} is disabled",
+    "zh-CN": "账号 {account} 已停用"
+   }
+  },
+  {
+   "key": "trace.admin",
+   "params": [],
+   "text": {
+    "en": "Role admin",
+    "zh-CN": "admin 角色"
+   }
+  },
+  {
+   "key": "trace.class",
+   "params": [
+    "class"
+   ],
+   "text": {
+    "en": "Class {class}",
+    "zh-CN": "类别 {class}"
+   }
+  },
+  {
+   "key": "trace.internal_allowed",
+   "params": [
+    "op",
+    "principal"
+   ],
+   "text": {
+    "en": "Internal task {principal} runs {op}",
+    "zh-CN": "内部任务 {principal} 执行 {op}"
+   }
+  },
+  {
+   "key": "trace.internal_refused",
+   "params": [
+    "op",
+    "principal"
+   ],
+   "text": {
+    "en": "Internal task {principal} may not run {op}",
+    "zh-CN": "内部任务 {principal} 不能执行 {op}"
+   }
+  },
+  {
+   "key": "trace.kind_not_selected",
+   "params": [
+    "kind",
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: kind {kind} of service {service} is not selected",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 的类型 {kind}"
+   }
+  },
+  {
+   "key": "trace.listed",
+   "params": [
+    "op",
+    "version"
+   ],
+   "text": {
+    "en": "{version} lists {op}",
+    "zh-CN": "{version} 列出了 {op}"
+   }
+  },
+  {
+   "key": "trace.name_not_selected",
+   "params": [
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not selected",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service}"
+   }
+  },
+  {
+   "key": "trace.no_account",
+   "params": [],
+   "text": {
+    "en": "No account is signed in",
+    "zh-CN": "没有登录账号"
+   }
+  },
+  {
+   "key": "trace.no_role",
+   "params": [
+    "account"
+   ],
+   "text": {
+    "en": "Account {account} holds no role",
+    "zh-CN": "账号 {account} 没有任何角色"
+   }
+  },
+  {
+   "key": "trace.not_plain.grants",
+   "params": [
+    "grants",
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (it has the grants {grants})",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（有授权 {grants}）"
+   }
+  },
+  {
+   "key": "trace.not_plain.hardening",
+   "params": [
+    "hardening",
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (hardening {hardening})",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（加固级别 {hardening}）"
+   }
+  },
+  {
+   "key": "trace.not_plain.origin",
+   "params": [
+    "origin",
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (origin {origin})",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（来源 {origin}）"
+   }
+  },
+  {
+   "key": "trace.not_plain.run_as",
+   "params": [
+    "group",
+    "rule",
+    "service",
+    "user",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (runs as {user}:{group})",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（以 {user}:{group} 运行）"
+   }
+  },
+  {
+   "key": "trace.not_plain.runtime",
+   "params": [
+    "rule",
+    "runtime",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (runtime {runtime})",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（运行时 {runtime}）"
+   }
+  },
+  {
+   "key": "trace.not_plain.system",
+   "params": [
+    "rule",
+    "service",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service {service} is not plain (kind system)",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（系统服务）"
+   }
+  },
+  {
+   "key": "trace.owner",
+   "params": [
+    "owner"
+   ],
+   "text": {
+    "en": "The resource owner {owner} is the caller",
+    "zh-CN": "资源属主 {owner} 就是调用者"
+   }
+  },
+  {
+   "key": "trace.policy_unavailable",
+   "params": [],
+   "text": {
+    "en": "The authorization data could not be read",
+    "zh-CN": "无法读取授权数据"
+   }
+  },
+  {
+   "key": "trace.roles",
+   "params": [
+    "roles"
+   ],
+   "text": {
+    "en": "Roles {roles}, not admin",
+    "zh-CN": "角色 {roles}，不是 admin"
+   }
+  },
+  {
+   "key": "trace.rule_matches",
+   "params": [
+    "rule",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} matches",
+    "zh-CN": "{version} 第 {rule} 条规则匹配"
+   }
+  },
+  {
+   "key": "trace.rule_not_covering",
+   "params": [
+    "op",
+    "rule",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: it does not cover {op}",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：不覆盖 {op}"
+   }
+  },
+  {
+   "key": "trace.rule_not_listing",
+   "params": [
+    "op",
+    "rule",
+    "version"
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: it does not list {op}",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：没有列出 {op}"
+   }
+  },
+  {
+   "key": "trace.self",
+   "params": [
+    "account"
+   ],
+   "text": {
+    "en": "Acts on the calling account {account}",
+    "zh-CN": "作用于调用者自己的账号 {account}"
+   }
+  },
+  {
+   "key": "trace.unknown_op",
+   "params": [
+    "op"
+   ],
+   "text": {
+    "en": "{op} has no built-in class",
+    "zh-CN": "{op} 没有内置类别"
+   }
   }
  ]
 }

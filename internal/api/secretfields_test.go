@@ -17,7 +17,7 @@ import (
 var resultSecrets = map[string]bool{"TOTPBeginResult": true, "OIDCClientCreated": true}
 
 // inboundSecrets are plan payloads that hand a secret in, like request
-// params: secret.version.seal carries the value to the daemon (redacted
+// params: secret.version.seal carries the value to the host agent (redacted
 // by Plan.Redacted before it is persisted or audited).
 var inboundSecrets = map[string]bool{"SecretSeal": true}
 

@@ -26,7 +26,7 @@ import (
 var Contract = module.Contract{
 	Module:   "system",
 	Requires: []module.Name{"journal.stats", "audit.chain", "event.log", "notify.notifier", "owned.ledger"},
-	Emits:    []string{"apt", "ctl"},
+	Emits:    []string{"apt", "control"},
 }
 
 // OpStats counts journal operations.
@@ -65,10 +65,10 @@ type Module struct {
 	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote);
 	// a link that is not configured is absent.
 	Links map[string]LinkCert
-	// CTL is the CTL service's unit.
+	// CTL is the control service's unit.
 	CTL CTLService
-	// Settings are the daemon's configured settings (read at start).
-	Settings api.DaemonSettings
+	// Settings are the host agent's configured settings (read at start).
+	Settings api.AgentSettings
 	// LinkCA is the link CA's record and remote admission check (nil: no
 	// link CA).
 	LinkCA LinkCA
@@ -105,24 +105,24 @@ type LinkCA interface {
 // installed and rolled back (nothing to undo) otherwise.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSystemHealth, Class: access.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
-		{Op: api.OpSystemDaemonSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
+		{Op: api.OpSystemHealth, Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
+		{Op: api.OpSystemAgentSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
 		// the receipt commits before the restart, which follows the reply
 		// (a crash before the commit rolls back: nothing was restarted)
-		{Op: api.OpSystemCTLRestart, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
+		{Op: api.OpSystemControlRestart, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
 			Recover: journal.Recoverer{}},
 		// a master key rotation and its promotion roll back whole (the
 		// undo restores the key files and the drop-in, then reloads); the
-		// CTL service restarts only after the commit
-		{Op: api.OpSystemCTLRekey, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekey,
+		// control service restarts only after the commit
+		{Op: api.OpSystemControlRekey, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekey,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
+		{Op: api.OpSystemControlRekeyPromote, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemLinkCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkCerts},
-		{Op: api.OpSystemCertKeygen, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
-		{Op: api.OpSystemCertPlace, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
-		{Op: api.OpSystemCertPrune, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
-		{Op: api.OpSystemRemoteVerify, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
+		{Op: api.OpSystemLinkCerts, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkCerts},
+		{Op: api.OpSystemCertKeygen, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
+		{Op: api.OpSystemCertPlace, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
+		{Op: api.OpSystemCertPrune, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
+		{Op: api.OpSystemRemoteVerify, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
 		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
 		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
@@ -132,7 +132,7 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-// planQuery answers what became of a plan: the CTL service asks after a
+// planQuery answers what became of a plan: the control service asks after a
 // restart, for a plan it sent but never saw the reply of.
 func (m *Module) planQuery(c *module.Call) (any, error) {
 	p := c.Params.(*api.PlanQueryParams)
@@ -185,7 +185,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	argv := []string{m.AptGet, "install", "-y", "--no-install-recommends", "--", pkg}
 	res, code, err := m.Units.RunTransient(c.Ctx, unit, argv, []string{"DEBIAN_FRONTEND=noninteractive", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"})
 	if err != nil {
-		return fail(fault.New(fault.Exec, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
+		return fail(fault.New(fault.CommandFailed, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
@@ -197,7 +197,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	return api.OpResult{OpID: op.ID(), Message: "package " + pkg + " installed (unit " + unit + ")"}, nil
 }
 
-// SelfCheck verifies the control plane before the daemon serves (C6):
+// SelfCheck verifies the control plane before the host agent serves (C6):
 // the executable and configuration are sealed, the root keeps its sticky
 // bit, and the state directory and database are root-only.
 func SelfCheck(files spi.Files, l layout.Layout, executable, config string) error {
@@ -232,17 +232,17 @@ func SelfCheck(files spi.Files, l layout.Layout, executable, config string) erro
 	return nil
 }
 
-// daemonSettings is the daemon's part of the System section: only the
-// CTL service's link and local root ask, never an account the CTL
+// daemonSettings is the host agent's part of the System section: only the
+// control service's link and local root ask, never an account the control
 // service forwards.
 func (m *Module) daemonSettings(c *module.Call) (any, error) {
 	if u := c.Subject.User; u != access.Root && u != access.CTLService {
-		return nil, fault.New(fault.Denied, "only the CTL service and local root read the daemon's settings")
+		return nil, fault.New(fault.Denied, "only the control service and local root read the host agent's settings")
 	}
-	res := api.DaemonSettingsResult{Daemon: m.Settings, Links: []api.LinkSummary{}}
+	res := api.AgentSettingsResult{Daemon: m.Settings, Links: []api.ChannelSummary{}}
 	for _, name := range []string{api.LinkCTL, api.LinkRemote} {
 		if k, ok := m.Links[name]; ok {
-			res.Links = append(res.Links, api.LinkSummary{Link: name, Current: k.Generation()})
+			res.Links = append(res.Links, api.ChannelSummary{Link: name, Current: k.Generation()})
 		}
 	}
 	return res, nil
@@ -255,7 +255,7 @@ func (m *Module) linkCA() (LinkCA, error) {
 	return m.LinkCA, nil
 }
 
-// linkCerts is the record of every link CA certificate (the CTL service's
+// linkCerts is the record of every link CA certificate (the control service's
 // cert module reads it).
 func (m *Module) linkCerts(*module.Call) (any, error) {
 	r, err := m.linkCA()
@@ -266,7 +266,7 @@ func (m *Module) linkCerts(*module.Call) (any, error) {
 	return api.LinkCertsResult{Certs: certs}, err
 }
 
-// remoteVerify admits a presented remote CLI certificate (the CTL
+// remoteVerify admits a presented remote CLI certificate (the control
 // service's remote entry asks for every connection).
 func (m *Module) remoteVerify(c *module.Call) (any, error) {
 	r, err := m.linkCA()
@@ -288,12 +288,12 @@ var placedRecoverer = journal.Recoverer{Verify: func(_ context.Context, op port.
 	return op.State == string(journal.Applied), journal.Change{}, nil
 }}
 
-// certPlace places a site certificate for the CTL service: the chain and
+// certPlace places a site certificate for the control service: the chain and
 // the plaintext of the sealed key it certifies, under the placement root.
 // The journal records the target and the fingerprints only.
 func (m *Module) certPlace(c *module.Call) (any, error) {
 	if m.Placement == nil {
-		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the daemon configuration)")
+		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the host agent configuration)")
 	}
 	p := c.Params.(*api.CertPlaceParams)
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPlace), p.Target, c.Subject.UID,
@@ -318,7 +318,7 @@ func (m *Module) certPlace(c *module.Call) (any, error) {
 // certPrune removes the placed files whose target is not kept.
 func (m *Module) certPrune(c *module.Call) (any, error) {
 	if m.Placement == nil {
-		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the daemon configuration)")
+		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the host agent configuration)")
 	}
 	p := c.Params.(*api.CertPruneParams)
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPrune), "placement", c.Subject.UID, map[string][]string{"keep": p.Keep}, nil)
@@ -340,7 +340,7 @@ func (m *Module) certPrune(c *module.Call) (any, error) {
 }
 
 // certKeygen makes an ACME order's key (memory only) and returns its
-// certificate request (the CTL service's cert module).
+// certificate request (the control service's cert module).
 func (m *Module) certKeygen(c *module.Call) (any, error) {
 	p := c.Params.(*api.CertKeygenParams)
 	k, err := m.SiteKeys.Keygen(p.Name, p.Domains)

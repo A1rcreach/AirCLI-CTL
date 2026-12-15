@@ -97,7 +97,7 @@ func TestKubeAdoptLifecycle(t *testing.T) {
 	w := New(t)
 	s := w.StartKube(kubeState())
 	argo := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef("deployment", "argo")}, Name: "argo", Kind: "server", DryRun: true}
-	if err := w.As("alice", api.OpServiceAdopt, argo, nil); Code(err) != api.CodeUnsafe {
+	if err := w.As("alice", api.OpServiceAdopt, argo, nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("adopt of a GitOps workload: %v", err)
 	}
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "argo", Kind: "server", Ref: argo.Ref}, nil)

@@ -147,7 +147,7 @@ func trusted(program string) error {
 		return trustpath.PathEntry(e), err
 	}
 	if err := trustpath.Check(program, lstat); err != nil {
-		return fault.New(fault.Unsafe, "gateway.program: %v", err)
+		return fault.New(fault.SafetyCheck, "gateway.program: %v", err)
 	}
 	return nil
 }

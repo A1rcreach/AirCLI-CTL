@@ -26,19 +26,19 @@ type Repo interface {
 	port.SettingRepo
 }
 
-// Daemon is the daemon's part of the System section (its own settings and
+// Daemon is the host agent's part of the System section (its own settings and
 // link generations), read over the link.
 type Daemon interface {
-	Settings(ctx context.Context) (api.DaemonSettingsResult, error)
+	Settings(ctx context.Context) (api.AgentSettingsResult, error)
 }
 
 // Module is the configuration use-case module.
 type Module struct {
 	Env   module.Env
 	Store port.UnitOfWork[Repo]
-	// CTL is the CTL service's configured settings (read from its
+	// CTL is the control service's configured settings (read from its
 	// configuration file at start).
-	CTL    api.CTLSettings
+	CTL    api.ControlSettings
 	Daemon Daemon
 
 	reg     *ds.Registry
@@ -116,10 +116,10 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpSettingReset, Class: policy.Self, Effect: module.SelfService, Resource: own, Handler: m.reset},
 		{Op: api.OpSettingSystemShow, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.systemShow},
 		// loosening a system value or a policy weakens a defence (a lockout,
-		// a confirmation hold): hold-confirmed
-		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.systemSet},
-		{Op: api.OpSettingPolicySet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.policySet},
-		{Op: api.OpSettingPolicyClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.policyClear},
+		// a confirmation hold): critical-confirmed
+		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.systemSet},
+		{Op: api.OpSettingLockSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policySet},
+		{Op: api.OpSettingLockClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policyClear},
 		{Op: api.OpSystemConfigShow, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
 	}
 }
@@ -130,7 +130,7 @@ func paramKey(p any) string {
 	switch p := p.(type) {
 	case *api.SettingSetParams:
 		return p.Key
-	case *api.SettingPolicySetParams:
+	case *api.SettingLockSetParams:
 		return p.Key
 	case *api.SettingKeyParams:
 		return p.Key
@@ -187,12 +187,12 @@ func (m *Module) lookup(key string, scope ds.Scope) (ds.Desc, error) {
 type state struct {
 	values   map[string]string
 	revision int64
-	policies map[string]port.SettingPolicy
+	policies map[string]port.SettingLock
 	system   map[string]port.SystemSetting
 }
 
 func (m *Module) read(r Repo, account string) (state, error) {
-	st := state{values: map[string]string{}, policies: map[string]port.SettingPolicy{}, system: map[string]port.SystemSetting{}}
+	st := state{values: map[string]string{}, policies: map[string]port.SettingLock{}, system: map[string]port.SystemSetting{}}
 	vs, rev, err := r.UserSettings(account)
 	if err != nil {
 		return st, err
@@ -215,7 +215,7 @@ func (m *Module) read(r Repo, account string) (state, error) {
 	return st, err
 }
 
-func policyOf(p port.SettingPolicy, ok bool) *ds.Policy {
+func policyOf(p port.SettingLock, ok bool) *ds.Policy {
 	if !ok {
 		return nil
 	}
@@ -226,7 +226,7 @@ func policyOf(p port.SettingPolicy, ok bool) *ds.Policy {
 func (m *Module) effective(st state) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
 	for _, d := range m.reg.All() {
-		if d.Scope != ds.User {
+		if d.Scope != ds.Account {
 			continue
 		}
 		var v *string
@@ -239,8 +239,8 @@ func (m *Module) effective(st state) map[string]json.RawMessage {
 	return out
 }
 
-func apiPolicy(p port.SettingPolicy) api.SettingPolicy {
-	out := api.SettingPolicy{Floor: p.Floor, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt}
+func apiPolicy(p port.SettingLock) api.SettingLock {
+	out := api.SettingLock{Floor: p.Floor, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt}
 	if p.Lock != nil {
 		out.Lock = json.RawMessage(*p.Lock)
 	}
@@ -257,16 +257,16 @@ func (m *Module) show(c *module.Call) (any, error) {
 		return nil, err
 	}
 	res := api.SettingShowResult{Account: c.Caller.User, CatalogDigest: m.catalog.Digest, Revision: st.revision,
-		Values: map[string]json.RawMessage{}, Policies: map[string]api.SettingPolicy{}, Effective: m.effective(st), SystemEffective: map[string]json.RawMessage{}}
+		Values: map[string]json.RawMessage{}, Locks: map[string]api.SettingLock{}, Effective: m.effective(st), SystemEffective: map[string]json.RawMessage{}}
 	for _, d := range m.reg.All() {
 		k := string(d.Key)
 		switch {
-		case d.Scope == ds.User:
+		case d.Scope == ds.Account:
 			if v, ok := st.values[k]; ok {
 				res.Values[k] = json.RawMessage(v)
 			}
 			if p, ok := st.policies[k]; ok {
-				res.Policies[k] = apiPolicy(p)
+				res.Locks[k] = apiPolicy(p)
 			}
 		case d.Public:
 			v := d.Default
@@ -303,7 +303,7 @@ func (m *Module) own(c *module.Call, change func(r Repo) error) (any, error) {
 
 func (m *Module) set(c *module.Call) (any, error) {
 	p := c.Params.(*api.SettingSetParams)
-	d, err := m.lookup(p.Key, ds.User)
+	d, err := m.lookup(p.Key, ds.Account)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +330,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 func (m *Module) reset(c *module.Call) (any, error) {
 	p := c.Params.(*api.SettingResetParams)
 	for _, k := range p.Keys {
-		if _, err := m.lookup(k, ds.User); err != nil {
+		if _, err := m.lookup(k, ds.Account); err != nil {
 			return nil, err
 		}
 	}
@@ -384,15 +384,15 @@ func (m *Module) systemSet(c *module.Call) (any, error) {
 }
 
 func (m *Module) policySet(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingPolicySetParams)
-	d, err := m.lookup(p.Key, ds.User)
+	p := c.Params.(*api.SettingLockSetParams)
+	d, err := m.lookup(p.Key, ds.Account)
 	if err != nil {
 		return nil, err
 	}
 	if len(p.Lock) == 0 && p.Floor == nil {
 		return nil, fault.New(fault.Invalid, "%s: give a lock, a floor or both", p.Key)
 	}
-	row := port.SettingPolicy{Key: p.Key, UpdatedBy: c.Caller.User, UpdatedAt: m.Env.Now().Unix()}
+	row := port.SettingLock{Key: p.Key, UpdatedBy: c.Caller.User, UpdatedAt: m.Env.Now().Unix()}
 	if len(p.Lock) > 0 {
 		if !d.Lockable {
 			return nil, fault.New(fault.Invalid, "%s cannot be locked", p.Key)
@@ -415,12 +415,12 @@ func (m *Module) policySet(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutSettingPolicy(row) }); err != nil {
 		return nil, err
 	}
-	return api.SettingPolicyResult{Key: p.Key, SettingPolicy: apiPolicy(row)}, nil
+	return api.SettingLockResult{Key: p.Key, SettingLock: apiPolicy(row)}, nil
 }
 
 func (m *Module) policyClear(c *module.Call) (any, error) {
 	p := c.Params.(*api.SettingKeyParams)
-	if _, err := m.lookup(p.Key, ds.User); err != nil {
+	if _, err := m.lookup(p.Key, ds.Account); err != nil {
 		return nil, err
 	}
 	var found bool

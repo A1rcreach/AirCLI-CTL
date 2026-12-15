@@ -59,7 +59,7 @@ var Layers = []Layer{
 	// (their lists hold primitive, not host or adapter).
 	{"internal/primitive", 3, 0, "L3a 原语", []string{"internal/fault"}},
 	{"internal/primitive/ids", 3, 0, "L3a 原语", []string{"internal/fault", "internal/primitive/clock"}},
-	// the confinement of the CTL service's child (Landlock now): it sees
+	// the confinement of the control service's child (Landlock now): it sees
 	// fault and execx (the exec into the confined program) only
 	{"internal/sandbox", 3, 0, "L3a 沙箱", []string{"internal/fault", "internal/primitive/execx"}},
 	// host implements the SPI on the machine: it sees the SPI, the
@@ -81,9 +81,9 @@ var Layers = []Layer{
 	// L5 entry
 	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/app/dispatch", "internal/app/wiring"}},
 
-	// The control plane (the CTL service, airctl.service): the same stack
+	// The control plane (the control service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches
-	// the machine only through link intents to the daemon. The two planes
+	// the machine only through link intents to the host agent. The two planes
 	// share only internal/api, internal/fault and internal/primitive, and
 	// never import each other (rules control-imports and daemon-imports).
 	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/primitive/sha256hex", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
@@ -97,7 +97,7 @@ var Layers = []Layer{
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
-	// the web console's build output the CTL service serves (cmd hands it over)
+	// the web console's build output the control service serves (cmd hands it over)
 	{"internal/webui", 6, 3, "L6 网页控制台产物", nil},
 	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle"}},
 
@@ -110,7 +110,7 @@ var Layers = []Layer{
 	{"internal/archtest", SupportLevel, 0, "测试与工具", nil},
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
-	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/domain/policy", "internal/control/domain/service"}},
+	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/domain/policy", "internal/control/domain/service", "internal/domain/access", "internal/i18n"}},
 	{"tools/websync", SupportLevel, 0, "测试与工具", []string{"internal/contract"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},
 }

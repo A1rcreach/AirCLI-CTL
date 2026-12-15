@@ -1,6 +1,6 @@
 // Package trustpath holds a program to the trust rule of what root-owned
 // configuration names for a service to run: the whole chain from / down
-// to it is root's and writable by root only (the CTL service's gateway
+// to it is root's and writable by root only (the control service's gateway
 // program, gateway.program).
 package trustpath
 

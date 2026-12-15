@@ -22,8 +22,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
 )
 
-// CR-GATEWAY (CTL side): the CTL service dies in the middle of
-// gateway.apply, after the daemon placed the new certificate and before
+// CR-GATEWAY (CTL side): the control service dies in the middle of
+// gateway.apply, after the host agent placed the new certificate and before
 // the gateway loaded it (ctl.gateway:placed), or after the load and its
 // health check and before ctl.db recorded the result (ctl.gateway:loaded).
 // The request is settled as interrupted; once the service is back its
@@ -40,7 +40,7 @@ func TestCR_CTLGatewayConverges(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !ctlAnswers() {
-			t.Fatal("the CTL service did not come back")
+			t.Fatal("the control service did not come back")
 		}
 	}
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl-crash"), ctlServiceBin)
@@ -68,7 +68,7 @@ func TestCR_CTLGatewayConverges(t *testing.T) {
 			r := as("adm1", "gateway", "apply", "--yes")
 			_ = os.Remove(crashFile)
 			if r.Code == 0 {
-				t.Fatalf("gateway apply succeeded although the CTL service died at ctl.gateway:%s: %s", point, r)
+				t.Fatalf("gateway apply succeeded although the control service died at ctl.gateway:%s: %s", point, r)
 			}
 			ctlUp()
 			if code := crgwSettled(t); code != string(api.CodeInterrupted) {
@@ -151,7 +151,7 @@ func crgwSettled(t *testing.T) string {
 		recs := authzRecords(t, "adm1", 500)
 		req := ""
 		for _, d := range recs {
-			if d.Op == "gateway.apply" && d.User == "adm1" && d.Phase == "intent" {
+			if d.Op == "gateway.apply" && d.Account == "adm1" && d.Phase == "intent" {
 				req = d.RequestID
 			}
 		}

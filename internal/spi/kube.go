@@ -7,7 +7,7 @@ const (
 	KubeDaemonSet   = "daemonset"
 )
 
-// KubeRef is a workload of the daemon's cluster: its namespace, kind and
+// KubeRef is a workload of the host agent's cluster: its namespace, kind and
 // name, its UID (its identity: a workload deleted and created again under
 // the name has another) and the replica count a start restores (the
 // contract's; a daemon set has none).

@@ -1,9 +1,9 @@
-// Package world runs the complete system in-process: the daemon (real
+// Package world runs the complete system in-process: the host agent (real
 // store, journal and wire protocol, every module, on top of the
-// in-memory fakes) and the CTL service's control plane in front of it
+// in-memory fakes) and the control service's control plane in front of it
 // (ctl.db, ctl.sock, the link). Use-case tests talk to ctl.sock through
 // the real client as a chosen user, like the CLI does; the control plane
-// authorizes and forwards to the daemon over the link.
+// authorizes and forwards to the host agent over the link.
 package world
 
 import (
@@ -67,7 +67,7 @@ import (
 // Root is the managed root inside the fake filesystem.
 const Root = "/aircreach"
 
-// CTLUnit is the CTL service unit of the world's daemon.
+// CTLUnit is the control service unit of the world's daemon.
 const CTLUnit = install.DefaultCTLUnit
 
 // World is one in-process daemon.
@@ -76,18 +76,18 @@ type World struct {
 	Layout layout.Layout
 	DB     *sqlite.DB
 	DBPath string
-	// Gateway is the CTL service's gateway process (its generations).
+	// Gateway is the control service's gateway process (its generations).
 	Gateway *Gateway
 	Creds   *hostfake.Creds
-	// MasterKey is the CTL service's master key (random per world).
+	// MasterKey is the control service's master key (random per world).
 	MasterKey *masterkey.Key
 	Files     *hostfake.Files
-	// LinkCA is the daemon's link CA (Options.LinkCA; nil otherwise).
+	// LinkCA is the host agent's link CA (Options.LinkCA; nil otherwise).
 	LinkCA *linkca.CA
 	// CTLLink is the CTL link's certificate (Options.LinkCA with
 	// Options.TCPLink; nil otherwise): each link connection is admitted
 	// with its current serial, as a dial reading the bundle is, and the
-	// daemon checks it at every frame.
+	// host agent checks it at every frame.
 	CTLLink   *linkca.Link
 	Accounts  *hostfake.Accounts
 	UnitFiles *hostfake.UnitFiles
@@ -97,11 +97,11 @@ type World struct {
 	Procs     *hostfake.Procs
 	Tree      *hostfake.Tree
 	Watcher   *hostfake.Watcher
-	// DockerSocket is where the daemon's docker backend dials; nothing
+	// DockerSocket is where the host agent's docker backend dials; nothing
 	// listens there until StartDocker (the runtime is not_installed).
 	DockerSocket string
 	Docker       *fakedocker.Engine
-	// Kubeconfig is the kubeconfig the daemon's kube backend reads;
+	// Kubeconfig is the kubeconfig the host agent's kube backend reads;
 	// nothing is there until StartKube (the runtime is not_installed).
 	Kubeconfig string
 	Kube       *fakekube.Server
@@ -118,13 +118,13 @@ type World struct {
 	Opts Options
 
 	sock    string
-	link    string // the daemon socket the CTL service's link dials
+	link    string // the host agent socket the control service's link dials
 	ctlSock string
 	call    sync.Mutex // serializes As so the principal is unambiguous
-	ctl     spi.User   // the CTL service's host account
-	// ctlUID is the uid the daemon takes for the CTL service: its host
+	ctl     spi.User   // the control service's host account
+	// ctlUID is the uid the host agent takes for the control service: its host
 	// account's, or the test process's own with RealPeer (transport tests
-	// then speak as the CTL service).
+	// then speak as the control service).
 	ctlUID uint32
 	uid    atomic.Uint32
 	stop   func()
@@ -137,30 +137,30 @@ type Options struct {
 	RealPeer bool
 	// MaxPerUID bounds connections per uid (default 64).
 	MaxPerUID int
-	// Channels are the CTL service's notification channels beyond the inbox.
+	// Channels are the control service's notification channels beyond the inbox.
 	Channels []ctlport.NotifyChannel
-	// TCPLink admits the CTL service's link connections as the mutual TLS
+	// TCPLink admits the control service's link connections as the mutual TLS
 	// link (Peer.Cert), while the CTL side still dials the link socket:
-	// it shows the daemon's own refusal of plaintext. With LinkCA the
+	// it shows the host agent's own refusal of plaintext. With LinkCA the
 	// certificate is the CTL link's real one (World.CTLLink).
 	TCPLink bool
-	// PrivilegedServices are the daemon configuration's privileged_services.
+	// PrivilegedServices are the host agent configuration's privileged_services.
 	PrivilegedServices []string
-	// Clock is the CTL service's clock (default the system's): a test
+	// Clock is the control service's clock (default the system's): a test
 	// moves it to reach certificate expiry and renewal times.
 	Clock *hostfake.Clock
-	// ACME starts a fake ACME server (World.ACME) the CTL service orders
-	// from; its HTTP-01 validation asks the CTL service's HTTP handler.
+	// ACME starts a fake ACME server (World.ACME) the control service orders
+	// from; its HTTP-01 validation asks the control service's HTTP handler.
 	ACME bool
-	// LinkCA gives the daemon a link CA (World.LinkCA), as a mutual_tls
+	// LinkCA gives the host agent a link CA (World.LinkCA), as a mutual_tls
 	// remote CLI entry does.
 	LinkCA bool
 }
 
-// The world's gateway: the CTL service's child (World.Gateway); its
-// console route reaches the CTL service's socket, and the daemon places
-// the certificates in the CTL service's runtime directory (systemd makes
-// it for the CTL unit), owned by the CTL service's account.
+// The world's gateway: the control service's child (World.Gateway); its
+// console route reaches the control service's socket, and the host agent places
+// the certificates in the control service's runtime directory (systemd makes
+// it for the CTL unit), owned by the control service's account.
 const (
 	ConsoleSocket = "/run/airctl-ctl/http.sock"
 	CTLRuntime    = "/run/airctl-ctl"
@@ -188,8 +188,8 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
 	w.ctl = w.Accounts.AddUser("airctl-ctl")
-	// the CTL service's runtime directory, as systemd makes it for its
-	// unit (RuntimeDirectory=): the daemon places the certificates in
+	// the control service's runtime directory, as systemd makes it for its
+	// unit (RuntimeDirectory=): the host agent places the certificates in
 	// certs/
 	_ = w.Files.EnsureDir("/run", 0o755, 0, 0)
 	_ = w.Files.EnsureDir(CTLRuntime, 0o750, int(w.ctl.UID), int(w.ctl.GID))
@@ -306,8 +306,8 @@ func (worldLinkCert) Valid(link, serial string) bool {
 	return access.Cert{Link: link, Serial: serial} == worldLinkCertID
 }
 
-// startCTL starts the control plane in front of the daemon: ctl.db,
-// the link to the daemon (its own socket, admitted as the CTL service's
+// startCTL starts the control plane in front of the host agent: ctl.db,
+// the link to the host agent (its own socket, admitted as the control service's
 // account) and ctl.sock, whose peers the world resolves as its current
 // user. The accounts alice (admin), bob (user) and ops (user) are
 // bound to the host users of the same names.
@@ -335,7 +335,7 @@ func (w *World) startCTL() {
 		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
-		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,11 +363,11 @@ func (w *World) startCTL() {
 	go func() { _ = local.Serve(ctx, l); close(done) }()
 	t.Cleanup(func() { cancel(); _ = l.Close(); <-done })
 	w.Account("alice", "admin", "alice")
-	w.Account("bob", "user", "bob")
-	w.Account("ops", "user", "ops")
+	w.Account("bob", "member", "bob")
+	w.Account("ops", "member", "ops")
 }
 
-// OIDCIssuer is the OIDC provider issuer of the world's CTL service.
+// OIDCIssuer is the OIDC provider issuer of the world's control service.
 const OIDCIssuer = "https://ctl.test"
 
 // Account stores an account holding role ("" = none) and bound to the
@@ -393,7 +393,7 @@ func (w *World) Account(name, role, host string) {
 	}
 }
 
-// Sync has the control plane read the daemon's events (notifications,
+// Sync has the control plane read the host agent's events (notifications,
 // deleted host users) now; As does it after every call.
 func (w *World) Sync() {
 	w.T.Helper()
@@ -425,7 +425,7 @@ func (p ctlPeer) ResolveUID(ctx context.Context, _ uint32) (ctlmodule.Caller, er
 }
 
 // fixedPeer admits every connection as one peer (the link socket).
-// linkAdmission admits the CTL service's link connections as its
+// linkAdmission admits the control service's link connections as its
 // account: on the TCP link with the CTL link's current certificate (a
 // dial reads the current bundle) or worldLinkCertID.
 type linkAdmission struct{ w *World }
@@ -442,16 +442,16 @@ func (a linkAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	return c, p, nil
 }
 
-// Sock is the daemon's socket path.
+// Sock is the host agent's socket path.
 func (w *World) Sock() string { return w.sock }
 
-// LinkSock is the daemon's socket of the CTL service's link.
+// LinkSock is the host agent's socket of the control service's link.
 func (w *World) LinkSock() string { return w.link }
 
-// CTLSock is the CTL service's local socket path.
+// CTLSock is the control service's local socket path.
 func (w *World) CTLSock() string { return w.ctlSock }
 
-// Pass runs one reconcile pass of the CTL service synchronously.
+// Pass runs one reconcile pass of the control service synchronously.
 func (w *World) Pass(ctx context.Context) { w.CTL.Reconcile.Pass(ctx) }
 
 // asUID admits every api.sock connection as the world's current user,
@@ -463,8 +463,8 @@ func (a asUID) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	return c, access.Peer{UID: uid, GID: uid}, nil
 }
 
-// StartDocker serves a fake Docker engine with st on the daemon's docker
-// socket (closed at the test's end) and waits until the daemon probes
+// StartDocker serves a fake Docker engine with st on the host agent's docker
+// socket (closed at the test's end) and waits until the host agent probes
 // it ready.
 func (w *World) StartDocker(st fakedocker.State, o fakedocker.Options) *fakedocker.Engine {
 	w.T.Helper()
@@ -478,7 +478,7 @@ func (w *World) StartDocker(st fakedocker.State, o fakedocker.Options) *fakedock
 }
 
 // StartKube serves a fake Kubernetes API server with st, writing the
-// daemon's kubeconfig (closed at the test's end).
+// host agent's kubeconfig (closed at the test's end).
 func (w *World) StartKube(st fakekube.State) *fakekube.Server {
 	w.T.Helper()
 	s, err := fakekube.Serve(w.Kubeconfig, st)
@@ -490,7 +490,7 @@ func (w *World) StartKube(st fakekube.State) *fakekube.Server {
 	return s
 }
 
-// Stop stops the daemon (idempotent).
+// Stop stops the host agent (idempotent).
 func (w *World) Stop() {
 	if w.stop != nil {
 		w.stop()
@@ -577,7 +577,7 @@ func (w *World) Follow(user string, op api.Op, params any) (json.RawMessage, <-c
 	return first, msgs, done
 }
 
-// Daemon calls op on the daemon's own socket as local root (the machine
+// Daemon calls op on the host agent's own socket as local root (the machine
 // side: what root's CLI sends to api.sock directly).
 func (w *World) Daemon(op api.Op, params, out any) error {
 	w.T.Helper()
@@ -592,8 +592,8 @@ func (w *World) Daemon(op api.Op, params, out any) error {
 	return c.Call(op, params, out)
 }
 
-// AsWith calls op on the daemon's socket as user with an envelope
-// (acting): it stands in for the CTL service's link.
+// AsWith calls op on the host agent's socket as user with an envelope
+// (acting): it stands in for the control service's link.
 func (w *World) AsWith(user string, env apiclient.Envelope, op api.Op, params, out any) error {
 	w.T.Helper()
 	u, err := w.Accounts.User(user)
@@ -637,11 +637,11 @@ func Code(err error) api.Code {
 func (w *World) Permit(role string, ops ...string) {
 	w.T.Helper()
 	rule := api.RoleRule{Ops: ops, Selector: api.ServiceSelector{PlainOnly: true}}
-	var cur api.PolicyRoleResult
-	if err := w.As("alice", api.OpPolicyRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {
-		w.Must("alice", api.OpPolicyRoleCreate, api.PolicyRoleParams{Name: role, Note: "test", Rules: []api.RoleRule{rule}}, nil)
+	var cur api.AccessRoleResult
+	if err := w.As("alice", api.OpAccessRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {
+		w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: role, Note: "test", Rules: []api.RoleRule{rule}}, nil)
 	} else {
-		w.Must("alice", api.OpPolicyRoleEdit, api.PolicyRoleEditParams{Name: role, ExpectVersion: cur.Role.Version, Rules: append(cur.Current.Rules, rule)}, nil)
+		w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: role, ExpectVersion: cur.Role.Version, Rules: append(cur.Current.Rules, rule)}, nil)
 	}
 	if role == "bob" {
 		if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {

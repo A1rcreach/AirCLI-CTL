@@ -11,7 +11,7 @@ type AnchorRecord struct {
 	Hash      string
 }
 
-// Anchor sends every exec_log record to a log outside the daemon's
+// Anchor sends every exec_log record to a log outside the host agent's
 // database (journald), so the hash chain can be checked against it.
 type Anchor interface {
 	Write(r AnchorRecord) error

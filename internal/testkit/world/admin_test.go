@@ -15,41 +15,41 @@ const (
 
 func TestUserAndGroupAdministration(t *testing.T) {
 	w := New(t)
-	if err := w.As("bob", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob created a user: %v", err)
 	}
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
-	w.Must("alice", api.OpUserCreate, api.UserCreateParams{Name: "robo", Kind: "bot"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "robo", Kind: "bot"}, nil)
 	gs, _ := w.Accounts.GroupsOf("robo")
 	if !strings.Contains(strings.Join(gs, ","), "bots") {
 		t.Fatalf("bot not in bots group: %v", gs)
 	}
-	w.Must("alice", api.OpUserDisable, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserDisable, api.NameParams{Name: "carol"}, nil)
 	u, _ := w.Accounts.User("carol")
 	if u.Shell == "/bin/bash" {
 		t.Fatal("disable kept the login shell")
 	}
-	w.Must("alice", api.OpUserEnable, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserEnable, api.NameParams{Name: "carol"}, nil)
 
 	// sudo grant writes a validated drop-in; revoke removes it
-	w.Must("alice", api.OpUserSudoGrant, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserSudoGrant, api.NameParams{Name: "carol"}, nil)
 	if b, ok, _ := w.Accounts.ReadSudoers("carol"); !ok || !strings.Contains(string(b), "carol") {
 		t.Fatalf("drop-in: %q %v", b, ok)
 	}
-	w.Must("alice", api.OpUserSudoRevoke, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserSudoRevoke, api.NameParams{Name: "carol"}, nil)
 	if _, ok, _ := w.Accounts.ReadSudoers("carol"); ok {
 		t.Fatal("drop-in survived revoke")
 	}
 
 	// privileged groups are never managed through group membership ops
 	for _, g := range []string{"sudo", "docker", "root"} {
-		err := w.As("alice", api.OpGroupAddMember, api.GroupMemberParams{Group: g, User: "carol"}, nil)
-		if c := Code(err); c != api.CodeUnsafe && c != api.CodeDenied {
+		err := w.As("alice", api.OpGroupMemberAdd, api.GroupMemberParams{Group: g, User: "carol"}, nil)
+		if c := Code(err); c != api.CodeSafetyCheck && c != api.CodeDenied {
 			t.Errorf("add to %s: %v", g, err)
 		}
 	}
 	w.Must("alice", api.OpGroupCreate, api.NameParams{Name: "team"}, nil)
-	w.Must("alice", api.OpGroupAddMember, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
+	w.Must("alice", api.OpGroupMemberAdd, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
 	var groups []api.GroupInfo
 	w.Must("bob", api.OpGroupList, struct{}{}, &groups)
 	found := false
@@ -61,14 +61,14 @@ func TestUserAndGroupAdministration(t *testing.T) {
 	if !found {
 		t.Fatalf("%+v", groups)
 	}
-	w.Must("alice", api.OpGroupRemoveMember, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
+	w.Must("alice", api.OpGroupMemberRemove, api.GroupMemberParams{Group: "team", User: "carol"}, nil)
 	w.Must("alice", api.OpGroupDelete, api.NameParams{Name: "team"}, nil)
-	w.Must("alice", api.OpUserDelete, api.NameParams{Name: "carol"}, nil)
+	w.Must("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil)
 	if _, err := w.Accounts.User("carol"); err == nil {
 		t.Fatal("user survived delete")
 	}
 	// reserved / existing system users are refused
-	if err := w.As("alice", api.OpUserDelete, api.NameParams{Name: "root"}, nil); err == nil {
+	if err := w.As("alice", api.OpHostUserDelete, api.NameParams{Name: "root"}, nil); err == nil {
 		t.Fatal("deleted root")
 	}
 }

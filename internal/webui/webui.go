@@ -1,4 +1,4 @@
-// Package webui holds the web console the CTL service serves: the
+// Package webui holds the web console the control service serves: the
 // AirCLI-Web build output in site/, which tools/websync puts there after
 // checking it was built against this build's API contract. The
 // repository commits site/ empty (its .gitignore keeps the build out);

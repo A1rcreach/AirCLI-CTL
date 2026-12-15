@@ -12,12 +12,12 @@ const (
 	// OpGatewayApply renders the stored sites, validates and installs the
 	// gateway configuration and reloads the gateway service.
 	OpGatewayApply Op = "gateway.apply"
-	// OpGatewayStatus shows the gateway process (the CTL service's
+	// OpGatewayStatus shows the gateway process (the control service's
 	// child) and the placed certificates.
 	OpGatewayStatus Op = "gateway.status"
 )
 
-// GatewayStatusResult is the gateway's process as the CTL service
+// GatewayStatusResult is the gateway's process as the control service
 // supervises it and how many sites are stored. Phase is starting,
 // running, backoff (RetryAt is the next start) or stopped; Restarts
 // counts the starts since the last stable run; Sandbox names the
@@ -48,7 +48,7 @@ type GatewayPlacedCert struct {
 	PreviousFingerprint string `json:"previous_fingerprint,omitempty"`
 }
 
-// GatewayRoute sends a path prefix to an upstream: "console" (the CTL
+// GatewayRoute sends a path prefix to an upstream: "console" (the control
 // service), a loopback "host:port" or "unix:/path".
 type GatewayRoute struct {
 	Path     string `json:"path"`

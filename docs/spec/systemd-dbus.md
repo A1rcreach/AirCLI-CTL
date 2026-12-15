@@ -10,7 +10,7 @@
 | Manager | `Reload()` | 早于 v200 | 写 unit 文件后重新加载 |
 | Manager | `StartUnit(s name, s mode) → o job` | 早于 v200 | start |
 | Manager | `StopUnit` / `RestartUnit` / `ReloadOrRestartUnit` | 早于 v200 | |
-| Manager | `ReloadUnit(s name, s mode) → o job` | 早于 v200 | service reload（unit 没有 ExecReload= 时 systemd 回 JobTypeNotApplicable，CTL 先按 CanReload 拒绝） |
+| Manager | `ReloadUnit(s name, s mode) → o job` | 早于 v200 | service reload（unit 没有 ExecReload= 时 systemd 回 JobTypeNotApplicable，控制服务先按 CanReload 拒绝） |
 | Manager | `EnableUnitFiles(as files, b runtime, b force) → (b, a(sss))` | v189 | enable |
 | Manager | `DisableUnitFiles(as files, b runtime) → a(sss)` | v189 | disable |
 | Manager | `GetUnitFileState(s) → s` | v189 | enabled/disabled |
@@ -34,7 +34,7 @@
 
 JobRemoved 除了关联自己发起的作业，也按 unit 转发给 reconcile 的订阅者（`unit.job_finished` 事件）。
 
-要点：先订阅 `JobRemoved` 再调用 `StartUnit`，按返回的 job 路径关联结果；`PropertiesChanged` 按单元对象路径精确匹配，不轮询。D-Bus 错误名映射为 `AIR-NOTFOUND`（`org.freedesktop.systemd1.NoSuchUnit`）、`AIR-DENIED`（`org.freedesktop.DBus.Error.AccessDenied`）、其余 `AIR-UNIT`。
+要点：先订阅 `JobRemoved` 再调用 `StartUnit`，按返回的 job 路径关联结果；`PropertiesChanged` 按单元对象路径精确匹配，不轮询。D-Bus 错误名映射为 `AIR-NOT-FOUND`（`org.freedesktop.systemd1.NoSuchUnit`）、`AIR-DENIED`（`org.freedesktop.DBus.Error.AccessDenied`）、其余 `AIR-SERVICE-FAILED`。
 
 ## 255 约束的执行方式
 

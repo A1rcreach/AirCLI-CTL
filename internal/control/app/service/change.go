@@ -87,7 +87,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 	return err
 }
 
-// bound is the container ID the daemon's registration of a pending
+// bound is the container ID the host agent's registration of a pending
 // change's Bind service names (nil: no Bind, or no pending change).
 func (m *Module) bound(ctx context.Context, requestID string) (*string, error) {
 	var ch change
@@ -113,7 +113,7 @@ func (m *Module) bound(ctx context.Context, requestID string) (*string, error) {
 			return &o.Ref.Docker.ID, nil
 		}
 	}
-	return nil, fault.New(fault.NotFound, "the daemon has no registration of service %s", ch.Bind)
+	return nil, fault.New(fault.NotFound, "the host agent has no registration of service %s", ch.Bind)
 }
 
 // event is what a committed change publishes.
@@ -130,7 +130,7 @@ func (m *Module) commit(c *module.Call, ch change, ev event, subject string, rev
 	return m.Planner.Change(c, m, Kind, data, subject, revision, steps...)
 }
 
-// put commits rec (stored at revision expect) through steps; the daemon's
+// put commits rec (stored at revision expect) through steps; the host agent's
 // registration of the service follows the record in the same plan.
 func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, before, after []api.Step) (api.PlanStatus, error) {
 	return m.putDone(c, rec, expect, nil, ev, before, after)
@@ -158,7 +158,7 @@ func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *por
 }
 
 // keep runs steps that change nothing in the record (it is re-registered
-// at its revision, so the daemon's registry stays in step).
+// at its revision, so the host agent's registry stays in step).
 func (m *Module) keep(c *module.Call, rec svc.Record, ev event, steps ...api.Step) (api.PlanStatus, error) {
 	reg, err := m.registerStep(c.Ctx, rec)
 	if err != nil {

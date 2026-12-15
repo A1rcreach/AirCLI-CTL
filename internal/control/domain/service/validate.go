@@ -15,7 +15,7 @@ var (
 	// a flag naming a secret: --token, --api-key=…, -password …
 	secretFlagRe = regexp.MustCompile(`(?i)^-{1,2}[a-z0-9_-]*(token|secret|passw|apikey|api[_-]key|auth|credential|private)[a-z0-9_-]*(=|$)`)
 	credNameRe   = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
-	// a container's restart policy as the daemon reports it
+	// a container's restart policy as the host agent reports it
 	restartPolicyRe = regexp.MustCompile(`^(no|always|unless-stopped|on-failure(:[1-9][0-9]{0,5})?)$`)
 )
 

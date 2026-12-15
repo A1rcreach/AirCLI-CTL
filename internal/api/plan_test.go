@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// decode is how the daemon reads a plan: strict decoding, then Check.
+// decode is how the host agent reads a plan: strict decoding, then Check.
 func decode(raw []byte) (Plan, error) {
 	var p Plan
 	if err := DecodeStrict(raw, &p); err != nil {
@@ -14,7 +14,7 @@ func decode(raw []byte) (Plan, error) {
 	return p, p.Check()
 }
 
-// A plan is decoded strictly: anything the daemon does not know is refused.
+// A plan is decoded strictly: anything the host agent does not know is refused.
 func TestIntentEnvelopeStrict(t *testing.T) {
 	good := `{"request_id":"r1","idempotency_key":"ctl:20261212T0800-ab","subject":"web","revision":3,
 	  "steps":[{"intent":"unit.dropin.apply","target":"web.service","expect":"","payload":{"content":"x"}},{"intent":"service.restart","target":"web"}]}`

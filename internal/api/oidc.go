@@ -1,8 +1,8 @@
 package api
 
-// OIDC provider operations (identity module). The CTL service serves the
+// OIDC provider operations (identity module). The control service serves the
 // HTTP endpoints at these paths under the issuer and turns each into one
-// operation; the daemon keeps clients, codes and signing keys.
+// operation; the host agent keeps clients, codes and signing keys.
 const (
 	// OpIdentityOIDCDiscovery returns the provider metadata.
 	OpIdentityOIDCDiscovery Op = "identity.oidc.discovery"
@@ -12,7 +12,7 @@ const (
 	// account for a registered client (the console's consent step).
 	OpIdentityOIDCAuthorize Op = "identity.oidc.authorize"
 	// OpIdentityOIDCToken exchanges a code (with its PKCE verifier) or
-	// client credentials for tokens (CTL service connections only).
+	// client credentials for tokens (control service connections only).
 	OpIdentityOIDCToken Op = "identity.oidc.token"
 	// Clients and signing keys (admin).
 	OpIdentityOIDCClientList   Op = "identity.oidc.client.list"
@@ -25,7 +25,7 @@ const (
 	OpIdentityOIDCKeyRotate Op = "identity.oidc.key.rotate"
 )
 
-// HTTP endpoint paths under the issuer (served by the CTL service).
+// HTTP endpoint paths under the issuer (served by the control service).
 const (
 	OIDCPathDiscovery = "/.well-known/openid-configuration"
 	OIDCPathAuthorize = "/oidc/authorize"
@@ -68,7 +68,7 @@ func (p *OIDCTokenParams) Redacted() any {
 }
 
 // OIDCTokenResult is a token response. The access token is presented as
-// a bearer token to the CTL service and acts as its account.
+// a bearer token to the control service and acts as its account.
 type OIDCTokenResult struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`

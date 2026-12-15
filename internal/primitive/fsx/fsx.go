@@ -26,8 +26,8 @@ type UnsafeError struct {
 
 func (e *UnsafeError) Error() string { return fmt.Sprintf("unsafe path %s: %s", e.Path, e.Msg) }
 
-// Is reports the kind fault.Unsafe.
-func (e *UnsafeError) Is(target error) bool { return target == fault.Unsafe }
+// Is reports the kind fault.SafetyCheck.
+func (e *UnsafeError) Is(target error) bool { return target == fault.SafetyCheck }
 
 func unsafe(p, format string, a ...any) error {
 	return &UnsafeError{Path: p, Msg: fmt.Sprintf(format, a...)}

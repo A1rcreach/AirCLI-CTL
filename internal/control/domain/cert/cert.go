@@ -1,6 +1,6 @@
 // Package cert is the model of a site certificate (refactor-plan D-13):
-// the public record the CTL service keeps in ctl.db. The private key is
-// never part of it; the daemon seals it (cert.key.*).
+// the public record the control service keeps in ctl.db. The private key is
+// never part of it; the host agent seals it (cert.key.*).
 package cert
 
 import "github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -31,7 +31,7 @@ type Cert struct {
 // lifetime before it expires.
 func (c Cert) RenewAt() int64 { return c.NotAfter - (c.NotAfter-c.NotBefore)/3 }
 
-// Digest is the sha256 of the chain: the expect of the daemon's
+// Digest is the sha256 of the chain: the expect of the host agent's
 // cert.install (its chain.pem holds the same bytes).
 func (c Cert) Digest() string {
 	if c.Chain == "" {

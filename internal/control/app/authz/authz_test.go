@@ -47,7 +47,7 @@ func (s *snapshot) Account(user string) (port.Account, error) {
 func (s *snapshot) RolesOf(string) ([]string, error) { s.in(); return []string{"ops"}, nil }
 func (s *snapshot) Current([]string) ([]policy.Version, error) {
 	s.in()
-	return []policy.Version{{Role: "ops", Version: 3, Rules: []policy.Rule{{Ops: []string{"user.list"}}}}}, nil
+	return []policy.Version{{Role: "ops", Version: 3, Rules: []policy.Rule{{Ops: []string{"host_user.list"}}}}}, nil
 }
 
 // TestEvaluateSingleSnapshot: the revision, the account, its roles and
@@ -57,14 +57,14 @@ func TestEvaluateSingleSnapshot(t *testing.T) {
 	s := &snapshot{t: t}
 	p := &Policy{Store: s}
 	c := module.Caller{User: "bob", Roles: []string{"admin"}}
-	d, err := p.Authorize(context.Background(), c, api.OpUserList, policy.PublicRead, policy.Resource{})
-	if err != nil || !d.Allow || d.Rule != "role:ops@3" || d.Revision != 7 {
+	d, err := p.Authorize(context.Background(), c, api.OpHostUserList, policy.RoleRead, policy.Resource{})
+	if err != nil || !d.Allow || d.Rule != "role/ops@3" || d.Revision != 7 {
 		t.Fatalf("decision %+v %v", d, err)
 	}
 	if s.reads != 1 {
 		t.Fatalf("%d read transactions", s.reads)
 	}
-	if !slices.Equal(d.Roles, []string{"role:ops@3"}) || d.ReasonCode != policy.ReasonRole {
+	if !slices.Equal(d.Roles, []string{"role/ops@3"}) || d.ReasonCode != policy.ReasonRole {
 		t.Fatalf("roles %v reason %s", d.Roles, d.ReasonCode)
 	}
 }
@@ -75,8 +75,8 @@ func TestExplainAccountReasons(t *testing.T) {
 	for _, c := range []struct {
 		s    *snapshot
 		want string
-	}{{&snapshot{t: t, disabled: true}, policy.ReasonAccountDisabled}, {&snapshot{t: t, gone: true}, policy.ReasonAccountGone}} {
-		d, trace, err := explain(&Policy{Store: c.s}, module.Caller{User: "bob", Roles: []string{"admin"}}, api.OpUserList, policy.PublicRead, policy.Resource{})
+	}{{&snapshot{t: t, disabled: true}, policy.ReasonAccountDisabled}, {&snapshot{t: t, gone: true}, policy.ReasonAccountDeleted}} {
+		d, trace, err := explain(&Policy{Store: c.s}, module.Caller{User: "bob", Roles: []string{"admin"}}, api.OpHostUserList, policy.RoleRead, policy.Resource{})
 		if err != nil || d.Allow || d.ReasonCode != c.want || d.Revision != 7 || len(trace) != 1 {
 			t.Errorf("want %s: %+v %v %v", c.want, d, trace, err)
 		}
@@ -102,8 +102,8 @@ func TestInternalPrincipal(t *testing.T) {
 	}
 	for principal, want := range own {
 		in := module.InternalCaller(principal)
-		d, _, err := explain(p, in, want.op, policy.LinkOnly, policy.Resource{})
-		if err != nil || !d.Allow || d.ReasonCode != want.code || d.Rule != "internal:"+principal {
+		d, _, err := explain(p, in, want.op, policy.Internal, policy.Resource{})
+		if err != nil || !d.Allow || d.ReasonCode != want.code || d.Rule != "internal/"+principal {
 			t.Fatalf("%s %s: %+v %v", principal, want.op, d, err)
 		}
 		// every other operation, the other principals' included, is denied
@@ -115,7 +115,7 @@ func TestInternalPrincipal(t *testing.T) {
 				t.Errorf("%s ran %s: %+v %v", principal, op, d, err)
 			}
 		}
-		fake := module.Caller{User: principal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
+		fake := module.Caller{User: principal, Roles: []string{policy.RoleAdmin}, Via: "system"}
 		if fake.Internal() != "" {
 			t.Fatal("a caller literal carries an internal principal")
 		}
@@ -123,18 +123,18 @@ func TestInternalPrincipal(t *testing.T) {
 	if s.reads != 0 {
 		t.Fatalf("an internal decision read the store %d times", s.reads)
 	}
-	if d, _, err := explain(p, module.InternalCaller("system:other"), api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+	if d, _, err := explain(p, module.InternalCaller("system:other"), api.OpCertRenew, policy.Internal, policy.Resource{}); err != nil || d.Allow {
 		t.Fatalf("an unknown principal: %+v %v", d, err)
 	}
 	s.gone = true
-	fake := module.Caller{User: module.ReconcilePrincipal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
-	if d, _, err := explain(p, fake, api.OpReconcileCorrect, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+	fake := module.Caller{User: module.ReconcilePrincipal, Roles: []string{policy.RoleAdmin}, Via: "system"}
+	if d, _, err := explain(p, fake, api.OpReconcileCorrect, policy.Internal, policy.Resource{}); err != nil || d.Allow {
 		t.Fatalf("a caller named like the principal: %+v %v", d, err)
 	}
 }
 
 // explain decides like the dispatcher does, with the rule trace.
-func explain(p *Policy, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string, error) {
+func explain(p *Policy, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []policy.Step, error) {
 	d, trace := p.Snapshot(context.Background(), c).Decide(op, class, res)
 	return d, trace, nil
 }

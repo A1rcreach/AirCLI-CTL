@@ -1,8 +1,8 @@
-// Package placement is the daemon's certificate placement: it writes a
-// certificate chain and the private key the daemon keeps sealed to a
+// Package placement is the host agent's certificate placement: it writes a
+// certificate chain and the private key the host agent keeps sealed to a
 // target under one configured root, nothing else. The caller names the
 // target and the material (the chain and a reference to the sealed key);
-// the root, the owner and the modes come from the daemon's configuration.
+// the root, the owner and the modes come from the host agent's configuration.
 // The plaintext key is opened here and written only under the root.
 //
 // Every file is written as <file>.tmp, synced, renamed into place and the
@@ -24,7 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// SealedKeyRef names a private key the daemon keeps sealed: the
+// SealedKeyRef names a private key the host agent keeps sealed: the
 // certificate it belongs to and the sha256 (hex) of its PKIX public key.
 type SealedKeyRef struct {
 	Cert        string
@@ -109,7 +109,7 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	}
 	der, err := p.Creds.Open(ctx, cipher)
 	if err != nil {
-		return Placed{}, fault.New(fault.Unsafe, "the key of certificate %s does not decrypt: %v", m.Key.Cert, err)
+		return Placed{}, fault.New(fault.SafetyCheck, "the key of certificate %s does not decrypt: %v", m.Key.Cert, err)
 	}
 	defer clear(der)
 	if err := matches(der, pub); err != nil {
@@ -119,7 +119,7 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	defer clear(keyPEM)
 	u, err := p.Directory.User(p.User)
 	if err != nil {
-		return Placed{}, fault.New(fault.Unsafe, "placement account %s: %v", p.User, err)
+		return Placed{}, fault.New(fault.SafetyCheck, "placement account %s: %v", p.User, err)
 	}
 	uid, gid := int(u.UID), int(u.GID)
 	if err := p.root(uid, gid); err != nil {

@@ -73,7 +73,7 @@ func (in *Installer) layout() layout.Layout { return layout.Layout{Root: in.Conf
 
 func (in *Installer) unitPath(u string) string { return path.Join(in.Config.UnitDir, u) }
 
-// MasterKeyFile is where the daemon seals the CTL service's master key.
+// MasterKeyFile is where the host agent seals the control service's master key.
 func MasterKeyFile(cfg Config) string {
 	return layout.Layout{Root: cfg.Root}.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey)
 }
@@ -88,8 +88,8 @@ func MasterKeyDropIn(cfg Config) string {
 }
 
 // MasterKeyPlan is the plan that seals a fresh master key (key: a
-// one-time idempotency key); the daemon draws the key itself, so its
-// value never leaves the daemon.
+// one-time idempotency key); the host agent draws the key itself, so its
+// value never leaves the host agent.
 func MasterKeyPlan(key string) api.Plan {
 	payload, _ := json.Marshal(api.CredSeal{Generate: &api.CredGenerate{Bytes: api.CTLMasterKeySize}})
 	return api.Plan{RequestID: key, Key: key, Subject: api.CTLMasterKey,
@@ -381,7 +381,7 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 		return nil, err
 	}
 	// the gateway sockets stop only when the snapshot has no unit file
-	// for them: a running CTL service holds their listeners, which a
+	// for them: a running control service holds their listeners, which a
 	// socket unit started again could not bind
 	stop := []string{ServiceUnit, SocketUnit}
 	for _, u := range in.gatewayUnits() {
@@ -441,10 +441,10 @@ func snapshotHas(m *port.Manifest, f string) bool {
 }
 
 // socketGroup is the group owning api.sock: the actual primary group of
-// the CTL service's account (looked up by its gid) when the web section
+// the control service's account (looked up by its gid) when the web section
 // is present, else root (only root may connect). A missing account or
 // primary group fails the install: the socket would otherwise lock the
-// CTL service out.
+// control service out.
 func (in *Installer) socketGroup() (string, error) {
 	if in.Config.Web == nil {
 		return "root", nil
@@ -452,7 +452,7 @@ func (in *Installer) socketGroup() (string, error) {
 	name := in.Config.Web.DelegateUser
 	u, err := in.Directory.User(name)
 	if err != nil {
-		return "", fmt.Errorf("web.delegate_user %q: the CTL service account does not exist (create it before installing): %w", name, err)
+		return "", fmt.Errorf("web.delegate_user %q: the control service account does not exist (create it before installing): %w", name, err)
 	}
 	groups, err := in.Directory.Groups()
 	if err != nil {

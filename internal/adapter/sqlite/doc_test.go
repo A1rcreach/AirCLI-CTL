@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The daemon DDL block of docs/spec/schema.md is the schema this
+// The host agent DDL block of docs/spec/schema.md is the schema this
 // adapter creates. Regenerate it with:
 // AIRCTL_WRITE_DOC=1 go test ./internal/adapter/sqlite -run TestSchemaDocMatchesDDL
 func TestSchemaDocMatchesDDL(t *testing.T) {

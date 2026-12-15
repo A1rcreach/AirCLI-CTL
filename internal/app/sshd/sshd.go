@@ -1,6 +1,6 @@
-// Package sshd is the daemon's sshd machine module: the link-only read
+// Package sshd is the host agent's sshd machine module: the internal read
 // state.sshd (what airctl's drop-in holds and what sshd runs with) and
-// the intent sshd.fragment.apply, which installs a drop-in the CTL
+// the intent sshd.fragment.apply, which installs a drop-in the control
 // service rendered after checking it against the safety floor, runs
 // sshd -t and reloads ssh; a failure or a crash restores the old drop-in.
 package sshd
@@ -38,7 +38,7 @@ type Module struct {
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpStateSshd, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
+		{Op: api.OpStateSshd, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
 	}
 }
 

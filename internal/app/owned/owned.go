@@ -1,8 +1,8 @@
-// Package owned keeps the ledger of machine objects the daemon wrote
+// Package owned keeps the ledger of machine objects the host agent wrote
 // (the owned table): plan.apply commits what it wrote in the operation's
 // own transaction, and a background pass compares each object with the
 // machine and records drift. It never decides whether drift is corrected:
-// the CTL service reads the ledger (state.owned) and decides (T-06).
+// the control service reads the ledger (state.owned) and decides (T-06).
 package owned
 
 import (
@@ -21,7 +21,7 @@ import (
 )
 
 var Contract = module.Contract{Module: "owned", Owns: []string{"OwnedRepo"},
-	Provides: []module.Name{"owned.ledger"}, Emits: []string{"owned"}}
+	Provides: []module.Name{"owned.ledger"}, Emits: []string{"managed_file"}}
 
 // MaxContent bounds what a pass reads of one object.
 const MaxContent = 1 << 20
@@ -35,7 +35,7 @@ type Module struct {
 
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpStateOwned, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
+		{Op: api.OpStateOwned, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
 	}
 }
 
@@ -73,7 +73,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 }
 
 // Scan compares every owned file with the machine and records the drift
-// that changed, publishing owned.drifted for each. Objects that are not
+// that changed, publishing managed_file.drifted for each. Objects that are not
 // files (host users, groups) are left to their own kinds' passes.
 func (m *Module) Scan(ctx context.Context) error {
 	var objs []machine.Owned
@@ -102,14 +102,14 @@ func (m *Module) Scan(ctx context.Context) error {
 			return err
 		}
 		if m.Env.Events != nil {
-			m.Env.Events.Publish(ctx, api.EventOwnedDrift, o.Path, string(d))
+			m.Env.Events.Publish(ctx, api.EventManagedFileDrifted, o.Path, string(d))
 		}
 	}
 	return nil
 }
 
 // Run scans every interval until ctx ends.
-// ScanEvery is the period of the drift scan (the CTL service's fallback
+// ScanEvery is the period of the drift scan (the control service's fallback
 // reconcile pass runs at the same rhythm by default).
 const ScanEvery = 10 * time.Minute
 

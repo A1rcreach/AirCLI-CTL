@@ -1,13 +1,13 @@
-// Package cert is the CTL service's certificate module. Site
+// Package cert is the control service's certificate module. Site
 // certificates (site.go): their public records in ctl.db (certs), the
-// keys only in the daemon (refactor-plan D-13). It also manages the
+// keys only in the host agent (refactor-plan D-13). It also manages the
 // remote CLI certificates of the mutual TLS remote CLI entry: a remote
-// host makes its own key and certificate request (airctl cert remote
-// request), an administrator has the daemon's link CA sign it or revoke
+// host makes its own key and certificate request (airctl cert remote-cli
+// request), an administrator has the host agent's link CA sign it or revoke
 // it. Signing and revocation are plans (linkca.issue, linkca.revoke) with
-// the CTL service's audit and the daemon's journal; the record itself is
-// the link CA's (the daemon's), never ctl.db, and no private key ever
-// reaches the CTL service.
+// the control service's audit and the host agent's journal; the record itself is
+// the link CA's (the host agent's), never ctl.db, and no private key ever
+// reaches the control service.
 package cert
 
 import (
@@ -26,7 +26,7 @@ import (
 // Machine reads the link CA's certificates.
 type Machine interface {
 	LinkCerts(ctx context.Context) (api.LinkCertsResult, error)
-	// CertKeygen has the daemon make an ACME order's key (kept there in
+	// CertKeygen has the host agent make an ACME order's key (kept there in
 	// memory) and returns its PEM certificate request.
 	CertKeygen(ctx context.Context, name string, domains []string) (api.CertKeygenResult, error)
 }
@@ -92,21 +92,24 @@ type Module struct {
 // Name is the module name.
 func (m *Module) Name() string { return "cert" }
 
+// certName loads the site certificate a NameParams names.
+var certName = module.Named(policy.Cert, func(p *api.NameParams) string { return p.Name })
+
 // Ops is the module's operation table: administrators only. Revoking
 // cuts a remote host off or replaces the CTL link's certificate:
-// hold-confirmed.
+// critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpCertLinkList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkList},
-		{Op: api.OpCertLinkRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRevoke},
-		{Op: api.OpCertRemoteList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteList},
-		{Op: api.OpCertRemoteIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.remoteIssue},
-		{Op: api.OpCertRemoteRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.remoteRevoke},
-		{Op: api.OpCertList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteList},
-		{Op: api.OpCertShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteShow},
-		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
-		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteACME},
-		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
-		{Op: api.OpCertRenew, Class: policy.LinkOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteRenew},
+		{Op: api.OpCertChannelList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.Kind(policy.ChannelCert), Handler: m.linkList},
+		{Op: api.OpCertChannelRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.ChannelCert, func(p *api.CertLinkRevokeParams) string { return p.Link }), Handler: m.linkRevoke},
+		{Op: api.OpCertRemoteCLIList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.Kind(policy.RemoteCLICert), Handler: m.remoteList},
+		{Op: api.OpCertRemoteCLIIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name }), Handler: m.remoteIssue},
+		{Op: api.OpCertRemoteCLIRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name }), Handler: m.remoteRevoke},
+		{Op: api.OpCertList, Class: policy.RoleRead, Effect: module.Read, Resource: module.Kind(policy.Cert), Handler: m.siteList},
+		{Op: api.OpCertShow, Class: policy.RoleRead, Effect: module.Read, Resource: certName, Handler: m.siteShow},
+		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Cert, func(p *api.CertImportParams) string { return p.Name }), Handler: m.siteImport},
+		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Cert, func(p *api.CertACMEParams) string { return p.Name }), Handler: m.siteACME},
+		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: certName, Handler: m.siteDelete},
+		{Op: api.OpCertRenew, Class: policy.Internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: certName, Handler: m.siteRenew},
 	}
 }

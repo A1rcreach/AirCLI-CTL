@@ -27,7 +27,7 @@ func mapErr(err error) error {
 	case dbusx.Denied:
 		return fault.New(fault.Denied, "%s", ue.Msg)
 	}
-	return fault.New(fault.Unit, "%s", ue.Msg)
+	return fault.New(fault.ServiceFailed, "%s", ue.Msg)
 }
 
 // Manager is spi.Units over a systemd bus connection. When the bus
@@ -80,7 +80,7 @@ func (m *Manager) live(ctx context.Context) (*dbusx.Conn, error) {
 		return err
 	})
 	if err != nil {
-		return nil, fault.New(fault.Unit, "reconnect to systemd: %w", err)
+		return nil, fault.New(fault.ServiceFailed, "reconnect to systemd: %w", err)
 	}
 	return m.c, nil
 }

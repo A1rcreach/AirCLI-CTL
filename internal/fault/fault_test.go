@@ -16,14 +16,14 @@ func TestKinds(t *testing.T) {
 		t.Error("kind lost through wrapping")
 	}
 	cause := errors.New("disk")
-	c := New(Exec, "run: %w", cause)
-	if !errors.Is(c, cause) || KindOf(c) != Exec {
+	c := New(CommandFailed, "run: %w", cause)
+	if !errors.Is(c, cause) || KindOf(c) != CommandFailed {
 		t.Error("cause or kind lost")
 	}
 	if KindOf(errors.New("plain")) != "" {
 		t.Error("plain error has a kind")
 	}
-	if KindOf(fmt.Errorf("x: %w", Unsafe)) != Unsafe {
+	if KindOf(fmt.Errorf("x: %w", SafetyCheck)) != SafetyCheck {
 		t.Error("bare kind")
 	}
 }

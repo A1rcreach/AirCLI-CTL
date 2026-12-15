@@ -1,4 +1,4 @@
-// Package registry is the read side of the daemon's service
+// Package registry is the read side of the host agent's service
 // registrations (written by the service.register / service.forget plan
 // steps, app/plan): the monitor, the observer and the unit watcher read
 // the machine facts of services from it.
@@ -50,7 +50,7 @@ func (r *Registry) Get(ctx context.Context, name string) (machine.Service, error
 	return s, err
 }
 
-// Resource names a service as an access target; the CTL service decides
+// Resource names a service as an access target; the control service decides
 // on the facts of its own record.
 func (r *Registry) Resource(_ context.Context, name string) (access.Resource, error) {
 	if err := validate.ServiceName(name); err != nil {

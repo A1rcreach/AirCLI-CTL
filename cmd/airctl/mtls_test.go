@@ -39,7 +39,7 @@ func bundleConfig(t *testing.T, fs *hostfake.Files, file string) *tls.Config {
 }
 
 // A mutual TLS link admits exactly a current client certificate of the
-// daemon's link CA for that link: no certificate, a revoked (rotated)
+// host agent's link CA for that link: no certificate, a revoked (rotated)
 // one, one of another CA or of another link is refused; the CA survives
 // a reopen (its key sealed, opened only by linkca).
 func TestMutualTLSAdmission(t *testing.T) {

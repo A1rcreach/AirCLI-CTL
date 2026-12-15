@@ -118,7 +118,7 @@ func (l *Lifecycle) started(ctx context.Context, b spi.Backend, ref spi.Ref, nam
 		return err
 	}
 	if ph, why := module.Phase(ob); ph != machine.PhaseRunning && ph != machine.PhaseStarting {
-		return fault.New(fault.Unit, "service %s is %s after start %s", name, ph, why)
+		return fault.New(fault.ServiceFailed, "service %s is %s after start %s", name, ph, why)
 	}
 	return nil
 }
@@ -132,7 +132,7 @@ func registered(ctx context.Context, store port.UnitOfWork[port.RegistryRepo], n
 		return err
 	})
 	if err != nil {
-		return r, fault.New(fault.Unsafe, "service %s is not registered; register it in the same plan before %s", name, intent)
+		return r, fault.New(fault.SafetyCheck, "service %s is not registered; register it in the same plan before %s", name, intent)
 	}
 	return r, nil
 }

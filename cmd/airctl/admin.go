@@ -83,10 +83,10 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 	return fn(ctx, in)
 }
 
-// postInstall waits for the daemon and reports health.
+// postInstall waits for the host agent and reports health.
 func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	var c *apiclient.Client
-	// the daemon starts on the first connection; give it about 20 s
+	// the host agent starts on the first connection; give it about 20 s
 	wait := retry.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
 	err := retry.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
 		if c, err = apiclient.Dial(cfg.Socket); err != nil {
@@ -109,10 +109,10 @@ func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	return sealMasterKey(c, out, cfg)
 }
 
-// sealMasterKey has the daemon seal the CTL service's master key once
+// sealMasterKey has the host agent seal the control service's master key once
 // (web section only): a cred.seal generate plan, so the key is drawn and
-// sealed inside the daemon. An existing key is kept (the rows ctl.db
-// sealed under it stay readable); airctl system ctl rekey replaces it.
+// sealed inside the host agent. An existing key is kept (the rows ctl.db
+// sealed under it stay readable); airctl system control rekey replaces it.
 func sealMasterKey(c *apiclient.Client, out io.Writer, cfg install.Config) error {
 	if cfg.Web == nil {
 		return nil

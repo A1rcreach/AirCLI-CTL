@@ -1,7 +1,7 @@
 // Package dispatch is the control plane's single exit for every request:
 // decode strictly, decide authorization once, write the audit intent
 // (refusing the request when it cannot be written), run the handler (or
-// forward the request to the daemon with the grant) and write the audit
+// forward the request to the host agent with the grant) and write the audit
 // result.
 package dispatch
 
@@ -33,7 +33,7 @@ type Authorizer interface {
 	Revision(ctx context.Context) (int64, error)
 }
 
-// Daemon is the link to the daemon for the operations the control plane
+// Daemon is the link to the host agent for the operations the control plane
 // does not own (api/forward.go).
 type Daemon interface {
 	// Describe asks for the class of op and the facts of its target.
@@ -41,13 +41,13 @@ type Daemon interface {
 	// Forward sends the request for caller under grant and passes every
 	// response to send; it returns the last one.
 	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
-	// Classes is the policy class of every operation the daemon defines.
+	// Classes is the policy class of every operation the host agent defines.
 	Classes(ctx context.Context) (map[string]policy.Class, error)
 }
 
 // Services gives the facts of a service from the control plane's own
 // records (control/app/service): a forwarded operation on a service (the
-// daemon names only the service) is decided on them.
+// host agent names only the service) is decided on them.
 type Services interface {
 	Resource(ctx context.Context, name string) (policy.Resource, error)
 }
@@ -68,7 +68,7 @@ type Dispatcher struct {
 	Contract string
 }
 
-// describe asks the daemon for the class and target of a forwarded
+// describe asks the host agent for the class and target of a forwarded
 // operation; a service target gets its facts from the service records.
 func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (policy.Class, policy.Resource, error) {
 	class, res, err := d.Daemon.Describe(ctx, caller, op, raw)
@@ -84,8 +84,8 @@ func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.
 }
 
 // rule is how the web treats op: its confirmation tier (the definition's
-// for the CTL service's operations, the operation table's for the
-// daemon's) and whether the read-only mode refuses it (a write; for a
+// for the control service's operations, the operation table's for the
+// host agent's) and whether the read-only mode refuses it (a write; for a
 // daemon operation, one with a confirmation tier).
 func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 	if def, ok := d.Ops[op]; ok {
@@ -128,7 +128,7 @@ func requestHash(op api.Op, raw json.RawMessage, params any) string {
 // Dispatch handles one request and sends its responses (several for a
 // stream).
 func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool) {
-	intent := audit.Record{Phase: audit.Intent, RequestID: requestID, User: caller.User, Via: caller.Via, Op: string(req.Op)}
+	intent := audit.Record{Phase: audit.Intent, RequestID: requestID, Account: caller.User, Via: caller.Via, Op: string(req.Op)}
 	fail := func(err error) {
 		e := module.APIError(err)
 		send(api.Response{ID: req.ID, Error: e, RequestID: requestID})
@@ -173,12 +173,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
-		intent.Rule, intent.Reason = dec.Rule, dec.Reason
+		intent.Rule, intent.Detail = dec.Rule, dec.Detail
 		intent.ReasonCode, intent.Roles, intent.AuthzRevision = dec.ReasonCode, dec.Roles, dec.Revision
 		intent.Decision = "allow"
 		switch {
 		case !dec.Allow:
-			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Reason)
+			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Detail)
 		// the read-only mode and the confirmation tiers bind requests of
 		// signed-in accounts; an entry's anonymous forms (login, logout,
 		// the OIDC token endpoint) are the user's explicit action already
@@ -188,9 +188,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, tier, confirm)
 		}
 		if decideErr == nil {
-			intent.Reason = dec.Reason
+			intent.Detail = dec.Detail
 			if res.Name != "" {
-				intent.Reason = dec.Reason + " (" + res.Kind + " " + res.Name + ")"
+				intent.Detail = dec.Detail + " (" + res.Kind + " " + res.Name + ")"
 			}
 			grant := module.Grant{Decision: dec, Resource: res}
 			intent.Request = requestHash(req.Op, req.Params, params)
@@ -227,7 +227,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return err
 		}
 		if !dec.Allow {
-			return api.Errorf(api.CodeDenied, "%s: the permission was withdrawn: %s", req.Op, dec.Reason)
+			return api.Errorf(api.CodeDenied, "%s: the permission was withdrawn: %s", req.Op, dec.Detail)
 		}
 		rev = dec.Revision
 		return nil
@@ -323,7 +323,7 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome st
 	if outcome == "" {
 		outcome = "ok"
 	}
-	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, User: intent.User, Via: intent.Via, Op: intent.Op,
+	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, Account: intent.Account, Via: intent.Via, Op: intent.Op,
 		Target: intent.Target, Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
 	if err != nil {
 		// the real reason of a failure the caller is not told (a failed

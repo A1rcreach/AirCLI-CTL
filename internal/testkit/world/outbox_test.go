@@ -27,21 +27,21 @@ func TestOutboxFetchWaits(t *testing.T) {
 	}
 	go func() {
 		time.Sleep(200 * time.Millisecond)
-		w.App.Scheduler.Daemon.Publish(context.Background(), "daemon.test", "outbox", "")
+		w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "outbox", "")
 	}()
 	var got []api.Event
 	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{Since: head, WaitMs: 5000}, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Kind != "daemon.test" || got[0].Seq <= head {
+	if len(got) != 1 || got[0].Kind != "agent.test" || got[0].Seq <= head {
 		t.Fatalf("fetch with wait: %+v", got)
 	}
 }
 
-// events.fetch is link-only: no account reaches it through the CTL service.
+// events.fetch is internal: no account reaches it through the control service.
 func TestOutboxFetchLinkOnly(t *testing.T) {
 	w := New(t)
 	if Code(w.As("alice", api.OpEventsFetch, api.EventsFetchParams{}, nil)) != api.CodeDenied {
-		t.Fatal("an administrator fetched the daemon's outbox through the CTL service")
+		t.Fatal("an administrator fetched the host agent's outbox through the control service")
 	}
 }

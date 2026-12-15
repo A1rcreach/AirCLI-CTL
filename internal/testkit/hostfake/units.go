@@ -95,13 +95,13 @@ func (u *Units) job(verb, unit string, fn func(s *spi.UnitStatus)) (spi.JobResul
 	}
 	if u.FailOnce[verb+" "+unit] {
 		delete(u.FailOnce, verb+" "+unit)
-		return "failed", fault.New(fault.Unit, "%s", verb+" "+unit+": job result failed")
+		return "failed", fault.New(fault.ServiceFailed, "%s", verb+" "+unit+": job result failed")
 	}
 	if verb != "stop" && u.FailOn[unit] {
 		s := u.st(unit)
 		s.ActiveState, s.SubState = "failed", "failed"
 		u.signal(unit, s)
-		return "failed", fault.New(fault.Unit, "%s", verb+" "+unit+": job result failed")
+		return "failed", fault.New(fault.ServiceFailed, "%s", verb+" "+unit+": job result failed")
 	}
 	s := u.st(unit)
 	fn(s)
@@ -246,7 +246,7 @@ func (u *Units) Reload(ctx context.Context, unit string) (spi.JobResult, error) 
 		u.mu.Lock()
 		u.Calls = append(u.Calls, "reload "+unit)
 		u.mu.Unlock()
-		return "", fault.New(fault.Unit, "%s", "reload "+unit+": unit cannot be reloaded")
+		return "", fault.New(fault.ServiceFailed, "%s", "reload "+unit+": unit cannot be reloaded")
 	}
 	return u.job("reload", unit, func(*spi.UnitStatus) {})
 }
@@ -336,7 +336,7 @@ func (u *Units) RunTransient(ctx context.Context, name string, argv []string, en
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, "transient "+name+" "+strings.Join(argv, " "))
 	if strings.Contains(strings.Join(argv, " "), "fail") {
-		return "failed", 100, fault.New(fault.Unit, "%s", "failed")
+		return "failed", 100, fault.New(fault.ServiceFailed, "%s", "failed")
 	}
 	return "done", 0, nil
 }
@@ -348,7 +348,7 @@ func (u *Units) StartTransient(ctx context.Context, name string, s spi.Transient
 	defer u.mu.Unlock()
 	u.Calls = append(u.Calls, "respawn "+name+" "+strings.Join(s.Argv, " "))
 	if strings.Contains(strings.Join(s.Argv, " "), "fail") {
-		return fault.New(fault.Unit, "%s", "failed")
+		return fault.New(fault.ServiceFailed, "%s", "failed")
 	}
 	return nil
 }

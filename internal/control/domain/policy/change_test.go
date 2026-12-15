@@ -10,8 +10,8 @@ import (
 // an addition.
 func TestChangeOpsBySelector(t *testing.T) {
 	web := ServiceSelector{Names: []string{"web"}}
-	have := []Rule{{Ops: []string{"user.list", "group.list"}}, {Ops: []string{"service.restart", "service.stop"}, Selector: web}}
-	want := []Rule{{Ops: []string{"user.list"}}, {Ops: []string{"service.restart"}, Selector: web}, {Ops: []string{"service.stop"}}}
+	have := []Rule{{Ops: []string{"host_user.list", "group.list"}}, {Ops: []string{"service.restart", "service.stop"}, Selector: web}}
+	want := []Rule{{Ops: []string{"host_user.list"}}, {Ops: []string{"service.restart"}, Selector: web}, {Ops: []string{"service.stop"}}}
 	added, removed := Change(have, want)
 	if !reflect.DeepEqual(added, []Rule{{Ops: []string{"service.stop"}, Selector: ServiceSelector{Names: []string{}, Kinds: []string{}}}}) {
 		t.Errorf("added %+v", added)

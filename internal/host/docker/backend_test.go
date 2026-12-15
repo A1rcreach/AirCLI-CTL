@@ -173,7 +173,7 @@ func TestTransportReasons(t *testing.T) {
 	for errno, want := range map[syscall.Errno]string{syscall.EACCES: "permission denied on /run/docker.sock", syscall.ENOENT: "no socket at",
 		syscall.ECONNREFUSED: "nothing listens on"} {
 		err := e.transport(&net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", errno)})
-		if !strings.Contains(err.Error(), want) || !errors.Is(err, fault.Unit) {
+		if !strings.Contains(err.Error(), want) || !errors.Is(err, fault.ServiceFailed) {
 			t.Errorf("%v: %v", errno, err)
 		}
 	}
@@ -261,7 +261,7 @@ func TestAct(t *testing.T) {
 	c, _ := e.ContainerByName("job")
 	c.Status, c.FailStart = "exited", "driver failed programming external connectivity"
 	e.Set(c)
-	if err := b.Act(ctx, ref("job"), spi.ActStart); !errors.Is(err, fault.Unit) || !strings.Contains(err.Error(), "external connectivity") {
+	if err := b.Act(ctx, ref("job"), spi.ActStart); !errors.Is(err, fault.ServiceFailed) || !strings.Contains(err.Error(), "external connectivity") {
 		t.Fatalf("failing start: %v", err)
 	}
 	if err := b.Act(ctx, ref("gone"), spi.ActStart); !errors.Is(err, fault.NotFound) {
@@ -460,7 +460,7 @@ func TestStartStop(t *testing.T) {
 	settle := StartSettle
 	StartSettle.Attempts = 2
 	defer func() { StartSettle = settle }()
-	if err := b.Start(ctx); !errors.Is(err, fault.Unit) || !strings.Contains(err.Error(), "does not answer") {
+	if err := b.Start(ctx); !errors.Is(err, fault.ServiceFailed) || !strings.Contains(err.Error(), "does not answer") {
 		t.Fatalf("engine silent after start: %v", err)
 	}
 	e, err := fakedocker.Serve(b.Socket, world(), fakedocker.Options{})

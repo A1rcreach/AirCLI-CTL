@@ -88,11 +88,11 @@ func TestOwnedScanFindsDrift(t *testing.T) {
 	scan("")
 }
 
-// state.owned is a link-only read: no account reaches it through the CTL
+// state.owned is a internal read: no account reaches it through the control
 // service.
 func TestStateOwnedLinkOnly(t *testing.T) {
 	w := New(t)
 	if Code(w.As("alice", api.OpStateOwned, api.Empty{}, nil)) != api.CodeDenied {
-		t.Fatal("an administrator read state.owned through the CTL service")
+		t.Fatal("an administrator read state.owned through the control service")
 	}
 }

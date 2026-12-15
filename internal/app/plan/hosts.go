@@ -115,7 +115,7 @@ func (h *Hosts) Check(s api.Step) error {
 			return err
 		}
 		if validate.ReservedUsers[p.User] {
-			return fault.New(fault.Unsafe, "user %s is reserved", p.User)
+			return fault.New(fault.SafetyCheck, "user %s is reserved", p.User)
 		}
 		return machine.CheckMemberGroup(s.Target, h.OpsGroup)
 	default:
@@ -191,7 +191,7 @@ func (h *Hosts) ensureUser(ctx context.Context, op *journal.Op, name string, p a
 		return nil
 	}
 	if !machine.LoginUser(account.User(u)) {
-		return fault.New(fault.Unsafe, "user %s (uid %d) is not a login account", name, u.UID)
+		return fault.New(fault.SafetyCheck, "user %s (uid %d) is not a login account", name, u.UID)
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoHostUserShell, hostShell{name, u.Shell})); err != nil {
 		return err
@@ -244,7 +244,7 @@ func (h *Hosts) removeGroup(ctx context.Context, name string) error {
 		return err
 	}
 	if g.GID < 1000 || g.GID >= 60000 {
-		return fault.New(fault.Unsafe, "group %s (gid %d) is a system group", name, g.GID)
+		return fault.New(fault.SafetyCheck, "group %s (gid %d) is a system group", name, g.GID)
 	}
 	users, err := h.Directory.Users()
 	if err != nil {
@@ -264,10 +264,10 @@ func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.
 		return fault.New(fault.NotFound, "user %s does not exist", p.User)
 	}
 	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
-		return fault.New(fault.Unsafe, "user %s (uid %d) is not a login account", p.User, u.UID)
+		return fault.New(fault.SafetyCheck, "user %s (uid %d) is not a login account", p.User, u.UID)
 	}
 	if group == validate.SudoGroup && p.Present && u.Shell != validate.LoginShell {
-		return fault.New(fault.Unsafe, "user %s cannot log in; no sudo", p.User)
+		return fault.New(fault.SafetyCheck, "user %s cannot log in; no sudo", p.User)
 	}
 	if h.isMember(group, p.User) == p.Present {
 		return nil
@@ -292,7 +292,7 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 			return fault.New(fault.NotFound, "user %s does not exist", name)
 		}
 		if !machine.LoginUser(account.User(u)) || u.Shell != validate.LoginShell {
-			return fault.New(fault.Unsafe, "user %s is not a login account; no sudo", name)
+			return fault.New(fault.SafetyCheck, "user %s is not a login account; no sudo", name)
 		}
 	}
 	restore, err := op.BackupFile(h.Sudoers.SudoersPath(name))

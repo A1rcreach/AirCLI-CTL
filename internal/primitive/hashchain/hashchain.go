@@ -1,5 +1,5 @@
 // Package hashchain is the tamper-evident chain both audit logs use (the
-// daemon's exec_log and the CTL service's authorization audit): each
+// host agent's exec_log and the control service's authorization audit): each
 // record's hash is sha256(prev_hash || canonical JSON of the record), the
 // first record's prev_hash is Genesis, and seqs follow without gaps.
 package hashchain

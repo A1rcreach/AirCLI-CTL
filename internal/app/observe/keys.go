@@ -27,7 +27,7 @@ func (m *Module) authKeys(c *module.Call) (any, error) {
 		return nil, fault.New(fault.NotFound, "user %s does not exist", p.User)
 	}
 	if !strings.HasPrefix(u.Home, "/") {
-		return nil, fault.New(fault.Unsafe, "user %s has no absolute home directory", p.User)
+		return nil, fault.New(fault.SafetyCheck, "user %s has no absolute home directory", p.User)
 	}
 	content, _, err := m.Dropped.ReadKeys(c.Ctx, spi.Cred{UID: u.UID, GID: u.GID}, u.Home)
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// CertAuthority is the daemon's link CA as the plans need it
+// CertAuthority is the host agent's link CA as the plans need it
 // (app/linkca).
 type CertAuthority interface {
 	// IssuedPath is the record of issued certificates (the undo restores it).
@@ -44,10 +44,10 @@ type LinkRotator interface {
 //     the certificates before it; linkca.revoke revokes the current one.
 //   - ctl (the CTL link, only when it is configured): linkca.issue takes
 //     no payload, revokes the current certificate and issues the next one
-//     with a fresh key in the same step (cert.link.revoke); linkca.revoke
+//     with a fresh key in the same step (cert.channel.revoke); linkca.revoke
 //     is refused, it would cut the CTL link off.
 //
-// Expect is the serial of the current certificate as the CTL service saw
+// Expect is the serial of the current certificate as the control service saw
 // it ("" none). Every step records its undo (the record file, and for
 // ctl the bundle, as they were) first, so a failed or crashed plan
 // leaves both unchanged. Without a link CA every step is refused.
@@ -84,7 +84,7 @@ func (l *LinkCA) Check(s api.Step) error {
 		case s.Intent != api.IntentLinkCAIssue:
 			return fmt.Errorf("%s: the CTL link's certificate is only revoked by issuing the next one (linkca.issue)", s.Intent)
 		case len(s.Payload) != 0:
-			return fmt.Errorf("linkca.issue: the CTL link takes no payload (the daemon makes the key)")
+			return fmt.Errorf("linkca.issue: the CTL link takes no payload (the host agent makes the key)")
 		}
 		return nil
 	}

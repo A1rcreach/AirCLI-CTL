@@ -9,7 +9,7 @@ import (
 )
 
 // crashFile names the crash point for crash tests; only binaries built
-// with -tags crashtest contain this hook. The CTL service cannot remove
+// with -tags crashtest contain this hook. The control service cannot remove
 // the file (it is root's); the test does.
 const crashFile = "/run/airctl-crashpoint"
 

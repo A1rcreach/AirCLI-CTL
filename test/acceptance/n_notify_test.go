@@ -20,7 +20,7 @@ func TestN_1_InboxCLI(t *testing.T) {
 	ok(t, "adm1", "monitor", "scan")
 	var id int64
 	waitFor(t, "monitor notification", func() bool {
-		l := decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--unread", "--topic", "monitor.unregistered"))
+		l := decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--unread", "--topic", "monitor.external"))
 		for _, n := range l.Notifications {
 			if n.Subject == stray {
 				id = n.ID

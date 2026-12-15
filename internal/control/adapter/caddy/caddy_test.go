@@ -22,7 +22,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		"\ttls airctl-cert ctl\n" +
 		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
 		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
-		// port 80: the ACME challenge prefix alone reaches the CTL service
+		// port 80: the ACME challenge prefix alone reaches the control service
 		"\nhttp://ctl.example.org {\n\tbind fd/3\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
 		"\thandle {\n\t\tredir https://{host}{uri} permanent\n\t}\n}\n"
 	if string(out) != want {
@@ -35,11 +35,11 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	}
 	cfg.Console = gateway.Console{}
 	if _, err := renderSites(cfg); err == nil {
-		t.Error("console route without the CTL service accepted")
+		t.Error("console route without the control service accepted")
 	}
 	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
 	if _, err := renderSites(cfg); err == nil {
-		t.Error("non-loopback CTL service address accepted")
+		t.Error("non-loopback control service address accepted")
 	}
 }
 

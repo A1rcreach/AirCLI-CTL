@@ -44,7 +44,7 @@ func (p *Policy) Revision(ctx context.Context) (int64, error) {
 }
 
 // Snapshot is the authorization data of one caller as one read
-// transaction saw it: every decision taken on it (a whole policy.check
+// transaction saw it: every decision taken on it (a whole access.check
 // batch) is on the same revision.
 type Snapshot struct {
 	internal string // the internal principal (no account read)
@@ -54,7 +54,7 @@ type Snapshot struct {
 	// refused is the decision of every request when the account is gone,
 	// disabled or unreadable
 	refused *policy.Decision
-	trace   []string
+	trace   []policy.Step
 }
 
 // Revision is the authorization revision the snapshot was read at.
@@ -102,20 +102,21 @@ func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	})
 	switch {
 	case errors.Is(err, errDisabled), errors.Is(err, errGone):
-		why, code := "account "+s.User+" "+err.Error(), policy.ReasonAccountDisabled
+		why, code, step := "account "+s.User+" "+err.Error(), policy.ReasonAccountDisabled, "trace.account_disabled"
 		if errors.Is(err, errGone) {
-			code = policy.ReasonAccountGone
+			code, step = policy.ReasonAccountDeleted, "trace.account_deleted"
 		}
-		return Snapshot{revision: rev, refused: &policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: code, Revision: rev}, trace: []string{why}}
+		return Snapshot{revision: rev, refused: &policy.Decision{Rule: "builtin/deny", Detail: why, ReasonCode: code, Revision: rev},
+			trace: []policy.Step{policy.NewStep(step, "account", s.User)}}
 	case err != nil:
-		return Snapshot{refused: &policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable", ReasonCode: policy.ReasonUnreadable},
-			trace: []string{"authorization data unreadable: " + err.Error()}}
+		return Snapshot{refused: &policy.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: policy.ReasonPolicyUnavailable},
+			trace: []policy.Step{policy.NewStep("trace.policy_unavailable")}}
 	}
 	return Snapshot{subject: s, versions: versions, revision: rev}
 }
 
 // Decide decides one request on the snapshot and returns the rule trace.
-func (s Snapshot) Decide(op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string) {
+func (s Snapshot) Decide(op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []policy.Step) {
 	if s.internal != "" {
 		return internal(s.internal, op)
 	}
@@ -147,11 +148,11 @@ var internalOps = map[string]struct {
 
 // internal decides a request of an internal principal: its own operation
 // is allowed, everything else denied; no account or role is read.
-func internal(principal string, op api.Op) (policy.Decision, []string) {
+func internal(principal string, op api.Op) (policy.Decision, []policy.Step) {
 	if a, ok := internalOps[principal]; ok && a.op == op {
 		why := principal + " runs " + string(op)
-		return policy.Decision{Allow: true, Rule: "internal:" + principal, Reason: why, ReasonCode: a.code, Roles: []string{}}, []string{why}
+		return policy.Decision{Allow: true, Rule: "internal/" + principal, Detail: why, ReasonCode: a.code, Roles: []string{}}, []policy.Step{policy.NewStep("trace.internal_allowed", "principal", principal, "op", string(op))}
 	}
 	why := principal + " may not run " + string(op)
-	return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: policy.ReasonInternalOp, Roles: []string{}}, []string{why}
+	return policy.Decision{Rule: "builtin/deny", Detail: why, ReasonCode: policy.ReasonInternalOp, Roles: []string{}}, []policy.Step{policy.NewStep("trace.internal_refused", "principal", principal, "op", string(op))}
 }

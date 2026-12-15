@@ -1,9 +1,9 @@
 // Package machine is how the control plane changes the machine: a
 // business operation renders its change into a plan of machine intents
 // and the Planner sends it over the link under the idempotency key
-// ctl:<request id>. The daemon runs the plan whole; the dispatcher then
-// writes the request's audit result with the daemon's exec_log seq. A
-// CTL service that stopped between its audit intent and that result
+// ctl:<request id>. The host agent runs the plan whole; the dispatcher then
+// writes the request's audit result with the host agent's exec_log seq. A
+// control service that stopped between its audit intent and that result
 // settles the request after a restart through plan.query (Settle).
 //
 // A request that also changes business data writes that change as a
@@ -25,7 +25,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
-// Link sends plans to the daemon and asks after them.
+// Link sends plans to the host agent and asks after them.
 type Link interface {
 	Apply(ctx context.Context, p api.Plan) (api.PlanStatus, error)
 	Query(ctx context.Context, key string) (api.PlanStatus, error)
@@ -101,7 +101,7 @@ func (p *Planner) Query(ctx context.Context, requestID string) (api.PlanStatus, 
 }
 
 // Apply sends steps as the plan of the request c is running and records
-// the daemon's exec_log seq on c for the audit result. A plan the daemon
+// the host agent's exec_log seq on c for the audit result. A plan the host agent
 // did not commit is an error.
 func (p *Planner) Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error) {
 	return p.apply(c, "", subject, revision, steps...)
@@ -144,7 +144,7 @@ type Ledger interface {
 }
 
 // Settle writes the missing audit results of requests whose intent is at
-// or below seq upTo (the head when this CTL service started, so requests
+// or below seq upTo (the head when this control service started, so requests
 // running now are never touched): plan.query under the request's key
 // tells what became of it. A committed plan is an ok result with its
 // exec_log seq; a rolled-back plan, or none at all (the service stopped
@@ -152,7 +152,7 @@ type Ledger interface {
 // AIR-INTERRUPTED, unless the request is a local write that committed
 // in ctl.db (its mark in request_commits, written in the same
 // transaction) and left no pending change: that is an ok result
-// without an exec_log seq. A plan the daemon has not finished
+// without an exec_log seq. A plan the host agent has not finished
 // recovering is left for the next pass. It returns how many requests
 // are still open.
 //
@@ -164,16 +164,16 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 		return 0, err
 	}
 	for _, r := range rs {
-		res := audit.Record{Phase: audit.Result, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Target: r.Target, Request: r.Request}
+		res := audit.Record{Phase: audit.Result, RequestID: r.RequestID, Account: r.Account, Via: r.Via, Op: r.Op, Target: r.Target, Request: r.Request}
 		st, qerr := link.Query(ctx, Key(r.RequestID))
 		switch {
 		case qerr == nil && st.State == "committed":
 			res.Outcome, res.ExecSeq = "ok", st.ExecSeq
 		case qerr == nil && st.State == "rolled_back":
 			res.Outcome, res.Code = "error", string(api.CodeInterrupted)
-			res.Reason = fmt.Sprintf("interrupted: plan rolled back (%s)", st.Error)
+			res.Detail = fmt.Sprintf("interrupted: plan rolled back (%s)", st.Error)
 		case qerr == nil:
-			open++ // the daemon is still recovering the plan
+			open++ // the host agent is still recovering the plan
 			continue
 		case api.AsError(qerr).Code == api.CodeNotFound:
 			local, err := localCommit(ctx, l, pend, r.RequestID)
@@ -182,12 +182,12 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 			}
 			switch {
 			case local.Done && local.Kind == "":
-				res.Outcome, res.Reason = "ok", "settled: committed in the CTL database before the service stopped"
+				res.Outcome, res.Detail = "ok", "settled: committed in the CTL database before the service stopped"
 			case local.Done:
 				res.Outcome, res.Code = "error", string(module.Code(fault.New(fault.Kind(local.Kind), "%s", local.Reason)))
-				res.Reason = "settled: " + local.Reason
+				res.Detail = "settled: " + local.Reason
 			default:
-				res.Outcome, res.Code, res.Reason = "error", string(api.CodeInterrupted), "interrupted: no plan reached the daemon"
+				res.Outcome, res.Code, res.Detail = "error", string(api.CodeInterrupted), "interrupted: no plan reached the host agent"
 			}
 		default:
 			return open + 1, qerr
@@ -202,7 +202,7 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 	return open, nil
 }
 
-// localCommit returns what a request with no plan at the daemon
+// localCommit returns what a request with no plan at the host agent
 // committed in ctl.db: its one write transaction and outcome, unless a
 // pending change waits for a plan that never arrived.
 func localCommit(ctx context.Context, l Ledger, pend Pendings, requestID string) (port.Commit, error) {

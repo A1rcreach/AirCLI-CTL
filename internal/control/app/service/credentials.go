@@ -119,8 +119,8 @@ func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 		return
 	}
 	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliveryFailed, Severity: dn.Warn, Subject: r.Service,
-		Title:    fmt.Sprintf("re-delivering secret %s version %d to service %s failed", r.Secret, r.Version, r.Service),
-		Body:     fmt.Sprintf("%v; the service keeps the previous version and the re-delivery is retried (every %s at the latest)", err, RedeliverEvery),
+		Title:    dn.T(api.NotifyTitle(api.EventServiceRedeliveryFailed), "secret", r.Secret, "version", fmt.Sprint(r.Version), "service", r.Service),
+		Body:     dn.T(api.NotifyBody(api.EventServiceRedeliveryFailed), "error", err.Error(), "every", RedeliverEvery.String()),
 		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version))
 }
 

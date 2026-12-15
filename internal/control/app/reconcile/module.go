@@ -1,6 +1,6 @@
-// Package reconcile is the CTL service's desired-vs-actual use case: it
+// Package reconcile is the control service's desired-vs-actual use case: it
 // compares the service records (Services) with the machine facts the
-// daemon reports (state.service), keeps the drift of the last pass in
+// host agent reports (state.service), keeps the drift of the last pass in
 // ctl.db (reconcile_drift), announces only changed drift, offers admin
 // plans bound to the observed state (reconcile.plan / reconcile.apply)
 // and issues the corrections the auto policy permits as plans of unit
@@ -35,13 +35,13 @@ type Service struct {
 }
 
 // Services reads the service records. The first implementation asks the
-// daemon (service.list/service.show over the link); it moves to ctl.db
+// host agent (service.list/service.show over the link); it moves to ctl.db
 // with the service module.
 type Services interface {
 	Services(ctx context.Context) ([]Service, error)
 }
 
-// Machine reads the machine facts of services (the daemon's state.service).
+// Machine reads the machine facts of services (the host agent's state.service).
 type Machine interface {
 	StateService(ctx context.Context, names []string) (api.StateServiceResult, error)
 }
@@ -97,10 +97,10 @@ func (m *Module) Name() string { return "reconcile" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpReconcilePlan, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
-		{Op: api.OpReconcileStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
-		{Op: api.OpReconcileApply, Class: policy.ServiceOp, Effect: module.Write, Confirm: api.ConfirmClick, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Class: policy.LinkOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: correctResource, Handler: m.autoCorrect},
+		{Op: api.OpReconcilePlan, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
+		{Op: api.OpReconcileStatus, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
+		{Op: api.OpReconcileApply, Class: policy.ServiceOp, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: m.planResource, Handler: m.apply},
+		{Op: api.OpReconcileCorrect, Class: policy.Internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 

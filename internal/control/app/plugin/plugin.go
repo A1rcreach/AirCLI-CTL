@@ -27,9 +27,9 @@ func (*Module) Ops() []module.OpDef { return nil }
 func (*Module) Settings() ds.Set {
 	return ds.Set{Owner: "plugin", Items: []ds.Desc{
 		// high-risk permissions are always shown in full, whatever this says
-		{Key: "plugin.risk_detail", Scope: ds.User, Kind: ds.Enum, Values: []string{"summary", "full"}, Default: `"full"`, Category: ds.Plugins, Order: 10},
+		{Key: "plugin.risk_detail", Scope: ds.Account, Kind: ds.Enum, Values: []string{"summary", "full"}, Default: `"full"`, Category: ds.Plugins, Order: 10},
 		// a pending new permission is always notified, whatever this says
-		{Key: "plugin.notify_events", Scope: ds.User, Kind: ds.List, Values: []string{"installed", "updated", "permission_changed", "globally_disabled"},
+		{Key: "plugin.notify_events", Scope: ds.Account, Kind: ds.List, Values: []string{"installed", "updated", "permission_changed", "globally_disabled"},
 			MaxItems: 4, Default: `["installed","updated","permission_changed","globally_disabled"]`, Category: ds.Plugins, Order: 20},
 		{Key: "plugin.allow_forms", Scope: ds.System, Kind: ds.Bool, Default: "true", Category: ds.Plugins, Order: 10, Security: true, Public: true},
 		{Key: "plugin.allow_popups", Scope: ds.System, Kind: ds.Bool, Default: "true", Category: ds.Plugins, Order: 20, Security: true, Public: true},

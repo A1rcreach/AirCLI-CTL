@@ -24,7 +24,7 @@ func desired(t *testing.T, w *World, user, name string, mut func(*api.DesiredSta
 	w.Must(user, api.OpServiceStatus, api.NameParams{Name: name}, &si)
 	d := *si.Desired
 	mut(&d)
-	return w.As(user, api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: name, Desired: d}, nil)
+	return w.As(user, api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: name, Desired: d}, nil)
 }
 
 func plan(t *testing.T, w *World, user string, names ...string) api.PlanResult {
@@ -86,12 +86,12 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	if r := plan(t, w, "bob"); r.Drifted != 0 {
 		t.Fatalf("after auto: %+v", r)
 	}
-	// the CTL service audits the correction as its own action; its result
-	// with the seq of the daemon audit record of its plan.apply
+	// the control service audits the correction as its own action; its result
+	// with the seq of the host agent audit record of its plan.apply
 	audit := w.AuthzAudit("alice", api.AuditQuery{Limit: 200})
 	found := false
 	for _, a := range audit {
-		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.User == module.ReconcilePrincipal && a.Via == "internal" {
+		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.Account == module.ReconcilePrincipal && a.Via == "system" {
 			found = true
 		}
 	}
@@ -135,7 +135,7 @@ func TestReconcileAutoRateLimited(t *testing.T) {
 	w.Must("bob", api.OpSystemEvents, api.EventsParams{Limit: 1000}, &evs)
 	n := 0
 	for _, e := range evs {
-		if e.Kind == "reconcile.suppressed" {
+		if e.Kind == "service.correction_suppressed" {
 			n++
 		}
 	}
@@ -265,7 +265,7 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "apply" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.As("bob", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob on privileged: %v", err)
 	}
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}, Ref: sdRef("ext.service"), Ports: []int{9000}}, nil)
@@ -308,12 +308,12 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		w.Pass(ctx)
 	}
-	if n := countEvents(t, w, "reconcile.drift", "web"); n != 1 {
+	if n := countEvents(t, w, "service.drifted", "web"); n != 1 {
 		t.Fatalf("drift events %d after 100 unchanged passes", n)
 	}
 	w.Restart()
 	w.Pass(ctx)
-	if n := countEvents(t, w, "reconcile.drift", "web"); n != 1 {
+	if n := countEvents(t, w, "service.drifted", "web"); n != 1 {
 		t.Fatalf("drift events %d after restart", n)
 	}
 	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{Services: []string{"web"}}, &st)
@@ -323,7 +323,7 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 	_, _ = w.Units.Start(ctx, "web.service")
 	w.Pass(ctx)
 	w.Pass(ctx)
-	if n := countEvents(t, w, "reconcile.converged", "web"); n != 1 {
+	if n := countEvents(t, w, "service.converged", "web"); n != 1 {
 		t.Fatalf("converged events %d", n)
 	}
 	if err := w.As("bob", api.OpReconcileStatus, api.ReconcilePlanParams{Services: []string{"nope"}}, nil); Code(err) != api.CodeNotFound {

@@ -7,9 +7,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// Peers resolves the daemon's callers (refactor-plan T-08): uid 0 is
-// local root, the CTL service's uid (its unix connection, or the TCP
-// link admitted by its client certificate) is the CTL service; nobody
+// Peers resolves the host agent's callers (refactor-plan T-08): uid 0 is
+// local root, the control service's uid (its unix connection, or the TCP
+// link admitted by its client certificate) is the control service; nobody
 // else.
 type Peers struct {
 	CTLUID  uint32
@@ -24,5 +24,5 @@ func (p Peers) Resolve(_ context.Context, peer access.Peer) (access.Subject, err
 	case p.CTLUser != "" && peer.UID == p.CTLUID:
 		return access.Subject{UID: peer.UID, PID: peer.PID, User: access.CTLService, Host: p.CTLUser}, nil
 	}
-	return access.Subject{UID: peer.UID, PID: peer.PID}, fault.New(fault.Denied, "uid %d is neither root nor the CTL service", peer.UID)
+	return access.Subject{UID: peer.UID, PID: peer.PID}, fault.New(fault.Denied, "uid %d is neither root nor the control service", peer.UID)
 }

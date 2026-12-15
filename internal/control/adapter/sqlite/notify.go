@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -13,10 +14,19 @@ const notCols = `n.id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kin
 
 func scanNotification(sc interface{ Scan(...any) error }, extra ...any) (notify.Notification, error) {
 	var n notify.Notification
-	var sev, kind string
-	err := sc.Scan(append([]any{&n.ID, &n.Topic, &sev, &n.Subject, &n.Title, &n.Body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
+	var sev, kind, title, body string
+	err := sc.Scan(append([]any{&n.ID, &n.Topic, &sev, &n.Subject, &title, &body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
 	n.Severity, n.Audience.Kind = notify.Severity(sev), notify.AudienceKind(kind)
+	if err == nil {
+		err = errors.Join(json.Unmarshal([]byte(title), &n.Title), json.Unmarshal([]byte(body), &n.Body))
+	}
 	return n, err
+}
+
+// textJSON is a title or body as stored (its JSON).
+func textJSON(t notify.Text) string {
+	b, _ := json.Marshal(t)
+	return string(b)
 }
 
 func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, bool, error) {
@@ -47,7 +57,7 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 			cur.Severity, cur.Title, cur.Body, cur.Subject = n.Severity, n.Title, n.Body, n.Subject
 			cur.EventKey = n.EventKey
 			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=?, resolved_at=0 WHERE id=?`,
-				cur.Count, cur.LastAt, string(cur.Severity), cur.Title, cur.Body, cur.Subject, cur.ID); err != nil {
+				cur.Count, cur.LastAt, string(cur.Severity), textJSON(cur.Title), textJSON(cur.Body), cur.Subject, cur.ID); err != nil {
 				return cur, false, err
 			}
 			_, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=?`, cur.ID)
@@ -59,7 +69,7 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 	}
 	n.Count = 1
 	r, err := t.tx.Exec(`INSERT INTO notifications(topic,severity,subject,title,body,audience_kind,audience,dedupe_key,count,created_at,last_at)
-		VALUES(?,?,?,?,?,?,?,?,1,?,?)`, n.Topic, string(n.Severity), n.Subject, n.Title, n.Body, string(n.Audience.Kind), n.Audience.Value,
+		VALUES(?,?,?,?,?,?,?,?,1,?,?)`, n.Topic, string(n.Severity), n.Subject, textJSON(n.Title), textJSON(n.Body), string(n.Audience.Kind), n.Audience.Value,
 		n.DedupeKey, n.CreatedAt, n.LastAt)
 	if err != nil {
 		return n, false, err
@@ -70,7 +80,7 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 
 // visible is the WHERE fragment of what a reader may see.
 func visible(r port.NotifyReader) (string, []any) {
-	conds := []string{`(n.audience_kind='user' AND n.audience=?)`}
+	conds := []string{`(n.audience_kind='account' AND n.audience=?)`}
 	args := []any{r.User}
 	if len(r.Roles) > 0 {
 		conds = append(conds, `(n.audience_kind='role' AND n.audience IN (?`+strings.Repeat(",?", len(r.Roles)-1)+`))`)
@@ -87,7 +97,7 @@ func visible(r port.NotifyReader) (string, []any) {
 func (t *txn) ListNotifications(r port.NotifyReader, f port.NotifyFilter) ([]port.NotifyView, error) {
 	where, args := visible(r)
 	q := `SELECT ` + notCols + `, COALESCE(rd.read_at,0) FROM notifications n
-		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.user=? WHERE ` + where
+		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.account=? WHERE ` + where
 	args = append([]any{r.User}, args...)
 	if f.UnreadOnly {
 		q += ` AND rd.read_at IS NULL`
@@ -128,7 +138,7 @@ func (t *txn) CountNotifications(r port.NotifyReader) (int64, int64, error) {
 	where, args := visible(r)
 	var total, unread int64
 	err := t.tx.QueryRow(`SELECT COUNT(*), COALESCE(SUM(CASE WHEN rd.read_at IS NULL THEN 1 ELSE 0 END),0) FROM notifications n
-		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.user=? WHERE `+where, append([]any{r.User}, args...)...).Scan(&total, &unread)
+		LEFT JOIN notification_reads rd ON rd.notification_id=n.id AND rd.account=? WHERE `+where, append([]any{r.User}, args...)...).Scan(&total, &unread)
 	return total, unread, err
 }
 
@@ -167,7 +177,7 @@ func (t *txn) MarkRead(r port.NotifyReader, ids []int64, at int64) (int64, error
 	}
 	var n int64
 	for _, id := range ok {
-		k, err := t.exec(`INSERT INTO notification_reads(notification_id,user,read_at) VALUES(?,?,?) ON CONFLICT DO NOTHING`, id, r.User, at)
+		k, err := t.exec(`INSERT INTO notification_reads(notification_id,account,read_at) VALUES(?,?,?) ON CONFLICT DO NOTHING`, id, r.User, at)
 		if err != nil {
 			return n, err
 		}
@@ -183,7 +193,7 @@ func (t *txn) MarkUnread(r port.NotifyReader, ids []int64) (int64, error) {
 	}
 	var n int64
 	for _, id := range ok {
-		k, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=? AND user=?`, id, r.User)
+		k, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=? AND account=?`, id, r.User)
 		if err != nil {
 			return n, err
 		}
@@ -194,9 +204,9 @@ func (t *txn) MarkUnread(r port.NotifyReader, ids []int64) (int64, error) {
 
 func (t *txn) MarkAllRead(r port.NotifyReader, at int64) (int64, error) {
 	where, args := visible(r)
-	return t.exec(`INSERT INTO notification_reads(notification_id,user,read_at)
+	return t.exec(`INSERT INTO notification_reads(notification_id,account,read_at)
 		SELECT n.id, ?, ? FROM notifications n WHERE `+where+` AND NOT EXISTS
-		(SELECT 1 FROM notification_reads rd WHERE rd.notification_id=n.id AND rd.user=?)`,
+		(SELECT 1 FROM notification_reads rd WHERE rd.notification_id=n.id AND rd.account=?)`,
 		append(append([]any{r.User, at}, args...), r.User)...)
 }
 

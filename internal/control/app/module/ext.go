@@ -13,7 +13,7 @@ import (
 func ExtResult(d api.ExtDescriptor, a api.ExtAnswer) (any, error) {
 	v := reflect.New(d.Result)
 	if err := json.Unmarshal(a.Result, v.Interface()); err != nil {
-		return nil, fault.New(fault.Unit, "%s: unreadable answer: %v", d.Op(), err)
+		return nil, fault.New(fault.ServiceFailed, "%s: unreadable answer: %v", d.Op(), err)
 	}
 	return v.Elem().Interface(), nil
 }

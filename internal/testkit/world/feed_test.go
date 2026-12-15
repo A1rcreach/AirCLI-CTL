@@ -40,7 +40,7 @@ var replayFixtures = map[string]struct {
 	},
 	// a replayed scan report writes the same findings (same scan time) and
 	// notifies nothing again (keyed by the event and the finding)
-	"fs.scanned": {
+	"monitor.scanned": {
 		publish: func(w *World) {
 			_ = w.Files.WriteFile(Root+"/replay-stray.txt", []byte("x"), 0o644, 0, 0)
 			var r api.MonitorScanInfo
@@ -65,7 +65,7 @@ var replayFixtures = map[string]struct {
 	},
 	"notify.drafted": {
 		publish: func(w *World) {
-			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warn", "title": "replayed draft",
+			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warning", "title": map[string]string{"key": "notify.replay.title"},
 				"audience": map[string]string{"kind": "admins"}, "dedupe_key": "replay:1"})
 			w.App.Scheduler.Events.Publish(context.Background(), "notify.drafted", "replay", string(d))
 		},
@@ -76,9 +76,9 @@ var replayFixtures = map[string]struct {
 			return string(b)
 		},
 	},
-	"user.deleted": {
+	"host_user.deleted": {
 		publish: func(w *World) {
-			w.App.Scheduler.Events.Publish(context.Background(), "user.deleted", "bob", "")
+			w.App.Scheduler.Events.Publish(context.Background(), "host_user.deleted", "bob", "")
 		},
 		snapshot: func(t *testing.T, w *World) string {
 			var out string
@@ -138,7 +138,7 @@ func TestFeedHandlersIdempotent(t *testing.T) {
 		_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
 			es, err := tx.ListEvents(0, 100000)
 			for _, e := range es {
-				if e.Source == "daemon" && e.Kind == kind {
+				if e.Source == "agent" && e.Kind == kind {
 					ev = api.Event{Seq: e.SourceSeq, TS: e.TS, Kind: e.Kind, Subject: e.Subject, Data: e.Data}
 				}
 			}
@@ -157,27 +157,27 @@ func TestFeedHandlersIdempotent(t *testing.T) {
 	}
 }
 
-// The daemon drops the events the CTL service saved (events.ack).
+// The host agent drops the events the control service saved (events.ack).
 func TestOutboxAckPrunes(t *testing.T) {
 	w := New(t)
-	w.App.Scheduler.Daemon.Publish(context.Background(), "daemon.test", "ack", "")
+	w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "ack", "")
 	w.Sync()
 	var left []api.Event
 	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{}, &left); err != nil {
 		t.Fatal(err)
 	}
 	if len(left) != 0 {
-		t.Fatalf("the daemon kept %d saved events", len(left))
+		t.Fatalf("the host agent kept %d saved events", len(left))
 	}
 	// sequences are never reused after a prune (AUTOINCREMENT): a reused
-	// sequence would sit at or below the CTL service's cursor and be lost
+	// sequence would sit at or below the control service's cursor and be lost
 	var cur int64
 	_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) (err error) { cur, err = tx.Cursor(feed.Stream); return })
-	w.App.Scheduler.Daemon.Publish(context.Background(), "daemon.test", "ack", "again")
+	w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "ack", "again")
 	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{Since: cur}, &left); err != nil || len(left) != 1 || left[0].Seq <= cur {
 		t.Fatalf("event after a prune: %+v (cursor %d, %v)", left, cur, err)
 	}
 	if Code(w.As("alice", api.OpEventsAck, api.EventsAckParams{Through: 1 << 40}, nil)) != api.CodeDenied {
-		t.Fatal("an administrator acked the daemon's outbox through the CTL service")
+		t.Fatal("an administrator acked the host agent's outbox through the control service")
 	}
 }

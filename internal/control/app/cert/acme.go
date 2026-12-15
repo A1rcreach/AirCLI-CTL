@@ -18,7 +18,7 @@ import (
 )
 
 // ACME is how the module orders certificates: the client, the directory
-// and contact from the CTL service's configuration (acme), the master
+// and contact from the control service's configuration (acme), the master
 // key that seals the account key, and the challenge answers it serves.
 type ACME struct {
 	Client     port.ACME
@@ -29,7 +29,7 @@ type ACME struct {
 }
 
 // Challenges are the HTTP-01 key authorizations of the orders in
-// progress, by token: the CTL service answers
+// progress, by token: the control service answers
 // /.well-known/acme-challenge/<token> from here (no session, nothing
 // else); a token is gone when its order step ends.
 type Challenges struct {
@@ -106,7 +106,7 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 	}
 	kid, err := m.ACME.Client.Register(c.Ctx, dir, k, m.ACME.Contact)
 	if err != nil {
-		return nil, a, false, fault.New(fault.Exec, "%v", err)
+		return nil, a, false, fault.New(fault.CommandFailed, "%v", err)
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(k)
 	if err != nil {
@@ -126,7 +126,7 @@ func (m *Module) siteACME(c *module.Call) (any, error) {
 	return m.order(c, p.Name, p.Domains)
 }
 
-// order orders name's certificate for domains: the daemon makes the key
+// order orders name's certificate for domains: the host agent makes the key
 // (memory only) and the request, the ACME client orders and answers the
 // challenges, and the chain is installed with that key in the request's
 // one plan; the record (and a newly registered account) is its pending
@@ -155,11 +155,11 @@ func (m *Module) order(c *module.Call, name string, domains []string) (any, erro
 	}
 	b, _ := pem.Decode([]byte(kg.CSR))
 	if b == nil || b.Type != "CERTIFICATE REQUEST" {
-		return nil, fault.New(fault.Internal, "the daemon's certificate request is not PEM")
+		return nil, fault.New(fault.Internal, "the host agent's certificate request is not PEM")
 	}
 	chain, err := m.ACME.Client.Issue(c.Ctx, m.ACME.Directory, key, acct.KID, domains, b.Bytes, m.ACME.Challenges)
 	if err != nil {
-		return nil, fault.New(fault.Exec, "%v", err)
+		return nil, fault.New(fault.CommandFailed, "%v", err)
 	}
 	rec, err := parseChain(name, dcert.SourceACME, chain)
 	if err != nil {

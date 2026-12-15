@@ -20,7 +20,7 @@ import (
 )
 
 // G-TLS: an imported self-signed certificate on a site, applied: the
-// CTL service has the daemon place its key and chain under the placement
+// control service has the host agent place its key and chain under the placement
 // root and loads the sites through the admin API; the gateway (fakecaddy, run as
 // the gateway account) reads those files and serves the site over TLS
 // with exactly that certificate (its SHA-256 fingerprint). The site and

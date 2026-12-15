@@ -12,8 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
-// Link opens connections to the daemon and presents the mutual
-// credential of the CTL service (strategy). The daemon verifies it
+// Link opens connections to the host agent and presents the mutual
+// credential of the control service (strategy). The host agent verifies it
 // (daemon.Admission).
 type Link interface {
 	Dial() (*apiclient.Client, error)
@@ -22,8 +22,8 @@ type Link interface {
 	Private() bool
 }
 
-// UnixLink dials api.sock: the kernel vouches for the CTL service
-// account (SO_PEERCRED on the daemon side); nothing else to present.
+// UnixLink dials api.sock: the kernel vouches for the control service
+// account (SO_PEERCRED on the host agent side); nothing else to present.
 type UnixLink struct{ Socket string }
 
 // Dial connects to the socket.
@@ -32,17 +32,17 @@ func (l UnixLink) Dial() (*apiclient.Client, error) { return apiclient.Dial(l.So
 // Private is true: the kernel vouches for both ends.
 func (UnixLink) Private() bool { return true }
 
-// MutualTLSLink dials the daemon over TLS 1.3 with the client bundle the
-// daemon's link CA issued (read again for every connection, so a
+// MutualTLSLink dials the host agent over TLS 1.3 with the client bundle the
+// host agent's link CA issued (read again for every connection, so a
 // rotation or renewal takes effect for the next dial) and verifies the
-// daemon's certificate against the bundle's CA, by its link name.
+// host agent's certificate against the bundle's CA, by its link name.
 type MutualTLSLink struct {
 	Addr   string
 	Bundle string
 }
 
 // Private is false: a plan carrying plaintext travels only over the local
-// unix socket (the daemon refuses it on any TCP peer), whatever the
+// unix socket (the host agent refuses it on any TCP peer), whatever the
 // transport's own encryption.
 func (MutualTLSLink) Private() bool { return false }
 

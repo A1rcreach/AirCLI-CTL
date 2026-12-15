@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// SiteCertName is a site certificate's name: it names the daemon's
+// SiteCertName is a site certificate's name: it names the host agent's
 // directory <state>/certs/<name>/ and the gateway's runtime files.
 var SiteCertName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,26}$`)
 
@@ -48,16 +48,16 @@ type CertKeyImport struct {
 }
 
 // CertInstall is the payload of cert.install: the PEM chain, leaf first,
-// for the staged imported key or, with Handle, for the key the daemon
+// for the staged imported key or, with Handle, for the key the host agent
 // staged for an ACME order (system.cert.keygen's one-time handle).
 type CertInstall struct {
 	Chain  string `json:"chain"`
 	Handle string `json:"handle,omitempty"`
 }
 
-// OpSystemCertKeygen makes the key of an ACME order in the daemon (kept in
+// OpSystemCertKeygen makes the key of an ACME order in the host agent (kept in
 // memory until cert.install) and returns its certificate request; only
-// the CTL service calls it.
+// the control service calls it.
 const OpSystemCertKeygen Op = "system.cert.keygen"
 
 // CertKeygenParams names the certificate and the request's names.
@@ -75,15 +75,15 @@ type CertKeygenResult struct {
 }
 
 // OpSystemCertPlace writes a site certificate's chain and its private
-// key, which the daemon keeps sealed and opens itself, to a target under
-// the daemon's placement root (placement.root): <target>.crt and
+// key, which the host agent keeps sealed and opens itself, to a target under
+// the host agent's placement root (placement.root): <target>.crt and
 // <target>.key, each written as .tmp, synced and renamed into place. The
-// owner (the CTL service's account, web.delegate_user) and the modes
-// (0700 / 0600) are the daemon's, never the caller's. Only the CTL service calls it.
+// owner (the control service's account, web.delegate_user) and the modes
+// (0700 / 0600) are the host agent's, never the caller's. Only the control service calls it.
 const OpSystemCertPlace Op = "system.cert.place"
 
 // OpSystemCertPrune removes every placed file under the placement root
-// whose target is not kept (and every leftover .tmp). Only the CTL
+// whose target is not kept (and every leftover .tmp). Only the control
 // service calls it.
 const OpSystemCertPrune Op = "system.cert.prune"
 
@@ -97,7 +97,7 @@ type CertPlaceParams struct {
 }
 
 // SealedKeyRef names a sealed site key: its certificate and the sha256
-// (hex) of its PKIX public key. The daemon keeps the current key and the
+// (hex) of its PKIX public key. The host agent keeps the current key and the
 // one before it (a renewal's rollback).
 type SealedKeyRef struct {
 	Cert        string `json:"cert"`
@@ -123,17 +123,17 @@ type CertPruneResult struct {
 }
 
 // Site certificate operations (control/app/cert): metadata in ctl.db
-// (certs), keys only in the daemon (cert.key.*, cert.install).
+// (certs), keys only in the host agent (cert.key.*, cert.install).
 const (
 	OpCertImport Op = "cert.import"
 	OpCertList   Op = "cert.list"
 	OpCertShow   Op = "cert.show"
 	OpCertDelete Op = "cert.delete"
-	// OpCertRenew renews an ACME certificate: the CTL service's own
+	// OpCertRenew renews an ACME certificate: the control service's own
 	// background request (principal system:cert-renew), never an account's.
 	OpCertRenew Op = "cert.renew"
 	// OpCertACME orders a certificate from the configured ACME
-	// directory (the key is made and kept by the daemon).
+	// directory (the key is made and kept by the host agent).
 	OpCertACME Op = "cert.acme"
 )
 

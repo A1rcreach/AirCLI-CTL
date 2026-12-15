@@ -1,5 +1,5 @@
 // Package kube is the Kubernetes runtime: Deployments, StatefulSets and
-// DaemonSets of the daemon's cluster are services (adopted, never
+// DaemonSets of the host agent's cluster are services (adopted, never
 // created), through the cluster's REST API with the administrator's
 // kubeconfig (a client certificate or a static token; never client-go,
 // never kubectl, never an exec plugin).
@@ -57,14 +57,14 @@ func (c *client) request(ctx context.Context, method, path, ct string, body []by
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fault.New(fault.Unit, "kubernetes API %s: %v", c.cl.Server.Host, err)
+		return nil, fault.New(fault.ServiceFailed, "kubernetes API %s: %v", c.cl.Server.Host, err)
 	}
 	return res, nil
 }
 
 // call sends a request and reads its JSON answer into out (nil = not
 // read): 404 is fault.NotFound, 409 fault.Conflict, 410 errGone, another
-// failure fault.Unit with the API's message.
+// failure fault.ServiceFailed with the API's message.
 func (c *client) call(ctx context.Context, method, path, ct string, body []byte, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
@@ -75,7 +75,7 @@ func (c *client) call(ctx context.Context, method, path, ct string, body []byte,
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
 	if err != nil {
-		return fault.New(fault.Unit, "kubernetes API: read the answer to %s: %v", path, err)
+		return fault.New(fault.ServiceFailed, "kubernetes API: read the answer to %s: %v", path, err)
 	}
 	if err := status(res.StatusCode, b); err != nil {
 		return err
@@ -84,10 +84,10 @@ func (c *client) call(ctx context.Context, method, path, ct string, body []byte,
 		return nil
 	}
 	if len(b) > maxAnswer {
-		return fault.New(fault.Unit, "kubernetes API: the answer to %s is larger than %d bytes", path, maxAnswer)
+		return fault.New(fault.ServiceFailed, "kubernetes API: the answer to %s is larger than %d bytes", path, maxAnswer)
 	}
 	if err := json.Unmarshal(b, out); err != nil {
-		return fault.New(fault.Unit, "kubernetes API: unreadable answer to %s: %v", path, err)
+		return fault.New(fault.ServiceFailed, "kubernetes API: unreadable answer to %s: %v", path, err)
 	}
 	return nil
 }
@@ -155,9 +155,9 @@ func status(code int, body []byte) error {
 	case http.StatusGone:
 		return errGone
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fault.New(fault.Unit, "kubernetes API refuses airctl's credentials: %d %s", code, msg)
+		return fault.New(fault.ServiceFailed, "kubernetes API refuses airctl's credentials: %d %s", code, msg)
 	}
-	return fault.New(fault.Unit, "kubernetes API: %d %s", code, msg)
+	return fault.New(fault.ServiceFailed, "kubernetes API: %d %s", code, msg)
 }
 
 // meta is the object metadata airctl reads.

@@ -20,10 +20,10 @@ import (
 type Category string
 
 const (
-	Registered   Category = "registered"
-	Unregistered Category = "unregistered"
-	System       Category = "system"  // airctl's own directories (.system, backups)
-	Ignored      Category = "ignored" // the kind directories themselves
+	Service  Category = "service"  // belongs to a service airctl records
+	External Category = "external" // no service covers it
+	System   Category = "system"   // airctl's own directories (.system, backups)
+	Ignored  Category = "ignored"  // the kind directories themselves
 )
 
 // Item is one top-level thing under the root: <root>/<kind>/<name>, or an
@@ -89,19 +89,19 @@ type ExternalDep struct {
 type FindingKind string
 
 const (
-	KindUnregistered  FindingKind = "unregistered"
+	KindExternal      FindingKind = "external"
 	KindExternalDep   FindingKind = "external_dep"
 	KindSymlinkEscape FindingKind = "symlink_escape"
 	KindWorldWritable FindingKind = "world_writable"
 	KindOwnerMismatch FindingKind = "owner_mismatch"
 	KindPathMissing   FindingKind = "path_missing"
-	KindUnitOutside   FindingKind = "unit_outside_registry"
+	KindExternalUnit  FindingKind = "external_unit"
 )
 
 // Severities of findings.
 const (
 	SevInfo = "info"
-	SevWarn = "warn"
+	SevWarn = "warning"
 )
 
 // Finding is one reportable observation; Key deduplicates it over scans.
@@ -147,7 +147,7 @@ func Covering(p string, services []machine.Service, root string) string {
 
 // Classify assigns categories from the registry. Kind directories are
 // Ignored (their children are the items), airctl's own directories System,
-// anything else directly under the root is Unregistered.
+// anything else directly under the root is External.
 func Classify(items []Item, services []machine.Service, root string) []Item {
 	out := make([]Item, 0, len(items))
 	for _, it := range items {
@@ -159,9 +159,9 @@ func Classify(items []Item, services []machine.Service, root string) []Item {
 			it.Category = Ignored
 		default:
 			if s := Covering(it.Path, services, root); s != "" {
-				it.Category, it.Service = Registered, s
+				it.Category, it.Service = Service, s
 			} else {
-				it.Category = Unregistered
+				it.Category = External
 			}
 		}
 		out = append(out, it)
@@ -256,16 +256,16 @@ func EntryFindings(item Item, e Entry) []Finding {
 	return out
 }
 
-// UnregisteredFindings reports every unregistered item.
-func UnregisteredFindings(items []Item) []Finding {
+// ExternalFindings reports every unregistered item.
+func ExternalFindings(items []Item) []Finding {
 	var out []Finding
 	for _, it := range items {
-		if it.Category == Unregistered {
+		if it.Category == External {
 			what := "file"
 			if it.IsDir {
 				what = "directory"
 			}
-			out = append(out, newFinding(KindUnregistered, it.Path, what+" not covered by any service", SevWarn))
+			out = append(out, newFinding(KindExternal, it.Path, what+" not covered by any service", SevWarn))
 		}
 	}
 	return out
@@ -315,7 +315,7 @@ func UnitFindings(units []UnitRef, services []machine.Service, root string) []Fi
 			}
 		}
 		if len(hit) > 0 {
-			out = append(out, newFinding(KindUnitOutside, u.Name, "points into "+strings.Join(hit, ", "), SevWarn))
+			out = append(out, newFinding(KindExternalUnit, u.Name, "points into "+strings.Join(hit, ", "), SevWarn))
 		}
 	}
 	return out
@@ -340,7 +340,7 @@ func ListenerFindings(ls []StrayListener, services []machine.Service, root strin
 	var out []Finding
 	for _, l := range ls {
 		if Covering(l.Path, services, root) == "" {
-			out = append(out, newFinding(KindUnregistered, l.Path, fmt.Sprintf("process listening on port %d", l.Port), SevWarn))
+			out = append(out, newFinding(KindExternal, l.Path, fmt.Sprintf("process listening on port %d", l.Port), SevWarn))
 		}
 	}
 	return out

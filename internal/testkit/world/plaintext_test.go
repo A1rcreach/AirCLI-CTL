@@ -6,12 +6,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// The daemon accepts a plan carrying secret plaintext only on the unix
-// link: on the TCP link (mutual TLS) it refuses it with AIR-UNSAFE before
+// The host agent accepts a plan carrying secret plaintext only on the unix
+// link: on the TCP link (mutual TLS) it refuses it with AIR-SAFETY-CHECK before
 // any step runs, and a plan without plaintext still goes through.
 func TestPlaintextRefusedOverTCPLink(t *testing.T) {
 	w := NewWith(t, Options{TCPLink: true})
-	if err := secretSet(w, "alice", "x", []byte("tcp-value")); Code(err) != api.CodeUnsafe {
+	if err := secretSet(w, "alice", "x", []byte("tcp-value")); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("secret.set over the TCP link: %v", err)
 	}
 	if w.Files.M["/aircreach/.system/state/secrets/x/1.cred"] != nil {

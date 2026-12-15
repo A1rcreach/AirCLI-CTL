@@ -1,6 +1,6 @@
 // Package tlsbundle reads a mutual TLS bundle: PEM with a certificate
 // (a link's client, or the remote CLI entry's server), its private key
-// and the CA certificate (written by the daemon's link CA in one atomic
+// and the CA certificate (written by the host agent's link CA in one atomic
 // write).
 package tlsbundle
 

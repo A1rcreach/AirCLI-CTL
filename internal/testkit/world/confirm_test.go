@@ -13,21 +13,21 @@ import (
 )
 
 // highRisk is the reviewed list of operations a web request must
-// confirm by press-and-hold (api.ConfirmHold): privilege changes,
+// confirm by press-and-hold (api.ConfirmCritical): privilege changes,
 // approvals, sshd and removals. Every other write is click-confirmed.
 var highRisk = []string{
-	"cert.delete", "cert.link.revoke", "cert.remote.revoke", "gateway.apply", "gateway.site.delete",
-	"group.delete", "group.remove_member",
+	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.site.delete",
+	"group.delete", "group.member.remove",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
 	"identity.oidc.client.create", "identity.oidc.client.delete", "identity.oidc.key.rotate", "identity.session.revoke_all",
-	"policy.role.delete", "policy.role.edit", "policy.role.reset", "policy.role.rollback",
+	"access.role.delete", "access.role.edit", "access.role.reset", "access.role.rollback",
 	"runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove",
 	"secret.delete", "secret.prune",
 	"service.adopt", "service.delete", "service.ext.docker.purge", "service.ext.kube.rollout.undo",
-	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",
-	"setting.policy.clear", "setting.policy.set", "setting.system.set",
-	"sshd.set", "sshkey.revoke", "system.ctl.rekey", "system.ctl.restart",
-	"user.delete", "user.sudo.grant", "user.sudo.revoke",
+	"service.run_as.grant", "service.run_as.revoke", "service.sandbox.grant", "service.sandbox.revoke",
+	"setting.lock.clear", "setting.lock.set", "setting.system.set",
+	"sshd.set", "sshkey.revoke", "system.control.rekey", "system.control.restart",
+	"host_user.delete", "host_user.sudo.grant", "host_user.sudo.revoke",
 }
 
 func TestConfirmTable(t *testing.T) {
@@ -37,32 +37,33 @@ func TestConfirmTable(t *testing.T) {
 		if hold {
 			got = append(got, op)
 		}
-		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".approve") || strings.HasPrefix(op, "user.sudo.")) && !hold {
+		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".approve") || strings.HasPrefix(op, "host_user.sudo.")) && !hold {
 			t.Errorf("%s must be hold-confirmed on the web", op)
 		}
 		if write != confirmed {
 			t.Errorf("%s: confirmation does not fit its effect", op)
 		}
 	}
-	// the daemon's operations export their tier in the operation table
-	// (link-only writes, which no account sends, have none); the control
+	// the host agent's operations export their tier in the operation table
+	// (internal writes, which no account sends, have none); the control
 	// plane's declare it in their definitions
 	for op, def := range w.App.Ops {
 		c := api.Ops[op].Confirm
-		check(string(op), c == api.ConfirmHold, def.Effect.Write() && def.Class != access.LinkOnly, c != api.ConfirmNone)
+		check(string(op), c == api.ConfirmCritical, def.Effect.Write() && def.Class != access.Internal, c != api.ConfirmNone)
 	}
 	for op, def := range w.CTL.Dispatcher.Ops {
-		check(string(op), def.Confirm == api.ConfirmHold, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
+		check(string(op), def.Confirm == api.ConfirmCritical, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
 	}
 	sort.Strings(got)
-	if !slices.Equal(got, highRisk) {
-		t.Fatalf("confirmed ops\n got %v\nwant %v", got, highRisk)
+	want := slices.Sorted(slices.Values(highRisk))
+	if !slices.Equal(got, want) {
+		t.Fatalf("confirmed ops\n got %v\nwant %v", got, want)
 	}
 }
 
 // TestReadOnlyWebOnly: the control plane enforces the read-only mode and
 // the confirmation tiers on web requests of signed-in accounts, for its
-// own operations and the daemon's it forwards alike; the CLI is bound by
+// own operations and the host agent's it forwards alike; the CLI is bound by
 // neither. Self-service operations (the caller's own settings and reading state)
 // need no confirmation and stay allowed in the read-only mode.
 func TestReadOnlyWebOnly(t *testing.T) {
@@ -82,13 +83,13 @@ func TestReadOnlyWebOnly(t *testing.T) {
 	if e := call(api.OpMonitorScan, "{}", ""); Code(e) != api.CodeInvalid {
 		t.Fatalf("forwarded web write without confirmation: %+v", e)
 	}
-	if e := call(api.OpMonitorScan, "{}", "click:"+string(api.OpMonitorScan)); e != nil {
+	if e := call(api.OpMonitorScan, "{}", "standard:"+string(api.OpMonitorScan)); e != nil {
 		t.Fatalf("confirmed forwarded web write: %+v", e)
 	}
-	if e := call(api.OpSettingSystemSet, sysSet, "click:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeInvalid {
+	if e := call(api.OpSettingSystemSet, sysSet, "standard:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeInvalid {
 		t.Fatalf("web write with the wrong tier: %+v", e)
 	}
-	if e := call(api.OpSettingSystemSet, sysSet, "hold:"+string(api.OpSettingSystemSet)); e != nil {
+	if e := call(api.OpSettingSystemSet, sysSet, "critical:"+string(api.OpSettingSystemSet)); e != nil {
 		t.Fatalf("confirmed web write: %+v", e)
 	}
 	for _, p := range []struct {
@@ -100,10 +101,10 @@ func TestReadOnlyWebOnly(t *testing.T) {
 		}
 	}
 	w.CTL.Dispatcher.WebReadOnly = true
-	if e := call(api.OpMonitorScan, "{}", "click:"+string(api.OpMonitorScan)); Code(e) != api.CodeDenied {
+	if e := call(api.OpMonitorScan, "{}", "standard:"+string(api.OpMonitorScan)); Code(e) != api.CodeDenied {
 		t.Errorf("forwarded web write in read-only mode: %+v", e)
 	}
-	if e := call(api.OpSettingSystemSet, sysSet, "hold:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeDenied {
+	if e := call(api.OpSettingSystemSet, sysSet, "critical:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeDenied {
 		t.Errorf("web write in read-only mode: %+v", e)
 	}
 	if e := call(api.OpNotifyReadAll, "{}", ""); e != nil {

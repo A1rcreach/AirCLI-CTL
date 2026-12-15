@@ -11,11 +11,11 @@ import (
 func (m *Module) items(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorItemsParams)
 	switch dm.Category(p.Category) {
-	case "", dm.Registered, dm.Unregistered, dm.System:
+	case "", dm.Service, dm.External, dm.System:
 	default:
-		return nil, fault.New(fault.Invalid, "category must be registered, unregistered or system")
+		return nil, fault.New(fault.Invalid, "category must be service, external or system")
 	}
-	res := api.MonitorItemsResult{Registered: []api.MonitorItem{}, Unregistered: []api.MonitorItem{}, System: []api.MonitorItem{}}
+	res := api.MonitorItemsResult{Service: []api.MonitorItem{}, External: []api.MonitorItem{}, System: []api.MonitorItem{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		items, err := tx.ListItems(false)
 		if err != nil {
@@ -28,10 +28,10 @@ func (m *Module) items(c *module.Call) (any, error) {
 			a := api.MonitorItem{Path: it.Path, Kind: it.Kind, Name: it.Name, Category: string(it.Category), Service: it.Service,
 				UID: it.UID, GID: it.GID, Mode: it.Mode, IsDir: it.IsDir, FirstSeen: it.FirstSeen, LastSeen: it.LastSeen}
 			switch it.Category {
-			case dm.Registered:
-				res.Registered = append(res.Registered, a)
-			case dm.Unregistered:
-				res.Unregistered = append(res.Unregistered, a)
+			case dm.Service:
+				res.Service = append(res.Service, a)
+			case dm.External:
+				res.External = append(res.External, a)
 			case dm.System:
 				res.System = append(res.System, a)
 			}

@@ -92,8 +92,8 @@ func TestF_SVC_8_Contract(t *testing.T) {
 	if sh.Stale || sh.Spec.Desired.Enabled == nil || !*sh.Spec.Desired.Enabled {
 		t.Fatalf("show after enable: %+v", sh)
 	}
-	// reconcile.status is what the CTL service's last pass persisted; the
-	// daemon's events for the reinstall and the enable trigger a pass (the
+	// reconcile.status is what the control service's last pass persisted; the
+	// host agent's events for the reinstall and the enable trigger a pass (the
 	// fallback period is minutes, so converging here proves the trigger)
 	var rs api.ReconcileStatusResult
 	for i := 0; i < 50; i++ {
@@ -145,7 +145,7 @@ func TestF_SVC_4_Candidates(t *testing.T) {
 		t.Fatalf("dbus.service: %q (listed %v)", b, ok)
 	}
 	if blocked["airctld.service"] == "" {
-		t.Fatal("the daemon's own unit is adoptable")
+		t.Fatal("the host agent's own unit is adoptable")
 	}
 	deny(t, api.CodeDenied, "bob", "service", "candidates")
 }
@@ -241,19 +241,19 @@ func TestF_SVC_7_Logs(t *testing.T) {
 }
 
 func TestF_USR_1_2_Users(t *testing.T) {
-	deny(t, api.CodeDenied, "alice", "user", "create", "carol", "--yes")
-	ok(t, "adm1", "user", "create", "carol", "--yes")
-	ok(t, "adm1", "user", "create", "robo", "--kind", "bot", "--yes")
+	deny(t, api.CodeDenied, "alice", "host-user", "create", "carol", "--yes")
+	ok(t, "adm1", "host-user", "create", "carol", "--yes")
+	ok(t, "adm1", "host-user", "create", "robo", "--kind", "bot", "--yes")
 	if g := must("id", "-nG", "robo"); !strings.Contains(g, "bots") {
 		t.Fatalf("robo groups %s", g)
 	}
-	ok(t, "adm1", "user", "disable", "carol", "--yes")
+	ok(t, "adm1", "host-user", "disable", "carol", "--yes")
 	if s := must("getent", "passwd", "carol"); !strings.HasSuffix(strings.TrimSpace(s), "nologin") {
 		t.Fatalf("disabled shell: %s", s)
 	}
-	ok(t, "adm1", "user", "enable", "carol", "--yes")
+	ok(t, "adm1", "host-user", "enable", "carol", "--yes")
 	// F-USR-2
-	ok(t, "adm1", "user", "sudo", "grant", "carol", "--yes")
+	ok(t, "adm1", "host-user", "sudo", "grant", "carol", "--yes")
 	if g := must("id", "-nG", "carol"); !strings.Contains(g, "sudo") {
 		t.Fatalf("carol groups %s", g)
 	}
@@ -261,24 +261,24 @@ func TestF_USR_1_2_Users(t *testing.T) {
 		t.Fatal(err)
 	}
 	must("visudo", "-cq")
-	ok(t, "adm1", "user", "sudo", "revoke", "carol", "--yes")
+	ok(t, "adm1", "host-user", "sudo", "revoke", "carol", "--yes")
 	if _, err := os.Stat("/etc/sudoers.d/airctl-carol"); err == nil {
 		t.Fatal("drop-in kept")
 	}
-	ok(t, "adm1", "user", "delete", "carol", "--yes")
+	ok(t, "adm1", "host-user", "delete", "carol", "--yes")
 	if _, err := sh("id", "carol"); err == nil {
 		t.Fatal("carol still exists")
 	}
-	deny(t, api.CodeDenied, "adm1", "user", "delete", "bob", "--yes") // not created by airctl
+	deny(t, api.CodeDenied, "adm1", "host-user", "delete", "bob", "--yes") // not created by airctl
 }
 
 func TestF_GRP_1_Groups(t *testing.T) {
 	ok(t, "adm1", "group", "create", "team", "--yes")
-	ok(t, "adm1", "group", "add-member", "team", "alice", "--yes")
+	ok(t, "adm1", "group", "member", "add", "team", "alice", "--yes")
 	if g := must("getent", "group", "team"); !strings.Contains(g, "alice") {
 		t.Fatal(g)
 	}
-	ok(t, "adm1", "group", "remove-member", "team", "alice", "--yes")
+	ok(t, "adm1", "group", "member", "remove", "team", "alice", "--yes")
 	ok(t, "adm1", "group", "delete", "team", "--yes")
 	if _, err := sh("getent", "group", "team"); err == nil {
 		t.Fatal("group kept")
@@ -286,11 +286,11 @@ func TestF_GRP_1_Groups(t *testing.T) {
 }
 
 func TestF_KEY_1_2_Keys(t *testing.T) {
-	ok(t, "adm1", "user", "create", "kuser", "--yes")
+	ok(t, "adm1", "host-user", "create", "kuser", "--yes")
 	if r := as("kuser", "sshkey", "list", "kuser"); r.Code == 0 || !r.Has(api.CodeDenied) {
 		t.Fatalf("a uid bound to no account: %s", r)
 	}
-	ok(t, "adm1", "identity", "account", "create", "kuser", "--role", "user", "--host", "kuser", "--yes")
+	ok(t, "adm1", "identity", "account", "create", "kuser", "--role", "member", "--host", "kuser", "--yes")
 	ok(t, "adm1", "sshkey", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
 	keys := decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser"))
 	if len(keys) != 1 {
@@ -324,7 +324,7 @@ func TestF_KEY_1_2_Keys(t *testing.T) {
 	if m, o := stat(t, g.PrivatePath); m != 0o600 || o != "root:root" {
 		t.Fatalf("private key %o %s", m, o)
 	}
-	ok(t, "adm1", "sshkey", "cleanup", "kuser", "--yes")
+	ok(t, "adm1", "sshkey", "prune", "kuser", "--yes")
 	if _, err := os.Stat(g.PrivatePath); err == nil {
 		t.Fatal("private key kept after cleanup")
 	}

@@ -6,7 +6,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 )
 
-// Everything the CTL service renders passes the daemon's floor, and the
+// Everything the control service renders passes the host agent's floor, and the
 // floor refuses what is never allow-listed.
 func TestRenderedSshdDropInPassesFloor(t *testing.T) {
 	all := map[string]string{}

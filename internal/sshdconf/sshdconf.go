@@ -1,8 +1,8 @@
 // Package sshdconf is the syntax of airctl's sshd drop-in, shared by both
 // planes: the allow list of managed settings, normalizing a requested
-// setting and rendering the drop-in (the CTL service), and the safety
+// setting and rendering the drop-in (the control service), and the safety
 // floor every rendered drop-in must pass plus the parsers of what the
-// machine has (the daemon). One table, so the two can never disagree.
+// machine has (the host agent). One table, so the two can never disagree.
 package sshdconf
 
 import (

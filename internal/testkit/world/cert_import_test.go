@@ -11,8 +11,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// Site certificates through the CTL service: only an administrator
-// imports; the key reaches the daemon's sealed file and nowhere in
+// Site certificates through the control service: only an administrator
+// imports; the key reaches the host agent's sealed file and nowhere in
 // ctl.db, the record holds the leaf's names and validity; a gateway site
 // may name only a known certificate, and a certificate a site names is
 // not deleted (TestCertPrivateKeyNeverStored's CTL half).
@@ -70,7 +70,7 @@ func TestCertImportListDelete(t *testing.T) {
 	w.Must("alice", api.OpGatewaySiteDelete, api.NameParams{Name: "s1"}, nil)
 	w.Must("alice", api.OpCertDelete, api.NameParams{Name: "site"}, nil)
 	if w.Files.M["/aircreach/.system/state/certs/site"] != nil {
-		t.Fatal("delete left the daemon's files")
+		t.Fatal("delete left the host agent's files")
 	}
 	if err := w.As("bob", api.OpCertShow, api.NameParams{Name: "site"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("show after delete: %v", err)

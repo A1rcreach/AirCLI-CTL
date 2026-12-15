@@ -62,7 +62,7 @@ func TestAuditTargetViaRequestID(t *testing.T) {
 	if got := w.AuthzAudit("alice", api.AuditQuery{Via: "we"}); len(got) != 0 {
 		t.Fatalf("via is not a bare prefix: %+v", got)
 	}
-	// the daemon's execution layer: the forwarded requests name their
+	// the host agent's execution layer: the forwarded requests name their
 	// target, their channel and their delegate
 	ex := w.ExecAudit("alice", api.AuditQuery{Target: "service:web", Limit: api.AuditPageMax})
 	if len(ex) == 0 {
@@ -115,7 +115,7 @@ func TestSessionRevokeAll(t *testing.T) {
 	tok1, b1 := login(t, w, "bob", pw)
 	tok2, _ := login(t, w, "bob", pw)
 	_, a1 := login(t, w, "alice", pw)
-	if d := w.CTL.Dispatcher.Ops[api.OpIdentitySessionRevokeAll]; d.Confirm != api.ConfirmHold {
+	if d := w.CTL.Dispatcher.Ops[api.OpIdentitySessionRevokeAll]; d.Confirm != api.ConfirmCritical {
 		t.Fatalf("confirm %s", d.Confirm)
 	}
 	if e := webCall(w, b1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: "bob"}, nil); e == nil || e.Code != api.CodeDenied {
@@ -129,7 +129,7 @@ func TestSessionRevokeAll(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	for _, tok := range []string{tok1, tok2} {
-		if _, err := w.CTL.Identity.Bearer(context.Background(), tok, "ctl-service", "web"); err == nil {
+		if _, err := w.CTL.Identity.Bearer(context.Background(), tok, "control-service", "web"); err == nil {
 			t.Fatal("a revoked token still signs in")
 		}
 	}
@@ -169,7 +169,7 @@ func TestServiceCreateFromWeb(t *testing.T) {
 	if last.Error == nil || last.Error.Code != api.CodeInvalid {
 		t.Fatalf("created without the confirmation: %+v", last)
 	}
-	if d := w.CTL.Dispatcher.Ops[api.OpServiceCreate]; d.Confirm != api.ConfirmClick {
+	if d := w.CTL.Dispatcher.Ops[api.OpServiceCreate]; d.Confirm != api.ConfirmStandard {
 		t.Fatalf("create confirm %s", d.Confirm)
 	}
 	if e := webCall(w, b, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil); e != nil {
@@ -180,7 +180,7 @@ func TestServiceCreateFromWeb(t *testing.T) {
 	if si.Name != "site" || si.Origin != "managed" || si.Installed || si.ChangedAt == 0 {
 		t.Fatalf("created %+v", si)
 	}
-	if d := w.CTL.Dispatcher.Ops[api.OpServiceAdopt]; d.Confirm != api.ConfirmHold {
+	if d := w.CTL.Dispatcher.Ops[api.OpServiceAdopt]; d.Confirm != api.ConfirmCritical {
 		t.Fatalf("adopt confirm %s", d.Confirm)
 	}
 }

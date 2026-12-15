@@ -90,7 +90,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	p.plans, p.data = append(p.plans, steps), data
 	if p.rollback {
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeExec, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
 	}
 	for _, s := range steps {
 		if s.Expect != p.ma.res.Digest {
@@ -204,7 +204,7 @@ func TestRolledBackWritesNothing(t *testing.T) {
 	}
 }
 
-// The business rules stay in the CTL service: external keys are
+// The business rules stay in the control service: external keys are
 // read-only, the last active key is never disabled or revoked, system
 // accounts are refused.
 func TestKeyRules(t *testing.T) {
@@ -250,7 +250,7 @@ func TestRevokeGoneKeyRecordOnly(t *testing.T) {
 }
 
 // generate's record is completed from the generated public key the
-// daemon reports once the plan committed.
+// host agent reports once the plan committed.
 func TestGenerateRecordsReportedKey(t *testing.T) {
 	m, _, pl, _, st := setup()
 	res, err := call(m, api.OpSSHKeyGenerate, &api.SSHKeyGenerateParams{User: "bob", Name: "deploy"})

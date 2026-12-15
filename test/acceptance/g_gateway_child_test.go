@@ -83,10 +83,10 @@ func TestG_GatewayCrashRestarts(t *testing.T) {
 	}
 }
 
-// G-CTL-RESTART: the CTL service restarts (every in-flight connection
+// G-CTL-RESTART: the control service restarts (every in-flight connection
 // is cut): the gateway child ends with it (KillMode=control-group, its
 // parent-death signal), the public sockets stay bound by systemd, the
-// new CTL service starts generation 1 again from an emptied directory
+// new control service starts generation 1 again from an emptied directory
 // and loads what last passed into it.
 func TestG_GatewayFollowsCTLRestart(t *testing.T) {
 	const host = "gwctl.example.org"
@@ -95,16 +95,16 @@ func TestG_GatewayFollowsCTLRestart(t *testing.T) {
 	before := gatewayRunning(t)
 	restartCTLService()
 	gone(t, before.PID)
-	after := gatewayRunningWhere(t, "generation of the new CTL service", func(st api.GatewayStatusResult) bool { return st.PID != before.PID })
+	after := gatewayRunningWhere(t, "generation of the new control service", func(st api.GatewayStatusResult) bool { return st.PID != before.PID })
 	if after.Generation != 1 {
-		t.Fatalf("the new CTL service runs generation %d", after.Generation)
+		t.Fatalf("the new control service runs generation %d", after.Generation)
 	}
 	if pp := procField(after.PID, "PPid"); pp != strconv.Itoa(int(mainPID(t, ctlServiceUnit))) {
 		t.Fatalf("the new gateway's parent is %s", pp)
 	}
 	for _, u := range []string{"airctl-http.socket", "airctl-https.socket"} {
 		if a, _ := unitState(t, u); a != "active" {
-			t.Fatalf("%s is %s after the CTL service's restart", u, a)
+			t.Fatalf("%s is %s after the control service's restart", u, a)
 		}
 	}
 	gwServesHost(t, host)

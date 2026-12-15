@@ -56,7 +56,7 @@ func TestGatewayApply(t *testing.T) {
 		t.Fatalf("a new generation runs more than its startup configuration:\n%s", start)
 	}
 	w.Gateway.Crash("exited 1")
-	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeUnit {
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeServiceFailed {
 		t.Fatalf("apply without a running generation: %v", err)
 	}
 	w.Gateway.Start()
@@ -91,7 +91,7 @@ func TestGatewayProcessReports(t *testing.T) {
 	w.Must("alice", api.OpNotifyList, api.NotifyListParams{}, &inbox)
 	found := false
 	for _, n := range inbox.Notifications {
-		found = found || strings.Contains(n.Title, "gateway process ended")
+		found = found || n.Title.Key == api.NotifyTitle(api.EventGatewayProcessExited)
 	}
 	if !found {
 		t.Fatalf("no notification of the ended process: %+v", inbox.Notifications)
@@ -139,7 +139,7 @@ func (w *World) placedRefs(t *testing.T) []ctlport.GatewayPlaced {
 	return out
 }
 
-// ctlEvents counts the CTL service's events of kind; none may carry key
+// ctlEvents counts the control service's events of kind; none may carry key
 // material.
 func (w *World) ctlEvents(t *testing.T, kind string) int {
 	t.Helper()

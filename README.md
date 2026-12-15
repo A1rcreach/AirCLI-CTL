@@ -3,7 +3,7 @@
 单台服务器的服务、账户、SSH 密钥、sshd 配置、服务密钥（systemd 加密凭据）管理，加上只读的目录监控与站内通知。一个静态 Go 二进制：
 
 - `airctl …`：瘦客户端。任何本地用户直接运行，不经 sudo；连 `/run/airctl/api.sock`，身份由内核 SO_PEERCRED 给出。
-- `airctl daemon`（airctld）：root 守护进程，由 systemd socket 激活并常驻。全部业务都在这里执行：默认拒绝的授权、操作日志（journal，崩溃可恢复）、防篡改审计链、通过 D-Bus 管理 systemd。
+- `airctl daemon`（airctld）：root 主机代理，由 systemd socket 激活并常驻。全部业务都在这里执行：默认拒绝的授权、操作日志（journal，崩溃可恢复）、防篡改审计链、通过 D-Bus 管理 systemd。
 - `airctl admin install|uninstall|rollback`：本地 root 执行的发布工具。
 - `airctl ui`：以调用者身份在 127.0.0.1 上打开收件箱页面（一次性登录链接）。
 
@@ -16,13 +16,13 @@ sudo airctl admin rollback              # 回到上一个 Go 发布物；首次�
 sudo airctl admin uninstall             # 停用并删除单元与命令链接，数据保留
 ```
 
-`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `/usr/local/lib/airctl/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `/etc/airctl/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等守护进程应答并打印 health。
+`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `/usr/local/lib/airctl/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `/etc/airctl/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等主机代理应答并打印 health。
 
 没有任何 airctl 相关的 sudoers 规则；不导入 Python 版数据（部署时手动迁移：`docs/operations/manual-migration.md`）。
 
 ## 常用命令
 
-完整命令树见 `docs/spec/cli.md`。写命令需要 `--yes` 或交互确认；`--json` 输出原始 API 结果。退出码：0 成功、1 失败、2 参数错误、3 拒绝、4 不存在、5 冲突、6 守护进程不可用。
+完整命令树见 `docs/spec/cli.md`。写命令需要 `--yes` 或交互确认；`--json` 输出原始 API 结果。退出码：0 成功、1 失败、2 参数错误、3 拒绝、4 不存在、5 冲突、6 主机代理不可用。
 
 ```sh
 airctl identity whoami

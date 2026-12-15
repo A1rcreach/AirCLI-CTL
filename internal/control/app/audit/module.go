@@ -11,9 +11,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// Module answers queries over the authorization audit: the CTL
-// service's chain of decisions (audit.authz.*). The daemon's execution
-// audit is the daemon's own (audit.exec.*).
+// Module answers queries over the authorization audit: the control
+// service's chain of decisions (audit.authz.*). The host agent's execution
+// audit is the host agent's own (audit.exec.*).
 type Module struct {
 	Log *Log
 }
@@ -60,8 +60,8 @@ func (l *Log) Query(ctx context.Context, q api.AuditQuery) ([]audit.Record, stri
 }
 
 func decisionRecord(r audit.Record) api.DecisionRecord {
-	return api.DecisionRecord{Seq: r.Seq, TS: r.TS, Phase: r.Phase, RequestID: r.RequestID, User: r.User, Via: r.Via, Op: r.Op, Target: r.Target,
-		Request: r.Request, Decision: r.Decision, Rule: r.Rule, Reason: r.Reason, ReasonCode: r.ReasonCode, Roles: r.Roles, AuthzRevision: r.AuthzRevision, Outcome: r.Outcome, Code: r.Code,
+	return api.DecisionRecord{Seq: r.Seq, TS: r.TS, Phase: r.Phase, RequestID: r.RequestID, Account: r.Account, Via: r.Via, Op: r.Op, Target: r.Target,
+		Request: r.Request, Decision: r.Decision, Rule: r.Rule, Detail: r.Detail, ReasonCode: r.ReasonCode, Roles: r.Roles, AuthzRevision: r.AuthzRevision, Outcome: r.Outcome, Code: r.Code,
 		ExecSeq: r.ExecSeq, PrevHash: r.PrevHash, Hash: r.Hash}
 }
 

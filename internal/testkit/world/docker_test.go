@@ -102,7 +102,7 @@ func TestDockerRuntimeUnreachable(t *testing.T) {
 	}
 }
 
-// A container is registered as a service by name: the CTL service
+// A container is registered as a service by name: the control service
 // resolves its ID from the candidates; the service is observed only
 // (airctl never acts on a registration), with its logs (redacted), a
 // sample, and drift that is reported only.
@@ -223,7 +223,7 @@ func TestDockerAdopt(t *testing.T) {
 		t.Fatalf("the dry run recorded the service: %v", err)
 	}
 	if err := w.Daemon(api.OpStateService, api.StateServiceParams{Names: []string{"web"}}, nil); Code(err) != api.CodeNotFound {
-		t.Fatalf("the dry run registered the service with the daemon: %v", err)
+		t.Fatalf("the dry run registered the service with the host agent: %v", err)
 	}
 	for _, r := range e.Requests() {
 		if strings.HasSuffix(r, "/start") || strings.HasSuffix(r, "/stop") || strings.HasSuffix(r, "/restart") {
@@ -344,7 +344,7 @@ func TestDockerDrift(t *testing.T) {
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
 	adoptContainer(t, w, "web")
-	w.Must("alice", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: "running", Policy: "apply"}}, nil)
+	w.Must("alice", api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: "running", Policy: "apply"}}, nil)
 	c, _ := e.ContainerByName("web")
 	c.Status, c.Health = "exited", ""
 	e.Set(c)

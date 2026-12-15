@@ -20,8 +20,8 @@ import (
 )
 
 // cert import and cert delete keep their record as the pending change of
-// their plan: the CTL service dies at each ctl.plan point and, restarted,
-// settles the request; the record in ctl.db agrees with the daemon's files
+// their plan: the control service dies at each ctl.plan point and, restarted,
+// settles the request; the record in ctl.db agrees with the host agent's files
 // (present after a committed import, gone after a committed delete).
 func TestCR_CTLCertCrash(t *testing.T) {
 	const name = "crctlc"
@@ -88,11 +88,11 @@ func TestCR_CTLCertCrash(t *testing.T) {
 					r := as("adm1", append(c.run, "--yes")...)
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("%s succeeded although the CTL service died at ctl.plan:%s: %s", c.op, point, r)
+						t.Fatalf("%s succeeded although the control service died at ctl.plan:%s: %s", c.op, point, r)
 					}
 					ctlRestart(t)
 					checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-						return d.Op == string(c.op) && d.User == "adm1"
+						return d.Op == string(c.op) && d.Account == "adm1"
 					}), committed)
 					// committed: the operation's outcome; otherwise as before it
 					want := c.present == committed
@@ -105,29 +105,29 @@ func TestCR_CTLCertCrash(t *testing.T) {
 	})
 }
 
-// cert.link.revoke keeps its event as the pending change of its plan:
-// the CTL service dies at each ctl.plan point and, restarted, settles the
+// cert.channel.revoke keeps its event as the pending change of its plan:
+// the control service dies at each ctl.plan point and, restarted, settles the
 // request: committed, the CTL link has a new certificate and
-// cert.link_revoked names both; rolled back, the old certificate stays
+// cert.channel_revoked names both; rolled back, the old certificate stays
 // and no event is written.
 func TestCR_CTLLinkRevokeCrash(t *testing.T) {
 	withCrashCTL(t, func() {
 		for _, point := range []string{"before", "after", "commit"} {
-			t.Run("cert.link.revoke/"+point, func(t *testing.T) {
+			t.Run("cert.channel.revoke/"+point, func(t *testing.T) {
 				committed := point != "before"
 				from := linkSerial(api.LinkCTL)
 				head := auditHead(t)
 				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				r := as("adm1", "cert", "link", "revoke", "ctl", "--serial", from, "--reason", "crash "+point, "--yes")
+				r := as("adm1", "cert", "channel", "revoke", "ctl", "--serial", from, "--reason", "crash "+point, "--yes")
 				_ = os.Remove(crashFile)
 				if r.Code == 0 {
-					t.Fatalf("cert.link.revoke succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+					t.Fatalf("cert.channel.revoke succeeded although the control service died at ctl.plan:%s: %s", point, r)
 				}
 				ctlRestart(t)
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
-					return d.Op == string(api.OpCertLinkRevoke) && d.User == "adm1"
+					return d.Op == string(api.OpCertChannelRevoke) && d.Account == "adm1"
 				}), committed)
 				if changed := linkSerial(api.LinkCTL) != from; changed != committed {
 					t.Fatalf("ctl link certificate changed=%v, committed=%v", changed, committed)
@@ -136,12 +136,12 @@ func TestCR_CTLLinkRevokeCrash(t *testing.T) {
 				found := false
 				for _, ev := range evs {
 					var d api.CertRevoked
-					if ev.Kind == api.EventCertLinkRevoked && json.Unmarshal([]byte(ev.Data), &d) == nil && d.Serial == from {
+					if ev.Kind == api.EventCertChannelRevoked && json.Unmarshal([]byte(ev.Data), &d) == nil && d.Serial == from {
 						found = d.NewSerial == linkSerial(api.LinkCTL) && d.Reason == "crash "+point
 					}
 				}
 				if found != committed {
-					t.Fatalf("cert.link_revoked for %s found=%v, committed=%v", from, found, committed)
+					t.Fatalf("cert.channel_revoked for %s found=%v, committed=%v", from, found, committed)
 				}
 			})
 		}

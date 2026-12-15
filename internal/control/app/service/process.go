@@ -23,7 +23,7 @@ import (
 // contract that needs an approval first). One plan registers the
 // service, writes its unit, enables it, stops the process tree
 // (process.stop, which expects the process's start time) and starts the
-// unit; when anything fails the daemon rolls back and starts the process
+// unit; when anything fails the host agent rolls back and starts the process
 // again as it was. The service is down between the stop and the start.
 func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
 	if p.Process == nil || p.Process.PID == 0 || p.Ref.Kind != "" {
@@ -42,10 +42,10 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	}
 	pid := snap.Process.PID
 	if snap.Blocked != "" {
-		return nil, fault.New(fault.Unsafe, "process %d cannot be adopted: %s", pid, snap.Blocked)
+		return nil, fault.New(fault.SafetyCheck, "process %d cannot be adopted: %s", pid, snap.Blocked)
 	}
 	if snap.User == "" || snap.Group == "" {
-		return nil, fault.New(fault.Unsafe, "process %d runs as uid %d gid %d, which have no account", pid, snap.UID, snap.GID)
+		return nil, fault.New(fault.SafetyCheck, "process %d runs as uid %d gid %d, which have no account", pid, snap.UID, snap.GID)
 	}
 	dir := svc.TargetDir(h.Root, svc.Spec{Kind: p.Kind, Name: p.Name})
 	wd, ok := within(snap.Cwd, dir)
@@ -152,7 +152,7 @@ type shownAdoption struct {
 
 // redacted is the contract and unit an adoption answer shows: every
 // environment value replaced by api.RedactedValue (the values are the
-// process's; they stay in the daemon's and the CTL service's records).
+// process's; they stay in the host agent's and the control service's records).
 func (m *Module) redacted(c *module.Call, s svc.Spec) (shownAdoption, error) {
 	sd := *s.Runtime.Systemd
 	sd.Exec.Env = make(map[string]string, len(s.Runtime.Systemd.Exec.Env))
@@ -177,7 +177,7 @@ func handover(s api.ProcessSnapshot, unit string) []string {
 			n = append(n, fmt.Sprintf("it wrote its output to %s; %s writes it to the journal (service logs)", f, unit))
 		}
 	}
-	return append(n, "if the handover fails, the daemon starts the process again as it was, in a transient unit")
+	return append(n, "if the handover fails, the host agent starts the process again as it was, in a transient unit")
 }
 
 // within is dir-relative p when p is dir or below it.

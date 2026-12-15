@@ -60,8 +60,7 @@ func (m *Module) Upgraded(old, gen uint64, pid int) {
 	ctx := context.Background()
 	m.publish(ctx, api.EventGatewayUpgraded, "gateway", fmt.Sprintf("%d->%d", old, gen))
 	m.logger().Info("gateway upgraded", "old", old, "generation", gen, "pid", pid)
-	m.notify(ctx, api.EventGatewayUpgraded, dn.Info, "gateway upgraded",
-		fmt.Sprintf("the replaced gateway program took over: generation %d (pid %d) serves instead of generation %d", gen, pid, old))
+	m.notify(ctx, api.EventGatewayUpgraded, dn.Info, "generation", fmt.Sprint(gen), "pid", fmt.Sprint(pid), "old", fmt.Sprint(old))
 }
 
 // UpgradeFailed is the supervisor's report that generation gen did not
@@ -71,6 +70,5 @@ func (m *Module) UpgradeFailed(old, gen uint64, err error) {
 	ctx := context.Background()
 	m.publish(ctx, api.EventGatewayUpgradeFailed, "gateway", kindOf(err))
 	m.logger().Error("gateway upgrade failed", "old", old, "generation", gen, "err", err)
-	m.notify(ctx, api.EventGatewayUpgradeFailed, dn.Error, "gateway upgrade failed",
-		fmt.Sprintf("the replaced gateway program did not take over: %v; generation %d keeps serving. Fix or put back the program file: a change of it is tried again", err, old))
+	m.notify(ctx, api.EventGatewayUpgradeFailed, dn.Error, "error", err.Error(), "old", fmt.Sprint(old))
 }

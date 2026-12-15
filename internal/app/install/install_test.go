@@ -120,7 +120,7 @@ func TestInstallSocketGroup(t *testing.T) {
 	t.Run("no account", func(t *testing.T) {
 		in, _, _ := setup(t)
 		_, err := in.Install(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "CTL service account does not exist") {
+		if err == nil || !strings.Contains(err.Error(), "control service account does not exist") {
 			t.Fatalf("install without the CTL account: %v", err)
 		}
 	})
@@ -203,7 +203,7 @@ func TestInstallGatewaySockets(t *testing.T) {
 		t.Fatalf("calls:\n%s", calls)
 	}
 	// a rollback to a snapshot that has the socket units leaves them
-	// running (the CTL service holds their listeners); one without them
+	// running (the control service holds their listeners); one without them
 	// stops them
 	for _, has := range []bool{true, false} {
 		for _, u := range []string{GatewayHTTPSocket, GatewayHTTPSSocket} {

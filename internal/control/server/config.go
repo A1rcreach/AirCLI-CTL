@@ -1,11 +1,11 @@
-// Package server is the CTL service (airctl ctl-service): the HTTP
+// Package server is the control service (airctl ctl-service): the HTTP
 // service the web console talks to. The gateway module forwards browser
 // requests to it; it signs users in through identity.login, keeps their
 // delegation token in a session cookie, and forwards each operation to
-// the daemon over its link, presenting the token. The link to the daemon
+// the host agent over its link, presenting the token. The link to the host agent
 // carries the mutual credential (unix socket + SO_PEERCRED by default,
-// TCP + mutual TLS as the alternative): the CTL service presents it, the
-// daemon verifies it. The gateway holds no credential.
+// TCP + mutual TLS as the alternative): the control service presents it, the
+// host agent verifies it. The gateway holds no credential.
 package server
 
 import (
@@ -25,20 +25,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
-// ConfigPath is the CTL service configuration (root:<ctl account>, 0640).
+// ConfigPath is the control service configuration (root:<ctl account>, 0640).
 const ConfigPath = "/etc/airctl/ctl-service.json"
 
-// Config is the CTL service configuration. Modes have no defaults.
+// Config is the control service configuration. Modes have no defaults.
 type Config struct {
 	// AllowedHosts are the Host headers the service answers (DNS rebinding).
 	AllowedHosts []string `json:"allowed_hosts"`
 	// Listen is where the gateway module reaches the service.
 	Listen ListenConfig `json:"listen"`
-	// Daemon is the link to the daemon.
+	// Daemon is the link to the host agent.
 	Daemon LinkConfig `json:"daemon"`
 	// LocalSocket is the socket of the local CLI (default LocalSocket).
 	LocalSocket string `json:"local_socket,omitempty"`
-	// Database is the CTL service's database (default DatabasePath).
+	// Database is the control service's database (default DatabasePath).
 	Database string `json:"database,omitempty"`
 	// SessionTTL is a web session's lifetime in seconds.
 	SessionTTL int `json:"session_ttl_seconds"`
@@ -103,9 +103,9 @@ type ACMEConfig struct {
 }
 
 // RemoteCLIConfig is the remote CLI entry: a TCP listener on any address
-// and the entry's server bundle the daemon's link CA issues (cert_file),
+// and the entry's server bundle the host agent's link CA issues (cert_file),
 // admitting a remote certificate the link CA signed and has not revoked
-// (the daemon checks every connection). SessionTTL is the lifetime of a
+// (the host agent checks every connection). SessionTTL is the lifetime of a
 // session opened with "identity login --remote".
 type RemoteCLIConfig struct {
 	Listen     string `json:"listen"`
@@ -122,7 +122,7 @@ func (c Config) SessionTTLs() (web, remote time.Duration) {
 	return web, remote
 }
 
-// DatabasePath is where the CTL service keeps its database by default:
+// DatabasePath is where the control service keeps its database by default:
 // the state directory systemd makes for airctl.service.
 const DatabasePath = "/var/lib/airctl/ctl.db"
 
@@ -157,8 +157,8 @@ type ListenConfig struct {
 	Addr string `json:"addr,omitempty"`
 }
 
-// LinkConfig is the daemon link: api.sock (default) or TCP with mutual TLS
-// (cert_file is the bundle the daemon's link CA issues: client
+// LinkConfig is the host agent link: api.sock (default) or TCP with mutual TLS
+// (cert_file is the bundle the host agent's link CA issues: client
 // certificate, key and CA certificate).
 type LinkConfig struct {
 	Mode     string `json:"mode"`

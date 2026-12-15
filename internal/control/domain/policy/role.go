@@ -10,7 +10,7 @@ import (
 )
 
 // Role is a role: the built-in admin (locked, no versions) and user
-// (versioned, with a factory template), or a custom role. Current is the
+// (versioned, with a managed template), or a custom role. Current is the
 // version in effect (0 for admin).
 type Role struct {
 	Name      string
@@ -23,9 +23,9 @@ type Role struct {
 
 // Sources of a role version.
 const (
-	SourceFactory  = "factory"  // the factory template a fresh database starts user with
+	SourceManaged  = "managed"  // the managed template a fresh database starts member with
 	SourceEdit     = "edit"     // written by an administrator (create, edit)
-	SourceReset    = "reset"    // the factory template published again (user only)
+	SourceReset    = "reset"    // the managed template published again (user only)
 	SourceRollback = "rollback" // a copy of an earlier version
 )
 
@@ -37,11 +37,11 @@ type Version struct {
 	Rules   []Rule
 	Digest  string // Digest(Rules)
 	Source  string
-	// FactoryDigest is the digest of the factory template when the
+	// TemplateDigest is the digest of the managed template when the
 	// version was written (user only; "" for custom roles).
-	FactoryDigest string
-	CreatedBy     string
-	CreatedAt     int64
+	TemplateDigest string
+	CreatedBy      string
+	CreatedAt      int64
 }
 
 // Rule permits operations: public reads, and service operations on the
@@ -72,7 +72,7 @@ func wildcard(pattern, op string) bool {
 }
 
 // Label is the rule a decision by the version names: role:<name>@<version>.
-func (v Version) Label() string { return fmt.Sprintf("role:%s@%d", v.Role, v.Version) }
+func (v Version) Label() string { return fmt.Sprintf("role/%s@%d", v.Role, v.Version) }
 
 // Empty reports whether the selector narrows nothing.
 func (s ServiceSelector) Empty() bool { return len(s.Names) == 0 && len(s.Kinds) == 0 && !s.PlainOnly }
@@ -106,10 +106,10 @@ func Digest(rules []Rule) string {
 	return sha256hex.Sum(b)
 }
 
-// userFactoryOps is the factory template of the built-in role user: every
+// memberTemplateOps is the managed template of the built-in role member: every
 // public read, listed explicitly (archtest keeps it equal to the public
 // reads of the operation table), and nothing else.
-var userFactoryOps = []string{
+var memberTemplateOps = []string{
 	"cert.list", "cert.show",
 	"gateway.site.list", "gateway.status",
 	"group.list",
@@ -120,11 +120,11 @@ var userFactoryOps = []string{
 	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
 	"sshd.show",
 	"system.events", "system.health", "system.status",
-	"user.list", "user.show",
+	"host_user.list", "host_user.show",
 }
 
-// UserFactory is the factory template of the built-in role user.
-func UserFactory() []Rule { return Canonical([]Rule{{Ops: userFactoryOps}}) }
+// MemberTemplate is the managed template of the built-in role member.
+func MemberTemplate() []Rule { return Canonical([]Rule{{Ops: memberTemplateOps}}) }
 
 // Limits of a role version.
 const (
@@ -138,7 +138,7 @@ const (
 // a selector narrows service operations only, so a rule that carries one
 // names no public read; a selector matches service names and kinds
 // exactly, so it holds no pattern. Self operations act on the calling
-// account and are never part of a role; admin-only, link-only and entry
+// account and are never part of a role; admin-only, internal and entry
 // operations never are either (whatever a stored rule says, Evaluate
 // decides them by class first).
 func CheckRules(classes map[string]Class, rules []Rule) error {
@@ -183,23 +183,23 @@ func checkOp(classes map[string]Class, op string, selector bool) error {
 		return fmt.Errorf("%s acts only on the calling account (class self): it is never part of a role", op)
 	case !c.Delegable():
 		return fmt.Errorf("%s is class %s: only public reads and service operations can be part of a role", op, c)
-	case selector && c == PublicRead:
+	case selector && c == RoleRead:
 		return fmt.Errorf("%s is a public read: a selector narrows service operations only, put it in a rule without one", op)
 	}
 	return nil
 }
 
-// The states of the notice that user's factory template changed.
+// The states of the notice that user's managed template changed.
 const (
-	FactoryPending   = "pending"   // announced, nobody decided yet
-	FactoryDismissed = "dismissed" // an administrator ignored this template
-	FactoryAdopted   = "adopted"   // user was reset to this template
+	TemplatePending   = "pending"   // announced, nobody decided yet
+	TemplateDismissed = "dismissed" // an administrator ignored this template
+	TemplateAdopted   = "adopted"   // user was reset to this template
 )
 
-// FactoryNotice is the notice that user's factory template changed: the
+// TemplateNotice is the notice that user's managed template changed: the
 // new template's digest, the version in effect when it was noticed, the
 // ops a reset adds and drops, and the decision on it.
-type FactoryNotice struct {
+type TemplateNotice struct {
 	Digest    string
 	Version   int64
 	Added     []string

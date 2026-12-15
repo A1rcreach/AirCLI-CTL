@@ -28,18 +28,18 @@ func fresh(t *testing.T) *DB {
 }
 
 // A fresh database presets the built-in roles only (no operator seed):
-// admin without versions, user at version 1, its factory template; no
+// admin without versions, user at version 1, its managed template; no
 // assignment.
 func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	s := fresh(t)
 	if err := s.Read(context.Background(), func(tx port.Tx) error {
 		roles, err := tx.ListRoles()
 		if err != nil || len(roles) != 2 || roles[0].Name != policy.RoleAdmin || roles[0].Current != 0 || !roles[0].Builtin ||
-			roles[1].Name != policy.RoleUser || roles[1].Current != 1 || !roles[1].Builtin {
+			roles[1].Name != policy.RoleMember || roles[1].Current != 1 || !roles[1].Builtin {
 			t.Errorf("roles %+v %v", roles, err)
 		}
-		v, err := tx.Version(policy.RoleUser, 1)
-		if err != nil || v.Source != policy.SourceFactory || v.Digest != policy.Digest(policy.UserFactory()) || v.FactoryDigest != v.Digest {
+		v, err := tx.Version(policy.RoleMember, 1)
+		if err != nil || v.Source != policy.SourceManaged || v.Digest != policy.Digest(policy.MemberTemplate()) || v.TemplateDigest != v.Digest {
 			t.Errorf("user version 1 %+v %v", v, err)
 		}
 		if vs, err := tx.Versions(policy.RoleAdmin); err != nil || len(vs) != 0 {
@@ -99,8 +99,8 @@ func TestVersionsImmutable(t *testing.T) {
 	_ = s.Read(ctx, func(tx port.Tx) error {
 		r, _ := tx.Role("ops")
 		v, _ := tx.Version("ops", 1)
-		cur, _ := tx.Current([]string{"ops", policy.RoleAdmin, policy.RoleUser})
-		if r.Current != 2 || len(v.Rules) != 1 || len(cur) != 2 || cur[0].Version != 2 || cur[1].Role != policy.RoleUser {
+		cur, _ := tx.Current([]string{"ops", policy.RoleAdmin, policy.RoleMember})
+		if r.Current != 2 || len(v.Rules) != 1 || len(cur) != 2 || cur[0].Version != 2 || cur[1].Role != policy.RoleMember {
 			t.Errorf("role %+v version 1 %+v current %+v", r, v, cur)
 		}
 		return nil
@@ -112,7 +112,7 @@ func TestVersionsImmutable(t *testing.T) {
 		if vs, err := tx.Versions("ops"); err != nil || len(vs) != 0 {
 			t.Errorf("versions outlived the role: %v %v", vs, err)
 		}
-		if err := tx.DeleteRole(policy.RoleUser); fault.KindOf(err) != fault.NotFound {
+		if err := tx.DeleteRole(policy.RoleMember); fault.KindOf(err) != fault.NotFound {
 			t.Errorf("built-in role deleted: %v", err)
 		}
 		return nil
@@ -134,22 +134,22 @@ func TestAssignments(t *testing.T) {
 		if err := tx.Assign("ops", "nosuchrole"); err == nil {
 			t.Error("assigned a role that does not exist")
 		}
-		for _, r := range []string{"stopper", "user"} {
+		for _, r := range []string{"stopper", "member"} {
 			if err := tx.Assign("ops", r); err != nil {
 				return err
 			}
 		}
-		if err := tx.Assign("ops", "user"); fault.KindOf(err) != fault.Conflict {
+		if err := tx.Assign("ops", "member"); fault.KindOf(err) != fault.Conflict {
 			t.Errorf("second assign: %v", err)
 		}
-		if err := tx.Assign("ghost", "user"); err == nil {
+		if err := tx.Assign("ghost", "member"); err == nil {
 			t.Error("assigned a role to no account")
 		}
 		if err := tx.Unassign("ops", "nope"); fault.KindOf(err) != fault.NotFound {
 			t.Errorf("unassign of a role not held: %v", err)
 		}
 		roles, err := tx.RolesOf("ops")
-		if err != nil || len(roles) != 2 || roles[0] != "stopper" || roles[1] != "user" {
+		if err != nil || len(roles) != 2 || roles[0] != "member" || roles[1] != "stopper" {
 			t.Errorf("roles of ops %v %v", roles, err)
 		}
 		holders, err := tx.RoleHolders("stopper")

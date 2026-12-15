@@ -90,7 +90,7 @@ func TestCertAutoRenew(t *testing.T) {
 	if w.ACME.Orders != 2 || got.NotAfter <= first.NotAfter || got.Fingerprint == first.Fingerprint || got.Source != dcert.SourceACME {
 		t.Fatalf("not renewed: orders %d, %+v", w.ACME.Orders, got)
 	}
-	if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE op='cert.renew' AND phase='intent' AND user=? AND reason_code='auto-renew' AND decision='allow' AND request_id=?", module.RenewPrincipal, cert.RenewID(first)); n != 1 {
+	if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE op='cert.renew' AND phase='intent' AND account=? AND reason_code='auto-renew' AND decision='allow' AND request_id=?", module.RenewPrincipal, cert.RenewID(first)); n != 1 {
 		t.Fatalf("renewal intents %d", n)
 	}
 	if n := ctlCount(t, w, "SELECT count(*) FROM notifications WHERE topic LIKE 'cert.%'"); n != 0 {
@@ -120,7 +120,7 @@ func TestCertRenewBackoff(t *testing.T) {
 		t.Fatalf("after a failure: %+v", rec)
 	}
 	failed := func() int {
-		return ctlCount(t, w, "SELECT count(*) FROM notifications WHERE topic='cert.renew_failed' AND subject='web'")
+		return ctlCount(t, w, "SELECT count(*) FROM notifications WHERE topic='cert.renewal_failed' AND subject='web'")
 	}
 	tried := func() int {
 		return ctlCount(t, w, "SELECT count(*) FROM audit WHERE op='cert.renew' AND phase='intent'")
@@ -190,7 +190,7 @@ func TestInternalPrincipalsOnlyOwnOp(t *testing.T) {
 	renew := req{api.OpCertRenew, api.NameParams{Name: "web"}}
 	correct := req{api.OpReconcileCorrect, api.ReconcileCorrectParams{Service: "web", Actions: []string{"start"}}}
 	redeliver := req{api.OpServiceRedeliver, api.ServiceRedeliverParams{Service: "web", Secret: "tok"}}
-	others := []req{{api.OpCertDelete, api.NameParams{Name: "web"}}, {api.OpUserList, struct{}{}},
+	others := []req{{api.OpCertDelete, api.NameParams{Name: "web"}}, {api.OpHostUserList, struct{}{}},
 		{api.OpCertACME, api.CertACMEParams{Name: "web2", Domains: []string{"web2.example.org"}}}}
 	own := map[string]req{module.RenewPrincipal: renew, module.ReconcilePrincipal: correct, module.RotationPrincipal: redeliver}
 	for principal, mine := range own {
@@ -204,7 +204,7 @@ func TestInternalPrincipalsOnlyOwnOp(t *testing.T) {
 			}
 			denied++
 		}
-		if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE user=? AND decision='deny' AND reason_code='internal-op'", principal); n != denied {
+		if n := ctlCount(t, w, "SELECT count(*) FROM audit WHERE account=? AND decision='deny' AND reason_code='internal-op'", principal); n != denied {
 			t.Fatalf("%s: denied intents %d, want %d", principal, n, denied)
 		}
 	}

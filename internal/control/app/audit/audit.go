@@ -1,4 +1,4 @@
-// Package audit writes and reads the CTL service's audit chain. Writing
+// Package audit writes and reads the control service's audit chain. Writing
 // is fail-closed: the dispatcher refuses a request whose intent record
 // cannot be written.
 package audit
@@ -49,7 +49,7 @@ func (l *Log) List(ctx context.Context, after int64, limit int) ([]audit.Record,
 }
 
 // OpenIntents returns the intents at or below upTo without a result: the
-// requests a stopped CTL service left unsettled.
+// requests a stopped control service left unsettled.
 func (l *Log) OpenIntents(ctx context.Context, upTo int64) ([]audit.Record, error) {
 	var out []audit.Record
 	err := l.Store.Read(ctx, func(tx port.AuditRepo) error {

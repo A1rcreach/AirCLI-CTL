@@ -20,7 +20,7 @@ import (
 // bind sources created) and creates and starts the container in one plan
 // (the extension create, PlanOnly); uninstall removes the container alone
 // (the extension remove, final; named volumes stay). Either binds the
-// record to the container the daemon's registration names afterwards.
+// record to the container the host agent's registration names afterwards.
 // Applying a changed contract to an installed container is uninstall
 // and install again.
 

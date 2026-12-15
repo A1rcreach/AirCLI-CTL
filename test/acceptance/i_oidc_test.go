@@ -15,18 +15,18 @@ import (
 )
 
 // I-OIDC: the OIDC provider against the real daemon: a confidential
-// client gets a client_credentials token over the CTL service's link,
+// client gets a client_credentials token over the control service's link,
 // the token acts as the client's account, the signing key is sealed with
 // the real systemd-creds and rotates, and deleting the client refuses
 // its tokens.
 func TestI_OIDCClientCredentials(t *testing.T) {
-	ok(t, "root", "identity", "account", "create", "probe-svc", "--role", "user", "--yes")
+	ok(t, "root", "identity", "account", "create", "probe-svc", "--role", "member", "--yes")
 	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "probe",
 		"--account", "probe-svc", "--yes"))
 	if created.Secret == "" {
 		t.Fatal("no client secret")
 	}
-	// the provider endpoints of the CTL service's HTTP listener
+	// the provider endpoints of the control service's HTTP listener
 	var disc api.OIDCDiscovery
 	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathDiscovery, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &disc) != nil || disc.Issuer != "https://ctl.test" {
 		t.Fatalf("discovery %d: %s", status, b)
@@ -38,7 +38,7 @@ func TestI_OIDCClientCredentials(t *testing.T) {
 	}
 	var who api.WhoamiResult
 	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil ||
-		who.User != "probe-svc" || !slices.Equal(who.Roles, []string{"user"}) || who.Via != "oidc" {
+		who.Account != "probe-svc" || !slices.Equal(who.Roles, []string{"member"}) || who.Via != "oidc" {
 		t.Fatalf("whoami with the access token: %+v %v", who, err)
 	}
 	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list"))

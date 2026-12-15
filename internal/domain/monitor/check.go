@@ -9,7 +9,7 @@ import (
 // Health statuses, worst last.
 const (
 	Pass = "pass"
-	Warn = "warn"
+	Warn = "warning"
 	Fail = "fail"
 )
 

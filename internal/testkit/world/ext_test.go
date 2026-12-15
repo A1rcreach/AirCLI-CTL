@@ -35,7 +35,7 @@ func TestExtensionsMatchBackend(t *testing.T) {
 	}
 }
 
-// The extensions of an adopted container: reads are public reads (top,
+// The extensions of an adopted container: reads are role reads (top,
 // the redacted log export); pause and unpause are reversible steps;
 // remove is final, alone in its plan, and binds the record to the
 // container that is no longer there (its volumes stay); a registered
@@ -108,7 +108,7 @@ func TestDockerManaged(t *testing.T) {
 		Desired: api.DesiredState{State: "running"}}
 	bad := spec
 	bad.Runtime.Docker = &api.DockerSpec{Image: "nginx:1.27", Env: map[string]string{"API_TOKEN": "x"}}
-	if err := w.As("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: bad}, nil); Code(err) != api.CodeUnsafe {
+	if err := w.As("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: bad}, nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("a secret in the environment: %v", err)
 	}
 	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil)
@@ -181,7 +181,7 @@ func waitTask(t *testing.T, w *World, op string) api.ExtTaskResult {
 }
 
 // An image pull is a long task, receipt first: its registry credential
-// is a secret the daemon opens only for the pull; a wrong one fails the
+// is a secret the host agent opens only for the pull; a wrong one fails the
 // task with the registry's answer; image tag and remove are plan steps.
 func TestDockerImagePull(t *testing.T) {
 	w := New(t)
@@ -236,16 +236,16 @@ func TestExtensionClasses(t *testing.T) {
 			continue
 		}
 		n++
-		want, confirm := policy.PublicRead, api.ConfirmNone
+		want, confirm := policy.RoleRead, api.ConfirmNone
 		switch {
 		case d.Scope == api.ExtScopeRuntime && !d.Write():
 			want = policy.AdminOnly
 		case d.Write() && d.Danger == api.DangerHigh:
-			want, confirm = policy.AdminOnly, api.ConfirmHold
+			want, confirm = policy.AdminOnly, api.ConfirmCritical
 		case d.Write() && d.Scope == api.ExtScopeRuntime:
-			want, confirm = policy.AdminOnly, api.ConfirmClick
+			want, confirm = policy.AdminOnly, api.ConfirmStandard
 		case d.Write():
-			want, confirm = policy.ServiceOp, api.ConfirmClick
+			want, confirm = policy.ServiceOp, api.ConfirmStandard
 		}
 		if !ok || def.Class != want || def.Confirm != confirm {
 			t.Errorf("%s: %v %s %s, want %s %s", d.Op(), ok, def.Class, def.Confirm, want, confirm)

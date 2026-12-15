@@ -57,7 +57,7 @@ func (e *env) settingCmd() *cobra.Command {
 					if v, ok := r.Values[k]; ok {
 						mine = string(v)
 					}
-					if p, ok := r.Policies[k]; ok {
+					if p, ok := r.Locks[k]; ok {
 						if len(p.Lock) > 0 {
 							pol = "locked " + string(p.Lock)
 						}
@@ -113,7 +113,7 @@ func (e *env) settingCmd() *cobra.Command {
 	var floor int64
 	polSet := e.yesFlag(&cobra.Command{Use: "set KEY", Short: "lock a user item for every account or set its floor (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, a []string) error {
-			p := api.SettingPolicySetParams{Key: a[0]}
+			p := api.SettingLockSetParams{Key: a[0]}
 			if c.Flags().Changed("lock") {
 				p.Lock = jsonValue(lock)
 			}
@@ -123,17 +123,17 @@ func (e *env) settingCmd() *cobra.Command {
 			if err := e.confirm(fmt.Sprintf("change the policy of %s for every account?", a[0])); err != nil {
 				return err
 			}
-			var r api.SettingPolicyResult
-			return e.call(api.OpSettingPolicySet, p, &r, func() { fmt.Fprintf(e.out, "%s: policy set\n", r.Key) })
+			var r api.SettingLockResult
+			return e.call(api.OpSettingLockSet, p, &r, func() { fmt.Fprintf(e.out, "%s: policy set\n", r.Key) })
 		}})
 	polSet.Flags().StringVar(&lock, "lock", "", "the value every account gets (JSON, or a bare word for a choice)")
 	polSet.Flags().Int64Var(&floor, "floor", 0, "the lowest value in force")
 	polClear := e.yesFlag(&cobra.Command{Use: "clear KEY", Short: "drop the policy of a user item (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSettingPolicyClear, api.SettingKeyParams{Key: a[0]}, fmt.Sprintf("drop the policy of %s?", a[0]))
+			return e.write(api.OpSettingLockClear, api.SettingKeyParams{Key: a[0]}, fmt.Sprintf("drop the policy of %s?", a[0]))
 		}})
 	return group("setting", "configuration items: your own values, system values, policies",
 		catalog, show, set, reset,
 		group("system", "system values (admin)", sysShow, sysSet),
-		group("policy", "administrators' policies on user items", polSet, polClear))
+		group("lock", "administrators' locks on account items", polSet, polClear))
 }

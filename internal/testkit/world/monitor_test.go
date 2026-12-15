@@ -84,8 +84,8 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 		t.Fatalf("scan %+v", r)
 	}
 	it := items(t, w)
-	if paths(it.Registered) != "server/a" || paths(it.Unregistered) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".system") {
-		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Registered), paths(it.Unregistered), paths(it.System))
+	if paths(it.Service) != "server/a" || paths(it.External) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".system") {
+		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Service), paths(it.External), paths(it.System))
 	}
 	var bob api.MonitorItemsResult
 	if err := w.As("bob", api.OpMonitorItems, api.MonitorItemsParams{}, &bob); Code(err) != api.CodeDenied {
@@ -98,7 +98,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	if w.Tree.Visited["/etc/shadow"] != 0 {
 		t.Fatal("the scan looked at the symlink target")
 	}
-	if finding(fs, "unregistered", Root+"/server/b") == nil || finding(fs, "unregistered", Root+"/stray.txt") == nil {
+	if finding(fs, "external", Root+"/server/b") == nil || finding(fs, "external", Root+"/stray.txt") == nil {
 		t.Fatalf("unregistered findings: %+v", fs)
 	}
 	for i := 0; i < 9; i++ {
@@ -126,17 +126,17 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	// gone for two complete full scans → resolved
 	_ = w.Files.RemoveTree(Root + "/server/b")
 	scan(t, w)
-	if finding(findings(t, w, true), "unregistered", Root+"/server/b") == nil {
+	if finding(findings(t, w, true), "external", Root+"/server/b") == nil {
 		t.Fatal("resolved after one scan")
 	}
 	scan(t, w)
-	if finding(findings(t, w, true), "unregistered", Root+"/server/b") != nil {
+	if finding(findings(t, w, true), "external", Root+"/server/b") != nil {
 		t.Fatal("not resolved after two scans")
 	}
-	if f := finding(findings(t, w, false), "unregistered", Root+"/server/b"); f == nil || f.ResolvedAt == 0 {
+	if f := finding(findings(t, w, false), "external", Root+"/server/b"); f == nil || f.ResolvedAt == 0 {
 		t.Fatalf("resolved finding not kept: %+v", f)
 	}
-	if paths(items(t, w).Unregistered) != "stray.txt" {
+	if paths(items(t, w).External) != "stray.txt" {
 		t.Fatal("removed item still listed")
 	}
 }
@@ -155,7 +155,7 @@ func TestMonitorTreeEventsAndOverflow(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
-			if strings.Contains(paths(items(t, w).Unregistered), want) {
+			if strings.Contains(paths(items(t, w).External), want) {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -185,7 +185,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 	}}
 	scan(t, w)
 	f := finding(findings(t, w, true), "external_dep", Root+"/server/a")
-	if f == nil || f.Severity != "warn" || f.Declared || !strings.Contains(f.Detail, "/srv/data/x via process.fd") {
+	if f == nil || f.Severity != "warning" || f.Declared || !strings.Contains(f.Detail, "/srv/data/x via process.fd") {
 		t.Fatalf("external dependency: %+v", findings(t, w, true))
 	}
 	for _, x := range findings(t, w, true) {
@@ -227,7 +227,7 @@ func TestMonitorCheck(t *testing.T) {
 	}
 	st, _ := w.Units.Status(context.Background(), "web.service")
 	w.Procs.Links = map[uint32][]spi.ProcessPath{st.MainPID: {{Path: "/srv/data/x", Source: spi.PathFD, Detail: "fd 3"}}}
-	if r := check(); r.Status != "warn" {
+	if r := check(); r.Status != "warning" {
 		t.Fatalf("undeclared dependency must warn: %+v", r)
 	}
 }

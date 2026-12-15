@@ -24,7 +24,7 @@ import (
 // StatefulSet's replicas (its scale subresource), restart is kubectl's
 // rollout restart (the restartedAt annotation of its pod template).
 type Backend struct {
-	// Kubeconfig is the daemon configuration's runtimes.kube.kubeconfig
+	// Kubeconfig is the host agent configuration's runtimes.kube.kubeconfig
 	// ("" = the first of Kubeconfigs that exists).
 	Kubeconfig string
 	// Namespaces is the allow list (runtimes.kube.namespaces; empty =
@@ -86,7 +86,7 @@ func (b *Backend) api() (*client, error) {
 	}
 	fi, err := os.Stat(p)
 	if err != nil {
-		return nil, fault.New(fault.Unit, "kubeconfig %s: %v", p, err)
+		return nil, fault.New(fault.ServiceFailed, "kubeconfig %s: %v", p, err)
 	}
 	key := p + "@" + fi.ModTime().String() + "/" + strconv.FormatInt(fi.Size(), 10)
 	b.mu.Lock()

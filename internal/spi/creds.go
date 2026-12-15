@@ -11,7 +11,7 @@ type Creds interface {
 	// Check proves ciphertext decrypts on this host without returning
 	// the value.
 	Check(ctx context.Context, ciphertext []byte) error
-	// Open decrypts ciphertext. Only the daemon's link CA key is ever
+	// Open decrypts ciphertext. Only the host agent's link CA key is ever
 	// opened (archtest rule creds-open: app/linkca alone calls it).
 	Open(ctx context.Context, ciphertext []byte) ([]byte, error)
 	// KeyMode is the key the credentials are bound to ("host").

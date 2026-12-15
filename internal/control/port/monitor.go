@@ -1,7 +1,7 @@
 package port
 
 // Finding is a stored monitor finding (times in unix milliseconds: the
-// scan times the daemon reported).
+// scan times the host agent reported).
 type Finding struct {
 	ID                              int64
 	Key, Kind, Subject, Detail      string
@@ -10,7 +10,7 @@ type Finding struct {
 	FirstSeen, LastSeen, ResolvedAt int64
 }
 
-// MonitorRepo keeps the findings of the daemon's scans (ctl.db
+// MonitorRepo keeps the findings of the host agent's scans (ctl.db
 // monitor_findings). Owned by control/app/monitor.
 type MonitorRepo interface {
 	// OpenFindingKeys lists the keys of the open findings.

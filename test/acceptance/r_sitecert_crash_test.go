@@ -21,7 +21,7 @@ import (
 )
 
 // crt is the site certificate the cert.* crash frames change directly in
-// the daemon (no CTL record).
+// the host agent (no CTL record).
 const (
 	crt    = "crt"
 	crtDir = root + "/.system/state/certs/" + crt

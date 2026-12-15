@@ -54,9 +54,9 @@ func loadMasterKeys() (cur, next *masterkey.Key, err error) {
 	return cur, next, nil
 }
 
-// assembleControl builds the control plane over ctl.db and the daemon
+// assembleControl builds the control plane over ctl.db and the host agent
 // link. During a rotation (next) the records are resealed under the next
-// key first, and promote reports that the daemon must still make it
+// key first, and promote reports that the host agent must still make it
 // current.
 func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB, cur, next *masterkey.Key, daemon *ctlserver.Daemon, gw *gatewayChild, log *slog.Logger) (ctl *ctlwiring.App, promote bool, err error) {
 	gen := ids.Random{Clock: clock.System{}}
@@ -95,7 +95,7 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
-		CTL: api.CTLSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
+		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			LinkMode: cfg.Daemon.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
 }
@@ -123,8 +123,8 @@ func remoteListen(cfg ctlserver.Config) string {
 }
 
 // serveRemote runs the remote CLI entry when remote_cli is configured: its
-// server bundle (the daemon's link CA issues and renews it) on any
-// address, every client certificate checked by the daemon.
+// server bundle (the host agent's link CA issues and renews it) on any
+// address, every client certificate checked by the host agent.
 func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, log *slog.Logger) error {
 	if cfg.RemoteCLI == nil {
 		return nil

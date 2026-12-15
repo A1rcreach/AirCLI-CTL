@@ -31,9 +31,9 @@ type allowAdmin struct{}
 
 func (allowAdmin) Authorize(_ context.Context, c module.Caller, _ api.Op, _ policy.Class, _ policy.Resource) (policy.Decision, error) {
 	if c.User == "alice" {
-		return policy.Decision{Allow: true, Rule: "builtin:admin", Scope: policy.ScopeFull}, nil
+		return policy.Decision{Allow: true, Rule: "builtin/admin", Scope: policy.ScopeFull}, nil
 	}
-	return policy.Decision{Rule: "default-deny", Reason: "no role grants it"}, nil
+	return policy.Decision{Rule: "builtin/deny", Detail: "no role grants it"}, nil
 }
 
 func (allowAdmin) Revision(context.Context) (int64, error) { return 0, nil }
@@ -79,8 +79,8 @@ func (p *probe) Ops() []module.OpDef {
 		}
 	}
 	return []module.OpDef{
-		{Op: probeRead, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
-		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: h(api.OpResult{Message: "done"})},
+		{Op: probeRead, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
+		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Message: "done"})},
 	}
 }
 
@@ -164,7 +164,7 @@ func TestEveryRequestAuditedTwice(t *testing.T) {
 			t.Errorf("%s: result %+v", c.id, out)
 		}
 	}
-	if rs[0].Decision != "allow" || rs[0].Rule != "builtin:admin" || rs[1].ExecSeq != 7 || rs[2].Decision != "deny" || rs[4].Decision != "invalid" {
+	if rs[0].Decision != "allow" || rs[0].Rule != "builtin/admin" || rs[1].ExecSeq != 7 || rs[2].Decision != "deny" || rs[4].Decision != "invalid" {
 		t.Errorf("decisions %+v", rs[:5])
 	}
 	if _, err := log.Verify(ctx); err != nil {
@@ -196,7 +196,7 @@ func (t tamperTx) ListAudit(after int64, limit int) ([]auditdom.Record, error) {
 	rs, err := t.AuditRepo.ListAudit(after, limit)
 	for i := range rs {
 		if rs[i].Seq == t.seq {
-			rs[i].Reason = "nothing to see"
+			rs[i].Detail = "nothing to see"
 		}
 	}
 	return rs, err

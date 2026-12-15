@@ -1,7 +1,7 @@
 package validate
 
-// The naming rules of host accounts, shared by the CTL service (its
-// early checks) and the daemon (its safety floor).
+// The naming rules of host accounts, shared by the control service (its
+// early checks) and the host agent (its safety floor).
 
 // Kinds of airctl-created users.
 const (

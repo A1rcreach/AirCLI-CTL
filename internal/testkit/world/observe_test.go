@@ -49,7 +49,7 @@ func TestStateServiceMachineFacts(t *testing.T) {
 
 // The answer carries machine facts only: no desired state, policy or
 // monitored scope may creep into it (it outlives the service records'
-// move to the CTL service).
+// move to the control service).
 func TestStateServiceNoBusinessFields(t *testing.T) {
 	var names []string
 	for _, v := range []any{api.StateServiceResult{}, api.ServiceObservation{}, api.ProcessFact{}, api.ListenerFact{}} {
@@ -67,10 +67,10 @@ func TestStateServiceNoBusinessFields(t *testing.T) {
 	}
 }
 
-// state.service is link-only.
+// state.service is internal.
 func TestStateServiceLinkOnly(t *testing.T) {
 	w := New(t)
 	if Code(w.As("alice", api.OpStateService, api.StateServiceParams{}, nil)) != api.CodeDenied {
-		t.Fatal("an administrator read state.service through the CTL service")
+		t.Fatal("an administrator read state.service through the control service")
 	}
 }

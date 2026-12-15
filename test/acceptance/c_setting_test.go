@@ -106,12 +106,12 @@ func TestC_Settings(t *testing.T) {
 	}
 	ok(t, "adm1", "setting", "system", "set", "cert.notice_days", "21", "--yes")
 	// a floor raises bob's value in force and refuses lower ones
-	ok(t, "adm1", "setting", "policy", "set", "ui.confirm_hold_ms", "--floor", "1500", "--yes")
+	ok(t, "adm1", "setting", "lock", "set", "ui.confirm_hold_ms", "--floor", "1500", "--yes")
 	if s := decode[api.SettingShowResult](t, ok(t, "bob", "setting", "show")); string(s.Effective["ui.confirm_hold_ms"]) != "1500" {
 		t.Fatalf("floor not in force: %+v", s.Effective)
 	}
 	deny(t, api.CodeDenied, "bob", "setting", "set", "ui.confirm_hold_ms", "1000")
-	ok(t, "adm1", "setting", "policy", "clear", "ui.confirm_hold_ms", "--yes")
+	ok(t, "adm1", "setting", "lock", "clear", "ui.confirm_hold_ms", "--yes")
 	ok(t, "bob", "setting", "reset")
 	if s := decode[api.SettingShowResult](t, ok(t, "bob", "setting", "show")); len(s.Values) != 0 {
 		t.Fatalf("reset left %+v", s.Values)
@@ -133,10 +133,10 @@ func TestC_Settings(t *testing.T) {
 	if st, body := ctlWrite(t, api.OpSettingSystemSet, tok, sys, ""); st == http.StatusOK || !strings.Contains(body, string(api.CodeInvalid)) {
 		t.Fatalf("web system set without confirmation: %d %s", st, body)
 	}
-	if st, body := ctlWrite(t, api.OpSettingSystemSet, tok, sys, "click:"+string(api.OpSettingSystemSet)); st == http.StatusOK {
+	if st, body := ctlWrite(t, api.OpSettingSystemSet, tok, sys, "standard:"+string(api.OpSettingSystemSet)); st == http.StatusOK {
 		t.Fatalf("web system set with a click: %d %s", st, body)
 	}
-	if st, body := ctlWrite(t, api.OpSettingSystemSet, tok, sys, "hold:"+string(api.OpSettingSystemSet)); st != http.StatusOK {
+	if st, body := ctlWrite(t, api.OpSettingSystemSet, tok, sys, "critical:"+string(api.OpSettingSystemSet)); st != http.StatusOK {
 		t.Fatalf("web system set held: %d %s", st, body)
 	}
 	if st, body := ctlWrite(t, api.OpSettingSet, tok, api.SettingSetParams{Key: "ui.density", Value: json.RawMessage(`"compact"`)}, ""); st != http.StatusOK {
@@ -145,7 +145,7 @@ func TestC_Settings(t *testing.T) {
 	ok(t, "adm1", "setting", "system", "set", "cert.notice_days", "21", "--yes")
 	// every one of them is in the authorization audit
 	for _, op := range []api.Op{api.OpSettingCatalog, api.OpSettingSet, api.OpSettingShow, api.OpSettingReset, api.OpSettingSystemSet,
-		api.OpSettingSystemShow, api.OpSettingPolicySet, api.OpSettingPolicyClear, api.OpSystemConfigShow} {
+		api.OpSettingSystemShow, api.OpSettingLockSet, api.OpSettingLockClear, api.OpSystemConfigShow} {
 		if !ctlAuditHas(t, "", string(op), "allow", "", "") {
 			t.Errorf("%s not audited", op)
 		}

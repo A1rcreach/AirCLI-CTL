@@ -1,6 +1,6 @@
 package port
 
-// Key statuses in the CTL service's key records.
+// Key statuses in the control service's key records.
 const (
 	KeyActive   = "active"
 	KeyDisabled = "disabled"
@@ -10,7 +10,7 @@ const (
 // KeyAddedByAirctl marks a key added through airctl.
 const KeyAddedByAirctl = "airctl"
 
-// SSHKey is the CTL service's record of a key added through airctl
+// SSHKey is the control service's record of a key added through airctl
 // (sshkeys); keys in authorized_keys without one are external.
 type SSHKey struct {
 	User        string

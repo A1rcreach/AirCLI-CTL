@@ -32,7 +32,7 @@ var (
 
 func (b *Backend) Kind() spi.RuntimeKind { return spi.RuntimeSystemd }
 
-// Probe: systemd is always ready (without D-Bus the daemon itself is
+// Probe: systemd is always ready (without D-Bus the host agent itself is
 // not healthy).
 func (b *Backend) Probe(context.Context) spi.RuntimeStatus {
 	return spi.RuntimeStatus{Kind: spi.RuntimeSystemd, State: spi.RuntimeReady, Endpoint: "system bus"}

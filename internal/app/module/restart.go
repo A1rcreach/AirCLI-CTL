@@ -10,7 +10,7 @@ import (
 )
 
 // SelfRestart restarts a unit that carries the caller's own reply: the
-// CTL service (every web request, and its gateway child with it).
+// control service (every web request, and its gateway child with it).
 // The calling handler commits its journal operation first (that commit
 // is the receipt), with the promise of the restart opened before it
 // (Promise), and returns Receipt{Result, Then: Keep(promise, op,
@@ -27,11 +27,11 @@ type SelfRestart struct {
 	// module's contract must emit them).
 	Restarted, RestartFailed string
 	// Title heads the failure notification.
-	Title string
 	// Retry is the command that restarts the unit by hand.
 	Retry string
-	// Unfinished says what waits for the restart, when a crash stopped it
-	// after the receipt ("": nothing, the unit just runs as it was).
+	// Unfinished is the body key of the notification when a crash stopped
+	// the restart after the receipt and something waits for it ("": the
+	// unit just runs as it was, notify.<RestartFailed>.body_interrupted).
 	Unfinished string
 }
 
@@ -49,8 +49,8 @@ func (r SelfRestart) After(opID string) func(ctx context.Context) {
 			reason = err.Error()
 		}
 		env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
-		env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: r.Title,
-			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "restart of " + r.Unit + " (operation " + opID + ") failed: " + reason})
+		env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
+			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(api.NotifyBody(r.RestartFailed), "unit", r.Unit, "op", opID, "reason", reason)})
 	}
 }
 
@@ -63,11 +63,11 @@ func (r SelfRestart) Outcomes(json.RawMessage) []string {
 // never ran, the unit runs as before; the notification says what waits
 // for it and how to restart by hand (Promised).
 func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) {
-	state := "nothing was changed, " + r.Unit + " keeps running as it was"
+	key := api.NotifyBody(r.RestartFailed) + "_interrupted"
 	if r.Unfinished != "" {
-		state = r.Unfinished
+		key = r.Unfinished
 	}
 	r.Env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
-	r.Env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: r.Title,
-		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: "restart of " + r.Unit + " (operation " + opID + "): the daemon stopped before carrying it out; " + state + " (restart it with " + r.Retry + ")"})
+	r.Env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
+		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(key, "unit", r.Unit, "op", opID, "retry", r.Retry)})
 }

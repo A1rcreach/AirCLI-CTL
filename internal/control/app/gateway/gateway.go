@@ -1,10 +1,10 @@
-// Package gateway is the CTL service's gateway module: it stores the
+// Package gateway is the control service's gateway module: it stores the
 // sites (host names, routes, upstreams) in ctl.db and makes them what the
-// gateway runs. The gateway program is the CTL service's child: the
+// gateway runs. The gateway program is the control service's child: the
 // supervisor (control/adapter/procsup) runs it confined and reports every
 // generation of its process to this module (Started, Exited, Failed); it
 // is driven through port.Gateway (control/adapter/caddy is the one
-// implementation) on the generation's management socket. The daemon
+// implementation) on the generation's management socket. The host agent
 // knows no gateway program: it only places certificate files
 // (system.cert.place / system.cert.prune). gateway apply places the
 // certificates the sites name, loads, health-checks, and rolls back to
@@ -40,7 +40,7 @@ type Repo interface {
 	GetCert(name string) (dcert.Cert, error)
 }
 
-// Machine is the daemon: the gateway's unit, group and placement root
+// Machine is the host agent: the gateway's unit, group and placement root
 // (state.host), the unit's state (state.units) and the placement link
 // requests.
 type Machine interface {
@@ -75,7 +75,7 @@ type Module struct {
 	// Process is the gateway program's process (nil: no gateway is
 	// configured: gateway.program of the CTL configuration).
 	Process port.GatewayProcess
-	// Console is where the console route reaches the CTL service (its own
+	// Console is where the console route reaches the control service (its own
 	// listener, from its configuration).
 	Console dgw.Console
 	Log     *slog.Logger
@@ -95,14 +95,14 @@ type Module struct {
 func (m *Module) Name() string { return "gateway" }
 
 // Ops is the module's operation table. Deleting a site and applying can
-// take the console itself away: they are hold-confirmed.
+// take the console itself away: they are critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpGatewaySiteList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
-		{Op: api.OpGatewaySiteSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.set},
-		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.del},
-		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
-		{Op: api.OpGatewayStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
+		{Op: api.OpGatewaySiteList, Class: policy.RoleRead, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.list},
+		{Op: api.OpGatewaySiteSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
+		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
+		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(policy.Site), Handler: m.apply},
+		{Op: api.OpGatewayStatus, Class: policy.RoleRead, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.status},
 	}
 }
 
@@ -178,12 +178,12 @@ func (m *Module) set(c *module.Call) (any, error) {
 		if err := r.PutSite(site, m.Env.Now().Unix()); err != nil {
 			return err
 		}
-		return m.Events.Append(r, api.EventGatewaySiteSet, site.Name, "")
+		return m.Events.Append(r, api.EventGatewaySiteUpdated, site.Name, "")
 	})
 	if err != nil {
 		return nil, err
 	}
-	m.Events.Published(api.EventGatewaySiteSet)
+	m.Events.Published(api.EventGatewaySiteUpdated)
 	return api.OpResult{Message: "site " + site.Name + " stored (run gateway apply to make it effective)"}, nil
 }
 
@@ -222,7 +222,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 }
 
 // StartWait bounds how long an apply waits for a gateway process that is
-// starting (the CTL service just started it, or restarts it) to become
+// starting (the control service just started it, or restarts it) to become
 // ready, polling every startPoll; a process in backoff or stopped is
 // refused at once.
 const (
@@ -234,7 +234,7 @@ const (
 // once a starting one is (StartWait).
 func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 	if m.Process == nil {
-		return port.GatewayGeneration{}, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the CTL service's configuration)")
+		return port.GatewayGeneration{}, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the control service's configuration)")
 	}
 	g, ok := m.Process.Current()
 	for deadline := m.Env.Now().Add(StartWait); !ok && m.Process.Status().Phase == "starting" && m.Env.Now().Before(deadline); {
@@ -253,7 +253,7 @@ func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 		if st.LastExit != "" {
 			why += "; last: " + st.LastExit
 		}
-		return port.GatewayGeneration{}, fault.New(fault.Unit, "the gateway's process is not running (%s): it is restarted automatically", why)
+		return port.GatewayGeneration{}, fault.New(fault.ServiceFailed, "the gateway's process is not running (%s): it is restarted automatically", why)
 	}
 	return g, nil
 }
@@ -262,7 +262,7 @@ func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 // certificates.
 func (m *Module) status(c *module.Call) (any, error) {
 	if m.Process == nil {
-		return nil, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the CTL service's configuration)")
+		return nil, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the control service's configuration)")
 	}
 	sites, err := m.sites(c.Ctx)
 	if err != nil {

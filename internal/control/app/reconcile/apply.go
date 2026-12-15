@@ -42,7 +42,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	}
 	sp, ok := m.take(id)
 	if !ok {
-		return nil, fault.New(fault.NotFound, "plan %s does not exist or expired (plans live %s and not across restarts of the CTL service); run reconcile plan", id, m.ttl())
+		return nil, fault.New(fault.NotFound, "plan %s does not exist or expired (plans live %s and not across restarts of the control service); run reconcile plan", id, m.ttl())
 	}
 	subs, err := m.snapshot(c.Ctx, sp.scope)
 	if err != nil {
@@ -83,7 +83,7 @@ type fix struct {
 func fixOf(s subject, acts []string) fix { return fix{s: s, acts: acts} }
 
 // correct sends the corrections as the request's one plan of unit intents
-// (the daemon runs it whole or rolls it back, under the request's key),
+// (the host agent runs it whole or rolls it back, under the request's key),
 // then checks the machine converged.
 func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, error) {
 	var steps []api.Step
@@ -98,13 +98,13 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 	st, err := m.Planner.Apply(c, subject, 0, steps...)
 	if err != nil {
 		for _, n := range names {
-			m.publish(c.Ctx, "reconcile.failed", n, err.Error())
+			m.publish(c.Ctx, api.EventServiceCorrectionFailed, n, err.Error())
 		}
 		return st.OpID, err
 	}
 	now, err := m.Machine.StateService(c.Ctx, names)
 	if err != nil {
-		return st.OpID, fault.New(fault.Unit, "%s: corrected but the result could not be observed: %v", subject, err)
+		return st.OpID, fault.New(fault.ServiceFailed, "%s: corrected but the result could not be observed: %v", subject, err)
 	}
 	obs := map[string]api.ServiceObservation{}
 	for _, o := range now.Services {
@@ -114,12 +114,12 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 		o := obs[f.s.rec.Name]
 		for _, a := range f.acts {
 			if !verify(o, a) {
-				err := fault.New(fault.Unit, "%s %s did not converge: %s", a, f.s.rec.Name, describe(o))
-				m.publish(c.Ctx, "reconcile.failed", f.s.rec.Name, err.Error())
+				err := fault.New(fault.ServiceFailed, "%s %s did not converge: %s", a, f.s.rec.Name, describe(o))
+				m.publish(c.Ctx, api.EventServiceCorrectionFailed, f.s.rec.Name, err.Error())
 				return st.OpID, err
 			}
 		}
-		m.publish(c.Ctx, "reconcile.corrected", f.s.rec.Name, strings.Join(f.acts, ",")+" ("+reason+")")
+		m.publish(c.Ctx, api.EventServiceCorrected, f.s.rec.Name, strings.Join(f.acts, ",")+" ("+reason+")")
 	}
 	return st.OpID, nil
 }

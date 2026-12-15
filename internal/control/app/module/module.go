@@ -40,7 +40,7 @@ type Caller struct {
 	// Delegate is the entry that presented the account ("ctl-service"
 	// for the web console, "remote-cli"; empty on ctl.sock).
 	Delegate string
-	// Via is the channel: "cli" (ctl.sock), "web", "cli-remote",
+	// Via is the channel: "cli" (ctl.sock), "web", "remote-cli",
 	// "internal" (InternalCaller).
 	Via string
 	// Session is the id of the login session the request came with
@@ -52,7 +52,7 @@ type Caller struct {
 	internal string
 }
 
-// The internal principals: the CTL service's own background requests,
+// The internal principals: the control service's own background requests,
 // one per purpose. None is an account (an account name cannot hold ":");
 // authorization allows each its one operation (control/app/authz), and
 // archtest lets only its own package make it (rule internal-caller).
@@ -67,11 +67,11 @@ const (
 	RotationPrincipal = "system:secret-rotation"
 )
 
-// InternalCaller is the caller of the CTL service's own background
+// InternalCaller is the caller of the control service's own background
 // request as principal: its User is the principal, so the audit names it
 // as the actor.
 func InternalCaller(principal string) Caller {
-	return Caller{User: principal, Via: "internal", internal: principal}
+	return Caller{User: principal, Via: "system", internal: principal}
 }
 
 // Internal is the caller's internal principal ("" for every account and
@@ -99,7 +99,7 @@ type Call struct {
 	Grant     Grant
 	RequestID string
 	Params    any
-	// ExecSeq is the daemon's exec_log sequence of a forwarded change.
+	// ExecSeq is the host agent's exec_log sequence of a forwarded change.
 	ExecSeq int64
 	// Emit sends one streamed result before the final one (streamed
 	// operations only).
@@ -120,6 +120,24 @@ func NoResource(context.Context, Caller, any) (policy.Resource, error) {
 // SystemResource is the loader of host-wide operations.
 func SystemResource(context.Context, Caller, any) (policy.Resource, error) {
 	return policy.Resource{Kind: policy.System}, nil
+}
+
+// Named is the loader of operations on a resource of kind named by the
+// params (name returns the name; "" = the kind as a whole).
+func Named[P any](kind string, name func(*P) string) ResourceLoader {
+	return func(_ context.Context, _ Caller, params any) (policy.Resource, error) {
+		if p, ok := params.(*P); ok {
+			return policy.Resource{Kind: kind, Name: name(p)}, nil
+		}
+		return policy.Resource{Kind: kind}, nil
+	}
+}
+
+// Kind is the loader of operations on a kind of resource as a whole.
+func Kind(kind string) ResourceLoader {
+	return func(context.Context, Caller, any) (policy.Resource, error) {
+		return policy.Resource{Kind: kind}, nil
+	}
 }
 
 // OpDef is one entry of the operation table.

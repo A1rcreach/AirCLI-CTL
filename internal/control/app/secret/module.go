@@ -1,16 +1,16 @@
-// Package secret is the CTL service's secret module. Secret metadata,
+// Package secret is the control service's secret module. Secret metadata,
 // versions and the services' bindings are business data in ctl.db
 // (secrets, secret_versions, secret_bindings); a value exists only in the
-// request that carries it: it goes to the daemon inline in one
+// request that carries it: it goes to the host agent inline in one
 // secret.version.seal step, which encrypts it with systemd-creds into the
-// version's file (secretref.VersionPath under the daemon's state
+// version's file (secretref.VersionPath under the host agent's state
 // directory) and never persists it. Version files are deleted with
 // secret.version.remove. The records follow a plan only after it
 // committed (pending change, control/app/machine).
 //
 // A version is in use while a binding's installed artifact delivers it
 // (secret_bindings.delivered): prune deletes only retiring versions no
-// binding delivers, and the daemon refuses to delete a file a unit
+// binding delivers, and the host agent refuses to delete a file a unit
 // drop-in still refers to.
 package secret
 
@@ -39,7 +39,7 @@ type Repo interface {
 	port.PendingRepo
 }
 
-// Machine reads what the daemon reports.
+// Machine reads what the host agent reports.
 type Machine interface {
 	Host(ctx context.Context) (api.StateHostResult, error)
 }
@@ -85,14 +85,14 @@ func (m *Module) Name() string { return "secret" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	admin, w := policy.AdminOnly, module.Write
-	click, hold := api.ConfirmClick, api.ConfirmHold
+	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSecretSet, Class: admin, Effect: w, Confirm: click, Resource: resource, Handler: m.set},
-		{Op: api.OpSecretRotate, Class: admin, Effect: w, Confirm: click, Resource: resource, Handler: m.rotate},
+		{Op: api.OpSecretSet, Class: admin, Effect: w, Confirm: standard, Resource: resource, Handler: m.set},
+		{Op: api.OpSecretRotate, Class: admin, Effect: w, Confirm: standard, Resource: resource, Handler: m.rotate},
 		{Op: api.OpSecretList, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.list},
 		{Op: api.OpSecretShow, Class: admin, Effect: module.Read, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Class: admin, Effect: w, Confirm: hold, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Class: admin, Effect: w, Confirm: hold, Resource: resource, Handler: m.prune},
+		{Op: api.OpSecretDelete, Class: admin, Effect: w, Confirm: critical, Resource: resource, Handler: m.delete},
+		{Op: api.OpSecretPrune, Class: admin, Effect: w, Confirm: critical, Resource: resource, Handler: m.prune},
 	}
 }
 

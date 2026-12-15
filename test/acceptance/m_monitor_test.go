@@ -41,7 +41,7 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	for !hasItem(monitorItems(t).Unregistered, stray) {
+	for !hasItem(monitorItems(t).External, stray) {
 		if time.Since(start) > 2*time.Second {
 			t.Fatalf("%s not listed within 2s", stray)
 		}
@@ -52,11 +52,11 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	}
 	ok(t, "adm1", "monitor", "scan")
 	it := monitorItems(t)
-	if !hasItem(it.Registered, root+"/server/m1") || !hasItem(it.System, root+"/.system") {
+	if !hasItem(it.Service, root+"/server/m1") || !hasItem(it.System, root+"/.system") {
 		t.Fatalf("columns: %+v", it)
 	}
-	// the findings are the CTL service's: it reads the scan report from
-	// the daemon's outbox
+	// the findings are the control service's: it reads the scan report from
+	// the host agent's outbox
 	waitFor(t, "symlink_escape for "+link, func() bool {
 		return hasFinding(t, "symlink_escape", link)
 	})

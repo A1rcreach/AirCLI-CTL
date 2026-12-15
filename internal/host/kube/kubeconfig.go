@@ -18,7 +18,7 @@ import (
 )
 
 // Kubeconfigs are the places the distributions keep the cluster
-// administrator's kubeconfig, in the order Probe looks (the daemon
+// administrator's kubeconfig, in the order Probe looks (the host agent
 // configuration's runtimes.kube.kubeconfig names one instead): k3s,
 // RKE2, k0s, MicroK8s (a path from community answers, not from its
 // documentation: a candidate only), kubeadm.
@@ -71,7 +71,7 @@ type kubeconfig struct {
 	} `json:"users"`
 }
 
-// cluster is how the daemon reaches its cluster: the API server's URL,
+// cluster is how the host agent reaches its cluster: the API server's URL,
 // the TLS configuration (the CA, the client certificate) and a bearer
 // token ("" = none), with the context they came from.
 type cluster struct {
@@ -81,9 +81,9 @@ type cluster struct {
 	Token   string
 }
 
-// trusted refuses a file that root (or the daemon's own account) does not
+// trusted refuses a file that root (or the host agent's own account) does not
 // own or that its group or others can write: whoever writes the
-// kubeconfig chooses the cluster the daemon acts on.
+// kubeconfig chooses the cluster the host agent acts on.
 func trusted(path string) error {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -94,10 +94,10 @@ func trusted(path string) error {
 		return fault.New(fault.Unsupported, "kubeconfig %s: no owner information", path)
 	}
 	if st.Uid != 0 && int(st.Uid) != os.Geteuid() {
-		return fault.New(fault.Unsafe, "kubeconfig %s belongs to uid %d, not root", path, st.Uid)
+		return fault.New(fault.SafetyCheck, "kubeconfig %s belongs to uid %d, not root", path, st.Uid)
 	}
 	if st.Mode&0o022 != 0 {
-		return fault.New(fault.Unsafe, "kubeconfig %s is writable by its group or others (mode %o)", path, st.Mode&0o777)
+		return fault.New(fault.SafetyCheck, "kubeconfig %s is writable by its group or others (mode %o)", path, st.Mode&0o777)
 	}
 	return nil
 }
@@ -119,7 +119,7 @@ func readTrusted(path string) ([]byte, error) {
 
 // load reads the kubeconfig at path and resolves its current context:
 // only a client certificate or a static bearer token authenticate (an
-// exec or auth-provider plugin would run a program inside the daemon),
+// exec or auth-provider plugin would run a program inside the host agent),
 // the server is https and, unless remote is allowed, on this machine (a
 // loopback or local address).
 func load(path string, remote bool) (cluster, error) {
@@ -158,7 +158,7 @@ func load(path string, remote bool) (cluster, error) {
 		found = true
 		cl := c.Cluster
 		if b, _ := strconv.ParseBool(cl.Insecure); b {
-			return cluster{}, fault.New(fault.Unsafe, "kubeconfig %s: insecure-skip-tls-verify is refused", path)
+			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: insecure-skip-tls-verify is refused", path)
 		}
 		if cl.Proxy != "" {
 			return cluster{}, fault.New(fault.Unsupported, "kubeconfig %s: proxy-url is not supported", path)
@@ -205,9 +205,9 @@ func load(path string, remote bool) (cluster, error) {
 		us := x.User
 		switch {
 		case plugin(us.Exec):
-			return cluster{}, fault.New(fault.Unsafe, "kubeconfig %s: user %s authenticates through an exec plugin (a program the daemon would run); use a client certificate or a token", path, x.Name)
+			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: user %s authenticates through an exec plugin (a program the host agent would run); use a client certificate or a token", path, x.Name)
 		case plugin(us.AuthProvider):
-			return cluster{}, fault.New(fault.Unsafe, "kubeconfig %s: user %s authenticates through an auth-provider plugin; use a client certificate or a token", path, x.Name)
+			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: user %s authenticates through an auth-provider plugin; use a client certificate or a token", path, x.Name)
 		case us.TokenFile != "":
 			return cluster{}, fault.New(fault.Unsupported, "kubeconfig %s: tokenFile is not supported; put the token in the kubeconfig", path)
 		case us.Username != "":
@@ -269,21 +269,21 @@ func local(host string) error {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return fault.New(fault.Unsafe, "the cluster's server %s is a name, not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
+		return fault.New(fault.SafetyCheck, "the cluster's server %s is a name, not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
 	}
 	if ip.IsLoopback() {
 		return nil
 	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
-		return fault.New(fault.Unit, "list this machine's addresses: %v", err)
+		return fault.New(fault.ServiceFailed, "list this machine's addresses: %v", err)
 	}
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
 			return nil
 		}
 	}
-	return fault.New(fault.Unsafe, "the cluster's server %s is not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
+	return fault.New(fault.SafetyCheck, "the cluster's server %s is not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
 }
 
 // parseConfig reads a kubeconfig, JSON or YAML, into out with every

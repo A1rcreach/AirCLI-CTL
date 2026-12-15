@@ -12,7 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 )
 
-// W-CONSOLE: the deployed CTL service serves the console: page paths a
+// W-CONSOLE: the deployed control service serves the console: page paths a
 // browser asks for get the console page (here the placeholder: the
 // harness binary embeds no AirCLI-Web build), the API beside it answers
 // as before.
@@ -49,12 +49,12 @@ func TestW_Console(t *testing.T) {
 		t.Fatalf("a missing asset fell back: %d", st)
 	}
 	const pw = "a long console password"
-	ok(t, "root", "identity", "account", "create", "webusr", "--role", "user", "--yes")
+	ok(t, "root", "identity", "account", "create", "webusr", "--role", "member", "--yes")
 	if r := asIn("root", pw+"\n", "identity", "passwd", "webusr", "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
 	}
 	tok := ctlSession(t, "webusr", pw)
-	if st, _, body := get("/api/session", "", tok); st != http.StatusOK || !strings.Contains(body, `"user":"webusr"`) {
+	if st, _, body := get("/api/session", "", tok); st != http.StatusOK || !strings.Contains(body, `"account":"webusr"`) {
 		t.Fatalf("/api/session: %d %s", st, body)
 	}
 	ok(t, "root", "identity", "account", "delete", "webusr", "--yes")

@@ -186,8 +186,8 @@ func ticks(text string) []string {
 }
 
 // expand turns the shorthand a.b/c/d into a.b, a.c, a.d; each part after
-// the first may hang off any prefix of the first (policy.role.create/grant
-// means policy.role.create and policy.grant).
+// the first may hang off any prefix of the first (access.role.create/grant
+// means access.role.create and policy.grant).
 func expand(tok string, known func(string) bool) (bad []string) {
 	parts := strings.Split(tok, "/")
 	if !known(parts[0]) {

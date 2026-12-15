@@ -30,11 +30,11 @@ type Session struct {
 }
 
 // Delegate reports whether the connection is the delegate account (the
-// daemon gives such connections their own limit).
+// host agent gives such connections their own limit).
 func (s *Session) Delegate() bool { return s.delegate }
 
-// Resolver resolves a connection's peer: local root or the CTL
-// service's link (refactor-plan T-08). The daemon knows no accounts.
+// Resolver resolves a connection's peer: local root or the control
+// service's link (refactor-plan T-08). The host agent knows no accounts.
 type Resolver interface {
 	Resolve(ctx context.Context, p access.Peer) (access.Subject, error)
 }
@@ -75,7 +75,7 @@ func (d *Dispatcher) Open(ctx context.Context, p access.Peer) (*Session, error) 
 	if err != nil {
 		ctx = d.request(ctx)
 		d.Log.ErrorContext(ctx, "resolve peer", "uid", p.UID, "err", err)
-		d.audit(ctx, unknown(p), "", nil, access.Decision{Rule: "default-deny", Reason: err.Error()}, "invalid", api.AsError(err), "")
+		d.audit(ctx, unknown(p), "", nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonBadEnvelope, Detail: err.Error()}, "invalid", api.AsError(err), "")
 		return nil, api.Errorf(api.CodeDenied, "unknown caller")
 	}
 	return &Session{peer: p, opened: s, delegate: s.User == access.CTLService}, nil
@@ -86,7 +86,7 @@ func unknown(p access.Peer) access.Subject {
 }
 
 // subject resolves the caller of one request: the connection owner, or
-// (on the CTL service's connection presenting a token) the logged-in user.
+// (on the control service's connection presenting a token) the logged-in user.
 func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (access.Subject, error) {
 	conn, err := d.Resolver.Resolve(ctx, s.peer)
 	if err != nil {
@@ -96,7 +96,7 @@ func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (
 		return d.acting(conn, s, req)
 	}
 	if req.Token != "" {
-		return conn, api.Errorf(api.CodeInvalid, "the daemon takes no session tokens: accounts sign in at the CTL service")
+		return conn, api.Errorf(api.CodeInvalid, "the host agent takes no session tokens: accounts sign in at the control service")
 	}
 	return conn, d.annotate(&conn, req.Via)
 }
@@ -139,7 +139,7 @@ func (d *Dispatcher) acquire(user string) (release func(), ok bool) {
 // Reject audits a frame that could not be read.
 func (d *Dispatcher) Reject(ctx context.Context, s *Session, reason string, err error) {
 	ctx = d.request(ctx)
-	d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "default-deny", Reason: reason}, "invalid", api.AsError(err), "")
+	d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonBadEnvelope, Detail: reason}, "invalid", api.AsError(err), "")
 }
 
 // Handle serves one request frame. reply sends a response (the dispatcher
@@ -161,7 +161,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	var req api.Request
 	if err := api.DecodeStrict(raw, &req); err != nil {
 		// an unreadable frame is not hashed: it might hold a secret value
-		d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "default-deny", Reason: "bad envelope"}, "invalid", api.AsError(err), "")
+		d.audit(ctx, s.opened, "", nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonBadEnvelope, Detail: "bad envelope"}, "invalid", api.AsError(err), "")
 		_ = reply(api.Response{Error: api.AsError(err), RequestID: rid})
 		return false
 	}
@@ -173,26 +173,26 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	subj, err := d.subject(ctx, s, req)
 	if err != nil {
 		e := toAPI(err)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegation"}, "deny", e, "")})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegationRefused, Detail: "delegation refused"}, "deny", e, "")})
 	}
 	if subj.Delegate != "" {
 		release, ok := d.acquire(subj.User)
 		if !ok {
 			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
-			return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "delegate limit"}, "deny", e, "")})
+			return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegateLimit, Detail: "delegate limit"}, "deny", e, "")})
 		}
 		defer release()
 	}
-	if req.Op == api.OpAccessDescribe {
+	if req.Op == api.OpStateTarget {
 		return d.describe(ctx, s, subj, req, raw, send)
 	}
-	if req.Op == api.OpAccessClasses {
+	if req.Op == api.OpStateClasses {
 		return d.classes(ctx, subj, req, raw, send)
 	}
 	_, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "unknown op"}, "invalid", e, "")})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonUnknownOp, Detail: "unknown operation"}, "invalid", e, "")})
 	}
 	spec := api.Ops[req.Op]
 	params := spec.New()
@@ -201,7 +201,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		raw = redacted(req.Op, nil)
 	}
 	if err := api.DecodeStrict(req.Params, params); err != nil {
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "bad params"}, "invalid", api.AsError(err), "")})
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "bad params"}, "invalid", api.AsError(err), "")})
 	}
 	if spec.Sensitive {
 		r, ok := params.(api.Redactor)
@@ -211,8 +211,8 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		raw = redacted(req.Op, r.Redacted())
 	}
 	if p, ok := params.(api.Plaintext); ok && s.peer.TCP() && p.CarriesPlaintext() {
-		e := api.Errorf(api.CodeUnsafe, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "plaintext over tcp"}, "deny", e, "")})
+		e := api.Errorf(api.CodeSafetyCheck, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonPlaintext, Detail: "plaintext over tcp"}, "deny", e, "")})
 	}
 	alive = true
 	var emit func(any) error
@@ -288,21 +288,23 @@ func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.
 	return r, Decide(r), nil
 }
 
-// Decide is the daemon's only authorization: it knows no accounts (the
-// CTL service decides for them and forwards its grant). Local root and
-// the CTL service's own requests hold every operation.
+// Decide is the host agent's only authorization: it knows no accounts (the
+// control service decides for them and forwards its grant). Local root and
+// the control service's own requests hold every operation.
 func Decide(r access.Request) access.Decision {
-	deny := func(reason string) access.Decision { return access.Decision{Rule: "default-deny", Reason: reason} }
-	if r.Class < access.PublicRead || r.Class > access.LinkOnly {
-		return deny("unknown operation")
+	deny := func(code, detail string) access.Decision {
+		return access.Decision{Rule: "builtin/deny", ReasonCode: code, Detail: detail}
+	}
+	if r.Class < access.RoleRead || r.Class > access.Internal {
+		return deny(access.ReasonUnknownOp, "unknown operation")
 	}
 	switch r.Subject.User {
 	case access.Root:
-		return access.Decision{Allow: true, Rule: "builtin:local-root", Reason: "local root", Scope: access.ScopeFull}
+		return access.Decision{Allow: true, Rule: "builtin/local-root", ReasonCode: access.ReasonLocalRoot, Detail: "local root", Scope: access.ScopeFull}
 	case access.CTLService:
-		return access.Decision{Allow: true, Rule: "builtin:ctl-link", Reason: "the CTL service", Scope: access.ScopeFull}
+		return access.Decision{Allow: true, Rule: "builtin/control-service", ReasonCode: access.ReasonControlService, Detail: "the control service", Scope: access.ScopeFull}
 	}
-	return deny("only local root and the CTL service's link reach the daemon")
+	return deny(access.ReasonNotReachable, "only local root and the control service's channel reach the host agent")
 }
 
 func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, grant *api.Grant) (any, error) {
@@ -313,19 +315,19 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	r, dec, err := d.decide(ctx, s, def, params, grant)
 	if err != nil {
 		e := toAPI(err)
-		return nil, d.audit(ctx, s, op, raw, access.Decision{Rule: "default-deny", Reason: "resource"}, "invalid", e, "")
+		return nil, d.audit(ctx, s, op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "resource"}, "invalid", e, "")
 	}
 	dec.Target = r.Resource.Target()
 	if t, ok := params.(auditTargeter); ok && t.AuditTarget() != "" {
 		dec.Target = t.AuditTarget()
 	}
 	if !dec.Allow {
-		e := api.Errorf(api.CodeDenied, "%s: %s", op, dec.Reason)
+		e := api.Errorf(api.CodeDenied, "%s: %s", op, dec.Detail)
 		return nil, d.audit(ctx, s, op, raw, dec, "deny", e, "")
 	}
 	if r.Resource.Name != "" {
 		// audit names the resource the decision was about
-		dec.Reason = fmt.Sprintf("%s (%s %s)", dec.Reason, r.Resource.Kind, r.Resource.Name)
+		dec.Detail = fmt.Sprintf("%s (%s %s)", dec.Detail, r.Resource.Kind, r.Resource.Name)
 	}
 	// a read (a long wait, a stream) ends when its peer hangs up; a write
 	// runs to its end whoever is still listening
@@ -396,7 +398,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 type auditTargeter interface{ AuditTarget() string }
 
 // execSeqer is a result that reports the seq of its own audit record
-// (a plan's status: the CTL service records it as the exec_seq of the
+// (a plan's status: the control service records it as the exec_seq of the
 // request that sent the plan).
 type execSeqer interface{ WithExecSeq(seq int64) any }
 
@@ -406,7 +408,7 @@ func (d *Dispatcher) safeCall(op api.Op, h module.Handler, c *module.Call) (res 
 }
 
 // recovered turns a panic below it into a fault.Internal error and logs
-// it with the stack; the daemon keeps serving. Deferred by every step
+// it with the stack; the host agent keeps serving. Deferred by every step
 // that runs module code (resource loaders, handlers) and by Handle.
 func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
 	r := recover()
@@ -425,8 +427,8 @@ func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw
 		id = d.IDs.New() // a connection-level rejection has no request yet
 	}
 	entry := audit.Entry{
-		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, User: s.Name(), Op: string(op), Target: dec.Target,
-		Request: sha256hex.Sum(raw), Decision: decision, Rule: dec.Rule, Reason: dec.Reason,
+		TS: d.Clock.Now().Unix(), Phase: audit.Result, UID: s.UID, PID: s.PID, Account: s.Name(), Op: string(op), Target: dec.Target,
+		Request: sha256hex.Sum(raw), Decision: decision, Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail,
 		Outcome: "ok", OpID: opID, RequestID: id, Delegate: s.Delegate, Via: s.Via,
 	}
 	if e != nil {
@@ -436,7 +438,7 @@ func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
-		entry.Reason = dec.Reason + ": " + msg
+		entry.Detail = dec.Detail + ": " + msg
 	}
 	return entry
 }
@@ -448,7 +450,7 @@ func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw
 func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw []byte, dec access.Decision, decision string, e *api.Error, opID string) *api.Error {
 	res := d.entry(ctx, s, op, raw, dec, decision, e, opID)
 	in := res
-	in.Phase, in.Outcome, in.Code, in.Reason = audit.Intent, "", "", dec.Reason
+	in.Phase, in.Outcome, in.Code, in.Detail = audit.Intent, "", "", dec.Detail
 	if _, err := d.Audit.Record(context.WithoutCancel(ctx), in, res); err != nil {
 		return api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
 	}
@@ -458,9 +460,9 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 // apiCodes maps error kinds to API codes: the one place a fault becomes
 // a wire error.
 var apiCodes = map[fault.Kind]api.Code{
-	fault.Invalid: api.CodeInvalid, fault.Unsafe: api.CodeUnsafe, fault.Denied: api.CodeDenied,
+	fault.Invalid: api.CodeInvalid, fault.SafetyCheck: api.CodeSafetyCheck, fault.Denied: api.CodeDenied,
 	fault.NotFound: api.CodeNotFound, fault.Conflict: api.CodeConflict, fault.Unsupported: api.CodeUnsupported,
-	fault.Unit: api.CodeUnit, fault.Exec: api.CodeExec, fault.Internal: api.CodeInternal,
+	fault.ServiceFailed: api.CodeServiceFailed, fault.CommandFailed: api.CodeCommandFailed, fault.Internal: api.CodeInternal,
 }
 
 // toAPI converts an error from below into the API error sent to the client.

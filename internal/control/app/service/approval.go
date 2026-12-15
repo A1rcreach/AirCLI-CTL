@@ -13,7 +13,7 @@ import (
 // Approvals are business data only: they bind an exception to the
 // current contract (its digest) and change nothing on the machine, so
 // they are committed in ctl.db without a plan. Install checks them; the
-// daemon's floor checks the machine side (run identity, sealed program).
+// host agent's floor checks the machine side (run identity, sealed program).
 
 func reason(r string) error {
 	if err := validate.Text(r, "reason", 300); err != nil || strings.TrimSpace(r) == "" {
@@ -73,7 +73,7 @@ func (m *Module) approveRunAs(c *module.Call) (any, error) {
 	if s.Runtime.Systemd.Run.User == ops.User && s.Runtime.Systemd.Run.Group == ops.Group {
 		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to approve", p.Name)
 	}
-	if err := m.approve(c, rec, svc.ApprovalRunAs, p.Reason, event{api.EventServiceRunAsApproved, p.Name, p.User + ":" + p.Group}); err != nil {
+	if err := m.approve(c, rec, svc.ApprovalRunAs, p.Reason, event{api.EventServiceRunAsGranted, p.Name, p.User + ":" + p.Group}); err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: c.RequestID, Message: "run-as " + p.User + ":" + p.Group + " approved for " + p.Name + " (bound to the current contract)"}, nil
@@ -98,7 +98,7 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 	if rec.Spec.Runtime.Systemd.Unit.Hardening != svc.HardeningRelaxed {
 		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
 	}
-	if err := m.approve(c, rec, svc.ApprovalSandbox, p.Reason, event{api.EventServiceSandboxApproved, p.Name, ""}); err != nil {
+	if err := m.approve(c, rec, svc.ApprovalSandbox, p.Reason, event{api.EventServiceSandboxGranted, p.Name, ""}); err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: c.RequestID, Message: "relaxed hardening approved for " + p.Name + " (bound to the current contract)"}, nil

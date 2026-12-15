@@ -21,7 +21,7 @@ import (
 // draws a random value (ids.IDs.Secret: crypto/rand), seals it with systemd-creds at once
 // and writes the ciphertext to the file the layout derives from the
 // target (<state>/creds/<owner>/<name>.cred). The value exists only in
-// the daemon's memory between the draw and the seal; the ledger, the
+// the host agent's memory between the draw and the seal; the ledger, the
 // step result and the expect check see only the ciphertext's sha256.
 type Credentials struct {
 	Creds  spi.Creds

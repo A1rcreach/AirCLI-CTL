@@ -84,7 +84,7 @@ func TestCTLLocalSocket(t *testing.T) {
 		t.Fatalf("a token on the local socket: %+v", r)
 	}
 	rs, _ := log.List(context.Background(), 0, 0)
-	if len(rs) != 2 || rs[0].User != res.name() {
+	if len(rs) != 2 || rs[0].Account != res.name() {
 		t.Fatalf("audit of the socket call: %+v", rs)
 	}
 	// an unbound uid is refused before anything is dispatched

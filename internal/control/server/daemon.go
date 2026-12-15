@@ -14,21 +14,21 @@ import (
 )
 
 // Daemon forwards the operations the control plane does not own over the
-// link (api/forward.go): access.describe first, then the request with
+// link (api/forward.go): state.target first, then the request with
 // the account and the grant.
 type Daemon struct {
 	Link Link
 
 	mu      sync.Mutex
 	classes map[string]policy.Class
-	host    *api.StateHostResult // the machine layout (fixed while the daemon runs)
+	host    *api.StateHostResult // the machine layout (fixed while the host agent runs)
 }
 
 func acting(c module.Caller, g api.Grant) *api.Acting {
 	return &api.Acting{User: c.User, UID: c.UID, Host: c.Host, Via: c.Via, Grant: g}
 }
 
-// Describe asks the daemon for the class of op and the facts of its target.
+// Describe asks the host agent for the class of op and the facts of its target.
 func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.Class, policy.Resource, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {
@@ -36,12 +36,12 @@ func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params 
 	}
 	defer cl.Close()
 	var out api.Described
-	if err := cl.CallAs(apiclient.Envelope{Acting: acting(c, api.Grant{})}, api.OpAccessDescribe, api.DescribeParams{Op: op, Params: params}, &out); err != nil {
+	if err := cl.CallAs(apiclient.Envelope{Acting: acting(c, api.Grant{})}, api.OpStateTarget, api.DescribeParams{Op: op, Params: params}, &out); err != nil {
 		return 0, policy.Resource{}, unavailable(err)
 	}
 	class, ok := policy.ParseClass(out.Class)
 	if !ok {
-		return 0, policy.Resource{}, api.Errorf(api.CodeInternal, "the daemon described %s with class %q", op, out.Class)
+		return 0, policy.Resource{}, api.Errorf(api.CodeInternal, "the host agent described %s with class %q", op, out.Class)
 	}
 	return class, resourceOf(out.Resource), nil
 }
@@ -58,7 +58,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision
 		return api.Response{}, unavailable(err)
 	}
 	defer cl.Close()
-	g := api.Grant{Rule: dec.Rule, Reason: dec.Reason, Scope: string(dec.Scope), Revision: revision}
+	g := api.Grant{Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail, Scope: string(dec.Scope), Revision: revision}
 	params := req.Params
 	if len(params) == 0 {
 		params = json.RawMessage("{}")
@@ -85,21 +85,21 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision
 	return last, nil
 }
 
-// unavailable turns a failure to reach the daemon into AIR-UNAVAILABLE
+// unavailable turns a failure to reach the host agent into AIR-UNAVAILABLE
 // (the web answers 503, the CLI exits 6); other errors pass unchanged.
 func unavailable(err error) error {
 	var un *apiclient.UnavailableError
 	if errors.As(err, &un) {
-		return api.Errorf(api.CodeUnavailable, "the daemon is unavailable: %v", un.Err)
+		return api.Errorf(api.CodeUnavailable, "the host agent is unavailable: %v", un.Err)
 	}
 	return err
 }
 
-// Apply sends a plan as the CTL service itself (plan.apply is
-// link-only: no acting account).
+// Apply sends a plan as the control service itself (plan.apply is
+// internal: no acting account).
 func (d *Daemon) Apply(_ context.Context, p api.Plan) (api.PlanStatus, error) {
 	if p.CarriesPlaintext() && !d.Link.Private() {
-		return api.PlanStatus{}, api.Errorf(api.CodeUnsafe, "the plan carries secret plaintext: it is sent only on the unix link, not over TCP")
+		return api.PlanStatus{}, api.Errorf(api.CodeSafetyCheck, "the plan carries secret plaintext: it is sent only on the unix link, not over TCP")
 	}
 	return d.self(api.OpPlanApply, p)
 }
@@ -122,7 +122,7 @@ func (d *Daemon) self(op api.Op, params any) (api.PlanStatus, error) {
 	return out, nil
 }
 
-// SshdState reads the machine's sshd state as the CTL service itself.
+// SshdState reads the machine's sshd state as the control service itself.
 func (d *Daemon) SshdState(_ context.Context) (api.SshdResult, error) {
 	var out api.SshdResult
 	cl, err := d.Link.Dial()
@@ -136,7 +136,7 @@ func (d *Daemon) SshdState(_ context.Context) (api.SshdResult, error) {
 	return out, nil
 }
 
-// own calls op as the CTL service itself.
+// own calls op as the control service itself.
 func (d *Daemon) own(op api.Op, params, out any) error {
 	cl, err := d.Link.Dial()
 	if err != nil {
@@ -149,12 +149,12 @@ func (d *Daemon) own(op api.Op, params, out any) error {
 	return nil
 }
 
-// PromoteMasterKey asks the daemon to make the next master key current
-// (system.ctl.rekey.promote); the daemon restarts this service after the
+// PromoteMasterKey asks the host agent to make the next master key current
+// (system.control.rekey.promote); the host agent restarts this service after the
 // receipt.
 func (d *Daemon) PromoteMasterKey(_ context.Context) (api.Receipt, error) {
 	var out api.Receipt
-	return out, d.own(api.OpSystemCTLRekeyPromote, api.Empty{}, &out)
+	return out, d.own(api.OpSystemControlRekeyPromote, api.Empty{}, &out)
 }
 
 // StateService reads the machine facts of services (state.service).
@@ -163,22 +163,22 @@ func (d *Daemon) StateService(_ context.Context, names []string) (api.StateServi
 	return out, d.own(api.OpStateService, api.StateServiceParams{Names: names}, &out)
 }
 
-// Settings reads the daemon's part of the System section as the CTL
+// Settings reads the host agent's part of the System section as the control
 // service itself (no acting account).
-func (d *Daemon) Settings(_ context.Context) (api.DaemonSettingsResult, error) {
-	var out api.DaemonSettingsResult
+func (d *Daemon) Settings(_ context.Context) (api.AgentSettingsResult, error) {
+	var out api.AgentSettingsResult
 	cl, err := d.Link.Dial()
 	if err != nil {
 		return out, unavailable(err)
 	}
 	defer cl.Close()
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpSystemDaemonSettings, api.Empty{}, &out); err != nil {
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpSystemAgentSettings, api.Empty{}, &out); err != nil {
 		return out, unavailable(err)
 	}
 	return out, nil
 }
 
-// Events reads the daemon's event log after since as the CTL service
+// Events reads the host agent's event log after since as the control service
 // itself (control/app/feed).
 func (d *Daemon) Events(_ context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error) {
 	var out []api.Event
@@ -193,7 +193,7 @@ func (d *Daemon) Events(_ context.Context, since int64, limit int, wait time.Dur
 	return out, nil
 }
 
-// Ack tells the daemon the events through seq are saved (events.ack).
+// Ack tells the host agent the events through seq are saved (events.ack).
 func (d *Daemon) Ack(_ context.Context, through int64) error {
 	cl, err := d.Link.Dial()
 	if err != nil {
@@ -207,7 +207,7 @@ func (d *Daemon) Ack(_ context.Context, through int64) error {
 }
 
 // Classes lists the policy class of every daemon operation, asked as the
-// CTL service itself once and kept (the table is fixed per daemon build;
+// control service itself once and kept (the table is fixed per daemon build;
 // a failed ask is retried next time).
 func (d *Daemon) Classes(_ context.Context) (map[string]policy.Class, error) {
 	d.mu.Lock()
@@ -221,14 +221,14 @@ func (d *Daemon) Classes(_ context.Context) (map[string]policy.Class, error) {
 	}
 	defer cl.Close()
 	var out api.ClassesResult
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpAccessClasses, api.Empty{}, &out); err != nil {
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpStateClasses, api.Empty{}, &out); err != nil {
 		return nil, unavailable(err)
 	}
 	m := map[string]policy.Class{}
 	for op, name := range out.Classes {
 		c, ok := policy.ParseClass(name)
 		if !ok {
-			return nil, api.Errorf(api.CodeInternal, "the daemon listed %s with class %q", op, name)
+			return nil, api.Errorf(api.CodeInternal, "the host agent listed %s with class %q", op, name)
 		}
 		m[op] = c
 	}
@@ -338,21 +338,21 @@ func (d *Daemon) AuthKeys(_ context.Context, user string) (api.StateAuthKeysResu
 	return out, d.own(api.OpStateAuthKeys, api.UserParams{User: user}, &out)
 }
 
-// CertKeygen has the daemon make an ACME order's key and returns its
+// CertKeygen has the host agent make an ACME order's key and returns its
 // certificate request (system.cert.keygen).
 func (d *Daemon) CertKeygen(_ context.Context, name string, domains []string) (api.CertKeygenResult, error) {
 	var out api.CertKeygenResult
 	return out, d.own(api.OpSystemCertKeygen, api.CertKeygenParams{Name: name, Domains: domains}, &out)
 }
 
-// CertPlace has the daemon place a site certificate's chain and its
+// CertPlace has the host agent place a site certificate's chain and its
 // sealed key under its placement root (system.cert.place).
 func (d *Daemon) CertPlace(_ context.Context, p api.CertPlaceParams) (api.CertPlaceResult, error) {
 	var out api.CertPlaceResult
 	return out, d.own(api.OpSystemCertPlace, p, &out)
 }
 
-// CertPrune has the daemon remove every placed file but keep's
+// CertPrune has the host agent remove every placed file but keep's
 // (system.cert.prune).
 func (d *Daemon) CertPrune(_ context.Context, keep []string) (api.CertPruneResult, error) {
 	var out api.CertPruneResult

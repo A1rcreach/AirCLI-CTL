@@ -42,12 +42,12 @@ func TestPrivilegedServiceRunsAsRoot(t *testing.T) {
 		t.Fatalf("drop-in %q", got)
 	}
 	bad := rootDropIn + "AmbientCapabilities=CAP_SYS_ADMIN\n"
-	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:priv-2", dropInStep(w, "planweb.service", bad)), nil); Code(err) != api.CodeUnsafe {
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:priv-2", dropInStep(w, "planweb.service", bad)), nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("directive off the whitelist: %v", err)
 	}
 	w.Files.Unsealed["/usr/bin/sleep"] = true
 	again := strings.Replace(rootDropIn, "Description=planweb", "Description=planweb again", 1)
-	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:priv-3", dropInStep(w, "planweb.service", again)), nil); Code(err) != api.CodeUnsafe {
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:priv-3", dropInStep(w, "planweb.service", again)), nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("unsealed program: %v", err)
 	}
 	if got, _, _ := w.UnitFiles.Read("planweb.service"); string(got) != rootDropIn {
@@ -59,11 +59,11 @@ func TestPrivilegedServiceRunsAsRoot(t *testing.T) {
 // gets a root drop-in.
 func TestUnprivilegedServiceNotRoot(t *testing.T) {
 	w := NewWith(t, Options{PrivilegedServices: []string{"other"}})
-	if err := registerAs(w, "planweb.service", "root", "root"); Code(err) != api.CodeUnsafe {
+	if err := registerAs(w, "planweb.service", "root", "root"); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("root registration: %v", err)
 	}
 	addUnit(t, w, "planweb.service")
-	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:unpriv-1", dropInStep(w, "planweb.service", rootDropIn)), nil); Code(err) != api.CodeUnsafe {
+	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:unpriv-1", dropInStep(w, "planweb.service", rootDropIn)), nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("root drop-in: %v", err)
 	}
 }

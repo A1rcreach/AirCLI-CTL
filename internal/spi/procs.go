@@ -28,7 +28,7 @@ type ProcessInfo struct {
 
 // ProcessSnapshot is a live process as an adoption takes it over: how
 // it was started and where its output goes. Environment values are not
-// in it (Environ reads them, inside the daemon only).
+// in it (Environ reads them, inside the host agent only).
 type ProcessSnapshot struct {
 	ProcessInfo
 	Argv     []string

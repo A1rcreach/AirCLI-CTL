@@ -1,6 +1,6 @@
 // Package fakecaddy is a stand-in for the caddy program in tests: the
-// harness points the CTL service's gateway.program at the
-// airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the CTL
+// harness points the control service's gateway.program at the
+// airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the control
 // service runs it like caddy, as its sandboxed child ("run --config FILE
 // --adapter caddyfile", the listeners inherited as descriptors 3, 4 and
 // 5). It serves Caddy's admin API
@@ -13,7 +13,7 @@
 //     (500, the running configuration unchanged), and otherwise makes it
 //     the running configuration; the https:// sites with such a line are
 //     then served over TLS with that certificate, by SNI, on every
-//     listener their "bind fd/N" line names (Run: the descriptors the CTL
+//     listener their "bind fd/N" line names (Run: the descriptors the control
 //     service passes, as caddy does with network "fd"), and the http://
 //     blocks' listeners answer plain HTTP;
 //   - GET /config/ answers the running configuration, adapted.
@@ -42,7 +42,7 @@ import (
 )
 
 // TLSAddr and HTTPAddr are the harness's public listeners (the https
-// and http sockets systemd passes the CTL service, which hands them to
+// and http sockets systemd passes the control service, which hands them to
 // the gateway).
 const (
 	TLSAddr  = "127.0.0.1:18443"

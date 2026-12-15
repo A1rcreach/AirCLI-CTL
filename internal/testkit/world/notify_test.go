@@ -14,7 +14,7 @@ import (
 
 func notifyAdmins(w *World, key string) {
 	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "test.topic", Severity: api.NotifyWarn, Subject: "s",
-		Title: "something happened", Body: "details", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: key})
+		Title: api.T("notify.test.topic.title"), Body: api.T("notify.test.topic.body", "detail", "details"), Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, DedupeKey: key})
 }
 
 func unread(t *testing.T, w *World, user string) int64 {
@@ -84,17 +84,17 @@ func TestNotifyInbox(t *testing.T) {
 	}
 
 	// user and group audiences
-	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: "for bob",
-		Audience: api.NotifyAudience{Kind: string(ctldn.User), Name: "bob"}})
-	if l := list(t, w, "bob"); len(l) != 1 || l[0].Audience != "user:bob" {
+	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: api.T("notify.t.title", "for", "bob"),
+		Audience: api.NotifyAudience{Kind: string(ctldn.Account), Name: "bob"}})
+	if l := list(t, w, "bob"); len(l) != 1 || l[0].Audience != "account:bob" {
 		t.Fatalf("user audience: %+v", l)
 	}
 	if strings.Contains(listTitles(list(t, w, "alice")), "for bob") {
 		t.Fatal("a user's notification is not the admins'")
 	}
 	// secrets never get in
-	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: "x",
-		Body: "password=hunter2hunter2", Audience: api.NotifyAudience{Kind: api.NotifyAdmins}})
+	w.App.Scheduler.Notify.Notify(context.Background(), api.NotifyDraft{Topic: "t", Severity: api.NotifyInfo, Title: api.T("notify.t.title", "for", "x"),
+		Body: api.T("notify.t.body", "detail", "password=hunter2hunter2"), Audience: api.NotifyAudience{Kind: api.NotifyAdmins}})
 	if strings.Contains(listTitles(list(t, w, "alice")), "x|") {
 		t.Fatal("secret-looking notification stored")
 	}
@@ -103,7 +103,7 @@ func TestNotifyInbox(t *testing.T) {
 func listTitles(ns []api.NotificationInfo) string {
 	var b strings.Builder
 	for _, n := range ns {
-		b.WriteString(n.Title + "|")
+		b.WriteString(n.Title.Args["for"] + "|")
 	}
 	return b.String()
 }
@@ -140,7 +140,7 @@ func TestMonitorFindingNotifiesAdmins(t *testing.T) {
 	scan(t, w)
 	n := 0
 	for _, x := range list(t, w, "alice") {
-		if x.Topic == "monitor.unregistered" && x.Subject == Root+"/stray.txt" {
+		if x.Topic == "monitor.external" && x.Subject == Root+"/stray.txt" {
 			n++
 		}
 	}

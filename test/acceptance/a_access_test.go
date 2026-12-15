@@ -40,7 +40,7 @@ func webEnvelope(t *testing.T, body string, out any) int64 {
 // on resources, and the login sessions (listed without tokens, revoked,
 // the revoked token refused at once).
 func TestA_Access(t *testing.T) {
-	admin := decode[api.CapabilitiesResult](t, ok(t, "adm1", "policy", "capabilities"))
+	admin := decode[api.CapabilitiesResult](t, ok(t, "adm1", "access", "capabilities"))
 	if admin.Subject.Account != "adm1" || len(admin.Ops) != len(api.Ops) || admin.AuthzRevision == 0 {
 		t.Fatalf("admin capabilities: %+v, %d verdicts", admin.Subject, len(admin.Ops))
 	}
@@ -52,21 +52,21 @@ func TestA_Access(t *testing.T) {
 	if v := admin.Ops[string(api.OpSettingSet)]; v.Effect != api.EffectSelfService || v.Confirm != "none" {
 		t.Errorf("setting.set: %+v", v)
 	}
-	if v := admin.Ops[string(api.OpSettingSystemSet)]; v.Effect != api.EffectWrite || v.Confirm != "hold" {
+	if v := admin.Ops[string(api.OpSettingSystemSet)]; v.Effect != api.EffectWrite || v.Confirm != "critical" {
 		t.Errorf("setting.system.set: %+v", v)
 	}
-	bob := decode[api.CapabilitiesResult](t, ok(t, "bob", "policy", "capabilities"))
+	bob := decode[api.CapabilitiesResult](t, ok(t, "bob", "access", "capabilities"))
 	if bob.Ops[string(api.OpIdentityAccountCreate)].Allow || !bob.Ops[string(api.OpIdentityWhoami)].Allow {
 		t.Errorf("bob: account.create %+v, whoami %+v", bob.Ops[string(api.OpIdentityAccountCreate)], bob.Ops[string(api.OpIdentityWhoami)])
 	}
-	chk := decode[api.PolicyCheckResult](t, ok(t, "bob", "policy", "check", string(api.OpIdentitySessionList)+"=bob", string(api.OpIdentitySessionList)+"=adm1", string(api.OpServiceList)))
+	chk := decode[api.AccessCheckResult](t, ok(t, "bob", "access", "check", string(api.OpIdentitySessionList)+"=bob", string(api.OpIdentitySessionList)+"=adm1", string(api.OpServiceList)))
 	if len(chk.Results) != 3 || !chk.Results[0].Allow || chk.Results[1].Allow || chk.Results[1].ReasonCode == "" {
 		t.Fatalf("bob's check: %+v", chk.Results)
 	}
-	deny(t, api.CodeInvalid, "bob", "policy", "check", "no.such.op")
+	deny(t, api.CodeInvalid, "bob", "access", "check", "no.such.op")
 
 	const pw = "a long access password"
-	ok(t, "root", "identity", "account", "create", "accusr", "--role", "user", "--yes")
+	ok(t, "root", "identity", "account", "create", "accusr", "--role", "member", "--yes")
 	if r := asIn("root", pw+"\n", "identity", "passwd", "accusr", "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
 	}
@@ -97,7 +97,7 @@ func TestA_Access(t *testing.T) {
 			t.Fatalf("contract %q: %d %s", fp, st, out)
 		}
 	}
-	st, body := ctlWrite(t, api.OpPolicyCapabilities, tok1, api.Empty{}, "")
+	st, body := ctlWrite(t, api.OpAccessCapabilities, tok1, api.Empty{}, "")
 	var web api.CapabilitiesResult
 	if rev := webEnvelope(t, body, &web); st != http.StatusOK || rev == 0 || rev < web.AuthzRevision || web.Subject.Account != "accusr" {
 		t.Fatalf("web capabilities: %d %s", st, body)
@@ -120,7 +120,7 @@ func TestA_Access(t *testing.T) {
 	if other == "" || strings.Contains(body, tok1) || strings.Contains(body, tok2) {
 		t.Fatalf("sessions: %s", body)
 	}
-	if st, body := ctlWrite(t, api.OpIdentitySessionRevoke, tok1, api.SessionRevokeParams{ID: other}, "click:"+string(api.OpIdentitySessionRevoke)); st != http.StatusOK {
+	if st, body := ctlWrite(t, api.OpIdentitySessionRevoke, tok1, api.SessionRevokeParams{ID: other}, "standard:"+string(api.OpIdentitySessionRevoke)); st != http.StatusOK {
 		t.Fatalf("revoke: %d %s", st, body)
 	}
 	if st, _ := ctlWrite(t, api.OpIdentityWhoami, tok2, api.Empty{}, ""); st != http.StatusUnauthorized {
@@ -129,7 +129,7 @@ func TestA_Access(t *testing.T) {
 	if st, _ := ctlWrite(t, api.OpIdentityWhoami, tok1, api.Empty{}, ""); st != http.StatusOK {
 		t.Fatalf("the current session: %d", st)
 	}
-	adm := decode[api.SessionListResult](t, ok(t, "adm1", "identity", "session", "list", "--user", "accusr"))
+	adm := decode[api.SessionListResult](t, ok(t, "adm1", "identity", "session", "list", "--account", "accusr"))
 	if len(adm.Sessions) != 1 {
 		t.Fatalf("admin lists accusr's: %+v", adm.Sessions)
 	}
@@ -143,7 +143,7 @@ func TestA_Access(t *testing.T) {
 		t.Fatalf("a non-administrator revoked all: %s", r)
 	}
 	// the push channel: the merged event stream as server-sent events,
-	// resuming after a seq (the daemon's start events are there by now)
+	// resuming after a seq (the host agent's start events are there by now)
 	ereq, _ := http.NewRequest(http.MethodGet, "http://"+ctlHTTPAddr+"/api/events?since=1&contract="+contract.Fingerprint, nil)
 	ereq.Host = "ctl.test"
 	ereq.AddCookie(&http.Cookie{Name: "airctl_session", Value: tok3})

@@ -14,7 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
 
-// linkLogin signs a user in the way the browser does: on the CTL
+// linkLogin signs a user in the way the browser does: on the control
 // service's web entry, which holds the account store.
 func linkLogin(t *testing.T, user, password, code string) error {
 	return ctlLogin(t, user, password, code)
@@ -27,7 +27,7 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	// an account of the own store, in no host group, bound to a host
 	// account only so its own CLI can bind the second factor below
 	must("useradd", "-m", "-s", "/bin/bash", user)
-	ok(t, "root", "identity", "account", "create", user, "--role", "user", "--host", user, "--yes")
+	ok(t, "root", "identity", "account", "create", user, "--role", "member", "--host", user, "--yes")
 	if r := asIn("root", pw+"\n", "identity", "passwd", user, "--from-stdin"); r.Code != 0 {
 		t.Fatalf("passwd: %s", r.Err)
 	}

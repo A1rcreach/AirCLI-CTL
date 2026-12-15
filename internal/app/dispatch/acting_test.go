@@ -9,25 +9,25 @@ import (
 
 // acting is a forwarded request's account with an admin grant.
 func acting(user, via string) map[string]any {
-	return map[string]any{"user": user, "via": via, "grant": map[string]any{"rule": "builtin:admin", "reason": "admin", "scope": "full"}}
+	return map[string]any{"account": user, "via": via, "grant": map[string]any{"rule": "builtin/admin", "reason_code": "admin", "detail": "admin", "scope": "full"}}
 }
 
-// The CTL service's link acts for the named account per request; the
-// audit record names the account, the CTL service and its rule; local
+// The control service's link acts for the named account per request; the
+// audit record names the account, the control service and its rule; local
 // root cannot send an acting account.
 func TestActingResolvedPerRequest(t *testing.T) {
 	f := setup(t, 1000)
 	link := session(t, f, ctlUID)
 	if !link.Delegate() {
-		t.Fatal("the CTL service's link not recognized")
+		t.Fatal("the control service's link not recognized")
 	}
 	for _, as := range []string{"alice", "bob"} {
 		r := f.call(t, link, map[string]any{"id": "1", "op": "identity.whoami", "params": map[string]any{}, "acting": acting(as, "web")})
 		var who api.WhoamiResult
-		if !r[0].OK || json.Unmarshal(r[0].Result, &who) != nil || who.User != as {
+		if !r[0].OK || json.Unmarshal(r[0].Result, &who) != nil || who.Account != as {
 			t.Fatalf("as %s: %+v", as, r[0])
 		}
-		if e := f.lastAudit(t); e.User != as || e.Delegate != "ctl-service" || e.Via != "web" || e.Rule != "ctl:builtin:admin" {
+		if e := f.lastAudit(t); e.Account != as || e.Delegate != "control-service" || e.Via != "web" || e.Rule != "builtin/admin" {
 			t.Fatalf("audit %+v", e)
 		}
 	}
@@ -36,7 +36,7 @@ func TestActingResolvedPerRequest(t *testing.T) {
 	if r[0].OK || r[0].Error.Code != api.CodeDenied {
 		t.Fatalf("root acting: %+v", r[0])
 	}
-	if e := f.lastAudit(t); e.Decision != "deny" || e.User != "root" {
+	if e := f.lastAudit(t); e.Decision != "deny" || e.Account != "root" {
 		t.Fatalf("audit %+v", e)
 	}
 }

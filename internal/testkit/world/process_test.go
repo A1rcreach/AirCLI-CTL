@@ -71,7 +71,7 @@ func TestProcessAdopt(t *testing.T) {
 		dry.Process.Process.Start != 4700 || dry.Unit == "" || len(dry.Notes) != 3 || !strings.Contains(dry.Notes[1], dir+"/nohup.out") {
 		t.Fatalf("dry run: %+v\n%+v", dry, sd)
 	}
-	// the preview shows the variable's name, never its value (the daemon
+	// the preview shows the variable's name, never its value (the host agent
 	// reads it from the process when the adoption is sent)
 	if b, _ := json.Marshal(dry); strings.Contains(string(b), "prod") || !strings.Contains(dry.Unit, "APP_MODE="+api.RedactedValue) {
 		t.Fatalf("the preview carries an environment value: %s", b)
@@ -89,7 +89,7 @@ func TestProcessAdopt(t *testing.T) {
 	if err := w.As("alice", api.OpServiceShow, api.NameParams{Name: "papp"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("the dry run recorded the service: %v", err)
 	}
-	for env, code := range map[string]api.Code{"API_TOKEN": api.CodeUnsafe, "MISSING": api.CodeInvalid} {
+	for env, code := range map[string]api.Code{"API_TOKEN": api.CodeSafetyCheck, "MISSING": api.CodeInvalid} {
 		q := p
 		q.Env = []string{env}
 		if err := w.As("alice", api.OpServiceAdopt, q, nil); Code(err) != code {
@@ -168,7 +168,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 	w.Procs.Extra = append(w.Procs.Extra, spi.ProcessInfo{PID: 6000, PPID: 1, Start: 1, Age: time.Hour, Comm: "supervisord", Exe: "/usr/bin/python3"})
 	nohup(w, 6001, Root+"/server/psup", ops.UID, ops.GID, 8082)
 	w.Procs.Extra[len(w.Procs.Extra)-2].PPID = 6000
-	if _, err := adoptProcess(w, "alice", 6001, "psup"); Code(err) != api.CodeUnsafe || !strings.Contains(err.Error(), "managed by supervisord") {
+	if _, err := adoptProcess(w, "alice", 6001, "psup"); Code(err) != api.CodeSafetyCheck || !strings.Contains(err.Error(), "managed by supervisord") {
 		t.Fatalf("a supervised process: %v", err)
 	}
 

@@ -70,7 +70,7 @@ func (r *Runtimes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machi
 		return nil, err
 	}
 	if p := b.Probe(ctx); p.State != spi.RuntimeReady {
-		return nil, fault.New(fault.Unit, "the %s runtime is %s after start: %s", kind, p.State, p.Reason)
+		return nil, fault.New(fault.ServiceFailed, "the %s runtime is %s after start: %s", kind, p.State, p.Reason)
 	}
 	return nil, nil
 }

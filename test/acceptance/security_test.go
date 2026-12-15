@@ -22,19 +22,19 @@ const (
 
 func TestSEC_C1a_NonAdminCannotGrantSudo(t *testing.T) {
 	before := must("getent", "group", "sudo")
-	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
+	deny(t, api.CodeDenied, "alice", "host-user", "sudo", "grant", "alice", "--yes")
 	if after := must("getent", "group", "sudo"); after != before {
 		t.Fatalf("sudo group changed: %s -> %s", before, after)
 	}
-	// the CTL service decides (and audits) the denial; the daemon never sees it
-	if !ctlAuditHas(t, "alice", "user.sudo.grant", "deny", "", "") {
+	// the control service decides (and audits) the denial; the host agent never sees it
+	if !ctlAuditHas(t, "alice", "host_user.sudo.grant", "deny", "", "") {
 		t.Fatal("no deny audit record")
 	}
 }
 
 func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 	for _, params := range []string{`{"name":"alice","confirm_root":true}`, `{"name":"alice","uid":0}`} {
-		r := raw(t, "alice", `{"id":"1","op":"user.sudo.grant","params":`+params+`}`)
+		r := raw(t, "alice", `{"id":"1","op":"host_user.sudo.grant","params":`+params+`}`)
 		if r.OK || r.Error == nil || r.Error.Code != api.CodeInvalid {
 			t.Fatalf("%s: %+v", params, r)
 		}
@@ -42,9 +42,9 @@ func TestSEC_C1b_UnknownFieldsRejected(t *testing.T) {
 }
 
 func TestSEC_C1c_WhoamiRoles(t *testing.T) {
-	for user, roles := range map[string][]string{"alice": {"alice", "user"}, "ops": {deployerRole, "user"}, "bob": {"user"}, "adm1": {"admin"}, "root": {"admin"}} {
+	for user, roles := range map[string][]string{"alice": {"alice", "member"}, "ops": {deployerRole, "member"}, "bob": {"member"}, "adm1": {"admin"}, "root": {"admin"}} {
 		w := decode[api.WhoamiResult](t, ok(t, user, "identity", "whoami"))
-		if !slices.Equal(w.Roles, roles) || w.User != user {
+		if !slices.Equal(w.Roles, roles) || w.Account != user {
 			t.Errorf("%s: %+v", user, w)
 		}
 	}
@@ -112,7 +112,7 @@ func TestSEC_C4_KeysWrittenAsTheUser(t *testing.T) {
 	must("rm", "-rf", "/home/bob/.ssh")
 	must("runuser", "-u", "bob", "--", "ln", "-s", "/etc/sudoers.d", "/home/bob/.ssh")
 	before := must("ls", "-la", "/etc/sudoers.d")
-	deny(t, api.CodeUnsafe, "adm1", "sshkey", "add", "bob", "--key", keyA, "--yes")
+	deny(t, api.CodeSafetyCheck, "adm1", "sshkey", "add", "bob", "--key", keyA, "--yes")
 	if after := must("ls", "-la", "/etc/sudoers.d"); after != before {
 		t.Fatalf("/etc/sudoers.d changed:\n%s", after)
 	}
@@ -147,7 +147,7 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	ctx := context.Background()
 	must("chmod", "-t", root)
 	_, _ = m.Restart(ctx, "airctld.service")
-	r := as("alice", "health") // a daemon operation, forwarded by the CTL service
+	r := as("alice", "health") // a daemon operation, forwarded by the control service
 	must("chmod", "+t", root)
 	if r.Code == 0 {
 		t.Fatalf("daemon served with an unsealed root: %s", r)
@@ -175,13 +175,13 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	h1 := []string{"service", "create", "h1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svch1", "--run-group", "ops", "--yes"}
 	deny(t, api.CodeDenied, "alice", h1...)                                                                    // H1a: a grant does not cover a privileged contract
 	for _, ug := range [][2]string{{"root", "root"}, {"adm1", "adm1"}, {"svch1", "root"}, {"svch1", "sudo"}} { // H1c
-		deny(t, api.CodeUnsafe, "adm1", "service", "create", "h1x", "--kind", "server", "--exec", "/usr/bin/sleep", "--run-user", ug[0], "--run-group", ug[1], "--yes")
+		deny(t, api.CodeSafetyCheck, "adm1", "service", "create", "h1x", "--kind", "server", "--exec", "/usr/bin/sleep", "--run-user", ug[0], "--run-group", ug[1], "--yes")
 	}
 	ok(t, "adm1", h1...)
 	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes") // no approval yet
-	deny(t, api.CodeDenied, "alice", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "x", "--yes")
-	deny(t, api.CodeConflict, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes")
-	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "own uid", "--yes")
+	deny(t, api.CodeDenied, "alice", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "ops", "--reason", "x", "--yes")
+	deny(t, api.CodeConflict, "adm1", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes")
+	ok(t, "adm1", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "ops", "--reason", "own uid", "--yes")
 	// H1b: changing what runs after approval invalidates it
 	if r := updateSpec(t, "adm1", "h1", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/usr/bin/sleep", "1000"} }); r.Code != 0 {
 		t.Fatalf("update: %s", r)
@@ -189,7 +189,7 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	must("chown", "root:root", root+"/server/h1")
 	must("chmod", "0755", root+"/server/h1")
 	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes")
-	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
+	ok(t, "adm1", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
 	ok(t, "adm1", "service", "install", "h1", "--yes")
 	var ps string
 	for i := 0; i < 50; i++ {
@@ -221,17 +221,17 @@ func TestSEC_H2_DatabaseIsRootOnly(t *testing.T) {
 
 func TestSEC_H3_PrivilegedGroups(t *testing.T) {
 	for _, g := range []string{"sudo", "disk", "docker"} {
-		deny(t, api.CodeUnsafe, "adm1", "group", "add-member", g, "alice", "--yes")
+		deny(t, api.CodeSafetyCheck, "adm1", "group", "member", "add", g, "alice", "--yes")
 	}
 	must("groupadd", "-f", "foreign")
-	deny(t, api.CodeDenied, "adm1", "group", "add-member", "foreign", "alice", "--yes")
+	deny(t, api.CodeDenied, "adm1", "group", "member", "add", "foreign", "alice", "--yes")
 }
 
 func TestSEC_M2_ExceptionTreeMustBeSealed(t *testing.T) {
 	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svcm2")
 	ok(t, "adm1", "service", "create", "m2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svcm2", "--run-group", "svcm2", "--yes")
-	ok(t, "adm1", "service", "run-as", "approve", "m2", "--user", "svcm2", "--group", "svcm2", "--reason", "x", "--yes")
-	deny(t, api.CodeUnsafe, "adm1", "service", "install", "m2", "--yes") // dir is 2770 root:ops
+	ok(t, "adm1", "service", "run-as", "grant", "m2", "--user", "svcm2", "--group", "svcm2", "--reason", "x", "--yes")
+	deny(t, api.CodeSafetyCheck, "adm1", "service", "install", "m2", "--yes") // dir is 2770 root:ops
 }
 
 func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
@@ -240,7 +240,7 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 		{"--exec", "/usr/bin/printenv", "--env", "API_TOKEN=s3cr3t-value"},
 		{"--exec", "/usr/bin/agent", "--exec", "--token=s3cr3t-value"},
 	} {
-		r := deny(t, api.CodeUnsafe, "alice", append([]string{"service", "create", "m3x", "--kind", "server", "--yes"}, args...)...)
+		r := deny(t, api.CodeSafetyCheck, "alice", append([]string{"service", "create", "m3x", "--kind", "server", "--yes"}, args...)...)
 		if strings.Contains(r.Err+r.Out, "s3cr3t") {
 			t.Fatalf("refusal echoed the secret: %s", r)
 		}
@@ -291,7 +291,7 @@ func TestSEC_D3_NoSudoersRules(t *testing.T) {
 		t.Fatalf("sudoers mentions airctl: %s", out)
 	}
 	w := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami"))
-	if w.User != "bob" {
+	if w.Account != "bob" {
 		t.Fatalf("%+v", w)
 	}
 }
@@ -303,14 +303,14 @@ func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
 	}
 	d := db(t)
 	var orig string
-	if err := d.QueryRow(`SELECT user FROM exec_log WHERE seq=3`).Scan(&orig); err != nil {
+	if err := d.QueryRow(`SELECT account FROM exec_log WHERE seq=3`).Scan(&orig); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`UPDATE exec_log SET user='mallory' WHERE seq=3`); err != nil {
+	if _, err := d.Exec(`UPDATE exec_log SET account='mallory' WHERE seq=3`); err != nil {
 		t.Fatal(err)
 	}
 	r := as("adm1", "audit", "exec", "verify")
-	_, _ = d.Exec(`UPDATE exec_log SET user=? WHERE seq=3`, orig)
+	_, _ = d.Exec(`UPDATE exec_log SET account=? WHERE seq=3`, orig)
 	if !strings.Contains(r.Out+r.Err, `"bad_seq": 3`) && !strings.Contains(r.Out+r.Err, `"bad_seq":3`) {
 		t.Fatalf("tamper not located: %s", r)
 	}
@@ -322,20 +322,20 @@ func TestSEC_AUD_TamperEvidentChain(t *testing.T) {
 	}
 }
 
-// SEC-AUD (authorization layer): the CTL service's decision chain (an
+// SEC-AUD (authorization layer): the control service's decision chain (an
 // intent and a result per request; a denial only here) is queried and
 // verified through audit authz; tampering with ctl.db is located.
 func TestSEC_AUD_AuthorizationChain(t *testing.T) {
 	ok(t, "alice", "service", "list")
-	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
+	deny(t, api.CodeDenied, "alice", "host-user", "sudo", "grant", "alice", "--yes")
 	var intent, result, denied bool
 	for _, r := range authzRecords(t, "adm1", 200) {
 		switch {
-		case r.Op == "service.list" && r.User == "alice" && r.Phase == "intent" && r.Decision == "allow":
+		case r.Op == "service.list" && r.Account == "alice" && r.Phase == "intent" && r.Decision == "allow":
 			intent = true
-		case r.Op == "service.list" && r.User == "alice" && r.Phase == "result" && r.Outcome == "ok":
+		case r.Op == "service.list" && r.Account == "alice" && r.Phase == "result" && r.Outcome == "ok":
 			result = true
-		case r.Op == "user.sudo.grant" && r.User == "alice" && r.Decision == "deny":
+		case r.Op == "host_user.sudo.grant" && r.Account == "alice" && r.Decision == "deny":
 			denied = true
 		}
 	}
@@ -347,7 +347,7 @@ func TestSEC_AUD_AuthorizationChain(t *testing.T) {
 		t.Fatalf("authorization chain broken before tamper: %+v", v)
 	}
 	// Simulated attack: an intruder with write access to ctl.db rewrites a
-	// record behind the CTL service's back (and the test restores it after).
+	// record behind the control service's back (and the test restores it after).
 	// This is the only direct ctl.db access; every query above goes through
 	// audit authz.
 	d, err := sql.Open("sqlite", "file:"+ctlDB+"?_pragma=busy_timeout(5000)")
@@ -356,14 +356,14 @@ func TestSEC_AUD_AuthorizationChain(t *testing.T) {
 	}
 	defer d.Close()
 	var orig string
-	if err := d.QueryRow(`SELECT user FROM audit WHERE seq=2`).Scan(&orig); err != nil {
+	if err := d.QueryRow(`SELECT account FROM audit WHERE seq=2`).Scan(&orig); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`UPDATE audit SET user='mallory' WHERE seq=2`); err != nil {
+	if _, err := d.Exec(`UPDATE audit SET account='mallory' WHERE seq=2`); err != nil {
 		t.Fatal(err)
 	}
 	r := as("adm1", "audit", "authz", "verify")
-	_, _ = d.Exec(`UPDATE audit SET user=? WHERE seq=2`, orig)
+	_, _ = d.Exec(`UPDATE audit SET account=? WHERE seq=2`, orig)
 	if !strings.Contains(r.Out+r.Err, `"bad_seq": 2`) && !strings.Contains(r.Out+r.Err, `"bad_seq":2`) {
 		t.Fatalf("tamper not located: %s", r)
 	}

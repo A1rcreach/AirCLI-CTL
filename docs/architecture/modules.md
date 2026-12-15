@@ -798,6 +798,13 @@ airctl 自带的服务分两层管理：
 - 守护进程不可用时按指数退避重试（1 秒起、翻倍、上限 30 秒，成功即复位）；日志在连续第 1、2、4、8… 次失败时记，恢复时记一条。
 - CTL 业务事件（如 `sshd.set`）在业务操作提交后追加进 `event_stream`（`source=ctl`）；`system.events` 与 `airctl events --follow` 读合并流。不跟随时 `system.events` 与 `airctl events -n N` 的语义同 `tail`、`journalctl -n`：返回最新的 N 条（默认 100，至多 1000），按时间正序；`since` 是下界（只要 seq 大于它的），`before` 是游标（只要 seq 小于它的），翻页时把上一页第一条的 seq 作为 `before` 取更早一页，空页即到头。跟随（`follow`）同 `journalctl -f`：先立即发出一批 `since` 之后最新的 `limit` 条（`limit` 为 0 时是空批，表示流已建立；上限 1000），再持续推送之后的每一条，不受 `before` 影响；`airctl events -f` 不写 `-n` 时取 10 条，`-n 0` 只看新事件，`status --watch` 只看新事件。守护进程发件箱的 `events.fetch` 仍按序号从旧到新取件（CTL 依游标消费），不在此列。
 
+### 7.10 网页控制台的托管 `internal/control/server`、`internal/webui`
+
+- 产物：`internal/webui` 嵌入 `site/`（AirCLI-Web 的构建输出）；仓库里 `site/` 只有 `.gitignore`，没有同步产物的二进制只提供占位页 `placeholder.html`（作为 `index.html`）。`cmd/airctl` 把 `webui.Site()` 交给 `server.Server.Site`。
+- 同步：`go run ./tools/websync --from <AirCLI-Web 的 dist>` 先核对产物根目录的 `contract-fingerprint.txt`（构建所用 `contract.ts` 的指纹）等于 `contract.Fingerprint` 且有 `index.html`，不符就拒绝、不动原目录；通过后替换 `site/` 里除 `.gitignore` 外的全部内容。`scripts/build-release.sh` 在设置了 `WEB_DIST` 时先做这一步。
+- 回退规则（GET/HEAD，`/api/` 之外）：产物里存在的文件照原样提供（`/assets/` 下带内容哈希，`Cache-Control: public, max-age=31536000, immutable`；其它 `no-cache`）；`/`、`/index.html` 与 `Accept` 含 `text/html` 的页面路径得到 `index.html`（`no-store`，页面自己的 CSP：脚本、样式、图片、字体、请求、框架都只许本站，不许被嵌入）；`/assets/` 与 `/plugin-assets/` 下不存在的文件、非页面请求、其它方法一律 404，不回退。`/plugin-assets/` 先保留给插件自己的文件（还没有插件安装，现在总是 404）。
+- 网关站点用 `--route /=console` 把整站交给 CTL 服务（§7.8），页面与 `/api/` 同源。
+
 ## 8. 实现清单（host 与 adapter，实现哪个接口）
 
 | 包 | 实现 / 角色 |
@@ -1466,8 +1473,8 @@ CREATE TABLE plugins(
 
 ### 13.11 构建与两个仓库如何保持一致（不设版本兼容层）
 
-- Node 只在**构建时**使用：`web/`（`AirCLI-Web` 作为 git 子模块固定在某个提交）→ `scripts/build.sh` 在其中 `npm ci && npm run build`，把 `dist/` 复制到 `internal/webui/assets/dist/`，再 `go build`。
-- `internal/webui/assets/dist/` 不提交构建产物，只提交一个占位页（"前端未构建"）和 `.gitignore`，这样没有 Node 的环境也能 `go build`、`go test`；发布脚本再加一项检查，确认嵌入的是真实产物（构建标签 `webbuilt` 下的测试）。
+- Node 只在**构建时**使用：AirCLI-Web 自己构建出 `dist/`，`tools/websync` 核对指纹后放进 `internal/webui/site/`，再 `go build`（现行做法见 §7.10）。
+- `internal/webui/site/` 不提交构建产物，没有产物时二进制只带占位页，这样没有 Node 的环境也能 `go build`、`go test`。
 - 对齐靠两样东西，都不是版本号：
   1. **固定提交**：airctl 记录的子模块提交就是出货的前端，一对一；
   2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端换上新的 `contract.ts` 后编译就会在不匹配处失败，改完才能再固定新提交；连接时与每个请求都校验指纹。

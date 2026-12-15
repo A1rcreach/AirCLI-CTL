@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 13,
-      "loc": 5406
+      "packages": 14,
+      "loc": 5497
     },
     {
       "level": 0,
@@ -99,11 +99,12 @@
       "label": "L6 客户端 client",
       "names": [
         "L6 客户端",
+        "L6 网页控制台产物",
         "控制面入口"
       ],
       "z": 540,
-      "packages": 3,
-      "loc": 4329
+      "packages": 4,
+      "loc": 4443
     },
     {
       "level": 7,
@@ -113,7 +114,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1164
+      "loc": 1165
     }
   ],
   "nodes": [
@@ -125,7 +126,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1019,
+      "loc": 1020,
       "testLoc": 604,
       "files": [
         {
@@ -142,7 +143,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 128
+          "loc": 129
         },
         {
           "name": "daemon.go",
@@ -168,7 +169,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 54,
+      "imports": 55,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -880,7 +881,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 763,
+      "loc": 766,
       "testLoc": 565,
       "files": [
         {
@@ -889,7 +890,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 138
+          "loc": 141
         },
         {
           "name": "sealed.go",
@@ -898,7 +899,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 68,
+      "x": 70.7,
       "y": 0,
       "z": -90
     },
@@ -1011,7 +1012,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": -70,
       "y": -29.6,
       "z": 12
@@ -2319,8 +2320,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1366,
-      "testLoc": 609,
+      "loc": 1450,
+      "testLoc": 677,
       "files": [
         {
           "name": "config.go",
@@ -2348,13 +2349,17 @@
         },
         {
           "name": "server.go",
-          "loc": 276
+          "loc": 283
+        },
+        {
+          "name": "static.go",
+          "loc": 77
         }
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 0,
-      "y": 0,
+      "x": 79.4,
+      "y": 81.8,
       "z": 564
     },
     {
@@ -3458,8 +3463,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 42.4,
-      "y": 53.2,
+      "x": 50,
+      "y": 50,
       "z": -90
     },
     {
@@ -3502,8 +3507,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 22.9,
-      "y": 66.3,
+      "x": 38,
+      "y": 70.7,
       "z": -90
     },
     {
@@ -3524,8 +3529,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 8.6,
-      "y": 96,
+      "x": 23.7,
+      "y": 100.4,
       "z": -90
     },
     {
@@ -3546,8 +3551,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": -23.6,
-      "y": 103.3,
+      "x": -8.5,
+      "y": 107.7,
       "z": -90
     },
     {
@@ -3568,8 +3573,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -61.3,
-      "y": 29.5,
+      "x": -50,
+      "y": 50,
       "z": -90
     },
     {
@@ -3593,8 +3598,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -49.4,
-      "y": 82.8,
+      "x": -34.2,
+      "y": 87.2,
       "z": -90
     },
     {
@@ -3651,8 +3656,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -49.4,
-      "y": 49.8,
+      "x": -34.2,
+      "y": 54.2,
       "z": -90
     },
     {
@@ -3673,8 +3678,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -23.6,
-      "y": 29.2,
+      "x": -8.5,
+      "y": 33.6,
       "z": -90
     },
     {
@@ -3703,8 +3708,8 @@
       ],
       "imports": 31,
       "importedBy": 0,
-      "x": 8.6,
-      "y": 36.6,
+      "x": 23.7,
+      "y": 41,
       "z": -90
     },
     {
@@ -3756,6 +3761,28 @@
       "z": 48
     },
     {
+      "id": "internal/webui",
+      "layer": "L6 网页控制台产物",
+      "level": 6,
+      "sub": 3,
+      "group": "webui",
+      "module": "webui",
+      "doc": "Package webui holds the web console the CTL service serves: the AirCLI-Web build output in site/, which tools/websync puts there after checking it was built against this build's API contract.",
+      "loc": 30,
+      "testLoc": 29,
+      "files": [
+        {
+          "name": "webui.go",
+          "loc": 30
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 0,
+      "y": 0,
+      "z": 576
+    },
+    {
       "id": "tools/apigen",
       "layer": "测试与工具",
       "level": -1,
@@ -3764,7 +3791,7 @@
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
       "loc": 397,
-      "testLoc": 126,
+      "testLoc": 129,
       "files": [
         {
           "name": "main.go",
@@ -3777,8 +3804,8 @@
       ],
       "imports": 5,
       "importedBy": 0,
-      "x": -61.3,
-      "y": -29.5,
+      "x": -70.7,
+      "y": 0,
       "z": -90
     },
     {
@@ -3803,8 +3830,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -15.1,
-      "y": -66.3,
+      "x": -50,
+      "y": -50,
       "z": -90
     },
     {
@@ -3825,8 +3852,30 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": 42.4,
-      "y": -53.2,
+      "x": -0,
+      "y": -70.7,
+      "z": -90
+    },
+    {
+      "id": "tools/websync",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "tools",
+      "module": "tools/websync",
+      "doc": "Command websync puts the AirCLI-Web build output into internal/webui/site, which the airctl binary embeds and the CTL service serves as the console.",
+      "loc": 88,
+      "testLoc": 56,
+      "files": [
+        {
+          "name": "main.go",
+          "loc": 88
+        }
+      ],
+      "imports": 1,
+      "importedBy": 0,
+      "x": 50,
+      "y": -50,
       "z": -90
     }
   ],
@@ -4046,6 +4095,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/trustpath"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/webui"
     },
     {
       "from": "cmd/airctl/credexec",
@@ -6158,13 +6211,17 @@
     {
       "from": "tools/archgraph",
       "to": "internal/archtest"
+    },
+    {
+      "from": "tools/websync",
+      "to": "internal/contract"
     }
   ],
   "stats": {
-    "packages": 129,
-    "loc": 52138,
-    "testLoc": 19630,
-    "edges": 582,
+    "packages": 131,
+    "loc": 52344,
+    "testLoc": 19786,
+    "edges": 584,
     "violations": 0,
     "unassigned": 0
   }

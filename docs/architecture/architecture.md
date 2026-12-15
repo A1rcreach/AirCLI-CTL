@@ -75,6 +75,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
 | **L5** | 入口 | 传输、对端身份、帧、限流 | `internal/daemon` | `api`、`app/dispatch`、`app/wiring` |
 | **L6** | 客户端 | 输入 → 请求，响应 → 输出 | `internal/apiclient`、`internal/cli` | `api`、`apiclient` |
+| **L6** | 网页控制台产物 | 嵌入的 AirCLI-Web 构建输出（`site/`，`tools/websync` 核对契约指纹后放入），没有时是占位页；`cmd` 交给 CTL 服务（`modules.md` §7.10） | `internal/webui` | 无（只标准库） |
 | — | 组合根 | 构造 SPI 实现与适配器，注入 app，选择角色（client/daemon/ctl-service/admin/`__privdrop`/`__credexec`） | `cmd/airctl`（含进程入口 `cmd/airctl/credexec`） | 全部 internal |
 | — | 测试与工具 | 假适配器、架构测试、视图生成器 | `internal/testkit/*`、`internal/archtest`、`test/*`、`tools/*` | 见层表 |
 
@@ -138,7 +139,7 @@ root（机器侧请求）── airctl ─────────────�
 
 #### 2.3.1 规划（未实现）：规则
 
-各带正反例：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）、`webui-deps`（`internal/webui/*` 只依赖 `api`、`apiclient`，不 import 任何 `app/*`、`domain/*`）；另有两个测试：契约生成物与代码一致（`tools/apigen`）、文档站目录不丢页（`TestDocsSummary`）。
+各带正反例：`audit-entry`（只有 `app/dispatch` 调用 `port.Auditor`）、`write-resource`（写 op 的资源载入器不得是 `NoResource`）、`metric-name`（`airctl_` 指标名字面量符合命名规范）、`env-config`（prod/staging 配置模板不含 `dev` 段，模板键是配置结构体字段的子集）；另有一个测试：文档站目录不丢页（`TestDocsSummary`）。
 ### 2.4 模块契约与装配
 
 ```
@@ -322,7 +323,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 备份（控制面：数据库 + 加密凭据） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
 | 指标 | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 配置与环境 | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
-| 网页前端 | `internal/webui`（+ `plugin`、`assets`）、`internal/control/server`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
+| 网页前端 | `internal/webui`（+ `plugin`）、`internal/control/server`；前端仓库 `AirCLI-Web` | CTL 服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
 | 插件（网页扩展点） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 | 契约指纹 | `tools/apigen`、`internal/contract`、`control/app/dispatch`、`control/server` | `contract.json`、`contract.ts`、指纹（内容哈希，不是版本号） | — | — | — |
 
@@ -334,6 +335,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 cmd/airctl/                 组合根；credexec/ 是 __credexec 进程入口
 internal/
   api/                      L0 线协议：op 表、类型、AIR-* 码、帧
+  webui/                    L6 网页控制台产物（site/ 嵌入，没有时是占位页）
   contract/                 L0 生成的接口契约（contract.json、contract.ts，tools/apigen 写）与指纹
   i18n/                     L0 消息目录（嵌入的 en、zh-CN）
   fault/                    L0 错误种类
@@ -363,6 +365,7 @@ test/{acceptance,harness}/  真机验收与崩溃套件
 tools/archgraph/            分层视图生成器
 tools/doccheck/             文档与代码的自动核对
 tools/apigen/               接口契约生成器（modules.md §14）
+tools/websync/              把 AirCLI-Web 的构建输出核对契约指纹后放进 internal/webui/site（modules.md §7.10）
 ```
 
 ### 9.1 规划（未实现）：目录
@@ -373,7 +376,7 @@ internal/
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/local,environ}/   L3b：本地备份目标、环境变量读取
   app/{backup,metrics,plugin}/          L4.1：备份模块、指标模块、插件注册模块
-  webui/{plugin,assets}/                L6：插件宿主、嵌入的前端产物
+  webui/plugin/                         L6：插件宿主
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
 scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
@@ -436,12 +439,12 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 ```
 浏览器 SPA ──HTTPS──▶ 网关（TLS、反向代理）──▶ control/server（登录、授权一次、审计）──链路（daemon-spi.md §1）──▶ L5 daemon
-前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──embed──▶ internal/webui/assets
+前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──tools/websync──▶ internal/webui/site ──embed
 ```
 
 | 项 | 内容 |
 |---|---|
-| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/{plugin,assets}`；daemon 侧新增 L4.1 `app/plugin` |
+| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/plugin`；daemon 侧新增 L4.1 `app/plugin` |
 | 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
 | 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（`gateway.site.*`、`gateway.apply`、`gateway.status`）、`cert`、`identity` |
 | 新 op | `plugin.install/remove/enable/disable/list/show` |

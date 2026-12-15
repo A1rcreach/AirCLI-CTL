@@ -97,6 +97,8 @@ var Layers = []Layer{
 
 	// L6 clients
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
+	// the web console's build output the CTL service serves (cmd hands it over)
+	{"internal/webui", 6, 3, "L6 网页控制台产物", nil},
 	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle"}},
 
 	// composition root and the process entries it runs (__credexec, …)
@@ -109,6 +111,7 @@ var Layers = []Layer{
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
 	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/domain/policy"}},
+	{"tools/websync", SupportLevel, 0, "测试与工具", []string{"internal/contract"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},
 }
 

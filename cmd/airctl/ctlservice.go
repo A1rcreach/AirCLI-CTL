@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+	"github.com/A1rcreach/AirCLI-CTL/internal/webui"
 )
 
 // ctlServiceCmd runs the CTL service (systemd runs it as its own account
@@ -114,7 +115,7 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, Dispatch: ctl.Dispatcher.Dispatch, Bearer: ctl.Identity.Bearer, Revision: ctl.Dispatcher.Authz.Revision,
-				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer}
+				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site()}
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 			go func() { <-ctx.Done(); _ = hs.Close() }()
 			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Daemon.Mode)

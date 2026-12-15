@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
@@ -57,6 +58,8 @@ type Server struct {
 	// Challenge answers an ACME HTTP-01 token of an order in progress
 	// (control/app/cert.Challenges.Answer); nil answers none.
 	Challenge func(token string) (string, bool)
+	// Site is the web console's files (webui.Site); nil serves none.
+	Site fs.FS
 }
 
 // ACMEChallengePrefix is the only path the gateway forwards from port 80.
@@ -104,6 +107,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			s.forward(w, r, op, body)
 		}
+	case strings.HasPrefix(r.URL.Path, "/api/"):
+		s.fail(w, r, http.StatusNotFound, "not found", "")
+	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		s.static(w, r)
 	default:
 		s.fail(w, r, http.StatusNotFound, "not found", "")
 	}

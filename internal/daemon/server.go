@@ -137,12 +137,41 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 		}
 		return api.WriteFrame(c, r) == nil
 	}
+	// The connection's requests run on a context that ends when the peer
+	// hangs up: a reader waits for the next frame while a request runs, so
+	// a long wait (events.fetch) or a stream ends with its peer instead of
+	// holding the connection slot. Requests still run one at a time; the
+	// idle deadline applies only between them.
+	conCtx, hangUp := context.WithCancel(ctx)
+	defer hangUp()
+	frames := make(chan frame)
+	_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
+	go func() {
+		for {
+			raw, err := api.ReadFrame(c)
+			if err != nil {
+				hangUp()
+			}
+			select {
+			case frames <- frame{raw, err}:
+			case <-conCtx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	for {
-		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
-		raw, err := api.ReadFrame(c)
-		if err != nil {
-			if !errors.Is(err, io.EOF) && !isTimeout(err) {
-				s.Dispatcher.Reject(ctx, sess, "bad frame", err)
+		var f frame
+		select {
+		case f = <-frames:
+		case <-conCtx.Done():
+			return
+		}
+		if f.err != nil {
+			if !errors.Is(f.err, io.EOF) && !isTimeout(f.err) {
+				s.Dispatcher.Reject(ctx, sess, "bad frame", f.err)
 			}
 			return
 		}
@@ -152,10 +181,17 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 			_ = api.WriteFrame(c, api.Response{OK: false, Error: errRevoked})
 			return
 		}
-		if !s.Dispatcher.Handle(ctx, sess, raw, reply) {
+		if !s.Dispatcher.Handle(conCtx, sess, f.raw, reply) {
 			return
 		}
+		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
 	}
+}
+
+// frame is one frame read off a connection, or why reading ended.
+type frame struct {
+	raw []byte
+	err error
 }
 
 func isTimeout(err error) bool {

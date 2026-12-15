@@ -95,6 +95,8 @@ type AuditRepo interface {
 	InsertAudit(r audit.Record) error
 	// ListAudit returns records with seq > after, oldest first, at most limit (0 = all).
 	ListAudit(after int64, limit int) ([]audit.Record, error)
+	// QueryAudit returns the records f selects, newest first.
+	QueryAudit(f AuditFilter) ([]audit.Record, error)
 	// OpenIntents returns the intents at or below seq upTo that have no
 	// result (index (request_id, phase)), oldest first.
 	OpenIntents(upTo int64) ([]audit.Record, error)
@@ -119,4 +121,20 @@ type DriftRepo interface {
 	ListDrift() ([]reconcile.State, error)
 	PutDrift(s reconcile.State) error
 	DeleteDrift(svc string) error
+}
+
+// AuditFilter selects audit records, newest first: by Phase, User, Op
+// (OpPrefix: every operation under it), Outcome (an intent's decision
+// or a result's outcome), Since <= ts < Until (0: open), seq < Before
+// (0: the newest), at most Limit.
+type AuditFilter struct {
+	Phase    string
+	User     string
+	Op       string
+	OpPrefix bool
+	Outcome  string
+	Since    int64
+	Until    int64
+	Before   int64
+	Limit    int
 }

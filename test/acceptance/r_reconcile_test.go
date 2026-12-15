@@ -150,7 +150,7 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 	}
 	// the CTL service audits each correction as its own action; the
 	// result names the daemon's audit record of the plan it sent
-	recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
+	recs := authzRecords(t, "adm1", 500)
 	mine := map[string]bool{}
 	for _, d := range recs {
 		if d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && d.Via == "internal" && d.ReasonCode == "auto-correct" && strings.Contains(d.Reason, "(service r1)") {
@@ -158,7 +158,7 @@ func TestR_1_StoppedOutsideAirctlConvergesUnderAuto(t *testing.T) {
 		}
 	}
 	plans := map[int64]bool{}
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "500")) {
+	for _, a := range execRecords(t, "adm1", 500) {
 		if a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" {
 			plans[a.Seq] = true
 		}

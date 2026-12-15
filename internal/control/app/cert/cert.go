@@ -98,15 +98,15 @@ func (m *Module) Name() string { return "cert" }
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpCertLinkList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkList},
-		{Op: api.OpCertLinkRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRevoke},
+		{Op: api.OpCertLinkRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.linkRevoke},
 		{Op: api.OpCertRemoteList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteList},
-		{Op: api.OpCertRemoteIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.remoteIssue},
-		{Op: api.OpCertRemoteRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.remoteRevoke},
+		{Op: api.OpCertRemoteIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.remoteIssue},
+		{Op: api.OpCertRemoteRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.remoteRevoke},
 		{Op: api.OpCertList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteList},
 		{Op: api.OpCertShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.siteShow},
-		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
-		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteACME},
-		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
-		{Op: api.OpCertRenew, Class: policy.LinkOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.siteRenew},
+		{Op: api.OpCertImport, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteImport},
+		{Op: api.OpCertACME, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteACME},
+		{Op: api.OpCertDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.siteDelete},
+		{Op: api.OpCertRenew, Class: policy.LinkOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.siteRenew},
 	}
 }

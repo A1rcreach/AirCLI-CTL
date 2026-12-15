@@ -9,7 +9,7 @@
 - 远程 CLI 入口在 CTL 服务（`remote_cli` 段：监听地址、入口证书包 `root:<CTL 组> 0640`、会话有效期；准入是双向 TLS）。
 - 身份：两个进程都对每条连接取 `SO_PEERCRED`（uid、gid、pid）。CTL 服务按 uid 认出账号；守护进程只认本机 root 与 CTL 服务（链路），账号请求的身份与授权结果由 CTL 带来（`acting`）。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
-- 一条连接可发多条请求，串行处理；空闲 60 秒关闭；每个 uid 同时最多 16 条连接。
+- 一条连接可发多条请求，串行处理；空闲 60 秒关闭；对端挂断时，进行中的读（如 events.fetch 的长等待、流）立即结束并让出连接名额，写照常做完；每个 uid 同时最多 16 条连接。
 
 ```json
 // 请求
@@ -21,6 +21,7 @@
 ```
 
 - CTL 服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和守护进程自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
+- HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"message", "request_id"}, "authz_revision": n}`；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `policy.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
 - 可预览的写（`policy.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`policy.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
@@ -54,7 +55,7 @@
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
 | `audit.exec.flush` | admin-only |  | `{}` |
-| `audit.exec.list` | admin-only |  | `{limit}` |
+| `audit.exec.list` | admin-only |  | `{kind, subject, op, outcome, since, until, cursor, limit}` |
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
@@ -87,12 +88,12 @@
 
 ### 控制面操作（ctl.sock，CTL 服务自己执行）
 
-身份、策略、通知收件箱和设置归控制面（`api.Op.Control`：前缀 `identity.`、`policy.`、`notify.`、`setting.` 和 `system.config.`）。效果“写”是 ctl.db 内的事务写，不经守护进程 journal；效果“个人”只写调用者自己的数据（自己的设置、通知已读），不要确认，只读模式也放行。
+身份、策略、通知收件箱和设置归控制面（`api.Op.Control`：前缀 `identity.`、`policy.`、`notify.`、`setting.` 和 `system.config.`）。效果“写”是 ctl.db 内的事务写，不经守护进程 journal；效果“自助”只写调用者自己的数据（自己的设置、通知已读），不要确认，只读模式也放行。
 
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `audit.authz.list` | admin-only |  | `{limit}` |
+| `audit.authz.list` | admin-only |  | `{kind, subject, op, outcome, since, until, cursor, limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
 | `cert.acme` | admin-only | 写 | `{name, domains}` |
 | `cert.delete` | admin-only | 写 | `{name}` |
@@ -136,6 +137,8 @@
 | `identity.oidc.key.rotate` | admin-only | 写 | `{alg}` |
 | `identity.oidc.token` | entry | 写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
 | `identity.passwd` | self-or-admin | 写 敏感 | `{user, password}` |
+| `identity.session.list` | self-or-admin |  | `{user}` |
+| `identity.session.revoke` | self-or-admin | 写 | `{id}` |
 | `identity.totp.begin` | self | 写 | `{}` |
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | self-or-admin | 写 敏感 | `{user, code}` |
@@ -143,9 +146,11 @@
 | `monitor.findings` | admin-only |  | `{open}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.read` | self-or-admin | 个人 | `{ids}` |
-| `notify.read_all` | self-or-admin | 个人 | `{}` |
-| `notify.unread` | self-or-admin | 个人 | `{ids}` |
+| `notify.read` | self-or-admin | 自助 | `{ids}` |
+| `notify.read_all` | self-or-admin | 自助 | `{}` |
+| `notify.unread` | self-or-admin | 自助 | `{ids}` |
+| `policy.capabilities` | self |  | `{}` |
+| `policy.check` | self |  | `{items}` |
 | `policy.explain` | self |  | `{subject, op, resource}` |
 | `policy.factory.dismiss` | admin-only | 写 | `{digest}` |
 | `policy.factory.show` | admin-only |  | `{}` |
@@ -195,8 +200,8 @@
 | `setting.catalog` | self |  | `{digest}` |
 | `setting.policy.clear` | admin-only | 写 | `{key}` |
 | `setting.policy.set` | admin-only | 写 | `{key, lock, floor}` |
-| `setting.reset` | self | 个人 | `{keys}` |
-| `setting.set` | self | 个人 | `{key, value}` |
+| `setting.reset` | self | 自助 | `{keys}` |
+| `setting.set` | self | 自助 | `{key, value}` |
 | `setting.show` | self |  | `{}` |
 | `setting.system.set` | admin-only | 写 | `{key, value}` |
 | `setting.system.show` | admin-only |  | `{}` |
@@ -229,8 +234,8 @@
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `setting.catalog` | `{digest?}` | `{digest, unchanged, items?, categories?}`；`digest` 与客户端持有的相同时 `unchanged=true` 且不带目录。`items` 每项 `{key, scope(user/system), kind(int/bool/enum/list), default, min?, max?, step?, values?, max_items?, category, order, security, lockable, floor, public, text{locale:{title, help, values?}}}`；`categories` 为 `{分类:{locale:名称}}` |
-| `setting.show` | `{}` | `{account, catalog_digest, revision, values, policies{key:{lock?, floor?, updated_by, updated_at}}, effective, system_effective}`；`revision` 是账号的设置修订号，每次个人写加一 |
+| `setting.catalog` | `{digest?}` | `{digest, unchanged, items?, categories?}`；`digest` 与客户端持有的相同时 `unchanged=true` 且不带目录。`items` 每项 `{key, scope(user/system), kind(int/bool/enum/list), default, min?, max?, step?, values?, pattern?, max_items?, category, order, security, lockable, floor, public, text{locale:{title, help, values?}}}`；`categories` 为 `{分类:{locale:名称}}` |
+| `setting.show` | `{}` | `{account, catalog_digest, revision, values, policies{key:{lock?, floor?, updated_by, updated_at}}, effective, system_effective}`；`revision` 是账号的设置修订号，每次自助操作加一 |
 | `setting.set` | `{key, value}` | `{revision, effective}`；只接受 user 范围的项，锁定的项与低于底线的值 `AIR-INVALID`；没有账号的调用者（本机 root）`AIR-INVALID` |
 | `setting.reset` | `{keys}` | 同 `setting.set`；`keys` 为空即全部重置 |
 | `setting.system.show` | `{}` | `{items:[{key, current, default, updated_by?, updated_at?}]}` |
@@ -239,7 +244,37 @@
 | `setting.policy.clear` | `{key}` | 去掉该项的策略；网页上按住确认 |
 | `system.config.show` | `{}` | `{daemon, ctl, links}`：守护进程与 CTL 服务来自配置文件的设置和各链路证书代数，不含密钥材料 |
 
+`list` 项要么有 `values`（元素取自其中，不重复），要么有 `pattern`（每个元素整体匹配的正则，不重复），并有 `max_items`。插件项由 `plugin` 模块声明（类别 `plugins`，两个范围都有）：个人项 `plugin.risk_detail`、`plugin.notify_events`，系统项 `plugin.allow_forms`/`allow_popups`/`allow_external_origins`/`allow_inspector`（Public，每个账号的 `system_effective` 都带）与 `plugin.rules`。
+
 全部 `setting.*` 调用都进 CTL 审计。
+
+#### 能做什么（`policy.capabilities` / `policy.check`）
+
+两者与 `policy.explain` 走同一条判定路径（`control/app/dispatch.AccessModule`，类别与目标取自 dispatcher 自己的 op 表和资源加载器，授权数据取自一次读事务的 `authz.Snapshot`），不存在第二条判定。
+
+| op | 参数 | 结果 |
+|---|---|---|
+| `policy.capabilities` | `{}` | `{authz_revision, subject{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定（CTL 操作用零参数跑资源加载器，守护进程操作用操作表声明的资源种类和守护进程报告的类别；`access.describe`/`access.classes` 只有 CTL 服务能发，为 link-only） |
+| `policy.check` | `{items:[{op, resource}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
+
+`verdict` 为 `{allow, reason_code?, effect, confirm}`：`reason_code` 只在拒绝时出现（与审计、explain 同一套固定词）；`effect` 是 `read`（不改任何东西）、`write`（改系统或其记录，有确认档，只读模式拒绝）或 `self_service`（只改调用者自己的界面设置或阅读状态，不要确认，只读模式放行；如 `setting.set`/`setting.reset`）；`confirm` 是网页确认档 `none`/`click`/`hold`。link-only 的 op 对任何账号（包括 admin）都是 `class-link-only`。守护进程连不上时 capabilities 返回 `AIR-UNAVAILABLE`。
+
+每个 op 的目标在 `api.Ops` 里声明（`Spec.Resource = api.Target{Kind, Field}`，零值 = 不针对任何资源）。启动时两边都校验：模块定义加载 `NoResource` 当且仅当操作表的目标种类为 `none`；CTL 操作的确认档只在模块定义里声明，操作表里出现即拒绝启动。
+
+#### 登录会话（`identity.session.*`）
+
+网页登录和远程 CLI 的令牌各是一个会话（表 `identity_sessions`：令牌只存 SHA-256，另有不透明的 `id`）。
+
+| op | 参数 | 结果 |
+|---|---|---|
+| `identity.session.list` | `{user?}` | `{sessions:[{id, user, via, created_at, last_seen_at, expires_at, current}]}`，新的在前；`user` 空即自己，看别人的要 admin；结果里没有令牌 |
+| `identity.session.revoke` | `{id}` | 结束该会话：它的令牌从下一个请求起被拒（HTTP 401）；自己的或 admin；网页上点击确认；不存在 → `AIR-NOTFOUND` |
+
+`last_seen_at` 至多每 60 秒更新一次。删除账号同时结束它的全部会话。
+
+#### 审计查询（`audit.authz.list` / `audit.exec.list`）
+
+两层审计用同一个查询 `{kind?, subject?, op?, outcome?, since?, until?, cursor?, limit?}`，在服务端过滤，新的在前：`kind` 为 `intent`/`result`（阶段）；`subject` 是账号；`op` 以 `.` 结尾时按前缀匹配，否则精确匹配；`outcome` 匹配 decision 或 outcome；时间为 unix 秒，`since <= ts < until`。`limit` 为 1..500，缺省 100。结果为 `{records, next_cursor?}`；带 `next_cursor` 取下一页，翻页期间新写入的记录不会混进来，也不会重复；游标只对产生它的那组过滤条件有效，换条件或游标损坏 → `AIR-INVALID`（去掉游标重新开始）。查询哪一层由 op 决定，没有 `layer` 参数。
 
 #### 出厂模板变化（`policy.factory.*`）
 

@@ -3,6 +3,8 @@ package world
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -255,4 +257,107 @@ func TestSystemSettings(t *testing.T) {
 	if okCount != 4 || denied != 1 {
 		t.Errorf("audit: %d changes, %d denials; want 4 and 1", okCount, denied)
 	}
+}
+
+// The confirmation method (hold or type, lockable) and the go-to
+// shortcuts (a list of "keys=target", keys one to three space-separated
+// letters or digits, no element twice; what keys mean is the web's).
+func TestInteractionSettings(t *testing.T) {
+	w := New(t)
+	var c api.SettingCatalogResult
+	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)
+	items := map[string]api.SettingItem{}
+	for _, it := range c.Items {
+		items[it.Key] = it
+	}
+	cm := items["ui.confirm_method"]
+	if cm.Kind != "enum" || string(cm.Default) != `"hold"` || !slices.Equal(cm.Values, []string{"hold", "type"}) || !cm.Security || !cm.Lockable {
+		t.Errorf("ui.confirm_method: %+v", cm)
+	}
+	sc := items["ui.shortcuts_go_to"]
+	if sc.Kind != "list" || string(sc.Default) != "[]" || sc.Pattern == "" || sc.MaxItems != 50 || len(sc.Values) != 0 {
+		t.Errorf("ui.shortcuts_go_to: %+v", sc)
+	}
+	set := func(user, key, value string) error {
+		return w.As(user, api.OpSettingSet, api.SettingSetParams{Key: key, Value: json.RawMessage(value)}, nil)
+	}
+	for _, bad := range [][2]string{{"ui.confirm_method", `"click"`}, {"ui.shortcuts_go_to", `["g s=services","g s=services"]`},
+		{"ui.shortcuts_go_to", `["G S=services"]`}, {"ui.shortcuts_go_to", `["g s x y=services"]`}, {"ui.shortcuts_go_to", `["g s="]`},
+		{"ui.shortcuts_go_to", `"g s=services"`}} {
+		if err := set("bob", bad[0], bad[1]); Code(err) != api.CodeInvalid {
+			t.Errorf("set %s %s: %v", bad[0], bad[1], err)
+		}
+	}
+	if err := set("bob", "ui.shortcuts_go_to", `["g s=services","g a=audit","1=settings"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := set("bob", "ui.confirm_method", `"type"`); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_method", Lock: json.RawMessage(`"hold"`)}, nil)
+	var s api.SettingShowResult
+	w.Must("bob", api.OpSettingShow, api.Empty{}, &s)
+	if string(s.Effective["ui.confirm_method"]) != `"hold"` || string(s.Values["ui.confirm_method"]) != `"type"` {
+		t.Errorf("a locked method: effective %s, value %s", s.Effective["ui.confirm_method"], s.Values["ui.confirm_method"])
+	}
+	if err := set("bob", "ui.confirm_method", `"type"`); err == nil {
+		t.Error("set a locked item")
+	}
+}
+
+// The plugin items: a user's two, the administrators' four Public
+// allowances (every account reads them) and the allow/block rules.
+func TestPluginSettings(t *testing.T) {
+	w := New(t)
+	var c api.SettingCatalogResult
+	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)
+	items := map[string]api.SettingItem{}
+	for _, it := range c.Items {
+		if strings.HasPrefix(it.Key, "plugin.") {
+			items[it.Key] = it
+		}
+	}
+	if len(items) != 7 || c.Categories["plugins"]["zh-CN"] != "插件" {
+		t.Fatalf("plugin items: %d, category %v", len(items), c.Categories["plugins"])
+	}
+	if it := items["plugin.risk_detail"]; it.Scope != "user" || string(it.Default) != `"full"` || !slices.Equal(it.Values, []string{"summary", "full"}) {
+		t.Errorf("risk_detail: %+v", it)
+	}
+	if it := items["plugin.notify_events"]; it.Scope != "user" || it.Kind != "list" || len(it.Values) != 4 || string(it.Default) != `["installed","updated","permission_changed","globally_disabled"]` {
+		t.Errorf("notify_events: %+v", it)
+	}
+	for _, k := range []string{"plugin.allow_forms", "plugin.allow_popups", "plugin.allow_external_origins", "plugin.allow_inspector"} {
+		if it := items[k]; it.Scope != "system" || it.Kind != "bool" || string(it.Default) != "true" || !it.Public || !it.Security {
+			t.Errorf("%s: %+v", k, it)
+		}
+	}
+	if it := items["plugin.rules"]; it.Scope != "system" || it.Public || it.MaxItems != 200 || string(it.Default) != "[]" || it.Pattern == "" {
+		t.Errorf("rules: %+v", it)
+	}
+	sys := func(key, v string) error {
+		return w.As("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: key, Value: json.RawMessage(v)}, nil)
+	}
+	if err := sys("plugin.rules", `["allow signer:ed25519:ab12","block status","block status@1.2.0"]`); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`["deny status"]`, `["allow"]`, `["block Status"]`, `["allow a@"]`} {
+		if err := sys("plugin.rules", bad); Code(err) != api.CodeInvalid {
+			t.Errorf("rules %s: %v", bad, err)
+		}
+	}
+	if err := sys("plugin.allow_popups", "false"); err != nil {
+		t.Fatal(err)
+	}
+	var s api.SettingShowResult
+	w.Must("bob", api.OpSettingShow, api.Empty{}, &s)
+	if string(s.SystemEffective["plugin.allow_popups"]) != "false" || string(s.SystemEffective["plugin.allow_forms"]) != "true" {
+		t.Errorf("Public allowances: %v", s.SystemEffective)
+	}
+	if _, seen := s.SystemEffective["plugin.rules"]; seen {
+		t.Error("an account reads the rules")
+	}
+	if err := w.As("bob", api.OpSettingSet, api.SettingSetParams{Key: "plugin.notify_events", Value: json.RawMessage(`["updated","updated"]`)}, nil); Code(err) != api.CodeInvalid {
+		t.Errorf("an element twice: %v", err)
+	}
+	w.Must("bob", api.OpSettingSet, api.SettingSetParams{Key: "plugin.notify_events", Value: json.RawMessage(`["updated"]`)}, nil)
 }

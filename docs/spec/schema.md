@@ -81,8 +81,8 @@ CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
   settings_revision INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
-CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, user TEXT NOT NULL,
+  via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_user ON identity_sessions(user);
 CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
   sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);

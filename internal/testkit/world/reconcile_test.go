@@ -88,8 +88,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 	}
 	// the CTL service audits the correction as its own action; its result
 	// with the seq of the daemon audit record of its plan.apply
-	var audit []api.DecisionRecord
-	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &audit)
+	audit := w.AuthzAudit("alice", api.AuditQuery{Limit: 200})
 	found := false
 	for _, a := range audit {
 		if a.Op == "reconcile.correct" && a.Phase == "result" && a.Outcome == "ok" && a.ExecSeq > 0 && a.User == module.ReconcilePrincipal && a.Via == "internal" {

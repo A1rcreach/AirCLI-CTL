@@ -67,7 +67,7 @@ func (m *Module) Name() string { return "sshkey" }
 // when the request names nobody).
 func (m *Module) Ops() []module.OpDef {
 	self, admin, w := policy.SelfOrAdmin, policy.AdminOnly, module.Write
-	click, hold := module.ConfirmClick, module.ConfirmHold
+	click, hold := api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
 		{Op: api.OpSSHKeyAdd, Class: self, Effect: w, Confirm: click, Resource: owner, Handler: m.add},

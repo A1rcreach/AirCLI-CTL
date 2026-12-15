@@ -32,8 +32,8 @@ type Policy struct {
 
 // Authorize decides one request.
 func (p *Policy) Authorize(ctx context.Context, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, error) {
-	d, _, err := p.Explain(ctx, c, op, class, res)
-	return d, err
+	d, _ := p.Snapshot(ctx, c).Decide(op, class, res)
+	return d, nil
 }
 
 // Revision is the current authorization revision.
@@ -43,14 +43,34 @@ func (p *Policy) Revision(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// Explain decides one request and returns the rule trace. Everything the
-// decision depends on is read in one read transaction: the revision, the
-// account and its roles as stored (the caller was resolved in an earlier
-// transaction; root, which is no stored account, keeps its built-in
-// admin role) and the versions in effect of those roles.
-func (p *Policy) Explain(ctx context.Context, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string, error) {
+// Snapshot is the authorization data of one caller as one read
+// transaction saw it: every decision taken on it (a whole policy.check
+// batch) is on the same revision.
+type Snapshot struct {
+	internal string // the internal principal (no account read)
+	subject  policy.Subject
+	versions []policy.Version
+	revision int64
+	// refused is the decision of every request when the account is gone,
+	// disabled or unreadable
+	refused *policy.Decision
+	trace   []string
+}
+
+// Revision is the authorization revision the snapshot was read at.
+func (s Snapshot) Revision() int64 { return s.revision }
+
+// Roles are the roles the account holds as the snapshot read them.
+func (s Snapshot) Roles() []string { return append([]string{}, s.subject.Roles...) }
+
+// Snapshot reads everything a decision for c depends on in one read
+// transaction: the revision, the account and its roles as stored (the
+// caller was resolved in an earlier transaction; root, which is no
+// stored account, keeps its built-in admin role) and the versions in
+// effect of those roles.
+func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	if in := c.Internal(); in != "" {
-		return internal(in, op)
+		return Snapshot{internal: in}
 	}
 	s := c.Subject()
 	var rev int64
@@ -86,17 +106,28 @@ func (p *Policy) Explain(ctx context.Context, c module.Caller, op api.Op, class 
 		if errors.Is(err, errGone) {
 			code = policy.ReasonAccountGone
 		}
-		return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: code, Revision: rev}, []string{why}, nil
+		return Snapshot{revision: rev, refused: &policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: code, Revision: rev}, trace: []string{why}}
 	case err != nil:
-		return policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable", ReasonCode: policy.ReasonUnreadable},
-			[]string{"authorization data unreadable: " + err.Error()}, nil
+		return Snapshot{refused: &policy.Decision{Rule: "default-deny", Reason: "authorization data unreadable", ReasonCode: policy.ReasonUnreadable},
+			trace: []string{"authorization data unreadable: " + err.Error()}}
 	}
-	d, trace := policy.Evaluate(policy.Request{Subject: s, Op: string(op), Class: class, Resource: res}, versions)
-	d.Revision, d.Roles = rev, []string{}
-	for _, v := range versions {
+	return Snapshot{subject: s, versions: versions, revision: rev}
+}
+
+// Decide decides one request on the snapshot and returns the rule trace.
+func (s Snapshot) Decide(op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string) {
+	if s.internal != "" {
+		return internal(s.internal, op)
+	}
+	if s.refused != nil {
+		return *s.refused, s.trace
+	}
+	d, trace := policy.Evaluate(policy.Request{Subject: s.subject, Op: string(op), Class: class, Resource: res}, s.versions)
+	d.Revision, d.Roles = s.revision, []string{}
+	for _, v := range s.versions {
 		d.Roles = append(d.Roles, v.Label())
 	}
-	return d, trace, nil
+	return d, trace
 }
 
 var (
@@ -116,11 +147,11 @@ var internalOps = map[string]struct {
 
 // internal decides a request of an internal principal: its own operation
 // is allowed, everything else denied; no account or role is read.
-func internal(principal string, op api.Op) (policy.Decision, []string, error) {
+func internal(principal string, op api.Op) (policy.Decision, []string) {
 	if a, ok := internalOps[principal]; ok && a.op == op {
 		why := principal + " runs " + string(op)
-		return policy.Decision{Allow: true, Rule: "internal:" + principal, Reason: why, ReasonCode: a.code, Roles: []string{}}, []string{why}, nil
+		return policy.Decision{Allow: true, Rule: "internal:" + principal, Reason: why, ReasonCode: a.code, Roles: []string{}}, []string{why}
 	}
 	why := principal + " may not run " + string(op)
-	return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: policy.ReasonInternalOp, Roles: []string{}}, []string{why}, nil
+	return policy.Decision{Rule: "default-deny", Reason: why, ReasonCode: policy.ReasonInternalOp, Roles: []string{}}, []string{why}
 }

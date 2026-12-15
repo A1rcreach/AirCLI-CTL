@@ -77,7 +77,7 @@ func (m *Module) Name() string { return "account" }
 func (m *Module) Ops() []module.OpDef {
 	admin, pub := policy.AdminOnly, policy.PublicRead
 	r, w := module.Read, module.Write
-	click, hold := module.ConfirmClick, module.ConfirmHold
+	click, hold := api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpUserCreate, Class: admin, Effect: w, Confirm: click, Resource: userResource, Handler: m.userCreate},
 		{Op: api.OpUserDelete, Class: admin, Effect: w, Confirm: hold, Resource: userResource, Handler: m.userDelete},

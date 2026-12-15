@@ -148,7 +148,7 @@ func crgwServes(t *testing.T, cert string, leaf []byte) {
 func crgwSettled(t *testing.T) string {
 	t.Helper()
 	for i := 0; i < 50; i++ {
-		recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
+		recs := authzRecords(t, "adm1", 500)
 		req := ""
 		for _, d := range recs {
 			if d.Op == "gateway.apply" && d.User == "adm1" && d.Phase == "intent" {

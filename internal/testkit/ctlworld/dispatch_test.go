@@ -72,7 +72,7 @@ func (p *probe) Ops() []module.OpDef {
 	}
 	return []module.OpDef{
 		{Op: probeRead, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: h},
-		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: h},
+		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: h},
 	}
 }
 
@@ -229,7 +229,7 @@ func TestNestedDispatchRefused(t *testing.T) {
 	if p.runs != 1 {
 		t.Fatalf("handler runs %d, want 1 (only the outer request)", p.runs)
 	}
-	recs, err := log.Recent(context.Background(), 10)
+	recs, _, err := log.Query(context.Background(), api.AuditQuery{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

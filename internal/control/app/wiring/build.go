@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/plugin"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/secret"
@@ -120,11 +122,7 @@ type App struct {
 
 // Head is the newest seq of the audit chain (0 when empty).
 func (a *App) Head(ctx context.Context) (int64, error) {
-	rs, err := a.Audit.Recent(ctx, 1)
-	if err != nil || len(rs) == 0 {
-		return 0, err
-	}
-	return rs[0].Seq, nil
+	return a.Audit.Head(ctx)
 }
 
 // SettleOpen settles the requests open at or below upTo, retrying every
@@ -198,7 +196,7 @@ func Build(d Deps) (*App, error) {
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
-	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.ExplainModule{D: disp, Explain: az, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
+	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
 		gw, mon, certs)
 	if err != nil {
 		return nil, err
@@ -206,7 +204,7 @@ func Build(d Deps) (*App, error) {
 	if err := complete(ops); err != nil {
 		return nil, err
 	}
-	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, &audit.Module{Log: log}, rec, gw, mon, certs)); err != nil {
+	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, &audit.Module{Log: log}, rec, gw, mon, certs, &plugin.Module{})); err != nil {
 		return nil, err
 	}
 	disp.Ops = ops
@@ -231,7 +229,9 @@ func configured(mods ...module.Module) []ds.Set {
 }
 
 // complete checks the control plane defines exactly the operations it
-// owns (api.Op.Control).
+// owns (api.Op.Control), each declaring its confirmation tier in its
+// definition only and loading NoResource exactly when the operation
+// table says it acts on nothing in particular.
 func complete(ops map[api.Op]module.OpDef) error {
 	var problems []string
 	for op := range api.Ops {
@@ -239,9 +239,18 @@ func complete(ops map[api.Op]module.OpDef) error {
 			problems = append(problems, "no definition: "+string(op))
 		}
 	}
-	for op := range ops {
+	for op, d := range ops {
 		if !op.Control() {
 			problems = append(problems, "daemon op defined in the control plane: "+string(op))
+		}
+		spec := api.Ops[op]
+		// the definition declares the confirmation tier, the operation
+		// table only the daemon's
+		if spec.Confirm != api.ConfirmNone {
+			problems = append(problems, "confirmation tier in the operation table: "+string(op))
+		}
+		if noResource(d.Resource) != (spec.Resource.Of() == api.ResourceNone) {
+			problems = append(problems, "resource loader does not fit target "+string(spec.Resource.Of())+": "+string(op))
 		}
 	}
 	if len(problems) > 0 {
@@ -256,4 +265,9 @@ func logOr(l *slog.Logger) *slog.Logger {
 		return slog.Default()
 	}
 	return l
+}
+
+// noResource reports whether l is module.NoResource.
+func noResource(l module.ResourceLoader) bool {
+	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
 }

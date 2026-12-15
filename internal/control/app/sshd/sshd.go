@@ -44,7 +44,7 @@ func (m *Module) Name() string { return "sshd" }
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSshdShow, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpSshdSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.set},
 	}
 }
 

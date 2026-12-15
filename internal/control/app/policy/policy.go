@@ -101,14 +101,14 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpPolicyShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.policyShow},
 		{Op: api.OpPolicyRoleShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleShow},
 		{Op: api.OpPolicyRoleHistory, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleHistory},
-		{Op: api.OpPolicyRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmClick, Resource: sys, Handler: m.roleCreate},
-		{Op: api.OpPolicyRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleEdit},
-		{Op: api.OpPolicyRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleReset},
-		{Op: api.OpPolicyRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleRollback},
-		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleDelete},
+		{Op: api.OpPolicyRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmClick, Resource: sys, Handler: m.roleCreate},
+		{Op: api.OpPolicyRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleEdit},
+		{Op: api.OpPolicyRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleReset},
+		{Op: api.OpPolicyRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleRollback},
+		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmHold, Resource: sys, Handler: m.roleDelete},
 		{Op: api.OpPolicyFactoryShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.factoryShow},
 		// ignoring a template changes nothing an account may do: click
-		{Op: api.OpPolicyFactoryDismiss, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmClick, Resource: sys, Handler: m.factoryDismiss},
+		{Op: api.OpPolicyFactoryDismiss, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmClick, Resource: sys, Handler: m.factoryDismiss},
 	}
 }
 

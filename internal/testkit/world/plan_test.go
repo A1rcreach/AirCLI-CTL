@@ -77,8 +77,7 @@ func TestPlanApplyUnitsIdempotent(t *testing.T) {
 	}
 	// every answer names the audit record of the request that ran the
 	// plan: the first one, also for the repeat and the query
-	var audit []api.AuditRecord
-	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 50}, &audit)
+	audit := w.ExecAudit("root", api.AuditQuery{Limit: 50})
 	var seq int64
 	for _, a := range audit {
 		if a.Op == "plan.apply" && a.OpID == first.OpID && seq == 0 {
@@ -95,8 +94,7 @@ func TestPlanApplyUnitsIdempotent(t *testing.T) {
 func TestSshdSetExecSeqTiesAudits(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
-	var recs []api.DecisionRecord
-	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 200}, &recs)
+	recs := w.AuthzAudit("alice", api.AuditQuery{Limit: 200})
 	var execSeq int64
 	req := ""
 	for _, r := range recs {
@@ -109,8 +107,7 @@ func TestSshdSetExecSeqTiesAudits(t *testing.T) {
 			execSeq = r.ExecSeq
 		}
 	}
-	var audit []api.AuditRecord
-	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 200}, &audit)
+	audit := w.ExecAudit("root", api.AuditQuery{Limit: 200})
 	found := false
 	for _, a := range audit {
 		if a.Seq == execSeq && a.Op == "plan.apply" && a.Outcome == "ok" {

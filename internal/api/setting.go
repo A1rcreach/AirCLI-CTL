@@ -59,7 +59,8 @@ type LocalizedNames map[string]string
 
 // SettingItem describes one item. Default is JSON; Min, Max and Step are
 // set for an int, Values for an enum (the choices) or a list (the
-// elements), MaxItems for a list.
+// elements), Pattern for a list of free elements (the regular expression
+// each element matches as a whole), MaxItems for a list.
 type SettingItem struct {
 	Key      string          `json:"key"`
 	Scope    string          `json:"scope"` // user | system
@@ -69,6 +70,7 @@ type SettingItem struct {
 	Max      *int64          `json:"max,omitempty"`
 	Step     *int64          `json:"step,omitempty"`
 	Values   []string        `json:"values,omitempty"`
+	Pattern  string          `json:"pattern,omitempty"`
 	MaxItems int             `json:"max_items,omitempty"`
 	Category string          `json:"category"`
 	Order    int             `json:"order"`

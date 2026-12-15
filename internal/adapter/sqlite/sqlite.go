@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
 
 	driver "modernc.org/sqlite"
 )
@@ -288,12 +289,21 @@ func (t *txn) PlanAuditSeq(opID string) (int64, error) {
 	return seq, err
 }
 
-func (t *txn) ListAudit(limit int) ([]audit.Entry, error) {
-	out, err := t.queryAudit(`SELECT `+auditCols+` FROM exec_log ORDER BY seq DESC LIMIT ?`, limit)
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+func (t *txn) QueryAudit(f port.AuditFilter) ([]audit.Entry, error) {
+	where, args := auditWhere(f)
+	return t.queryAudit(`SELECT `+auditCols+` FROM exec_log`+where+` ORDER BY seq DESC LIMIT ?`, append(args, f.Limit)...)
+}
+
+// auditWhere is the condition of an audit filter.
+func auditWhere(f port.AuditFilter) (string, []any) {
+	w := (&sqlwhere.Where{}).Eq("phase", f.Phase).Eq("user", f.User).AnyEq(f.Outcome, "decision", "outcome").
+		Cmp("ts", ">=", f.Since).Cmp("ts", "<", f.Until).Cmp("seq", "<", f.Before)
+	if f.OpPrefix {
+		w.Prefix("op", f.Op)
+	} else {
+		w.Eq("op", f.Op)
 	}
-	return out, err
+	return w.SQL()
 }
 
 func (t *txn) AllAudit() ([]audit.Entry, error) {

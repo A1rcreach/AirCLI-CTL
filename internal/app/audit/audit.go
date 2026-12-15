@@ -142,22 +142,26 @@ func toRecord(e audit.Entry) api.AuditRecord {
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	p := c.Params.(*api.AuditExecListParams)
-	limit := p.Limit
-	if limit <= 0 || limit > 10000 {
-		limit = 100
+	q := *c.Params.(*api.AuditQuery)
+	before, limit, err := q.Page()
+	if err != nil {
+		return nil, err
 	}
+	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome, Since: q.Since, Until: q.Until,
+		Before: before, Limit: limit + 1}
 	var es []audit.Entry
-	err := m.Store.Read(c.Ctx, func(tx Repo) error {
-		var err error
-		es, err = tx.ListAudit(limit)
-		return err
-	})
-	out := make([]api.AuditRecord, 0, len(es))
-	for _, e := range es {
-		out = append(out, toRecord(e))
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error { var err error; es, err = tx.QueryAudit(f); return err }); err != nil {
+		return nil, err
 	}
-	return out, err
+	out := api.AuditExecListResult{Records: make([]api.AuditRecord, 0, len(es))}
+	if len(es) > limit {
+		es = es[:limit]
+		out.NextCursor = q.Next(es[limit-1].Seq)
+	}
+	for _, e := range es {
+		out.Records = append(out.Records, toRecord(e))
+	}
+	return out, nil
 }
 
 // Verify checks the whole chain.

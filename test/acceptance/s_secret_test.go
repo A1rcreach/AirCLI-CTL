@@ -172,7 +172,7 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 	}
 	deny(t, api.CodeConflict, "adm1", "secret", "delete", "sec/token", "--yes")
 	for _, args := range [][]string{{"secret", "list"}, {"secret", "show", "sec/token"}, {"service", "show", "sec1"},
-		{"service", "unit", "sec1"}, {"audit", "exec", "list", "-n", "1000"}, {"events", "-n", "1000"}} {
+		{"service", "unit", "sec1"}, {"audit", "exec", "list", "-n", "500"}, {"events", "-n", "1000"}} {
 		run("", args...)
 	}
 	run("", "service", "uninstall", "sec1", "--yes")

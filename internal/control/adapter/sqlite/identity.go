@@ -146,16 +146,24 @@ func (t *txn) Unassign(user, role string) error {
 	return nil
 }
 
-func (t *txn) ListSessions() ([]port.Session, error) {
-	rows, err := t.tx.Query(`SELECT token_sha256,user,created_at,expires_at FROM identity_sessions ORDER BY created_at`)
+const sessionCols = `token_sha256,id,user,via,created_at,last_seen_at,expires_at`
+
+func scanSession(row interface{ Scan(...any) error }) (port.Session, error) {
+	var s port.Session
+	err := row.Scan(&s.TokenSHA256, &s.ID, &s.User, &s.Via, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt)
+	return s, err
+}
+
+func (t *txn) ListSessions(user string) ([]port.Session, error) {
+	rows, err := t.tx.Query(`SELECT `+sessionCols+` FROM identity_sessions WHERE user=? ORDER BY created_at DESC, id `, user)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []port.Session{}
 	for rows.Next() {
-		var s port.Session
-		if err := rows.Scan(&s.TokenSHA256, &s.User, &s.CreatedAt, &s.ExpiresAt); err != nil {
+		s, err := scanSession(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -164,23 +172,40 @@ func (t *txn) ListSessions() ([]port.Session, error) {
 }
 
 func (t *txn) AddSession(s port.Session) error {
-	_, err := t.exec(`INSERT INTO identity_sessions(token_sha256,user,created_at,expires_at) VALUES(?,?,?,?)`,
-		s.TokenSHA256, s.User, s.CreatedAt, s.ExpiresAt)
+	_, err := t.exec(`INSERT INTO identity_sessions(`+sessionCols+`) VALUES(?,?,?,?,?,?,?)`,
+		s.TokenSHA256, s.ID, s.User, s.Via, s.CreatedAt, s.LastSeenAt, s.ExpiresAt)
 	return err
 }
 
-func (t *txn) Session(tokenSHA256 string) (port.Session, error) {
-	s := port.Session{TokenSHA256: tokenSHA256}
-	err := t.tx.QueryRow(`SELECT user,created_at,expires_at FROM identity_sessions WHERE token_sha256=?`, tokenSHA256).
-		Scan(&s.User, &s.CreatedAt, &s.ExpiresAt)
+func (t *txn) session(where string, arg string) (port.Session, error) {
+	s, err := scanSession(t.tx.QueryRow(`SELECT `+sessionCols+` FROM identity_sessions WHERE `+where+`=?`, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, fmt.Errorf("session: %w", fault.NotFound)
 	}
 	return s, err
 }
 
+func (t *txn) Session(tokenSHA256 string) (port.Session, error) {
+	return t.session("token_sha256", tokenSHA256)
+}
+
+func (t *txn) SessionByID(id string) (port.Session, error) { return t.session("id", id) }
+
 func (t *txn) DeleteSession(tokenSHA256 string) error {
 	_, err := t.exec(`DELETE FROM identity_sessions WHERE token_sha256=?`, tokenSHA256)
+	return err
+}
+
+func (t *txn) RevokeSession(id string) error {
+	n, err := t.exec(`DELETE FROM identity_sessions WHERE id=?`, id)
+	if err == nil && n == 0 {
+		err = fault.New(fault.NotFound, "no session %s", id)
+	}
+	return err
+}
+
+func (t *txn) TouchSession(tokenSHA256 string, at int64) error {
+	_, err := t.exec(`UPDATE identity_sessions SET last_seen_at=? WHERE token_sha256=?`, at, tokenSHA256)
 	return err
 }
 

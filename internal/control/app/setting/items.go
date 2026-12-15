@@ -18,6 +18,12 @@ var uiItems = []ds.Desc{
 	// how long a hold confirmation takes: an administrator may lock it or
 	// set a floor; whether an operation needs one stays the op table's
 	{Key: "ui.confirm_hold_ms", Scope: ds.User, Kind: ds.Int, Min: 800, Max: 3000, Step: 100, Default: "1200", Category: ds.Interaction, Order: 10, Security: true, Lockable: true, Floor: true},
+	// how a hold confirmation is given: pressing (hold) or typing the
+	// operation's name (type); either sends the same hold token
+	{Key: "ui.confirm_method", Scope: ds.User, Kind: ds.Enum, Values: []string{"hold", "type"}, Default: `"hold"`, Category: ds.Interaction, Order: 5, Security: true, Lockable: true},
+	// two-key go-to bindings ("g s=services": the keys, then the module
+	// id); none by default, each user binds their own
+	{Key: "ui.shortcuts_go_to", Scope: ds.User, Kind: ds.List, Pattern: `[a-z0-9]( [a-z0-9]){0,2}=[a-z][a-z0-9_-]{0,31}`, MaxItems: 50, Default: "[]", Category: ds.Interaction, Order: 50},
 	{Key: "ui.tooltip_delay_ms", Scope: ds.User, Kind: ds.Int, Min: 0, Max: 1500, Step: 100, Default: "300", Category: ds.Interaction, Order: 20},
 	{Key: "ui.toast_duration_ms", Scope: ds.User, Kind: ds.Int, Min: 3000, Max: 15000, Step: 1000, Default: "5000", Category: ds.Interaction, Order: 30},
 	{Key: "ui.sidebar_collapsed", Scope: ds.User, Kind: ds.Bool, Default: "false", Category: ds.Layout, Order: 10},

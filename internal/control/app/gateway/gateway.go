@@ -99,9 +99,9 @@ func (m *Module) Name() string { return "gateway" }
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpGatewaySiteList, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
-		{Op: api.OpGatewaySiteSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: module.SystemResource, Handler: m.set},
-		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.del},
-		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
+		{Op: api.OpGatewaySiteSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.del},
+		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: module.SystemResource, Handler: m.apply},
 		{Op: api.OpGatewayStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.status},
 	}
 }

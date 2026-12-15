@@ -9,7 +9,7 @@ type Confirm int
 
 // Tiers.
 const (
-	// ConfirmNone: reads, personal writes (the caller's own settings and
+	// ConfirmNone: reads, self-service operations (the caller's own settings and
 	// reading state), and the link-only writes no account sends.
 	ConfirmNone Confirm = iota
 	// ConfirmClick: ordinary create/change/delete; a click and a

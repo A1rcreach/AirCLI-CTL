@@ -57,9 +57,9 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.markAll},
 	}
 }
 

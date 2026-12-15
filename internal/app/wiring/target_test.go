@@ -1,0 +1,42 @@
+package wiring
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+)
+
+// A definition loads NoResource exactly when the operation table gives
+// its operation no target.
+func TestTablesTargetFit(t *testing.T) {
+	loader := func(context.Context, access.Subject, any) (access.Resource, error) { return access.Resource{}, nil }
+	handler := func(*module.Call) (any, error) { return nil, nil }
+	var some, none api.Op
+	for op, spec := range api.Ops {
+		if op.Control() || api.Ops[op].Confirm != api.ConfirmNone {
+			continue
+		}
+		if spec.Resource.Of() == api.ResourceNone {
+			none = op
+		} else {
+			some = op
+		}
+	}
+	_, err := tables([]module.OpDef{
+		{Op: some, Class: access.AdminOnly, Effect: module.Read, Resource: module.NoResource, Handler: handler},
+		{Op: none, Class: access.AdminOnly, Effect: module.Read, Resource: loader, Handler: handler},
+	})
+	if err == nil {
+		t.Fatal("tables accepted misfitting loaders")
+	}
+	for _, want := range []string{"resource loader does not fit target " + string(api.Ops[some].Resource.Of()) + ": " + string(some),
+		"resource loader does not fit target none: " + string(none)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("no %q in %v", want, err)
+		}
+	}
+}

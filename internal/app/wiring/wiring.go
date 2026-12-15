@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -322,6 +323,9 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			if d.Op.Control() {
 				problems = append(problems, "control-plane op defined in the daemon: "+string(d.Op))
 			}
+			if d.Resource != nil && noResource(d.Resource) != (api.Ops[d.Op].Resource.Of() == api.ResourceNone) {
+				problems = append(problems, "resource loader does not fit target "+string(api.Ops[d.Op].Resource.Of())+": "+string(d.Op))
+			}
 			defs[d.Op] = d
 		}
 	}
@@ -417,4 +421,9 @@ func linkCerts(links map[string]*linkca.Link) map[string]system.LinkCert {
 		out[name] = l
 	}
 	return out
+}
+
+// noResource reports whether l is module.NoResource.
+func noResource(l module.ResourceLoader) bool {
+	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
 }

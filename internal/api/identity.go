@@ -8,6 +8,10 @@ const (
 	OpIdentityLogin Op = "identity.login"
 	// OpIdentityLogout ends a delegation session (CTL service only).
 	OpIdentityLogout Op = "identity.logout"
+	// OpIdentitySessionList lists an account's login sessions (its own;
+	// an administrator anyone's); OpIdentitySessionRevoke ends one.
+	OpIdentitySessionList   Op = "identity.session.list"
+	OpIdentitySessionRevoke Op = "identity.session.revoke"
 	// OpIdentityPasswd sets an account's password (argon2id).
 	OpIdentityPasswd Op = "identity.passwd"
 	// OpIdentityTOTPBegin starts binding a TOTP second factor to the
@@ -131,3 +135,32 @@ type TOTPDisableParams struct {
 
 // Redacted drops the code.
 func (p *TOTPDisableParams) Redacted() any { return TOTPDisableParams{User: p.User} }
+
+// SessionListParams names the account whose sessions to list (empty: the
+// caller's).
+type SessionListParams struct {
+	User string `json:"user"`
+}
+
+// SessionRevokeParams names a session by its id.
+type SessionRevokeParams struct {
+	ID string `json:"id"`
+}
+
+// SessionInfo is one login session; the token never leaves the CTL
+// service (only its sha256 is stored).
+type SessionInfo struct {
+	ID         string `json:"id"`
+	User       string `json:"user"`
+	Via        string `json:"via"`
+	CreatedAt  int64  `json:"created_at"`
+	LastSeenAt int64  `json:"last_seen_at"`
+	ExpiresAt  int64  `json:"expires_at"`
+	// Current marks the session the request came with.
+	Current bool `json:"current"`
+}
+
+// SessionListResult lists the sessions not yet expired, newest first.
+type SessionListResult struct {
+	Sessions []SessionInfo `json:"sessions"`
+}

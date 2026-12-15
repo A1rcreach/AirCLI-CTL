@@ -10,8 +10,11 @@ import (
 // is bound to and its expiry. The token itself is never stored.
 type Session struct {
 	TokenSHA256 string
+	ID          string // the public name of the session (never the token)
 	User        string
+	Via         string // the entry that opened it (web, cli-remote)
 	CreatedAt   int64
+	LastSeenAt  int64
 	ExpiresAt   int64
 }
 
@@ -63,8 +66,15 @@ type IdentityRepo interface {
 	AddSession(s Session) error
 	// Session returns a session by token hash (ErrNotFound if none).
 	Session(tokenSHA256 string) (Session, error)
+	// SessionByID returns a session by its id (ErrNotFound if none).
+	SessionByID(id string) (Session, error)
 	DeleteSession(tokenSHA256 string) error
-	ListSessions() ([]Session, error)
+	// RevokeSession deletes the session of an id (ErrNotFound if none).
+	RevokeSession(id string) error
+	// TouchSession records a request of the session at.
+	TouchSession(tokenSHA256 string, at int64) error
+	// ListSessions lists the sessions of a user, newest first.
+	ListSessions(user string) ([]Session, error)
 	// DeleteSessionsOf revokes every session of a user.
 	DeleteSessionsOf(user string) (int64, error)
 	// PruneSessions deletes the sessions expired at now.

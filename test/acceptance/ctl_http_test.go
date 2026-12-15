@@ -84,7 +84,7 @@ func ctlOp(t *testing.T, op api.Op, token string, out any) error {
 // with decision whose rule and reason contain the given text.
 func ctlAuditHas(t *testing.T, user, op, decision, rule, reason string) bool {
 	t.Helper()
-	for _, r := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000")) {
+	for _, r := range authzRecords(t, "adm1", 500) {
 		if r.Op == op && r.Decision == decision && (user == "" || r.User == user) &&
 			strings.Contains(r.Rule, rule) && strings.Contains(r.Reason, reason) {
 			return true

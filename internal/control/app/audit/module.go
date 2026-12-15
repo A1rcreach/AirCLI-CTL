@@ -30,18 +30,32 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-// Recent returns the newest limit records, oldest first.
-func (l *Log) Recent(ctx context.Context, limit int) ([]audit.Record, error) {
+// Head is the newest seq of the chain (0 when empty).
+func (l *Log) Head(ctx context.Context) (int64, error) {
+	var last audit.Record
+	err := l.Store.Read(ctx, func(tx port.AuditRepo) error { var err error; last, err = tx.LastAudit(); return err })
+	return last.Seq, err
+}
+
+// Query returns one page of the records q selects, newest first, and the
+// cursor of the next page ("" after the last).
+func (l *Log) Query(ctx context.Context, q api.AuditQuery) ([]audit.Record, string, error) {
+	before, limit, err := q.Page()
+	if err != nil {
+		return nil, "", err
+	}
+	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome, Since: q.Since, Until: q.Until,
+		Before: before, Limit: limit + 1}
 	var out []audit.Record
-	err := l.Store.Read(ctx, func(tx port.AuditRepo) error {
-		last, err := tx.LastAudit()
-		if err != nil {
-			return err
-		}
-		out, err = tx.ListAudit(max(0, last.Seq-int64(limit)), limit)
-		return err
-	})
-	return out, err
+	if err := l.Store.Read(ctx, func(tx port.AuditRepo) error { var err error; out, err = tx.QueryAudit(f); return err }); err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(out) > limit {
+		out = out[:limit]
+		next = q.Next(out[limit-1].Seq)
+	}
+	return out, next, nil
 }
 
 func decisionRecord(r audit.Record) api.DecisionRecord {
@@ -51,16 +65,15 @@ func decisionRecord(r audit.Record) api.DecisionRecord {
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	limit := c.Params.(*api.AuditAuthzListParams).Limit
-	if limit <= 0 || limit > 10000 {
-		limit = 100
+	rs, next, err := m.Log.Query(c.Ctx, *c.Params.(*api.AuditQuery))
+	if err != nil {
+		return nil, err
 	}
-	rs, err := m.Log.Recent(c.Ctx, limit)
-	out := make([]api.DecisionRecord, 0, len(rs))
+	out := api.AuditAuthzListResult{Records: make([]api.DecisionRecord, 0, len(rs)), NextCursor: next}
 	for _, r := range rs {
-		out = append(out, decisionRecord(r))
+		out.Records = append(out.Records, decisionRecord(r))
 	}
-	return out, err
+	return out, nil
 }
 
 func (m *Module) verify(c *module.Call) (any, error) {

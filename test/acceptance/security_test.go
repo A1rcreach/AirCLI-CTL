@@ -329,7 +329,7 @@ func TestSEC_AUD_AuthorizationChain(t *testing.T) {
 	ok(t, "alice", "service", "list")
 	deny(t, api.CodeDenied, "alice", "user", "sudo", "grant", "alice", "--yes")
 	var intent, result, denied bool
-	for _, r := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "200")) {
+	for _, r := range authzRecords(t, "adm1", 200) {
 		switch {
 		case r.Op == "service.list" && r.User == "alice" && r.Phase == "intent" && r.Decision == "allow":
 			intent = true

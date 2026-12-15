@@ -861,7 +861,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		var raw string
 		for i := 0; i < 50 && res.Seq == 0; i++ {
 			out := ok(t, "adm1", "audit", "authz", "list", "-n", "500")
-			recs := decode[[]api.DecisionRecord](t, out)
+			recs := oldestFirst(decode[api.AuditAuthzListResult](t, out).Records)
 			req := ""
 			for _, d := range recs {
 				if d.Op == "sshd.set" && d.User == "adm1" && d.Phase == "intent" {
@@ -925,7 +925,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			ctlUp()
 			var res api.DecisionRecord
 			for i := 0; i < 50 && res.Seq == 0; i++ {
-				recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "500"))
+				recs := authzRecords(t, "adm1", 500)
 				req := ""
 				for _, d := range recs {
 					if d.Op == "reconcile.apply" && d.User == "adm1" && d.Phase == "intent" {
@@ -979,7 +979,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 			t.Fatal(err)
 		}
 		var head int64
-		for _, d := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1")) {
+		for _, d := range authzRecords(t, "adm1", 1) {
 			head = d.Seq
 		}
 		if err := os.WriteFile(crashFile, []byte("ctl.plan:"+c.point), 0o644); err != nil {
@@ -1003,7 +1003,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 		ctlUp()
 		var res api.DecisionRecord
 		for i := 0; i < 50 && res.Seq == 0; i++ {
-			recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
+			recs := authzRecords(t, "adm1", 500)
 			req := ""
 			for _, d := range recs {
 				if d.Seq > head && d.Op == "reconcile.correct" && d.Phase == "intent" && d.User == "system:reconcile" && strings.Contains(d.Reason, "(service crauto)") {

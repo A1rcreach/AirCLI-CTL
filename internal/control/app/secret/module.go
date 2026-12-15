@@ -85,7 +85,7 @@ func (m *Module) Name() string { return "secret" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	admin, w := policy.AdminOnly, module.Write
-	click, hold := module.ConfirmClick, module.ConfirmHold
+	click, hold := api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpSecretSet, Class: admin, Effect: w, Confirm: click, Resource: resource, Handler: m.set},
 		{Op: api.OpSecretRotate, Class: admin, Effect: w, Confirm: click, Resource: resource, Handler: m.rotate},

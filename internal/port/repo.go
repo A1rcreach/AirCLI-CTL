@@ -117,7 +117,8 @@ type OpRepo interface {
 // by app/audit.
 type AuditRepo interface {
 	AppendAudit(e audit.Entry) (audit.Entry, error) // assigns seq, prev, hash
-	ListAudit(limit int) ([]audit.Entry, error)
+	// QueryAudit returns the records f selects, newest first.
+	QueryAudit(f AuditFilter) ([]audit.Entry, error)
 	AllAudit() ([]audit.Entry, error)
 	// AuditAfter returns records with seq > seq, oldest first, at most limit.
 	AuditAfter(seq int64, limit int) ([]audit.Entry, error)
@@ -138,4 +139,20 @@ type EventRepo interface {
 	ListEvents(since int64, limit int) ([]Event, error)
 	// PruneEvents drops the events through seq (acked by the CTL service).
 	PruneEvents(through int64) error
+}
+
+// AuditFilter selects audit records, newest first: by Phase, User, Op
+// (OpPrefix: every operation under it), Outcome (an intent's decision
+// or a result's outcome), Since <= ts < Until (0: open), seq < Before
+// (0: the newest), at most Limit.
+type AuditFilter struct {
+	Phase    string
+	User     string
+	Op       string
+	OpPrefix bool
+	Outcome  string
+	Since    int64
+	Until    int64
+	Before   int64
+	Limit    int
 }

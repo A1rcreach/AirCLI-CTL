@@ -108,7 +108,7 @@ func withCrashCTL(t *testing.T, fn func()) {
 
 func auditHead(t *testing.T) int64 {
 	var head int64
-	for _, d := range decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1")) {
+	for _, d := range authzRecords(t, "adm1", 1) {
 		head = d.Seq
 	}
 	return head
@@ -119,7 +119,7 @@ func auditHead(t *testing.T) int64 {
 func settledResult(t *testing.T, head int64, match func(api.DecisionRecord) bool) api.DecisionRecord {
 	t.Helper()
 	for i := 0; i < 100; i++ {
-		recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "1000"))
+		recs := authzRecords(t, "adm1", 500)
 		req, dry := "", map[string]bool{}
 		for _, d := range recs {
 			if d.Phase == "result" && d.Outcome == "dry-run" {

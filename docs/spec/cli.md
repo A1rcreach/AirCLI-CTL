@@ -19,10 +19,10 @@
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
-| `airctl audit authz list [flags]` | --limit | recent records of the authorization audit (admin) |
+| `airctl audit authz list [flags]` | --cursor --kind --limit --op --outcome --since --subject --until | records of the authorization audit, newest first (admin) |
 | `airctl audit authz verify [flags]` |  | verify the authorization audit hash chain (admin) |
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
-| `airctl audit exec list [flags]` | --limit | recent records of the daemon's execution audit (admin) |
+| `airctl audit exec list [flags]` | --cursor --kind --limit --op --outcome --since --subject --until | records of the daemon's execution audit, newest first (admin) |
 | `airctl audit exec verify [flags]` |  | verify the daemon's execution audit hash chain (admin) |
 | `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin) |
 | `airctl cert delete NAME [flags]` | --yes | delete a site certificate no gateway site uses (admin) |
@@ -64,6 +64,8 @@
 | `airctl identity oidc key list [flags]` | --alg | list the signing keys that verify now (admin) |
 | `airctl identity oidc key rotate [flags]` | --alg --yes | make a new signing key of one algorithm current; the old one keeps verifying for the grace period (admin) |
 | `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |
+| `airctl identity session list [flags]` | --user | login sessions (yours; an administrator's --user anyone's) |
+| `airctl identity session revoke ID [flags]` | --yes | end a session: its token is refused from the next request on |
 | `airctl identity totp begin [flags]` | --yes | start binding a TOTP second factor to your own account (shows the secret once) |
 | `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
@@ -76,6 +78,8 @@
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
+| `airctl policy capabilities [flags]` |  | what you may do: the verdict of every operation on no particular resource |
+| `airctl policy check OP[=RESOURCE]... [flags]` |  | whether you may run operations on resources (at most 200) |
 | `airctl policy explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
 | `airctl policy factory dismiss DIGEST [flags]` | --yes | ignore this factory template of role user; it keeps its version in effect (admin) |
 | `airctl policy factory show [flags]` |  | the notice of role user's factory template: what a reset adds and drops, and its decision (admin) |

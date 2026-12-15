@@ -41,6 +41,8 @@ type Daemon interface {
 	// Forward sends the request for caller under grant and passes every
 	// response to send; it returns the last one.
 	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
+	// Classes is the policy class of every operation the daemon defines.
+	Classes(ctx context.Context) (map[string]policy.Class, error)
 }
 
 // Services gives the facts of a service from the control plane's own
@@ -74,6 +76,32 @@ func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.
 	}
 	res.Service, res.Revision = facts.Service, facts.Revision
 	return class, res, nil
+}
+
+// rule is how the web treats op: its confirmation tier (the definition's
+// for the CTL service's operations, the operation table's for the
+// daemon's) and whether the read-only mode refuses it (a write; for a
+// daemon operation, one with a confirmation tier).
+func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
+	if def, ok := d.Ops[op]; ok {
+		return def.Confirm, def.Effect == module.Write
+	}
+	c := api.Ops[op].Confirm
+	return c, c != api.ConfirmNone
+}
+
+// target is the policy class of op and the facts of the target params
+// name (raw: the params as sent, which a forwarded operation's daemon
+// describes).
+func (d *Dispatcher) target(ctx context.Context, caller module.Caller, op api.Op, params any, raw json.RawMessage) (policy.Class, policy.Resource, error) {
+	if def, ok := d.Ops[op]; ok {
+		res, err := def.Resource(ctx, caller, params)
+		return def.Class, res, err
+	}
+	if d.Daemon == nil {
+		return 0, policy.Resource{}, api.Errorf(api.CodeInvalid, "unknown operation %s", op)
+	}
+	return d.describe(ctx, caller, op, raw)
 }
 
 func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
@@ -123,20 +151,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
+		var tierOf api.Confirm
+		tierOf, write = d.rule(req.Op)
+		tier, confirm := tierOf.String(), tierOf.Token(req.Op)
 		var err error
-		// the web confirmation tier: the definition's for the CTL
-		// service's operations, the operation table's for the daemon's
-		tier, confirm := spec.Confirm.String(), spec.Confirm.Token(req.Op)
-		write = spec.Confirm != api.ConfirmNone
-		if local {
-			class, write = def.Class, def.Effect == module.Write
-			tier, confirm = def.Confirm.String(), def.Confirm.Token(req.Op)
-			res, err = def.Resource(ctx, caller, params)
-		} else if d.Daemon == nil {
-			err = api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
-		} else {
-			class, res, err = d.describe(ctx, caller, req.Op, req.Params)
-		}
+		class, res, err = d.target(ctx, caller, req.Op, params, req.Params)
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err
 			break

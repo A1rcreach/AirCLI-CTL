@@ -13,11 +13,10 @@ func TestAuthorizationAuditQuery(t *testing.T) {
 	w := New(t)
 	var whoami api.WhoamiResult
 	w.Must("bob", api.OpIdentityWhoami, api.Empty{}, &whoami)
-	if c := Code(w.As("bob", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 10}, nil)); c != api.CodeDenied {
+	if c := Code(w.As("bob", api.OpAuditAuthzList, api.AuditQuery{Limit: 10}, nil)); c != api.CodeDenied {
 		t.Fatalf("bob reads the authorization audit: %s", c)
 	}
-	var recs []api.DecisionRecord
-	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 1000}, &recs)
+	recs := w.AuthzAudit("alice", api.AuditQuery{Limit: 500})
 	var intent, result, denied bool
 	for _, r := range recs {
 		switch {
@@ -33,8 +32,8 @@ func TestAuthorizationAuditQuery(t *testing.T) {
 		t.Fatalf("intent %v result %v denial %v in %d records", intent, result, denied, len(recs))
 	}
 	for i := 1; i < len(recs); i++ {
-		if recs[i].Seq != recs[i-1].Seq+1 {
-			t.Fatalf("records not oldest first: %d after %d", recs[i].Seq, recs[i-1].Seq)
+		if recs[i].Seq != recs[i-1].Seq-1 {
+			t.Fatalf("records not newest first: %d after %d", recs[i].Seq, recs[i-1].Seq)
 		}
 	}
 	var v api.AuditVerifyResult
@@ -42,9 +41,8 @@ func TestAuthorizationAuditQuery(t *testing.T) {
 	if !v.OK || v.Records == 0 {
 		t.Fatalf("verify: %+v", v)
 	}
-	var few []api.DecisionRecord
-	w.Must("alice", api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: 2}, &few)
-	if len(few) != 2 || few[1].Seq < recs[len(recs)-1].Seq {
+	few := w.AuthzAudit("alice", api.AuditQuery{Limit: 2})
+	if len(few) != 2 || few[0].Seq <= few[1].Seq || few[1].Seq < recs[0].Seq {
 		t.Fatalf("limit 2 is not the newest two: %+v", few)
 	}
 }

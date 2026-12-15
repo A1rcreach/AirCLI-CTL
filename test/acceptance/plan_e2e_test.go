@@ -38,7 +38,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 		t.Fatalf("%s: %+v %v", sshUnit, before, err)
 	}
 	var head int64
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "1")) {
+	for _, a := range execRecords(t, "adm1", 1) {
 		head = a.Seq
 	}
 	ok(t, "adm1", "sshd", "set", "ClientAliveCountMax", "4", "--yes")
@@ -50,7 +50,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 		t.Fatalf("ssh not reloaded: last reload %d -> %d, pid %d -> %d (%v)", before.ReloadedUsec, after.ReloadedUsec, before.MainPID, after.MainPID, err)
 	}
 	req, okResult, execSeq := "", false, int64(0)
-	recs := decode[[]api.DecisionRecord](t, ok(t, "adm1", "audit", "authz", "list", "-n", "200"))
+	recs := authzRecords(t, "adm1", 200)
 	for _, r := range recs {
 		if r.Op == "sshd.set" && r.User == "adm1" && r.Phase == "intent" && r.Decision == "allow" {
 			req = r.RequestID
@@ -65,7 +65,7 @@ func TestPLAN_SshdSetEndToEnd(t *testing.T) {
 		t.Fatalf("authorization audit: intent %q, ok result %v", req, okResult)
 	}
 	applied := false
-	for _, a := range decode[[]api.AuditRecord](t, ok(t, "adm1", "audit", "exec", "list", "-n", "200")) {
+	for _, a := range execRecords(t, "adm1", 200) {
 		if a.Seq > head && a.Op == "plan.apply" && a.Outcome == "ok" && a.Rule == "builtin:ctl-link" && a.OpID != "" {
 			applied = true
 			// the two audits are tied: the result's exec_seq is this record

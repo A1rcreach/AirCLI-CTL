@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -28,7 +29,7 @@ const (
 	Int  Kind = "int"  // Min..Max in steps of Step (from Min)
 	Bool Kind = "bool" // true / false
 	Enum Kind = "enum" // one of Values
-	List Kind = "list" // an ordered subset of Values, at most MaxItems
+	List Kind = "list" // an ordered list of distinct elements (of Values, or matching Pattern), at most MaxItems
 )
 
 // Scope says whose value an item holds and who may change it.
@@ -51,12 +52,13 @@ const (
 	Layout        Category = "layout"
 	Security      Category = "security"
 	Operations    Category = "operations"
+	Plugins       Category = "plugins"
 )
 
 // categories are the valid categories of each scope, in panel order.
 var categories = map[Scope][]Category{
-	User:   {Appearance, Locale, Interaction, Notifications, Lists, Layout},
-	System: {Security, Operations},
+	User:   {Appearance, Locale, Interaction, Notifications, Lists, Layout, Plugins},
+	System: {Security, Operations, Plugins},
 }
 
 // Categories returns a scope's categories in panel order.
@@ -72,12 +74,15 @@ type Desc struct {
 	Default        string
 	Min, Max, Step int64    // Int
 	Values         []string // Enum: the choices; List: the elements
-	MaxItems       int      // List
-	Category       Category
-	Order          int  // order within the category
-	Security       bool // security relevant
-	Lockable       bool // an administrator may lock it (User only)
-	Floor          bool // an administrator may set a floor (User, Int, Security only)
+	// Pattern is the syntax of a List's free elements (a regular
+	// expression the whole element matches) when it has no Values.
+	Pattern  string
+	MaxItems int // List
+	Category Category
+	Order    int  // order within the category
+	Security bool // security relevant
+	Lockable bool // an administrator may lock it (User only)
+	Floor    bool // an administrator may set a floor (User, Int, Security only)
 	// Public sends a System item to every signed-in account (setting.show);
 	// the others only administrators see (setting.system.show).
 	Public bool
@@ -120,10 +125,17 @@ func (d Desc) Check(raw string) (string, error) {
 		}
 		seen := map[string]bool{}
 		for _, e := range v {
-			if !slices.Contains(d.Values, e) || seen[e] {
-				return bad("element %q is unknown or repeated (elements: %s)", e, strings.Join(d.Values, ", "))
+			if seen[e] {
+				return bad("element %q is repeated", e)
 			}
 			seen[e] = true
+			if d.Pattern != "" {
+				if !regexp.MustCompile(`^(?:` + d.Pattern + `)$`).MatchString(e) {
+					return bad("element %q does not match %s", e, d.Pattern)
+				}
+			} else if !slices.Contains(d.Values, e) {
+				return bad("element %q is unknown (elements: %s)", e, strings.Join(d.Values, ", "))
+			}
 		}
 		b, _ := json.Marshal(v)
 		return string(b), nil
@@ -209,6 +221,11 @@ func NewRegistry(texts Texts, sets ...Set) (*Registry, error) {
 			}
 			if c, err := d.Check(d.Default); err != nil || c != d.Default {
 				p("default %s invalid or not canonical", d.Default)
+			}
+			if d.Kind == List {
+				if _, err := regexp.Compile(d.Pattern); err != nil || (d.Pattern == "") == (len(d.Values) == 0) || d.MaxItems < 1 {
+					p("a list has elements (values) or a valid pattern, not both, and max_items")
+				}
 			}
 			if d.Kind == Int && (d.Min > d.Max || d.Step < 1) {
 				p("range %d..%d step %d", d.Min, d.Max, d.Step)

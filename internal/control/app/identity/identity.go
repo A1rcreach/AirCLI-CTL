@@ -220,10 +220,11 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 	}
 	var a port.Account
 	var err error
+	var session string
 	if oidc.IsJWT(token) {
 		a, err = m.representJWT(ctx, token)
 	} else {
-		a, err = m.session(ctx, token)
+		a, session, err = m.session(ctx, token)
 	}
 	if err != nil {
 		return module.Caller{}, err
@@ -233,17 +234,34 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 		return module.Caller{}, err
 	}
 	c := callerOf(a, roles)
-	c.Delegate, c.Via = delegate, via
+	c.Delegate, c.Via, c.Session = delegate, via, session
 	return c, nil
 }
 
-func (m *Module) session(ctx context.Context, token string) (port.Account, error) {
+// SessionTouch is how often a session's last request is recorded: at
+// most one write per session in this interval.
+const SessionTouch = time.Minute
+
+// session resolves a session token to its account and the session's id,
+// recording the request when the last record is older than SessionTouch.
+func (m *Module) session(ctx context.Context, token string) (port.Account, string, error) {
 	var sess port.Session
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(tokenHash(token)); return err })
-	if err != nil || sess.ExpiresAt <= m.Env.Now().Unix() {
-		return port.Account{}, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
+	h := tokenHash(token)
+	now := m.Env.Now().Unix()
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(h); return err })
+	if err != nil || sess.ExpiresAt <= now {
+		return port.Account{}, "", fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
 	}
-	return m.usable(ctx, sess.User)
+	a, err := m.usable(ctx, sess.User)
+	if err != nil {
+		return a, "", err
+	}
+	if now-sess.LastSeenAt >= int64(SessionTouch/time.Second) {
+		if err := m.Store.Write(ctx, func(r Repo) error { return r.TouchSession(h, now) }); err != nil {
+			return a, "", err
+		}
+	}
+	return a, sess.ID, nil
 }
 
 // HostUserDeleted unbinds the accounts bound to a deleted host user
@@ -314,15 +332,15 @@ func (m *Module) Ops() []module.OpDef {
 	local := module.Write
 	ops := []module.OpDef{
 		{Op: api.OpIdentityWhoami, Class: policy.Self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
-		{Op: api.OpIdentityLogin, Class: policy.Entry, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.login},
-		{Op: api.OpIdentityLogout, Class: policy.Entry, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
-		{Op: api.OpIdentityPasswd, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: user, Handler: m.passwd},
+		{Op: api.OpIdentityLogin, Class: policy.Entry, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.login},
+		{Op: api.OpIdentityLogout, Class: policy.Entry, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.logout},
+		{Op: api.OpIdentityPasswd, Class: policy.SelfOrAdmin, Effect: local, Confirm: api.ConfirmClick, Resource: user, Handler: m.passwd},
 		// begin/confirm act only on the caller's own account
-		{Op: api.OpIdentityTOTPBegin, Class: policy.Self, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
-		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: module.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
-		{Op: api.OpIdentityTOTPDisable, Class: policy.SelfOrAdmin, Effect: local, Confirm: module.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
+		{Op: api.OpIdentityTOTPBegin, Class: policy.Self, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.totpBegin},
+		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: api.ConfirmClick, Resource: module.NoResource, Handler: m.totpConfirm},
+		{Op: api.OpIdentityTOTPDisable, Class: policy.SelfOrAdmin, Effect: local, Confirm: api.ConfirmClick, Resource: totpUser, Handler: m.totpDisable},
 	}
-	return append(append(ops, m.accountOps()...), m.oidcOps()...)
+	return append(append(append(ops, m.accountOps()...), m.oidcOps()...), m.sessionOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {
@@ -402,7 +420,8 @@ func (m *Module) login(c *module.Call) (any, error) {
 	if ttl <= 0 {
 		return nil, fault.New(fault.Denied, "sessions are off for %s", c.Caller.Via)
 	}
-	s := port.Session{TokenSHA256: tokenHash(token), User: p.User, CreatedAt: now.Unix(), ExpiresAt: now.Unix() + int64(ttl/time.Second)}
+	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.User, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
+		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if err := r.PutAccount(a); err != nil {
 			return err

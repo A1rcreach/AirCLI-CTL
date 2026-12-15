@@ -21,9 +21,9 @@ const ViaOIDC = "oidc"
 func (s *Server) oidcRoute(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.URL.Path == api.OIDCPathDiscovery && r.Method == http.MethodGet:
-		s.oidcRead(w, api.OpIdentityOIDCDiscovery)
+		s.oidcRead(w, r, api.OpIdentityOIDCDiscovery)
 	case r.URL.Path == api.OIDCPathJWKS && r.Method == http.MethodGet:
-		s.oidcRead(w, api.OpIdentityOIDCJWKS)
+		s.oidcRead(w, r, api.OpIdentityOIDCJWKS)
 	case r.URL.Path == api.OIDCPathAuthorize && r.Method == http.MethodGet:
 		http.Redirect(w, r, ConsentPath+"?"+r.URL.RawQuery, http.StatusFound)
 	case r.URL.Path == api.OIDCPathToken && r.Method == http.MethodPost:
@@ -38,11 +38,11 @@ func (s *Server) oidcRoute(w http.ResponseWriter, r *http.Request) bool {
 // authorize a client.
 const ConsentPath = "/console/oidc/authorize"
 
-func (s *Server) oidcRead(w http.ResponseWriter, op api.Op) {
+func (s *Server) oidcRead(w http.ResponseWriter, r *http.Request, op api.Op) {
 	var out json.RawMessage
 	if err := s.call(context.Background(), anonymous(), op, json.RawMessage("{}"), "", &out); err != nil {
 		status, msg, rid := mapError(err)
-		fail(w, status, msg, rid)
+		s.fail(w, r, status, msg, rid)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -77,7 +77,7 @@ func (s *Server) oidcToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		status, msg, rid := mapError(err)
-		fail(w, status, msg, rid)
+		s.fail(w, r, status, msg, rid)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

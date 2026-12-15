@@ -76,7 +76,7 @@ func TestExplainAccountReasons(t *testing.T) {
 		s    *snapshot
 		want string
 	}{{&snapshot{t: t, disabled: true}, policy.ReasonAccountDisabled}, {&snapshot{t: t, gone: true}, policy.ReasonAccountGone}} {
-		d, trace, err := (&Policy{Store: c.s}).Explain(context.Background(), module.Caller{User: "bob", Roles: []string{"admin"}}, api.OpUserList, policy.PublicRead, policy.Resource{})
+		d, trace, err := explain(&Policy{Store: c.s}, module.Caller{User: "bob", Roles: []string{"admin"}}, api.OpUserList, policy.PublicRead, policy.Resource{})
 		if err != nil || d.Allow || d.ReasonCode != c.want || d.Revision != 7 || len(trace) != 1 {
 			t.Errorf("want %s: %+v %v %v", c.want, d, trace, err)
 		}
@@ -102,7 +102,7 @@ func TestInternalPrincipal(t *testing.T) {
 	}
 	for principal, want := range own {
 		in := module.InternalCaller(principal)
-		d, _, err := p.Explain(context.Background(), in, want.op, policy.LinkOnly, policy.Resource{})
+		d, _, err := explain(p, in, want.op, policy.LinkOnly, policy.Resource{})
 		if err != nil || !d.Allow || d.ReasonCode != want.code || d.Rule != "internal:"+principal {
 			t.Fatalf("%s %s: %+v %v", principal, want.op, d, err)
 		}
@@ -111,7 +111,7 @@ func TestInternalPrincipal(t *testing.T) {
 			if op == want.op {
 				continue
 			}
-			if d, _, err := p.Explain(context.Background(), in, op, policy.AdminOnly, policy.Resource{}); err != nil || d.Allow || d.ReasonCode != policy.ReasonInternalOp {
+			if d, _, err := explain(p, in, op, policy.AdminOnly, policy.Resource{}); err != nil || d.Allow || d.ReasonCode != policy.ReasonInternalOp {
 				t.Errorf("%s ran %s: %+v %v", principal, op, d, err)
 			}
 		}
@@ -123,12 +123,18 @@ func TestInternalPrincipal(t *testing.T) {
 	if s.reads != 0 {
 		t.Fatalf("an internal decision read the store %d times", s.reads)
 	}
-	if d, _, err := p.Explain(context.Background(), module.InternalCaller("system:other"), api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+	if d, _, err := explain(p, module.InternalCaller("system:other"), api.OpCertRenew, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
 		t.Fatalf("an unknown principal: %+v %v", d, err)
 	}
 	s.gone = true
 	fake := module.Caller{User: module.ReconcilePrincipal, Roles: []string{policy.RoleAdmin}, Via: "internal"}
-	if d, _, err := p.Explain(context.Background(), fake, api.OpReconcileCorrect, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
+	if d, _, err := explain(p, fake, api.OpReconcileCorrect, policy.LinkOnly, policy.Resource{}); err != nil || d.Allow {
 		t.Fatalf("a caller named like the principal: %+v %v", d, err)
 	}
+}
+
+// explain decides like the dispatcher does, with the rule trace.
+func explain(p *Policy, c module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, []string, error) {
+	d, trace := p.Snapshot(context.Background(), c).Decide(op, class, res)
+	return d, trace, nil
 }

@@ -95,7 +95,7 @@ func (f *fixture) lastAudit(t *testing.T) audit.Entry {
 	var es []audit.Entry
 	if err := f.store.Read(context.Background(), func(tx port.Tx) error {
 		var err error
-		es, err = tx.ListAudit(1)
+		es, err = tx.QueryAudit(port.AuditFilter{Limit: 1})
 		return err
 	}); err != nil || len(es) == 0 {
 		t.Fatalf("no audit: %v", err)

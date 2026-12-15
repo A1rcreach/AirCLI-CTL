@@ -13,7 +13,7 @@ import (
 )
 
 // highRisk is the reviewed list of operations a web request must
-// confirm by press-and-hold (module.ConfirmHold): privilege changes,
+// confirm by press-and-hold (api.ConfirmHold): privilege changes,
 // approvals, sshd and removals. Every other write is click-confirmed.
 var highRisk = []string{
 	"cert.delete", "cert.link.revoke", "cert.remote.revoke", "gateway.apply", "gateway.site.delete",
@@ -51,7 +51,7 @@ func TestConfirmTable(t *testing.T) {
 		check(string(op), c == api.ConfirmHold, def.Effect.Write() && def.Class != access.LinkOnly, c != api.ConfirmNone)
 	}
 	for op, def := range w.CTL.Dispatcher.Ops {
-		check(string(op), def.Confirm == ctlmodule.ConfirmHold, def.Effect == ctlmodule.Write, def.Confirm != ctlmodule.ConfirmNone)
+		check(string(op), def.Confirm == api.ConfirmHold, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
 	}
 	sort.Strings(got)
 	if !slices.Equal(got, highRisk) {
@@ -62,7 +62,7 @@ func TestConfirmTable(t *testing.T) {
 // TestReadOnlyWebOnly: the control plane enforces the read-only mode and
 // the confirmation tiers on web requests of signed-in accounts, for its
 // own operations and the daemon's it forwards alike; the CLI is bound by
-// neither. Personal writes (the caller's own settings and reading state)
+// neither. Self-service operations (the caller's own settings and reading state)
 // need no confirmation and stay allowed in the read-only mode.
 func TestReadOnlyWebOnly(t *testing.T) {
 	w := New(t)
@@ -95,7 +95,7 @@ func TestReadOnlyWebOnly(t *testing.T) {
 		params string
 	}{{api.OpNotifyReadAll, "{}"}, {api.OpSettingSet, theme}} {
 		if e := call(p.op, p.params, ""); e != nil {
-			t.Fatalf("personal web write %s without confirmation: %+v", p.op, e)
+			t.Fatalf("self-service web write %s without confirmation: %+v", p.op, e)
 		}
 	}
 	w.CTL.Dispatcher.WebReadOnly = true
@@ -106,10 +106,10 @@ func TestReadOnlyWebOnly(t *testing.T) {
 		t.Errorf("web write in read-only mode: %+v", e)
 	}
 	if e := call(api.OpNotifyReadAll, "{}", ""); e != nil {
-		t.Errorf("personal web write in read-only mode: %+v", e)
+		t.Errorf("self-service web write in read-only mode: %+v", e)
 	}
 	if e := call(api.OpSettingSet, theme, ""); e != nil {
-		t.Errorf("personal setting in read-only mode: %+v", e)
+		t.Errorf("self-service setting in read-only mode: %+v", e)
 	}
 	if e := call(api.OpNotifyCount, "{}", ""); e != nil {
 		t.Errorf("web read in read-only mode: %+v", e)

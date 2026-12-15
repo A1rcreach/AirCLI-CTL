@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 )
 
@@ -52,8 +53,7 @@ func whoami(id string) api.Request {
 
 func lastAudit(t *testing.T, w *world.World) api.AuditRecord {
 	t.Helper()
-	var recs []api.AuditRecord
-	w.Must("root", api.OpAuditExecList, api.AuditExecListParams{Limit: 1}, &recs)
+	recs := w.ExecAudit("root", api.AuditQuery{Limit: 1})
 	if len(recs) == 0 {
 		t.Fatal("no audit")
 	}
@@ -69,12 +69,12 @@ func TestPeerCredentialIsIdentity(t *testing.T) {
 	}
 	// the daemon audited the request as the CTL service, with the
 	// kernel's uid and pid of this process
-	var recs []api.AuditRecord
-	if err := w.Daemon(api.OpAuditExecList, api.AuditExecListParams{Limit: 20}, &recs); err != nil {
+	var recs api.AuditExecListResult
+	if err := w.Daemon(api.OpAuditExecList, api.AuditQuery{Limit: 20}, &recs); err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, a := range recs {
+	for _, a := range recs.Records {
 		if a.Op == string(api.OpSystemHealth) && a.User == "ctl-service" && a.UID == uint32(os.Getuid()) && a.PID == int32(os.Getpid()) {
 			found = true
 		}
@@ -124,5 +124,36 @@ func TestCTLLinkConnectionAllowance(t *testing.T) {
 		if r, err := roundTrip(t, dial(t, w), whoami("x")); err != nil || !r.OK {
 			t.Fatalf("conn %d: %+v %v", i, r, err)
 		}
+	}
+}
+
+// A peer that hangs up during a long wait (events.fetch) gives its
+// connection slot back at once, not when the wait ends: the CTL service
+// restarting many times in a row is not refused for its dead connections.
+func TestHangUpEndsWait(t *testing.T) {
+	w := start(t)
+	fetch, _ := json.Marshal(api.EventsFetchParams{Since: 1 << 40, WaitMs: 20000})
+	var conns []net.Conn
+	for i := 0; i < daemon.MaxDelegate; i++ {
+		c := dial(t, w)
+		if err := api.WriteFrame(c, api.Request{ID: "f", Op: api.OpEventsFetch, Params: fetch}); err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	time.Sleep(200 * time.Millisecond) // every fetch is waiting
+	for _, c := range conns {
+		c.Close()
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		r, err := roundTrip(t, dial(t, w), whoami("after"))
+		if err == nil && r.OK {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the slots of hung-up waits are still taken: %+v %v", r, err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

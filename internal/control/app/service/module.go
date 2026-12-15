@@ -104,7 +104,7 @@ func (m *Module) Ops() []module.OpDef {
 	one, none := m.resource, module.NoResource
 	svcOp, pub, admin := policy.ServiceOp, policy.PublicRead, policy.AdminOnly
 	r, w := module.Read, module.Write
-	click, hold := module.ConfirmClick, module.ConfirmHold
+	click, hold := api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: click, Resource: m.createResource, Handler: m.create},
 		{Op: api.OpServiceRedeliver, Class: policy.LinkOnly, Effect: w, Confirm: click, Resource: redeliverResource, Handler: m.redeliverOne},

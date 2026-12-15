@@ -42,7 +42,7 @@ func (m *Module) oidcOps() []module.OpDef {
 		}
 		return policy.Resource{Kind: policy.System, Name: "oidc-client:" + n}, nil
 	}
-	local, click, hold := module.Write, module.ConfirmClick, module.ConfirmHold
+	local, click, hold := module.Write, api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpIdentityOIDCDiscovery, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcDiscovery},
 		{Op: api.OpIdentityOIDCJWKS, Class: policy.Entry, Effect: module.Read, Resource: module.NoResource, Handler: m.oidcJWKS},

@@ -99,8 +99,8 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpReconcilePlan, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.plan},
 		{Op: api.OpReconcileStatus, Class: policy.PublicRead, Effect: module.Read, Resource: module.NoResource, Handler: m.status},
-		{Op: api.OpReconcileApply, Class: policy.ServiceOp, Effect: module.Write, Confirm: module.ConfirmClick, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Class: policy.LinkOnly, Effect: module.Write, Confirm: module.ConfirmClick, Resource: correctResource, Handler: m.autoCorrect},
+		{Op: api.OpReconcileApply, Class: policy.ServiceOp, Effect: module.Write, Confirm: api.ConfirmClick, Resource: m.planResource, Handler: m.apply},
+		{Op: api.OpReconcileCorrect, Class: policy.LinkOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 

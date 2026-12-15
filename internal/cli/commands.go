@@ -395,19 +395,24 @@ func (e *env) auditCmd() *cobra.Command {
 
 // auditExecCmd reads the daemon's execution audit.
 func (e *env) auditExecCmd() *cobra.Command {
-	var limit int
-	list := &cobra.Command{Use: "list", Short: "recent records of the daemon's execution audit (admin)", Args: cobra.NoArgs,
+	var f auditFilter
+	list := &cobra.Command{Use: "list", Short: "records of the daemon's execution audit, newest first (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var rs []api.AuditRecord
-			return e.call(api.OpAuditExecList, api.AuditExecListParams{Limit: limit}, &rs, func() {
+			q, err := f.query()
+			if err != nil {
+				return err
+			}
+			var rs api.AuditExecListResult
+			return e.call(api.OpAuditExecList, q, &rs, func() {
 				var rows [][]string
-				for _, r := range rs {
+				for _, r := range rs.Records {
 					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.User, r.Op, r.Decision, r.Outcome, r.Code})
 				}
 				e.table("SEQ\tTIME\tUSER\tOP\tDECISION\tOUTCOME\tCODE", rows)
+				e.nextPage(rs.NextCursor)
 			})
 		}}
-	list.Flags().IntVarP(&limit, "limit", "n", 50, "records")
+	f.flags(list)
 	verify := &cobra.Command{Use: "verify", Short: "verify the daemon's execution audit hash chain (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AuditVerifyResult
@@ -575,7 +580,7 @@ func (e *env) policyCmd() *cobra.Command {
 		}})
 	return group("policy", "roles and their rules", show,
 		group("role", "roles and their versions", roleShow, roleHistory, roleCreate, roleEdit, roleReset, roleRollback, roleDelete),
-		group("factory", "role user's factory template notice", factoryShow, factoryDismiss), explain)
+		group("factory", "role user's factory template notice", factoryShow, factoryDismiss), explain, e.capabilitiesCmd(), e.checkCmd())
 }
 
 // maxRules bounds a rules file.
@@ -792,20 +797,25 @@ func (e *env) totpCmd() *cobra.Command {
 // auditAuthzCmd reads the authorization audit: every decision of the CTL
 // service (intent) and its result.
 func (e *env) auditAuthzCmd() *cobra.Command {
-	var limit int
-	list := &cobra.Command{Use: "list", Short: "recent records of the authorization audit (admin)", Args: cobra.NoArgs,
+	var f auditFilter
+	list := &cobra.Command{Use: "list", Short: "records of the authorization audit, newest first (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var rs []api.DecisionRecord
-			return e.call(api.OpAuditAuthzList, api.AuditAuthzListParams{Limit: limit}, &rs, func() {
+			q, err := f.query()
+			if err != nil {
+				return err
+			}
+			var rs api.AuditAuthzListResult
+			return e.call(api.OpAuditAuthzList, q, &rs, func() {
 				var rows [][]string
-				for _, r := range rs {
+				for _, r := range rs.Records {
 					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Phase, r.User, r.Via, r.Op,
 						r.Decision, r.Rule, r.Outcome, r.Code, strconv.FormatInt(r.ExecSeq, 10)})
 				}
 				e.table("SEQ\tTIME\tPHASE\tUSER\tVIA\tOP\tDECISION\tRULE\tOUTCOME\tCODE\tEXEC", rows)
+				e.nextPage(rs.NextCursor)
 			})
 		}}
-	list.Flags().IntVarP(&limit, "limit", "n", 50, "records")
+	f.flags(list)
 	verify := &cobra.Command{Use: "verify", Short: "verify the authorization audit hash chain (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AuditVerifyResult
@@ -818,4 +828,47 @@ func (e *env) auditAuthzCmd() *cobra.Command {
 			return err
 		}}
 	return group("authz", "the authorization audit: the CTL service's decisions", list, verify)
+}
+
+// auditFilter is the filters and page of an audit list command.
+type auditFilter struct {
+	q            api.AuditQuery
+	since, until string
+}
+
+func (f *auditFilter) flags(c *cobra.Command) {
+	fl := c.Flags()
+	fl.StringVar(&f.q.Kind, "kind", "", "intent or result")
+	fl.StringVar(&f.q.Subject, "subject", "", "the account")
+	fl.StringVar(&f.q.Op, "op", "", "an operation, or every operation under a prefix ending in \".\"")
+	fl.StringVar(&f.q.Outcome, "outcome", "", "an intent's decision (allow, deny, invalid) or a result's outcome (ok, error)")
+	fl.StringVar(&f.since, "since", "", "from this time on (RFC 3339)")
+	fl.StringVar(&f.until, "until", "", "before this time (RFC 3339)")
+	fl.StringVar(&f.q.Cursor, "cursor", "", "the next page (the cursor the previous page printed)")
+	fl.IntVarP(&f.q.Limit, "limit", "n", 50, fmt.Sprintf("records per page (at most %d)", api.AuditPageMax))
+}
+
+func (f *auditFilter) query() (api.AuditQuery, error) {
+	q := f.q
+	for _, t := range []struct {
+		s   string
+		dst *int64
+	}{{f.since, &q.Since}, {f.until, &q.Until}} {
+		if t.s == "" {
+			continue
+		}
+		v, err := time.Parse(time.RFC3339, t.s)
+		if err != nil {
+			return q, fmt.Errorf("not an RFC 3339 time: %s", t.s)
+		}
+		*t.dst = v.Unix()
+	}
+	return q, nil
+}
+
+// nextPage tells how to read the next page of a list, when there is one.
+func (e *env) nextPage(cursor string) {
+	if cursor != "" {
+		fmt.Fprintf(e.out, "more: --cursor %s\n", cursor)
+	}
 }

@@ -96,6 +96,7 @@
 | I-OIDC | OIDC 客户端凭据：令牌经 CTL 服务签发并代表登记的账号，三把当前密钥，按算法轮换（不带 `--alg` 拒绝），宽限期设置 59 拒绝、60 生效，删除客户端后令牌被拒（`TestI_OIDCClientCredentials`） |
 | I-OIDC-ALGS | EdDSA、ES256、RS256 各签发一次：令牌头的算法是客户端的算法，`kid` 在 JWKS 中且算法一致，CTL 服务接受令牌（`TestI_OIDCEachAlg`） |
 | CTL-MK | 主密钥由 `admin install` 经守护进程 `cred.seal` 生成并封存（root 0600、owned cred-file），CTL unit 的 drop-in 用 `LoadCredentialEncrypted` 交付；拿掉 drop-in 后 CTL 服务拒绝启动，放回后恢复（`TestCTLServiceMasterKeyFromInstall`） |
+| A-ACCESS | 权限事实：admin 与 user 角色账号在 CLI 上的 `policy.capabilities`（每个 op 一条、效果与确认档、`setting.set` 为 self_service）与 `policy.check`（自己的 / 别人的会话、未知 op 拒绝）；网页应答信封带 `authz_revision`（成功与 403）；登录会话列出（不带令牌）、撤销后令牌立即 401，admin 可列出并撤销别人的会话（`TestA_Access`） |
 | C-SETTING | 设置：CLI 读目录（摘要不变时不带目录）、个人值的设置与重置（修订号递增、锁定与底线拒绝）、系统值与策略经网页按住确认、root 没有个人值；全部 `setting.*` 调用进审计（`TestC_Settings`） |
 | S-CRED | `cred.seal` generate 的值只在密文里：数据库、journal 备份、临时目录、journald、回复里都找不到（`TestS_CredSealLeavesNoPlaintext`） |
 | S-LINK-REVOKE | `cert link revoke ctl --serial <当前> --reason`：非管理员、`remote`、过期序列号分别被拒；用旧证书已建立的链路连接下一个请求被拒并断开，旧证书包新拨号握手被拒，重写的证书包（root:<CTL 组> 0640）可以拨通，`cert.link_revoked` 记下新旧两张证书（`TestS_LinkCertRevoke`） |

@@ -68,7 +68,7 @@ func (m *Module) Load(sets []ds.Set) error {
 	cat := api.SettingCatalogResult{Items: []api.SettingItem{}, Categories: map[string]api.LocalizedNames{}}
 	for _, d := range reg.All() {
 		it := api.SettingItem{Key: string(d.Key), Scope: string(d.Scope), Kind: string(d.Kind), Default: json.RawMessage(d.Default),
-			Values: d.Values, MaxItems: d.MaxItems, Category: string(d.Category), Order: d.Order,
+			Values: d.Values, Pattern: d.Pattern, MaxItems: d.MaxItems, Category: string(d.Category), Order: d.Order,
 			Security: d.Security, Lockable: d.Lockable, Floor: d.Floor, Public: d.Public, Text: map[string]api.SettingText{}}
 		if d.Kind == ds.Int {
 			it.Min, it.Max, it.Step = &d.Min, &d.Max, &d.Step
@@ -112,14 +112,14 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpSettingCatalog, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
 		{Op: api.OpSettingShow, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.show},
-		{Op: api.OpSettingSet, Class: policy.Self, Effect: module.Personal, Resource: own, Handler: m.set},
-		{Op: api.OpSettingReset, Class: policy.Self, Effect: module.Personal, Resource: own, Handler: m.reset},
+		{Op: api.OpSettingSet, Class: policy.Self, Effect: module.SelfService, Resource: own, Handler: m.set},
+		{Op: api.OpSettingReset, Class: policy.Self, Effect: module.SelfService, Resource: own, Handler: m.reset},
 		{Op: api.OpSettingSystemShow, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.systemShow},
 		// loosening a system value or a policy weakens a defence (a lockout,
 		// a confirmation hold): hold-confirmed
-		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.systemSet},
-		{Op: api.OpSettingPolicySet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.policySet},
-		{Op: api.OpSettingPolicyClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.policyClear},
+		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.systemSet},
+		{Op: api.OpSettingPolicySet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.policySet},
+		{Op: api.OpSettingPolicyClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmHold, Resource: sys, Handler: m.policyClear},
 		{Op: api.OpSystemConfigShow, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
 	}
 }
@@ -279,9 +279,9 @@ func (m *Module) show(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// personal runs a change of the caller's own values and answers with the
+// own runs a change of the caller's own values and answers with the
 // new revision and the effective values.
-func (m *Module) personal(c *module.Call, change func(r Repo) error) (any, error) {
+func (m *Module) own(c *module.Call, change func(r Repo) error) (any, error) {
 	var res api.SettingWriteResult
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		// first: a caller with no account (root on this host) is told so
@@ -311,7 +311,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.personal(c, func(r Repo) error {
+	return m.own(c, func(r Repo) error {
 		ps, err := r.ListSettingPolicies()
 		if err != nil {
 			return err
@@ -334,7 +334,7 @@ func (m *Module) reset(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	return m.personal(c, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
+	return m.own(c, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
 }
 
 func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) api.SystemSettingValue {

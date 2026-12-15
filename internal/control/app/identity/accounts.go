@@ -33,7 +33,7 @@ func (m *Module) accountOps() []module.OpDef {
 		}
 		return policy.Resource{Kind: policy.Account, Name: n, Owner: n}, nil
 	}
-	local, click, hold := module.Write, module.ConfirmClick, module.ConfirmHold
+	local, click, hold := module.Write, api.ConfirmClick, api.ConfirmHold
 	return []module.OpDef{
 		{Op: api.OpIdentityAccountList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.accountList},
 		{Op: api.OpIdentityAccountCreate, Class: policy.AdminOnly, Effect: local, Confirm: click, Resource: named, Handler: m.accountCreate},

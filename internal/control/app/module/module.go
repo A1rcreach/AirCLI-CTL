@@ -24,40 +24,11 @@ const (
 	// Write changes the managed system or its records: it needs a
 	// confirmation tier on the web and the read-only mode refuses it.
 	Write
-	// Personal changes only the caller's own interface settings or reading
+	// SelfService changes only the caller's own interface settings or reading
 	// state: no confirmation, not refused by the read-only mode, authorized
 	// and audited like every operation.
-	Personal
+	SelfService
 )
-
-// Confirm is the confirmation tier a write needs on the web.
-type Confirm int
-
-const (
-	ConfirmNone Confirm = iota
-	ConfirmClick
-	ConfirmHold
-)
-
-func (c Confirm) String() string {
-	switch c {
-	case ConfirmNone:
-		return "none"
-	case ConfirmClick:
-		return "click"
-	case ConfirmHold:
-		return "hold"
-	}
-	return "invalid"
-}
-
-// Token is the confirmation a web request must carry ("" for none).
-func (c Confirm) Token(op api.Op) string {
-	if c == ConfirmNone {
-		return ""
-	}
-	return c.String() + ":" + string(op)
-}
 
 // Caller is who a request runs for, as the entry resolved it.
 type Caller struct {
@@ -72,6 +43,9 @@ type Caller struct {
 	// Via is the channel: "cli" (ctl.sock), "web", "cli-remote",
 	// "internal" (InternalCaller).
 	Via string
+	// Session is the id of the login session the request came with
+	// (empty for ctl.sock, an OIDC token or an internal principal).
+	Session string
 	// internal is the internal principal (InternalCaller); no entry can
 	// set it: the field is unexported and archtest allows InternalCaller
 	// only in the background code that needs it.
@@ -153,7 +127,7 @@ type OpDef struct {
 	Op       api.Op
 	Class    policy.Class
 	Effect   Effect
-	Confirm  Confirm
+	Confirm  api.Confirm
 	Resource ResourceLoader
 	Handler  Handler
 }

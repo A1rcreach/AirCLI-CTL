@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
@@ -33,7 +34,7 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	if err := linkLogin(t, user, pw, ""); err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	for i := int64(0); i < setting.Of(setting.LoginMaxFailures).Default; i++ {
+	for i := int64(0); i < setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures)); i++ {
 		_ = linkLogin(t, user, "wrong password", "")
 	}
 	if err := linkLogin(t, user, pw, ""); err == nil || lastLoginReason(t) != "login-locked" {

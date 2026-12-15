@@ -78,6 +78,7 @@ CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
   hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
   failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  settings_revision INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
@@ -193,6 +194,9 @@ CREATE TABLE monitor_findings(
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE policy_factory(role TEXT PRIMARY KEY CHECK(role='user'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
+  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
@@ -203,7 +207,8 @@ CREATE TABLE notifications(
   audience TEXT NOT NULL DEFAULT '',
   dedupe_key TEXT NOT NULL DEFAULT '',
   count INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
+  created_at INTEGER NOT NULL, last_at INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX notifications_aud ON notifications(audience_kind, audience, id);
 CREATE UNIQUE INDEX notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key <> '';
 CREATE TABLE notification_events(event_key TEXT PRIMARY KEY,
@@ -217,7 +222,11 @@ CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, channel));
-CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE user_settings(account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));
+CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
+  updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
   request_id TEXT NOT NULL, user TEXT NOT NULL, via TEXT NOT NULL, op TEXT NOT NULL, request_sha256 TEXT NOT NULL,

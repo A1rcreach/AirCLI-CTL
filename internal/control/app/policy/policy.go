@@ -10,14 +10,12 @@ package policy
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -29,6 +27,7 @@ import (
 type Repo interface {
 	port.PolicyRepo
 	port.IdentityRepo
+	port.EventRepo
 }
 
 // Module is the policy use-case module.
@@ -40,51 +39,11 @@ type Module struct {
 	// public reads and service operations only.
 	Classes Classes
 	// Notifier tells the administrators that the factory template of
-	// user changed (CheckFactory).
+	// user changed (CheckFactory) and ends that notification once it is
+	// decided.
 	Notifier Notifier
-}
-
-// Notifier stores a notification once per event key
-// (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
-
-// CheckFactory runs at startup: when the factory template of user differs
-// from the one the database noted, it notifies the administrators once
-// (event and dedupe key policy.factory.user:<digest>, the ops a reset
-// would add and drop) and notes the new digest. It never changes user's
-// version in effect: adopting the template is an administrator's reset.
-// The notice is stored before the digest is noted, so a crash in between
-// repeats it next start and the event key keeps it single.
-func (m *Module) CheckFactory(ctx context.Context) error {
-	rules := policy.UserFactory()
-	d := policy.Digest(rules)
-	var noted string
-	var cur policy.Version
-	if err := m.Store.Read(ctx, func(tx Repo) error {
-		var err error
-		if noted, err = tx.FactoryNoted(); err != nil || noted == d {
-			return err
-		}
-		r, err := tx.Role(policy.RoleUser)
-		if err != nil {
-			return err
-		}
-		cur, err = tx.Version(policy.RoleUser, r.Current)
-		return err
-	}); err != nil || noted == d {
-		return err
-	}
-	added, dropped := diffOps(cur.Rules, rules)
-	key := "policy.factory.user:" + d
-	body := fmt.Sprintf("Version %d of role user is still in effect. A reset to the new template adds: %s; drops: %s.\nReview with: airctl policy role show user\nAdopt with: airctl policy role reset user --expect-version %d",
-		cur.Version, list(added), list(dropped), cur.Version)
-	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: "policy.factory", Severity: dn.Info, Subject: policy.RoleUser,
-		Title: "The factory template of role user changed", Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key); err != nil {
-		return err
-	}
-	return m.Store.Write(ctx, func(tx Repo) error { return tx.NoteFactory(d) })
+	// Events publishes policy.factory_changed.
+	Events Events
 }
 
 // diffOps is what replacing the rules have with want adds and drops.
@@ -147,6 +106,9 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpPolicyRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleReset},
 		{Op: api.OpPolicyRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleRollback},
 		{Op: api.OpPolicyRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmHold, Resource: sys, Handler: m.roleDelete},
+		{Op: api.OpPolicyFactoryShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.factoryShow},
+		// ignoring a template changes nothing an account may do: click
+		{Op: api.OpPolicyFactoryDismiss, Class: policy.AdminOnly, Effect: w, Confirm: module.ConfirmClick, Resource: sys, Handler: m.factoryDismiss},
 	}
 }
 
@@ -366,9 +328,20 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 	if p.Name != policy.RoleUser {
 		return nil, fault.New(fault.Invalid, "only the built-in role user has a factory template")
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(Repo) (policy.Version, error) {
+	var adopted bool
+	res, err := m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
+		if !p.DryRun {
+			var err error
+			if adopted, err = m.adoptTx(tx, c.Caller.User); err != nil {
+				return policy.Version{}, err
+			}
+		}
 		return policy.Version{Rules: policy.UserFactory(), Source: policy.SourceReset}, nil
 	})
+	if err == nil && adopted {
+		m.decided(c.Ctx, policy.Digest(policy.UserFactory()))
+	}
+	return res, err
 }
 
 func (m *Module) roleRollback(c *module.Call) (any, error) {

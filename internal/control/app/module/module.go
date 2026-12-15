@@ -11,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -20,7 +21,13 @@ type Effect int
 
 const (
 	Read Effect = iota + 1
+	// Write changes the managed system or its records: it needs a
+	// confirmation tier on the web and the read-only mode refuses it.
 	Write
+	// Personal changes only the caller's own interface settings or reading
+	// state: no confirmation, not refused by the read-only mode, authorized
+	// and audited like every operation.
+	Personal
 )
 
 // Confirm is the confirmation tier a write needs on the web.
@@ -155,6 +162,12 @@ type OpDef struct {
 type Module interface {
 	Name() string
 	Ops() []OpDef
+}
+
+// Configurer is a module that declares configuration items (the setting
+// registry joins every module's declaration at start).
+type Configurer interface {
+	Settings() setting.Set
 }
 
 // Env is what every module gets.

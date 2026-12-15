@@ -54,10 +54,14 @@ func (m *Module) Gate(ctx context.Context, g port.GatewayGeneration, commit func
 }
 
 // Upgraded is the supervisor's report that generation gen (process pid)
-// took over from old after the program's file was replaced.
+// took over from old after the program's file was replaced: an event and
+// the administrators' notification (info).
 func (m *Module) Upgraded(old, gen uint64, pid int) {
-	m.publish(context.Background(), api.EventGatewayUpgraded, "gateway", fmt.Sprintf("%d->%d", old, gen))
+	ctx := context.Background()
+	m.publish(ctx, api.EventGatewayUpgraded, "gateway", fmt.Sprintf("%d->%d", old, gen))
 	m.logger().Info("gateway upgraded", "old", old, "generation", gen, "pid", pid)
+	m.notify(ctx, api.EventGatewayUpgraded, dn.Info, "gateway upgraded",
+		fmt.Sprintf("the replaced gateway program took over: generation %d (pid %d) serves instead of generation %d", gen, pid, old))
 }
 
 // UpgradeFailed is the supervisor's report that generation gen did not

@@ -139,6 +139,11 @@ const (
 	EventGatewayUpgradeFailed = "gateway.upgrade_failed"
 )
 
+// The notice of user's new factory template (control/app/policy; subject
+// "user", data api.PolicyFactoryChanged): a new template is pending, or
+// an administrator dismissed it, or user was reset to it (adopted).
+const EventPolicyFactoryChanged = "policy.factory_changed"
+
 // The outcomes of a receipt-first restart (app/module SelfRestart) of the
 // CTL service (subject the unit, data the receipt's operation id); a
 // failure also notifies the administrators.

@@ -168,9 +168,6 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
   redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
   expires_at INTEGER NOT NULL);
                                    -- 授权码只存 sha256，兑换即删除；过期由清扫删除
--- 运行时设置（app/settings）------------------------------------------------
-CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
-                                   -- 只存被管理员改过的项；键、默认值与取值范围由 domain/setting 登记，没有行即用默认值
 -- 网关（app/gateway）-------------------------------------------------------
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
                                    -- site：domain/gateway.Site 的 JSON（hosts、cert、routes）；不含任何凭证
@@ -183,7 +180,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 ### 1.x CTL 服务自有库 `ctl.db`
 
-CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications`、`notification_reads`、`notification_deliveries`、`settings`、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-UNSAFE`）。打开参数与守护进程库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列；`settings_revision` 个人设置修订号）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`policy_factory`（user 出厂模板的提示与决定）、`notifications`（`resolved_at`：提示已结束）、`notification_reads`、`notification_deliveries`、`settings`（系统值，规范 JSON）、`user_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线）、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上守护进程的 `exec_log`）、`event_cursor`（从守护进程发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 ## 2. API op 表
 

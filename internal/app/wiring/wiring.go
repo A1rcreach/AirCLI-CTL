@@ -67,8 +67,7 @@ type Deps struct {
 	SshUnit            string
 	AptGet             string
 	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote;
-	// absent: not configured); SystemSettings the System section's
-	// configured part.
+	// absent: not configured); system.config.show reports their generation.
 	Links map[string]*linkca.Link
 	// LinkCA is the daemon's link CA (nil: neither the TCP link nor a remote CLI entry
 	// chooses mutual_tls).

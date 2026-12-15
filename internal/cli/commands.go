@@ -558,8 +558,24 @@ func (e *env) policyCmd() *cobra.Command {
 			})
 		}}
 	explain.Flags().StringVar(&subject, "subject", "", "explain for another account (admin)")
+	factoryShow := &cobra.Command{Use: "show", Short: "the notice of role user's factory template: what a reset adds and drops, and its decision (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.PolicyFactoryResult
+			return e.call(api.OpPolicyFactoryShow, api.Empty{}, &r, func() {
+				fmt.Fprintf(e.out, "template %s: %s", r.Digest, r.State)
+				if r.DecidedBy != "" {
+					fmt.Fprintf(e.out, " by %s at %s", r.DecidedBy, time.Unix(r.DecidedAt, 0).Format(time.RFC3339))
+				}
+				fmt.Fprintf(e.out, "\nnoticed at version %d, user is at version %d\nadds: %s\ndrops: %s\n", r.Version, r.CurrentVersion, strings.Join(r.Added, ", "), strings.Join(r.Dropped, ", "))
+			})
+		}}
+	factoryDismiss := e.yesFlag(&cobra.Command{Use: "dismiss DIGEST", Short: "ignore this factory template of role user; it keeps its version in effect (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpPolicyFactoryDismiss, api.PolicyFactoryDismissParams{Digest: a[0]}, "ignore this factory template of role user?")
+		}})
 	return group("policy", "roles and their rules", show,
-		group("role", "roles and their versions", roleShow, roleHistory, roleCreate, roleEdit, roleReset, roleRollback, roleDelete), explain)
+		group("role", "roles and their versions", roleShow, roleHistory, roleCreate, roleEdit, roleReset, roleRollback, roleDelete),
+		group("factory", "role user's factory template notice", factoryShow, factoryDismiss), explain)
 }
 
 // maxRules bounds a rules file.
@@ -695,13 +711,13 @@ func sortRows(rows [][]string) {
 	}
 }
 
-// systemCmd is the System section: airctl's own settings (the daemon's
-// and the CTL service's) and the CTL service.
+// systemCmd is the System section: airctl's configured settings (the
+// daemon's and the CTL service's) and the CTL service.
 func (e *env) systemCmd() *cobra.Command {
-	settingsShow := &cobra.Command{Use: "show", Short: "the daemon's and the CTL service's settings, the links' certificate generations and the settings you can change (admin)", Args: cobra.NoArgs,
+	configShow := &cobra.Command{Use: "show", Short: "the daemon's and the CTL service's configured settings (in force until a restart) and the links' certificate generations (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var r api.SystemSettingsResult
-			return e.call(api.OpSystemSettingsShow, api.Empty{}, &r, func() {
+			var r api.SystemConfigResult
+			return e.call(api.OpSystemConfigShow, api.Empty{}, &r, func() {
 				d, c := r.Daemon, r.CTL
 				rows := [][]string{{"daemon", "root", d.Root}, {"daemon", "socket", d.Socket}, {"daemon", "unit_dir", d.UnitDir},
 					{"daemon", "ctl_unit", d.CTLUnit}, {"daemon", "ctl_user", d.CTLUser},
@@ -714,20 +730,9 @@ func (e *env) systemCmd() *cobra.Command {
 				for _, l := range r.Links {
 					rows = append(rows, []string{"link", l.Link, fmt.Sprintf("generation %d", l.Current)})
 				}
-				for _, s := range r.Editable {
-					rows = append(rows, []string{"setting", s.Key, fmt.Sprintf("%d (default %d, allowed %d..%d)", s.Current, s.Default, s.Min, s.Max)})
-				}
-				e.table("SECTION\tSETTING\tVALUE", rows)
+				e.table("SECTION	SETTING	VALUE", rows)
 			})
 		}}
-	settingsSet := e.yesFlag(&cobra.Command{Use: "set KEY VALUE", Short: "change a run-time setting; it is in force at once (admin)", Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, a []string) error {
-			v, err := strconv.ParseInt(a[1], 10, 64)
-			if err != nil {
-				return usagef("VALUE must be a whole number")
-			}
-			return e.write(api.OpSystemSettingsSet, api.SettingSetParams{Key: a[0], Value: v}, fmt.Sprintf("set %s to %d?", a[0], v))
-		}})
 	ctlRestart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the CTL service: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := e.confirm("restart the CTL service?"); err != nil {
@@ -744,8 +749,8 @@ func (e *env) systemCmd() *cobra.Command {
 			var r api.Receipt
 			return e.call(api.OpSystemCTLRekey, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
 		}})
-	return group("system", "the System section: settings, link keys, CTL service",
-		group("settings", "the System section's settings", settingsShow, settingsSet),
+	return group("system", "the System section: configured settings, link keys, CTL service",
+		group("config", "the configured settings (configuration files)", configShow),
 		group("ctl", "the CTL service", ctlRestart, ctlRekey))
 }
 

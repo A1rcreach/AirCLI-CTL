@@ -236,17 +236,30 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 
 要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启守护进程；启动时自动为 EdDSA、ES256、RS256 各生成一把签名密钥（经 systemd-creds 加密入库）。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端，可加 `--sign-alg EdDSA|ES256|RS256`（默认 EdDSA）；机密客户端的密钥只显示这一次。`airctl identity oidc key list [--alg A]` 查看密钥，`airctl identity oidc key rotate --alg A` 只轮换一种算法。
 
-旧版 `airctl system settings` 命令改名为 `airctl system settings show`，脚本里的调用要改。
+`airctl system settings` 命令已删除：配置文件部分改用 `airctl system config show`，运行时设置改用 `airctl setting`（见 7.6.1）。脚本里的调用要改。
 
-### 7.6.1 运行时设置表 `settings`
+### 7.6.1 设置表重建
 
-新增运行时设置，已有数据库（root，守护进程停止时）执行：
+设置改为各模块声明、值为规范 JSON，并新增个人值与管理员策略。ctl.db 的设置表不迁移，删掉重建（系统值回到默认，需要的话重新设置）。CTL 服务停止时（root）执行：
 
 ```sql
-CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+DROP TABLE IF EXISTS settings;
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE user_settings(account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+  key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));
+CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
+  updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
+ALTER TABLE identity_accounts ADD COLUMN settings_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN resolved_at INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE policy_factory(role TEXT PRIMARY KEY CHECK(role='user'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
+  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
+DELETE FROM meta WHERE key = 'factory_digest.user';
 ```
 
-表是空的就全部用默认值。例如 `identity.oidc.rotation_grace_seconds`（轮换后旧签名密钥继续验证多少秒，默认 600，范围 60..86400）、`identity.login.max_failures`（默认 5，范围 3..20）、`identity.login.lock_seconds`（默认 900，范围 60..86400）：`airctl system settings show` 查看，`airctl system settings set identity.oidc.rotation_grace_seconds 1800 --yes` 修改，立即生效，不需要重启。
+`policy_factory` 为空时，CTL 服务下次启动按当前出厂模板记一条待定提示并通知管理员，管理员用 `airctl policy factory show` 查看，`airctl policy role reset user` 采用或 `airctl policy factory dismiss DIGEST` 忽略。
+
+查看与修改设置：`airctl setting system show`、`airctl setting system set identity.oidc.rotation_grace_seconds 1800`（值是 JSON），立即生效，不需要重启。
 
 ### 7.6.2 `operations` 增加幂等键 `idem_key`
 

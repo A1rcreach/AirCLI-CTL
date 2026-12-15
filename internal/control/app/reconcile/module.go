@@ -51,8 +51,8 @@ type Plans interface {
 	Apply(c *module.Call, subject string, revision int64, steps ...api.Step) (api.PlanStatus, error)
 }
 
-// Settings reads a run-time setting (control/app/settings).
-type Settings interface {
+// SettingReader reads a setting's effective value (control/app/setting).
+type SettingReader interface {
 	Int(ctx context.Context, key setting.Key) (int64, error)
 }
 
@@ -76,7 +76,7 @@ type Module struct {
 	Requests module.Requests
 	Notifier Notifier
 	Events   Events
-	Settings Settings
+	Values   SettingReader
 	Log      *slog.Logger
 	// PlanTTL is how long an admin's plan can be applied (default 15m).
 	PlanTTL time.Duration

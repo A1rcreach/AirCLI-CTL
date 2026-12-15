@@ -33,7 +33,7 @@ func TestAPIDocMatchesOps(t *testing.T) {
 	for _, op := range ops {
 		d := app.Dispatcher.Ops[api.Op(op)]
 		s := api.Ops[api.Op(op)]
-		effect := map[module.Effect]string{module.Read: "", module.Write: "写"}[d.Effect]
+		effect := map[module.Effect]string{module.Read: "", module.Write: "写", module.Personal: "个人"}[d.Effect]
 		if s.Stream {
 			effect = strings.TrimSpace(effect + " 流式")
 		}

@@ -1,34 +1,95 @@
 package setting
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestRegistry(t *testing.T) {
-	seen := map[Key]bool{}
-	for _, d := range All() {
-		if seen[d.Key] {
-			t.Errorf("%s twice", d.Key)
-		}
-		seen[d.Key] = true
-		if d.Min > d.Default || d.Default > d.Max || d.Note == "" {
-			t.Errorf("%s: default %d outside %d..%d or no note", d.Key, d.Default, d.Min, d.Max)
-		}
-		if got, ok := Lookup(string(d.Key)); !ok || got != d {
-			t.Errorf("lookup %s", d.Key)
-		}
-	}
-	if _, ok := Lookup("nope"); ok {
-		t.Error("unknown key found")
-	}
+func all(string) bool { return true }
+
+func ints() Desc {
+	return Desc{Key: "ui.hold", Scope: User, Kind: Int, Default: "1200", Min: 800, Max: 3000, Step: 100, Category: Interaction, Security: true, Lockable: true, Floor: true}
 }
 
 func TestCheck(t *testing.T) {
-	g := Of(OIDCRotationGrace)
-	if g.Default != 600 || g.Min != 60 {
-		t.Fatalf("grace %+v", g)
+	cases := []struct {
+		d    Desc
+		raw  string
+		want string // "" = invalid
+	}{
+		{ints(), "1200", "1200"}, {ints(), "1250", ""}, {ints(), "700", ""}, {ints(), "3000", "3000"}, {ints(), "\"1200\"", ""}, {ints(), "1.5", ""},
+		{Desc{Key: "a.b", Kind: Bool}, "true", "true"}, {Desc{Key: "a.b", Kind: Bool}, "1", ""},
+		{Desc{Key: "a.b", Kind: Enum, Values: []string{"x", "y"}}, " \"y\"", "\"y\""}, {Desc{Key: "a.b", Kind: Enum, Values: []string{"x"}}, "\"z\"", ""},
+		{Desc{Key: "a.b", Kind: List, Values: []string{"x", "y"}, MaxItems: 2}, "[\"y\", \"x\"]", "[\"y\",\"x\"]"},
+		{Desc{Key: "a.b", Kind: List, Values: []string{"x", "y"}, MaxItems: 2}, "[\"x\",\"x\"]", ""},
+		{Desc{Key: "a.b", Kind: List, Values: []string{"x", "y"}, MaxItems: 1}, "[\"x\",\"y\"]", ""},
+		{Desc{Key: "a.b", Kind: List, Values: []string{"x"}, MaxItems: 1}, "null", ""},
+		{Desc{Key: "a.b", Kind: List, Values: []string{"x"}, MaxItems: 1}, "[]", "[]"},
 	}
-	for v, ok := range map[int64]bool{59: false, 60: true, 600: true, 86400: true, 86401: false, 0: false, -1: false} {
-		if (g.Check(v) == nil) != ok {
-			t.Errorf("grace %d: ok=%v", v, ok)
+	for _, c := range cases {
+		got, err := c.d.Check(c.raw)
+		if (err == nil) != (c.want != "") || got != c.want {
+			t.Errorf("%s %s: %q %v, want %q", c.d.Kind, c.raw, got, err, c.want)
 		}
+	}
+}
+
+func TestRegistry(t *testing.T) {
+	ok := Set{Owner: "ui", Items: []Desc{ints(), {Key: "ui.theme", Scope: User, Kind: Enum, Values: []string{"dark", "light"}, Default: "\"dark\"", Category: Appearance}}}
+	sys := Set{Owner: "identity", Items: []Desc{{Key: "identity.max", Scope: System, Kind: Int, Default: "5", Min: 3, Max: 20, Step: 1, Category: Security}}}
+	r, err := NewRegistry(all, sys, ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, d := range r.All() {
+		order = append(order, string(d.Key))
+	}
+	if strings.Join(order, ",") != "ui.theme,ui.hold,identity.max" {
+		t.Fatalf("order %v", order)
+	}
+	if _, found := r.Lookup("ui.nope"); found {
+		t.Error("unknown key found")
+	}
+	bad := []Set{
+		{Owner: "ui", Items: []Desc{{Key: "other.x", Scope: User, Kind: Bool, Default: "true", Category: Layout}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "1", Category: Layout}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Security}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: System, Kind: Bool, Default: "true", Category: Security, Lockable: true}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Layout, Floor: true}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Bool, Default: "true", Category: Layout, Public: true}}},
+		{Owner: "ui", Items: []Desc{{Key: "ui.x", Scope: User, Kind: Int, Default: "1", Min: 1, Max: 2, Category: Layout}}},
+		{Owner: "u.i", Items: nil},
+	}
+	for i, s := range bad {
+		if _, err := NewRegistry(all, s); err == nil {
+			t.Errorf("bad set %d accepted", i)
+		}
+	}
+	if _, err := NewRegistry(all, ok, Set{Owner: "ui"}); err == nil {
+		t.Error("owner twice accepted")
+	}
+	if _, err := NewRegistry(func(k string) bool { return !strings.HasSuffix(k, ".v.light") }, ok); err == nil || !strings.Contains(err.Error(), "ui.theme.v.light") {
+		t.Errorf("missing value text: %v", err)
+	}
+}
+
+func TestEffective(t *testing.T) {
+	d := ints()
+	s := func(v string) *string { return &v }
+	n := func(v int64) *int64 { return &v }
+	if Effective(d, nil, nil) != "1200" || Effective(d, s("900"), nil) != "900" {
+		t.Error("value or default")
+	}
+	floor := &Policy{Floor: n(1000), UpdatedBy: "root"}
+	if Effective(d, s("900"), floor) != "1000" || Effective(d, s("1500"), floor) != "1500" {
+		t.Error("floor")
+	}
+	if Allowed(d, "900", floor) == nil || Allowed(d, "1000", floor) != nil {
+		t.Error("floor allowed")
+	}
+	lock := &Policy{Lock: s("2000"), UpdatedBy: "root"}
+	if Effective(d, s("900"), lock) != "2000" || Allowed(d, "2000", lock) == nil {
+		t.Error("lock")
 	}
 }

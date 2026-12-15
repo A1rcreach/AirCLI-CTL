@@ -68,9 +68,6 @@ func TestEveryWriteOpPromptsYN(t *testing.T) {
 		}
 		for _, mode := range [][]string{nil, {"--remote", "127.0.0.1:1", "--link-cert", "/nonexistent", "--link-cert-key", "/nonexistent"}} {
 			pos := placeholders(t, path)
-			if name == "system settings set" {
-				pos = []string{"x", "1"} // VALUE is a whole number
-			}
 			args := append(append(append([]string{}, path...), pos...), append(writeInputs[name], mode...)...)
 			var out bytes.Buffer
 			root := cli.NewRoot(&out, strings.NewReader("n\n"), "en")

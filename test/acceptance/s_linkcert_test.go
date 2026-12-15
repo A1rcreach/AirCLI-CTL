@@ -103,12 +103,12 @@ func TestS_LinkBundleAdmission(t *testing.T) {
 
 // The System section lists both TCP links with their certificate
 // generation, to administrators only.
-func TestS_SystemSettingsListLinks(t *testing.T) {
-	deny(t, api.CodeDenied, "bob", "system", "settings", "show")
-	s := decode[api.SystemSettingsResult](t, ok(t, "adm1", "system", "settings", "show"))
+func TestS_SystemConfigListsLinks(t *testing.T) {
+	deny(t, api.CodeDenied, "bob", "system", "config", "show")
+	s := decode[api.SystemConfigResult](t, ok(t, "adm1", "system", "config", "show"))
 	if s.CTL.RemoteCLIListen != remoteListen || !s.CTL.Configured || s.Daemon.CTLUnit != ctlServiceUnit || len(s.Links) != 2 ||
 		s.Links[0].Link != api.LinkCTL || s.Links[1].Link != api.LinkRemote || s.Links[0].Current < 1 || s.Links[1].Current < 1 {
-		t.Fatalf("system settings %+v", s)
+		t.Fatalf("system config %+v", s)
 	}
 }
 

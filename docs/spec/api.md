@@ -5,7 +5,7 @@
 ## 传输
 
 - 守护进程：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<CTL 服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由 `airctld.socket` 激活，`airctld.service` 常驻（`Accept=no`，`Type=notify`）。只有 root（机器侧请求）与 CTL 服务能连，其他用户得到 EACCES。
-- CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`audit.authz.`/`notify.`/`system.settings.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
+- CTL 服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的守护进程操作（非 `identity.`/`policy.`/`audit.authz.`/`notify.`/`setting.`/`system.config.`）直连 api.sock。守护进程连不上时 CTL 返回 `AIR-UNAVAILABLE`（HTTP 503）。
 - 远程 CLI 入口在 CTL 服务（`remote_cli` 段：监听地址、入口证书包 `root:<CTL 组> 0640`、会话有效期；准入是双向 TLS）。
 - 身份：两个进程都对每条连接取 `SO_PEERCRED`（uid、gid、pid）。CTL 服务按 uid 认出账号；守护进程只认本机 root 与 CTL 服务（链路），账号请求的身份与授权结果由 CTL 带来（`acting`）。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
@@ -87,7 +87,7 @@
 
 ### 控制面操作（ctl.sock，CTL 服务自己执行）
 
-身份、策略、通知收件箱和系统设置归控制面（`api.Op.Control`：前缀 `identity.`、`policy.`、`notify.` 和 `system.settings.`）。效果“写”是 ctl.db 内的事务写，不经守护进程 journal。
+身份、策略、通知收件箱和设置归控制面（`api.Op.Control`：前缀 `identity.`、`policy.`、`notify.`、`setting.` 和 `system.config.`）。效果“写”是 ctl.db 内的事务写，不经守护进程 journal；效果“个人”只写调用者自己的数据（自己的设置、通知已读），不要确认，只读模式也放行。
 
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
@@ -143,10 +143,12 @@
 | `monitor.findings` | admin-only |  | `{open}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.read` | self-or-admin | 写 | `{ids}` |
-| `notify.read_all` | self-or-admin | 写 | `{}` |
-| `notify.unread` | self-or-admin | 写 | `{ids}` |
+| `notify.read` | self-or-admin | 个人 | `{ids}` |
+| `notify.read_all` | self-or-admin | 个人 | `{}` |
+| `notify.unread` | self-or-admin | 个人 | `{ids}` |
 | `policy.explain` | self |  | `{subject, op, resource}` |
+| `policy.factory.dismiss` | admin-only | 写 | `{digest}` |
+| `policy.factory.show` | admin-only |  | `{}` |
 | `policy.role.create` | admin-only | 写 | `{name, note, rules}` |
 | `policy.role.delete` | admin-only | 写 | `{name}` |
 | `policy.role.edit` | admin-only | 写 | `{name, expect_version, rules, dry_run}` |
@@ -190,6 +192,14 @@
 | `service.uninstall` | service-op | 写 | `{name, restart}` |
 | `service.unit` | admin-only |  | `{name}` |
 | `service.update` | service-op | 写 | `{spec, revision}` |
+| `setting.catalog` | self |  | `{digest}` |
+| `setting.policy.clear` | admin-only | 写 | `{key}` |
+| `setting.policy.set` | admin-only | 写 | `{key, lock, floor}` |
+| `setting.reset` | self | 个人 | `{keys}` |
+| `setting.set` | self | 个人 | `{key, value}` |
+| `setting.show` | self |  | `{}` |
+| `setting.system.set` | admin-only | 写 | `{key, value}` |
+| `setting.system.show` | admin-only |  | `{}` |
 | `sshd.set` | admin-only | 写 | `{key, value}` |
 | `sshd.show` | public-read |  | `{}` |
 | `sshkey.add` | self-or-admin | 写 | `{user, public_key, name}` |
@@ -200,9 +210,8 @@
 | `sshkey.list` | self-or-admin |  | `{user}` |
 | `sshkey.revoke` | self-or-admin | 写 | `{user, fingerprint}` |
 | `sshkey.rotate` | self-or-admin | 写 | `{user, old_fingerprint, public_key}` |
+| `system.config.show` | admin-only |  | `{}` |
 | `system.events` | public-read | 流式 | `{since, before, limit, follow}` |
-| `system.settings.set` | admin-only | 写 | `{key, value}` |
-| `system.settings.show` | admin-only |  | `{}` |
 | `system.status` | public-read |  | `{}` |
 | `user.create` | admin-only | 写 | `{name, kind}` |
 | `user.delete` | admin-only | 写 | `{name}` |
@@ -213,6 +222,28 @@
 | `user.sudo.grant` | admin-only | 写 | `{name}` |
 | `user.sudo.revoke` | admin-only | 写 | `{name}` |
 <!-- ctl-ops:end -->
+
+#### 设置（`setting.*`）
+
+设置项由各模块声明（`module.Configurer`），CTL 服务启动时汇成一张登记表（`control/domain/setting`），声明有误（重复键、缺文案、默认值不合法）服务不启动。值一律是规范 JSON；有效值 = 管理员策略（锁定值 > 底线）> 个人值 > 系统值 > 默认值。
+
+| op | 参数 | 结果 |
+|---|---|---|
+| `setting.catalog` | `{digest?}` | `{digest, unchanged, items?, categories?}`；`digest` 与客户端持有的相同时 `unchanged=true` 且不带目录。`items` 每项 `{key, scope(user/system), kind(int/bool/enum/list), default, min?, max?, step?, values?, max_items?, category, order, security, lockable, floor, public, text{locale:{title, help, values?}}}`；`categories` 为 `{分类:{locale:名称}}` |
+| `setting.show` | `{}` | `{account, catalog_digest, revision, values, policies{key:{lock?, floor?, updated_by, updated_at}}, effective, system_effective}`；`revision` 是账号的设置修订号，每次个人写加一 |
+| `setting.set` | `{key, value}` | `{revision, effective}`；只接受 user 范围的项，锁定的项与低于底线的值 `AIR-INVALID`；没有账号的调用者（本机 root）`AIR-INVALID` |
+| `setting.reset` | `{keys}` | 同 `setting.set`；`keys` 为空即全部重置 |
+| `setting.system.show` | `{}` | `{items:[{key, current, default, updated_by?, updated_at?}]}` |
+| `setting.system.set` | `{key, value}` | 一项 `items` 元素；网页上按住确认 |
+| `setting.policy.set` | `{key, lock?, floor?}` | `{key, lock?, floor?, updated_by, updated_at}`；只对 `lockable`/`floor` 的项；网页上按住确认 |
+| `setting.policy.clear` | `{key}` | 去掉该项的策略；网页上按住确认 |
+| `system.config.show` | `{}` | `{daemon, ctl, links}`：守护进程与 CTL 服务来自配置文件的设置和各链路证书代数，不含密钥材料 |
+
+全部 `setting.*` 调用都进 CTL 审计。
+
+#### 出厂模板变化（`policy.factory.*`）
+
+CTL 服务启动时发现 `user` 出厂模板的摘要与 `policy_factory` 记下的不同，就记一条待定提示（`pending`）并给管理员发去重通知（键 `policy.factory.user:<摘要>`），写事件 `policy.factory_changed`（`{digest, state, by}`）。`policy.factory.show` 返回 `{digest, version, current_version, added, dropped, state, decided_by?, decided_at?}`；`policy.factory.dismiss` `{digest}` 忽略（`dismissed`），`policy role reset user` 采用（`adopted`，与重置同一个事务）。决定后通知随即结束（`resolved_at`）；决定已提交而通知未结束时，下一次启动补上。
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。
 

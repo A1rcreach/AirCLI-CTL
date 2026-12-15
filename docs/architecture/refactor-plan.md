@@ -104,7 +104,7 @@
 | `monitor_findings` | CTL 服务 | 由 CTL 服务根据 `events` 和 `fs_items` 得出 |
 | `notifications`、`notification_reads`、`notification_deliveries` | CTL 服务 | |
 | `audit` | CTL 服务 | 业务审计；守护进程侧是 `exec_log` |
-| `settings` | CTL 服务 | 系统设置（`airctl system settings`），OIDC 宽限期、登录锁定规则都在这里 |
+| `setting` | CTL 服务 | 设置（`airctl setting`），各模块声明自己的项，OIDC 宽限期、登录锁定规则都在这里 |
 | `users`、`groups` | 拆分：机器上的存在由守护进程 owned（`host-user`、`host-group`）记；`kind`（human/bot/system）这类业务标签进 CTL 服务的 `host_users`、`host_groups` | |
 | `drift_state` | **删除** | 偏差由 owned 的偏差状态表示；“要不要纠正”由 CTL 服务按服务配置决定 |
 
@@ -207,7 +207,7 @@
 
 （第 12 章决定 3；任务 `T-23`。）
 
-- CTL 服务启动时比较代码里 `user` 出厂模板的摘要和 `meta.factory_digest.user`。不同就发一条通知（受众 `admins`，去重键 `policy.factory.user:<新摘要>`），内容是出厂规则的差异（多了哪些操作、少了哪些操作），并提示可以用 `policy role reset user` 采用新默认。然后更新 `meta.factory_digest.user`。
+- CTL 服务启动时比较代码里 `user` 出厂模板的摘要和 `policy_factory` 记下的摘要。不同就记一条待定提示并发一条通知（受众 `admins`，去重键 `policy.factory.user:<新摘要>`），内容是出厂规则的差异（多了哪些操作、少了哪些操作），并提示可以用 `policy role reset user` 采用新默认或 `policy factory dismiss` 忽略。
 - **无论 `user` 当前是不是出厂内容，都不自动改动生效版本。**
 - 为什么不学 K8s 的启动补齐：K8s 补齐的前提是“默认角色的规则归系统管”，用户扩展走聚合的另一个角色；而 airctl 明确让管理员改 `user` 本身，自动补齐会悄悄放大权限（新操作在管理员不知情时进入所有账号），而且只补不删，管理员收紧过的权限也可能被补回来。
 - 为什么不完全学 Vault 的永不覆盖：Vault 不告诉用户默认变了，管理员只能自己去比对。airctl 保留“永不覆盖”，再加上通知和差异，加上一键重置。
@@ -252,7 +252,7 @@
 **D-5　旧签名密钥的验证宽限期可配。**（第 12 章决定 8；任务 `T-41`。）
 
 - 系统设置 `identity.oidc.rotation_grace_seconds`：默认 600（10 分钟），最小 60（1 分钟），最大 86400。宽限期不落库：旧密钥按“换下时刻 + 当前设置值”判断是否仍可验证。
-- 存在 CTL 服务的 `settings` 表，与 `airctl system settings` 同一套；改动即时生效，不重启：清扫与 JWKS 每次都读当前设置（读事务内），不在启动时缓存。
+- 存在 CTL 服务的 `settings` 表，与 `airctl setting system` 同一套；改动即时生效，不重启：清扫与 JWKS 每次都读当前设置（读事务内），不在启动时缓存。
 
 ### 4.3 CTL 服务主密钥与 systemd-creds <a id="d4-3"></a>
 
@@ -589,7 +589,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-40` 三算法 | 条目 7；4.1 | `internal/domain/oidc` → `control/domain/oidc`；`internal/app/identity/oidc.go` → 控制面；`internal/ctlservice/oidc.go` → `control/server` | 守护进程里的 OIDC 代码与表 | `TestJWKSListsAllAlgs`、`TestAuthCodeEachAlg`、`TestClientCredentialsEachAlg`、`TestRejectAlgMismatchAndNone`、`TestRotateOneAlgOnly` |
-| `T-41` 宽限期可配 | 条目 8；4.2 | `control/app/settings`、`control/app/identity`（清扫与 JWKS） | 常量 10 分钟 | `TestGraceDefault600Min60`、`TestGraceHotReload`（改设置后无需重启即按新值清扫） |
+| `T-41` 宽限期可配 | 条目 8；4.2 | `control/app/setting`、`control/app/identity`（清扫与 JWKS） | 常量 10 分钟 | `TestGraceDefault600Min60`、`TestGraceHotReload`（改设置后无需重启即按新值清扫） |
 | `T-42` CTL 服务主密钥 | D-6 | 意图 `cred.seal` 封存主密钥（generate 来源随本任务实现，见 [15.12](#t-credseal)）；`airctl.service` drop-in 的 `LoadCredentialEncrypted`；AEAD 用标准库，读取凭据目录的小函数放 `internal/primitive/fsx` | OIDC 私钥经守护进程 `Creds.Open` 解封的路径 | `TestSealedRowBoundToKey`（挪行解不开）；扫描测试：`ctl.db` 中无明文私钥；harness：CTL 服务启动后能签发，停掉 `LoadCredentialEncrypted` 则拒绝启动 |
 
 ### 15.4 TOTP（排期 ④）
@@ -653,7 +653,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-90` 修改 daemon-spi.md | D-8 | 第 5 章列出的 6 处 | 与本计划冲突的句子；第 8 节待改清单 | 文档评审；archtest 版本标记规则通过（已完成） |
-| `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；评估把控制面操作的归属从 `api.Op.Control()` 的名字前缀认领（`identity.`、`policy.`、`audit.authz.`、`notify.`、`system.settings.`）改成由模块登记归属，结论写进本任务；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例。归属评估结论：保留名字前缀认领。`api.Op.Control()` 在线协议层，CLI、`ctlhttp` 和分派不加载模块就要判定平面；改为模块登记会让 `api` 依赖模块装配，前缀已与模块一一对应，没有收益 |
+| `T-91` SPI 包与默认实现 | D-8 | 新增 `internal/spi`；评估把控制面操作的归属从 `api.Op.Control()` 的名字前缀认领（`identity.`、`policy.`、`audit.authz.`、`notify.`、`setting.`、`system.config.`）改成由模块登记归属，结论写进本任务；`internal/adapter/*` → `internal/host/*`（daemon-spi.md 第 4.2 节的映射）；`testkit/hostfake`；`spi/spitest` | `internal/adapter/*` 中被替代的包、`adapter/backend` 注册表 | `spitest` 对 `host` 与 `hostfake` 都通过；archtest `spi-imports`、`spi-neutral`、`spi-callers`、`creds-open` 各带正反例。归属评估结论：保留名字前缀认领。`api.Op.Control()` 在线协议层，CLI、`ctlhttp` 和分派不加载模块就要判定平面；改为模块登记会让 `api` 依赖模块装配，前缀已与模块一一对应，没有收益 |
 | `T-92` 文档改写 | 全部 | `architecture.md`、`modules.md`、`schema.md`、`graph/`（`go run ./tools/archgraph`）、`docs/spec/{api,cli,schema,systemd-dbus}.md`、`manual-migration.md`（仅参考说明：两个新库直接新建；守护进程 unit 改名的手工步骤；`caddy.service` 停用；TOTP 重新绑定；角色与分配手工重建） | 文档里的旧说法（不留两种说法） | graph 一致性测试通过；`rg -n 'airctl\.socket|set-role|operator'` 在 `docs/architecture` 与 `docs/spec` 为空 |
 
 ---
@@ -793,7 +793,7 @@ flowchart TD
 
 ### 15.24 出厂默认变化只提示（T-23） <a id="factory-notice"></a>
 
-- 建库时 `meta` 记下 user 出厂模板的摘要（键 `factory_digest.user`，与内置行同一个事务）。
+- 建库时 `policy_factory` 记下 user 出厂模板的摘要（状态 `adopted`，与内置行同一个事务）。
 - CTL 服务启动时（账号清扫之后、开始服务之前）`policy.Module.CheckFactory` 比较 `policy.UserFactory` 的摘要与记下的摘要：相同什么都不做；不同则给管理员发一条通知（主题 `policy.factory`，事件键与去重键都是 `policy.factory.user:<新摘要>`，正文列出重置到新模板会增加和去掉的 op、当前生效版本号和 `reset --expect-version` 命令），再记下新摘要。user 的生效版本从不自动改变，采纳新模板是管理员的 `policy role reset`。
 - 先存通知后记摘要：两步之间崩溃，下次启动会再检查一次，事件键保证通知只有一条。两步都不在请求里，不受"一个请求一个写事务"约束。
 - 测试：`TestFactoryChangeNotifiesOnly`（world：模板未变不提示；模拟升级后只通知管理员一次、重复检查不重复、user 仍是管理员编辑的版本；记下后再次启动无新通知）。

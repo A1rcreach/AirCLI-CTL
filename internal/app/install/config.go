@@ -54,7 +54,7 @@ type Config struct {
 // server bundle the link CA issues (certificate named api.RemoteServerName,
 // its key, the CA certificate; root:<CTL service group> 0640) while remote
 // hosts present certificates the link CA signed (cert.remote.issue). The
-// daemon renews it and reports its generation (system.settings.show).
+// daemon renews it and reports its generation (system.config.show).
 type RemoteCLIConfig struct {
 	CertFile string `json:"cert_file"`
 }

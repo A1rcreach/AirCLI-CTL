@@ -57,4 +57,8 @@ type NotificationRepo interface {
 	MarkAllRead(r NotifyReader, at int64) (int64, error)
 	RecordDelivery(id int64, channel, state, errText string, at int64) error
 	PruneNotifications(before int64) (int64, error)
+	// ResolveNotifications ends the open notification of a dedupe key: it
+	// leaves the lists and the unread counts (a later upsert of the key
+	// opens it again). It returns how many it ended.
+	ResolveNotifications(dedupeKey string, at int64) (int64, error)
 }

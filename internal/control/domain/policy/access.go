@@ -82,6 +82,7 @@ const (
 	Secret       = "secret"
 	Account      = "account"
 	System       = "system"
+	Setting      = "setting"
 )
 
 // Facts are the facts of a service a selector selects on.

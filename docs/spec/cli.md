@@ -77,6 +77,8 @@
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
 | `airctl policy explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
+| `airctl policy factory dismiss DIGEST [flags]` | --yes | ignore this factory template of role user; it keeps its version in effect (admin) |
+| `airctl policy factory show [flags]` |  | the notice of role user's factory template: what a reset adds and drops, and its decision (admin) |
 | `airctl policy role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
 | `airctl policy role delete NAME [flags]` | --yes | delete a custom role and its versions; refused while an account holds it (admin) |
 | `airctl policy role edit NAME --expect-version N --rules FILE|- [flags]` | --dry-run --expect-version --rules --yes | replace a role's rules with a new version (admin) |
@@ -118,6 +120,14 @@
 | `airctl service uninstall NAME [flags]` | --no-restart --restart --yes | remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept) |
 | `airctl service unit NAME [flags]` |  | full unit text (admin) |
 | `airctl service update NAME [flags]` | --from-file --revision --yes | replace a service's contract (compare-and-swap) |
+| `airctl setting catalog [flags]` |  | every configuration item: scope, type, range and default |
+| `airctl setting policy clear KEY [flags]` | --yes | drop the policy of a user item (admin) |
+| `airctl setting policy set KEY [flags]` | --floor --lock --yes | lock a user item for every account or set its floor (admin) |
+| `airctl setting reset [KEY...] [flags]` |  | go back to the defaults for the keys (all of your values without one) |
+| `airctl setting set KEY VALUE [flags]` |  | set one of your own values (VALUE is JSON, or a bare word for a choice) |
+| `airctl setting show [flags]` |  | the values in force for your account, the ones you set and the administrators' policies |
+| `airctl setting system set KEY VALUE [flags]` | --yes | change a system value; it is in force at once (admin) |
+| `airctl setting system show [flags]` |  | every system item's value (admin) |
 | `airctl sshd set KEY VALUE [flags]` | --yes | set an allow-listed sshd key (admin) |
 | `airctl sshd show [flags]` |  | effective sshd settings (allow-listed keys) |
 | `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
@@ -129,10 +139,9 @@
 | `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
 | `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
 | `airctl status [flags]` | --watch | managed services and live state |
+| `airctl system config show [flags]` |  | the daemon's and the CTL service's configured settings (in force until a restart) and the links' certificate generations (admin) |
 | `airctl system ctl rekey [flags]` | --yes | rotate the CTL service's master key: a next key is sealed, the CTL service restarts, reseals every sealed record and makes the next key current (admin) |
 | `airctl system ctl restart [flags]` | --yes | restart the CTL service: the receipt comes back first, the restart follows it (admin) |
-| `airctl system settings set KEY VALUE [flags]` | --yes | change a run-time setting; it is in force at once (admin) |
-| `airctl system settings show [flags]` |  | the daemon's and the CTL service's settings, the links' certificate generations and the settings you can change (admin) |
 | `airctl user create NAME [flags]` | --kind --yes | create a login user (admin) |
 | `airctl user delete NAME [flags]` | --yes | delete user and home (admin) |
 | `airctl user disable NAME [flags]` | --yes | disable login (admin) |

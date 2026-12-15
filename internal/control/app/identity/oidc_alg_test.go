@@ -17,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
@@ -40,7 +39,7 @@ func clientOf(a oidc.Alg) string { return "c-" + strings.ToLower(string(a)) }
 
 func newProvider(t *testing.T) *provider {
 	m, clk := newModule(t)
-	p := &provider{t: t, m: m, clk: clk, sealer: &hostfake.Sealer{}, set: m.Settings.(*testSettings), ctx: context.Background(),
+	p := &provider{t: t, m: m, clk: clk, sealer: &hostfake.Sealer{}, set: m.Values.(*testSettings), ctx: context.Background(),
 		root: RootCaller(), ctl: module.Caller{Via: ViaWeb}, secrets: map[oidc.Alg]string{}}
 	m.OIDC, m.Sealer = OIDC{Issuer: "https://ctl.example"}, p.sealer
 	for _, a := range oidc.Algs {
@@ -346,7 +345,7 @@ func TestOIDCRotationGraceFollowsTheSetting(t *testing.T) {
 			t.Fatalf("%s: rotated-out key gone after 200s of a 600s grace", alg)
 		}
 		// shorten: 200s have passed, so a grace of 120s is already over
-		p.set.set(setting.OIDCRotationGrace, 120)
+		p.set.set(OIDCRotationGrace, 120)
 		if verifies(old) {
 			t.Fatalf("%s: shortening the grace to 120s did not end it at once", alg)
 		}
@@ -356,7 +355,7 @@ func TestOIDCRotationGraceFollowsTheSetting(t *testing.T) {
 			}
 		}
 		// lengthen: the row is still there (no sweep ran), so it verifies again
-		p.set.set(setting.OIDCRotationGrace, 3600)
+		p.set.set(OIDCRotationGrace, 3600)
 		if !verifies(old) {
 			t.Fatalf("%s: lengthening the grace did not bring the key back", alg)
 		}
@@ -364,15 +363,15 @@ func TestOIDCRotationGraceFollowsTheSetting(t *testing.T) {
 			t.Fatalf("%s: listed retire_at %+v", alg, ks)
 		}
 		// once the sweep deleted it (grace over under the setting then), it stays gone
-		p.set.set(setting.OIDCRotationGrace, 60)
+		p.set.set(OIDCRotationGrace, 60)
 		if err := p.m.Sweep(p.ctx); err != nil {
 			t.Fatal(err)
 		}
-		p.set.set(setting.OIDCRotationGrace, 3600)
+		p.set.set(OIDCRotationGrace, 3600)
 		if verifies(old) {
 			t.Fatalf("%s: a key the sweep deleted came back", alg)
 		}
-		p.set.set(setting.OIDCRotationGrace, 600)
+		p.set.set(OIDCRotationGrace, 600)
 	}
 }
 

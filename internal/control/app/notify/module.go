@@ -57,9 +57,9 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.Write, Confirm: module.ConfirmClick, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyRead, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Class: policy.SelfOrAdmin, Effect: module.Personal, Resource: self, Handler: m.markAll},
 	}
 }
 
@@ -76,6 +76,16 @@ func (m *Module) log() *slog.Logger {
 // repeated event changes nothing and delivers nothing). A draft that fails
 // validation is logged and dropped; a store failure is returned so the
 // caller can retry.
+// Resolve ends the open notification of a dedupe key: it leaves every
+// list and unread count. Ending one already ended (or none) is no error.
+func (m *Module) Resolve(ctx context.Context, dedupeKey string) error {
+	now := m.Env.Now().Unix()
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		_, err := tx.ResolveNotifications(dedupeKey, now)
+		return err
+	})
+}
+
 func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error {
 	if err := d.Validate(); err != nil {
 		m.log().Error("notification refused", "topic", d.Topic, "err", err)

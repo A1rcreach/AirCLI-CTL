@@ -66,8 +66,8 @@ type Changed interface {
 	CertChanged(name string)
 }
 
-// Settings reads a run-time setting (control/app/settings).
-type Settings interface {
+// SettingReader reads a setting's effective value (control/app/setting).
+type SettingReader interface {
 	Int(ctx context.Context, key setting.Key) (int64, error)
 }
 
@@ -82,7 +82,7 @@ type Module struct {
 	// Notifier, Settings and Requests serve the hourly scan (Run):
 	// expiry notices and automatic renewal.
 	Notifier Notifier
-	Settings Settings
+	Values   SettingReader
 	Requests module.Requests
 	// Changed hears every installed site certificate (nil: nobody).
 	Changed Changed

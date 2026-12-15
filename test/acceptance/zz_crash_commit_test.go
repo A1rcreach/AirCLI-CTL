@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 )
 
@@ -595,7 +596,7 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 			t.Fatalf("settled as %+v", res)
 		}
 		// the crashed failure counted: MaxFailures-1 more lock the account
-		for i := int64(1); i < setting.Of(setting.LoginMaxFailures).Default; i++ {
+		for i := int64(1); i < setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures)); i++ {
 			if r := login("wrong password"); r.Code == 0 {
 				t.Fatal("login with a wrong password")
 			}

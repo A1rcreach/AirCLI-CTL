@@ -46,7 +46,7 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 			cur.LastAt = n.LastAt
 			cur.Severity, cur.Title, cur.Body, cur.Subject = n.Severity, n.Title, n.Body, n.Subject
 			cur.EventKey = n.EventKey
-			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=? WHERE id=?`,
+			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=?, resolved_at=0 WHERE id=?`,
 				cur.Count, cur.LastAt, string(cur.Severity), cur.Title, cur.Body, cur.Subject, cur.ID); err != nil {
 				return cur, false, err
 			}
@@ -81,7 +81,7 @@ func visible(r port.NotifyReader) (string, []any) {
 	if r.Admin {
 		conds = append(conds, `n.audience_kind='admins'`)
 	}
-	return "(" + strings.Join(conds, " OR ") + ")", args
+	return "(n.resolved_at=0 AND (" + strings.Join(conds, " OR ") + "))", args
 }
 
 func (t *txn) ListNotifications(r port.NotifyReader, f port.NotifyFilter) ([]port.NotifyView, error) {
@@ -208,4 +208,8 @@ func (t *txn) RecordDelivery(id int64, channel, state, errText string, at int64)
 
 func (t *txn) PruneNotifications(before int64) (int64, error) {
 	return t.exec(`DELETE FROM notifications WHERE last_at<?`, before)
+}
+
+func (t *txn) ResolveNotifications(dedupeKey string, at int64) (int64, error) {
+	return t.exec(`UPDATE notifications SET resolved_at=? WHERE dedupe_key=? AND dedupe_key<>'' AND resolved_at=0`, at, dedupeKey)
 }

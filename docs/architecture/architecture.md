@@ -203,7 +203,7 @@ app/dispatch.Handle（守护进程）
 |---|---|---|
 | `control/app/policy`（CTL） | `policy.*`（除 explain） | ctl.db policy_roles、policy_role_versions |
 | `control/app/identity`（CTL） | `identity.*` | ctl.db identity_accounts、identity_sessions、identity_oidc_keys、identity_oidc_clients、identity_oidc_codes |
-| `control/app/settings`（CTL） | `system.settings.show`、`system.settings.set` | ctl.db settings |
+| `control/app/setting`（CTL） | `setting.*`、`system.config.show` | ctl.db settings、user_settings、setting_policies |
 | `control/app/dispatch`（CTL） | `policy.explain` | — |
 | `control/app/service`（CTL） | `service.*`（除审批）、`system.status` | ctl.db services（守护进程 `app/registry` 持有机器侧注册表） |
 | `control/app/service` 的审批（CTL） | `service.run_as.*`、`service.sandbox.*` | ctl.db approvals |

@@ -25,7 +25,6 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -82,7 +81,7 @@ type Module struct {
 	KeyGen port.SigningKeys
 	// Settings are the run-time settings (key grace, lockout rule), read
 	// at every use.
-	Settings SettingReader
+	Values SettingReader
 
 	keyMu sync.Mutex
 	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
@@ -435,11 +434,11 @@ func (m *Module) openTOTP(user string, sealed []byte) ([]byte, error) {
 
 // lockout is the lockout rule as the settings say now.
 func (m *Module) lockout(ctx context.Context) (did.Lockout, error) {
-	n, err := m.Settings.Int(ctx, setting.LoginMaxFailures)
+	n, err := m.Values.Int(ctx, LoginMaxFailures)
 	if err != nil {
 		return did.Lockout{}, err
 	}
-	s, err := m.Settings.Int(ctx, setting.LoginLockSeconds)
+	s, err := m.Values.Int(ctx, LoginLockSeconds)
 	if err != nil {
 		return did.Lockout{}, err
 	}

@@ -323,7 +323,7 @@ func builtinRoles(t *txn) error {
 	}
 	rules := policy.UserFactory()
 	d := policy.Digest(rules)
-	if err := t.NoteFactory(d); err != nil {
+	if err := t.PutFactoryNotice(policy.FactoryNotice{Digest: d, Version: 1, State: policy.FactoryAdopted, DecidedBy: "airctl"}); err != nil {
 		return err
 	}
 	return t.insertVersion(policy.Version{Role: policy.RoleUser, Version: 1, Rules: rules, Digest: d, Source: policy.SourceFactory, FactoryDigest: d, CreatedBy: "airctl"})
@@ -453,20 +453,26 @@ func (t *txn) AuthzRevision() (int64, error) {
 	return n, err
 }
 
-// factoryKey is the meta key of the noted user factory digest.
-const factoryKey = "factory_digest.user"
-
-func (t *txn) FactoryNoted() (string, error) {
-	var d string
-	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key=?`, factoryKey).Scan(&d)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+func (t *txn) FactoryNotice() (policy.FactoryNotice, error) {
+	var n policy.FactoryNotice
+	var added, dropped string
+	err := t.tx.QueryRow(`SELECT digest,version,added,dropped,state,decided_by,decided_at FROM policy_factory WHERE role='user'`).
+		Scan(&n.Digest, &n.Version, &added, &dropped, &n.State, &n.DecidedBy, &n.DecidedAt)
+	if err != nil {
+		return n, err
 	}
-	return d, err
+	if err := json.Unmarshal([]byte(added), &n.Added); err != nil {
+		return n, err
+	}
+	return n, json.Unmarshal([]byte(dropped), &n.Dropped)
 }
 
-func (t *txn) NoteFactory(digest string) error {
-	_, err := t.exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, factoryKey, digest)
+func (t *txn) PutFactoryNotice(n policy.FactoryNotice) error {
+	added, _ := json.Marshal(append([]string{}, n.Added...))
+	dropped, _ := json.Marshal(append([]string{}, n.Dropped...))
+	_, err := t.exec(`INSERT INTO policy_factory(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('user',?,?,?,?,?,?,?)
+  ON CONFLICT(role) DO UPDATE SET digest=excluded.digest, version=excluded.version, added=excluded.added, dropped=excluded.dropped,
+  state=excluded.state, decided_by=excluded.decided_by, decided_at=excluded.decided_at `, n.Digest, n.Version, string(added), string(dropped), n.State, n.DecidedBy, n.DecidedAt)
 	return err
 }
 
@@ -480,30 +486,4 @@ func (t *txn) Current(roles []string) ([]policy.Version, error) {
 		out = append(out, vs...)
 	}
 	return out, nil
-}
-
-// ---- settings ----
-
-func (t *txn) ListSettings() ([]port.Setting, error) {
-	rows, err := t.tx.Query(`SELECT key,value,updated_by,updated_at FROM settings ORDER BY key`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.Setting
-	for rows.Next() {
-		var s port.Setting
-		if err := rows.Scan(&s.Key, &s.Value, &s.UpdatedBy, &s.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) PutSetting(s port.Setting) error {
-	_, err := t.exec(`INSERT INTO settings(key,value,updated_by,updated_at) VALUES(?,?,?,?)
-  ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
-		s.Key, s.Value, s.UpdatedBy, s.UpdatedAt)
-	return err
 }

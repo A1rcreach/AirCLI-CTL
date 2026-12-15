@@ -33,6 +33,13 @@ func TestHandoverCarriesApplied(t *testing.T) {
 	if n := w.ctlEvents(t, api.EventGatewayUpgraded); n != 1 {
 		t.Fatalf("%d gateway.upgraded events", n)
 	}
+	// the administrators' inbox tells of it (info), nobody else's
+	if ns := topicNotices(t, w, "alice", api.EventGatewayUpgraded); len(ns) != 1 || ns[0].Severity != "info" || ns[0].Subject != "gateway" {
+		t.Fatalf("gateway.upgraded notifications %+v", ns)
+	}
+	if ns := topicNotices(t, w, "bob", api.EventGatewayUpgraded); len(ns) != 0 {
+		t.Fatalf("a non-admin was told: %+v", ns)
+	}
 	loads := cur.Loads()
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	if cur.Loads() <= loads {
@@ -80,4 +87,24 @@ func TestHandoverFailureKeepsOld(t *testing.T) {
 	if n := w.ctlEvents(t, api.EventGatewayUpgraded); n != 0 {
 		t.Fatalf("%d gateway.upgraded events", n)
 	}
+	if ns := topicNotices(t, w, "alice", api.EventGatewayUpgradeFailed); len(ns) != 1 || ns[0].Severity != "error" {
+		t.Fatalf("gateway.upgrade_failed notifications %+v", ns)
+	}
+	if ns := topicNotices(t, w, "alice", api.EventGatewayUpgraded); len(ns) != 0 {
+		t.Fatalf("an upgrade notification after a failure: %+v", ns)
+	}
+}
+
+// topicNotices are the notifications of a topic an account sees.
+func topicNotices(t *testing.T, w *World, as, topic string) []api.NotificationInfo {
+	t.Helper()
+	var r api.NotifyListResult
+	w.Must(as, api.OpNotifyList, api.NotifyListParams{}, &r)
+	var out []api.NotificationInfo
+	for _, n := range r.Notifications {
+		if n.Topic == topic {
+			out = append(out, n)
+		}
+	}
+	return out
 }

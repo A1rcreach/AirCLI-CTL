@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 11,
-      "loc": 4132
+      "loc": 4309
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4143
+      "loc": 4406
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1660
+      "loc": 1696
     },
     {
       "level": 3,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 8789
+      "loc": 8904
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 19980
+      "loc": 20640
     },
     {
       "level": 5,
@@ -103,7 +103,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3997
+      "loc": 4141
     },
     {
       "level": 7,
@@ -126,7 +126,7 @@
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
       "loc": 1019,
-      "testLoc": 607,
+      "testLoc": 604,
       "files": [
         {
           "name": "admin.go",
@@ -259,7 +259,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3053,
+      "loc": 3230,
       "testLoc": 144,
       "files": [
         {
@@ -268,11 +268,11 @@
         },
         {
           "name": "confirm.go",
-          "loc": 41
+          "loc": 42
         },
         {
           "name": "events.go",
-          "loc": 176
+          "loc": 181
         },
         {
           "name": "forward.go",
@@ -292,7 +292,7 @@
         },
         {
           "name": "linkcert.go",
-          "loc": 136
+          "loc": 143
         },
         {
           "name": "oidc.go",
@@ -300,7 +300,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1378
+          "loc": 1387
         },
         {
           "name": "plan.go",
@@ -311,8 +311,12 @@
           "loc": 21
         },
         {
-          "name": "settings.go",
-          "loc": 91
+          "name": "policyfactory.go",
+          "loc": 37
+        },
+        {
+          "name": "setting.go",
+          "loc": 209
         },
         {
           "name": "sitecert.go",
@@ -834,7 +838,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 624,
+      "loc": 623,
       "testLoc": 258,
       "files": [
         {
@@ -847,7 +851,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 421
+          "loc": 420
         }
       ],
       "imports": 22,
@@ -916,7 +920,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2525,
+      "loc": 2669,
       "testLoc": 144,
       "files": [
         {
@@ -925,7 +929,7 @@
         },
         {
           "name": "commands.go",
-          "loc": 816
+          "loc": 821
         },
         {
           "name": "monitor.go",
@@ -958,6 +962,10 @@
         {
           "name": "service.go",
           "loc": 381
+        },
+        {
+          "name": "setting.go",
+          "loc": 139
         }
       ],
       "external": [
@@ -1142,8 +1150,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the CTL service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 2101,
-      "testLoc": 601,
+      "loc": 2216,
+      "testLoc": 708,
       "files": [
         {
           "name": "account.go",
@@ -1163,7 +1171,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 509
+          "loc": 489
         },
         {
           "name": "monitor.go",
@@ -1171,7 +1179,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 211
+          "loc": 215
         },
         {
           "name": "sealed.go",
@@ -1186,8 +1194,12 @@
           "loc": 167
         },
         {
+          "name": "setting.go",
+          "loc": 122
+        },
+        {
           "name": "sqlite.go",
-          "loc": 277
+          "loc": 286
         },
         {
           "name": "sshkey.go",
@@ -1249,7 +1261,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package audit writes and reads the CTL service's audit chain.",
-      "loc": 163,
+      "loc": 176,
       "testLoc": 0,
       "files": [
         {
@@ -1259,9 +1271,13 @@
         {
           "name": "module.go",
           "loc": 77
+        },
+        {
+          "name": "settings.go",
+          "loc": 13
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 2,
       "x": 258.5,
       "y": 6.7,
@@ -1297,7 +1313,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 1017,
+      "loc": 1036,
       "testLoc": 0,
       "files": [
         {
@@ -1315,6 +1331,10 @@
         {
           "name": "renew.go",
           "loc": 150
+        },
+        {
+          "name": "settings.go",
+          "loc": 19
         },
         {
           "name": "site.go",
@@ -1405,7 +1425,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the CTL service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 767,
+      "loc": 782,
       "testLoc": 0,
       "files": [
         {
@@ -1421,11 +1441,15 @@
           "loc": 192
         },
         {
+          "name": "settings.go",
+          "loc": 11
+        },
+        {
           "name": "upgrade.go",
-          "loc": 72
+          "loc": 76
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 2,
       "x": 121.7,
       "y": 60.4,
@@ -1439,8 +1463,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1553,
-      "testLoc": 1079,
+      "loc": 1584,
+      "testLoc": 1085,
       "files": [
         {
           "name": "accounts.go",
@@ -1448,7 +1472,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 596
+          "loc": 595
         },
         {
           "name": "oidc.go",
@@ -1457,6 +1481,10 @@
         {
           "name": "rekey.go",
           "loc": 107
+        },
+        {
+          "name": "settings.go",
+          "loc": 32
         }
       ],
       "imports": 11,
@@ -1495,7 +1523,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 232,
+      "loc": 245,
       "testLoc": 0,
       "files": [
         {
@@ -1508,10 +1536,10 @@
         },
         {
           "name": "module.go",
-          "loc": 198
+          "loc": 211
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 21,
       "x": 75.8,
       "y": -6.9,
@@ -1547,15 +1575,19 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 238,
+      "loc": 260,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 238
+          "loc": 248
+        },
+        {
+          "name": "settings.go",
+          "loc": 12
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 84,
       "y": -61.7,
@@ -1569,12 +1601,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the roles and their immutable versions (policy.show, policy.role.show/history, policy.role.create/ edit/reset/rollback/delete).",
-      "loc": 413,
+      "loc": 554,
       "testLoc": 0,
       "files": [
         {
+          "name": "factory.go",
+          "loc": 168
+        },
+        {
           "name": "policy.go",
-          "loc": 413
+          "loc": 386
         }
       ],
       "imports": 8,
@@ -1591,7 +1627,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 920,
+      "loc": 936,
       "testLoc": 0,
       "files": [
         {
@@ -1600,7 +1636,7 @@
         },
         {
           "name": "loop.go",
-          "loc": 241
+          "loc": 240
         },
         {
           "name": "module.go",
@@ -1617,6 +1653,10 @@
         {
           "name": "records.go",
           "loc": 52
+        },
+        {
+          "name": "settings.go",
+          "loc": 17
         },
         {
           "name": "status.go",
@@ -1667,7 +1707,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1836,
+      "loc": 1853,
       "testLoc": 533,
       "files": [
         {
@@ -1695,33 +1735,41 @@
           "loc": 301
         },
         {
+          "name": "settings.go",
+          "loc": 17
+        },
+        {
           "name": "write.go",
           "loc": 315
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 1,
       "x": 175.7,
       "y": -114.7,
       "z": 372
     },
     {
-      "id": "internal/control/app/settings",
+      "id": "internal/control/app/setting",
       "layer": "控制面 L4.1 用例",
       "level": 4,
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package settings is the System section: it shows the daemon's and the CTL service's configured settings with the link key versions, and owns the settings an administrator can change at run time (domain/setting).",
-      "loc": 118,
-      "testLoc": 0,
+      "doc": "Package setting is the configuration module: it joins the items every module declares (module.Configurer) into the registry, serves the catalog with its texts, keeps each account's user values, the system values and the administrators' policies on user items, and shows the System section's configured part (system.config.show).",
+      "loc": 476,
+      "testLoc": 34,
       "files": [
         {
-          "name": "settings.go",
-          "loc": 118
+          "name": "items.go",
+          "loc": 25
+        },
+        {
+          "name": "setting.go",
+          "loc": 451
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 203,
       "y": -108.5,
@@ -1787,12 +1835,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 341,
+      "loc": 357,
       "testLoc": 83,
       "files": [
         {
           "name": "build.go",
-          "loc": 243
+          "loc": 259
         },
         {
           "name": "classes.go",
@@ -1807,7 +1855,7 @@
           "loc": 34
         }
       ],
-      "imports": 26,
+      "imports": 27,
       "importedBy": 2,
       "x": 258.5,
       "y": -48.7,
@@ -1961,12 +2009,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the CTL service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the daemon only checks the link).",
-      "loc": 571,
+      "loc": 592,
       "testLoc": 328,
       "files": [
         {
           "name": "access.go",
-          "loc": 339
+          "loc": 340
         },
         {
           "name": "change.go",
@@ -1974,7 +2022,7 @@
         },
         {
           "name": "role.go",
-          "loc": 187
+          "loc": 207
         }
       ],
       "imports": 1,
@@ -2068,17 +2116,17 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package setting is the registry of settings an administrator can change at run time (airctl system settings set): each has a key, a default and a range.",
-      "loc": 86,
-      "testLoc": 34,
+      "doc": "Package setting describes the configuration items the modules declare (module.Configurer): who holds a value (a user item: every account its own; a system item: one for the whole system, administrators only), its type and range, its default and how the panels group it.",
+      "loc": 328,
+      "testLoc": 95,
       "files": [
         {
           "name": "setting.go",
-          "loc": 86
+          "loc": 328
         }
       ],
       "imports": 1,
-      "importedBy": 4,
+      "importedBy": 10,
       "x": 110.1,
       "y": -16,
       "z": 102
@@ -2117,7 +2165,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 906,
+      "loc": 942,
       "testLoc": 0,
       "files": [
         {
@@ -2154,7 +2202,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 60
+          "loc": 64
         },
         {
           "name": "pending.go",
@@ -2186,7 +2234,7 @@
         },
         {
           "name": "setting.go",
-          "loc": 17
+          "loc": 49
         },
         {
           "name": "sshkey.go",
@@ -2772,7 +2820,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 79.4,
       "y": 81.8,
       "z": 24
@@ -3552,7 +3600,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 825,
-      "testLoc": 6244,
+      "testLoc": 6519,
       "files": [
         {
           "name": "gateway.go",
@@ -4701,6 +4749,10 @@
     },
     {
       "from": "internal/control/app/audit",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/audit",
       "to": "internal/control/port"
     },
     {
@@ -4877,6 +4929,10 @@
     },
     {
       "from": "internal/control/app/gateway",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/gateway",
       "to": "internal/control/port"
     },
     {
@@ -4965,6 +5021,10 @@
     },
     {
       "from": "internal/control/app/module",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/module",
       "to": "internal/fault"
     },
     {
@@ -5010,6 +5070,10 @@
     {
       "from": "internal/control/app/notify",
       "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/control/domain/setting"
     },
     {
       "from": "internal/control/app/notify",
@@ -5149,6 +5213,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/control/domain/setting"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/control/domain/unit"
     },
     {
@@ -5168,28 +5236,32 @@
       "to": "internal/validate"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/api"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/control/app/module"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/control/domain/policy"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/control/domain/setting"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/control/port"
     },
     {
-      "from": "internal/control/app/settings",
+      "from": "internal/control/app/setting",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/setting",
+      "to": "internal/i18n"
     },
     {
       "from": "internal/control/app/sshd",
@@ -5309,7 +5381,7 @@
     },
     {
       "from": "internal/control/app/wiring",
-      "to": "internal/control/app/settings"
+      "to": "internal/control/app/setting"
     },
     {
       "from": "internal/control/app/wiring",
@@ -5326,6 +5398,10 @@
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/domain/setting"
     },
     {
       "from": "internal/control/app/wiring",
@@ -5922,9 +5998,9 @@
   ],
   "stats": {
     "packages": 125,
-    "loc": 49219,
-    "testLoc": 18105,
-    "edges": 563,
+    "loc": 50614,
+    "testLoc": 18585,
+    "edges": 570,
     "violations": 0,
     "unassigned": 0
   }

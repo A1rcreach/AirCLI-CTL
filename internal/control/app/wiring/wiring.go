@@ -21,7 +21,7 @@ func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 			if _, ok := api.Ops[d.Op]; !ok {
 				return nil, fmt.Errorf("operation %s of module %s is not in the API table", d.Op, m.Name())
 			}
-			if d.Handler == nil || d.Resource == nil || d.Class.String() == "invalid" || (d.Effect != module.Read && d.Effect != module.Write) {
+			if d.Handler == nil || d.Resource == nil || d.Class.String() == "invalid" || (d.Effect != module.Read && d.Effect != module.Write && d.Effect != module.Personal) {
 				return nil, fmt.Errorf("operation %s of module %s is incomplete", d.Op, m.Name())
 			}
 			if (d.Effect == module.Write) != (d.Confirm != module.ConfirmNone) {

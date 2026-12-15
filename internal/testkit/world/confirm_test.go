@@ -24,7 +24,8 @@ var highRisk = []string{
 	"secret.delete", "secret.prune",
 	"service.delete",
 	"service.run_as.approve", "service.run_as.revoke", "service.sandbox.approve", "service.sandbox.revoke",
-	"sshd.set", "sshkey.revoke", "system.ctl.rekey", "system.ctl.restart", "system.settings.set",
+	"setting.policy.clear", "setting.policy.set", "setting.system.set",
+	"sshd.set", "sshkey.revoke", "system.ctl.rekey", "system.ctl.restart",
 	"user.delete", "user.sudo.grant", "user.sudo.revoke",
 }
 
@@ -61,40 +62,61 @@ func TestConfirmTable(t *testing.T) {
 // TestReadOnlyWebOnly: the control plane enforces the read-only mode and
 // the confirmation tiers on web requests of signed-in accounts, for its
 // own operations and the daemon's it forwards alike; the CLI is bound by
-// neither.
+// neither. Personal writes (the caller's own settings and reading state)
+// need no confirmation and stay allowed in the read-only mode.
 func TestReadOnlyWebOnly(t *testing.T) {
 	w := New(t)
 	admin := ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}
-	call := func(op api.Op, confirm string) *api.Error {
+	call := func(op api.Op, params, confirm string) *api.Error {
 		var last api.Response
-		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte("{}"), Confirm: confirm}, func(r api.Response) bool {
+		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte(params), Confirm: confirm}, func(r api.Response) bool {
 			last = r
 			return true
 		})
 		return last.Error
 	}
+	const sysSet = `{"key":"cert.notice_days","value":30}`
+	const theme = `{"key":"ui.theme","value":"light"}`
 	// a forwarded daemon write needs its exported tier, a CTL write its own
-	if e := call(api.OpMonitorScan, ""); Code(e) != api.CodeInvalid {
+	if e := call(api.OpMonitorScan, "{}", ""); Code(e) != api.CodeInvalid {
 		t.Fatalf("forwarded web write without confirmation: %+v", e)
 	}
-	if e := call(api.OpMonitorScan, "click:"+string(api.OpMonitorScan)); e != nil {
+	if e := call(api.OpMonitorScan, "{}", "click:"+string(api.OpMonitorScan)); e != nil {
 		t.Fatalf("confirmed forwarded web write: %+v", e)
 	}
-	if e := call(api.OpNotifyReadAll, "click:"+string(api.OpNotifyReadAll)); e != nil {
+	if e := call(api.OpSettingSystemSet, sysSet, "click:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeInvalid {
+		t.Fatalf("web write with the wrong tier: %+v", e)
+	}
+	if e := call(api.OpSettingSystemSet, sysSet, "hold:"+string(api.OpSettingSystemSet)); e != nil {
 		t.Fatalf("confirmed web write: %+v", e)
 	}
-	w.CTL.Dispatcher.WebReadOnly = true
-	for _, op := range []api.Op{api.OpMonitorScan, api.OpNotifyReadAll} {
-		if e := call(op, "click:"+string(op)); Code(e) != api.CodeDenied {
-			t.Errorf("web write %s in read-only mode: %+v", op, e)
+	for _, p := range []struct {
+		op     api.Op
+		params string
+	}{{api.OpNotifyReadAll, "{}"}, {api.OpSettingSet, theme}} {
+		if e := call(p.op, p.params, ""); e != nil {
+			t.Fatalf("personal web write %s without confirmation: %+v", p.op, e)
 		}
 	}
-	if e := call(api.OpNotifyCount, ""); e != nil {
+	w.CTL.Dispatcher.WebReadOnly = true
+	if e := call(api.OpMonitorScan, "{}", "click:"+string(api.OpMonitorScan)); Code(e) != api.CodeDenied {
+		t.Errorf("forwarded web write in read-only mode: %+v", e)
+	}
+	if e := call(api.OpSettingSystemSet, sysSet, "hold:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeDenied {
+		t.Errorf("web write in read-only mode: %+v", e)
+	}
+	if e := call(api.OpNotifyReadAll, "{}", ""); e != nil {
+		t.Errorf("personal web write in read-only mode: %+v", e)
+	}
+	if e := call(api.OpSettingSet, theme, ""); e != nil {
+		t.Errorf("personal setting in read-only mode: %+v", e)
+	}
+	if e := call(api.OpNotifyCount, "{}", ""); e != nil {
 		t.Errorf("web read in read-only mode: %+v", e)
 	}
-	if e := call(api.OpGatewayStatus, ""); e != nil {
+	if e := call(api.OpGatewayStatus, "{}", ""); e != nil {
 		t.Errorf("forwarded web read in read-only mode: %+v", e)
 	}
 	w.Must("alice", api.OpMonitorScan, api.Empty{}, nil)
-	w.Must("alice", api.OpNotifyReadAll, api.Empty{}, nil)
+	w.Must("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("40")}, nil)
 }

@@ -3,6 +3,7 @@ package identity
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func (s *testSettings) Int(_ context.Context, k setting.Key) (int64, error) {
 	if v, ok := s.v[k]; ok {
 		return v, nil
 	}
-	return setting.Of(k).Default, nil
+	return setting.IntValue((&Module{}).Settings().Default(k)), nil
 }
 
 func (s *testSettings) set(k setting.Key, v int64) {
@@ -92,7 +93,7 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &hostfake.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
-		KeyGen: hostfake.SigningKeys{}, Settings: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
+		KeyGen: hostfake.SigningKeys{}, Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"user"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
@@ -335,9 +336,9 @@ func TestLockoutHotReload(t *testing.T) {
 	alice, _ := m.ResolveUID(ctx, 1000)
 	pw := "long enough password"
 	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
-	set := m.Settings.(*testSettings)
-	set.set(setting.LoginMaxFailures, 3)
-	set.set(setting.LoginLockSeconds, 60)
+	set := m.Values.(*testSettings)
+	set.set(LoginMaxFailures, 3)
+	set.set(LoginLockSeconds, 60)
 	for i := 0; i < 2; i++ {
 		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
 	}
@@ -362,9 +363,15 @@ func TestLockoutConfigurableBounds(t *testing.T) {
 	for _, c := range []struct {
 		k             setting.Key
 		def, min, max int64
-	}{{setting.LoginMaxFailures, 5, 3, 20}, {setting.LoginLockSeconds, 900, 60, 86400}} {
-		d := setting.Of(c.k)
-		if d.Default != c.def || d.Check(c.min) != nil || d.Check(c.max) != nil || d.Check(c.min-1) == nil || d.Check(c.max+1) == nil {
+	}{{LoginMaxFailures, 5, 3, 20}, {LoginLockSeconds, 900, 60, 86400}} {
+		var d setting.Desc
+		for _, it := range (&Module{}).Settings().Items {
+			if it.Key == c.k {
+				d = it
+			}
+		}
+		ok := func(v int64) bool { _, err := d.Check(fmt.Sprint(v)); return err == nil }
+		if setting.IntValue(d.Default) != c.def || !ok(c.min) || !ok(c.max) || ok(c.min-1) || ok(c.max+1) {
 			t.Errorf("%s: %+v", c.k, d)
 		}
 	}

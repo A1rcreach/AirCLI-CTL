@@ -1,0 +1,451 @@
+// Package setting is the configuration module: it joins the items every
+// module declares (module.Configurer) into the registry, serves the
+// catalog with its texts, keeps each account's user values, the system
+// values and the administrators' policies on user items, and shows the
+// System section's configured part (system.config.show). Consumers read a
+// system value through Int each time they need it, so a change is in force
+// at once.
+package setting
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+)
+
+// Repo is the module's view of a transaction.
+type Repo interface {
+	port.SettingRepo
+}
+
+// Daemon is the daemon's part of the System section (its own settings and
+// link generations), read over the link.
+type Daemon interface {
+	Settings(ctx context.Context) (api.DaemonSettingsResult, error)
+}
+
+// Module is the configuration use-case module.
+type Module struct {
+	Env   module.Env
+	Store port.UnitOfWork[Repo]
+	// CTL is the CTL service's configured settings (read from its
+	// configuration file at start).
+	CTL    api.CTLSettings
+	Daemon Daemon
+
+	reg     *ds.Registry
+	catalog api.SettingCatalogResult
+}
+
+// Name is the module name.
+func (m *Module) Name() string { return "setting" }
+
+// Load joins the modules' declarations into the registry and renders the
+// catalog; a declaration that fails the registry's checks stops the start.
+func (m *Module) Load(sets []ds.Set) error {
+	locales := i18n.Locales()
+	has := func(key string) bool {
+		for _, l := range locales {
+			if !i18n.For(l).Has(key) {
+				return false
+			}
+		}
+		return true
+	}
+	reg, err := ds.NewRegistry(has, sets...)
+	if err != nil {
+		return err
+	}
+	text := func(l, key string) string { s, _ := i18n.For(l).Lookup(key); return s }
+	cat := api.SettingCatalogResult{Items: []api.SettingItem{}, Categories: map[string]api.LocalizedNames{}}
+	for _, d := range reg.All() {
+		it := api.SettingItem{Key: string(d.Key), Scope: string(d.Scope), Kind: string(d.Kind), Default: json.RawMessage(d.Default),
+			Values: d.Values, MaxItems: d.MaxItems, Category: string(d.Category), Order: d.Order,
+			Security: d.Security, Lockable: d.Lockable, Floor: d.Floor, Public: d.Public, Text: map[string]api.SettingText{}}
+		if d.Kind == ds.Int {
+			it.Min, it.Max, it.Step = &d.Min, &d.Max, &d.Step
+		}
+		base := "setting." + string(d.Key)
+		for _, l := range locales {
+			t := api.SettingText{Title: text(l, base+".title"), Help: text(l, base+".help")}
+			if len(d.Values) > 0 {
+				t.Values = map[string]string{}
+				for _, v := range d.Values {
+					t.Values[v] = text(l, base+".v."+v)
+				}
+			}
+			it.Text[l] = t
+		}
+		cat.Items = append(cat.Items, it)
+		if _, ok := cat.Categories[string(d.Category)]; !ok {
+			names := api.LocalizedNames{}
+			for _, l := range locales {
+				names[l] = text(l, ds.CategoryText(d.Category))
+			}
+			cat.Categories[string(d.Category)] = names
+		}
+	}
+	cat.Digest = ds.Digest(struct {
+		Items      []api.SettingItem
+		Categories map[string]api.LocalizedNames
+	}{cat.Items, cat.Categories})
+	m.reg, m.catalog = reg, cat
+	return nil
+}
+
+// Ops is the module's operation table.
+func (m *Module) Ops() []module.OpDef {
+	own := func(_ context.Context, s module.Caller, p any) (policy.Resource, error) {
+		return policy.Resource{Kind: policy.Setting, Name: paramKey(p), Owner: s.User}, nil
+	}
+	sys := func(_ context.Context, _ module.Caller, p any) (policy.Resource, error) {
+		return policy.Resource{Kind: policy.Setting, Name: paramKey(p)}, nil
+	}
+	return []module.OpDef{
+		{Op: api.OpSettingCatalog, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
+		{Op: api.OpSettingShow, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.show},
+		{Op: api.OpSettingSet, Class: policy.Self, Effect: module.Personal, Resource: own, Handler: m.set},
+		{Op: api.OpSettingReset, Class: policy.Self, Effect: module.Personal, Resource: own, Handler: m.reset},
+		{Op: api.OpSettingSystemShow, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.systemShow},
+		// loosening a system value or a policy weakens a defence (a lockout,
+		// a confirmation hold): hold-confirmed
+		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.systemSet},
+		{Op: api.OpSettingPolicySet, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.policySet},
+		{Op: api.OpSettingPolicyClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: module.ConfirmHold, Resource: sys, Handler: m.policyClear},
+		{Op: api.OpSystemConfigShow, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
+	}
+}
+
+// paramKey is the item an operation names ("" for none, "*" for a reset
+// of every value).
+func paramKey(p any) string {
+	switch p := p.(type) {
+	case *api.SettingSetParams:
+		return p.Key
+	case *api.SettingPolicySetParams:
+		return p.Key
+	case *api.SettingKeyParams:
+		return p.Key
+	case *api.SettingResetParams:
+		if len(p.Keys) == 1 {
+			return p.Keys[0]
+		}
+		return "*"
+	}
+	return ""
+}
+
+// Int returns the current value of a system int item: the stored one, or
+// the default while nobody changed it. It reads the database every time.
+func (m *Module) Int(ctx context.Context, key ds.Key) (int64, error) {
+	d := m.reg.Of(key)
+	if d.Scope != ds.System || d.Kind != ds.Int {
+		panic("setting: " + string(key) + " is not a system int")
+	}
+	v := d.Default
+	err := m.Store.Read(ctx, func(r Repo) error {
+		rows, err := r.ListSystemSettings()
+		for _, s := range rows {
+			if s.Key == string(key) {
+				v = s.Value
+			}
+		}
+		return err
+	})
+	return ds.IntValue(v), err
+}
+
+func (m *Module) catalogOp(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingCatalogParams)
+	if p.Digest == m.catalog.Digest {
+		return api.SettingCatalogResult{Digest: m.catalog.Digest, Unchanged: true}, nil
+	}
+	return m.catalog, nil
+}
+
+// lookup finds an item of a scope.
+func (m *Module) lookup(key string, scope ds.Scope) (ds.Desc, error) {
+	d, ok := m.reg.Lookup(key)
+	if !ok {
+		return d, fault.New(fault.Invalid, "unknown setting %q (setting.catalog lists them)", key)
+	}
+	if d.Scope != scope {
+		return d, fault.New(fault.Invalid, "%s is a %s item, not a %s one", key, d.Scope, scope)
+	}
+	return d, nil
+}
+
+// state is what the reads of one caller see.
+type state struct {
+	values   map[string]string
+	revision int64
+	policies map[string]port.SettingPolicy
+	system   map[string]port.SystemSetting
+}
+
+func (m *Module) read(r Repo, account string) (state, error) {
+	st := state{values: map[string]string{}, policies: map[string]port.SettingPolicy{}, system: map[string]port.SystemSetting{}}
+	vs, rev, err := r.UserSettings(account)
+	if err != nil {
+		return st, err
+	}
+	st.revision = rev
+	for _, v := range vs {
+		st.values[v.Key] = v.Value
+	}
+	ps, err := r.ListSettingPolicies()
+	if err != nil {
+		return st, err
+	}
+	for _, p := range ps {
+		st.policies[p.Key] = p
+	}
+	ss, err := r.ListSystemSettings()
+	for _, s := range ss {
+		st.system[s.Key] = s
+	}
+	return st, err
+}
+
+func policyOf(p port.SettingPolicy, ok bool) *ds.Policy {
+	if !ok {
+		return nil
+	}
+	return &ds.Policy{Lock: p.Lock, Floor: p.Floor, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt}
+}
+
+// effective is every user item's value in force for the state's account.
+func (m *Module) effective(st state) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	for _, d := range m.reg.All() {
+		if d.Scope != ds.User {
+			continue
+		}
+		var v *string
+		if s, ok := st.values[string(d.Key)]; ok {
+			v = &s
+		}
+		p, ok := st.policies[string(d.Key)]
+		out[string(d.Key)] = json.RawMessage(ds.Effective(d, v, policyOf(p, ok)))
+	}
+	return out
+}
+
+func apiPolicy(p port.SettingPolicy) api.SettingPolicy {
+	out := api.SettingPolicy{Floor: p.Floor, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt}
+	if p.Lock != nil {
+		out.Lock = json.RawMessage(*p.Lock)
+	}
+	return out
+}
+
+func (m *Module) show(c *module.Call) (any, error) {
+	var st state
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		st, err = m.read(r, c.Caller.User)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	res := api.SettingShowResult{Account: c.Caller.User, CatalogDigest: m.catalog.Digest, Revision: st.revision,
+		Values: map[string]json.RawMessage{}, Policies: map[string]api.SettingPolicy{}, Effective: m.effective(st), SystemEffective: map[string]json.RawMessage{}}
+	for _, d := range m.reg.All() {
+		k := string(d.Key)
+		switch {
+		case d.Scope == ds.User:
+			if v, ok := st.values[k]; ok {
+				res.Values[k] = json.RawMessage(v)
+			}
+			if p, ok := st.policies[k]; ok {
+				res.Policies[k] = apiPolicy(p)
+			}
+		case d.Public:
+			v := d.Default
+			if s, ok := st.system[k]; ok {
+				v = s.Value
+			}
+			res.SystemEffective[k] = json.RawMessage(v)
+		}
+	}
+	return res, nil
+}
+
+// personal runs a change of the caller's own values and answers with the
+// new revision and the effective values.
+func (m *Module) personal(c *module.Call, change func(r Repo) error) (any, error) {
+	var res api.SettingWriteResult
+	err := m.Store.Write(c.Ctx, func(r Repo) error {
+		// first: a caller with no account (root on this host) is told so
+		if _, err := r.BumpSettingsRevision(c.Caller.User); err != nil {
+			if fault.KindOf(err) == fault.NotFound {
+				return fault.New(fault.Invalid, "%s has no account, so no personal settings", c.Caller.User)
+			}
+			return err
+		}
+		if err := change(r); err != nil {
+			return err
+		}
+		st, err := m.read(r, c.Caller.User)
+		res = api.SettingWriteResult{Revision: st.revision, Effective: m.effective(st)}
+		return err
+	})
+	return res, err
+}
+
+func (m *Module) set(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingSetParams)
+	d, err := m.lookup(p.Key, ds.User)
+	if err != nil {
+		return nil, err
+	}
+	v, err := d.Check(string(p.Value))
+	if err != nil {
+		return nil, err
+	}
+	return m.personal(c, func(r Repo) error {
+		ps, err := r.ListSettingPolicies()
+		if err != nil {
+			return err
+		}
+		for _, pol := range ps {
+			if pol.Key == p.Key {
+				if err := ds.Allowed(d, v, policyOf(pol, true)); err != nil {
+					return err
+				}
+			}
+		}
+		return r.PutUserSetting(c.Caller.User, port.UserSetting{Key: p.Key, Value: v, UpdatedAt: m.Env.Now().Unix()})
+	})
+}
+
+func (m *Module) reset(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingResetParams)
+	for _, k := range p.Keys {
+		if _, err := m.lookup(k, ds.User); err != nil {
+			return nil, err
+		}
+	}
+	return m.personal(c, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
+}
+
+func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) api.SystemSettingValue {
+	v := api.SystemSettingValue{Key: string(d.Key), Current: json.RawMessage(d.Default), Default: json.RawMessage(d.Default)}
+	if ok {
+		v.Current, v.UpdatedBy, v.UpdatedAt = json.RawMessage(s.Value), s.UpdatedBy, s.UpdatedAt
+	}
+	return v
+}
+
+func (m *Module) systemShow(c *module.Call) (any, error) {
+	rows := map[string]port.SystemSetting{}
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		ss, err := r.ListSystemSettings()
+		for _, s := range ss {
+			rows[s.Key] = s
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	res := api.SettingSystemShowResult{Items: []api.SystemSettingValue{}}
+	for _, d := range m.reg.All() {
+		if d.Scope == ds.System {
+			s, ok := rows[string(d.Key)]
+			res.Items = append(res.Items, m.systemValue(d, s, ok))
+		}
+	}
+	return res, nil
+}
+
+func (m *Module) systemSet(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingSetParams)
+	d, err := m.lookup(p.Key, ds.System)
+	if err != nil {
+		return nil, err
+	}
+	v, err := d.Check(string(p.Value))
+	if err != nil {
+		return nil, err
+	}
+	row := port.SystemSetting{Key: p.Key, Value: v, UpdatedBy: c.Caller.User, UpdatedAt: m.Env.Now().Unix()}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutSystemSetting(row) }); err != nil {
+		return nil, err
+	}
+	return m.systemValue(d, row, true), nil
+}
+
+func (m *Module) policySet(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingPolicySetParams)
+	d, err := m.lookup(p.Key, ds.User)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Lock) == 0 && p.Floor == nil {
+		return nil, fault.New(fault.Invalid, "%s: give a lock, a floor or both", p.Key)
+	}
+	row := port.SettingPolicy{Key: p.Key, UpdatedBy: c.Caller.User, UpdatedAt: m.Env.Now().Unix()}
+	if len(p.Lock) > 0 {
+		if !d.Lockable {
+			return nil, fault.New(fault.Invalid, "%s cannot be locked", p.Key)
+		}
+		v, err := d.Check(string(p.Lock))
+		if err != nil {
+			return nil, err
+		}
+		row.Lock = &v
+	}
+	if p.Floor != nil {
+		if !d.Floor {
+			return nil, fault.New(fault.Invalid, "%s cannot have a floor", p.Key)
+		}
+		if _, err := d.Check(strconv.FormatInt(*p.Floor, 10)); err != nil {
+			return nil, err
+		}
+		row.Floor = p.Floor
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutSettingPolicy(row) }); err != nil {
+		return nil, err
+	}
+	return api.SettingPolicyResult{Key: p.Key, SettingPolicy: apiPolicy(row)}, nil
+}
+
+func (m *Module) policyClear(c *module.Call) (any, error) {
+	p := c.Params.(*api.SettingKeyParams)
+	if _, err := m.lookup(p.Key, ds.User); err != nil {
+		return nil, err
+	}
+	var found bool
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		var err error
+		found, err = r.DeleteSettingPolicy(p.Key)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fault.New(fault.NotFound, "%s has no policy", p.Key)
+	}
+	return api.OpResult{Message: p.Key + ": policy cleared"}, nil
+}
+
+func (m *Module) configShow(c *module.Call) (any, error) {
+	d, err := m.Daemon.Settings(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	return api.SystemConfigResult{Daemon: d.Daemon, CTL: m.CTL, Links: d.Links}, nil
+}
+
+// Settings declares the interface items no other module owns (owner ui).
+func (m *Module) Settings() ds.Set {
+	return ds.Set{Owner: "ui", Items: uiItems}
+}

@@ -1,78 +1,217 @@
 package world
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
-	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// The System section: settings are admin only; a world without TCP links
-// lists none.
-func TestSystemSection(t *testing.T) {
+// The System section's configured part is admin only; a world without
+// TCP links lists none.
+func TestSystemConfig(t *testing.T) {
 	w := New(t)
-	var s api.SystemSettingsResult
-	if err := w.As("bob", api.OpSystemSettingsShow, api.Empty{}, &s); err == nil {
+	var s api.SystemConfigResult
+	if err := w.As("bob", api.OpSystemConfigShow, api.Empty{}, &s); err == nil {
 		t.Fatal("an account of the user role read the System section")
 	}
-	w.Must("alice", api.OpSystemSettingsShow, api.Empty{}, &s)
+	w.Must("alice", api.OpSystemConfigShow, api.Empty{}, &s)
 	if len(s.Links) != 0 {
 		t.Fatalf("links of a world without TCP links: %+v", s.Links)
 	}
 }
 
-func setting(t *testing.T, w *World, key string) api.SettingInfo {
+func systemValue(t *testing.T, w *World, key string) api.SystemSettingValue {
 	t.Helper()
-	var s api.SystemSettingsResult
-	w.Must("alice", api.OpSystemSettingsShow, api.Empty{}, &s)
-	for _, e := range s.Editable {
+	var s api.SettingSystemShowResult
+	w.Must("alice", api.OpSettingSystemShow, api.Empty{}, &s)
+	for _, e := range s.Items {
 		if e.Key == key {
 			return e
 		}
 	}
-	t.Fatalf("setting %s not listed: %+v", key, s.Editable)
-	return api.SettingInfo{}
+	t.Fatalf("system item %s not listed: %+v", key, s.Items)
+	return api.SystemSettingValue{}
 }
 
-// The run-time settings: listed with default and bounds, changed by an
-// admin only, validated, audited, in force at once.
-func TestRuntimeSettings(t *testing.T) {
+// The catalog: every item with texts in both locales; the digest the
+// caller holds gets unchanged and no items; any account may read it.
+func TestSettingCatalog(t *testing.T) {
 	w := New(t)
-	const key = "identity.oidc.rotation_grace_seconds"
-	e := setting(t, w, key)
-	if e.Current != 600 || e.Default != 600 || e.Min != 60 || e.Max != 86400 || e.UpdatedBy != "" {
-		t.Fatalf("initial setting %+v", e)
+	var c api.SettingCatalogResult
+	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)
+	if c.Unchanged || c.Digest == "" || len(c.Items) < 20 {
+		t.Fatalf("catalog: %d items, digest %q, unchanged %v", len(c.Items), c.Digest, c.Unchanged)
 	}
-	set := func(user string, v int64) error {
-		return w.As(user, api.OpSystemSettingsSet, api.SettingSetParams{Key: key, Value: v}, nil)
-	}
-	if err := set("bob", 120); err == nil || Code(err) != api.CodeDenied {
-		t.Fatalf("an account of the user role changed a setting: %v", err)
-	}
-	for _, bad := range []int64{59, 0, -1, 86401} {
-		if err := set("alice", bad); Code(err) != api.CodeInvalid {
-			t.Errorf("value %d: %v", bad, err)
+	keys := map[string]api.SettingItem{}
+	for _, it := range c.Items {
+		keys[it.Key] = it
+		for _, l := range []string{"en", "zh-CN"} {
+			tx := it.Text[l]
+			if tx.Title == "" || tx.Help == "" || len(tx.Values) != len(it.Values) {
+				t.Errorf("%s: texts in %s: %+v", it.Key, l, tx)
+			}
+		}
+		if _, ok := c.Categories[it.Category]; !ok {
+			t.Errorf("%s: category %s has no names", it.Key, it.Category)
 		}
 	}
-	if err := w.As("alice", api.OpSystemSettingsSet, api.SettingSetParams{Key: "no.such", Value: 5}, nil); Code(err) != api.CodeInvalid {
-		t.Errorf("unknown key: %v", err)
+	hold := keys["ui.confirm_hold_ms"]
+	if hold.Scope != "user" || hold.Kind != "int" || string(hold.Default) != "1200" || *hold.Min != 800 || *hold.Max != 3000 || *hold.Step != 100 ||
+		!hold.Security || !hold.Lockable || !hold.Floor {
+		t.Errorf("ui.confirm_hold_ms: %+v", hold)
 	}
-	if e := setting(t, w, key); e.Current != 600 {
+	if g := keys["identity.login.max_failures"]; g.Scope != "system" || g.Category != "security" || g.Public {
+		t.Errorf("identity.login.max_failures: %+v", g)
+	}
+	var again api.SettingCatalogResult
+	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{Digest: c.Digest}, &again)
+	if !again.Unchanged || again.Digest != c.Digest || again.Items != nil {
+		t.Fatalf("catalog with the current digest: %+v", again)
+	}
+}
+
+// User values: each account its own, validated, counted by the revision,
+// bound by the administrators' policies (a lock, a floor), reset to the
+// defaults; the effective values follow.
+func TestUserSettings(t *testing.T) {
+	w := New(t)
+	show := func(user string) api.SettingShowResult {
+		var s api.SettingShowResult
+		w.Must(user, api.OpSettingShow, api.Empty{}, &s)
+		return s
+	}
+	set := func(user, key, value string) (api.SettingWriteResult, error) {
+		var r api.SettingWriteResult
+		err := w.As(user, api.OpSettingSet, api.SettingSetParams{Key: key, Value: json.RawMessage(value)}, &r)
+		return r, err
+	}
+	s := show("bob")
+	if s.Account != "bob" || s.Revision != 0 || len(s.Values) != 0 || string(s.Effective["ui.theme"]) != `"dark"` || s.CatalogDigest == "" {
+		t.Fatalf("fresh show: %+v", s)
+	}
+	r, err := set("bob", "ui.theme", `"light"`)
+	if err != nil || r.Revision != 1 || string(r.Effective["ui.theme"]) != `"light"` {
+		t.Fatalf("set theme: %+v %v", r, err)
+	}
+	if string(show("alice").Effective["ui.theme"]) != `"dark"` {
+		t.Fatal("bob's value reached alice")
+	}
+	for _, bad := range [][2]string{{"ui.theme", `"pink"`}, {"ui.confirm_hold_ms", "850"}, {"ui.confirm_hold_ms", "5000"}, {"no.such", "1"},
+		{"identity.login.max_failures", "5"}, {"service.columns", `["name","name"]`}} {
+		if _, err := set("bob", bad[0], bad[1]); Code(err) != api.CodeInvalid {
+			t.Errorf("set %s %s: %v", bad[0], bad[1], err)
+		}
+	}
+	if _, err := set("bob", "ui.confirm_hold_ms", "900"); err != nil {
+		t.Fatal(err)
+	}
+	// a floor raises what is in force and refuses values below it; only
+	// an administrator sets one, only on an item that allows it
+	floor := int64(1500)
+	if err := w.As("bob", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob set a policy: %v", err)
+	}
+	if err := w.As("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.theme", Floor: &floor}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("floor on an enum: %v", err)
+	}
+	if err := w.As("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.theme", Lock: json.RawMessage(`"light"`)}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("lock on an item that is not lockable: %v", err)
+	}
+	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.confirm_hold_ms", Floor: &floor}, nil)
+	s = show("bob")
+	if string(s.Effective["ui.confirm_hold_ms"]) != "1500" || string(s.Values["ui.confirm_hold_ms"]) != "900" || *s.Policies["ui.confirm_hold_ms"].Floor != 1500 || s.Policies["ui.confirm_hold_ms"].UpdatedBy != "alice" {
+		t.Fatalf("under a floor: %+v", s)
+	}
+	if _, err := set("bob", "ui.confirm_hold_ms", "1000"); Code(err) != api.CodeDenied {
+		t.Fatalf("a value below the floor: %v", err)
+	}
+	if _, err := set("bob", "ui.confirm_hold_ms", "2000"); err != nil {
+		t.Fatal(err)
+	}
+	// a lock wins over every value
+	w.Must("alice", api.OpSettingPolicySet, api.SettingPolicySetParams{Key: "ui.time_zone", Lock: json.RawMessage(`"UTC"`)}, nil)
+	if _, err := set("bob", "ui.time_zone", `"local"`); Code(err) != api.CodeDenied {
+		t.Fatalf("a locked item: %v", err)
+	}
+	if string(show("bob").Effective["ui.time_zone"]) != `"UTC"` {
+		t.Fatal("lock not in force")
+	}
+	w.Must("alice", api.OpSettingPolicyClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil)
+	if err := w.As("alice", api.OpSettingPolicyClear, api.SettingKeyParams{Key: "ui.time_zone"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("clearing no policy: %v", err)
+	}
+	// reset: one key, then all
+	var rr api.SettingWriteResult
+	w.Must("bob", api.OpSettingReset, api.SettingResetParams{Keys: []string{"ui.theme"}}, &rr)
+	if string(rr.Effective["ui.theme"]) != `"dark"` || string(rr.Effective["ui.confirm_hold_ms"]) != "2000" {
+		t.Fatalf("reset one: %+v", rr)
+	}
+	w.Must("bob", api.OpSettingReset, api.SettingResetParams{}, &rr)
+	s = show("bob")
+	if len(s.Values) != 0 || string(s.Effective["ui.confirm_hold_ms"]) != "1500" || s.Revision != rr.Revision || s.Revision != 5 {
+		t.Fatalf("after reset all: %+v", s)
+	}
+	// root on this host has no account, so no personal values
+	if _, err := set("root", "ui.theme", `"light"`); Code(err) != api.CodeInvalid {
+		t.Errorf("root's own value: %v", err)
+	}
+	// an account's values go with it
+	if _, err := set("bob", "ui.theme", `"light"`); err != nil {
+		t.Fatal(err)
+	}
+	w.Must("alice", api.OpIdentityAccountDelete, api.NameParams{Name: "bob"}, nil)
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
+		vs, _, err := tx.UserSettings("bob")
+		if len(vs) != 0 {
+			t.Errorf("bob's values outlived him: %+v", vs)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// System values: changed by an admin only, validated, audited, in force
+// at once.
+func TestSystemSettings(t *testing.T) {
+	w := New(t)
+	const key = "identity.oidc.rotation_grace_seconds"
+	e := systemValue(t, w, key)
+	if string(e.Current) != "600" || string(e.Default) != "600" || e.UpdatedBy != "" {
+		t.Fatalf("initial value %+v", e)
+	}
+	set := func(user string, v string) error {
+		return w.As(user, api.OpSettingSystemSet, api.SettingSetParams{Key: key, Value: json.RawMessage(v)}, nil)
+	}
+	if err := set("bob", "120"); err == nil || Code(err) != api.CodeDenied {
+		t.Fatalf("an account of the user role changed a system value: %v", err)
+	}
+	for _, bad := range []string{"59", "0", "-1", "86401", `"600"`, "true"} {
+		if err := set("alice", bad); Code(err) != api.CodeInvalid {
+			t.Errorf("value %s: %v", bad, err)
+		}
+	}
+	if err := w.As("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: "ui.theme", Value: json.RawMessage(`"light"`)}, nil); Code(err) != api.CodeInvalid {
+		t.Errorf("a user item as a system one: %v", err)
+	}
+	if e := systemValue(t, w, key); string(e.Current) != "600" {
 		t.Fatalf("a refused change was stored: %+v", e)
 	}
-	// the bounds themselves are allowed
-	for _, ok := range []int64{60, 86400} {
+	for _, ok := range []string{"60", "86400"} {
 		if err := set("alice", ok); err != nil {
-			t.Errorf("value %d: %v", ok, err)
+			t.Errorf("value %s: %v", ok, err)
 		}
 	}
 	// in force at once: the retire time a rotation lists follows the
-	// setting, with no restart (the world runs on the system clock, so a
+	// value, with no restart (the world runs on the system clock, so a
 	// second or two of drift is allowed)
 	var rotated api.OIDCKeyInfo
-	for range 2 { // the first makes the key (the world's daemon makes keys on first use), the second rotates it out
+	for range 2 { // the first makes the key, the second rotates it out
 		w.Must("alice", api.OpIdentityOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: "ES256"}, &rotated)
 	}
 	retireAt := func() int64 {
@@ -86,26 +225,25 @@ func TestRuntimeSettings(t *testing.T) {
 		t.Fatalf("no rotated-out key: %+v", ks)
 		return 0
 	}
-	if err := set("alice", 300); err != nil {
+	if err := set("alice", "300"); err != nil {
 		t.Fatal(err)
 	}
 	if got := retireAt(); got < 297 || got > 300 {
 		t.Errorf("rotated-out key retires in %ds, want 300", got)
 	}
-	if err := set("alice", 1200); err != nil {
+	if err := set("alice", "1200"); err != nil {
 		t.Fatal(err)
 	}
 	if got := retireAt(); got < 1197 || got > 1200 {
 		t.Errorf("rotated-out key retires in %ds after lengthening, want 1200", got)
 	}
-	if e := setting(t, w, key); e.Current != 1200 || e.UpdatedBy != "alice" || e.UpdatedAt == 0 {
-		t.Fatalf("setting after change %+v", e)
+	if e := systemValue(t, w, key); string(e.Current) != "1200" || e.UpdatedBy != "alice" || e.UpdatedAt == 0 {
+		t.Fatalf("value after change %+v", e)
 	}
 	// every change is in the audit, the refused ones as refusals
-	// (the control plane's audit: settings are its own)
 	var okCount, denied int
 	for _, r := range w.CTLAudit() {
-		if r.Op == string(api.OpSystemSettingsSet) {
+		if r.Op == string(api.OpSettingSystemSet) {
 			switch {
 			case r.Phase == ctlaudit.Intent && r.Decision == "deny":
 				denied++

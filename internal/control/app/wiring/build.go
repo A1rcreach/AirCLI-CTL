@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
@@ -31,7 +32,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/secret"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/service"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/settings"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -40,7 +41,7 @@ import (
 // Daemon is everything the control plane asks the daemon over the link.
 type Daemon interface {
 	dispatch.Daemon
-	settings.Daemon
+	setting.Daemon
 	feed.Source
 	policy.Classes
 	machine.Link
@@ -168,11 +169,10 @@ func Build(d Deps) (*App, error) {
 	challenges := &cert.Challenges{}
 	cls := &classes{daemon: d.Daemon}
 	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: cls}
-	set := &settings.Module{Env: env, Store: View(d.Store, func(tx port.Tx) settings.Repo { return tx }),
-		Configured: api.SystemSettingsResult{CTL: d.CTL}, Daemon: d.Daemon}
+	set := &setting.Module{Env: env, Store: View(d.Store, func(tx port.Tx) setting.Repo { return tx }), CTL: d.CTL, Daemon: d.Daemon}
 	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
 	id := &identity.Module{Env: env, Store: View(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Settings: set,
+		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Values: set,
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	pol.Notifier = note
@@ -180,6 +180,7 @@ func Build(d Deps) (*App, error) {
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
+	pol.Events = evlog
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly}
 	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
@@ -189,10 +190,10 @@ func Build(d Deps) (*App, error) {
 	accts := &account.Module{Env: env, Store: View(d.Store, func(tx port.Tx) account.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Unbind: id, Keys: keys}
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Requests: disp,
-		Notifier: note, Events: evlog, Settings: set, Log: d.Log}
+		Notifier: note, Events: evlog, Values: set, Log: d.Log}
 	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
-		Notifier: note, Settings: set, Requests: disp, Log: d.Log}
+		Notifier: note, Values: set, Requests: disp, Log: d.Log}
 	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
@@ -205,6 +206,9 @@ func Build(d Deps) (*App, error) {
 	if err := complete(ops); err != nil {
 		return nil, err
 	}
+	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, &audit.Module{Log: log}, rec, gw, mon, certs)); err != nil {
+		return nil, err
+	}
 	disp.Ops = ops
 	cls.ops = ops
 	disp.Services = svcs
@@ -212,6 +216,18 @@ func Build(d Deps) (*App, error) {
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log}, nil
+}
+
+// configured collects the configuration items of the modules that
+// declare some (module.Configurer).
+func configured(mods ...module.Module) []ds.Set {
+	var out []ds.Set
+	for _, m := range mods {
+		if c, ok := m.(module.Configurer); ok {
+			out = append(out, c.Settings())
+		}
+	}
+	return out
 }
 
 // complete checks the control plane defines exactly the operations it

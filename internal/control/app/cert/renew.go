@@ -46,10 +46,10 @@ func RenewID(c dcert.Cert) string {
 // and past a failure's backoff) and tells the administrators, once per
 // expiry date, of every certificate expiring within cert.notice_days.
 func (m *Module) Scan(ctx context.Context) {
-	days, err := m.Settings.Int(ctx, setting.CertNoticeDays)
+	days, err := m.Values.Int(ctx, NoticeDays)
 	if err != nil {
 		m.log().Warn("certificate scan: setting unreadable, using the default", "err", err)
-		days = setting.Of(setting.CertNoticeDays).Default
+		days = setting.IntValue(m.Settings().Default(NoticeDays))
 	}
 	var certs []dcert.Cert
 	if err := m.Store.Read(ctx, func(r Repo) error {

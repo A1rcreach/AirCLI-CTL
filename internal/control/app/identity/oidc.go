@@ -70,7 +70,7 @@ func (m *Module) oidcDiscovery(*module.Call) (any, error) {
 	return oidc.Describe(m.OIDC.Issuer, endpoints), nil
 }
 
-// SettingReader reads a run-time setting (app/settings); every
+// SettingReader reads a run-time setting (app/setting); every
 // question reads the current value, so a change is in force at once.
 type SettingReader interface {
 	Int(ctx context.Context, key setting.Key) (int64, error)
@@ -78,7 +78,7 @@ type SettingReader interface {
 
 // keyGrace is how long a rotated-out key keeps verifying, as of now.
 func (m *Module) keyGrace(ctx context.Context) (int64, error) {
-	return m.Settings.Int(ctx, setting.OIDCRotationGrace)
+	return m.Values.Int(ctx, OIDCRotationGrace)
 }
 
 // live reports whether a key verifies at now: the current key of its

@@ -2,6 +2,13 @@ package api
 
 import "regexp"
 
+// Link names the TCP links the daemon's link CA keeps a certificate for:
+// the CTL service's (web.link) and the remote CLI entry's (remote_cli).
+const (
+	LinkCTL    = "ctl"
+	LinkRemote = "remote"
+)
+
 // Link CA certificates (the daemon's link CA, app/linkca): the CTL
 // link's client certificate (link ctl), the remote CLI entry's server
 // certificate (link remote) and the remote CLI certificates (link

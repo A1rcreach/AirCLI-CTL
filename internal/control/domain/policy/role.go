@@ -185,3 +185,23 @@ func checkOp(classes map[string]Class, op string, selector bool) error {
 	}
 	return nil
 }
+
+// The states of the notice that user's factory template changed.
+const (
+	FactoryPending   = "pending"   // announced, nobody decided yet
+	FactoryDismissed = "dismissed" // an administrator ignored this template
+	FactoryAdopted   = "adopted"   // user was reset to this template
+)
+
+// FactoryNotice is the notice that user's factory template changed: the
+// new template's digest, the version in effect when it was noticed, the
+// ops a reset adds and drops, and the decision on it.
+type FactoryNotice struct {
+	Digest    string
+	Version   int64
+	Added     []string
+	Dropped   []string
+	State     string
+	DecidedBy string
+	DecidedAt int64
+}

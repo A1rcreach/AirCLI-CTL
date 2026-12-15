@@ -272,7 +272,7 @@ CTL 服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段�
 airctl 不做迁移。升级前手工处理旧的网关安装：
 - 停用并删除旧网关 unit（`systemctl disable --now airctl-gateway.service`，删掉 `/etc/systemd/system/airctl-gateway.service` 与 `airctl-gateway.service.d/`，`systemctl daemon-reload`），删掉旧的启动配置文件（守护进程配置原 `gateway.config` 指向的文件）。
 - 守护进程配置：删掉整个 `gateway` 段；`placement` 段只留 `root`，改到 CTL 服务运行目录下（`/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`）；`web` 段加 `gateway_listen {"http":"0.0.0.0:80","https":"0.0.0.0:443"}`。
-- CTL 服务配置：`gateway` 段改为 `{"program":"/usr/bin/caddy"}`（可选 `dir`，默认 `/run/airctl-ctl/gateway`），删掉 `admin_socket`、`tls_addr`；`listen` 删掉 `group`（控制台套接字 0600）。CTL unit 需要 `RuntimeDirectory=airctl-ctl`。
+- CTL 服务配置：`gateway` 段改为 `{"program":"/usr/bin/caddy"}`（可选 `dir`，默认 `/run/airctl-ctl/gateway`；可选 `grace_seconds`，升级时旧的一代收尾的秒数，1–300，默认 30），删掉 `admin_socket`、`tls_addr`；`listen` 删掉 `group`（控制台套接字 0600）。CTL unit 需要 `RuntimeDirectory=airctl-ctl`。
 - 网关程序从 `/` 起的每一级目录和程序本身都必须 root 所有、组和其他人不可写，否则 CTL 服务拒绝启动；内核没有 Landlock 时网关不会启动（`airctl gateway status` 显示原因）。
 - 旧的网关账号（如 `caddy`）与网关组（如 `airctl-gateway`）不再使用，CTL 服务账号不再需要入组，可以手工删掉。
 - 执行 `airctl admin install`（写 `airctl-http.socket`、`airctl-https.socket` 与 CTL unit 的 drop-in `airctl-gateway.conf`），再重启 CTL 服务，最后 `airctl gateway apply --yes`。

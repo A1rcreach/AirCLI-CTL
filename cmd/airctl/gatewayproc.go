@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/procsup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/activation"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/sandbox"
@@ -24,11 +27,22 @@ type gatewayProcess struct {
 	sandbox sandbox.Landlock
 }
 
-// newGatewayProcess is the supervisor of rt's program (its Observer is
-// set once the gateway module exists).
+// newGatewayProcess is the supervisor of rt's program (its Observer and
+// Gate are set once the gateway module exists: attach). It watches the
+// program's file for an upgrade; a generation that was handed over gets
+// its grace period, then a few seconds more before it is killed.
 func newGatewayProcess(rt *caddy.Runtime, sb sandbox.Landlock) *gatewayProcess {
 	sup := &procsup.Supervisor{
+		Watch: rt.Program,
+		Grace: rt.Grace + 5*time.Second,
+		Drain: func(ctx context.Context, _ uint64, meta any) error {
+			return rt.Drain(ctx, meta.(port.GatewayGeneration))
+		},
 		Command: func(gen uint64) (procsup.Child, error) {
+			// every generation: the file may have been replaced since
+			if err := trusted(rt.Program); err != nil {
+				return procsup.Child{}, err
+			}
 			c, err := rt.Command(gen)
 			if err != nil {
 				return procsup.Child{}, err
@@ -41,6 +55,15 @@ func newGatewayProcess(rt *caddy.Runtime, sb sandbox.Landlock) *gatewayProcess {
 		Stderr: os.Stderr,
 	}
 	return &gatewayProcess{sup: sup, sandbox: sb}
+}
+
+// attach makes the gateway module the supervisor's observer and the gate
+// of every handover.
+func (g *gatewayProcess) attach(m *gateway.Module) {
+	g.sup.Observer = m
+	g.sup.Gate = func(ctx context.Context, _ uint64, meta any, commit func()) error {
+		return m.Gate(ctx, meta.(port.GatewayGeneration), commit)
+	}
 }
 
 func (g *gatewayProcess) Current() (port.GatewayGeneration, bool) {
@@ -82,18 +105,14 @@ func openGateway(cfg ctlserver.Config, daemon *ctlserver.Daemon) (*gatewayChild,
 	if g == nil {
 		return nil, nil
 	}
-	lstat := func(p string) (trustpath.PathEntry, error) {
-		e, err := fsx.Lstat(p)
-		return trustpath.PathEntry(e), err
-	}
-	if err := trustpath.Check(g.Program, lstat); err != nil {
-		return nil, fmt.Errorf("gateway.program: %w", err)
+	if err := trusted(g.Program); err != nil {
+		return nil, err
 	}
 	socks, err := activation.Sockets()
 	if err != nil {
 		return nil, err
 	}
-	rt := &caddy.Runtime{Program: g.Program, Dir: g.GatewayDir()}
+	rt := &caddy.Runtime{Program: g.Program, Dir: g.GatewayDir(), Grace: g.Grace()}
 	for _, s := range socks {
 		switch s.Name {
 		case "http":
@@ -118,4 +137,17 @@ func openGateway(cfg ctlserver.Config, daemon *ctlserver.Daemon) (*gatewayChild,
 	sb := sandbox.Landlock{Self: "/proc/self/exe", Parent: os.Getpid()}
 	rt.Sandbox = sb
 	return &gatewayChild{runtime: rt, process: newGatewayProcess(rt, sb)}, nil
+}
+
+// trusted holds the gateway program to the trust rule (trustpath.Check):
+// its whole chain is root's.
+func trusted(program string) error {
+	lstat := func(p string) (trustpath.PathEntry, error) {
+		e, err := fsx.Lstat(p)
+		return trustpath.PathEntry(e), err
+	}
+	if err := trustpath.Check(program, lstat); err != nil {
+		return fault.New(fault.Unsafe, "gateway.program: %v", err)
+	}
+	return nil
 }

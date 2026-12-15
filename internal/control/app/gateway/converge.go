@@ -39,6 +39,13 @@ func (e loadError) Unwrap() error { return e.error }
 func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites []dgw.Site) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// a handover may have made another generation current while this
+	// waited (Gate commits under the same lock)
+	if m.Process != nil {
+		if cur, ok := m.Process.Current(); ok {
+			g = cur
+		}
+	}
 	h, err := m.Machine.Host(ctx)
 	if err != nil {
 		return err

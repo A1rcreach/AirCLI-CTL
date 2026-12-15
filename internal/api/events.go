@@ -124,6 +124,12 @@ const (
 	EventGatewayProcessStarted = "gateway.process_started"
 	EventGatewayProcessExited  = "gateway.process_exited"
 	EventGatewayProcessFailed  = "gateway.process_failed"
+	// the gateway program's file was replaced and a new generation took
+	// over without a gap (data "<old>-><new>"; the old one drains), or
+	// did not (data the failure's kind; the old one keeps serving, the
+	// administrators are notified)
+	EventGatewayUpgraded      = "gateway.upgraded"
+	EventGatewayUpgradeFailed = "gateway.upgrade_failed"
 )
 
 // The outcomes of a receipt-first restart (app/module SelfRestart) of the

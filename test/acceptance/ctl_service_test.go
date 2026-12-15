@@ -36,8 +36,9 @@ const (
 func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
-		"listen":  map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
-		"gateway": map[string]any{"program": gwProgram},
+		"listen": map[string]any{"mode": "tcp", "addr": ctlHTTPAddr},
+		// a generation handed over drains for up to a minute (G-UPGRADE)
+		"gateway": map[string]any{"program": gwProgram, "grace_seconds": 60},
 		// the CTL service reaches the daemon on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The daemon still
 		// serves the mutual TLS link (the link tests dial it directly).

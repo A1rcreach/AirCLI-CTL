@@ -64,14 +64,28 @@ type Config struct {
 // GatewayConfig is the gateway section: Program is the gateway program
 // (its whole chain root's: trustpath.Check), Dir the directory of its
 // generations (default DefaultGatewayDir, under this service's runtime
-// directory; emptied at start).
+// directory; emptied at start), GraceSeconds how long a generation that
+// was handed over (the program's file replaced) finishes its open
+// connections (1-300, default DefaultGatewayGrace).
 type GatewayConfig struct {
-	Program string `json:"program"`
-	Dir     string `json:"dir,omitempty"`
+	Program      string `json:"program"`
+	Dir          string `json:"dir,omitempty"`
+	GraceSeconds int    `json:"grace_seconds,omitempty"`
 }
 
-// DefaultGatewayDir is gateway.dir's default.
-const DefaultGatewayDir = "/run/airctl-ctl/gateway"
+// Gateway defaults.
+const (
+	DefaultGatewayDir   = "/run/airctl-ctl/gateway"
+	DefaultGatewayGrace = 30 * time.Second
+)
+
+// Grace is the grace period in force.
+func (g GatewayConfig) Grace() time.Duration {
+	if g.GraceSeconds == 0 {
+		return DefaultGatewayGrace
+	}
+	return time.Duration(g.GraceSeconds) * time.Second
+}
 
 // GatewayDir is the generations' directory in force.
 func (g GatewayConfig) GatewayDir() string {
@@ -196,6 +210,9 @@ func (c Config) Validate() error {
 		}
 		if g.Dir != "" && (!absPath(g.Dir) || strings.ContainsAny(g.Dir, " \t\n|\"'{}")) {
 			bad("gateway.dir", "want an absolute clean path without blanks, quotes, braces or |")
+		}
+		if g.GraceSeconds < 0 || g.GraceSeconds > 300 {
+			bad("gateway.grace_seconds", "want 1 to 300 (absent: 30)")
 		}
 	}
 	if len(c.AllowedHosts) == 0 {

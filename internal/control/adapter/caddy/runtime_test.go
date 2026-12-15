@@ -65,7 +65,7 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "admin.sock")
 	ls := loopbacks(t)
-	admin, err := fakecaddy.Serve(sock, head(sock), fakecaddy.Options{Listener: func(fd int) (net.Listener, error) {
+	admin, err := fakecaddy.Serve(sock, (&Runtime{}).head(sock), fakecaddy.Options{Listener: func(fd int) (net.Listener, error) {
 		if l := ls[fd]; l != nil {
 			return l, nil
 		}
@@ -77,8 +77,8 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	defer admin.Close()
 	g := port.GatewayGeneration{Number: 1, Admin: sock, Verify: ls[FDVerify].Addr().String()}
 	r := &Runtime{Attempts: 2, Pause: 10 * time.Millisecond}
-	if !strings.Contains(head(sock), "admin unix/"+sock+"|0600") || fakecaddy.AdminSocket(head(sock)) != sock {
-		t.Fatalf("startup:\n%s", head(sock))
+	if !strings.Contains((&Runtime{}).head(sock), "admin unix/"+sock+"|0600") || fakecaddy.AdminSocket((&Runtime{}).head(sock)) != sock {
+		t.Fatalf("startup:\n%s", (&Runtime{}).head(sock))
 	}
 	ctx := context.Background()
 	if err := r.Ready(ctx, g); err != nil {

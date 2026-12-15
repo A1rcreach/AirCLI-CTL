@@ -6,6 +6,14 @@
 // the readiness probe and the observer are the caller's. The child is in
 // its own process group, gets SIGKILL when the CTL service dies
 // (Pdeathsig) and is stopped by its exact process group only.
+//
+// When the executable it watches (Watch) is replaced, the supervisor
+// hands over without a gap: it starts the next generation beside the
+// running one, which keeps serving, lets the caller load and check it
+// (Gate), makes it current, and asks the old one to stop gracefully
+// (Drain), killing it after Grace. A replacement counts once two checks
+// in a row see the same new file (not one being written); a handover that
+// failed is not tried again until the file changes again.
 package procsup
 
 import (
@@ -42,6 +50,12 @@ type Observer interface {
 	// Failed: generation gen could not be started or did not become
 	// ready (it was stopped); retry is the wait before the next start.
 	Failed(gen uint64, err error, retry time.Duration)
+	// Upgraded: generation gen (process pid) took over from old after
+	// Watch was replaced; old is draining.
+	Upgraded(old, gen uint64, pid int)
+	// UpgradeFailed: generation gen did not take over (it was stopped);
+	// old keeps running.
+	UpgradeFailed(old, gen uint64, err error)
 }
 
 // Phases of the supervisor.
@@ -69,7 +83,10 @@ const (
 	DefaultMaxBackoff   = 5 * time.Minute
 	DefaultStable       = time.Minute
 	DefaultReadyTimeout = 15 * time.Second
+	DefaultPoll         = 10 * time.Second
+	DefaultGrace        = 35 * time.Second
 	readyPause          = 100 * time.Millisecond
+	drainTimeout        = 5 * time.Second
 )
 
 // Supervisor runs one child.
@@ -84,13 +101,26 @@ type Supervisor struct {
 	Clock clock.Clock
 	// Stderr receives the child's stderr (nil: this process's).
 	Stderr io.Writer
+	// Watch is the executable whose replacement starts a handover ("":
+	// none), checked every Poll.
+	Watch string
+	// Gate makes the new generation of a handover the one in service: the
+	// caller loads and checks it, then calls commit while nothing else
+	// uses the current generation; an error stops the new generation and
+	// the old one stays (nil: commit at once).
+	Gate func(ctx context.Context, gen uint64, meta any, commit func()) error
+	// Drain asks a generation that was handed over to stop gracefully
+	// (nil: it is stopped); after Grace it is killed.
+	Drain func(ctx context.Context, gen uint64, meta any) error
 	// Timing (0: the defaults).
-	MinBackoff, MaxBackoff, Stable, ReadyTimeout time.Duration
+	MinBackoff, MaxBackoff, Stable, ReadyTimeout, Poll, Grace time.Duration
 
 	mu      sync.Mutex
 	st      Status
 	meta    any
 	running bool
+	last    uint64         // the last generation number given out
+	retired sync.WaitGroup // generations draining after a handover
 }
 
 // now is the supervisor's clock (nil: the system's).
@@ -134,12 +164,21 @@ func (s *Supervisor) set(f func(st *Status)) {
 	s.mu.Unlock()
 }
 
-// Run supervises until ctx ends; the running child is then stopped.
+// next is the next generation number.
+func (s *Supervisor) next() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last++
+	return s.last
+}
+
+// Run supervises until ctx ends; the running child (and any draining
+// one) is then stopped.
 func (s *Supervisor) Run(ctx context.Context) {
-	var gen uint64
+	defer s.retired.Wait()
 	var backoff time.Duration
 	for ctx.Err() == nil {
-		gen++
+		gen := s.next()
 		started := s.now()
 		s.set(func(st *Status) {
 			if gen > 1 {
@@ -147,6 +186,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 			}
 			st.Phase, st.Generation, st.PID, st.StartedAt, st.RetryAt = PhaseStarting, gen, 0, started, time.Time{}
 		})
+		at := s.stat()
 		p, child, err := s.start(ctx, gen)
 		if err == nil {
 			s.mu.Lock()
@@ -154,11 +194,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 			s.st.Phase, s.st.PID = PhaseRunning, p.PID()
 			s.mu.Unlock()
 			s.Observer.Started(gen, p.PID())
-			select {
-			case <-p.Done():
-			case <-ctx.Done():
-				p.Stop()
-			}
+			p, child, gen = s.serve(ctx, p, child, gen, at)
 			status := exitStatus(p.Wait())
 			s.mu.Lock()
 			s.running, s.meta = false, nil
@@ -188,6 +224,136 @@ func (s *Supervisor) Run(ctx context.Context) {
 		}
 	}
 	s.set(func(st *Status) { st.Phase, st.PID, st.RetryAt = PhaseStopped, 0, time.Time{} })
+}
+
+// serve waits until the running generation ends (or ctx does: it is
+// then stopped), handing it over to a new generation whenever Watch is
+// replaced; it returns the generation that ended.
+func (s *Supervisor) serve(ctx context.Context, p *execx.Process, c Child, gen uint64, at os.FileInfo) (*execx.Process, Child, uint64) {
+	var tick <-chan time.Time
+	if s.Watch != "" {
+		t := time.NewTicker(or(s.Poll, DefaultPoll))
+		defer t.Stop()
+		tick = t.C
+	}
+	var seen, failed os.FileInfo
+	for {
+		select {
+		case <-p.Done():
+			return p, c, gen
+		case <-ctx.Done():
+			p.Stop()
+			return p, c, gen
+		case <-tick:
+		}
+		cur := s.stat()
+		if cur == nil || same(cur, at) || same(cur, failed) {
+			seen = nil
+			continue
+		}
+		if !same(cur, seen) {
+			seen = cur // seen once: maybe still being written
+			continue
+		}
+		seen = nil
+		np, nc, ngen, err := s.handover(ctx, p, c, gen)
+		if err != nil {
+			failed = cur
+			continue
+		}
+		p, c, gen, at = np, nc, ngen, cur
+	}
+}
+
+// handover starts the next generation beside old, gates it, makes it
+// current and retires old; on failure the new one is stopped and old
+// stays.
+func (s *Supervisor) handover(ctx context.Context, old *execx.Process, oc Child, ogen uint64) (*execx.Process, Child, uint64, error) {
+	gen := s.next()
+	p, c, err := s.start(ctx, gen)
+	if err != nil {
+		s.Observer.UpgradeFailed(ogen, gen, err)
+		return nil, Child{}, 0, err
+	}
+	committed := false
+	commit := func() {
+		if committed {
+			return
+		}
+		committed = true
+		s.mu.Lock()
+		s.meta = c.Meta
+		s.st.Generation, s.st.PID, s.st.StartedAt = gen, p.PID(), s.now()
+		s.mu.Unlock()
+	}
+	if s.Gate != nil {
+		err = s.Gate(ctx, gen, c.Meta, commit)
+	}
+	if err != nil && !committed {
+		p.Stop()
+		release(c)
+		err = fmt.Errorf("generation %d (pid %d): %w", gen, p.PID(), err)
+		s.Observer.UpgradeFailed(ogen, gen, err)
+		return nil, Child{}, 0, err
+	}
+	commit()
+	s.Observer.Upgraded(ogen, gen, p.PID())
+	s.retired.Add(1)
+	go s.retire(ctx, old, oc, ogen)
+	return p, c, gen, nil
+}
+
+// retire drains a generation that was handed over: Drain, then up to
+// Grace for it to end, then its process group is killed; it is released
+// once it ended.
+func (s *Supervisor) retire(ctx context.Context, p *execx.Process, c Child, gen uint64) {
+	defer s.retired.Done()
+	drained := false
+	if s.Drain != nil {
+		dctx, cancel := context.WithTimeout(ctx, drainTimeout)
+		drained = s.Drain(dctx, gen, c.Meta) == nil
+		cancel()
+	}
+	if drained {
+		t := time.NewTimer(or(s.Grace, DefaultGrace))
+		select {
+		case <-p.Done():
+		case <-t.C:
+		case <-ctx.Done():
+		}
+		t.Stop()
+	}
+	stop(p)
+	release(c)
+}
+
+// stop kills p's process group unless p already ended (its group may be
+// gone and its number reused), then waits for it.
+func stop(p *execx.Process) {
+	select {
+	case <-p.Done():
+	default:
+		p.Stop()
+	}
+	_ = p.Wait()
+}
+
+// stat is what Watch is now (nil: none, or unreadable).
+func (s *Supervisor) stat() os.FileInfo {
+	if s.Watch == "" {
+		return nil
+	}
+	fi, err := os.Stat(s.Watch)
+	if err != nil {
+		return nil
+	}
+	return fi
+}
+
+// same reports whether a and b are the same file with the same size and
+// modification time (nil is never the same).
+func same(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // start starts generation gen and waits until it is ready; a failure

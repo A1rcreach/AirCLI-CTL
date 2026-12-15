@@ -47,8 +47,11 @@ const (
 	HTTPAddr = "127.0.0.1:18080"
 )
 
-// Options are a stand-in's file reader and listeners.
+// Options are a stand-in's file reader, listeners and version.
 type Options struct {
+	// Version is what the sites' answers name ("" = "dev"): the harness
+	// tells the generations of an upgrade apart by it.
+	Version string
 	// ReadFile reads the files a tls line names (nil: os.ReadFile).
 	ReadFile func(path string) ([]byte, error)
 	// Listener is the listener of a "bind fd/N" line (nil: certificates
@@ -233,10 +236,14 @@ func (a *Admin) serve(conf string) error {
 		}
 		srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !secure {
-				http.Error(w, "fakecaddy http "+r.Host, http.StatusServiceUnavailable)
+				http.Error(w, "fakecaddy "+a.version()+" http "+r.Host, http.StatusServiceUnavailable)
 				return
 			}
-			_, _ = io.WriteString(w, "fakecaddy "+r.Host)
+			if r.URL.Path == SlowPath {
+				slow(w, r)
+				return
+			}
+			_, _ = io.WriteString(w, "fakecaddy "+a.version()+" "+r.Host)
 		})}
 		if a.served == nil {
 			a.served = map[int]*http.Server{}
@@ -258,6 +265,77 @@ func (a *Admin) serve(conf string) error {
 	return nil
 }
 
+// SlowPath answers slowly (a long-lived connection through an upgrade):
+// one line every 100 ms for the seconds its query parameter s names
+// (default 1, at most 120), then "done".
+const SlowPath = "/slow"
+
+func slow(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.URL.Query().Get("s"))
+	if err != nil || n < 1 || n > 120 {
+		n = 1
+	}
+	f, _ := w.(http.Flusher)
+	for i := 0; i < n*10; i++ {
+		_, _ = io.WriteString(w, "tick\n")
+		if f != nil {
+			f.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	_, _ = io.WriteString(w, "done\n")
+}
+
+func (a *Admin) version() string {
+	if a.opt.Version == "" {
+		return "dev"
+	}
+	return a.opt.Version
+}
+
+// grace is the grace_period of conf (0: none).
+func grace(conf string) time.Duration {
+	for _, l := range strings.Split(conf, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "grace_period "); ok {
+			if d, err := time.ParseDuration(strings.TrimSpace(v)); err == nil {
+				return d
+			}
+		}
+	}
+	return 0
+}
+
+// stop is caddy's POST /stop: the listeners close at once, the open
+// connections finish within the grace period (then they are cut), and
+// the admin endpoint closes (Run returns).
+func (a *Admin) stop() {
+	a.mu.Lock()
+	servers := make([]*http.Server, 0, len(a.served))
+	for _, srv := range a.served {
+		servers = append(servers, srv)
+	}
+	g := grace(a.current)
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), max(g, time.Millisecond))
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, srv := range servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if srv.Shutdown(ctx) != nil {
+				_ = srv.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	_ = a.srv.Close()
+}
+
 // inherited is the listener of an inherited descriptor (Run).
 func inherited(fd int) (net.Listener, error) {
 	f := os.NewFile(uintptr(fd), "fd/"+strconv.Itoa(fd))
@@ -269,8 +347,8 @@ func inherited(fd int) (net.Listener, error) {
 }
 
 // Run starts like caddy run with the Caddyfile at config and serves its
-// admin API until it fails.
-func Run(config string) error {
+// admin API until it fails or is stopped (POST /stop: nil).
+func Run(config, version string) error {
 	b, err := os.ReadFile(config)
 	if err != nil {
 		return err
@@ -279,11 +357,14 @@ func Run(config string) error {
 	if sock == "" {
 		return errors.New("the configuration names no admin unix socket")
 	}
-	a, err := Serve(sock, string(b), Options{Listener: inherited})
+	a, err := Serve(sock, string(b), Options{Listener: inherited, Version: version})
 	if err != nil {
 		return err
 	}
-	return <-a.done
+	if err := <-a.done; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // client talks HTTP to the admin API on socket.
@@ -314,6 +395,11 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cur := a.current
 		a.mu.Unlock()
 		_, _ = w.Write(Adapt(cur))
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/stop" {
+		w.WriteHeader(http.StatusOK)
+		go a.stop()
 		return
 	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))

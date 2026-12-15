@@ -1,6 +1,7 @@
 package world
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -12,11 +13,14 @@ import (
 )
 
 // gatewayObserver is what hears the world's gateway process: the CTL
-// service's gateway module (procsup.Observer's reports of a ready and an
-// ended generation).
+// service's gateway module (procsup.Observer's reports, and the gate of
+// a handover).
 type gatewayObserver interface {
 	Started(gen uint64, pid int)
 	Exited(gen uint64, pid int, status string)
+	Upgraded(old, gen uint64, pid int)
+	UpgradeFailed(old, gen uint64, err error)
+	Gate(ctx context.Context, g ctlport.GatewayGeneration, commit func()) error
 }
 
 // Gateway is the world's gateway process, standing in for the CTL
@@ -58,13 +62,29 @@ func (g *Gateway) Start() ctlport.GatewayGeneration {
 	if n > 1 {
 		g.restarts++
 	}
+	admin, gg, err := g.spawn(n)
+	if err != nil {
+		g.mu.Unlock()
+		t.Fatal(err)
+	}
+	g.admin, g.started, g.gg = admin, time.Now(), gg
+	obs := g.obs
+	g.mu.Unlock()
+	if obs != nil {
+		obs.Started(gg.Number, gg.PID)
+	}
+	return gg
+}
+
+// spawn starts generation n: a fakecaddy on its own admin socket and
+// loopback listeners for descriptors 3-5.
+func (g *Gateway) spawn(n uint64) (*fakecaddy.Admin, ctlport.GatewayGeneration, error) {
 	sock := filepath.Join(g.dir, fmt.Sprintf("gw-%d.sock", n))
 	ls := map[int]net.Listener{}
 	for _, fd := range []int{3, 4, 5} {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			g.mu.Unlock()
-			t.Fatal(err)
+			return nil, ctlport.GatewayGeneration{}, err
 		}
 		ls[fd] = l
 	}
@@ -78,17 +98,46 @@ func (g *Gateway) Start() ctlport.GatewayGeneration {
 			return nil, fmt.Errorf("descriptor %d is not open", fd)
 		}})
 	if err != nil {
+		return nil, ctlport.GatewayGeneration{}, err
+	}
+	return admin, ctlport.GatewayGeneration{Number: n, PID: 10000 + int(n), Admin: sock, Verify: ls[5].Addr().String()}, nil
+}
+
+// Handover is the supervisor's handover after the program's file was
+// replaced: the next generation starts beside the running one, passes
+// the observer's gate (commit makes it current), and the old one ends;
+// a gate that fails stops the new one and the old one keeps running.
+// It returns the gate's error.
+func (g *Gateway) Handover() error {
+	t := g.w.T
+	t.Helper()
+	g.mu.Lock()
+	if g.admin == nil {
 		g.mu.Unlock()
+		t.Fatal("no generation runs")
+	}
+	g.gen++
+	n, old, obs := g.gen, g.gg, g.obs
+	admin, gg, err := g.spawn(n)
+	g.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
-	g.admin, g.started = admin, time.Now()
-	g.gg = ctlport.GatewayGeneration{Number: n, PID: 10000 + int(n), Admin: sock, Verify: ls[5].Addr().String()}
-	gg, obs := g.gg, g.obs
-	g.mu.Unlock()
-	if obs != nil {
-		obs.Started(gg.Number, gg.PID)
+	var prev *fakecaddy.Admin
+	err = obs.Gate(context.Background(), gg, func() {
+		g.mu.Lock()
+		prev = g.admin
+		g.admin, g.started, g.gg = admin, time.Now(), gg
+		g.mu.Unlock()
+	})
+	if err != nil {
+		_ = admin.Close()
+		obs.UpgradeFailed(old.Number, n, err)
+		return err
 	}
-	return gg
+	obs.Upgraded(old.Number, n, gg.PID)
+	_ = prev.Close()
+	return nil
 }
 
 // Crash ends the running generation with status and reports it.

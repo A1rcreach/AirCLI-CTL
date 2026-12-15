@@ -89,7 +89,7 @@ func ctlServiceCmd() *cobra.Command {
 			go ctl.Reconcile.Run(ctx)
 			go ctl.Gateway.Run(ctx)
 			if gw != nil {
-				gw.process.sup.Observer = ctl.Gateway
+				gw.process.attach(ctl.Gateway)
 				go gw.process.sup.Run(ctx)
 			}
 			go ctl.Notify.Run(ctx)

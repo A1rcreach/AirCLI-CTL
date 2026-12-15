@@ -852,6 +852,7 @@ flowchart TD
 - 沙箱：`internal/sandbox`（Landlock，内核不支持即拒绝运行），入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec。
 - 删除：守护进程的 `gateway.*` 意图与配置段、网关的 install/restart/uninstall 操作与 CLI、网关账号与组及其入组例外、`plan.Deferred` 与 `plan.Module.Execute`（只为网关服务）、`fault.NotInstalled` 与对应错误码、`spi.Files.Lstat`、`placement.user`（落位文件属 CTL 服务账号，落位根在 CTL 服务运行目录下）、CTL 配置的 `listen.group`（网关以 CTL 服务账号运行，控制台套接字 0600）。程序可信性检查移到 L0 包 `internal/trustpath`，由 CTL 服务检查 `gateway.program`。
 - 代价（已接受）：CTL 服务每次重启都会断开在途连接。只有升级网关程序时才零停机（G-3）。
+- 零停机升级（G-3）：替换网关程序文件即升级。`procsup` 轮询程序文件（10 秒、连续两次相同才动手），新的一代在旁边就绪后过 `gateway.Module.Gate`（同一把锁下把上次通过的配置按原落位目标加载并健康检查，再切换当前一代），旧的一代经管理接口 `POST /stop` 在 `grace_period`（`gateway.grace_seconds`，默认 30 秒）内收尾，监督者多等 5 秒后按确切进程组停掉。失败停掉新的一代、旧的一代继续服务，发 `gateway.upgrade_failed` 并通知管理员；成功发 `gateway.upgraded`。每一代启动前重新核对程序的可信链。
 
 ## 16. 实施顺序与验收（执行层总排期）
 

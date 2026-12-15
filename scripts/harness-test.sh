@@ -12,8 +12,10 @@ pkgs=$(grep -rl --include='*_test.go' '^//go:build harness' internal test 2>/dev
 CGO_ENABLED=0 go build -ldflags "-X main.version=1.0.0" -o "$BIN/airctl" ./cmd/airctl
 CGO_ENABLED=0 go build -ldflags "-X main.version=1.1.0" -o "$BIN/airctl-next" ./cmd/airctl
 CGO_ENABLED=0 go build -tags crashtest -ldflags "-X main.version=1.0.0-crash" -o "$BIN/airctl-crash" ./cmd/airctl
-# The gateway program the acceptance config names (gateway.program).
-CGO_ENABLED=0 go build -o "$BIN/airctl-fakecaddy" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
+# The gateway program the acceptance config names (gateway.program), and
+# the one an upgrade replaces it with.
+CGO_ENABLED=0 go build -ldflags "-X main.version=1.0.0" -o "$BIN/airctl-fakecaddy" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
+CGO_ENABLED=0 go build -ldflags "-X main.version=1.1.0" -o "$BIN/airctl-fakecaddy-next" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
 trap '[ "${KEEP:-}" = 1 ] || $H down' EXIT
 $H down >/dev/null 2>&1 || true
 $H up >/dev/null

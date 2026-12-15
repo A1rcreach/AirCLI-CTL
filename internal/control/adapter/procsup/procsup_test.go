@@ -3,7 +3,9 @@ package procsup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -43,6 +45,13 @@ func (r *recorder) Exited(gen uint64, pid int, status string) {
 }
 func (r *recorder) Failed(gen uint64, err error, retry time.Duration) {
 	r.c <- event{kind: "failed", gen: gen, status: err.Error(), retry: retry}
+}
+
+func (r *recorder) Upgraded(old, gen uint64, pid int) {
+	r.c <- event{kind: "upgraded", gen: gen, pid: pid, status: fmt.Sprint(old)}
+}
+func (r *recorder) UpgradeFailed(old, gen uint64, err error) {
+	r.c <- event{kind: "upgrade_failed", gen: gen, status: fmt.Sprint(old) + " " + err.Error()}
 }
 
 func (r *recorder) next(t *testing.T) event {
@@ -164,5 +173,112 @@ func TestFailuresBackOffWithoutGivingUp(t *testing.T) {
 	<-done
 	if st := s.Status(); st.Phase != PhaseStopped || st.Restarts < 4 {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+// Replacing the watched executable hands over: the next generation
+// starts beside the running one, is gated and made current, and the old
+// one is drained (killed after Grace) and released. A gate that fails
+// stops the new generation, keeps the old one and is not retried until
+// the file changes again.
+func TestHandsOverWhenTheExecutableIsReplaced(t *testing.T) {
+	watch := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(watch, []byte("first"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := newRecorder()
+	var mu sync.Mutex
+	released := map[uint64]bool{}
+	drained := map[uint64]bool{}
+	refuse := map[uint64]bool{3: true}
+	cmd := child(t, "sleep")
+	var s *Supervisor
+	s = &Supervisor{Observer: rec, Watch: watch, Poll: 20 * time.Millisecond, Grace: 50 * time.Millisecond,
+		Command: func(gen uint64) (Child, error) {
+			c, err := cmd(gen)
+			c.Release = func() { mu.Lock(); released[gen] = true; mu.Unlock() }
+			return c, err
+		},
+		Gate: func(_ context.Context, gen uint64, meta any, commit func()) error {
+			if cur, _, _, _ := s.Current(); cur == gen {
+				t.Errorf("generation %d current before its gate", gen)
+			}
+			if refuse[gen] {
+				return errors.New("health check failed")
+			}
+			commit()
+			return nil
+		},
+		Drain: func(_ context.Context, gen uint64, _ any) error {
+			mu.Lock()
+			drained[gen] = true
+			mu.Unlock()
+			return nil
+		}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	e1 := rec.next(t)
+	if e1.kind != "started" || e1.gen != 1 {
+		t.Fatalf("first report %+v", e1)
+	}
+	if err := os.WriteFile(watch, []byte("second file"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := rec.next(t)
+	if u.kind != "upgraded" || u.gen != 2 || u.status != "1" || u.pid == e1.pid {
+		t.Fatalf("handover report %+v", u)
+	}
+	if gen, pid, meta, ok := s.Current(); !ok || gen != 2 || pid != u.pid || meta.(uint64) != 2 {
+		t.Fatalf("current %d %d %v %v", gen, pid, meta, ok)
+	}
+	waitGone(t, e1.pid)
+	if st := s.Status(); st.Phase != PhaseRunning || st.Generation != 2 || st.PID != u.pid {
+		t.Fatalf("status %+v", st)
+	}
+	// a refused gate: generation 3 stopped, 2 stays, no retry
+	if err := os.WriteFile(watch, []byte("third file!"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := rec.next(t)
+	if f.kind != "upgrade_failed" || f.gen != 3 || !strings.HasPrefix(f.status, "2 ") || !strings.Contains(f.status, "health check failed") {
+		t.Fatalf("failed handover report %+v", f)
+	}
+	select {
+	case e := <-rec.c:
+		t.Fatalf("report after a failed handover of an unchanged file: %+v", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if gen, _, _, _ := s.Current(); gen != 2 {
+		t.Fatalf("current %d after a failed handover", gen)
+	}
+	if err := os.WriteFile(watch, []byte("fourth file!!"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if u := rec.next(t); u.kind != "upgraded" || u.gen != 4 || u.status != "2" {
+		t.Fatalf("second handover report %+v", u)
+	}
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	for _, g := range []uint64{1, 2, 3, 4} {
+		if !released[g] {
+			t.Errorf("generation %d not released", g)
+		}
+	}
+	if !drained[1] || !drained[2] || drained[3] {
+		t.Errorf("drained %v", drained)
+	}
+}
+
+// waitGone waits for process pid to have ended.
+func waitGone(t *testing.T, pid int) {
+	t.Helper()
+	for i := 0; syscall.Kill(pid, 0) == nil; i++ {
+		if i == 200 {
+			t.Fatalf("process %d still runs", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

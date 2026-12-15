@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -98,5 +100,74 @@ func TestLoadServesTLS(t *testing.T) {
 	}
 	if cur, _ := Running(a.Socket); cur != string(Adapt(good)) {
 		t.Fatalf("running %s after the refused load", cur)
+	}
+}
+
+// POST /stop closes the listeners at once, lets an open request finish
+// within grace_period and then closes the admin endpoint; the sites name
+// the stand-in's version.
+func TestStopDrains(t *testing.T) {
+	dir := t.TempDir()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	a, err := Serve(filepath.Join(dir, "admin.sock"), "", Options{Version: "9.9", Listener: func(fd int) (net.Listener, error) {
+		if fd == 4 {
+			return l, nil
+		}
+		return nil, fmt.Errorf("descriptor %d is not open", fd)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	crt, key, _ := selfSigned(t, dir, "s.example.org")
+	conf := "{\n\tadmin unix/" + a.Socket + "\n\tgrace_period 5s\n}\n\nhttps://s.example.org {\n\tbind fd/4\n\ttls " + crt + " " + key + "\n}\n"
+	resp, err := client(a.Socket).Post("http://caddy/load", "text/caddyfile", strings.NewReader(conf))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("load %v %v", resp, err)
+	}
+	resp.Body.Close()
+	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: "s.example.org", InsecureSkipVerify: true}, DisableKeepAlives: true}}
+	get := func(path string) (*http.Response, error) {
+		req, _ := http.NewRequest(http.MethodGet, "https://"+addr+path, nil)
+		req.Host = "s.example.org"
+		return c.Do(req)
+	}
+	r, err := get("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if string(b) != "fakecaddy 9.9 s.example.org" {
+		t.Fatalf("answer %q", b)
+	}
+	slowResp, err := get(SlowPath + "?s=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := client(a.Socket).Post("http://caddy/stop", "", nil)
+	if err != nil || stop.StatusCode != http.StatusOK {
+		t.Fatalf("stop %v %v", stop, err)
+	}
+	stop.Body.Close()
+	body, err := io.ReadAll(slowResp.Body)
+	slowResp.Body.Close()
+	if err != nil || !strings.HasSuffix(string(body), "done\n") {
+		t.Fatalf("the open request was cut: %q %v", body, err)
+	}
+	select {
+	case err := <-a.done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the admin endpoint did not close")
+	}
+	if _, err := get("/"); err == nil {
+		t.Fatal("a new connection was served after the stop")
 	}
 }

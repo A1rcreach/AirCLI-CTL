@@ -34,7 +34,7 @@ const (
 	fakeApt = "/usr/local/sbin/fake-apt-get"
 )
 
-var binDir string // directory with airctl, airctl-next, airctl-crash
+var binDir string // directory with airctl, airctl-next, airctl-crash, airctl-fakecaddy(-next)
 
 // bin resolves a command name on the system path: execx takes only
 // absolute paths.

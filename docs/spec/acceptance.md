@@ -77,6 +77,7 @@
 | CR-GATEWAY | `system.cert.place`、`system.cert.prune` 在各崩溃点 `kill -9`（崩溃表 cert-place、cert-prune 帧）：提交的落位两个文件都在、没有残留 `.tmp`，提交的清理不留文件。CTL 侧 `TestCR_CTLGatewayConverges`：gateway.apply 在 `ctl.gateway:placed`、`ctl.gateway:loaded` 崩溃，请求结算为 interrupted，重启后网关回到上次记录的证书、只留它的落位文件，之后的 apply 照常生效 |
 | GW-CHILD | 网关是 CTL 服务的子进程（`TestG_GatewayIsTheCTLServiceChild`）：admin install 写了 `airctl-http.socket`、`airctl-https.socket`（`web.gateway_listen`）和 CTL unit 的 `airctl-gateway.conf`（Wants/After、Sockets=、KillMode=control-group）；网关进程的父进程是 CTL 服务主进程、以 CTL 服务账号运行、NoNewPrivs=1、`gateway status` 报 `landlock ABI N`，管理套接字 0600 属 CTL 服务账号，启动文件只有全局块 |
 | GW-CRASH | 按确切 PID `kill -9` 网关进程（`TestG_GatewayCrashRestarts`）：恰好一条 `gateway.process_exited`，退避后起下一代（代号变大、重启次数≥1、上次退出原因非空），放置循环不经 apply 把上次通过的站点加载进新一代，旧一代目录被删 |
+| GW-UPGRADE | 替换网关程序文件（`TestG_GatewayUpgrade`，fakecaddy 1.0.0 换成 1.1.0，改名覆盖）：一分钟内代号变大、进程号变了、重启次数不变，恰好一条 `gateway.upgraded`；交接前开始的慢请求（`/slow`，45 秒）在旧的一代上做完（以 `done` 结尾），新连接由 1.1.0 应答，旧进程随后退出。换成起不来的程序：`gateway.upgrade_failed`，当前一代的代号与进程号不变、照常应答；放回原程序再升级一次，应答回到 1.0.0。world 层 `TestHandover*`：交接把上次通过的站点按原落位目标加载进新的一代、之后的 apply 只到新的一代；什么都没 apply 过只跑启动配置；新的一代过不了 Gate（封存私钥缺失）时旧的一代与落位文件都不变 |
 | GW-CTL-RESTART | 重启 CTL 服务（`TestG_GatewayFollowsCTLRestart`）：旧网关进程随之结束，两个 socket unit 保持 active，新 CTL 服务从清空的目录起第 1 代并加载上次通过的站点 |
 | CR-MONITOR | CTL 侧 `TestCR_CTLMonitorCrash`：CTL 记录扫描报告（`fs.scanned` 的 feed 处理器）时在 `ctl.monitor:before`（已通知、未写库）或 `ctl.monitor:after`（已写库、事件未保存）被 `kill -9`，重启后重读报告：finding 在、管理员恰好收到一条通知（count=1）。`monitor.scan` 只写守护进程自己的表（Local），不在 plan.apply 崩溃表里；本批没有新意图 |
 

@@ -27,25 +27,7 @@ import (
 // the certificate go again at the end, and the placed files with them.
 func TestG_GatewayServesImportedCertificate(t *testing.T) {
 	const host = "tlsh.example.org"
-	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{host}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
-	der, _ := x509.CreateCertificate(nil, tmpl, tmpl, k.Public(), k)
-	kd, _ := x509.MarshalPKCS8PrivateKey(k)
-	uid, err := sh("id", "-u", "adm1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, _ := strconv.Atoi(strings.TrimSpace(uid))
-	keyFile, chainFile := "/tmp/g-tls.key", "/tmp/g-tls.pem"
-	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(chainFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.Chown(keyFile, n, -1)
-	ok(t, "adm1", "cert", "import", "tlsh", "--chain", chainFile, "--key", keyFile, "--yes")
-	_ = os.Remove(keyFile)
+	der := importSelfSigned(t, "tlsh", host)
 	ok(t, "adm1", "gateway", "site", "set", "tlsh", "--host", host, "--cert", "tlsh", "--route", "/=console", "--yes")
 	ok(t, "adm1", "gateway", "apply", "--yes")
 	certs := gwPlaced
@@ -69,4 +51,30 @@ func TestG_GatewayServesImportedCertificate(t *testing.T) {
 	if l, _ := os.ReadDir(certs); len(l) != 0 {
 		t.Fatalf("placed files left after the site went: %v", l)
 	}
+}
+
+// importSelfSigned imports a fresh self-signed certificate for host as
+// name (by adm1) and returns its DER.
+func importSelfSigned(t *testing.T, name, host string) []byte {
+	t.Helper()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{host}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
+	der, _ := x509.CreateCertificate(nil, tmpl, tmpl, k.Public(), k)
+	kd, _ := x509.MarshalPKCS8PrivateKey(k)
+	uid, err := sh("id", "-u", "adm1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(uid))
+	keyFile, chainFile := "/tmp/g-tls.key", "/tmp/g-tls.pem"
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(chainFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chown(keyFile, n, -1)
+	ok(t, "adm1", "cert", "import", name, "--chain", chainFile, "--key", keyFile, "--yes")
+	_ = os.Remove(keyFile)
+	return der
 }

@@ -49,8 +49,8 @@ func (s Spec) Validate(origin Origin) error {
 			return err
 		}
 	case s.Runtime.Docker != nil:
-		if origin == OriginManaged {
-			return validate.Invalid("a container is registered or adopted: airctl does not create containers")
+		if err := s.Runtime.Docker.validate(s.Name, origin); err != nil {
+			return err
 		}
 	}
 	if err := s.Monitor.validate(); err != nil {
@@ -82,6 +82,9 @@ func (r RuntimeSpec) validate() error {
 		}
 		if !restartPolicyRe.MatchString(r.Docker.Restart) {
 			return validate.Invalid("invalid restart policy %q (no|always|unless-stopped|on-failure[:N])", r.Docker.Restart)
+		}
+		if r.Docker.ID == "" {
+			return nil
 		}
 		return validate.ContainerID(r.Docker.ID)
 	}
@@ -286,3 +289,5 @@ func validateDependsOn(ds []string) error {
 	}
 	return nil
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }

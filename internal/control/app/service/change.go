@@ -24,9 +24,13 @@ type change struct {
 	// Redelivered is the queued re-delivery the change completes: it is
 	// deleted in the same transaction as the record is put.
 	Redelivered *port.Redelivery `json:"redelivered,omitempty"`
-	Event       string           `json:"event"`
-	Subject     string           `json:"subject"`
-	Data        string           `json:"data"`
+	// Bind names the service whose record takes the identity of the
+	// object its daemon registration names once the plan committed (an
+	// extension that replaced the container).
+	Bind    string `json:"bind,omitempty"`
+	Event   string `json:"event"`
+	Subject string `json:"subject"`
+	Data    string `json:"data"`
 }
 
 // Finish commits a pending change after its plan committed, and deletes
@@ -35,7 +39,11 @@ type change struct {
 func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 	var ch change
 	applied := false
-	err := m.Store.Write(ctx, func(tx Repo) error {
+	bound, err := m.bound(ctx, requestID)
+	if err != nil {
+		return err
+	}
+	err = m.Store.Write(ctx, func(tx Repo) error {
 		p, err := tx.GetPending(requestID)
 		if errors.Is(err, fault.NotFound) {
 			return nil
@@ -50,7 +58,17 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		case ch.Delete != "":
 			err = tx.DeleteService(ch.Delete, ch.Expect)
 		case ch.Record != nil:
+			if bound != nil && ch.Record.Spec.Runtime.Docker != nil {
+				ch.Record.Spec.Runtime.Docker.ID = *bound
+			}
 			err = tx.PutService(*ch.Record, ch.Expect)
+		case bound != nil:
+			var rec svc.Record
+			if rec, err = tx.GetService(ch.Bind); err == nil && rec.Spec.Runtime.Docker != nil {
+				rec.Spec.Runtime.Docker.ID = *bound
+				rec.UpdatedAt = m.Env.Clock.Now().Unix()
+				err = tx.PutService(rec, rec.Revision)
+			}
 		}
 		if err != nil {
 			return err
@@ -67,6 +85,35 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		m.publish(ctx, ch.Event, ch.Subject, ch.Data)
 	}
 	return err
+}
+
+// bound is the container ID the daemon's registration of a pending
+// change's Bind service names (nil: no Bind, or no pending change).
+func (m *Module) bound(ctx context.Context, requestID string) (*string, error) {
+	var ch change
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		p, err := tx.GetPending(requestID)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(p.Data, &ch)
+	})
+	if errors.Is(err, fault.NotFound) || err == nil && ch.Bind == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.Machine.ServiceState(ctx, api.StateServiceParams{Names: []string{ch.Bind}})
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range st.Services {
+		if o.Name == ch.Bind && o.Ref.Docker != nil {
+			return &o.Ref.Docker.ID, nil
+		}
+	}
+	return nil, fault.New(fault.NotFound, "the daemon has no registration of service %s", ch.Bind)
 }
 
 // event is what a committed change publishes.
@@ -103,7 +150,11 @@ func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *por
 	stored := rec
 	stored.Revision = expect // PutService sets expect+1
 	steps := append(append(append([]api.Step{}, before...), reg), after...)
-	return m.commit(c, change{Record: &stored, Expect: expect, Redelivered: done}, ev, rec.Name(), rec.Revision, steps...)
+	ch := change{Record: &stored, Expect: expect, Redelivered: done}
+	if managedContainer(rec) {
+		ch.Bind = rec.Name()
+	}
+	return m.commit(c, ch, ev, rec.Name(), rec.Revision, steps...)
 }
 
 // keep runs steps that change nothing in the record (it is re-registered
@@ -152,9 +203,12 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
 			ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
 		Dirs: []string{}}
-	if rec.Renders() {
+	switch {
+	case rec.Renders():
 		reg.Program = svc.BinaryPath(h.Root, s)
 		reg.Dirs = subDirs(s)
+	case managedContainer(rec):
+		reg.Dirs = nonNil(s.Runtime.Docker.BindDirs())
 	}
 	return step(api.IntentServiceRegister, s.Name, "", reg)
 }

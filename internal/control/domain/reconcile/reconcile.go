@@ -441,12 +441,13 @@ type Record struct {
 }
 
 // TargetFrom builds the desired side of a service. Installed managed or
-// adopted services are Rendered: their artifact digest, argv and identity
-// are checked; registrations are checked for the identity they name.
+// adopted units are Rendered: their artifact digest, argv and identity
+// are checked (a container has no artifact); registrations are checked
+// for the identity they name.
 func TargetFrom(r Record) Target {
 	t := Target{Name: r.Name, Origin: r.Origin, Unit: r.Unit, Revision: r.Revision, UnitDigest: r.InstalledDigest, RenderDigest: r.RenderDigest,
 		Desired: r.Desired, Ports: r.Ports, Container: r.Container, ContainerID: r.ContainerID, Restart: r.Restart, UID: -1, GID: -1,
-		Rendered: r.Origin != OriginRegistered && r.Installed, Plain: r.Plain}
+		Rendered: r.Origin != OriginRegistered && r.Installed && r.Unit != "", Plain: r.Plain}
 	if t.Rendered {
 		t.ExecStart = r.ExecStart
 	}

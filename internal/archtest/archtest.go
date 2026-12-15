@@ -68,7 +68,7 @@ var internalCallers = map[string]string{
 // key), the certificate placement (app/placement: the site keys, written
 // only under the placement root), the adapter and the fake that
 // implement it. A key names a package or one file of one.
-var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/placement": true, "internal/host/creds": true, "internal/testkit/hostfake": true}
+var credsOpeners = map[string]bool{"internal/app/linkca": true, "internal/app/placement": true, "internal/app/task": true, "internal/host/creds": true, "internal/testkit/hostfake": true}
 
 // credsValue reports whether e names a spi.Creds value (creds, c.Creds).
 func credsValue(e ast.Expr) bool {
@@ -358,7 +358,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
-				add("creds-open", "only internal/app/linkca (the link CA key) and internal/app/placement (the site keys) open a sealed credential (spi.Creds.Open)")
+				add("creds-open", "only internal/app/linkca (the link CA key), internal/app/placement (the site keys) and internal/app/task (a long task's registry credential) open a sealed credential (spi.Creds.Open)")
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&

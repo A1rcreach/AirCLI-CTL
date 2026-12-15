@@ -43,12 +43,13 @@ type Executor interface {
 	RegisterCompensators(j *journal.Journal)
 }
 
-// Finality is implemented by an Executor with irreversible intents (a
-// deleted account cannot be brought back). A plan holds an irreversible
-// step alone; at recovery Done tells whether it already took effect, and
-// then the plan commits instead of rolling back.
+// Finality is implemented by an Executor with irreversible steps (a
+// deleted account cannot be brought back; a final extension). A plan
+// holds an irreversible step alone; at recovery Done tells whether it
+// already took effect, and then the plan commits instead of rolling
+// back.
 type Finality interface {
-	Irreversible(i api.Intent) bool
+	Irreversible(s api.Step) bool
 	Done(ctx context.Context, s api.Step) (bool, error)
 }
 
@@ -98,7 +99,7 @@ func (m *Module) RegisterCompensators(j *journal.Journal) {
 // irreversible returns the executor's finality when s cannot be undone.
 func irreversible(e Executor, s api.Step) (Finality, bool) {
 	f, ok := e.(Finality)
-	return f, ok && f.Irreversible(s.Intent)
+	return f, ok && f.Irreversible(s)
 }
 
 // Ops is the module's operation table. A crashed plan rolls back whole

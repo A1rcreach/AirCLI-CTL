@@ -47,6 +47,13 @@ const (
 	// OpRuntimeDockerInventory lists the Docker engine's images, networks
 	// and volumes.
 	OpRuntimeDockerInventory Op = "runtime.docker.inventory"
+	// OpRuntimeExtTask reads a long extension task (an image pull) by its
+	// receipt's operation id: its state and log.
+	OpRuntimeExtTask Op = "runtime.ext.task"
+	// OpServiceExport renders a managed Docker service's container as a
+	// docker run command and a compose service (read only: airctl never
+	// runs either).
+	OpServiceExport Op = "service.export"
 
 	OpReconcilePlan  Op = "reconcile.plan"
 	OpReconcileApply Op = "reconcile.apply"
@@ -129,6 +136,14 @@ const (
 	// OpStateProcess reads one live process an adoption would take over
 	// (link-only; with the values of the environment variables asked for).
 	OpStateProcess Op = "state.process"
+	// OpStateExt answers an extension read (link-only; the CTL service's
+	// generated service.ext.* and runtime.ext.* reads forward it).
+	OpStateExt Op = "state.ext"
+	// OpExtStart starts a long extension task, receipt first (link-only):
+	// the outcome is the event service.ext.done or service.ext.failed.
+	OpExtStart Op = "ext.start"
+	// OpStateExtTask reads a long task's state and log (link-only).
+	OpStateExtTask Op = "state.ext.task"
 	// OpStateRuntimes probes every runtime's availability now
 	// (link-only; the layout of state.host is static, this is not).
 	OpStateRuntimes Op = "state.runtimes"
@@ -212,7 +227,7 @@ func (s Spec) Conforms(op Op, v any) error {
 }
 
 // Ops is the complete operation table. Anything not listed is rejected.
-var Ops = map[Op]Spec{
+var Ops = withExtensions(map[Op]Spec{
 	OpIdentityWhoami:            {New: p[Empty](), Result: res[WhoamiResult]()},
 	OpIdentityLogin:             {New: p[LoginParams](), Sensitive: true, Result: res[LoginResult]()},
 	OpIdentityTOTPBegin:         {New: p[Empty](), Result: res[TOTPBeginResult]()},
@@ -268,6 +283,8 @@ var Ops = map[Op]Spec{
 	OpRuntimeList:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpRuntimeStart:           {New: p[RuntimeStartParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpRuntimeDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
+	OpRuntimeExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
+	OpServiceExport:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceExportResult]()},
 	OpServiceRegister:        {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsApprove:    {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsRevoke:     {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
@@ -334,6 +351,9 @@ var Ops = map[Op]Spec{
 	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
 	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
 	OpStateProcess:         {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
+	OpStateExt:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
+	OpExtStart:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
 	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
@@ -404,7 +424,7 @@ var Ops = map[Op]Spec{
 	OpPolicyFactoryDismiss: {New: p[PolicyFactoryDismissParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpAuditAuthzList:       {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditAuthzListResult]()},
 	OpAuditAuthzVerify:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},
-}
+})
 
 // ---- params ----
 
@@ -474,13 +494,48 @@ type RuntimeSpec struct {
 	Docker  *DockerSpec  `json:"docker,omitempty"`
 }
 
-// DockerSpec is the container a registered or adopted service is: its
-// name, the ID it had when recorded (its identity) and the restart
-// policy it had then (drift when the engine's differs).
+// DockerSpec is the container a service is: its name, its ID (its
+// identity: the one it had when recorded, or that a managed service's
+// install created; "" while there is none) and its restart policy
+// (drift when the engine's differs). A managed service also declares
+// the container its install creates: image, command, environment, user,
+// published ports and mounts (a bind's source is relative to the service
+// directory).
 type DockerSpec struct {
-	Container string `json:"container"`
-	ID        string `json:"id"`
-	Restart   string `json:"restart"`
+	Container string            `json:"container"`
+	ID        string            `json:"id"`
+	Restart   string            `json:"restart"`
+	Image     string            `json:"image,omitempty"`
+	Command   []string          `json:"command,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	User      string            `json:"user,omitempty"`
+	Ports     []DockerPortSpec  `json:"ports,omitempty"`
+	Mounts    []DockerMountSpec `json:"mounts,omitempty"`
+}
+
+// DockerPortSpec publishes a container port on the host (HostIP "" = all
+// addresses; Proto tcp or udp).
+type DockerPortSpec struct {
+	Container int    `json:"container"`
+	Host      int    `json:"host"`
+	Proto     string `json:"proto"`
+	HostIP    string `json:"host_ip,omitempty"`
+}
+
+// DockerMountSpec mounts a bind (Source relative to the service
+// directory) or a named volume (Source the volume) at Target.
+type DockerMountSpec struct {
+	Type     string `json:"type"` // bind|volume
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+}
+
+// ServiceExportResult is a managed container as a docker run command
+// and a compose file (YAML text), for reading only.
+type ServiceExportResult struct {
+	Run     string `json:"run"`
+	Compose string `json:"compose"`
 }
 
 // SystemdSpec is how a systemd service runs: its identity, command, unit
@@ -572,14 +627,23 @@ type ServiceAdoptParams struct {
 // process (with its start time, which the real run sends back), the unit
 // the handover installs and what the handover does.
 type ServiceAdoptResult struct {
-	OpID    string           `json:"op_id,omitempty"`
-	Message string           `json:"message"`
-	Preview string           `json:"preview"`
-	Spec    ServiceSpec      `json:"spec"`
+	OpID    string      `json:"op_id,omitempty"`
+	Message string      `json:"message"`
+	Preview string      `json:"preview"`
+	Spec    ServiceSpec `json:"spec"`
+	// Steps are the plan's steps in order (their intents: what the
+	// adoption does on the machine, for display).
+	Steps   []Intent         `json:"steps"`
 	Process *ProcessSnapshot `json:"process,omitempty"`
-	Unit    string           `json:"unit,omitempty"`
-	Notes   []string         `json:"notes,omitempty"`
+	// Unit is the unit the adoption writes. Neither it nor Spec carries an
+	// environment value: each is RedactedValue (the daemon reads the
+	// values from the process when the adoption is sent).
+	Unit  string   `json:"unit,omitempty"`
+	Notes []string `json:"notes,omitempty"`
 }
+
+// RedactedValue stands for an environment value an answer leaves out.
+const RedactedValue = "<redacted>"
 
 type ServiceRegisterParams struct {
 	Name         string      `json:"name"`
@@ -1133,7 +1197,10 @@ type ProcessSnapshot struct {
 	Stderr   string            `json:"stderr"`
 	EnvNames []string          `json:"env_names"`
 	Env      map[string]string `json:"env,omitempty"`
-	Blocked  string            `json:"blocked,omitempty"`
+	// Cgroup is the process's unified cgroup path (which unit, scope or
+	// container slice it runs in).
+	Cgroup  string `json:"cgroup"`
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // StateUnitsParams names the units to read.
@@ -1366,11 +1433,15 @@ type DockerMount struct {
 }
 
 // Capabilities is what can be done with a service now: each lifecycle
-// action (start, stop, restart, reload, enable, disable) and each generic
-// read (logs, logs.follow, stats).
+// action (start, stop, restart, reload, enable, disable), each generic
+// read (logs, logs.follow, stats) and each service-scope extension of
+// its runtime (by name, Extensions), with the panels of its runtime
+// (PanelDescriptor IDs).
 type Capabilities struct {
-	Ops  map[string]Support `json:"ops"`
-	Read map[string]Support `json:"read"`
+	Ops    map[string]Support `json:"ops"`
+	Read   map[string]Support `json:"read"`
+	Ext    map[string]Support `json:"ext"`
+	Panels []string           `json:"panels"`
 }
 
 // Support is whether one operation is possible now; Reason says why not.

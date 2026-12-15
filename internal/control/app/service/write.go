@@ -134,7 +134,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	}
 	// An existing unit of the same name is only acceptable to an admin, who
 	// adopts it before install; install checks again either way.
-	if !c.Grant.Full() {
+	if !c.Grant.Full() && s.Runtime.Systemd != nil {
 		if err := m.unitFree(c.Ctx, s.Runtime.Systemd.Unit.Name); err != nil {
 			return nil, err
 		}
@@ -179,8 +179,9 @@ func (m *Module) update(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Conflict, "service %s runs on %s; the runtime cannot change", s.Name, old.Runtime.Kind)
 	case s.UnitName() != old.UnitName():
 		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.UnitName())
-	case s.Runtime.Docker != nil && *s.Runtime.Docker != *old.Runtime.Docker:
-		return nil, fault.New(fault.Conflict, "service %s is container %s; the container cannot change (adopt it again after it was recreated)", s.Name, old.Runtime.Docker.Container)
+	}
+	if why := sameContainer(rec, &s); why != "" {
+		return nil, fault.New(fault.Conflict, "%s", why)
 	}
 	if err := checkSpec(s, rec.Origin, apps.Kinds(), ops); err != nil {
 		return nil, err
@@ -196,7 +197,10 @@ func (m *Module) update(c *module.Call) (any, error) {
 		if len(apps) > 0 {
 			msg += "; its approvals no longer match and must be renewed"
 		}
-		if rec.Installed {
+		switch {
+		case rec.Installed && managedContainer(rec):
+			msg += "; run service uninstall and install to apply it"
+		case rec.Installed:
 			msg += "; run service install to apply it"
 		}
 	}
@@ -321,7 +325,7 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 // previewed finishes an adoption: a dry run answers the result with its
 // preview, the real run must carry it, then records next.
 func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.Record, preview, what string, ev event, after ...api.Step) (api.ServiceAdoptResult, error) {
-	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec)}
+	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec), Steps: intents(after)}
 	switch {
 	case p.DryRun:
 		res.Message = what + " would be adopted by " + p.Name + "; adopt again with this preview to record it"
@@ -337,6 +341,16 @@ func (m *Module) previewed(c *module.Call, p *api.ServiceAdoptParams, next svc.R
 	}
 	res.OpID = st.OpID
 	return res, nil
+}
+
+// intents are the intents of an adoption's plan: the registration put
+// adds before the steps after it.
+func intents(after []api.Step) []api.Intent {
+	out := []api.Intent{api.IntentServiceRegister}
+	for _, s := range after {
+		out = append(out, s.Intent)
+	}
+	return out
 }
 
 // adoptUnit binds an external systemd unit that state.candidates offers

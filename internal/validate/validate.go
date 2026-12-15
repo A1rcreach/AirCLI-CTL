@@ -87,6 +87,22 @@ func ContainerID(s string) error {
 	return nil
 }
 
+// imageRe is a Docker image reference: [registry/]repository[:tag][@digest]
+// (lowercase repository components; a tag or digest of the engine's
+// characters).
+var imageRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9][a-z0-9._-]*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
+
+// ImageRef validates a Docker image reference or a full image ID
+// (sha256:<64 hex>).
+func ImageRef(s string) error {
+	if len(s) > 255 || strings.Contains(s, "..") || !imageRe.MatchString(s) && !imageIDRe.MatchString(s) {
+		return Invalid("invalid image reference %q", s)
+	}
+	return nil
+}
+
+var imageIDRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
 // Package validates a Debian package name.
 func Package(s string) error {
 	if !pkgRe.MatchString(s) {
@@ -195,6 +211,14 @@ func HostPort(s string) error {
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, " \t\n/") {
 		return Invalid("%q: want host:port (port 1-65535)", s)
+	}
+	return nil
+}
+
+// IP checks an IPv4 or IPv6 address.
+func IP(s, what string) error {
+	if net.ParseIP(s) == nil {
+		return Invalid("invalid %s %q", what, s)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,9 +109,10 @@ func readSpec(file string) (api.ServiceSpec, error) {
 func (e *env) serviceCreate() *cobra.Command {
 	var s api.ServiceSpec
 	var sd api.SystemdSpec
-	var envs, envPaths, creds []string
-	var fromFile string
-	c := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a managed systemd service from its contract", Args: cobra.ExactArgs(1),
+	var envs, envPaths, creds, ports, mounts []string
+	var fromFile, runtime string
+	var dk api.DockerSpec
+	c := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a managed service from its contract (a systemd unit, or a container airctl creates)", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			req := s
 			unitCfg := sd
@@ -120,12 +122,38 @@ func (e *env) serviceCreate() *cobra.Command {
 				if req, err = readSpec(fromFile); err != nil {
 					return err
 				}
-				if req.Runtime.Systemd == nil {
-					return usagef("%s: the contract has no systemd part", fromFile)
+				if req.Runtime.Systemd == nil && req.Runtime.Docker == nil {
+					return usagef("%s: the contract has no systemd or docker part", fromFile)
 				}
 			}
 			req.Name = a[0]
 			var err error
+			switch {
+			case runtime == "docker" && fromFile == "":
+				if len(sd.Exec.Argv) > 0 || sd.Exec.WorkingDir != "" || len(envPaths) > 0 || len(creds) > 0 || sd.Run != (api.RunIdentity{}) || len(sd.Unit.ReadWritePaths) > 0 || sd.Unit.Hardening != "" {
+					return usagef("--exec, --workdir, --env-path, --credential, --run-user, --run-group, --rw-path and --hardening are for a systemd service")
+				}
+				d := dk
+				d.Restart = sd.Unit.Restart
+				if d.Env, err = kv(envs, "env"); err != nil {
+					return err
+				}
+				if d.Ports, err = dockerPorts(ports); err != nil {
+					return err
+				}
+				if d.Mounts, err = dockerMounts(mounts); err != nil {
+					return err
+				}
+				req.Runtime = api.RuntimeSpec{Kind: "docker", Docker: &d}
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req}, fmt.Sprintf("create service %s?", a[0]))
+			case runtime != "systemd" && runtime != "docker":
+				return usagef("--runtime is systemd or docker")
+			case dk.Image != "" || len(dk.Command) > 0 || dk.User != "" || len(ports) > 0 || len(mounts) > 0:
+				return usagef("--image, --cmd, --container-user, --publish and --mount are for --runtime docker")
+			}
+			if req.Runtime.Systemd == nil {
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req}, fmt.Sprintf("create service %s?", a[0]))
+			}
 			if len(envs) > 0 {
 				if req.Runtime.Systemd.Exec.Env, err = kv(envs, "env"); err != nil {
 					return err
@@ -156,6 +184,12 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.StringArrayVar(&sd.Unit.ReadWritePaths, "rw-path", nil, "writable directory relative to the service dir (repeatable)")
 	f.StringVar(&sd.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox approval)")
 	f.StringArrayVar(&creds, "credential", nil, "NAME=REF[,deliver=file|env:KEY|arg:N]: deliver the referenced secret (repeatable)")
+	f.StringVar(&runtime, "runtime", "systemd", "systemd | docker (a container airctl creates)")
+	f.StringVar(&dk.Image, "image", "", "docker: the image (present on the engine: runtime ext docker image pull)")
+	f.StringArrayVar(&dk.Command, "cmd", nil, "docker: command element (repeatable)")
+	f.StringVar(&dk.User, "container-user", "", "docker: the user inside the container")
+	f.StringArrayVar(&ports, "publish", nil, "docker: publish [IP:]HOST:CONTAINER[/tcp|udp] (repeatable)")
+	f.StringArrayVar(&mounts, "mount", nil, "docker: bind:SOURCE:TARGET[:ro] (SOURCE relative to the service dir) or volume:NAME:TARGET[:ro] (repeatable)")
 	f.StringArrayVar(&s.Monitor.Paths, "monitor-path", nil, "absolute path attributed to the service (repeatable)")
 	f.IntSliceVar(&s.Monitor.Ports, "port", nil, "TCP port the service must listen on (repeatable)")
 	f.StringArrayVar(&s.Monitor.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
@@ -223,6 +257,16 @@ func (e *env) serviceUninstall() *cobra.Command {
 	c.Flags().BoolVar(&restart, "restart", false, "an adopted unit that runs is restarted with its vendor settings")
 	c.Flags().BoolVar(&noRestart, "no-restart", false, "an adopted unit keeps running (with airctl's settings until its next restart)")
 	return c
+}
+
+func (e *env) serviceExport() *cobra.Command {
+	return &cobra.Command{Use: "export NAME", Short: "a managed container as docker run and compose (read only)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.ServiceExportResult
+			return e.call(api.OpServiceExport, api.NameParams{Name: a[0]}, &r, func() {
+				fmt.Fprintf(e.out, "%s\n\n%s", r.Run, r.Compose)
+			})
+		}}
 }
 
 func (e *env) serviceShow() *cobra.Command {
@@ -356,9 +400,13 @@ func (e *env) serviceCmd() *cobra.Command {
 			return e.call(api.OpServiceCandidates, api.Empty{}, &r, func() {
 				var rows [][]string
 				for _, x := range r.Candidates {
-					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, x.Blocked})
+					cg := ""
+					if x.Process != nil {
+						cg = x.Process.Cgroup
+					}
+					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, cg, x.Blocked})
 				}
-				e.table("SOURCE\tOBJECT\tSTATE\tBLOCKED", rows)
+				e.table("SOURCE\tOBJECT\tSTATE\tCGROUP\tBLOCKED", rows)
 			})
 		}}
 	unit := &cobra.Command{Use: "unit NAME", Short: "full unit text (admin)", Args: cobra.ExactArgs(1),
@@ -473,7 +521,8 @@ func (e *env) serviceCmd() *cobra.Command {
 		}}
 
 	return group("service", "managed services",
-		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(),
+		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(), e.serviceExport(),
+		e.extCmd(api.ExtScopeService),
 		name(api.OpServiceInstall, "install", "render, write, enable and start the unit", "install"),
 		name(api.OpServiceStart, "start", "start the unit", "start"),
 		name(api.OpServiceStop, "stop", "stop the unit", "stop"),
@@ -491,4 +540,41 @@ func (e *env) serviceCmd() *cobra.Command {
 		group("run-as", "run-as exceptions", raApprove, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),
 		group("sandbox", "sandbox exceptions", sbApprove, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
 	)
+}
+
+// dockerPorts parses --publish values: [IP:]HOST:CONTAINER[/tcp|udp].
+func dockerPorts(vs []string) ([]api.DockerPortSpec, error) {
+	out := []api.DockerPortSpec{}
+	for _, v := range vs {
+		spec, proto, _ := strings.Cut(v, "/")
+		i := strings.LastIndex(spec, ":")
+		if i < 0 {
+			return nil, usagef("--publish %q: [IP:]HOST:CONTAINER[/tcp|udp]", v)
+		}
+		hostPart, cport := spec[:i], spec[i+1:]
+		ip, hport := "", hostPart
+		if j := strings.LastIndex(hostPart, ":"); j >= 0 {
+			ip, hport = strings.Trim(hostPart[:j], "[]"), hostPart[j+1:]
+		}
+		h, err1 := strconv.Atoi(hport)
+		c, err2 := strconv.Atoi(cport)
+		if err1 != nil || err2 != nil {
+			return nil, usagef("--publish %q: ports are numbers", v)
+		}
+		out = append(out, api.DockerPortSpec{Container: c, Host: h, Proto: proto, HostIP: ip})
+	}
+	return out, nil
+}
+
+// dockerMounts parses --mount values: TYPE:SOURCE:TARGET[:ro].
+func dockerMounts(vs []string) ([]api.DockerMountSpec, error) {
+	out := []api.DockerMountSpec{}
+	for _, v := range vs {
+		parts := strings.Split(v, ":")
+		if len(parts) < 3 || len(parts) > 4 || len(parts) == 4 && parts[3] != "ro" {
+			return nil, usagef("--mount %q: bind:SOURCE:TARGET[:ro] or volume:NAME:TARGET[:ro]", v)
+		}
+		out = append(out, api.DockerMountSpec{Type: parts[0], Source: parts[1], Target: parts[2], ReadOnly: len(parts) == 4})
+	}
+	return out, nil
 }

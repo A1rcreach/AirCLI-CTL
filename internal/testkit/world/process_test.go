@@ -1,6 +1,7 @@
 package world
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // cwd/nohup.out, an old enough orphan outside every unit.
 func nohup(w *World, pid uint32, cwd string, uid, gid uint32, port int) {
 	w.Procs.Extra = append(w.Procs.Extra,
-		spi.ProcessInfo{PID: pid, PPID: 1, Start: 700 + uint64(pid), Age: 5 * time.Minute, Comm: "sleep", UID: uid, GID: gid, Exe: "/usr/bin/sleep"},
+		spi.ProcessInfo{PID: pid, PPID: 1, Start: 700 + uint64(pid), Age: 5 * time.Minute, Comm: "sleep", UID: uid, GID: gid, Exe: "/usr/bin/sleep",
+			Cgroup: "/user.slice/user-1000.slice/session-3.scope"},
 		spi.ProcessInfo{PID: pid + 1, PPID: pid, Start: 701 + uint64(pid), Age: 5 * time.Minute, Comm: "worker", UID: uid, GID: gid, Exe: "/usr/bin/sleep"})
 	if w.Procs.Snaps == nil {
 		w.Procs.Snaps, w.Procs.Env = map[uint32]spi.ProcessSnapshot{}, map[uint32]map[string]string{}
@@ -64,10 +66,22 @@ func TestProcessAdopt(t *testing.T) {
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	sd := dry.Spec.Runtime.Systemd
-	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "infinity"}) || sd.Exec.Env["APP_MODE"] != "prod" || len(sd.Exec.Env) != 1 ||
+	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "infinity"}) || sd.Exec.Env["APP_MODE"] != api.RedactedValue || len(sd.Exec.Env) != 1 ||
 		sd.Run.User != "ops" || sd.Unit.Name != "papp.service" || !slices.Equal(dry.Spec.Monitor.Ports, []int{8080}) ||
 		dry.Process.Process.Start != 4700 || dry.Unit == "" || len(dry.Notes) != 3 || !strings.Contains(dry.Notes[1], dir+"/nohup.out") {
 		t.Fatalf("dry run: %+v\n%+v", dry, sd)
+	}
+	// the preview shows the variable's name, never its value (the daemon
+	// reads it from the process when the adoption is sent)
+	if b, _ := json.Marshal(dry); strings.Contains(string(b), "prod") || !strings.Contains(dry.Unit, "APP_MODE="+api.RedactedValue) {
+		t.Fatalf("the preview carries an environment value: %s", b)
+	}
+	want := []api.Intent{api.IntentServiceRegister, api.IntentUnitDropinApply, api.IntentServiceEnable, api.IntentProcessStop, api.IntentServiceStart}
+	if !slices.Equal(dry.Steps, want) {
+		t.Fatalf("preview steps %v, want %v", dry.Steps, want)
+	}
+	if cands.Candidates[i].Process.Cgroup != "/user.slice/user-1000.slice/session-3.scope" {
+		t.Fatalf("a candidate without its cgroup: %+v", cands.Candidates[i].Process)
 	}
 	if len(w.Procs.Stopped) != 0 {
 		t.Fatal("the dry run stopped the process")

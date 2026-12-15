@@ -279,6 +279,24 @@ func (d *Daemon) Process(_ context.Context, p api.StateProcessParams) (api.Proce
 	return out, d.own(api.OpStateProcess, p, &out)
 }
 
+// Ext answers an extension read (state.ext).
+func (d *Daemon) Ext(_ context.Context, p api.ExtCall) (api.ExtAnswer, error) {
+	var out api.ExtAnswer
+	return out, d.own(api.OpStateExt, p, &out)
+}
+
+// ExtStart starts a long extension task, receipt first (ext.start).
+func (d *Daemon) ExtStart(_ context.Context, p api.ExtCall) (api.OpResult, error) {
+	var out api.OpResult
+	return out, d.own(api.OpExtStart, p, &out)
+}
+
+// ExtTask reads a long task (state.ext.task).
+func (d *Daemon) ExtTask(_ context.Context, p api.ExtTaskParams) (api.ExtTaskResult, error) {
+	var out api.ExtTaskResult
+	return out, d.own(api.OpStateExtTask, p, &out)
+}
+
 // Runtimes probes every runtime's availability (state.runtimes).
 func (d *Daemon) Runtimes(context.Context) (api.RuntimeListResult, error) {
 	var out api.RuntimeListResult

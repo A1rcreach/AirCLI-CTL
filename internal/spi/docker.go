@@ -16,6 +16,7 @@ type DockerNative struct {
 	OOMKilled    bool
 	RestartCount int
 	Restart      string // the engine restarts it: no|always|unless-stopped|on-failure[:N]
+	LogDriver    string // json-file|journald|local|…
 	Image        string // the image the container was created from, as named
 	ImageID      string
 	StartedAt    string // RFC 3339

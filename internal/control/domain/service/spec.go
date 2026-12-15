@@ -79,14 +79,22 @@ type RuntimeSpec struct {
 	Docker  *DockerSpec  `json:"docker,omitempty"`
 }
 
-// DockerSpec is the container a registered or adopted service is: its
-// name, the ID it had when recorded (the container's identity) and the
-// restart policy it had then (no|always|unless-stopped|on-failure[:N];
-// reconcile reports a different one as drift).
+// DockerSpec is the container a service is: its name, its ID (the
+// container's identity; "" while there is none) and its restart policy
+// (no|always|unless-stopped|on-failure[:N]; reconcile reports a
+// different one as drift). A managed service's container is created by
+// airctl from the rest (docker.go): the image, command, plain
+// environment, user, published ports and mounts.
 type DockerSpec struct {
-	Container string `json:"container"`
-	ID        string `json:"id"`
-	Restart   string `json:"restart"`
+	Container string            `json:"container"`
+	ID        string            `json:"id"`
+	Restart   string            `json:"restart"`
+	Image     string            `json:"image,omitempty"`
+	Command   []string          `json:"command,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	User      string            `json:"user,omitempty"`
+	Ports     []DockerPort      `json:"ports,omitempty"`
+	Mounts    []DockerMount     `json:"mounts,omitempty"`
 }
 
 // SystemdSpec is how a systemd service runs.
@@ -244,6 +252,9 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 	s.Desired.normalize(origin, s.Runtime.Kind)
 	if sd := s.Runtime.Systemd; sd != nil {
 		sd.normalize(s.Name, origin, ops)
+	}
+	if d := s.Runtime.Docker; d != nil {
+		d.normalize(s.Name, origin)
 	}
 }
 

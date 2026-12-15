@@ -37,7 +37,8 @@ func dockerUp(t *testing.T) {
 		Status: "running", Health: "healthy", RestartPolicy: "always", Memory: 128 << 20,
 		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/komari", Destination: "/data", RW: true}},
 		Logs:   []fakedocker.LogEntry{{At: at, Text: "listening"}, {At: at.Add(time.Second), Text: "password=hunter2"}}}},
-		Images: []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"komari:1"}, Size: 1 << 20, Created: 1796000000}}}
+		Images:   []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"komari:1"}, Size: 1 << 20, Created: 1796000000}},
+		Registry: []fakedocker.Image{{ID: "sha256:" + strings.Repeat("d", 64), Tags: []string{"registry.example.org/app:2"}, Size: 2 << 20, Created: 1796100000}}}
 	b, _ := json.Marshal(st)
 	must("mkdir", "-p", "/etc/airctl-test")
 	if err := os.WriteFile(dockerStateFile, b, 0o644); err != nil {
@@ -196,5 +197,54 @@ func TestD_DockerAdopt(t *testing.T) {
 	logs := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "dkadopt"))
 	if len(logs.Lines) != 2 || strings.Contains(logs.Lines[1].Text, "hunter2") {
 		t.Fatalf("logs: %+v", logs)
+	}
+}
+
+// The Docker extensions on the real CLI and daemon (fakedocker engine):
+// an image pull is a long task with a receipt; a managed container is
+// created from the pulled image (its bind directory made under the
+// service directory), paused and resumed, exported, protected from the
+// remove extension and removed by its uninstall.
+func TestD_DockerExtensions(t *testing.T) {
+	defer dockerDown(t)
+	dockerReady(t)
+	pull := []string{"runtime", "ext", "docker", "image", "pull", "--params", `{"image":"registry.example.org/app:2"}`, "--yes"}
+	deny(t, api.CodeDenied, "bob", pull...)
+	rc := decode[api.OpResult](t, ok(t, "adm1", pull...))
+	var task api.ExtTaskResult
+	waitOr(t, "image pull", func() bool {
+		task = decode[api.ExtTaskResult](t, ok(t, "adm1", "runtime", "ext", "task", rc.OpID))
+		return task.State != api.TaskRunning
+	}, func() string { return task.State })
+	if task.State != api.TaskDone {
+		t.Fatalf("pull: %+v", task)
+	}
+
+	ok(t, "adm1", "service", "create", "dkman", "--kind", "container", "--runtime", "docker", "--image", "registry.example.org/app:2",
+		"--publish", "8090:80", "--mount", "bind:data:/data", "--mount", "volume:dkman-vol:/vol", "--yes")
+	defer q("service", "delete", "dkman")
+	ok(t, "adm1", "service", "install", "dkman", "--yes")
+	defer q("service", "uninstall", "dkman")
+	if info := serviceInfo(t, "dkman"); info.Origin != "managed" || !info.Installed || info.Phase != "running" {
+		t.Fatalf("installed: %+v", info)
+	}
+	if !exists(root + "/container/dkman/data") {
+		t.Fatal("no bind directory")
+	}
+	exp := decode[api.ServiceExportResult](t, ok(t, "bob", "service", "export", "dkman"))
+	if !strings.Contains(exp.Run, "registry.example.org/app:2") || !strings.Contains(exp.Compose, "services:") {
+		t.Fatalf("export: %+v", exp)
+	}
+	deny(t, api.CodeConflict, "adm1", "service", "ext", "docker", "remove", "dkman", "--yes")
+	deny(t, api.CodeDenied, "bob", "service", "ext", "docker", "pause", "dkman", "--yes")
+	ok(t, "adm1", "service", "ext", "docker", "pause", "dkman", "--yes")
+	if c := serviceInfo(t, "dkman").Capabilities; c == nil || !c.Ext["unpause"].OK {
+		t.Fatalf("paused: %+v", c)
+	}
+	ok(t, "adm1", "service", "ext", "docker", "unpause", "dkman", "--yes")
+	decode[api.ExtTopResult](t, ok(t, "bob", "service", "ext", "docker", "top", "dkman"))
+	ok(t, "adm1", "service", "uninstall", "dkman", "--yes")
+	if info := serviceInfo(t, "dkman"); info.Installed {
+		t.Fatalf("uninstalled: %+v", info)
 	}
 }

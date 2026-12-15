@@ -1,0 +1,276 @@
+package world
+
+import (
+	"encoding/json"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
+)
+
+// The operation contract declares the extensions, the backend implements
+// them by name: the docker backend's object extensions are exactly the
+// contract's service-scope docker extensions.
+func TestExtensionsMatchBackend(t *testing.T) {
+	var want []string
+	for _, d := range api.Extensions {
+		if d.Runtime == "docker" && d.Scope == api.ExtScopeService {
+			want = append(want, d.Name)
+		}
+	}
+	got := slices.Clone(docker.ObjectExtensions)
+	sort.Strings(want)
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("backend %v, contract %v", got, want)
+	}
+}
+
+// The extensions of an adopted container: reads are public reads (top,
+// the redacted log export); pause and unpause are reversible steps;
+// remove is final, alone in its plan, and binds the record to the
+// container that is no longer there (its volumes stay); a registered
+// container's extensions writes are refused, its reads stay.
+func TestDockerExtensions(t *testing.T) {
+	w := New(t)
+	st := dockerState()
+	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("seen"), Name: "seen", Image: "nginx:1.27", Status: "running", RestartPolicy: "no"})
+	w.StartDocker(st, fakedocker.Options{})
+	adoptContainer(t, w, "web")
+
+	var top api.ExtTopResult
+	w.Must("bob", "service.ext.docker.top", api.ExtServiceParams{Name: "web"}, &top)
+	var logs api.ExtLogsExportResult
+	w.Must("bob", "service.ext.docker.logs.export", api.ExtServiceParams{Name: "web"}, &logs)
+	if b, _ := json.Marshal(logs); strings.Contains(string(b), "hunter2") || !strings.Contains(logs.Text, "ready") {
+		t.Fatalf("log export: %s", b)
+	}
+	if err := w.As("bob", "service.ext.docker.pause", api.ExtServiceParams{Name: "web"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob pauses: %v", err)
+	}
+	w.Must("alice", "service.ext.docker.pause", api.ExtServiceParams{Name: "web"}, nil)
+	if s := containerStatus(w, "web"); s != "paused" {
+		t.Fatalf("paused: %s", s)
+	}
+	w.Must("alice", "service.ext.docker.unpause", api.ExtServiceParams{Name: "web"}, nil)
+	if s := containerStatus(w, "web"); s != "running" {
+		t.Fatalf("unpaused: %s", s)
+	}
+	var show api.ServiceShowResult
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &show)
+	if caps := show.Info.Capabilities; caps == nil || caps.Ext[api.ExtDockerCreate] != (api.Support{}) || !caps.Ext[api.ExtDockerPause].OK || len(caps.Panels) == 0 {
+		t.Fatalf("capabilities: %+v", caps)
+	}
+
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "seen", Kind: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "seen"}}}, nil)
+	if err := w.As("alice", "service.ext.docker.pause", api.ExtServiceParams{Name: "seen"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("pause of a registration: %v", err)
+	}
+	w.Must("alice", "service.ext.docker.top", api.ExtServiceParams{Name: "seen"}, &top)
+
+	w.Must("alice", "service.ext.docker.remove", api.ExtRemoveParams{Name: "web", Force: true}, nil)
+	if _, ok := w.Docker.ContainerByName("web"); ok {
+		t.Fatal("web not removed")
+	}
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &show)
+	if d := show.Spec.Runtime.Docker; d == nil || d.ID != "" {
+		t.Fatalf("the record still names the removed container: %+v", d)
+	}
+	if !slices.ContainsFunc(w.Docker.State().Volumes, func(v fakedocker.Volume) bool { return v.Name == "data" }) {
+		t.Fatal("remove dropped a named volume")
+	}
+	if err := w.As("alice", "service.ext.docker.pause", api.ExtServiceParams{Name: "web"}, nil); err == nil {
+		t.Fatal("pause of a removed container")
+	}
+}
+
+// A managed container: created with its contract, installed (registered,
+// its bind directory made, created from its image with airctl's label,
+// started) and bound to the container; exported as docker run and
+// compose; removed only by its uninstall (the extension is refused),
+// which keeps the record, and installed again.
+func TestDockerManaged(t *testing.T) {
+	w := New(t)
+	w.StartDocker(dockerState(), fakedocker.Options{})
+	spec := api.ServiceSpec{Name: "site", Kind: "container", Runtime: api.RuntimeSpec{Kind: "docker", Docker: &api.DockerSpec{
+		Image: "nginx:1.27", Env: map[string]string{"MODE": "prod"},
+		Ports:  []api.DockerPortSpec{{Container: 80, Host: 8081}},
+		Mounts: []api.DockerMountSpec{{Type: "bind", Source: "html", Target: "/usr/share/nginx/html", ReadOnly: true}, {Type: "volume", Source: "data", Target: "/data"}}}},
+		Desired: api.DesiredState{State: "running"}}
+	bad := spec
+	bad.Runtime.Docker = &api.DockerSpec{Image: "nginx:1.27", Env: map[string]string{"API_TOKEN": "x"}}
+	if err := w.As("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: bad}, nil); Code(err) != api.CodeUnsafe {
+		t.Fatalf("a secret in the environment: %v", err)
+	}
+	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil)
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "site"}, nil)
+	c, ok := w.Docker.ContainerByName("site")
+	if !ok || c.Labels["airctl.service"] != "site" || c.Status != "running" || !slices.Contains(c.Env, "MODE=prod") {
+		t.Fatalf("created container: %+v", c)
+	}
+	if ok, _ := w.Files.Exists(Root + "/container/site/html"); !ok {
+		t.Fatal("no bind directory")
+	}
+	var show api.ServiceShowResult
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "site"}, &show)
+	if d := show.Spec.Runtime.Docker; d.ID != c.ID || !show.Info.Installed {
+		t.Fatalf("the record is not bound to its container: %+v %+v", d, show.Info)
+	}
+	if d := drift(t, w, "site"); len(d) != 0 {
+		t.Fatalf("drift of a fresh install: %+v", d)
+	}
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "site"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("install of an installed container: %v", err)
+	}
+	if err := w.As("alice", "service.ext.docker.remove", api.ExtRemoveParams{Name: "site"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("remove of a managed container: %v", err)
+	}
+	var exp api.ServiceExportResult
+	w.Must("bob", api.OpServiceExport, api.NameParams{Name: "site"}, &exp)
+	if !strings.HasPrefix(exp.Run, "docker run -d --name site --restart unless-stopped") || !strings.Contains(exp.Run, "-p 8081:80/tcp") ||
+		!strings.Contains(exp.Run, "source="+Root+"/container/site/html") || !strings.Contains(exp.Compose, "image: \"nginx:1.27\"") {
+		t.Fatalf("export:\n%s\n%s", exp.Run, exp.Compose)
+	}
+	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "site"}, nil)
+	if _, ok := w.Docker.ContainerByName("site"); ok {
+		t.Fatal("uninstall left the container")
+	}
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "site"}, &show)
+	if show.Spec.Runtime.Docker.ID != "" || show.Info.Installed {
+		t.Fatalf("after uninstall: %+v %+v", show.Spec.Runtime.Docker, show.Info)
+	}
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "site"}, nil)
+	if c2, ok := w.Docker.ContainerByName("site"); !ok || c2.ID == c.ID {
+		t.Fatalf("installed again: %+v", c2)
+	}
+
+	// an image that is not there: the install rolls back (no container,
+	// the record unchanged)
+	spec.Name, spec.Runtime.Docker.Image, spec.Runtime.Docker.Ports = "other", "nginx:9", nil
+	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil)
+	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "other"}, nil); err == nil {
+		t.Fatal("install without its image")
+	}
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "other"}, &show)
+	if _, ok := w.Docker.ContainerByName("other"); ok || show.Info.Installed {
+		t.Fatalf("a failed install left %+v", show.Info)
+	}
+}
+
+// waitTask waits for a long extension task to end.
+func waitTask(t *testing.T, w *World, op string) api.ExtTaskResult {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var r api.ExtTaskResult
+		w.Must("alice", api.OpRuntimeExtTask, api.ExtTaskParams{OpID: op}, &r)
+		if r.State != api.TaskRunning || time.Now().After(deadline) {
+			return r
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// An image pull is a long task, receipt first: its registry credential
+// is a secret the daemon opens only for the pull; a wrong one fails the
+// task with the registry's answer; image tag and remove are plan steps.
+func TestDockerImagePull(t *testing.T) {
+	w := New(t)
+	st := dockerState()
+	st.Registry = []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"registry.example.org/app:2"}, Size: 2 << 20, Created: 1796100000}}
+	st.RegistryAuth = "puller:s3cret"
+	w.StartDocker(st, fakedocker.Options{})
+	w.Must("alice", api.OpSecretSet, api.SecretSetParams{Name: "registry", Value: []byte("puller:wrong")}, nil)
+	pull := api.ExtImagePullParams{Image: "registry.example.org/app:2", Auth: "secret://registry"}
+	if err := w.As("bob", "runtime.ext.docker.image.pull", pull, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob pulls: %v", err)
+	}
+	var rc api.OpResult
+	w.Must("alice", "runtime.ext.docker.image.pull", pull, &rc)
+	if r := waitTask(t, w, rc.OpID); r.State != api.TaskFailed || !strings.Contains(r.Error, "unauthorized") {
+		t.Fatalf("a pull with a wrong credential: %+v", r)
+	}
+	w.Must("alice", api.OpSecretRotate, api.SecretSetParams{Name: "registry", Value: []byte("puller:s3cret")}, nil)
+	w.Must("alice", "runtime.ext.docker.image.pull", pull, &rc)
+	r := waitTask(t, w, rc.OpID)
+	if r.State != api.TaskDone || slices.ContainsFunc(r.Log, func(l string) bool { return strings.Contains(l, "s3cret") }) {
+		t.Fatalf("pull: %+v", r)
+	}
+	var df api.ExtDFResult
+	w.Must("alice", "runtime.ext.docker.df", api.Empty{}, &df)
+	w.Must("alice", "runtime.ext.docker.image.tag", api.ExtImageTagParams{Image: "registry.example.org/app:2", Tag: "app:stable"}, nil)
+	w.Must("alice", "runtime.ext.docker.image.remove", api.ExtImageRemoveParams{Image: "app:stable"}, nil)
+	if slices.ContainsFunc(w.Docker.State().Images, func(i fakedocker.Image) bool { return slices.Contains(i.Tags, "app:stable") }) {
+		t.Fatal("tag not removed")
+	}
+}
+
+// Every extension operation the contract generates has the class its
+// descriptor means: a service read is a public read; a service write a
+// service operation (click), a high-danger one admin only (hold); every
+// runtime-scope one admin only. A role may grant a service's extension
+// writes with the prefix wildcard, which never reaches the admin-only
+// ones; a plan holding a final extension beside another step is refused.
+func TestExtensionClasses(t *testing.T) {
+	w := New(t)
+	classes := map[string]policy.Class{}
+	for op, d := range w.CTL.Dispatcher.Ops {
+		classes[string(op)] = d.Class
+	}
+	n := 0
+	for _, d := range api.Extensions {
+		def, ok := w.CTL.Dispatcher.Ops[d.Op()]
+		if d.PlanOnly {
+			if ok {
+				t.Errorf("%s is plan-only but has an operation", d.Op())
+			}
+			continue
+		}
+		n++
+		want, confirm := policy.PublicRead, api.ConfirmNone
+		switch {
+		case d.Scope == api.ExtScopeRuntime && !d.Write():
+			want = policy.AdminOnly
+		case d.Write() && d.Danger == api.DangerHigh:
+			want, confirm = policy.AdminOnly, api.ConfirmHold
+		case d.Write() && d.Scope == api.ExtScopeRuntime:
+			want, confirm = policy.AdminOnly, api.ConfirmClick
+		case d.Write():
+			want, confirm = policy.ServiceOp, api.ConfirmClick
+		}
+		if !ok || def.Class != want || def.Confirm != confirm {
+			t.Errorf("%s: %v %s %s, want %s %s", d.Op(), ok, def.Class, def.Confirm, want, confirm)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no extension operations")
+	}
+	rule := policy.Rule{Ops: []string{"service.ext.docker.*"}, Selector: policy.ServiceSelector{Names: []string{"web"}}}
+	if err := policy.CheckRules(classes, []policy.Rule{rule}); err != nil {
+		t.Fatalf("a wildcard of extension writes: %v", err)
+	}
+	if !rule.CoversOp("service.ext.docker.pause") || !rule.CoversOp("service.ext.docker.purge") || classes["service.ext.docker.purge"] != policy.AdminOnly {
+		t.Fatal("the wildcard covers the extension operations; the admin-only ones stay admin only by class")
+	}
+
+	w.StartDocker(dockerState(), fakedocker.Options{})
+	adoptContainer(t, w, "web")
+	var show api.ServiceShowResult
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &show)
+	kill := api.Step{Intent: api.IntentServiceExt, Target: "web", Expect: show.Spec.Runtime.Docker.ID,
+		Payload: []byte(`{"runtime":"docker","name":"kill","params":{"name":"web"}}`)}
+	plan := api.Plan{RequestID: "req-final", Key: "ctl:final", Subject: "web", Steps: []api.Step{
+		{Intent: api.IntentServiceExt, Target: "web", Expect: show.Spec.Runtime.Docker.ID, Payload: []byte(`{"runtime":"docker","name":"pause","params":{"name":"web"}}`)}, kill}}
+	if err := w.Daemon(api.OpPlanApply, plan, nil); err == nil {
+		t.Fatal("a final extension beside another step was accepted")
+	}
+	if s := containerStatus(w, "web"); s != "running" {
+		t.Fatalf("the refused plan acted: %s", s)
+	}
+}

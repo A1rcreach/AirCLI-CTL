@@ -1,0 +1,111 @@
+package service
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// extOps are the operations of the service-scope extensions, generated
+// from the operation contract (api.Extensions): a read is a public read
+// like service.logs; a write is a service operation like service.restart
+// (confirmed by a click), a high-danger one admin only (held).
+func (m *Module) extOps() []module.OpDef {
+	var out []module.OpDef
+	for _, d := range api.Extensions {
+		if d.PlanOnly || d.Scope != api.ExtScopeService {
+			continue
+		}
+		def := module.OpDef{Op: d.Op(), Class: policy.PublicRead, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
+		switch {
+		case d.Write() && d.Danger == api.DangerHigh:
+			def.Class, def.Effect, def.Confirm = policy.AdminOnly, module.Write, api.ConfirmHold
+		case d.Write():
+			def.Class, def.Effect, def.Confirm = policy.ServiceOp, module.Write, api.ConfirmClick
+		}
+		out = append(out, def)
+	}
+	return out
+}
+
+// extRefusal is why the record rules an extension out ("" = the runtime
+// decides): a registration is only observed (its reads stay), a managed
+// service not installed has no object, and a managed container is
+// replaced or removed only by its own install and uninstall.
+func extRefusal(rec svc.Record, d api.ExtDescriptor) string {
+	if why := lifecycleRefusal(rec); why != "" && (d.Write() || !rec.Installed && rec.Origin == svc.OriginManaged) {
+		return why
+	}
+	if rec.Origin == svc.OriginManaged && d.Replaces {
+		return "service " + rec.Name() + " is managed by airctl: service uninstall removes its container, service install creates it"
+	}
+	return ""
+}
+
+// ext is the handler of one service-scope extension: a read goes to the
+// daemon (state.ext); a write is one plan step service.ext on the
+// service's object (expecting its identity), alone in its plan when it
+// is final, and an act that replaces the object binds the record to the
+// object it leaves once the plan committed.
+func (m *Module) ext(d api.ExtDescriptor) module.Handler {
+	return func(c *module.Call) (any, error) {
+		name := targetName(c.Params)
+		rec, _, err := m.load(c.Ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if string(rec.Spec.Runtime.Kind) != d.Runtime {
+			return nil, fault.New(fault.Unsupported, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
+		}
+		if why := extRefusal(rec, d); why != "" {
+			return nil, fault.New(fault.Conflict, "%s", why)
+		}
+		params, err := json.Marshal(c.Params)
+		if err != nil {
+			return nil, err
+		}
+		if !d.Write() {
+			a, err := m.Machine.Ext(c.Ctx, api.ExtCall{Runtime: d.Runtime, Name: d.Name, Service: name, Params: params})
+			if err != nil {
+				return nil, err
+			}
+			return module.ExtResult(d, a)
+		}
+		if err := stale(c, rec); err != nil {
+			return nil, err
+		}
+		before, err := m.observe(c.Ctx, name, false)
+		if err != nil {
+			return nil, err
+		}
+		if sup := before.Capabilities.Ext[d.Name]; !sup.OK {
+			return nil, fault.New(fault.Unsupported, "%s of service %s: %s", d.Name, name, sup.Reason)
+		}
+		act, err := step(api.IntentServiceExt, name, rec.Spec.Identity(), api.ExtStep{Runtime: d.Runtime, Name: d.Name, Params: params})
+		if err != nil {
+			return nil, err
+		}
+		ev := event{api.EventServiceExtApplied, name, d.Name}
+		var st api.PlanStatus
+		switch {
+		case d.Undo == api.UndoFinal:
+			ch := change{}
+			if d.Replaces {
+				ch.Bind = name
+			}
+			st, err = m.commit(c, ch, ev, name, rec.Revision, act)
+		default:
+			st, err = m.keep(c, rec, ev, act)
+		}
+		if err != nil {
+			return nil, err
+		}
+		after, _ := m.observe(c.Ctx, name, false)
+		return result(st, fmt.Sprintf("%s %s: %s", d.Name, name, after.Phase)), nil
+	}
+}

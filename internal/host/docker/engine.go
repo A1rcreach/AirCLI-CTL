@@ -143,24 +143,7 @@ func (e *engine) versioned(ctx context.Context, path string) (string, error) {
 // get reads a versioned JSON answer into out: 404 is fault.NotFound,
 // another failure status fault.Unit with the engine's message.
 func (e *engine) get(ctx context.Context, path string, limit int64, out any) error {
-	full, err := e.versioned(ctx, path)
-	if err != nil {
-		return err
-	}
-	res, err := e.client(limit).Do(ctx, http.MethodGet, full, "", nil)
-	if err != nil {
-		return e.transport(err)
-	}
-	if err := status(res.Status, res.Body); err != nil {
-		return err
-	}
-	if res.Cut {
-		return fault.New(fault.Unit, "docker engine: the answer to %s is larger than %d bytes", path, limit)
-	}
-	if err := json.Unmarshal(res.Body, out); err != nil {
-		return fault.New(fault.Unit, "docker engine: unreadable answer to %s: %v", path, err)
-	}
-	return nil
+	return e.call(ctx, http.MethodGet, path, nil, nil, 30*time.Second, limit, out)
 }
 
 // ActTimeout bounds a container action: a stop waits for the
@@ -171,18 +154,46 @@ const ActTimeout = 2 * time.Minute
 // post sends a versioned POST without a body (a container action): 304,
 // the container already in that state, succeeds like 204.
 func (e *engine) post(ctx context.Context, path string) error {
+	return e.call(ctx, http.MethodPost, path, nil, nil, ActTimeout, 64<<10, nil)
+}
+
+// call sends a versioned request: body (nil = none) as JSON, header
+// beside it; the answer (up to limit) goes into out (nil = not read).
+// 304 succeeds like 204; 404 is fault.NotFound, another failure status
+// fault.Unit with the engine's message.
+func (e *engine) call(ctx context.Context, method, path string, header http.Header, body any, timeout time.Duration, limit int64, out any) error {
 	full, err := e.versioned(ctx, path)
 	if err != nil {
 		return err
 	}
-	res, err := unixhttp.Client{Socket: e.socket, Timeout: ActTimeout, Limit: 64 << 10}.Do(ctx, http.MethodPost, full, "", nil)
+	var raw []byte
+	ct := ""
+	if body != nil {
+		if raw, err = json.Marshal(body); err != nil {
+			return err
+		}
+		ct = "application/json"
+	}
+	res, err := unixhttp.Client{Socket: e.socket, Timeout: timeout, Limit: limit, Header: header}.Do(ctx, method, full, ct, raw)
 	if err != nil {
 		return e.transport(err)
 	}
 	if res.Status == http.StatusNotModified {
 		return nil
 	}
-	return status(res.Status, res.Body)
+	if err := status(res.Status, res.Body); err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	if res.Cut {
+		return fault.New(fault.Unit, "docker engine: the answer to %s is larger than %d bytes", path, limit)
+	}
+	if err := json.Unmarshal(res.Body, out); err != nil {
+		return fault.New(fault.Unit, "docker engine: unreadable answer to %s: %v", path, err)
+	}
+	return nil
 }
 
 // status is the error of a failure status (nil for 2xx).
@@ -206,11 +217,19 @@ func status(code int, body []byte) error {
 
 // stream opens a versioned streaming GET (logs, events).
 func (e *engine) stream(ctx context.Context, path string) (*http.Response, error) {
+	return e.streamWith(ctx, http.MethodGet, path, nil)
+}
+
+// streamWith opens a versioned streaming request (a pull's progress)
+// with header beside it.
+func (e *engine) streamWith(ctx context.Context, method, path string, header http.Header) (*http.Response, error) {
 	full, err := e.versioned(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	res, err := e.client(0).Stream(ctx, full)
+	c := e.client(0)
+	c.Header = header
+	res, err := c.Stream(ctx, method, full, nil)
 	if err != nil {
 		return nil, e.transport(err)
 	}

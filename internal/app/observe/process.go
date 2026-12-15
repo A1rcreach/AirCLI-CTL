@@ -51,7 +51,7 @@ func (m *Module) snapshot(pid uint32, tree []uint32, ls []spi.Listener) (api.Pro
 	}
 	out := api.ProcessSnapshot{Process: api.ProcessRef{PID: pid, Start: s.Start}, UID: s.UID, GID: s.GID, Exe: s.Exe,
 		Argv: s.Argv, Cwd: s.Cwd, AgeSec: int64(s.Age.Seconds()), Tree: tree, Ports: []int{}, Stdout: s.Stdout,
-		Stderr: s.Stderr, EnvNames: s.EnvNames}
+		Stderr: s.Stderr, EnvNames: s.EnvNames, Cgroup: s.Cgroup}
 	if out.Tree == nil {
 		out.Tree = []uint32{}
 	}

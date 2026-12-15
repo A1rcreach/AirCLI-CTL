@@ -154,7 +154,7 @@ func (m *Services) privilegedRoot(r machine.Service) bool {
 }
 
 func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Service) error {
-	if r.HasDir() && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
+	if r.HasDir() && r.Ref.Kind == machine.RuntimeSystemd && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
 		if err := account.CheckRunAs(module.Accounts(m.Directory), r.RunUser, r.RunGroup); err != nil {
 			return err
 		}

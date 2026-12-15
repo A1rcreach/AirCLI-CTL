@@ -39,7 +39,8 @@ func (e *env) runtimeCmd() *cobra.Command {
 			return e.call(api.OpRuntimeDockerInventory, api.Empty{}, &r, func() { e.renderInventory(r) })
 		}}
 	return group("runtime", "service runtimes (systemd, docker)", list, start,
-		group("docker", "the Docker engine beside containers (read-only)", inventory))
+		group("docker", "the Docker engine beside containers (read-only)", inventory),
+		e.extCmd(api.ExtScopeRuntime, e.extTaskCmd()))
 }
 
 func (e *env) renderInventory(r api.DockerInventory) {

@@ -40,6 +40,10 @@
 | F-SVC-5 | 管理员 `service adopt` 外部单元（先 dry-run 看将记录的契约，再带 preview 提交）→ `install` 只写 `<unit>.d/50-airctl.conf`（ExecStart=、Environment= 等先清空再赋值），厂商 unit 不变；`uninstall` 删掉 drop-in，厂商设置恢复生效（原来在运行则重启回厂商配置） |
 | F-SVC-6 | `service backup demo` → `<root>/backups/demo/*.tar.gz`，root:ops 0640 |
 | F-SVC-7 | `service logs` 读出日志行（带时间与游标，`--cursor` 只读新行） |
+| F-EXT-1 | 收养的容器：top 与日志导出是公开读（导出脱敏）；pause/unpause 是可撤销步骤；remove 是不可撤销的独占步骤，记录的容器 ID 随之清空、卷保留；登记的容器扩展写为 `AIR-CONFLICT`（world `TestDockerExtensions`、`TestExtensionClasses`） |
+| F-EXT-2 | 受管容器：create（环境变量像密钥为 `AIR-UNSAFE`）→ install 建 bind 目录、按镜像创建带 `airctl.service` 标签的容器并启动、记录绑定容器 ID、reconcile 无漂移；remove 扩展被拒；`service export` 给出 docker run 与 compose；uninstall 删容器保留记录；镜像不在时 install 回滚（world `TestDockerManaged`） |
+| F-EXT-3 | 镜像拉取是长任务：先回执，`runtime ext task` 读状态与日志；错误凭据失败并给出注册表的回答，日志里没有凭据（world `TestDockerImagePull`） |
+| F-ADOPT-P | 进程收养的 dry_run 预览：契约与 unit 文本里环境变量只有名字、值为 `<redacted>`；预览带结构化 `steps`；候选进程带 `cgroup`（world `TestProcessAdopt`） |
 | F-USR-1 | 管理员 create/disable/enable/delete 用户；`--kind bot` 进 bots 组 |
 | F-USR-2 | 管理员 sudo grant/revoke：sudo 组 + sudoers drop-in（visudo 校验） |
 | F-GRP-1 | 管理员建组、加减成员、删组 |

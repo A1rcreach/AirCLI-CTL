@@ -128,6 +128,8 @@ func (m *Module) install(c *module.Call) (any, error) {
 	switch {
 	case rec.Origin == svc.OriginRegistered:
 		return nil, fault.New(fault.Conflict, "service %s is a registration and cannot be installed", name)
+	case managedContainer(rec):
+		return m.installContainer(c, rec)
 	case !rec.Renders():
 		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installs nothing on it", name)
 	}
@@ -210,15 +212,26 @@ func lifecycleRefusal(rec svc.Record) string {
 // capabilities are the runtime's capabilities of a service with what its
 // record rules out folded in: every lifecycle operation of a record that
 // refuses them all is unavailable, with the refusal as the reason (the
-// reads stay as the runtime reports them).
+// reads stay as the runtime reports them); each extension the record
+// rules out (extRefusal) likewise, and a plan-only extension is no
+// operation of the service.
 func capabilities(rec svc.Record, c api.Capabilities) api.Capabilities {
-	why := lifecycleRefusal(rec)
-	if why == "" {
-		return c
+	out := api.Capabilities{Ops: c.Ops, Read: c.Read, Ext: make(map[string]api.Support, len(c.Ext)), Panels: c.Panels}
+	if why := lifecycleRefusal(rec); why != "" {
+		out.Ops = make(map[string]api.Support, len(c.Ops))
+		for op := range c.Ops {
+			out.Ops[op] = api.Support{Reason: why}
+		}
 	}
-	out := api.Capabilities{Ops: make(map[string]api.Support, len(c.Ops)), Read: c.Read}
-	for op := range c.Ops {
-		out.Ops[op] = api.Support{Reason: why}
+	for name, sup := range c.Ext {
+		d, ok := api.Extension(string(rec.Spec.Runtime.Kind), name)
+		switch {
+		case !ok || d.PlanOnly:
+			continue
+		case extRefusal(rec, d) != "":
+			sup = api.Support{Reason: extRefusal(rec, d)}
+		}
+		out.Ext[name] = sup
 	}
 	return out
 }
@@ -247,9 +260,19 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		ev := event{kind: lifecycleEvent[which], subject: name}
 		act := api.Step{Intent: lifecycleIntent[which], Target: name, Expect: rec.Spec.Identity()}
 		var st api.PlanStatus
-		if d, changed := intent(rec.Spec.Desired, which); changed {
+		d, changed := intent(rec.Spec.Desired, which)
+		policy, restarts := restartPolicy[which]
+		if dk := rec.Spec.Runtime.Docker; restarts && dk != nil && dk.Restart != policy {
+			changed = true
+		}
+		if changed {
 			next := rec
 			next.Spec.Desired = d
+			if dk := rec.Spec.Runtime.Docker; restarts && dk != nil {
+				nd := *dk
+				nd.Restart = policy
+				next.Spec.Runtime.Docker = &nd
+			}
 			st, err = m.put(c, next, rec.Revision, ev, nil, []api.Step{act})
 		} else {
 			st, err = m.keep(c, rec, ev, act)
@@ -261,6 +284,11 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		return result(st, fmt.Sprintf("%s %s: %s", verb, name, after.Phase)), nil
 	}
 }
+
+// restartPolicy is the restart policy a container's enable and disable
+// set (the engine's, host/docker): the record keeps it as the expected
+// policy, so the change is no drift.
+var restartPolicy = map[api.Op]string{api.OpServiceEnable: "unless-stopped", api.OpServiceDisable: "no"}
 
 // intent is what an airctl lifecycle command means for the desired state:
 // start/restart → running, stop → stopped, enable/disable → enabled or
@@ -297,6 +325,9 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	}
 	if err := stale(c, rec); err != nil {
 		return nil, err
+	}
+	if managedContainer(rec) {
+		return m.uninstallContainer(c, rec, p)
 	}
 	if !rec.Renders() && rec.Origin == svc.OriginAdopted {
 		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installed nothing on it; service delete releases it (the container stays)", name)

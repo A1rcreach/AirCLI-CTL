@@ -30,6 +30,7 @@ import (
 	svcregistry "github.com/A1rcreach/AirCLI-CTL/internal/app/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/system"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/task"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -171,6 +172,7 @@ func Build(d Deps) (*App, error) {
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
 				Executors: []plan.Executor{&plan.Lifecycle{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Backends: d.Backends},
 					&plan.Runtimes{Backends: d.Backends},
+					&plan.Extensions{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Backends: d.Backends},
 					&plan.Processes{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Procs: d.Procs, Signal: d.Signal,
 						Transient: d.Units, Directory: d.Accounts, Grace: plan.DefaultGrace},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
@@ -184,6 +186,9 @@ func Build(d Deps) (*App, error) {
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					sshdMachine}}
 			return m
+		}},
+		{task.Contract, func(r *registry) any {
+			return &task.Module{Env: env(task.Contract, r), Journal: journal.NewScope(j, nothing), Backends: d.Backends, Files: d.Files, Creds: d.Creds}
 		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
@@ -217,9 +222,9 @@ func Build(d Deps) (*App, error) {
 	// and the key's fingerprint) and changes no file: a crash leaves
 	// nothing to undo
 	j.Recoverer(string(api.OpSystemCertKeygen), journal.Recoverer{})
-	// the work a receipt promised (the CTL service's restart)
+	// the work a receipt promised (the CTL service's restart, a long task)
 	j.Recoverer(module.PromiseType, module.Promises{Journal: journal.NewScope(j, nothing), Log: bus,
-		Owners: map[string]module.Promised{system.Owner: built["system"].(*system.Module).Promised()}}.Recoverer())
+		Owners: map[string]module.Promised{system.Owner: built["system"].(*system.Module).Promised(), task.Owner: built["task"].(*task.Module).Promised()}}.Recoverer())
 	for _, p := range parts {
 		v := built[p.contract.Module]
 		if c, ok := v.(compensating); ok {

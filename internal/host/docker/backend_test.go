@@ -199,7 +199,7 @@ func TestObserveDescribe(t *testing.T) {
 	}
 	c := b.Describe(ctx, ref("web"), o)
 	for a, want := range map[spi.Action]string{spi.ActStart: "not while the container is running", spi.ActStop: "", spi.ActRestart: "",
-		spi.ActReload: NoReload, spi.ActEnable: NoEnable, spi.ActDisable: NoEnable} {
+		spi.ActReload: NoReload, spi.ActEnable: Enabled + "unless-stopped)", spi.ActDisable: ""} {
 		if c.Ops[a].OK != (want == "") || c.Ops[a].Reason != want {
 			t.Errorf("running, %s: %+v", a, c.Ops[a])
 		}
@@ -227,9 +227,6 @@ func TestObserveDescribe(t *testing.T) {
 	}
 	if err := b.Act(ctx, ref("web"), spi.ActReload); !errors.Is(err, fault.Unsupported) {
 		t.Fatalf("reload: %v", err)
-	}
-	if err := b.Act(ctx, ref("web"), spi.ActEnable); !errors.Is(err, fault.Unsupported) {
-		t.Fatalf("enable: %v", err)
 	}
 }
 

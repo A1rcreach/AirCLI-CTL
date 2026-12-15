@@ -51,6 +51,7 @@ type Daemon interface {
 	machine.Link
 	sshd.State
 	runtimes.Machine
+	runtimes.Extensions
 	reconcile.Machine
 	service.Machine
 	account.Machine
@@ -200,7 +201,7 @@ func Build(d Deps) (*App, error) {
 	certs.Changed = gw
 	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
 	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog},
-		&runtimes.Module{Machine: d.Daemon, Planner: planner, Events: evlog}, evlog, rec,
+		&runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}, evlog, rec,
 		gw, mon, certs)
 	if err != nil {
 		return nil, err

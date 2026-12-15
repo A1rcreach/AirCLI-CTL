@@ -1,0 +1,328 @@
+package api
+
+import (
+	"encoding/json"
+	"reflect"
+)
+
+// Extension scopes, effects, dangers and undo kinds (ExtDescriptor).
+const (
+	ExtScopeService = "service" // acts on one service's runtime object (params name the service)
+	ExtScopeRuntime = "runtime" // acts on the runtime itself (its engine's images, its disk use)
+
+	ExtEffectRead  = "read"
+	ExtEffectWrite = "write"
+
+	DangerNormal = "normal"
+	DangerHigh   = "high" // held confirmation, admin only
+
+	UndoReversible = "reversible"
+	UndoFinal      = "final" // the plan holds the step alone (plan.Finality)
+)
+
+// ExtDescriptor declares one extension operation: an operation only one
+// runtime has (decision of plan-service-abstraction §5). The complete
+// set is compiled in (Extensions); each one not PlanOnly is an operation
+// of the table (ExtOp names it), and the runtime negotiates only
+// whether it is possible now (Capabilities.Ext), never new ones.
+type ExtDescriptor struct {
+	Runtime string `json:"runtime"`
+	Name    string `json:"name"` // unique within the runtime: [a-z][a-z0-9_.]*
+	Scope   string `json:"scope"`
+	Effect  string `json:"effect"`
+	Danger  string `json:"danger,omitempty"` // a write's: normal|high
+	Undo    string `json:"undo,omitempty"`   // a write's: reversible|final
+	Panel   string `json:"panel,omitempty"`  // the panel it belongs to (PanelDescriptor.ID)
+	// Long: a background task of the daemon, not a plan step: a receipt
+	// first, the outcome as an event, the log kept for its operation id.
+	Long bool `json:"long,omitempty"`
+	// Replaces: the act replaces the object (created, recreated,
+	// removed): the service's identity changes with it.
+	Replaces bool `json:"replaces,omitempty"`
+	// PlanOnly: a step airctl's own plans send (a managed container's
+	// install), not an operation of its own.
+	PlanOnly bool `json:"-"`
+	// New returns a pointer to a zero params value; Result is the
+	// result type (OpResult for a write).
+	New    func() any   `json:"-"`
+	Result reflect.Type `json:"-"`
+}
+
+// Op is the operation of the extension: service.ext.<runtime>.<name> or
+// runtime.ext.<runtime>.<name>.
+func (d ExtDescriptor) Op() Op { return Op(d.Scope + ".ext." + d.Runtime + "." + d.Name) }
+
+// Write reports whether the extension changes something.
+func (d ExtDescriptor) Write() bool { return d.Effect == ExtEffectWrite }
+
+// PanelDescriptor declares a runtime's own detail tab: what kind of view
+// it is (the frontend knows only these kinds, never a runtime) and the
+// extension read that fills it.
+type PanelDescriptor struct {
+	ID      string `json:"id"`
+	Runtime string `json:"runtime"`
+	Title   string `json:"title"` // i18n key
+	Kind    string `json:"kind"`  // kv|table|logs|terminal|metrics|form
+	Read    string `json:"read"`  // the extension read of the same runtime
+}
+
+func extRead[P, R any](rt, name, scope, panel string) ExtDescriptor {
+	return ExtDescriptor{Runtime: rt, Name: name, Scope: scope, Effect: ExtEffectRead, Panel: panel, New: p[P](), Result: res[R]()}
+}
+
+func extWrite[P any](rt, name, scope, danger, undo string) ExtDescriptor {
+	return ExtDescriptor{Runtime: rt, Name: name, Scope: scope, Effect: ExtEffectWrite, Danger: danger, Undo: undo, New: p[P](), Result: res[OpResult]()}
+}
+
+func replacing(d ExtDescriptor) ExtDescriptor {
+	d.Replaces = true
+	return d
+}
+
+// Docker extension names.
+const (
+	ExtDockerPause       = "pause"
+	ExtDockerUnpause     = "unpause"
+	ExtDockerKill        = "kill"
+	ExtDockerTop         = "top"
+	ExtDockerLogsExport  = "logs.export"
+	ExtDockerLogsClear   = "logs.clear"
+	ExtDockerRemove      = "remove"
+	ExtDockerPurge       = "purge"
+	ExtDockerRecreate    = "recreate"
+	ExtDockerCreate      = "create"
+	ExtDockerDF          = "df"
+	ExtDockerImagePull   = "image.pull"
+	ExtDockerImageTag    = "image.tag"
+	ExtDockerImageRemove = "image.remove"
+	ExtDockerImagePrune  = "image.prune"
+)
+
+// Extensions is the complete set of extension operations.
+var Extensions = []ExtDescriptor{
+	extWrite[ExtServiceParams]("docker", ExtDockerPause, ExtScopeService, DangerNormal, UndoReversible),
+	extWrite[ExtServiceParams]("docker", ExtDockerUnpause, ExtScopeService, DangerNormal, UndoReversible),
+	extWrite[ExtKillParams]("docker", ExtDockerKill, ExtScopeService, DangerNormal, UndoFinal),
+	extRead[ExtServiceParams, ExtTopResult]("docker", ExtDockerTop, ExtScopeService, "docker.top"),
+	extRead[ExtServiceParams, ExtLogsExportResult]("docker", ExtDockerLogsExport, ExtScopeService, "docker.logs"),
+	extWrite[ExtServiceParams]("docker", ExtDockerLogsClear, ExtScopeService, DangerNormal, UndoFinal),
+	replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),
+	replacing(extWrite[ExtRemoveParams]("docker", ExtDockerPurge, ExtScopeService, DangerHigh, UndoFinal)),
+	replacing(extWrite[ExtRecreateParams]("docker", ExtDockerRecreate, ExtScopeService, DangerNormal, UndoFinal)),
+	{Runtime: "docker", Name: ExtDockerCreate, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerNormal, Undo: UndoReversible,
+		Replaces: true, PlanOnly: true, New: p[DockerCreate](), Result: res[OpResult]()},
+	extRead[Empty, ExtDFResult]("docker", ExtDockerDF, ExtScopeRuntime, "docker.disk"),
+	{Runtime: "docker", Name: ExtDockerImagePull, Scope: ExtScopeRuntime, Effect: ExtEffectWrite, Danger: DangerNormal, Long: true,
+		New: p[ExtImagePullParams](), Result: res[OpResult]()},
+	extWrite[ExtImageTagParams]("docker", ExtDockerImageTag, ExtScopeRuntime, DangerNormal, UndoReversible),
+	extWrite[ExtImageRemoveParams]("docker", ExtDockerImageRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
+	extWrite[Empty]("docker", ExtDockerImagePrune, ExtScopeRuntime, DangerHigh, UndoFinal),
+}
+
+// Panels is the complete set of runtime panels.
+var Panels = []PanelDescriptor{
+	{ID: "docker.top", Runtime: "docker", Title: "panel.docker.top", Kind: "table", Read: ExtDockerTop},
+	{ID: "docker.logs", Runtime: "docker", Title: "panel.docker.logs", Kind: "logs", Read: ExtDockerLogsExport},
+	{ID: "docker.disk", Runtime: "docker", Title: "panel.docker.disk", Kind: "kv", Read: ExtDockerDF},
+}
+
+// Extension returns the descriptor of runtime rt's extension name.
+func Extension(rt, name string) (ExtDescriptor, bool) {
+	for _, d := range Extensions {
+		if d.Runtime == rt && d.Name == name {
+			return d, true
+		}
+	}
+	return ExtDescriptor{}, false
+}
+
+// ExtensionOf returns the descriptor whose operation is op.
+func ExtensionOf(op Op) (ExtDescriptor, bool) {
+	for _, d := range Extensions {
+		if !d.PlanOnly && d.Op() == op {
+			return d, true
+		}
+	}
+	return ExtDescriptor{}, false
+}
+
+// RuntimePanels lists the panels of runtime rt's services: those a
+// service-scope read of rt fills.
+func RuntimePanels(rt string) []string {
+	out := []string{}
+	for _, pd := range Panels {
+		if d, ok := Extension(pd.Runtime, pd.Read); ok && pd.Runtime == rt && d.Scope == ExtScopeService {
+			out = append(out, pd.ID)
+		}
+	}
+	return out
+}
+
+// withExtensions is the operation table with an operation per extension
+// added: the params and result types of its descriptor; a service-scope
+// one acts on the service its params name.
+func withExtensions(ops map[Op]Spec) map[Op]Spec {
+	for _, d := range Extensions {
+		if d.PlanOnly {
+			continue
+		}
+		s := Spec{New: d.New, Result: d.Result, Resource: Target{Kind: ResourceSystem}}
+		if d.Scope == ExtScopeService {
+			s.Resource = Target{Kind: ResourceService, Field: "name"}
+		}
+		if _, dup := ops[d.Op()]; dup {
+			panic("api: extension operation declared twice: " + string(d.Op()))
+		}
+		ops[d.Op()] = s
+	}
+	return ops
+}
+
+// ExtServiceParams names the service a service-scope extension acts on.
+type ExtServiceParams struct {
+	Name string `json:"name"`
+}
+
+// ExtKillParams: the signal sent to the container's main process
+// (KILL when empty; one of KILL, TERM, INT, HUP, QUIT, USR1, USR2).
+type ExtKillParams struct {
+	Name   string `json:"name"`
+	Signal string `json:"signal,omitempty"`
+}
+
+// ExtRemoveParams removes the container; Force removes a running one
+// (the engine kills it first). remove keeps every volume;
+// purge also removes its anonymous volumes (named volumes are
+// never removed).
+type ExtRemoveParams struct {
+	Name  string `json:"name"`
+	Force bool   `json:"force,omitempty"`
+}
+
+// ExtRecreateParams recreates the container from its own configuration,
+// on Image when set (an upgrade; the image must be on the host already:
+// runtime.ext.docker.image.pull).
+type ExtRecreateParams struct {
+	Name  string `json:"name"`
+	Image string `json:"image,omitempty"`
+}
+
+// ExtTopResult is the container's processes as the engine lists them.
+type ExtTopResult struct {
+	Titles    []string   `json:"titles"`
+	Processes [][]string `json:"processes"`
+}
+
+// ExtLogsExportResult is the container's whole log (stdout and stderr,
+// control characters removed), cut at the size limit (Cut).
+type ExtLogsExportResult struct {
+	Text string `json:"text"`
+	Cut  bool   `json:"cut"`
+}
+
+// ExtDFResult is the engine's disk use by kind (GET /system/df).
+type ExtDFResult struct {
+	Images     ExtDiskUse `json:"images"`
+	Containers ExtDiskUse `json:"containers"`
+	Volumes    ExtDiskUse `json:"volumes"`
+	BuildCache ExtDiskUse `json:"build_cache"`
+}
+
+// ExtDiskUse is one kind's count, how many are in use, total size and
+// what removing the unused would reclaim (bytes).
+type ExtDiskUse struct {
+	Count       int   `json:"count"`
+	Active      int   `json:"active"`
+	Size        int64 `json:"size"`
+	Reclaimable int64 `json:"reclaimable"`
+}
+
+// ExtImagePullParams pulls an image; Auth is the secret:// reference of
+// the registry credential ("user:password"), handed to the engine for
+// this pull only.
+type ExtImagePullParams struct {
+	Image string `json:"image"`
+	Auth  string `json:"auth,omitempty"`
+}
+
+// ExtImageTagParams tags image (a name or an ID) as tag (repository:tag).
+type ExtImageTagParams struct {
+	Image string `json:"image"`
+	Tag   string `json:"tag"`
+}
+
+// ExtImageRemoveParams removes an image (a name: that tag; an ID: the
+// image); Force removes it from containers' use too.
+type ExtImageRemoveParams struct {
+	Image string `json:"image"`
+	Force bool   `json:"force,omitempty"`
+}
+
+// DockerCreate is the container a managed Docker service's install
+// creates and starts (the plan-only extension create): rendered from
+// the contract by the CTL service.
+type DockerCreate struct {
+	Container string            `json:"container"`
+	Image     string            `json:"image"`
+	Command   []string          `json:"command"`
+	Env       []string          `json:"env"` // NAME=value
+	User      string            `json:"user,omitempty"`
+	Ports     []DockerPortSpec  `json:"ports"`
+	Mounts    []DockerMountSpec `json:"mounts"`
+	Restart   string            `json:"restart"`
+	Labels    map[string]string `json:"labels"`
+}
+
+// ExtCall is one extension call on the link: a read (state.ext) or a
+// long task (ext.start). Service names the service of a service-scope
+// extension ("" for a runtime-scope one).
+type ExtCall struct {
+	Runtime string          `json:"runtime"`
+	Name    string          `json:"name"`
+	Service string          `json:"service,omitempty"`
+	Params  json.RawMessage `json:"params"`
+	// Credential is the sealed credential a long task may use (the
+	// registry credential of a pull): the secret's name and version,
+	// whose file the daemon opens for the task alone.
+	Credential *SecretVersion `json:"credential,omitempty"`
+}
+
+// SecretVersion names one version of a secret.
+type SecretVersion struct {
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+
+// ExtAnswer is an extension read's result (the descriptor's Result type,
+// as JSON).
+type ExtAnswer struct {
+	Result json.RawMessage `json:"result"`
+}
+
+// ExtStep is the payload of a service.ext plan step (Target the service,
+// or the runtime for a runtime-scope extension; Expect the service
+// object's identity).
+type ExtStep struct {
+	Runtime string          `json:"runtime"`
+	Name    string          `json:"name"`
+	Params  json.RawMessage `json:"params"`
+}
+
+// ExtTaskParams names a long task by its receipt's operation id.
+type ExtTaskParams struct {
+	OpID string `json:"op_id"`
+}
+
+// Long task states.
+const (
+	TaskRunning = "running"
+	TaskDone    = "done"
+	TaskFailed  = "failed"
+)
+
+// ExtTaskResult is a long task's state and its log so far.
+type ExtTaskResult struct {
+	State string   `json:"state"`
+	Log   []string `json:"log"`
+	Error string   `json:"error,omitempty"`
+}

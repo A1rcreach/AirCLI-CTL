@@ -402,6 +402,25 @@
     }
    }
   },
+  "ext.start": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtCall"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "gateway.apply": {
    "class": "admin-only",
    "effect": "write",
@@ -1668,6 +1687,120 @@
     "ref": "DockerInventory"
    }
   },
+  "runtime.ext.docker.df": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtDFResult"
+   }
+  },
+  "runtime.ext.docker.image.prune": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.image.pull": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtImagePullParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.image.remove": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtImageRemoveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.image.tag": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtImageTagParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.task": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtTaskParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtTaskResult"
+   }
+  },
   "runtime.list": {
    "class": "public-read",
    "effect": "read",
@@ -1966,6 +2099,196 @@
    "params": {
     "kind": "ref",
     "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.export": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceExportResult"
+   }
+  },
+  "service.ext.docker.kill": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtKillParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.logs.clear": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.logs.export": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtLogsExportResult"
+   }
+  },
+  "service.ext.docker.pause": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.purge": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "hold",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtRemoveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.recreate": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtRecreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.remove": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtRemoveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.top": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtTopResult"
+   }
+  },
+  "service.ext.docker.unpause": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
    },
    "result": {
     "kind": "ref",
@@ -2773,6 +3096,44 @@
     "ref": "DockerInventory"
    }
   },
+  "state.ext": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtCall"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtAnswer"
+   }
+  },
+  "state.ext.task": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtTaskParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtTaskResult"
+   }
+  },
   "state.host": {
    "class": "link-only",
    "effect": "read",
@@ -3369,6 +3730,157 @@
    }
   }
  },
+ "extensions": [
+  {
+   "op": "runtime.ext.docker.df",
+   "runtime": "docker",
+   "name": "df",
+   "scope": "runtime",
+   "effect": "read",
+   "panel": "docker.disk"
+  },
+  {
+   "op": "runtime.ext.docker.image.prune",
+   "runtime": "docker",
+   "name": "image.prune",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "high",
+   "undo": "final"
+  },
+  {
+   "op": "runtime.ext.docker.image.pull",
+   "runtime": "docker",
+   "name": "image.pull",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "normal",
+   "long": true
+  },
+  {
+   "op": "runtime.ext.docker.image.remove",
+   "runtime": "docker",
+   "name": "image.remove",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "high",
+   "undo": "final"
+  },
+  {
+   "op": "runtime.ext.docker.image.tag",
+   "runtime": "docker",
+   "name": "image.tag",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible"
+  },
+  {
+   "op": "service.ext.docker.kill",
+   "runtime": "docker",
+   "name": "kill",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final"
+  },
+  {
+   "op": "service.ext.docker.logs.clear",
+   "runtime": "docker",
+   "name": "logs.clear",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final"
+  },
+  {
+   "op": "service.ext.docker.logs.export",
+   "runtime": "docker",
+   "name": "logs.export",
+   "scope": "service",
+   "effect": "read",
+   "panel": "docker.logs"
+  },
+  {
+   "op": "service.ext.docker.pause",
+   "runtime": "docker",
+   "name": "pause",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible"
+  },
+  {
+   "op": "service.ext.docker.purge",
+   "runtime": "docker",
+   "name": "purge",
+   "scope": "service",
+   "effect": "write",
+   "danger": "high",
+   "undo": "final",
+   "replaces": true
+  },
+  {
+   "op": "service.ext.docker.recreate",
+   "runtime": "docker",
+   "name": "recreate",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "replaces": true
+  },
+  {
+   "op": "service.ext.docker.remove",
+   "runtime": "docker",
+   "name": "remove",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "replaces": true
+  },
+  {
+   "op": "service.ext.docker.top",
+   "runtime": "docker",
+   "name": "top",
+   "scope": "service",
+   "effect": "read",
+   "panel": "docker.top"
+  },
+  {
+   "op": "service.ext.docker.unpause",
+   "runtime": "docker",
+   "name": "unpause",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible"
+  }
+ ],
+ "panels": [
+  {
+   "id": "docker.disk",
+   "runtime": "docker",
+   "title": "panel.docker.disk",
+   "kind": "kv",
+   "read": "df"
+  },
+  {
+   "id": "docker.logs",
+   "runtime": "docker",
+   "title": "panel.docker.logs",
+   "kind": "logs",
+   "read": "logs.export"
+  },
+  {
+   "id": "docker.top",
+   "runtime": "docker",
+   "title": "panel.docker.top",
+   "kind": "table",
+   "read": "top"
+  }
+ ],
  "types": {
   "AccountBindParams": [
    {
@@ -4112,6 +4624,27 @@
      }
     },
     "optional": false
+   },
+   {
+    "name": "ext",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "Support"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "panels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
    }
   ],
   "CapabilitiesResult": [
@@ -4838,6 +5371,36 @@
     "optional": false
    }
   ],
+  "DockerMountSpec": [
+   {
+    "name": "type",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "read_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
   "DockerNative": [
    {
     "name": "id",
@@ -5019,6 +5582,36 @@
     "optional": false
    }
   ],
+  "DockerPortSpec": [
+   {
+    "name": "container",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "proto",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_ip",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "DockerRef": [
    {
     "name": "name",
@@ -5056,6 +5649,62 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "command",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerPortSpec"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerMountSpec"
+     }
+    },
+    "optional": true
    }
   ],
   "DockerVolume": [
@@ -5269,6 +5918,298 @@
     "name": "follow",
     "type": {
      "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ExtAnswer": [
+   {
+    "name": "result",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
+  "ExtCall": [
+   {
+    "name": "runtime",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "credential",
+    "type": {
+     "kind": "ref",
+     "ref": "SecretVersion"
+    },
+    "optional": true
+   }
+  ],
+  "ExtDFResult": [
+   {
+    "name": "images",
+    "type": {
+     "kind": "ref",
+     "ref": "ExtDiskUse"
+    },
+    "optional": false
+   },
+   {
+    "name": "containers",
+    "type": {
+     "kind": "ref",
+     "ref": "ExtDiskUse"
+    },
+    "optional": false
+   },
+   {
+    "name": "volumes",
+    "type": {
+     "kind": "ref",
+     "ref": "ExtDiskUse"
+    },
+    "optional": false
+   },
+   {
+    "name": "build_cache",
+    "type": {
+     "kind": "ref",
+     "ref": "ExtDiskUse"
+    },
+    "optional": false
+   }
+  ],
+  "ExtDiskUse": [
+   {
+    "name": "count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "active",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "reclaimable",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ExtImagePullParams": [
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "auth",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtImageRemoveParams": [
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "force",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "ExtImageTagParams": [
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "tag",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ExtKillParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "signal",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtLogsExportResult": [
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cut",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ExtRecreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtRemoveParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "force",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "ExtServiceParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ExtTaskParams": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ExtTaskResult": [
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "log",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtTopResult": [
+   {
+    "name": "titles",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "processes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "array",
+      "elem": {
+       "kind": "string"
+      }
+     }
     },
     "optional": false
    }
@@ -7711,6 +8652,13 @@
     "optional": true
    },
    {
+    "name": "cgroup",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "blocked",
     "type": {
      "kind": "string"
@@ -8516,6 +9464,22 @@
     "optional": true
    }
   ],
+  "SecretVersion": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "SecretVersionInfo": [
    {
     "name": "version",
@@ -8629,6 +9593,16 @@
     "type": {
      "kind": "ref",
      "ref": "ServiceSpec"
+    },
+    "optional": false
+   },
+   {
+    "name": "steps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": false
    },
@@ -8806,6 +9780,22 @@
     "name": "gid",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceExportResult": [
+   {
+    "name": "run",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "compose",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }

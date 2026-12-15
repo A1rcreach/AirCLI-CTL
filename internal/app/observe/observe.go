@@ -96,6 +96,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
 		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
 		{Op: api.OpStateProcess, Class: link, Effect: r, Resource: sys, Handler: m.process},
+		{Op: api.OpStateExt, Class: link, Effect: r, Resource: sys, Handler: m.ext},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
@@ -142,7 +143,7 @@ func (m *Module) state(c *module.Call) (any, error) {
 // with the error as reason.
 func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) api.ServiceObservation {
 	o := api.ServiceObservation{Name: s.Name, Runtime: s.Ref.Kind, Ref: module.WireRef(s.Ref), Phase: string(machine.PhaseUnknown), RunUID: -1, RunGID: -1,
-		Capabilities: api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}}}
+		Capabilities: api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}, Ext: map[string]api.Support{}, Panels: []string{}}}
 	if s.RunUser != "" && m.Directory != nil {
 		if u, err := m.Directory.User(s.RunUser); err == nil {
 			o.RunUID = int64(u.UID)
@@ -189,7 +190,7 @@ func look(ctx context.Context, b spi.Backend, ref spi.Ref) (spi.Observation, api
 	}
 	ph, why := module.Phase(ob)
 	v := api.StateObjectResult{Phase: string(ph), Reason: why, Present: ob.Present, Replaced: ob.Replaced, Native: wireNative(ob.Native),
-		Capabilities: WireCapabilities(b.Describe(ctx, ref, ob))}
+		Capabilities: wireCapabilities(ref.Kind, b.Describe(ctx, ref, ob))}
 	for a, s := range v.Capabilities.Ops {
 		if s.OK && !ph.Allows(a) {
 			v.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + v.Phase}
@@ -235,9 +236,13 @@ func wireNative(n spi.Native) api.ServiceNative {
 	return out
 }
 
-// WireCapabilities is a backend's capability descriptor on the wire.
-func WireCapabilities(c spi.Capabilities) api.Capabilities {
-	out := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}}
+// wireCapabilities is a backend's capability descriptor on the wire,
+// with the panels of its runtime.
+func wireCapabilities(kind spi.RuntimeKind, c spi.Capabilities) api.Capabilities {
+	out := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}, Ext: map[string]api.Support{}, Panels: api.RuntimePanels(string(kind))}
+	for k, s := range c.Ext {
+		out.Ext[k] = api.Support{OK: s.OK, Reason: s.Reason}
+	}
 	for a, s := range c.Ops {
 		out.Ops[string(a)] = api.Support{OK: s.OK, Reason: s.Reason}
 	}

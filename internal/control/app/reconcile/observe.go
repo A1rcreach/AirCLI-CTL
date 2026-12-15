@@ -22,10 +22,11 @@ type subject struct {
 	fp     string
 }
 
-// reconciled: installed managed/adopted services, containers and
-// registrations. Prepared records have no runtime state to converge yet.
+// reconciled: installed managed/adopted services, adopted containers and
+// registrations. Prepared records (a managed service or container not
+// installed) have no runtime state to converge yet.
 func reconciled(r dr.Record) bool {
-	return r.Origin == dr.OriginRegistered || r.Installed || r.Container != ""
+	return r.Origin == dr.OriginRegistered || r.Installed || r.Container != "" && r.Origin != dr.OriginManaged
 }
 
 // snapshot observes the named services (every reconciled one when names

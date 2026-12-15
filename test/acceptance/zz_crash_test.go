@@ -152,6 +152,19 @@ var crashFrames = map[string]crashFrame{
 		return rawPlan(state, "crproc", api.Step{Intent: api.IntentProcessStop, Target: "crproc",
 			Expect: fmt.Sprintf("%d:%d", crprocID.PID, crprocID.Start), Payload: []byte(`{"env":["APP_MODE"]}`)})
 	}},
+	"docker-ext-pause": {api.IntentServiceExt, func(state string) string {
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("komari"),
+			Payload: []byte(`{"runtime":"docker","name":"pause","params":{"name":"crdock"}}`)})
+	}},
+	"docker-ext-kill": {api.IntentServiceExt, func(state string) string {
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("komari"),
+			Payload: []byte(`{"runtime":"docker","name":"kill","params":{"name":"crdock"}}`)})
+	}},
+	"ext-start": {"", func(string) string {
+		b, _ := json.Marshal(map[string]any{"id": "1", "op": api.OpExtStart, "params": api.ExtCall{Runtime: "docker", Name: api.ExtDockerImagePull,
+			Params: []byte(`{"image":"registry.example.org/app:2"}`)}})
+		return string(b)
+	}},
 	"docker-stop": {api.IntentServiceStop, func(state string) string {
 		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("komari")})
 	}},
@@ -483,6 +496,26 @@ func crashCases(t *testing.T) []crashCase {
 				}
 				crdockDown(t)
 			}},
+		// service.ext of an adopted container: pause (reversible) is in
+		// place exactly when its plan committed; kill (final, alone in its
+		// plan) is recovered by asking the engine whether it took effect
+		{api.OpPlanApply, crdockUp, []string{"%raw", "docker-ext-pause"},
+			func(t *testing.T, c bool) {
+				if caps := serviceInfo(t, "crdock").Capabilities; caps == nil || caps.Ext["unpause"].OK != c {
+					t.Errorf("crdock paused=%v, committed=%v", caps != nil && caps.Ext["unpause"].OK, c)
+				}
+				crdockDown(t)
+			}},
+		{api.OpPlanApply, crdockUp, []string{"%raw", "docker-ext-kill"},
+			func(t *testing.T, c bool) {
+				if ph := serviceInfo(t, "crdock").Phase; (ph != "running") != c {
+					t.Errorf("crdock %s, committed=%v", ph, c)
+				}
+				crdockDown(t)
+			}},
+		// ext.start: the receipt commits or the task never started; an
+		// interrupted task ends failed (Promises recoverer)
+		{api.OpExtStart, dockerReady, []string{"%raw", "ext-start"}, func(t *testing.T, c bool) { dockerDown(t) }},
 		{api.OpPlanApply, crdockUp, []string{"%raw", "docker-stop"},
 			func(t *testing.T, c bool) {
 				if ph := serviceInfo(t, "crdock").Phase; (ph == "stopped") != c {

@@ -95,6 +95,12 @@
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |
 | `airctl reconcile status [NAME...] [flags]` |  | drift found by the convergence loop's last pass (no new observation) |
 | `airctl runtime docker inventory [flags]` |  | the engine's images, networks and volumes (admin) |
+| `airctl runtime ext docker df [flags]` | --params | docker df |
+| `airctl runtime ext docker image prune [flags]` | --params --yes | docker image.prune |
+| `airctl runtime ext docker image pull [flags]` | --params --yes | docker image.pull |
+| `airctl runtime ext docker image remove [flags]` | --params --yes | docker image.remove |
+| `airctl runtime ext docker image tag [flags]` | --params --yes | docker image.tag |
+| `airctl runtime ext task OPID [flags]` |  | a long task's state and log (admin) |
 | `airctl runtime list [flags]` |  | every runtime's availability |
 | `airctl runtime start RUNTIME [flags]` | --yes | start a stopped runtime's engine (admin) |
 | `airctl secret delete NAME [flags]` | --yes | delete a secret no service references |
@@ -107,10 +113,20 @@
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
-| `airctl service create NAME [flags]` | --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed systemd service from its contract |
+| `airctl service create NAME [flags]` | --cmd --container-user --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --image --kind --monitor-path --mount --port --publish --restart --run-group --run-user --runtime --rw-path --workdir --yes | create a managed service from its contract (a systemd unit, or a container airctl creates) |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
+| `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
+| `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
+| `airctl service ext docker logs clear NAME [flags]` | --params --yes | docker logs.clear |
+| `airctl service ext docker logs export NAME [flags]` | --params | docker logs.export |
+| `airctl service ext docker pause NAME [flags]` | --params --yes | docker pause |
+| `airctl service ext docker purge NAME [flags]` | --params --yes | docker purge |
+| `airctl service ext docker recreate NAME [flags]` | --params --yes | docker recreate |
+| `airctl service ext docker remove NAME [flags]` | --params --yes | docker remove |
+| `airctl service ext docker top NAME [flags]` | --params | docker top |
+| `airctl service ext docker unpause NAME [flags]` | --params --yes | docker unpause |
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |

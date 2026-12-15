@@ -169,7 +169,7 @@ func expected(rec svc.Record, h api.StateHostResult, o api.ServiceObservation) a
 	e := api.ServiceExpected{UID: -1, GID: -1}
 	if rec.Installed {
 		e.InstalledDigest = rec.ArtifactDigest
-		if rec.Origin != svc.OriginRegistered {
+		if rec.Renders() {
 			e.ExecStart = svc.LaunchArgv(h.Root, h.CredExec, rec.Spec)
 		}
 	}

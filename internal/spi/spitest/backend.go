@@ -11,7 +11,8 @@ import (
 
 // Backend checks the promises every runtime backend keeps for each of
 // refs: Describe names every action and read with a reason for each
-// refusal; a read it calls possible has its interface (stats: spi.Stats)
+// refusal (and each extension, which only a backend implementing
+// spi.Extension describes); a read it calls possible has its interface (stats: spi.Stats)
 // and one it refuses answers fault.Unsupported there (or fault.NotFound
 // for an object that is not there); Observe of an object that is not
 // there is no error, only Present false.
@@ -44,6 +45,15 @@ func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 			s, ok := c.Read[k]
 			if !ok || (!s.OK && s.Reason == "") {
 				t.Errorf("%+v: read %s: %+v (named %v)", r, k, s, ok)
+			}
+		}
+		_, isExt := b.(spi.Extension)
+		if len(c.Ext) > 0 && !isExt {
+			t.Errorf("%+v: extensions described without spi.Extension", r)
+		}
+		for name, s := range c.Ext {
+			if !s.OK && s.Reason == "" {
+				t.Errorf("%+v: extension %s refused without a reason", r, name)
 			}
 		}
 		st, isStats := b.(spi.Stats)

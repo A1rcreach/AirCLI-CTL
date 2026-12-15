@@ -20,6 +20,9 @@ type Client struct {
 	Timeout time.Duration
 	// Limit bounds the body Do reads (0 = 4 MiB).
 	Limit int64
+	// Header is sent with each request beside the content type (nil =
+	// none).
+	Header http.Header
 }
 
 // Response is an answer Do read: the status, the headers and the body,
@@ -44,7 +47,7 @@ func (c Client) http(timeout time.Duration) *http.Client {
 	}}
 }
 
-func request(ctx context.Context, method, path, contentType string, body []byte) (*http.Request, error) {
+func (c Client) request(ctx context.Context, method, path, contentType string, body []byte) (*http.Request, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -52,6 +55,9 @@ func request(ctx context.Context, method, path, contentType string, body []byte)
 	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+path, rd)
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -71,7 +77,7 @@ func (c Client) Do(ctx context.Context, method, path, contentType string, body [
 	if limit <= 0 {
 		limit = 4 << 20
 	}
-	req, err := request(ctx, method, path, contentType, body)
+	req, err := c.request(ctx, method, path, contentType, body)
 	if err != nil {
 		return Response{}, err
 	}
@@ -91,11 +97,16 @@ func (c Client) Do(ctx context.Context, method, path, contentType string, body [
 	return out, nil
 }
 
-// Stream sends a GET whose answer is read as it arrives (an event
-// feed, a log); it ends when ctx ends or the server closes. The caller
-// closes the body. A non-2xx answer is returned with its body unread.
-func (c Client) Stream(ctx context.Context, path string) (*http.Response, error) {
-	req, err := request(ctx, http.MethodGet, path, "", nil)
+// Stream sends a request whose answer is read as it arrives (an event
+// feed, a log, a pull's progress; body nil = none, else JSON); it ends
+// when ctx ends or the server closes. The caller closes the body. A
+// non-2xx answer is returned with its body unread.
+func (c Client) Stream(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	ct := ""
+	if body != nil {
+		ct = "application/json"
+	}
+	req, err := c.request(ctx, method, path, ct, body)
 	if err != nil {
 		return nil, err
 	}

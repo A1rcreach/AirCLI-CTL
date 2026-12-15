@@ -55,9 +55,9 @@ func (h *Hosts) Intents() []api.Intent {
 		api.IntentHostGroupMember, api.IntentHostSudoersPut}
 }
 
-// Irreversible names the intents that cannot be undone.
-func (h *Hosts) Irreversible(i api.Intent) bool {
-	return i == api.IntentHostUserRemove || i == api.IntentHostGroupRemove
+// Irreversible: removing an account or a group cannot be undone.
+func (h *Hosts) Irreversible(s api.Step) bool {
+	return s.Intent == api.IntentHostUserRemove || s.Intent == api.IntentHostGroupRemove
 }
 
 // Done reports whether an irreversible step already took effect.

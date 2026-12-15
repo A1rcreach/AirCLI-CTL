@@ -72,7 +72,7 @@ func TestStream(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	res, err := Client{Socket: sock, Timeout: time.Millisecond}.Stream(ctx, "/events")
+	res, err := Client{Socket: sock, Timeout: time.Millisecond}.Stream(ctx, http.MethodGet, "/events", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

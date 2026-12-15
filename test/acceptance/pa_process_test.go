@@ -114,9 +114,14 @@ func TestPA_ProcessAdopt(t *testing.T) {
 	defer q("service", "uninstall", name)
 	waitAdoptable(t, id.PID)
 	adopt := []string{"service", "adopt", "--process", strconv.FormatUint(uint64(id.PID), 10), "--env", "APP_MODE", "--name", name, "--kind", "server"}
-	dry := decode[api.ServiceAdoptResult](t, ok(t, "adm1", append(adopt, "--dry-run")...))
+	out := ok(t, "adm1", append(adopt, "--dry-run")...)
+	dry := decode[api.ServiceAdoptResult](t, out)
 	sd := dry.Spec.Runtime.Systemd
-	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "4242"}) || sd.Exec.Env["APP_MODE"] != "accept" ||
+	// the preview names the variable, never its value
+	if strings.Contains(out.Out, "accept") || !strings.Contains(dry.Unit, "APP_MODE="+api.RedactedValue) || len(dry.Steps) != 5 {
+		t.Fatalf("the preview carries the environment value or no steps: %s", out.Out)
+	}
+	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "4242"}) || sd.Exec.Env["APP_MODE"] != api.RedactedValue ||
 		sd.Run.User != "ops" || dry.Process == nil || dry.Process.Process.Start != id.Start || !strings.Contains(strings.Join(dry.Notes, "\n"), dir+"/nohup.out") {
 		t.Fatalf("dry run: %+v", dry)
 	}
@@ -129,6 +134,10 @@ func TestPA_ProcessAdopt(t *testing.T) {
 	waitOr(t, "the process stopped", func() bool { return !alive(id) }, func() string { return "still running" })
 	if info := serviceInfo(t, name); info.Origin != "managed" || !info.Installed || info.Phase != "running" {
 		t.Fatalf("handed over: %+v", info)
+	}
+	// the daemon read the value when the adoption was sent
+	if show := decode[api.ServiceShowResult](t, ok(t, "adm1", "service", "show", name)); show.Spec.Runtime.Systemd.Exec.Env["APP_MODE"] != "accept" {
+		t.Fatalf("the contract lost the value: %+v", show.Spec.Runtime.Systemd.Exec)
 	}
 	ok(t, "adm1", "service", "stop", name, "--yes")
 	if info := serviceInfo(t, name); info.Phase != "stopped" {

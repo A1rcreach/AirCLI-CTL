@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -25,9 +26,11 @@ const (
 	SocketUnit = "docker.socket"
 )
 
-// Backend implements spi.Backend, spi.Stats, spi.Watcher, spi.Starter
-// and spi.DockerInventory over the Engine API. It starts, stops and
-// restarts containers; it never creates, changes or removes one.
+// Backend implements spi.Backend, spi.Stats, spi.Watcher, spi.Starter,
+// spi.Extension and spi.DockerInventory over the Engine API. It starts,
+// stops and restarts containers and sets their restart policy (enable,
+// disable); its extensions pause, kill, remove, recreate and create
+// containers and pull, tag and remove images (ext.go).
 type Backend struct {
 	Socket string // the engine's socket (the daemon configuration's runtimes.docker.socket)
 	// Units tells whether the engine is installed (its units) and starts
@@ -45,6 +48,7 @@ var (
 	_ spi.Watcher         = (*Backend)(nil)
 	_ spi.Starter         = (*Backend)(nil)
 	_ spi.DockerInventory = (*Backend)(nil)
+	_ spi.Extension       = (*Backend)(nil)
 )
 
 func (b *Backend) Kind() spi.RuntimeKind { return spi.RuntimeDocker }
@@ -170,6 +174,7 @@ type inspectAnswer struct {
 	}
 	HostConfig struct {
 		Memory        int64
+		LogConfig     struct{ Type string }
 		RestartPolicy struct {
 			Name              string
 			MaximumRetryCount int
@@ -193,7 +198,7 @@ func (b *Backend) inspect(ctx context.Context, id string) (inspectAnswer, error)
 // native is an inspect answer as the SPI reports it.
 func native(a inspectAnswer) *spi.DockerNative {
 	n := &spi.DockerNative{ID: a.ID, Name: strings.TrimPrefix(a.Name, "/"), Status: a.State.Status, ExitCode: a.State.ExitCode,
-		OOMKilled: a.State.OOMKilled, RestartCount: a.RestartCount, Restart: a.HostConfig.RestartPolicy.Name,
+		OOMKilled: a.State.OOMKilled, RestartCount: a.RestartCount, Restart: a.HostConfig.RestartPolicy.Name, LogDriver: a.HostConfig.LogConfig.Type,
 		Image: a.Config.Image, ImageID: a.Image, StartedAt: a.State.StartedAt, Labels: a.Config.Labels,
 		Ports: []spi.DockerPort{}, Mounts: []spi.DockerMount{}, Networks: []string{}}
 	if a.State.Health != nil {
@@ -239,9 +244,18 @@ func native(a inspectAnswer) *spi.DockerNative {
 }
 
 // Observe inspects the container by its ID; a container the engine does
-// not know is absent, Replaced by the ID of the container now under its
-// name when there is one (recreated).
+// not know, or a reference with no ID (a managed service not installed,
+// a container airctl removed), is absent, Replaced by the ID of the
+// container now under its name when there is one (recreated).
 func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, error) {
+	if r.Kind == spi.RuntimeDocker && r.Docker != nil && r.Docker.ID == "" && validate.ContainerName(r.Docker.Name) == nil {
+		if now, err := b.inspect(ctx, r.Docker.Name); err == nil {
+			return spi.Observation{Replaced: now.ID}, nil
+		} else if !errors.Is(err, fault.NotFound) {
+			return spi.Observation{}, err
+		}
+		return spi.Observation{}, nil
+	}
 	c, err := containerOf(r)
 	if err != nil {
 		return spi.Observation{}, err
@@ -262,8 +276,9 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 // Reasons a container action is not offered.
 const (
 	NoReload  = "a container has no reload (a signal is not one)"
-	NoEnable  = "the container's restart policy decides whether the engine starts it; airctl does not change it"
 	NoObject  = "the container does not exist"
+	Enabled   = "the engine restarts the container already (restart policy "
+	Disabled  = "the engine does not restart the container (restart policy no)"
 	notStatus = "not while the container is "
 )
 
@@ -276,19 +291,21 @@ var actStatuses = map[spi.Action][]string{
 	spi.ActRestart: {"running", "exited"},
 }
 
-// Describe: start, stop and restart by the container's state; no reload
-// and no enable/disable (the restart policy is the engine's); logs for a
-// container that exists, stats for a running one.
+// Describe: start, stop and restart by the container's state; enable
+// (restart policy unless-stopped) when the engine does not restart it,
+// disable (policy no) when it does; no reload; logs for a container that
+// exists, stats for a running one; the extensions by its state.
 func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.Capabilities {
 	yes := spi.Support{OK: true}
 	no := func(why string) spi.Support { return spi.Support{Reason: why} }
-	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload), spi.ActEnable: no(NoEnable), spi.ActDisable: no(NoEnable)},
-		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
+	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload)},
+		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: describeExt(o)}
 	n := o.Native.Docker
 	if !o.Present || n == nil {
 		for a := range actStatuses {
 			c.Ops[a] = no(NoObject)
 		}
+		c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = no(NoObject), no(NoObject)
 		for k := range c.Read {
 			c.Read[k] = no(NoObject)
 		}
@@ -299,6 +316,10 @@ func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.
 		if !slices.Contains(from, n.Status) {
 			c.Ops[a] = no(notStatus + n.Status)
 		}
+	}
+	c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = no(Enabled+n.Restart+")"), yes
+	if n.Restart == "no" {
+		c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = yes, no(Disabled)
 	}
 	if n.Status != "running" {
 		c.Read[spi.ReadStats] = no("the container is not running")
@@ -331,7 +352,9 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 }
 
 // Act starts, stops or restarts the container by its ID (the engine's
-// own stop timeout applies); reload, enable and disable are refused.
+// own stop timeout applies); enable sets the restart policy
+// unless-stopped and disable sets it to no (POST
+// /containers/{id}/update); reload is refused.
 func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
 	c, err := containerOf(r)
 	if err != nil {
@@ -340,11 +363,15 @@ func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
 	switch a {
 	case spi.ActStart, spi.ActStop, spi.ActRestart:
 		return b.api().post(ctx, idPath(c.ID, "/"+string(a)))
-	case spi.ActReload:
-		return fault.New(fault.Unsupported, NoReload)
+	case spi.ActEnable, spi.ActDisable:
+		policy := map[spi.Action]string{spi.ActEnable: RestartEnabled, spi.ActDisable: "no"}[a]
+		return b.api().call(ctx, http.MethodPost, idPath(c.ID, "/update"), nil, map[string]any{"RestartPolicy": map[string]string{"Name": policy}}, ActTimeout, 64<<10, nil)
 	}
-	return fault.New(fault.Unsupported, NoEnable)
+	return fault.New(fault.Unsupported, NoReload)
 }
+
+// RestartEnabled is the restart policy enable sets.
+const RestartEnabled = "unless-stopped"
 
 // statsAnswer is the part of GET /containers/{id}/stats airctl reads.
 type statsAnswer struct {

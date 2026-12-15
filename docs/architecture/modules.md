@@ -71,16 +71,22 @@ type Spec struct {
 type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
-	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered 或 adopted，不能 managed）
+	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered、adopted，或 managed：airctl 创建的容器，§1.9）
 }
 
-// DockerSpec 是登记或收养的容器：名字、登记时由 CTL 从 state.candidates 解析出的完整 ID
-// （生命周期步骤的 expect，即对象身份），以及登记时读到的重启策略（期望，reconcile 比对）。
-// 容器没有运行身份、程序、unit 与凭据；adopted 的容器可 start/stop/restart，契约不能改。
+// DockerSpec 是服务的容器：名字、完整 ID（生命周期步骤的 expect，即对象身份；
+// 容器不在时为空，扩展换掉对象后由计划提交时绑定），以及重启策略（期望，reconcile 比对）。
+// 登记或收养的容器只有这三项，契约不能改；受管容器另有镜像、命令、环境变量、用户、端口与挂载（§1.9）。
 type DockerSpec struct {
-	Container string `json:"container"`
-	ID        string `json:"id"`
-	Restart   string `json:"restart,omitempty"` // no|always|unless-stopped|on-failure[:N]
+	Container string            `json:"container"`
+	ID        string            `json:"id"`
+	Restart   string            `json:"restart"` // no|always|unless-stopped|on-failure[:N]
+	Image     string            `json:"image,omitempty"`
+	Command   []string          `json:"command,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	User      string            `json:"user,omitempty"`
+	Ports     []DockerPort      `json:"ports,omitempty"`
+	Mounts    []DockerMount     `json:"mounts,omitempty"`
 }
 
 type SystemdSpec struct {
@@ -222,6 +228,19 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 6. `[harness]` install → 观测 running → 运行中 start 为 `AIR-UNSUPPORTED` → stop → start → uninstall，drop-in 与底座消失、reload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置（F-SVC 系列）。
 7. 能力：没有 ExecReload= 的 unit reload 为 `AIR-UNSUPPORTED`；日志游标翻页不重不漏；候选列表排除已登记的 unit，airctl 自己的 unit 不可收养；收编必须先 dry_run，过期的 preview 被拒（world `runtime_test.go`、harness `TestF_SVC_9_Capabilities`、`TestF_SVC_4_Candidates`）。
 8. 安全底线：drop-in 写别的账号、非特权服务以 root 运行、例外运行而目录可写 → plan 被拒，什么都不写（world 与崩溃套件）。
+
+### 1.9 扩展操作（运行时专有操作）
+
+运行时自己才有的操作（Docker 的暂停、日志导出、重建、镜像拉取……）不进通用生命周期，按"声明一次、生成其余"的方式接入：
+
+- **声明**：`internal/api/ext.go` 的 `api.Extensions` 是唯一来源。每条 `ExtDescriptor` 写明运行时、名字、作用域（`service` 作用在服务的对象上，`runtime` 作用在整个引擎上）、读或写、危险级别（`normal`|`high`）、撤销方式（`reversible` 可撤销的计划步骤 | `final` 不可撤销）、所属面板、`Long`（长任务）、`Replaces`（动作换掉了对象：create/recreate/remove/purge）、`PlanOnly`（只给 airctl 自己的计划用，如受管容器安装时的 create）以及参数与结果类型。`api.Panels` 声明详情页的面板（kv/table/logs/…，由某个扩展读取填充），前端只认面板种类，不认运行时。
+- **生成**：操作名 `service.ext.<运行时>.<名字>`、`runtime.ext.<运行时>.<名字>` 由描述生成进 `api.Ops`；CTL 的操作表、CLI 命令（`airctl service ext docker pause NAME`、`airctl runtime ext docker image pull --params '{…}'`、`airctl runtime ext task OPID`）、契约（contract.json 的 `extensions` 与 `panels`）都由同一份描述生成。
+- **类别**：服务作用域的读 = PublicRead；写 = ServiceOp（点击确认）；`high` 的写 = AdminOnly（长按确认）；运行时作用域一律 AdminOnly（写为点击，`high` 为长按）。不新增策略类别；角色可用前缀通配 `service.ext.docker.*` 授予某些服务的扩展写，通配不会越过 AdminOnly（类别决定）。
+- **执行**：读走链路只读请求 `state.ext`（日志导出的行在守护进程脱敏）；写是一个计划步骤 `service.ext`（载荷 `api.ExtStep`，target 是服务名或运行时，expect 是对象身份），执行器 `app/plan.Extensions` 先记后端给的撤销再动作；`final` 的步骤不可撤销，必须是计划里唯一的步骤，崩溃恢复问后端 `ExtDone` 判断是否已生效。动作换掉了对象时，守护进程把登记改到新对象（旧登记先记为撤销），CTL 的变更带 `Bind`：计划提交后把记录的容器 ID 改成守护进程登记的那个。长任务（镜像拉取）是 `ext.start`：先给回执（op id），任务在后台跑，任务目录 `state/tasks/<op>/` 与回执在同一操作里建立（没提交就撤销），日志是其中的 `log`、结束标记是 `end`，结果以事件 `service.ext.done`/`service.ext.failed`（数据是回执 op id）发布，`state.ext.task`/`runtime.ext.task` 读状态与最后 500 行；注册表凭据是 secret（`user:password`），只由 `app/task` 在任务内打开、用完清零。
+- **能力折叠**：`Capabilities.Ext` 是后端报告的每个扩展现在能否做、为什么，CTL 再折入记录的限制：登记（registered）的服务扩展写一律不可（读保留）；受管服务未安装时全部不可；受管容器的 `Replaces` 扩展不可（用 install/uninstall）。`PlanOnly` 的扩展不出现在能力里。
+- **受管容器**（`origin=managed`、`runtime=docker`）：契约写镜像、命令、普通环境变量（像密钥的名字一律 `AIR-UNSAFE`）、用户、端口、挂载（bind 的源相对服务目录，安装时创建；volume 是卷名），容器名就是服务名。`service install` = 一个计划 [`service.register`（建服务目录与 bind 目录）, `service.ext docker create`（要求镜像已在本机，带标签 `airctl.service=<名字>`，创建后启动）]；`service uninstall` = 只有 `service.ext docker remove`（final，保留卷、记录与目录）。已安装的受管容器改契约后要 uninstall 再 install。`service export` 把它渲染成 `docker run` 命令和 compose 文本，只读。
+- **Docker 的 enable/disable** 是重启策略：enable = `unless-stopped`，disable = `no`；记录里的 `Restart` 同步更新，不算漂移。撤销 disable 设回 `unless-stopped`（已知限制：原来是 `always` 时不还原成 `always`）。
+- **契约测试**：world `TestExtensionsMatchBackend` 检查后端 `docker.ObjectExtensions` 与契约的服务作用域 docker 扩展完全一致；`TestExtensionClasses` 检查每个生成操作的类别与确认方式、前缀通配与"final 必须独占计划"。
 
 ---
 
@@ -766,7 +785,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
   - 监督（`control/adapter/procsup`，不认识网关）：每一代由 `Command(gen)` 给出命令，经 `execx.Start` 启动（自己的进程组、`Pdeathsig=SIGKILL`），`Ready` 每 100 ms 探测一次、15 秒没就绪就按确切进程组停掉；就绪报 `Started`，结束报 `Exited`，起不来或没就绪报 `Failed`。退避从 1 秒起翻倍、封顶 5 分钟，永不放弃；一代跑满 60 秒后退避清零。升级交接：监督者每 10 秒查看 `Watch`（网关程序文件，比较 inode、大小与修改时间），连续两次看到同一个新文件才动手；新的一代在旧的一代旁边启动并就绪，再过 `Gate`（见下“升级”），通过后成为当前一代（`Upgraded`），旧的一代 `Drain` 后最多再等 `Grace` 就按确切进程组停掉；失败（起不来、没就绪、没过 Gate）就停掉新的一代、旧的一代照常服务（`UpgradeFailed`），同一个文件不再重试，文件再变才再试。`Current` 是就绪的那一代，`Status` 是阶段（`starting`、`running`、`backoff`、`stopped`）、代号、进程号、启动时间、重启次数、下次启动时间与上次退出原因。CTL 服务停止时停掉子进程。
   - 一代的命令（`caddy.Runtime.Command(n)`）：在 `gateway.dir`（默认 `/run/airctl-ctl/gateway`，CTL 启动时清空）下建 `gen-<n>/`（启动配置 `caddyfile`、管理套接字 `admin.sock`、Caddy 的数据目录）；继承描述符 3、4 是公网 80、443，5 是这一代自己的回环监听（`127.0.0.1:0`，健康检查只拨它，升级时新旧两代共用公网描述符也能各自核对）；命令是 `airctl sandbox-exec --parent <CTL pid> --policy <json> -- <gateway.program> run --config <caddyfile> --adapter caddyfile`：沙箱只许执行网关程序、只读系统证书与解析文件和落位根目录、只写本代目录、不能绑定 TCP 端口，内核不支持 Landlock 时这一代起不来（`Failed`，不会不受限运行）。启动配置只有全局块：`admin unix/<sock>|0600`、`persist_config off`、`auto_https off`、`grace_period <gateway.grace_seconds>s`，没有站点、不监听任何端口。
 - 网关程序端口（`control/port.Gateway`，都带代号 `GatewayGeneration{Number, PID, Admin, Verify}`）：`Load(ctx, g, gateway.Config, GatewayPlacement)` 只加载自己从模型渲染的配置（不接受外部配置字节）：https 块 `bind fd/4 fd/5`、80 端口块 `bind fd/3`，证书标记换成落位文件路径，渲染文本里引用落位根目录的只能是 `tls <placed.crt> <placed.key>` 这一种行，再经 `/adapt` 检查返回的 JSON（指向落位根目录的字符串只能是已落位的文件，或同样通过检查的配置文本），最后 `/load`；`Verify` 健康检查：对每个有证书的站点用其主机名做 SNI 的 TLS 握手（拨这一代的回环地址），出示的叶子 sha256 必须等于落位的指纹，并且 `GET /config/` 里有落位文件路径；超时与重试次数有上限。
-- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead：进程的阶段、代号、进程号、启动时间、重启次数、下次启动时间、上次退出原因、沙箱，站点数，当前与上一代落位的目标与叶子指纹）。站点增删改只改 ctl.db。没有安装、重启、卸载：网关随 CTL 服务启停，崩溃由监督者重启。没有配置网关（CTL 配置无 `gateway` 段）时 `apply`、`status` 为 `AIR-UNSUPPORTED`；没有就绪的一代时 `apply` 为 `AIR-UNIT`。
+- op：`gateway.site.list`（PublicRead）、`gateway.site.set`（AdminOnly，click）、`gateway.site.delete`、`gateway.apply`（AdminOnly，hold）、`gateway.status`（PublicRead：进程的阶段、代号、进程号、启动时间、重启次数、下次启动时间、上次退出原因、沙箱，站点数，当前与上一代落位的目标与叶子指纹）。站点增删改只改 ctl.db。没有安装、重启、卸载：网关随 CTL 服务启停，崩溃由监督者重启。没有配置网关（CTL 配置无 `gateway` 段）时 `apply`、`status` 为 `AIR-UNSUPPORTED`；进程正在启动（CTL 服务刚启动它或正在重启它）时 `apply` 最多等 20 秒到它就绪；退避中、已停止或等满仍未就绪时为 `AIR-UNIT`。
 - 编排（`gateway.apply` 与落位循环共用 `converge`，同一时间只有一次，针对当时就绪的那一代）：读齐站点引用的每张证书（缺任何一张或没有证书链即失败，什么都不落位、不加载）；每张证书的目标是 `<placement root>/<name>-<证书链 sha256 前 16 位>`，换证书就是新目标，网关正在用的文件从不被覆盖；依次 `system.cert.place`（链 PEM + 封存私钥引用：证书名与叶子公钥 sha256），核对守护进程返回的叶子指纹；落位中途失败则 `system.cert.prune` 只保留当前生效的目标，不加载；再 `Gateway.Load`、`Gateway.Verify`。成功：一个写事务记 `gateway_applied`（站点）与 `gateway_placed`（每张证书的当前引用，原来的当前变成上一代），之后才 `system.cert.prune` 删掉其它目标。加载或健康检查失败：发 `gateway.load_failed`，按 `gateway_applied` 与 `gateway_placed` 的当前引用回滚——再落位、再加载、再健康检查（从未成功过时回滚目标是没有站点的配置）；成功发 `gateway.rolled_back` 并通知管理员（warn），失败发 `gateway.rollback_failed` 并通知管理员（error），正文写明手动处理命令（`airctl gateway status`、`journalctl -u <CTL 服务的 unit>`、`airctl gateway apply`）与落位目录；配置和落位与上次成功的完全相同时没有可回滚的，按失败通知。请求本身返回错误。生效记录在 ctl.db，CTL 重启后照样能回滚。
 - 落位循环（`gateway.Module.Run`，CTL 服务启动时运行）：新的一代只跑启动配置，循环把上次成功的配置重新落位并加载（落位文件在 CTL 服务的运行目录里，换代时还在）。触发：CTL 启动（立刻一轮）、监督者报告一代就绪（`Started`）、被引用证书安装（`cert` 模块 Finisher 提交后调用 `CertChanged`，同一代也重来）。每次触发重置 1 秒防抖，静默期内的触发合并；每轮先取就绪的一代：没有就不做，代号与上次成功记下的相同则跳过（证书安装除外），加载不产生新的一代，所以循环不会触发自己。失败退避从 2 秒起翻倍、封顶 5 分钟，成功清零；每次失败发 `gateway.placement_failed`（data 为失败类别），一段连续失败只在第一次通知管理员（加载失败已由编排通知的不再重复），之后第一次成功发 `gateway.placement_recovered`。
 - 升级（`gateway.Module.Gate`，零停机）：替换网关程序文件即升级，不需要任何命令。Gate 拿着与 `converge` 同一把锁，把上次通过的配置（`gateway_applied`，证书按 `gateway_placed` 的当前引用原样再落位到同一目标）加载进新的一代并对它自己的回环地址做健康检查，旧的一代此时照常服务；通过后 commit 让新的一代成为当前一代，之后的 apply 与落位循环只针对它（`converge` 拿锁后重新取当前一代）。从没 apply 过就只跑启动配置。Gate 失败不动 ctl.db、不动旧的一代。旧的一代收到 Caddy 管理接口的 `POST /stop`：不再接受新连接，在途请求在启动配置的 `grace_period`（CTL 配置 `gateway.grace_seconds`，默认 30 秒）内做完，监督者在此基础上再多等 5 秒。新旧两代共用 systemd 传来的同一对公网描述符，所以交接期间不丢连接。

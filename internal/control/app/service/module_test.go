@@ -232,6 +232,10 @@ func (m *machine) Process(context.Context, api.StateProcessParams) (api.ProcessS
 	return api.ProcessSnapshot{}, fault.New(fault.Unsupported, "the module tests have no processes")
 }
 
+func (m *machine) Ext(context.Context, api.ExtCall) (api.ExtAnswer, error) {
+	return api.ExtAnswer{}, fault.New(fault.Unsupported, "the module tests have no extensions")
+}
+
 func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {
 	return api.StateObjectResult{}, fault.New(fault.Unsupported, "the module tests have no runtime objects")
 }

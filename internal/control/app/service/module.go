@@ -49,6 +49,7 @@ type Machine interface {
 	Candidates(ctx context.Context) (api.CandidatesResult, error)
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
+	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
 }
 
@@ -109,7 +110,7 @@ func (m *Module) Ops() []module.OpDef {
 	svcOp, pub, admin := policy.ServiceOp, policy.PublicRead, policy.AdminOnly
 	r, w := module.Read, module.Write
 	click, hold := api.ConfirmClick, api.ConfirmHold
-	return []module.OpDef{
+	return append([]module.OpDef{
 		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: click, Resource: m.createResource, Handler: m.create},
 		{Op: api.OpServiceRedeliver, Class: policy.LinkOnly, Effect: w, Confirm: click, Resource: redeliverResource, Handler: m.redeliverOne},
 		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: click, Resource: m.updateResource, Handler: m.update},
@@ -126,6 +127,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceBackup, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.backup},
 		{Op: api.OpServiceList, Class: pub, Effect: r, Resource: none, Handler: m.list},
 		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
+		{Op: api.OpServiceExport, Class: pub, Effect: r, Resource: one, Handler: m.export},
 		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
 		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
 		{Op: api.OpServiceStats, Class: pub, Effect: r, Resource: one, Handler: m.stats},
@@ -139,13 +141,21 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceSandboxApprove, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.approveSandbox},
 		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: hold, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
-	}
+	}, m.extOps()...)
 }
 
 // targetName extracts the service a request is about.
 func targetName(params any) string {
 	switch p := params.(type) {
 	case *api.NameParams:
+		return p.Name
+	case *api.ExtServiceParams:
+		return p.Name
+	case *api.ExtKillParams:
+		return p.Name
+	case *api.ExtRemoveParams:
+		return p.Name
+	case *api.ExtRecreateParams:
 		return p.Name
 	case *api.ServiceUninstallParams:
 		return p.Name

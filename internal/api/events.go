@@ -55,6 +55,13 @@ const (
 	EventServiceUninstalled = "service.uninstalled"
 	EventServiceRegistered  = "service.registered"
 	EventServiceAdopted     = "service.adopted"
+	// an extension write was applied (subject the service, or the
+	// runtime of a runtime-scope extension; data the extension's name)
+	EventServiceExtApplied = "service.ext.applied"
+	// a long extension task ended (subject the runtime and the
+	// extension, "docker image.pull"; data the receipt's operation id)
+	EventServiceExtDone     = "service.ext.done"
+	EventServiceExtFailed   = "service.ext.failed"
 	EventServiceStarted     = "service.started"
 	EventServiceStopped     = "service.stopped"
 	EventServiceRestarted   = "service.restarted"

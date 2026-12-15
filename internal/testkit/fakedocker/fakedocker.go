@@ -1,8 +1,10 @@
 // Package fakedocker is a Docker engine stand-in for tests: the subset
-// of the Engine API airctl uses (_ping, version, containers/json,
-// inspect, logs, stats, start, stop, restart, events, images, networks,
-// volumes) on a unix socket, with version negotiation, an authorization
-// denial, a failing start and a container recreated under its name
+// of the Engine API airctl uses (_ping, version, info, containers/json,
+// inspect, logs, stats, top, start, stop, restart, pause, unpause, kill,
+// update, rename, create, delete, events, images with pull, tag, delete
+// and prune, networks, volumes, system/df) on a unix socket, with
+// version negotiation, an authorization denial, a failing start, a
+// registry needing a credential and a container recreated under its name
 // injectable. No container ever runs: an action only changes its state.
 package fakedocker
 
@@ -36,6 +38,8 @@ type Container struct {
 	// restart (500).
 	FailStart string
 	Labels    map[string]string
+	Env, Cmd  []string
+	LogDriver string // "" = json-file
 	Ports     []Port
 	Mounts    []Mount
 	Networks  []string
@@ -49,9 +53,13 @@ type Port struct {
 	HostPort      int
 }
 
-// Mount is a mount of the container.
+// Mount is a mount of the container; a volume's Name is the volume
+// (Anonymous: one the image's VOLUME made, which removing the container
+// with its volumes removes).
 type Mount struct {
 	Type, Source, Destination string
+	Name                      string
+	Anonymous                 bool
 	RW                        bool
 }
 
@@ -76,19 +84,28 @@ type Network struct{ ID, Name, Driver, Scope string }
 // Volume is a volume the engine holds.
 type Volume struct{ Name, Driver, Mountpoint string }
 
-// State is what the engine holds.
+// State is what the engine holds. Registry is what a pull can fetch (by
+// tag), RegistryAuth the "user:password" the registry wants ("" =
+// none); a container created from an image of FailImages refuses to
+// start.
 type State struct {
-	Containers []Container
-	Images     []Image
-	Networks   []Network
-	Volumes    []Volume
+	Containers   []Container
+	Images       []Image
+	Networks     []Network
+	Volumes      []Volume
+	Registry     []Image
+	RegistryAuth string
+	FailImages   []string
 }
 
 // Options shape the engine's answers: its versions (defaults 29.1.0,
-// API 1.52, minimum 1.44) and Deny, which refuses every request the way
-// an authorization plugin does (403).
+// API 1.52, minimum 1.44), its root directory (DockerRootDir; default
+// /var/lib/docker: a container's json-file log is under it) and Deny,
+// which refuses every request the way an authorization plugin does
+// (403).
 type Options struct {
 	Version, APIVersion, MinAPIVersion string
+	RootDir                            string
 	Deny                               bool
 }
 
@@ -121,6 +138,9 @@ func Serve(socket string, st State, o Options) (*Engine, error) {
 	}
 	if o.MinAPIVersion == "" {
 		o.MinAPIVersion = "1.44"
+	}
+	if o.RootDir == "" {
+		o.RootDir = "/var/lib/docker"
 	}
 	_ = os.Remove(socket)
 	l, err := net.Listen("unix", socket)
@@ -226,6 +246,13 @@ func (e *Engine) Subscribers() int {
 	return len(e.subs)
 }
 
+// State returns what the engine holds now.
+func (e *Engine) State() State {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.st
+}
+
 // Requests lists the request paths seen, in order.
 func (e *Engine) Requests() []string {
 	e.mu.Lock()
@@ -276,6 +303,9 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		path = "/" + tail
 	}
+	if e.serveMore(w, r, path) {
+		return
+	}
 	switch {
 	case path == "/_ping":
 		w.Header().Set("Api-Version", o.APIVersion)
@@ -299,7 +329,10 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			e.act(w, c, what)
 		case "json":
-			answer(w, inspect(c))
+			e.mu.Lock()
+			root := e.opts.RootDir
+			e.mu.Unlock()
+			answer(w, inspect(c, root))
 		case "logs":
 			logs(w, r, c)
 		case "stats":
@@ -390,7 +423,7 @@ func (e *Engine) list(w http.ResponseWriter, all bool) {
 	answer(w, out)
 }
 
-func inspect(c Container) map[string]any {
+func inspect(c Container, root string) map[string]any {
 	ports := map[string]any{}
 	for _, p := range c.Ports {
 		k := strconv.Itoa(p.ContainerPort) + "/" + p.Proto
@@ -406,7 +439,7 @@ func inspect(c Container) map[string]any {
 	}
 	mounts := []map[string]any{}
 	for _, m := range c.Mounts {
-		mounts = append(mounts, map[string]any{"Type": m.Type, "Source": m.Source, "Destination": m.Destination, "RW": m.RW})
+		mounts = append(mounts, map[string]any{"Type": m.Type, "Name": m.Name, "Source": m.Source, "Destination": m.Destination, "RW": m.RW})
 	}
 	state := map[string]any{"Status": c.Status, "Running": c.Status == "running", "ExitCode": c.ExitCode, "OOMKilled": false,
 		"StartedAt": "2026-12-01T00:00:00.000000000Z"}
@@ -417,9 +450,31 @@ func inspect(c Container) map[string]any {
 	if rp == "" {
 		rp = "no"
 	}
+	driver := c.LogDriver
+	if driver == "" {
+		driver = "json-file"
+	}
+	hostMounts := []map[string]any{}
+	bindings := map[string]any{}
+	for _, m := range c.Mounts {
+		if !m.Anonymous {
+			src := m.Source
+			if m.Type == "volume" {
+				src = m.Name
+			}
+			hostMounts = append(hostMounts, map[string]any{"Type": m.Type, "Source": src, "Target": m.Destination, "ReadOnly": !m.RW})
+		}
+	}
+	for _, p := range c.Ports {
+		k := strconv.Itoa(p.ContainerPort) + "/" + p.Proto
+		prev, _ := bindings[k].([]map[string]string)
+		bindings[k] = append(prev, map[string]string{"HostIp": p.HostIP, "HostPort": strconv.Itoa(p.HostPort)})
+	}
 	return map[string]any{"Id": c.ID, "Name": "/" + c.Name, "Image": c.ImageID, "RestartCount": c.RestartCount, "State": state,
-		"Config":          map[string]any{"Image": c.Image, "User": c.User, "Tty": c.Tty, "Labels": c.Labels},
-		"HostConfig":      map[string]any{"Memory": c.Memory, "RestartPolicy": map[string]any{"Name": rp, "MaximumRetryCount": 0}},
+		"LogPath": root + "/containers/" + c.ID + "/" + c.ID + "-json.log",
+		"Config":  map[string]any{"Image": c.Image, "User": c.User, "Tty": c.Tty, "Labels": c.Labels, "Env": c.Env, "Cmd": c.Cmd},
+		"HostConfig": map[string]any{"Memory": c.Memory, "RestartPolicy": map[string]any{"Name": rp, "MaximumRetryCount": 0},
+			"LogConfig": map[string]any{"Type": driver, "Config": map[string]string{}}, "Mounts": hostMounts, "PortBindings": bindings},
 		"NetworkSettings": map[string]any{"Ports": ports, "Networks": nets}, "Mounts": mounts}
 }
 

@@ -53,6 +53,10 @@ func typescript(doc Doc, fp string) []byte {
 	b.WriteString("} as const;\n\n")
 	settings, _ := json.MarshalIndent(doc.Settings, "", "  ")
 	fmt.Fprintf(&b, "export const settings = %s as const;\n", settings)
+	exts, _ := json.MarshalIndent(doc.Extensions, "", "  ")
+	fmt.Fprintf(&b, "\nexport const extensions = %s as const;\n", exts)
+	panels, _ := json.MarshalIndent(doc.Panels, "", "  ")
+	fmt.Fprintf(&b, "\nexport const panels = %s as const;\n", panels)
 	return []byte(b.String())
 }
 

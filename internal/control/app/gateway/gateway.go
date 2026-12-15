@@ -205,7 +205,7 @@ func (m *Module) del(c *module.Call) (any, error) {
 // runs (converge): placed, loaded, health-checked, or rolled back to what
 // last passed.
 func (m *Module) apply(c *module.Call) (any, error) {
-	g, err := m.current()
+	g, err := m.current(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -221,12 +221,32 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	return api.OpResult{Message: fmt.Sprintf("%d site(s) placed, loaded and health-checked", len(sites))}, nil
 }
 
-// current is the generation of the gateway's process that is ready.
-func (m *Module) current() (port.GatewayGeneration, error) {
+// StartWait bounds how long an apply waits for a gateway process that is
+// starting (the CTL service just started it, or restarts it) to become
+// ready, polling every startPoll; a process in backoff or stopped is
+// refused at once.
+const (
+	StartWait = 20 * time.Second
+	startPoll = 100 * time.Millisecond
+)
+
+// current is the generation of the gateway's process that is ready,
+// once a starting one is (StartWait).
+func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 	if m.Process == nil {
 		return port.GatewayGeneration{}, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the CTL service's configuration)")
 	}
 	g, ok := m.Process.Current()
+	for deadline := m.Env.Now().Add(StartWait); !ok && m.Process.Status().Phase == "starting" && m.Env.Now().Before(deadline); {
+		t := time.NewTimer(startPoll)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return port.GatewayGeneration{}, ctx.Err()
+		case <-t.C:
+		}
+		g, ok = m.Process.Current()
+	}
 	if !ok {
 		st := m.Process.Status()
 		why := st.Phase

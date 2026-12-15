@@ -41,6 +41,7 @@ const (
 	IntentServiceDisable   Intent = "service.disable"
 	IntentRuntimeStart     Intent = "runtime.start"
 	IntentProcessStop      Intent = "process.stop"
+	IntentServiceExt       Intent = "service.ext"
 	IntentHostUserEnsure   Intent = "host.user.ensure"
 	IntentHostUserRemove   Intent = "host.user.remove"
 	IntentHostGroupEnsure  Intent = "host.group.ensure"
@@ -64,7 +65,7 @@ const (
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentProcessStop, IntentHostUserEnsure, IntentHostUserRemove,
+	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentProcessStop, IntentServiceExt, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
 	IntentLinkCAIssue, IntentLinkCARevoke,

@@ -61,6 +61,7 @@
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | link-only | 本地写 | `{through}` |
 | `events.fetch` | link-only |  | `{since, limit, wait_ms}` |
+| `ext.start` | link-only | 写（journal） | `{runtime, name, service, params, credential}` |
 | `monitor.check` | service-op |  | `{name, window_seconds}` |
 | `monitor.items` | admin-only |  | `{category}` |
 | `monitor.scan` | admin-only | 本地写 | `{}` |
@@ -70,6 +71,8 @@
 | `state.authkeys` | link-only |  | `{user}` |
 | `state.candidates` | link-only |  | `{}` |
 | `state.docker.inventory` | link-only |  | `{}` |
+| `state.ext` | link-only |  | `{runtime, name, service, params, credential}` |
+| `state.ext.task` | link-only |  | `{op_id}` |
 | `state.host` | link-only |  | `{}` |
 | `state.logs` | link-only |  | `{service, tail, since, cursor}` |
 | `state.object` | link-only |  | `{ref}` |
@@ -175,6 +178,12 @@
 | `reconcile.plan` | public-read |  | `{services}` |
 | `reconcile.status` | public-read |  | `{services}` |
 | `runtime.docker.inventory` | admin-only |  | `{}` |
+| `runtime.ext.docker.df` | admin-only |  | `{}` |
+| `runtime.ext.docker.image.prune` | admin-only | 写 | `{}` |
+| `runtime.ext.docker.image.pull` | admin-only | 写 | `{image, auth}` |
+| `runtime.ext.docker.image.remove` | admin-only | 写 | `{image, force}` |
+| `runtime.ext.docker.image.tag` | admin-only | 写 | `{image, tag}` |
+| `runtime.ext.task` | admin-only |  | `{op_id}` |
 | `runtime.list` | public-read |  | `{}` |
 | `runtime.start` | admin-only | 写 | `{runtime}` |
 | `secret.delete` | admin-only | 写 | `{name}` |
@@ -191,6 +200,16 @@
 | `service.delete` | service-op | 写 | `{name}` |
 | `service.disable` | service-op | 写 | `{name}` |
 | `service.enable` | service-op | 写 | `{name}` |
+| `service.export` | public-read |  | `{name}` |
+| `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
+| `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |
+| `service.ext.docker.logs.export` | public-read |  | `{name}` |
+| `service.ext.docker.pause` | service-op | 写 | `{name}` |
+| `service.ext.docker.purge` | admin-only | 写 | `{name, force}` |
+| `service.ext.docker.recreate` | service-op | 写 | `{name, image}` |
+| `service.ext.docker.remove` | service-op | 写 | `{name, force}` |
+| `service.ext.docker.top` | public-read |  | `{name}` |
+| `service.ext.docker.unpause` | service-op | 写 | `{name}` |
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | public-read |  | `{}` |
 | `service.logs` | public-read |  | `{name, tail, since, cursor}` |

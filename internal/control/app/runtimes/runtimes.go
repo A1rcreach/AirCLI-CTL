@@ -2,7 +2,8 @@
 // runtimes the machine has and how available each is (runtime.list),
 // starting an installed but stopped engine through a plan
 // (runtime.start), and the Docker engine's inventory beside containers
-// (runtime.docker.inventory). The daemon owns the facts (state.host,
+// (runtime.docker.inventory), and the runtime-scope extensions of the
+// operation contract (runtime.ext.<runtime>.<name>, ext.go). The daemon owns the facts (state.host,
 // state.docker.inventory) and the action (plan step runtime.start).
 package runtimes
 
@@ -13,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // Machine reads what the daemon has.
@@ -34,6 +36,8 @@ type Events interface {
 // Module is the runtime module of the control plane.
 type Module struct {
 	Machine Machine
+	Ext     Extensions
+	Secrets port.UnitOfWork[port.SecretRepo]
 	Planner Plans
 	Events  Events
 }
@@ -44,11 +48,11 @@ func (m *Module) Name() string { return "runtime" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
-	return []module.OpDef{
+	return append([]module.OpDef{
 		{Op: api.OpRuntimeList, Class: policy.PublicRead, Effect: module.Read, Resource: sys, Handler: m.list},
 		{Op: api.OpRuntimeStart, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmClick, Resource: sys, Handler: m.start},
 		{Op: api.OpRuntimeDockerInventory, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
-	}
+	}, m.extOps()...)
 }
 
 func (m *Module) list(c *module.Call) (any, error) { return m.Machine.Runtimes(c.Ctx) }

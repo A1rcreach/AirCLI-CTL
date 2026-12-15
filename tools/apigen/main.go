@@ -156,13 +156,23 @@ type Setting struct {
 	MaxItems int             `json:"max_items,omitempty"`
 }
 
+// ExtDoc is one extension of a runtime: its descriptor and operation.
+type ExtDoc struct {
+	Op string `json:"op"`
+	api.ExtDescriptor
+}
+
 // Doc is contract.json.
 type Doc struct {
-	Ops         map[string]OpDoc   `json:"ops"`
-	Types       map[string][]Field `json:"types"`
-	ErrorCodes  []string           `json:"error_codes"`
-	ReasonCodes []string           `json:"reason_codes"`
-	Settings    []Setting          `json:"settings"`
+	Ops map[string]OpDoc `json:"ops"`
+	// Extensions are the runtimes' own operations (each also in Ops) and
+	// Panels the detail tabs their reads fill.
+	Extensions  []ExtDoc              `json:"extensions"`
+	Panels      []api.PanelDescriptor `json:"panels"`
+	Types       map[string][]Field    `json:"types"`
+	ErrorCodes  []string              `json:"error_codes"`
+	ReasonCodes []string              `json:"reason_codes"`
+	Settings    []Setting             `json:"settings"`
 }
 
 // Generate renders the contract: contract.json (sorted keys and lists,
@@ -190,6 +200,14 @@ func Generate(in Input) ([]byte, []byte, error) {
 			Values: s.Values, Pattern: s.Pattern, MaxItems: s.MaxItems})
 	}
 	sort.Slice(doc.Settings, func(i, j int) bool { return doc.Settings[i].Key < doc.Settings[j].Key })
+	for _, d := range api.Extensions {
+		if !d.PlanOnly {
+			doc.Extensions = append(doc.Extensions, ExtDoc{Op: string(d.Op()), ExtDescriptor: d})
+		}
+	}
+	sort.Slice(doc.Extensions, func(i, j int) bool { return doc.Extensions[i].Op < doc.Extensions[j].Op })
+	doc.Panels = slices.Clone(api.Panels)
+	sort.Slice(doc.Panels, func(i, j int) bool { return doc.Panels[i].ID < doc.Panels[j].ID })
 	js, err := json.MarshalIndent(doc, "", " ")
 	if err != nil {
 		return nil, nil, err

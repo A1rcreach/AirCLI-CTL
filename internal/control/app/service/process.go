@@ -128,14 +128,43 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + expect + ":" + strconv.FormatInt(next.Revision, 10)))
 	res, err := m.previewed(c, p, next, preview, what, event{api.EventServiceAdopted, p.Name, what},
 		dropin, api.Step{Intent: api.IntentServiceEnable, Target: p.Name}, stop, api.Step{Intent: api.IntentServiceStart, Target: p.Name})
-	snap.Env = nil // the kept values are in the contract
-	res.Process, res.Unit = &snap, art.Text
+	snap.Env = nil
+	shown, rerr := m.redacted(c, next.Spec)
+	if rerr != nil {
+		return nil, rerr
+	}
+	res.Spec = SpecToAPI(shown.Spec)
+	res.Process, res.Unit = &snap, shown.Unit
 	res.Notes = append(notes, handover(snap, art.Unit)...)
 	if err != nil || p.DryRun {
 		return res, err
 	}
 	res.Message = what + " handed over to " + p.Name + " (" + art.Unit + "); it is a managed service now"
 	return res, nil
+}
+
+// shownAdoption is an adoption's contract and unit as its answer shows
+// them.
+type shownAdoption struct {
+	Spec svc.Spec
+	Unit string
+}
+
+// redacted is the contract and unit an adoption answer shows: every
+// environment value replaced by api.RedactedValue (the values are the
+// process's; they stay in the daemon's and the CTL service's records).
+func (m *Module) redacted(c *module.Call, s svc.Spec) (shownAdoption, error) {
+	sd := *s.Runtime.Systemd
+	sd.Exec.Env = make(map[string]string, len(s.Runtime.Systemd.Exec.Env))
+	for k := range s.Runtime.Systemd.Exec.Env {
+		sd.Exec.Env[k] = api.RedactedValue
+	}
+	s.Runtime.Systemd = &sd
+	art, _, err := m.render(c.Ctx, s)
+	if err != nil {
+		return shownAdoption{}, err
+	}
+	return shownAdoption{Spec: s, Unit: art.Text}, nil
 }
 
 // handover says what the handover does besides the contract.

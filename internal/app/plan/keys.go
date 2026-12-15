@@ -49,7 +49,7 @@ func (k *Keys) Intents() []api.Intent {
 }
 
 // Irreversible: deleted private keys cannot be brought back.
-func (k *Keys) Irreversible(i api.Intent) bool { return i == api.IntentSSHKeysCleanup }
+func (k *Keys) Irreversible(s api.Step) bool { return s.Intent == api.IntentSSHKeysCleanup }
 
 // Done reports whether a cleanup already took effect.
 func (k *Keys) Done(_ context.Context, s api.Step) (bool, error) {

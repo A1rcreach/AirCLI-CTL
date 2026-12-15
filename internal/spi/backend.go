@@ -158,10 +158,12 @@ const (
 )
 
 // Capabilities is what can be done with an object now: each lifecycle
-// action and each generic read.
+// action, each generic read and each object-scope extension of its
+// runtime (by name; the operation contract declares the names).
 type Capabilities struct {
 	Ops  map[Action]Support
 	Read map[string]Support
+	Ext  map[string]Support
 }
 
 // Sample is a resource sample of an object: cumulative CPU time,
@@ -206,6 +208,33 @@ type Stats interface {
 // The channel closes when the feed ends; the caller subscribes again.
 type Watcher interface {
 	Watch(ctx context.Context) (<-chan Ref, error)
+}
+
+// Extension is the optional extension operations of a backend: the
+// operations only its runtime has. The operation contract declares them
+// (name, read or write, reversible or final, params and result as JSON);
+// the backend implements them by name and answers fault.Unsupported for
+// a name it does not know. r names the object of an object-scope
+// extension and is nil for a runtime-scope one.
+type Extension interface {
+	// ExtRead answers a read.
+	ExtRead(ctx context.Context, r *Ref, name string, params []byte) ([]byte, error)
+	// ExtUndoOf is the undo of acting (nil = nothing to undo), computed
+	// before the act so the plan records it first.
+	ExtUndoOf(ctx context.Context, r *Ref, name string, params []byte) ([]byte, error)
+	// ExtAct performs a write. Replaced, when the act replaced the object
+	// r names (created, recreated: the new one; removed: the same name
+	// with no identity), is what r names now; nil otherwise.
+	ExtAct(ctx context.Context, r *Ref, name string, params []byte) (replaced *Ref, err error)
+	// ExtUndo takes an act back with the undo ExtUndoOf gave.
+	ExtUndo(ctx context.Context, r *Ref, name string, undo []byte) error
+	// ExtDone tells whether a final write already took effect (crash
+	// recovery: then the plan commits instead of rolling back).
+	ExtDone(ctx context.Context, r *Ref, name string, params []byte) (bool, error)
+	// ExtLong runs a long task, reporting progress lines; secret is the
+	// opened credential the call named (nil = none), used for the task
+	// alone.
+	ExtLong(ctx context.Context, name string, params, secret []byte, progress func(line string)) error
 }
 
 // Starter is the optional start of a runtime itself (its engine), for a

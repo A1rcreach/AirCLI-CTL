@@ -142,7 +142,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	deps.Links = map[string]system.LinkCert{}
+	deps.Links = map[string]*linkca.Link{}
 	if link != nil {
 		deps.Links[api.LinkCTL] = link.cert
 	}
@@ -159,6 +159,9 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
+	if ca != nil {
+		srv.Certs = ca
+	}
 	return &app{server: srv, core: a, units: units, db: db, link: link, remote: remote}, nil
 }
 
@@ -275,7 +278,7 @@ func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Cre
 // certificate, how a connection is admitted (the TLS handshake) and what
 // keeps the certificate fresh (its renewals).
 type linkEnd struct {
-	cert  system.LinkCert
+	cert  *linkca.Link
 	admit daemon.Admission
 	run   func(ctx context.Context)
 }
@@ -295,7 +298,7 @@ func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, er
 	if err := link.Ensure(); err != nil {
 		return nil, fmt.Errorf("web.link.cert_file: %w", err)
 	}
-	return &linkEnd{cert: link, admit: daemon.MutualTLSAdmission{Config: ca.ServerConfig(api.LinkCTL), Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}},
+	return &linkEnd{cert: link, admit: daemon.MutualTLSAdmission{Config: ca.ServerConfig(api.LinkCTL), Link: api.LinkCTL, Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}},
 		run: func(ctx context.Context) {
 			link.Renewals(ctx, func(err error) { log.Error("ctl link certificate renewal", "err", err) })
 		}}, nil
@@ -303,7 +306,7 @@ func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, er
 
 // remoteEnd is the remote CLI entry's certificate as the daemon keeps it.
 type remoteEnd struct {
-	cert system.LinkCert
+	cert *linkca.Link
 	run  func(ctx context.Context)
 }
 

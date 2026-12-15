@@ -32,6 +32,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -67,7 +68,7 @@ const (
 // Issued is one certificate the CA issued. Link is the link a link
 // client certificate belongs to (api.LinkCTL), the remote CLI entry's
 // server certificate (api.LinkRemote) or a remote CLI certificate
-// ("remote/<name>", RemotePrefix).
+// ("remote/<name>", api.LinkRemotePrefix).
 type Issued struct {
 	Link       string `json:"link"`
 	Generation int    `json:"generation"`
@@ -78,9 +79,6 @@ type Issued struct {
 	Cert string `json:"cert"`
 }
 
-// RemotePrefix starts the link of a remote CLI certificate.
-const RemotePrefix = "remote/"
-
 // CA is the link CA.
 type CA struct {
 	Creds spi.Creds
@@ -89,21 +87,47 @@ type CA struct {
 	IDs   ids.IDs // the randomness of serials and signatures
 	Dir   string  // root 0700: ca.pem, ca.key.cred, issued.json
 
-	mu     sync.Mutex
-	cert   *x509.Certificate
-	der    []byte
-	key    crypto.Signer
-	server *tls.Certificate
+	mu sync.Mutex
+	// cached is the record as last read and cachedAt the file version it
+	// was read from (spi.FileInfo identity): every admission check and
+	// every request frame on a link asks Valid, which reads the file only
+	// when it was written or replaced (a plan's undo restores it) since.
+	cached   []Issued
+	cachedAt *spi.FileInfo
+	cert     *x509.Certificate
+	der      []byte
+	key      crypto.Signer
+	server   *tls.Certificate
 }
 
-// IssuedPath is the record of issued certificates (root 0600). It is read
-// for every question, never cached: a plan's undo restores the file.
+// IssuedPath is the record of issued certificates (root 0600), the only
+// source of truth: a plan's undo restores the file, the cache follows its
+// version.
 func (c *CA) IssuedPath() string { return path.Join(c.Dir, issuedFile) }
 
-// records reads the record (none yet: empty); the caller holds mu.
+// sameVersion reports whether two stats are the same version of a file.
+func sameVersion(a, b spi.FileInfo) bool {
+	return a.Dev == b.Dev && a.Ino == b.Ino && a.Size == b.Size && a.MtimeNs == b.MtimeNs
+}
+
+// records reads the record (none yet: empty), from the cache while the
+// file is the version it was read from; the caller holds mu and gets its
+// own copy.
 func (c *CA) records() ([]Issued, error) {
-	raw, _, err := c.Files.ReadFile(c.IssuedPath(), 1<<22)
+	st, err := c.Files.Stat(c.IssuedPath())
 	if errors.Is(err, fs.ErrNotExist) {
+		c.cachedAt = nil
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c.cachedAt != nil && sameVersion(*c.cachedAt, st) {
+		return slices.Clone(c.cached), nil
+	}
+	raw, fi, err := c.Files.ReadFile(c.IssuedPath(), 1<<22)
+	if errors.Is(err, fs.ErrNotExist) {
+		c.cachedAt = nil
 		return nil, nil
 	}
 	if err != nil {
@@ -113,7 +137,8 @@ func (c *CA) records() ([]Issued, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("link CA record: %w", err)
 	}
-	return out, nil
+	c.cached, c.cachedAt = out, &fi
+	return slices.Clone(out), nil
 }
 
 // save writes the record atomically; the caller holds mu.
@@ -122,6 +147,7 @@ func (c *CA) save(recs []Issued) error {
 	if err != nil {
 		return err
 	}
+	c.cachedAt = nil
 	return c.Files.WriteFile(c.IssuedPath(), raw, 0o600, 0, 0)
 }
 
@@ -311,7 +337,7 @@ func (c *CA) signRemote(name, csrPEM string) (Issued, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	rec, _, err := c.sign(RemotePrefix+name, &x509.Certificate{Subject: pkix.Name{CommonName: RemoteName(name)},
+	rec, _, err := c.sign(api.LinkRemotePrefix+name, &x509.Certificate{Subject: pkix.Name{CommonName: RemoteName(name)},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, req.PublicKey, clientLifetime)
 	return rec, err
 }
@@ -382,7 +408,7 @@ func (c *CA) Valid(link, serial string) bool {
 // certificate whose serial is current. It returns the remote name.
 func (c *CA) VerifyRemote(serial, commonName string) (string, error) {
 	name, ok := strings.CutPrefix(commonName, "airctl-remote-")
-	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(RemotePrefix+name, serial) {
+	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(api.LinkRemotePrefix+name, serial) {
 		return "", fault.New(fault.Denied, "remote certificate %s (%s) is not valid", serial, commonName)
 	}
 	return name, nil
@@ -442,16 +468,27 @@ func (c *CA) CurrentSerial(link string) string {
 	return cur.Serial
 }
 
-// RemoteCerts are the remote CLI certificates, oldest first, each with
-// the CA certificate after it.
-func (c *CA) RemoteCerts() ([]api.RemoteCert, error) {
-	recs, err := c.Records(RemotePrefix)
-	out := []api.RemoteCert{}
+// LinkCerts are every certificate the CA issued (the CTL link's, the
+// remote CLI entry's and the remote CLI certificates), oldest first, each
+// with its fingerprint and the CA certificate after it.
+func (c *CA) LinkCerts() ([]api.LinkCert, error) {
+	recs, err := c.Records("")
+	out := []api.LinkCert{}
 	for _, r := range recs {
-		out = append(out, api.RemoteCert{Name: strings.TrimPrefix(r.Link, RemotePrefix), Generation: r.Generation, Serial: r.Serial,
-			NotAfter: r.NotAfter, RevokedAt: r.RevokedAt, Certificate: r.Cert + c.CAPEM()})
+		out = append(out, api.LinkCert{Link: r.Link, Generation: r.Generation, Serial: r.Serial, NotAfter: r.NotAfter,
+			RevokedAt: r.RevokedAt, Fingerprint: Fingerprint(r.Cert), Certificate: r.Cert + c.CAPEM()})
 	}
 	return out, err
+}
+
+// Fingerprint is the SHA-256 (hex) of a PEM certificate's DER ("" when
+// it does not parse).
+func Fingerprint(certPEM string) string {
+	b, _ := pem.Decode([]byte(certPEM))
+	if b == nil {
+		return ""
+	}
+	return sha256hex.Sum(b.Bytes)
 }
 
 // CheckRequest parses a remote host's certificate request (PEM): its

@@ -36,9 +36,11 @@ func (PeerCredAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 // MutualTLSAdmission admits a link connection by its TLS handshake:
 // Config (linkca.CA.ServerConfig) requires a client certificate of the
 // daemon's link CA, of the link's name, issued and not revoked. The
-// connection then counts as Peer; it is served over TLS.
+// connection then counts as Peer with that certificate (Peer.Cert, which
+// Server checks again at every frame); it is served over TLS.
 type MutualTLSAdmission struct {
 	Config *tls.Config
+	Link   string // api.LinkCTL
 	Peer   access.Peer
 	Clock  clock.Clock
 	// Timeout bounds the handshake (0 = 5s).
@@ -58,6 +60,6 @@ func (a MutualTLSAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	}
 	_ = c.SetDeadline(time.Time{})
 	p := a.Peer
-	p.TCP = true
+	p.Cert = access.Cert{Link: a.Link, Serial: tc.ConnectionState().PeerCertificates[0].SerialNumber.Text(16)}
 	return tc, p, nil
 }

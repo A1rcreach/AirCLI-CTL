@@ -37,16 +37,8 @@ func (e *env) certCmd() *cobra.Command {
 	request.Flags().StringVar(&keyFile, "key", "", "your private key file (made with mode 0600 if absent; it never leaves this host)")
 	list := &cobra.Command{Use: "list", Short: "remote CLI certificates (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var r api.RemoteCertsResult
-			return e.call(api.OpCertRemoteList, api.Empty{}, &r, func() {
-				for _, c := range r.Certs {
-					state := "current"
-					if c.RevokedAt != 0 {
-						state = "revoked " + time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)
-					}
-					fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s\n", c.Name, c.Generation, c.Serial, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), state)
-				}
-			})
+			var r api.LinkCertsResult
+			return e.call(api.OpCertRemoteList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
 		}}
 	var csrFile, out string
 	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the link CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
@@ -68,7 +60,7 @@ func (e *env) certCmd() *cobra.Command {
 						fmt.Fprintln(e.out, "write", out+":", err)
 						return
 					}
-					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", r.Cert.Name, r.Cert.Serial, out)
+					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", strings.TrimPrefix(r.Cert.Link, api.LinkRemotePrefix), r.Cert.Serial, out)
 					return
 				}
 				fmt.Fprint(e.out, r.Cert.Certificate)
@@ -76,12 +68,58 @@ func (e *env) certCmd() *cobra.Command {
 		}})
 	issue.Flags().StringVar(&csrFile, "csr", "", "the certificate request (from airctl cert remote request)")
 	issue.Flags().StringVar(&out, "out", "", "write the certificate (and the CA certificate) to this file instead of stdout")
+	var reason string
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke NAME", Short: "revoke a remote host's current certificate (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpCertRemoteRevoke, api.NameParams{Name: a[0]}, fmt.Sprintf("revoke remote certificate %s? Its next connection is refused.", a[0]))
+			if reason == "" {
+				return usagef("revoke needs --reason TEXT")
+			}
+			return e.write(api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: a[0], Reason: reason}, fmt.Sprintf("revoke remote certificate %s? Its next request is refused.", a[0]))
 		}})
+	revoke.Flags().StringVar(&reason, "reason", "", "why (1 to 200 characters, kept in the audit and the event)")
 	return group("cert", "certificates", e.certImportCmd(), e.certACMECmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
+		e.certLinkCmd(),
 		group("remote", "remote CLI certificates (mutual TLS remote CLI entry)", request, list, issue, revoke))
+}
+
+// certLinkCmd is the CTL link's client certificate: list it, or revoke it
+// (the daemon issues the next one in the same step).
+func (e *env) certLinkCmd() *cobra.Command {
+	list := &cobra.Command{Use: "list", Short: "the CTL link's certificates (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.LinkCertsResult
+			return e.call(api.OpCertLinkList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
+		}}
+	var serial, reason string
+	revoke := e.yesFlag(&cobra.Command{Use: "revoke LINK", Short: "revoke the CTL link's current certificate; the daemon issues the next one at once (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			if serial == "" || reason == "" {
+				return usagef("revoke needs --serial HEX and --reason TEXT")
+			}
+			if err := e.confirm(fmt.Sprintf("revoke link certificate %s (serial %s)? The daemon issues the next one; a connection still using it is dropped at its next request.", a[0], serial)); err != nil {
+				return err
+			}
+			var r api.CertLinkRevokeResult
+			return e.call(api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: a[0], Serial: serial, Reason: reason}, &r, func() {
+				fmt.Fprintf(e.out, "revoked %s gen %d %s; current gen %d %s (fingerprint %s), op %s\n", r.Revoked.Link, r.Revoked.Generation, r.Revoked.Serial,
+					r.Current.Generation, r.Current.Serial, r.Current.Fingerprint, r.OpID)
+			})
+		}})
+	revoke.Flags().StringVar(&serial, "serial", "", "the serial to revoke (lower-case hex, from cert link list); a renewal in between is a conflict")
+	revoke.Flags().StringVar(&reason, "reason", "", "why (1 to 200 characters, kept in the audit and the event)")
+	return group("link", "the CTL link's client certificate", list, revoke)
+}
+
+// printLinkCerts prints link CA certificates, one per line.
+func (e *env) printLinkCerts(r api.LinkCertsResult) {
+	for _, c := range r.Certs {
+		state := "current"
+		if c.RevokedAt != 0 {
+			state = "revoked " + time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)
+		}
+		fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s  sha256:%s\n", strings.TrimPrefix(c.Link, api.LinkRemotePrefix), c.Generation, c.Serial,
+			time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), state, c.Fingerprint)
+	}
 }
 
 // certImportCmd imports a site certificate: the chain is public, the key

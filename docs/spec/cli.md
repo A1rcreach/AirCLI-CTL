@@ -10,7 +10,7 @@
 
 ## 命令树
 
-下表由命令树生成（`TestCLIDocMatchesCommands` 校验，`AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands` 重新生成；只列可见的叶子命令与其自身选项）。全局选项 `--remote HOST:PORT`、`--link-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_KEY`、`~/.config/airctl/session`）让命令发往 CTL 服务的远程 CLI 入口（CTL 配置 `remote_cli` 段的回环监听，经 SSH 隧道到达），并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 socket（见上文 `--socket`）。
+下表由命令树生成（`TestCLIDocMatchesCommands` 校验，`AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands` 重新生成；只列可见的叶子命令与其自身选项）。全局选项 `--remote HOST:PORT`、`--link-cert FILE`、`--link-cert-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY`、`~/.config/airctl/session`）让命令发往 CTL 服务的远程 CLI 入口（CTL 配置 `remote_cli` 段的监听，双向 TLS，可以是任意地址），并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 socket（见上文 `--socket`）。
 
 <!-- cli:begin -->
 | 命令 | 选项 | 说明 |
@@ -27,11 +27,13 @@
 | `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the daemon makes and keeps the key (admin) |
 | `airctl cert delete NAME [flags]` | --yes | delete a site certificate no gateway site uses (admin) |
 | `airctl cert import NAME [flags]` | --chain --key --yes | import a site certificate and its private key; the key goes to the daemon only (admin) |
+| `airctl cert link list [flags]` |  | the CTL link's certificates (admin) |
+| `airctl cert link revoke LINK [flags]` | --reason --serial --yes | revoke the CTL link's current certificate; the daemon issues the next one at once (admin) |
 | `airctl cert list [flags]` |  | site certificates |
 | `airctl cert remote issue NAME [flags]` | --csr --out --yes | sign a remote host's certificate request with the link CA; the one before is revoked (admin) |
 | `airctl cert remote list [flags]` |  | remote CLI certificates (admin) |
 | `airctl cert remote request [flags]` | --key | on the remote host: make (or reuse) your private key and print a certificate request for an administrator |
-| `airctl cert remote revoke NAME [flags]` | --yes | revoke a remote host's current certificate (admin) |
+| `airctl cert remote revoke NAME [flags]` | --reason --yes | revoke a remote host's current certificate (admin) |
 | `airctl cert show NAME [flags]` |  | a site certificate with its chain |
 | `airctl events [flags]` | --before --follow --limit --since | unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones) |
 | `airctl gateway apply [flags]` | --yes | place the sites' certificates, load the sites into the running gateway and health-check them (admin) |

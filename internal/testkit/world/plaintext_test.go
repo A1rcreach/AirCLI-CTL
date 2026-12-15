@@ -7,7 +7,7 @@ import (
 )
 
 // The daemon accepts a plan carrying secret plaintext only on the unix
-// link: on the TCP shared-secret link it refuses it with AIR-UNSAFE before
+// link: on the TCP link (mutual TLS) it refuses it with AIR-UNSAFE before
 // any step runs, and a plan without plaintext still goes through.
 func TestPlaintextRefusedOverTCPLink(t *testing.T) {
 	w := NewWith(t, Options{TCPLink: true})

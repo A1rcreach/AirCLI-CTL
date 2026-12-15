@@ -66,6 +66,7 @@
 |---|---|
 | R-CLI | 远程 airctl 带链路 CA 签发的证书访问 CTL 服务的远程入口（双向 TLS）：未登录读被拒、错口令登录被拒、登录后以该账号的权限行动（管理操作 AIR-DENIED）、别家 CA 的证书被拒、退出后会话失效（`TestR_RemoteCLI`） |
 | R-CLI-SSH | 一个只听回环、临时主机密钥和用户密钥、只允许转发到远程入口地址的 sshd；`ssh -L` 建隧道后经隧道登录并执行读操作（`identity whoami` 得到 bob、`cli-remote`）；转发到别的地址被拒；隧道断开后够不到入口（`TestR_RemoteCLIOverSSHTunnel`） |
+| R-CLI-REVOKE | 已建立的远程 CLI 连接在 `cert remote revoke NAME --reason` 之后，下一个请求得到 AIR-DENIED（certificate revoked）并被关闭；之后新连接握手被拒（`TestR_RemoteCLI`） |
 
 ## 崩溃恢复
 
@@ -73,6 +74,7 @@
 |---|---|
 | CR-* | 对每个写操作类型 × 每个 journal 状态点（planned/prepared/applied），用 `crashtest` 构建的守护进程在该点 `kill -9` 自己；下一次连接由 systemd 重新拉起守护进程，恢复后：操作为 committed 或 rolled_back，live 状态与结果一致、无未完成操作、审计链完好。只写库的操作（delete、register、approve/revoke、set_desired、policy）没有 prepared/applied 点，测试标记跳过 |
 | CR-KEYGEN | `ssh.keys.generate` 在 planned/prepared/applied 各点 `kill -9`：提交则私钥、公钥文件都在且公钥已加进 authorized_keys，回滚则这对文件不在（撤销先登记再生成，没有孤儿；崩溃表的 keys-generate 帧） |
+| CR-LINKCA-CTL | `linkca.issue` 目标 `ctl` 在 planned/prepared/applied 各点 `kill -9`（崩溃表 linkca-issue-ctl 帧）：提交当且仅当记录里的当前序列号和证书包都换成了新的，回滚则两者都是原样，当前证书包总能拨通链路；CTL 侧 `TestCR_CTLLinkRevokeCrash`：`cert.link.revoke` 在 `ctl.plan:before/after/commit` 崩溃后 Settle，提交了则恰有 `cert.link_revoked` 且证书已换，回滚了则没有该事件、证书不变 |
 | CR-SECRET | `secret.version.seal`、`secret.version.remove` 在 planned/prepared/applied 各点 `kill -9`：seal 提交则版本文件在、回滚则不在，每个点扫描 airctl.db、ctl.db、journald 都找不到明文（seal 的 value 在持久化前去掉）；remove 提交则文件不在、回滚则从 journal 备份写回（崩溃表 secret-seal、secret-remove 帧）。CTL 侧 `TestCR_CTLSecretCrash`：secret.set、secret.rotate 在 ctl.plan before/after/commit 崩溃，请求被结算，记录的版本与文件一致 |
 | CR-GATEWAY | `system.cert.place`、`system.cert.prune` 在各崩溃点 `kill -9`（崩溃表 cert-place、cert-prune 帧）：提交的落位两个文件都在、没有残留 `.tmp`，提交的清理不留文件。CTL 侧 `TestCR_CTLGatewayConverges`：gateway.apply 在 `ctl.gateway:placed`、`ctl.gateway:loaded` 崩溃，请求结算为 interrupted，重启后网关回到上次记录的证书、只留它的落位文件，之后的 apply 照常生效 |
 | GW-CHILD | 网关是 CTL 服务的子进程（`TestG_GatewayIsTheCTLServiceChild`）：admin install 写了 `airctl-http.socket`、`airctl-https.socket`（`web.gateway_listen`）和 CTL unit 的 `airctl-gateway.conf`（Wants/After、Sockets=、KillMode=control-group）；网关进程的父进程是 CTL 服务主进程、以 CTL 服务账号运行、NoNewPrivs=1、`gateway status` 报 `landlock ABI N`，管理套接字 0600 属 CTL 服务账号，启动文件只有全局块 |
@@ -95,6 +97,7 @@
 | I-OIDC-ALGS | EdDSA、ES256、RS256 各签发一次：令牌头的算法是客户端的算法，`kid` 在 JWKS 中且算法一致，CTL 服务接受令牌（`TestI_OIDCEachAlg`） |
 | CTL-MK | 主密钥由 `admin install` 经守护进程 `cred.seal` 生成并封存（root 0600、owned cred-file），CTL unit 的 drop-in 用 `LoadCredentialEncrypted` 交付；拿掉 drop-in 后 CTL 服务拒绝启动，放回后恢复（`TestCTLServiceMasterKeyFromInstall`） |
 | S-CRED | `cred.seal` generate 的值只在密文里：数据库、journal 备份、临时目录、journald、回复里都找不到（`TestS_CredSealLeavesNoPlaintext`） |
+| S-LINK-REVOKE | `cert link revoke ctl --serial <当前> --reason`：非管理员、`remote`、过期序列号分别被拒；用旧证书已建立的链路连接下一个请求被拒并断开，旧证书包新拨号握手被拒，重写的证书包（root:<CTL 组> 0640）可以拨通，`cert.link_revoked` 记下新旧两张证书（`TestS_LinkCertRevoke`） |
 | SYS-REKEY | `system ctl rekey`：CTL 服务重启后把全部封存行换到新钥（审计意图与结果进哈希链），守护进程转正后只载入一把钥；每行密文都变了，用户能登录，OIDC 能签发（`TestSYS_CTLRekey`） |
 | S-1 | `secret set` → systemd 凭据交付给服务；`rotate` 后服务拿到新值并重启；`prune` 删旧版本；值从不出现在 unit、journal、审计、日志、`ps` 里（`TestS_1_…`） |
 | M-1 | inotify 在 2 秒内把新目录列进 `monitor items`；指向根外的符号链接 → `symlink_escape` 发现；非管理员读 items 被拒；`monitor check` 正常服务 exit 0，停掉后 exit 2（`TestM_1_…`） |

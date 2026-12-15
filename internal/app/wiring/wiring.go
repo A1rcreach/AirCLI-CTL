@@ -69,7 +69,7 @@ type Deps struct {
 	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote;
 	// absent: not configured); SystemSettings the System section's
 	// configured part.
-	Links map[string]system.LinkCert
+	Links map[string]*linkca.Link
 	// LinkCA is the daemon's link CA (nil: neither the TCP link nor a remote CLI entry
 	// chooses mutual_tls).
 	LinkCA *linkca.CA
@@ -173,7 +173,7 @@ func Build(d Deps) (*App, error) {
 				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
-					&plan.LinkCA{CA: certAuthority(d.LinkCA)},
+					&plan.LinkCA{CA: certAuthority(d.LinkCA), CTL: ctlLink(d.Links)},
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
@@ -186,7 +186,7 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				AptGet: d.AptGet, Links: d.Links, Remote: remoteCerts(d.LinkCA), SiteKeys: siteCerts, Placement: placer,
+				AptGet: d.AptGet, Links: linkCerts(d.Links), LinkCA: systemLinkCA(d.LinkCA), SiteKeys: siteCerts, Placement: placer,
 				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
@@ -388,8 +388,8 @@ func protected(units ...string) []string {
 	return out
 }
 
-// certAuthority and remoteCerts hand the link CA to its users as an
-// interface, nil when there is none.
+// certAuthority, systemLinkCA and ctlLink hand the link CA and the CTL
+// link's certificate to their users as interfaces, nil when there is none.
 func certAuthority(ca *linkca.CA) plan.CertAuthority {
 	if ca == nil {
 		return nil
@@ -397,9 +397,25 @@ func certAuthority(ca *linkca.CA) plan.CertAuthority {
 	return ca
 }
 
-func remoteCerts(ca *linkca.CA) system.RemoteCerts {
+func systemLinkCA(ca *linkca.CA) system.LinkCA {
 	if ca == nil {
 		return nil
 	}
 	return ca
+}
+
+func ctlLink(links map[string]*linkca.Link) plan.LinkRotator {
+	if l, ok := links[api.LinkCTL]; ok {
+		return l
+	}
+	return nil
+}
+
+// linkCerts is the system module's view of the links' certificates.
+func linkCerts(links map[string]*linkca.Link) map[string]system.LinkCert {
+	out := map[string]system.LinkCert{}
+	for name, l := range links {
+		out[name] = l
+	}
+	return out
 }

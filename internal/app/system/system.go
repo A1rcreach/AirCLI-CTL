@@ -69,9 +69,9 @@ type Module struct {
 	CTL CTLService
 	// Settings are the daemon's configured settings (read at start).
 	Settings api.DaemonSettings
-	// Remote is the link CA's record of remote CLI certificates (nil: no
+	// LinkCA is the link CA's record and remote admission check (nil: no
 	// link CA).
-	Remote RemoteCerts
+	LinkCA LinkCA
 	// SiteKeys makes the keys of ACME orders (app/plan.SiteCerts).
 	SiteKeys SiteKeys
 	// Placement places site certificates (app/placement; nil: placement
@@ -93,9 +93,10 @@ type SiteKeys interface {
 	Drop(handle string)
 }
 
-// RemoteCerts reads the link CA's remote CLI certificates (app/linkca).
-type RemoteCerts interface {
-	RemoteCerts() ([]api.RemoteCert, error)
+// LinkCA reads the link CA's certificates and checks a presented remote
+// CLI certificate (app/linkca).
+type LinkCA interface {
+	LinkCerts() ([]api.LinkCert, error)
 	VerifyRemote(serial, commonName string) (string, error)
 }
 
@@ -117,7 +118,7 @@ func (m *Module) Ops() []module.OpDef {
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemCTLRekeyPromote, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemRemoteCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteCerts},
+		{Op: api.OpSystemLinkCerts, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkCerts},
 		{Op: api.OpSystemCertKeygen, Class: access.LinkOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
 		{Op: api.OpSystemCertPlace, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
 		{Op: api.OpSystemCertPrune, Class: access.LinkOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
@@ -247,28 +248,28 @@ func (m *Module) daemonSettings(c *module.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) remote() (RemoteCerts, error) {
-	if m.Remote == nil {
-		return nil, fault.New(fault.Unsupported, "no link CA: the remote CLI entry is not mutual_tls (remote_cli.trust)")
+func (m *Module) linkCA() (LinkCA, error) {
+	if m.LinkCA == nil {
+		return nil, fault.New(fault.Unsupported, "no link CA: neither the TCP link nor a mutual_tls remote CLI entry is configured")
 	}
-	return m.Remote, nil
+	return m.LinkCA, nil
 }
 
-// remoteCerts is the record of remote CLI certificates (the CTL service's
+// linkCerts is the record of every link CA certificate (the CTL service's
 // cert module reads it).
-func (m *Module) remoteCerts(*module.Call) (any, error) {
-	r, err := m.remote()
+func (m *Module) linkCerts(*module.Call) (any, error) {
+	r, err := m.linkCA()
 	if err != nil {
 		return nil, err
 	}
-	certs, err := r.RemoteCerts()
-	return api.RemoteCertsResult{Certs: certs}, err
+	certs, err := r.LinkCerts()
+	return api.LinkCertsResult{Certs: certs}, err
 }
 
 // remoteVerify admits a presented remote CLI certificate (the CTL
 // service's remote entry asks for every connection).
 func (m *Module) remoteVerify(c *module.Call) (any, error) {
-	r, err := m.remote()
+	r, err := m.linkCA()
 	if err != nil {
 		return nil, err
 	}

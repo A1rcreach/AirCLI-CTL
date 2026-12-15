@@ -13,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
@@ -32,11 +33,31 @@ type Server struct {
 	// uid) have their own bound, MaxDelegate.
 	IdleTimeout time.Duration
 	MaxPerUID   int
+	// Certs answers whether a link client certificate is still valid
+	// (app/linkca.CA.Valid, the check the handshake made; nil: no link).
+	// A connection admitted by a certificate is asked again before each
+	// request it sends and before each intermediate frame of a stream:
+	// once revoked, the request in progress gets its final reply and the
+	// connection is closed.
+	Certs CertValidity
 
 	connMu sync.Mutex
 	perUID map[uint32]int
 	wg     sync.WaitGroup
 }
+
+// CertValidity is the link CA's validity check.
+type CertValidity interface {
+	Valid(link, serial string) bool
+}
+
+// revoked reports whether peer was admitted by a certificate that is no
+// longer valid.
+func (s *Server) revoked(peer access.Peer) bool {
+	return peer.Cert.Serial != "" && (s.Certs == nil || !s.Certs.Valid(peer.Cert.Link, peer.Cert.Serial))
+}
+
+var errRevoked = api.Errorf(api.CodeDenied, "certificate revoked")
 
 // Serve accepts connections until ctx is cancelled; adm establishes the
 // peer of each one.
@@ -109,7 +130,13 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	s.perUID[peer.UID]++
 	s.connMu.Unlock()
 	defer func() { s.connMu.Lock(); s.perUID[peer.UID]--; s.connMu.Unlock() }()
-	reply := func(r api.Response) bool { return api.WriteFrame(c, r) == nil }
+	reply := func(r api.Response) bool {
+		if r.More && s.revoked(peer) {
+			_ = api.WriteFrame(c, api.Response{ID: r.ID, OK: false, Error: errRevoked})
+			return false
+		}
+		return api.WriteFrame(c, r) == nil
+	}
 	for {
 		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
 		raw, err := api.ReadFrame(c)
@@ -120,6 +147,11 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 			return
 		}
 		_ = c.SetReadDeadline(time.Time{})
+		if s.revoked(peer) {
+			s.Dispatcher.Reject(ctx, sess, "certificate revoked", errRevoked)
+			_ = api.WriteFrame(c, api.Response{OK: false, Error: errRevoked})
+			return
+		}
 		if !s.Dispatcher.Handle(ctx, sess, raw, reply) {
 			return
 		}

@@ -34,7 +34,8 @@ func (r *Root) check(abs string) error {
 }
 
 func info(st fsx.Stat) spi.FileInfo {
-	return spi.FileInfo{Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, IsDir: st.Mode&fsx.TypeMask == fsx.TypeDir, Size: st.Size}
+	return spi.FileInfo{Mode: st.Mode & 0o7777, UID: st.Uid, GID: st.Gid, IsDir: st.Mode&fsx.TypeMask == fsx.TypeDir, Size: st.Size,
+		Dev: uint64(st.Dev), Ino: st.Ino, MtimeNs: st.Mtim.Nano()}
 }
 
 // ReadFile reads a regular file (any location; reads are not restricted).

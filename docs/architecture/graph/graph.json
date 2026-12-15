@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 12,
-      "loc": 4930
+      "loc": 4987
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 11,
-      "loc": 4064
+      "loc": 4132
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4135
+      "loc": 4143
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1655
+      "loc": 1660
     },
     {
       "level": 3,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 37,
-      "loc": 8788
+      "loc": 8789
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 38,
-      "loc": 19606
+      "loc": 19980
     },
     {
       "level": 5,
@@ -92,7 +92,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 333
+      "loc": 367
     },
     {
       "level": 6,
@@ -103,7 +103,7 @@
       ],
       "z": 540,
       "packages": 3,
-      "loc": 3937
+      "loc": 3997
     },
     {
       "level": 7,
@@ -113,7 +113,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1161
+      "loc": 1164
     }
   ],
   "nodes": [
@@ -125,8 +125,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1016,
-      "testLoc": 589,
+      "loc": 1019,
+      "testLoc": 607,
       "files": [
         {
           "name": "admin.go",
@@ -146,7 +146,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 360
+          "loc": 363
         },
         {
           "name": "gatewayproc.go",
@@ -259,7 +259,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 2985,
+      "loc": 3053,
       "testLoc": 144,
       "files": [
         {
@@ -272,7 +272,7 @@
         },
         {
           "name": "events.go",
-          "loc": 169
+          "loc": 176
         },
         {
           "name": "forward.go",
@@ -291,12 +291,16 @@
           "loc": 30
         },
         {
+          "name": "linkcert.go",
+          "loc": 136
+        },
+        {
           "name": "oidc.go",
           "loc": 135
         },
         {
           "name": "ops.go",
-          "loc": 1376
+          "loc": 1378
         },
         {
           "name": "plan.go",
@@ -305,10 +309,6 @@
         {
           "name": "plane.go",
           "loc": 21
-        },
-        {
-          "name": "remotecert.go",
-          "loc": 77
         },
         {
           "name": "settings.go",
@@ -380,7 +380,7 @@
       "sub": 2,
       "group": "app",
       "module": "app/dispatch",
-      "loc": 623,
+      "loc": 622,
       "testLoc": 277,
       "files": [
         {
@@ -393,7 +393,7 @@
         },
         {
           "name": "peers.go",
-          "loc": 29
+          "loc": 28
         }
       ],
       "imports": 9,
@@ -504,19 +504,19 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the daemon's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the daemon's server certificate.",
-      "loc": 548,
-      "testLoc": 0,
+      "loc": 615,
+      "testLoc": 149,
       "files": [
         {
           "name": "link.go",
-          "loc": 65
+          "loc": 95
         },
         {
           "name": "linkca.go",
-          "loc": 483
+          "loc": 520
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 3,
       "x": 21,
       "y": 168.7,
@@ -702,8 +702,8 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2608,
-      "testLoc": 96,
+      "loc": 2660,
+      "testLoc": 175,
       "files": [
         {
           "name": "creds.go",
@@ -723,7 +723,7 @@
         },
         {
           "name": "linkca.go",
-          "loc": 110
+          "loc": 162
         },
         {
           "name": "plan.go",
@@ -804,7 +804,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 599,
+      "loc": 600,
       "testLoc": 0,
       "files": [
         {
@@ -817,7 +817,7 @@
         },
         {
           "name": "system.go",
-          "loc": 361
+          "loc": 362
         }
       ],
       "imports": 11,
@@ -834,7 +834,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 608,
+      "loc": 624,
       "testLoc": 258,
       "files": [
         {
@@ -847,7 +847,7 @@
         },
         {
           "name": "wiring.go",
-          "loc": 405
+          "loc": 421
         }
       ],
       "imports": 22,
@@ -916,12 +916,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2487,
+      "loc": 2525,
       "testLoc": 144,
       "files": [
         {
           "name": "cert.go",
-          "loc": 245
+          "loc": 283
         },
         {
           "name": "commands.go",
@@ -1297,7 +1297,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the CTL service's certificate module.",
-      "loc": 778,
+      "loc": 1017,
       "testLoc": 0,
       "files": [
         {
@@ -1306,7 +1306,11 @@
         },
         {
           "name": "cert.go",
-          "loc": 176
+          "loc": 112
+        },
+        {
+          "name": "link.go",
+          "loc": 302
         },
         {
           "name": "renew.go",
@@ -1314,10 +1318,10 @@
         },
         {
           "name": "site.go",
-          "loc": 268
+          "loc": 269
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 1,
       "x": 227.3,
       "y": 52.5,
@@ -2203,8 +2207,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1305,
-      "testLoc": 514,
+      "loc": 1327,
+      "testLoc": 542,
       "files": [
         {
           "name": "config.go",
@@ -2212,7 +2216,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 319
+          "loc": 318
         },
         {
           "name": "link.go",
@@ -2228,7 +2232,7 @@
         },
         {
           "name": "remote.go",
-          "loc": 147
+          "loc": 170
         },
         {
           "name": "server.go",
@@ -2249,16 +2253,16 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 333,
+      "loc": 367,
       "testLoc": 203,
       "files": [
         {
           "name": "admission.go",
-          "loc": 63
+          "loc": 65
         },
         {
           "name": "server.go",
-          "loc": 132
+          "loc": 164
         },
         {
           "name": "transport.go",
@@ -2283,12 +2287,12 @@
       "group": "domain",
       "module": "domain/access",
       "doc": "Package access is the pure access model: who asks (Subject), about what (Resource), the question (Request), the answer (Decision) and the proof handed to a use case (Grant).",
-      "loc": 143,
+      "loc": 151,
       "testLoc": 0,
       "files": [
         {
           "name": "access.go",
-          "loc": 116
+          "loc": 124
         },
         {
           "name": "class.go",
@@ -2505,12 +2509,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package files implements spi.Files over fsx, restricted to an allow-list of path prefixes so a bug in a use case cannot write elsewhere as root.",
-      "loc": 224,
+      "loc": 225,
       "testLoc": 13,
       "files": [
         {
           "name": "files.go",
-          "loc": 224
+          "loc": 225
         }
       ],
       "imports": 3,
@@ -3162,7 +3166,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 22,
+      "importedBy": 23,
       "x": 52.1,
       "y": 143.1,
       "z": 36
@@ -3252,7 +3256,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 521,
+      "loc": 526,
       "testLoc": 0,
       "files": [
         {
@@ -3277,7 +3281,7 @@
         },
         {
           "name": "files.go",
-          "loc": 52
+          "loc": 57
         },
         {
           "name": "host.go",
@@ -3467,7 +3471,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1503,
+      "loc": 1515,
       "testLoc": 21,
       "files": [
         {
@@ -3488,7 +3492,7 @@
         },
         {
           "name": "files.go",
-          "loc": 261
+          "loc": 273
         },
         {
           "name": "host.go",
@@ -3547,8 +3551,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 780,
-      "testLoc": 6072,
+      "loc": 825,
+      "testLoc": 6244,
       "files": [
         {
           "name": "gateway.go",
@@ -3556,7 +3560,7 @@
         },
         {
           "name": "world.go",
-          "loc": 583
+          "loc": 628
         }
       ],
       "imports": 31,
@@ -3608,7 +3612,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 25,
+      "importedBy": 26,
       "x": -6.8,
       "y": 233.9,
       "z": 48
@@ -4078,6 +4082,10 @@
     {
       "from": "internal/app/linkca",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/app/linkca",
+      "to": "internal/primitive/sha256hex"
     },
     {
       "from": "internal/app/linkca",
@@ -4774,6 +4782,10 @@
     {
       "from": "internal/control/app/cert",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/app/dispatch",
@@ -5910,9 +5922,9 @@
   ],
   "stats": {
     "packages": 125,
-    "loc": 48609,
-    "testLoc": 17659,
-    "edges": 561,
+    "loc": 49219,
+    "testLoc": 18105,
+    "edges": 563,
     "violations": 0,
     "unassigned": 0
   }

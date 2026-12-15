@@ -64,7 +64,7 @@ func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
 	if second.SerialNumber.Cmp(first.SerialNumber) == 0 || second.NotAfter.Sub(clk.Now()) != 24*time.Hour {
 		t.Fatalf("not renewed with fewer than 12 hours left: %v", second.NotAfter)
 	}
-	if _, err := entry.Rotate(); err != nil {
+	if err := entry.Rotate(ca.CurrentSerial(api.LinkRemote), nil); err != nil {
 		t.Fatal(err)
 	}
 	if leafOf(t, fs, entry.File).SerialNumber.Cmp(second.SerialNumber) == 0 {

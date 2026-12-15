@@ -25,6 +25,11 @@ type FileInfo struct {
 	GID   uint32
 	IsDir bool
 	Size  int64
+	// Dev, Ino and MtimeNs identify one version of the file: a write or
+	// an atomic replace changes them, so a cache keyed by them notices.
+	Dev     uint64
+	Ino     uint64
+	MtimeNs int64
 }
 
 // Files is root file access restricted to known locations; every path is

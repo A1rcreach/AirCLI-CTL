@@ -304,11 +304,10 @@ func (d *Daemon) CertPrune(_ context.Context, keep []string) (api.CertPruneResul
 	return out, d.own(api.OpSystemCertPrune, api.CertPruneParams{Keep: keep}, &out)
 }
 
-// RemoteCerts reads the link CA's remote CLI certificates
-// (system.remote.certs).
-func (d *Daemon) RemoteCerts(_ context.Context) (api.RemoteCertsResult, error) {
-	var out api.RemoteCertsResult
-	return out, d.own(api.OpSystemRemoteCerts, api.Empty{}, &out)
+// LinkCerts reads every link CA certificate (system.link.certs).
+func (d *Daemon) LinkCerts(_ context.Context) (api.LinkCertsResult, error) {
+	var out api.LinkCertsResult
+	return out, d.own(api.OpSystemLinkCerts, api.Empty{}, &out)
 }
 
 // VerifyRemote asks the link CA whether a presented remote CLI

@@ -210,7 +210,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		}
 		raw = redacted(req.Op, r.Redacted())
 	}
-	if p, ok := params.(api.Plaintext); ok && s.peer.TCP && p.CarriesPlaintext() {
+	if p, ok := params.(api.Plaintext); ok && s.peer.TCP() && p.CarriesPlaintext() {
 		e := api.Errorf(api.CodeUnsafe, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "default-deny", Reason: "plaintext over tcp"}, "deny", e, "")})
 	}

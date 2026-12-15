@@ -120,3 +120,68 @@ func linkGID() int {
 	}
 	return gid
 }
+
+// Revoking the CTL link's certificate (cert.link.revoke): only an
+// administrator, only the current serial; the daemon issues the next
+// certificate in the same step. A connection made with the revoked
+// certificate is refused at its next request, the old bundle no longer
+// passes the handshake, the new bundle (rewritten in place,
+// root:<CTL group> 0640) is admitted, and the event names both.
+func TestS_LinkCertRevoke(t *testing.T) {
+	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "link", "list"))
+	var cur api.LinkCert
+	for _, c := range list.Certs {
+		if c.Link != api.LinkCTL {
+			t.Fatalf("cert link list shows %s", c.Link)
+		}
+		if c.RevokedAt == 0 {
+			cur = c
+		}
+	}
+	if cur.Serial == "" || cur.Fingerprint == "" {
+		t.Fatalf("no current CTL link certificate: %+v", list.Certs)
+	}
+	deny(t, api.CodeDenied, "bob", "cert", "link", "list")
+	deny(t, api.CodeDenied, "bob", "cert", "link", "revoke", "ctl", "--serial", cur.Serial, "--reason", "x", "--yes")
+	deny(t, api.CodeInvalid, "adm1", "cert", "link", "revoke", "remote", "--serial", cur.Serial, "--reason", "x", "--yes")
+	deny(t, api.CodeConflict, "adm1", "cert", "link", "revoke", "ctl", "--serial", "abc", "--reason", "x", "--yes")
+	old := readBundle(t)
+	held, alive := linkDial(t, old)
+	if !alive {
+		t.Fatal("the current certificate refused")
+	}
+	defer held.Close()
+	res := decode[api.CertLinkRevokeResult](t, ok(t, "adm1", "cert", "link", "revoke", "ctl", "--serial", cur.Serial, "--reason", "acceptance", "--yes"))
+	if res.Revoked.Serial != cur.Serial || res.Revoked.RevokedAt == 0 || res.Current.Serial == cur.Serial || res.Current.Generation != cur.Generation+1 ||
+		strings.Contains(res.Current.Certificate, "PRIVATE") {
+		t.Fatalf("revoke result %+v", res)
+	}
+	if linkAlive(held) {
+		t.Fatal("a connection on the revoked certificate is still served")
+	}
+	if c, alive := linkDial(t, old); alive {
+		c.Close()
+		t.Fatal("the revoked bundle is admitted")
+	}
+	now := readBundle(t)
+	fi, err := os.Stat(linkBundle)
+	if bytes.Equal(now, old) || err != nil || fi.Mode().Perm() != 0o640 || int(fi.Sys().(*syscall.Stat_t).Gid) != linkGID() {
+		t.Fatalf("bundle not replaced as root:<CTL group> 0640: %v", err)
+	}
+	c, alive := linkDial(t, now)
+	if !alive {
+		t.Fatal("the new bundle is refused")
+	}
+	c.Close()
+	evs := decode[[]api.Event](t, ok(t, "adm1", "events", "-n", "1000"))
+	found := false
+	for _, ev := range evs {
+		var d api.CertRevoked
+		if ev.Kind == api.EventCertLinkRevoked && json.Unmarshal([]byte(ev.Data), &d) == nil && d.Serial == cur.Serial {
+			found = d.NewSerial == res.Current.Serial && d.By == "adm1" && d.Reason == "acceptance" && d.OpID == res.OpID
+		}
+	}
+	if !found {
+		t.Fatal("no cert.link_revoked event naming both certificates")
+	}
+}

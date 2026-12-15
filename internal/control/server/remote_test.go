@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -17,15 +18,23 @@ import (
 
 // gate is a stand-in admission for the serving logic below (mutual TLS
 // has its own test in cmd/airctl): a connection is admitted when its
-// first byte is 'k'.
-type gate struct{}
+// first byte is 'k', with the certificate named by the second byte; a
+// certificate in revoked fails the recheck.
+type gate struct{ revoked *sync.Map }
 
-func (gate) Admit(_ context.Context, c net.Conn) (net.Conn, error) {
-	b := make([]byte, 1)
+func (gate) Admit(_ context.Context, c net.Conn) (net.Conn, RemotePeer, error) {
+	b := make([]byte, 2)
 	if _, err := io.ReadFull(c, b); err != nil || b[0] != 'k' {
-		return nil, errors.New("not admitted")
+		return nil, RemotePeer{}, errors.New("not admitted")
 	}
-	return c, nil
+	return c, RemotePeer{Serial: string(b[1:]), CommonName: "airctl-remote-r1"}, nil
+}
+
+func (g gate) Recheck(_ context.Context, p RemotePeer) error {
+	if _, ok := g.revoked.Load(p.Serial); ok {
+		return errors.New("revoked")
+	}
+	return nil
 }
 
 // The remote CLI entry: after its admission a request without a token
@@ -34,7 +43,8 @@ func (gate) Admit(_ context.Context, c net.Conn) (net.Conn, error) {
 // user is refused.
 func TestRemoteEntry(t *testing.T) {
 	var seen []module.Caller
-	r := &Remote{Admission: gate{}, NewID: func() string { return "rid" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	revoked := &sync.Map{}
+	r := &Remote{Admission: gate{revoked: revoked}, NewID: func() string { return "rid" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Bearer: func(_ context.Context, token, delegate, via string) (module.Caller, error) {
 			if token != "good" {
 				return module.Caller{}, api.Errorf(api.CodeDenied, "the session is not valid")
@@ -81,7 +91,7 @@ func TestRemoteEntry(t *testing.T) {
 	}
 
 	// a connection that is not admitted gets one refusal and closes
-	bad := dial("x")
+	bad := dial("x1")
 	raw, err := api.ReadFrame(bad)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +105,7 @@ func TestRemoteEntry(t *testing.T) {
 		t.Fatal("connection stays open after a refused admission")
 	}
 
-	c := dial("k")
+	c := dial("k1")
 	if resp := roundTrip(c, api.Request{ID: "1", Op: api.OpIdentityLogin, Via: ViaRemote}); !resp.OK {
 		t.Fatalf("login request: %+v", resp)
 	}
@@ -114,5 +124,23 @@ func TestRemoteEntry(t *testing.T) {
 	}
 	if _, err := api.ReadFrame(c); err == nil {
 		t.Fatal("connection stays open after an invalid request")
+	}
+
+	// a certificate revoked while its connection is open: the next
+	// request is refused and the connection closes; another certificate
+	// is unaffected
+	c2, c3 := dial("k2"), dial("k3")
+	if resp := roundTrip(c2, api.Request{ID: "5", Op: api.OpIdentityLogin, Via: ViaRemote}); !resp.OK {
+		t.Fatalf("before the revocation: %+v", resp)
+	}
+	revoked.Store("2", true)
+	if resp := roundTrip(c2, api.Request{ID: "6", Op: api.OpIdentityLogin, Via: ViaRemote}); resp.Error == nil || resp.Error.Code != api.CodeDenied || resp.ID != "6" {
+		t.Fatalf("after the revocation: %+v", resp)
+	}
+	if _, err := api.ReadFrame(c2); err == nil {
+		t.Fatal("connection stays open after its certificate was revoked")
+	}
+	if resp := roundTrip(c3, api.Request{ID: "7", Op: api.OpIdentityLogin, Via: ViaRemote}); !resp.OK {
+		t.Fatalf("another certificate: %+v", resp)
 	}
 }

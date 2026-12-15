@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"os"
@@ -100,6 +101,49 @@ func TestCR_CTLCertCrash(t *testing.T) {
 					}
 				})
 			}
+		}
+	})
+}
+
+// cert.link.revoke keeps its event as the pending change of its plan:
+// the CTL service dies at each ctl.plan point and, restarted, settles the
+// request: committed, the CTL link has a new certificate and
+// cert.link_revoked names both; rolled back, the old certificate stays
+// and no event is written.
+func TestCR_CTLLinkRevokeCrash(t *testing.T) {
+	withCrashCTL(t, func() {
+		for _, point := range []string{"before", "after", "commit"} {
+			t.Run("cert.link.revoke/"+point, func(t *testing.T) {
+				committed := point != "before"
+				from := linkSerial(api.LinkCTL)
+				head := auditHead(t)
+				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				r := as("adm1", "cert", "link", "revoke", "ctl", "--serial", from, "--reason", "crash "+point, "--yes")
+				_ = os.Remove(crashFile)
+				if r.Code == 0 {
+					t.Fatalf("cert.link.revoke succeeded although the CTL service died at ctl.plan:%s: %s", point, r)
+				}
+				ctlRestart(t)
+				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
+					return d.Op == string(api.OpCertLinkRevoke) && d.User == "adm1"
+				}), committed)
+				if changed := linkSerial(api.LinkCTL) != from; changed != committed {
+					t.Fatalf("ctl link certificate changed=%v, committed=%v", changed, committed)
+				}
+				evs := decode[[]api.Event](t, ok(t, "adm1", "events", "-n", "1000"))
+				found := false
+				for _, ev := range evs {
+					var d api.CertRevoked
+					if ev.Kind == api.EventCertLinkRevoked && json.Unmarshal([]byte(ev.Data), &d) == nil && d.Serial == from {
+						found = d.NewSerial == linkSerial(api.LinkCTL) && d.Reason == "crash "+point
+					}
+				}
+				if found != committed {
+					t.Fatalf("cert.link_revoked for %s found=%v, committed=%v", from, found, committed)
+				}
+			})
 		}
 	})
 }

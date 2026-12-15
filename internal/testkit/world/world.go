@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -81,7 +82,12 @@ type World struct {
 	MasterKey *masterkey.Key
 	Files     *hostfake.Files
 	// LinkCA is the daemon's link CA (Options.LinkCA; nil otherwise).
-	LinkCA     *linkca.CA
+	LinkCA *linkca.CA
+	// CTLLink is the CTL link's certificate (Options.LinkCA with
+	// Options.TCPLink; nil otherwise): each link connection is admitted
+	// with its current serial, as a dial reading the bundle is, and the
+	// daemon checks it at every frame.
+	CTLLink    *linkca.Link
 	Accounts   *hostfake.Accounts
 	UnitFiles  *hostfake.UnitFiles
 	Units      *hostfake.Units
@@ -126,9 +132,10 @@ type Options struct {
 	MaxPerUID int
 	// Channels are the CTL service's notification channels beyond the inbox.
 	Channels []ctlport.NotifyChannel
-	// TCPLink admits the CTL service's link connections as the TCP
-	// shared-secret link (Peer.TCP), while the CTL side still dials the
-	// link socket: it shows the daemon's own refusal of plaintext.
+	// TCPLink admits the CTL service's link connections as the mutual TLS
+	// link (Peer.Cert), while the CTL side still dials the link socket:
+	// it shows the daemon's own refusal of plaintext. With LinkCA the
+	// certificate is the CTL link's real one (World.CTLLink).
 	TCPLink bool
 	// PrivilegedServices are the daemon configuration's privileged_services.
 	PrivilegedServices []string
@@ -230,6 +237,14 @@ func (w *World) start() {
 			t.Fatal(err)
 		}
 	}
+	links := map[string]*linkca.Link{}
+	if w.LinkCA != nil && w.Opts.TCPLink {
+		w.CTLLink = &linkca.Link{CA: w.LinkCA, Name: api.LinkCTL, File: path.Join(w.Layout.LinkCA(), "ctl-bundle.pem"), GID: int(w.ctl.GID)}
+		if err := w.CTLLink.Ensure(); err != nil {
+			t.Fatal(err)
+		}
+		links[api.LinkCTL] = w.CTLLink
+	}
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
@@ -241,13 +256,16 @@ func (w *World) start() {
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		PlacementRoot: PlacementRoot, PlacementUser: w.ctl.Name,
-		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA,
+		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA, Links: links,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.App = app
-	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID}
+	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID, Certs: worldLinkCert{}}
+	if w.LinkCA != nil {
+		srv.Certs = w.LinkCA
+	}
 	l, err := daemon.Listen(w.sock, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -264,10 +282,21 @@ func (w *World) start() {
 	done := make(chan struct{}, 2)
 	go func() { _ = srv.Serve(ctx, l, adm); done <- struct{}{} }()
 	go func() {
-		_ = srv.Serve(ctx, ll, fixedPeer{access.Peer{UID: w.ctlUID, GID: w.ctl.GID, TCP: w.Opts.TCPLink}})
+		_ = srv.Serve(ctx, ll, linkAdmission{w})
 		done <- struct{}{}
 	}()
 	w.stop = func() { cancel(); <-done; <-done; db.Close() }
+}
+
+// worldLinkCertID is the certificate the world's TCP link (Opts.TCPLink
+// without a link CA) is admitted with, without a handshake; worldLinkCert
+// keeps it valid.
+var worldLinkCertID = access.Cert{Link: api.LinkCTL, Serial: "11"}
+
+type worldLinkCert struct{}
+
+func (worldLinkCert) Valid(link, serial string) bool {
+	return access.Cert{Link: link, Serial: serial} == worldLinkCertID
 }
 
 // startCTL starts the control plane in front of the daemon: ctl.db,
@@ -389,12 +418,28 @@ func (p ctlPeer) ResolveUID(ctx context.Context, _ uint32) (ctlmodule.Caller, er
 }
 
 // fixedPeer admits every connection as one peer (the link socket).
-type fixedPeer struct{ p access.Peer }
+// linkAdmission admits the CTL service's link connections as its
+// account: on the TCP link with the CTL link's current certificate (a
+// dial reads the current bundle) or worldLinkCertID.
+type linkAdmission struct{ w *World }
 
-func (f fixedPeer) Admit(c net.Conn) (net.Conn, access.Peer, error) { return c, f.p, nil }
+func (a linkAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
+	w := a.w
+	p := access.Peer{UID: w.ctlUID, GID: w.ctl.GID}
+	switch {
+	case w.CTLLink != nil:
+		p.Cert = access.Cert{Link: api.LinkCTL, Serial: w.LinkCA.CurrentSerial(api.LinkCTL)}
+	case w.Opts.TCPLink:
+		p.Cert = worldLinkCertID
+	}
+	return c, p, nil
+}
 
 // Sock is the daemon's socket path.
 func (w *World) Sock() string { return w.sock }
+
+// LinkSock is the daemon's socket of the CTL service's link.
+func (w *World) LinkSock() string { return w.link }
 
 // CTLSock is the CTL service's local socket path.
 func (w *World) CTLSock() string { return w.ctlSock }

@@ -93,6 +93,13 @@ const (
 	EventFsScanned = "fs.scanned"
 	// a new warning finding (control/app/monitor)
 	EventMonitorFinding = "monitor.finding_raised"
+	// link CA certificate revocations (control/app/cert; data
+	// api.CertRevoked): the CTL link's certificate was revoked and the
+	// next one issued (written when the plan committed), its revocation
+	// failed, a remote CLI certificate was revoked
+	EventCertLinkRevoked      = "cert.link_revoked"
+	EventCertLinkRevokeFailed = "cert.link_revoke_failed"
+	EventCertRemoteRevoked    = "cert.remote_revoked"
 	// gateway module (control/app/gateway)
 	EventGatewaySiteSet     = "gateway.site_set"
 	EventGatewaySiteDeleted = "gateway.site_deleted"

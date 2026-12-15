@@ -719,7 +719,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `control/app/sshkey`（CTL；机器侧为 `ssh.keys.*` 执行器） | `sshkey.*` | 记录在 ctl.db `sshkeys`；authorized_keys 由守护进程以用户身份读写（`state.authkeys`、`ssh.keys.apply`）；`sshkey generate` 的私钥由守护进程在 journal 步骤里生成并留在 `state/generated-keys`，回滚即删除 |
 | `app/sshd`（守护进程）与 `control/app/sshd`（CTL） | `state.sshd`（link-only 读）、意图 `sshd.fragment.apply`；`sshd.show`、`sshd.set` | CTL 校验（`sshdconf.Normalize`）并渲染 `10-airctl.conf`，经 `plan.apply` 下发；守护进程的底线（`sshdconf.CheckDropIn`，与 CTL 用同一张允许表）要求每行都是允许项且值合规，写入前备份，`sshd -t` 失败或崩溃即还原 |
 | `control/app/settings`（CTL） | `system.settings.show`、`system.settings.set` | 运行时设置：键、默认值、取值范围在 `control/domain/setting` 登记；`set` 校验范围、写入并审计，立即生效；使用方每次判断都现读，不缓存；表 `settings` 只存被改过的项。守护进程自己的配置由 `system.daemon.settings` 只读给出 |
-| `app/system`（守护进程） | `system.health`、`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`、`system.remote.certs/verify`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
+| `app/system`（守护进程） | `system.health`、`system.ctl.restart`、`system.ctl.rekey`、`system.ctl.rekey.promote`、`system.link.certs`、`system.remote.verify`、`system.cert.keygen`、`system.daemon.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
 | `app/audit`（守护进程）与 `control/app/audit`（CTL） | `audit.exec.*`、`audit.authz.*` | 见 §9 |
 | `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成 CTL 服务主密钥并写 CTL unit 的 drop-in。内置角色与授权数据由 CTL 服务在建 ctl.db 时写入 |
 
@@ -1355,7 +1355,8 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 - **材料**：`<state>/linkca/` 下 `ca.pem`（CA 证书，ECDSA P-256，十年）、`ca.key.cred`（CA 私钥，经 systemd-creds 封存；只有 `linkca` 调用 `spi.Creds.Open`，archtest 规则 `creds-open`）、`issued.json`（签发与吊销记录，root 0600）。签发记录不进 airctl.db：恢复数据库不能把吊销的证书恢复成有效。
 - **客户端证书包**：`cert_file` 是一个文件，依次为客户端证书、`EC PRIVATE KEY`、CA 证书，root:<CTL 组> 0640，原子写，证书与私钥不会错配；必须在 `/etc/airctl` 下。启动时没有包或 7 天内到期就签发（90 天有效），之后每小时检查一次续期。CTL 服务每次拨号重新读包，轮换与续期对下一次拨号生效。
-- **续期**：没有按需轮换的操作；证书到期前自动换新（`Link.Renewals`，换新时旧证书立即吊销，已建立的连接不受影响，新连接只认新证书）。`system.settings.show` 里各链路的 `current` 是证书的签发代数。
+- **续期与吊销**：证书只经 `Link.Rotate` 一个入口更换，它持有一把锁，比对“当前序列号仍是预期的那张”后签发下一张并吊销之前的全部。每小时的续期（`Link.Renewals` → `Ensure`）在到期前 7 天调用它；管理员发现证书包泄露时用 `airctl cert link revoke ctl --serial HEX --reason TEXT`（op `cert.link.revoke`，仅管理员、按住确认、只读模式拒绝）：CTL 的 cert 模块经 `Planner.Change` 发一步计划（意图 `linkca.issue`，目标 `ctl`，expect 为被吊销的序列号，不带载荷），守护进程在同一把锁里先登记撤销（备份 `issued.json` 与证书包），再生成新私钥、签发并原子写新证书包；吊销即换发，CTL 链路不会没有证书，CTL 下次拨号读新包。计划提交后 Finisher 写事件 `cert.link_revoked`（`{request_id, op_id, by, via, link, serial, fingerprint, generation, new_serial, new_fingerprint, new_generation, reason}`）并通知管理员（去重键 `cert.link_revoked:<serial>`）；请求合法但没吊销成（序列号不是当前、计划失败或回滚）发 `cert.link_revoke_failed`（带 code）。`airctl cert link list`（`cert.link.list`）列出 ctl 的全部证书与指纹。`system.settings.show` 里各链路的 `current` 是证书的签发代数。
+- **吊销立即生效**：准入时守护进程把对端证书记进连接（`access.Peer.Cert{Link, Serial}`），之后每读到一个请求帧、每写一个流式中间帧之前都再问一次 `CA.Valid`（与握手同一个判断）；无效就回 `AIR-DENIED`（certificate revoked）并关闭连接。已经在处理的请求照常收到最终回复（吊销请求本身多半就在被吊销的连接上），`system.events` 流在下一帧结束。`issued.json` 的读取按文件身份（设备、inode、大小、mtime 纳秒）缓存，文件被原子替换或被计划撤销恢复后下一次查询重新读；来源仍然只有这个文件。
 - **服务端证书**：只在内存里，30 天有效，到期前 7 天换新。
 - 带明文的 plan 仍然只走本机 unix 链路：双向 TLS 链路的 `Private()` 为 false，守护进程对任何 TCP 对端都拒绝。
 
@@ -1370,8 +1371,8 @@ CTL 服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 AP
 
 - 守护进程的链路 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<CTL 组> 0640）。客户端不查服务端证书的吊销，所以入口证书是短证书：有效期 24 小时，守护进程每小时检查一次，剩不到 12 小时就换新。换新不吊销旧证书，**入口私钥泄露后的暴露窗口最长 24 小时**（到旧证书自然过期为止）。CTL 服务每次握手重读这个包。
 - 远端主机：`airctl cert remote request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
-- 管理员：`airctl cert remote issue NAME --csr FILE [--out FILE]`（op `cert.remote.issue`，仅管理员，点击确认）由 CTL 的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），守护进程签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote revoke NAME`（`cert.remote.revoke`，按住确认，意图 `linkca.revoke`）；`cert remote list`（`cert.remote.list`）。签发记录只在守护进程的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
-- 准入：TLS 1.3，客户端证书须由链路 CA 签发；CTL 服务对每个连接经链路问守护进程 `system.remote.verify`（仅链路），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个连接起生效；守护进程不可达时拒绝。
+- 管理员：`airctl cert remote issue NAME --csr FILE [--out FILE]`（op `cert.remote.issue`，仅管理员，点击确认）由 CTL 的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），守护进程签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote revoke NAME --reason TEXT`（`cert.remote.revoke`，按住确认，经 `Planner.Change` 发意图 `linkca.revoke`，提交后写事件 `cert.remote_revoked`，形状同 `cert.link_revoked`、没有 new_*）；`cert remote list`（`cert.remote.list`）。签发记录只在守护进程的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
+- 准入：TLS 1.3，客户端证书须由链路 CA 签发；CTL 服务在握手时和之后每个请求之前都经链路问守护进程 `system.remote.verify`（仅链路），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个请求起生效：已建立的连接下一个请求得到 `AIR-DENIED` 并被关闭；守护进程不可达时拒绝。
 - 会话与之前一样：连接准入之后仍要 `identity login --remote` 拿会话令牌，证书只决定能不能连上。
 
 **重启 CTL 服务（先回执后重启）**：`airctl system ctl restart`（op `system.ctl.restart`，仅管理员，按住确认）重启 `web.ctl_unit` 指定的 unit。网页上的这个请求本身经 CTL 服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `ctl.restarted` 或 `ctl.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）；回执之后、重启之前崩溃，启动恢复时补发 `ctl.restart_failed` 并通知管理员，CTL 服务照旧运行，需再执行一次 `airctl system ctl restart`（见上文“回执之后的工作”）。

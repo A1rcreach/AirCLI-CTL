@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -128,13 +129,14 @@ var crashFrames = map[string]crashFrame{
 	"secret-remove": {api.IntentSecretRemove, func(state string) string {
 		return rawPlan(state, crs, secretStep(api.IntentSecretRemove, api.SecretRemove{Version: crashSecretVersion}))
 	}},
-	"linkca-issue":  {api.IntentLinkCAIssue, linkCAIssueFrame},
-	"linkca-revoke": {api.IntentLinkCARevoke, linkCARevokeFrame},
-	"cert-import":   {api.IntentCertKeyImport, siteImportFrame},
-	"cert-install":  {api.IntentCertInstall, siteInstallFrame},
-	"cert-remove":   {api.IntentCertRemove, siteRemoveFrame},
-	"cert-place":    {"", placeFrame},
-	"cert-prune":    {"", pruneFrame},
+	"linkca-issue":     {api.IntentLinkCAIssue, linkCAIssueFrame},
+	"linkca-revoke":    {api.IntentLinkCARevoke, linkCARevokeFrame},
+	"linkca-issue-ctl": {api.IntentLinkCAIssue, linkCAIssueCTLFrame},
+	"cert-import":      {api.IntentCertKeyImport, siteImportFrame},
+	"cert-install":     {api.IntentCertInstall, siteInstallFrame},
+	"cert-remove":      {api.IntentCertRemove, siteRemoveFrame},
+	"cert-place":       {"", placeFrame},
+	"cert-prune":       {"", pruneFrame},
 	"sshd": {api.IntentSshdFragment, func(state string) string {
 		crashMaxAuth = map[string]string{"planned": "4", "prepared": "5", "applied": "6"}[state]
 		var keep []string
@@ -596,6 +598,20 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, func(t *testing.T) { ensureCrashRemote() }, []string{"%raw", "linkca-revoke"}, func(t *testing.T, c bool) {
 			if revoked := remoteSerial(crashRemote) == ""; revoked != c {
 				t.Errorf("remote certificate revoked=%v, committed=%v", revoked, c)
+			}
+		}},
+		// the CTL link: the serial and the bundle are both the new ones
+		// exactly when the plan committed (the undo restores both files)
+		{api.OpPlanApply, func(t *testing.T) { recordCTLLink() }, []string{"%raw", "linkca-issue-ctl"}, func(t *testing.T, c bool) {
+			now, _ := os.ReadFile(linkBundle)
+			if changed := linkSerial(api.LinkCTL) != crashCTLFrom; changed != c {
+				t.Errorf("ctl link certificate changed=%v, committed=%v", changed, c)
+			}
+			if changed := !bytes.Equal(now, crashCTLBundle); changed != c {
+				t.Errorf("ctl link bundle changed=%v, committed=%v", changed, c)
+			}
+			if _, alive := linkDial(t, now); !alive {
+				t.Error("the CTL link refuses its current bundle")
 			}
 		}},
 		{api.OpPlanApply, nil, []string{"%raw", "sshd"}, func(t *testing.T, c bool) {

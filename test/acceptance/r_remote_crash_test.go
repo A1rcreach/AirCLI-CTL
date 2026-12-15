@@ -28,7 +28,11 @@ var crashRemoteFrom string
 
 // remoteSerial is the current serial of the remote certificate name in
 // the link CA's record ("" none).
-func remoteSerial(name string) string {
+func remoteSerial(name string) string { return linkSerial(api.LinkRemotePrefix + name) }
+
+// linkSerial is the current serial of link in the link CA's record (""
+// none).
+func linkSerial(link string) string {
 	raw, err := os.ReadFile(linkCARecord)
 	if err != nil {
 		return ""
@@ -42,7 +46,7 @@ func remoteSerial(name string) string {
 		return ""
 	}
 	for _, r := range slices.Backward(recs) {
-		if r.Link == "remote/"+name && r.RevokedAt == 0 {
+		if r.Link == link && r.RevokedAt == 0 {
 			return r.Serial
 		}
 	}
@@ -76,4 +80,25 @@ func linkCAIssueFrame(state string) string {
 
 func linkCARevokeFrame(state string) string {
 	return rawPlan(state, crashRemote, api.Step{Intent: api.IntentLinkCARevoke, Target: "remote/" + crashRemote, Expect: crashRemoteFrom})
+}
+
+// crashCTLFrom and crashCTLBundle are the CTL link's serial and bundle
+// before a crashed linkca.issue on the target ctl.
+var (
+	crashCTLFrom   string
+	crashCTLBundle []byte
+)
+
+// recordCTLLink records the CTL link's certificate before a crash frame.
+func recordCTLLink() {
+	crashCTLFrom = linkSerial(api.LinkCTL)
+	b, err := os.ReadFile(linkBundle)
+	if err != nil {
+		panic(err)
+	}
+	crashCTLBundle = b
+}
+
+func linkCAIssueCTLFrame(state string) string {
+	return rawPlan(state, "crctllink", api.Step{Intent: api.IntentLinkCAIssue, Target: api.LinkCTL, Expect: crashCTLFrom})
 }

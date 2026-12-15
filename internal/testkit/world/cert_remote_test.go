@@ -1,15 +1,20 @@
 package world
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 func remoteRequest(t *testing.T, curve elliptic.Curve) string {
@@ -37,7 +42,7 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	}
 	var first api.CertRemoteIssueResult
 	w.Must("alice", api.OpCertRemoteIssue, api.CertRemoteIssueParams{Name: "r1", CSR: csr}, &first)
-	if first.OpID == "" || first.Cert.Name != "r1" || first.Cert.Generation != 1 || strings.Count(first.Cert.Certificate, "BEGIN CERTIFICATE") != 2 {
+	if first.OpID == "" || first.Cert.Link != "remote/r1" || first.Cert.Fingerprint == "" || first.Cert.Generation != 1 || strings.Count(first.Cert.Certificate, "BEGIN CERTIFICATE") != 2 {
 		t.Fatalf("issued %+v", first)
 	}
 	if name, err := w.LinkCA.VerifyRemote(first.Cert.Serial, "airctl-remote-r1"); err != nil || name != "r1" {
@@ -51,7 +56,7 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	if _, err := w.LinkCA.VerifyRemote(first.Cert.Serial, "airctl-remote-r1"); err == nil {
 		t.Fatal("the certificate before is still admitted")
 	}
-	var list api.RemoteCertsResult
+	var list api.LinkCertsResult
 	w.Must("alice", api.OpCertRemoteList, api.Empty{}, &list)
 	if len(list.Certs) != 2 || list.Certs[0].RevokedAt == 0 || list.Certs[1].Serial != second.Cert.Serial || list.Certs[1].RevokedAt != 0 {
 		t.Fatalf("list %+v", list.Certs)
@@ -59,14 +64,21 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	if err := w.As("bob", api.OpCertRemoteList, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob listed: %v", err)
 	}
-	if err := w.As("bob", api.OpCertRemoteRevoke, api.NameParams{Name: "r1"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: "r1", Reason: "lost"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob revoked: %v", err)
 	}
-	w.Must("alice", api.OpCertRemoteRevoke, api.NameParams{Name: "r1"}, nil)
+	if err := w.As("alice", api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: "r1"}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("revoke without a reason: %v", err)
+	}
+	w.Must("alice", api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: "r1", Reason: "laptop lost"}, nil)
+	if ev := ctlEvents(t, w, api.EventCertRemoteRevoked); len(ev) != 1 || ev[0].Link != "remote/r1" || ev[0].Serial != second.Cert.Serial ||
+		ev[0].Reason != "laptop lost" || ev[0].By != "alice" || ev[0].OpID == "" || ev[0].NewSerial != "" {
+		t.Fatalf("cert.remote_revoked events %+v", ev)
+	}
 	if _, err := w.LinkCA.VerifyRemote(second.Cert.Serial, "airctl-remote-r1"); err == nil {
 		t.Fatal("a revoked certificate is admitted")
 	}
-	if err := w.As("alice", api.OpCertRemoteRevoke, api.NameParams{Name: "r1"}, nil); Code(err) != api.CodeNotFound {
+	if err := w.As("alice", api.OpCertRemoteRevoke, api.CertRemoteRevokeParams{Name: "r1", Reason: "again"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("revoke with nothing current: %v", err)
 	}
 	for name, bad := range map[string]string{
@@ -87,4 +99,164 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	if err := plain.As("alice", api.OpCertRemoteIssue, api.CertRemoteIssueParams{Name: "r1", CSR: csr}, nil); Code(err) != api.CodeUnsupported {
 		t.Errorf("no link CA: %v", err)
 	}
+}
+
+// ctlEvents are the CTL service's events of kind, oldest first, decoded.
+func ctlEvents(t *testing.T, w *World, kind string) []api.CertRevoked {
+	t.Helper()
+	var out []api.CertRevoked
+	if err := w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+		es, err := tx.ListEvents(0, 100000)
+		for _, e := range es {
+			if e.Source == port.SourceCTL && e.Kind == kind {
+				var ev api.CertRevoked
+				if err := json.Unmarshal([]byte(e.Data), &ev); err != nil {
+					return err
+				}
+				out = append(out, ev)
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The CTL link's certificate: cert.link.revoke revokes the serial it
+// names and the daemon issues the next one in the same plan step (a
+// fresh key in the bundle); the revoked serial no longer passes the
+// link CA's check, the link keeps working on the new bundle, the event
+// and the administrators' notification name both certificates. A stale
+// serial is a conflict, remote is refused, and bob may do neither.
+func TestCertLinkRevoke(t *testing.T) {
+	w := NewWith(t, Options{LinkCA: true, TCPLink: true})
+	var list api.LinkCertsResult
+	w.Must("alice", api.OpCertLinkList, api.Empty{}, &list)
+	if len(list.Certs) != 1 || list.Certs[0].Link != api.LinkCTL || list.Certs[0].Fingerprint == "" || list.Certs[0].RevokedAt != 0 {
+		t.Fatalf("list %+v", list.Certs)
+	}
+	old := list.Certs[0]
+	bundle, _, err := w.Files.ReadFile(w.CTLLink.Bundle(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.As("bob", api.OpCertLinkList, api.Empty{}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob listed: %v", err)
+	}
+	if err := w.As("bob", api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "x"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("bob revoked: %v", err)
+	}
+	for name, p := range map[string]api.CertLinkRevokeParams{
+		"remote":      {Link: "remote", Serial: old.Serial, Reason: "x"},
+		"other link":  {Link: "web", Serial: old.Serial, Reason: "x"},
+		"no reason":   {Link: "ctl", Serial: old.Serial},
+		"long reason": {Link: "ctl", Serial: old.Serial, Reason: strings.Repeat("x", 201)},
+		"control":     {Link: "ctl", Serial: old.Serial, Reason: "a\nb"},
+		"bad serial":  {Link: "ctl", Serial: "XYZ", Reason: "x"},
+	} {
+		if err := w.As("alice", api.OpCertLinkRevoke, p, nil); Code(err) != api.CodeInvalid {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := w.As("alice", api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: "abc", Reason: "x"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("stale serial: %v", err)
+	}
+	if ev := ctlEvents(t, w, api.EventCertLinkRevokeFailed); len(ev) != 1 || ev[0].Serial != "abc" || ev[0].Code != string(api.CodeConflict) || ev[0].By != "alice" {
+		t.Fatalf("cert.link_revoke_failed events %+v", ev)
+	}
+	held, err := net.Dial("unix", w.LinkSock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	health := api.Request{ID: "h", Op: api.OpSystemHealth, Params: json.RawMessage("{}")}
+	if r := linkRoundTrip(t, held, health); !r.OK {
+		t.Fatalf("link before the revocation: %+v", r)
+	}
+	var res api.CertLinkRevokeResult
+	w.Must("alice", api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "bundle copied"}, &res)
+	if res.OpID == "" || res.Revoked.Serial != old.Serial || res.Revoked.RevokedAt == 0 || res.Current.Serial == old.Serial ||
+		res.Current.Generation != old.Generation+1 || res.Current.RevokedAt != 0 || strings.Contains(res.Current.Certificate, "PRIVATE KEY") {
+		t.Fatalf("result %+v", res)
+	}
+	if w.LinkCA.Valid(api.LinkCTL, old.Serial) || !w.LinkCA.Valid(api.LinkCTL, res.Current.Serial) {
+		t.Fatal("the link CA still admits the revoked certificate, or not the new one")
+	}
+	// the connection made with the revoked certificate is refused at its
+	// next request and closed; a new one (the new bundle) is served
+	if r := linkRoundTrip(t, held, health); r.Error == nil || r.Error.Code != api.CodeDenied || !strings.Contains(r.Error.Message, "revoked") {
+		t.Fatalf("link after the revocation: %+v", r)
+	}
+	if _, err := api.ReadFrame(held); err == nil {
+		t.Fatal("the revoked connection stays open")
+	}
+	fresh, err := net.Dial("unix", w.LinkSock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	if r := linkRoundTrip(t, fresh, health); !r.OK {
+		t.Fatalf("new link connection: %+v", r)
+	}
+	now, _, err := w.Files.ReadFile(w.CTLLink.Bundle(), 1<<20)
+	if err != nil || string(now) == string(bundle) || !strings.Contains(string(now), "PRIVATE KEY") {
+		t.Fatalf("bundle not replaced: %v", err)
+	}
+	ev := ctlEvents(t, w, api.EventCertLinkRevoked)
+	if len(ev) != 1 || ev[0].Serial != old.Serial || ev[0].Fingerprint != old.Fingerprint || ev[0].NewSerial != res.Current.Serial ||
+		ev[0].NewFingerprint != res.Current.Fingerprint || ev[0].NewGeneration != res.Current.Generation || ev[0].By != "alice" ||
+		ev[0].Reason != "bundle copied" || ev[0].OpID != res.OpID {
+		t.Fatalf("cert.link_revoked events %+v", ev)
+	}
+	var notes api.NotifyListResult
+	w.Must("alice", api.OpNotifyList, api.NotifyListParams{}, &notes)
+	found := false
+	for _, n := range notes.Notifications {
+		found = found || n.Topic == api.EventCertLinkRevoked
+	}
+	if !found {
+		t.Fatalf("no notification: %+v", notes.Notifications)
+	}
+	// the old serial again: the certificate changed
+	if err := w.As("alice", api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "again"}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("revoked serial again: %v", err)
+	}
+	if ev := ctlEvents(t, w, api.EventCertLinkRevokeFailed); len(ev) != 2 {
+		t.Fatalf("cert.link_revoke_failed events %+v", ev)
+	}
+	// every revocation request is audited (intent and result), with the
+	// event's request id
+	ok := false
+	for _, r := range w.CTLAudit() {
+		ok = ok || (r.Op == string(api.OpCertLinkRevoke) && r.RequestID == ev[0].RequestID && r.Phase == "result" && r.Outcome == "ok")
+	}
+	if !ok {
+		t.Fatal("no audited result with the event's request id")
+	}
+}
+
+// Without the TCP link the CTL link has no certificate to revoke.
+func TestCertLinkRevokeUnconfigured(t *testing.T) {
+	w := NewWith(t, Options{LinkCA: true})
+	if err := w.As("alice", api.OpCertLinkRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: "ab", Reason: "x"}, nil); Code(err) != api.CodeNotFound {
+		t.Fatalf("revoke without the TCP link: %v", err)
+	}
+}
+
+func linkRoundTrip(t *testing.T, c net.Conn, req api.Request) api.Response {
+	t.Helper()
+	if err := api.WriteFrame(c, req); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	raw, err := api.ReadFrame(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r api.Response
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

@@ -54,8 +54,14 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 	if err := ca.SignRemote("r1", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))); err != nil {
 		t.Fatal(err)
 	}
-	certs, err := ca.RemoteCerts()
-	if err != nil || len(certs) != 1 {
+	all, err := ca.LinkCerts()
+	var certs []api.LinkCert
+	for _, c := range all {
+		if c.Link == api.LinkRemotePrefix+"r1" {
+			certs = append(certs, c)
+		}
+	}
+	if err != nil || len(certs) != 1 || certs[0].Fingerprint == "" {
 		t.Fatalf("certs %v %v", certs, err)
 	}
 	kder, _ := x509.MarshalECPrivateKey(k)
@@ -68,13 +74,15 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 
 	adm := ctlserver.TLSAdmission{Bundle: bundle, Now: time.Now, Timeout: time.Second,
 		Verify: func(_ context.Context, serial, cn string) (string, error) { return ca.VerifyRemote(serial, cn) }}
+	var admitted ctlserver.RemotePeer
 	admit := func(cfg *tls.Config) error {
 		srv, cli := net.Pipe()
 		defer srv.Close()
 		defer cli.Close()
 		go func() { _ = tls.Client(cli, cfg).Handshake() }()
-		c, err := adm.Admit(context.Background(), srv)
+		c, p, err := adm.Admit(context.Background(), srv)
 		if err == nil {
+			admitted = p
 			c.Close()
 		}
 		return err
@@ -82,11 +90,20 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 	if err := admit(client); err != nil {
 		t.Fatalf("current certificate: %v", err)
 	}
+	if admitted.Serial != certs[0].Serial || admitted.CommonName != "airctl-remote-r1" {
+		t.Fatalf("admitted %+v", admitted)
+	}
+	if err := adm.Recheck(context.Background(), admitted); err != nil {
+		t.Fatalf("recheck before the revocation: %v", err)
+	}
 	if err := admit(none); err == nil {
 		t.Fatal("no certificate admitted")
 	}
-	if ok, err := ca.Revoke(linkca.RemotePrefix + "r1"); !ok || err != nil {
+	if ok, err := ca.Revoke(api.LinkRemotePrefix + "r1"); !ok || err != nil {
 		t.Fatalf("revoke: %v %v", ok, err)
+	}
+	if err := adm.Recheck(context.Background(), admitted); err == nil {
+		t.Fatal("an open connection's next request passes after the revocation")
 	}
 	if err := admit(client); err == nil {
 		t.Fatal("a revoked certificate admitted")

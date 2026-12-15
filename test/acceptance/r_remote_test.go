@@ -3,13 +3,17 @@
 package acceptance
 
 import (
+	"crypto/tls"
+	"encoding/json"
 	"net"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
 // The remote CLI entry of the acceptance config is mutual TLS on every
@@ -51,7 +55,7 @@ func remote(args ...string) []string {
 // R-CLI: a remote airctl reaches the CTL service's remote CLI entry with
 // its certificate, signs an account in and acts exactly as that account;
 // without a valid certificate or a session it gets nothing, and a revoked
-// certificate is refused from its next connection on.
+// certificate is refused from its next request on.
 func TestR_RemoteCLI(t *testing.T) {
 	const pw = "a long remote password"
 	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
@@ -84,7 +88,7 @@ func TestR_RemoteCLI(t *testing.T) {
 	}
 
 	// a second remote host: only an administrator issues and revokes;
-	// once revoked, its next connection is refused
+	// once revoked, its next request is refused
 	tmpKey, tmpCert, tmpSession := "/root/.config/airctl/tmp.key", "/root/.config/airctl/tmp.crt", "/root/.config/airctl/tmp-session"
 	csr := must("/usr/local/bin/airctl", "cert", "remote", "request", "--key", tmpKey)
 	if err := os.WriteFile("/tmp/airctl-tmp.csr", []byte(csr), 0o644); err != nil {
@@ -101,19 +105,75 @@ func TestR_RemoteCLI(t *testing.T) {
 	if r := asIn("root", pw+"\n", tmp("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
 		t.Fatalf("login with the second certificate: %s", r)
 	}
-	deny(t, api.CodeDenied, "bob", "cert", "remote", "revoke", "tmp", "--yes")
-	ok(t, "adm1", "cert", "remote", "revoke", "tmp", "--yes")
+	// a connection opened with the certificate before its revocation
+	held := remoteConn(t, tmpCert, tmpKey)
+	defer held.Close()
+	if r := remoteRequest(t, held, "1"); r.Error != nil && strings.Contains(r.Error.Message, "revoked") {
+		t.Fatalf("before the revocation: %+v", r)
+	}
+	deny(t, api.CodeDenied, "bob", "cert", "remote", "revoke", "tmp", "--reason", "x", "--yes")
+	ok(t, "adm1", "cert", "remote", "revoke", "tmp", "--reason", "acceptance", "--yes")
+	// its next request is refused and the connection closes
+	if r := remoteRequest(t, held, "2"); r.Error == nil || r.Error.Code != api.CodeDenied || !strings.Contains(r.Error.Message, "revoked") {
+		t.Fatalf("an open connection's next request after the revocation: %+v", r)
+	}
+	if _, err := api.ReadFrame(held); err == nil {
+		t.Fatal("the connection stays open after its certificate was revoked")
+	}
 	if r := as("root", tmp("identity", "whoami")...); r.Code == 0 {
 		t.Fatal("a revoked certificate admitted")
 	}
-	list := decode[api.RemoteCertsResult](t, ok(t, "adm1", "cert", "remote", "list"))
+	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "remote", "list"))
 	var revoked bool
 	for _, c := range list.Certs {
-		if c.Name == "tmp" && c.Serial == issued.Cert.Serial {
+		if c.Link == "remote/tmp" && c.Serial == issued.Cert.Serial {
 			revoked = c.RevokedAt != 0
 		}
 	}
 	if !revoked {
 		t.Fatalf("list %+v", list.Certs)
 	}
+}
+
+// remoteConn opens a mutual TLS connection to the remote CLI entry with
+// a certificate file (certificate and CA) and its key file.
+func remoteConn(t *testing.T, certFile, keyFile string) net.Conn {
+	t.Helper()
+	crt, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := os.ReadFile(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := tlsbundle.ClientConfig(append(crt, key...), api.RemoteServerName)
+	clear(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", remoteAddr, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// remoteRequest sends an anonymous identity.whoami on c and reads the
+// answer.
+func remoteRequest(t *testing.T, c net.Conn, id string) api.Response {
+	t.Helper()
+	if err := api.WriteFrame(c, api.Request{ID: id, Op: api.OpIdentityWhoami, Via: "cli-remote", Params: json.RawMessage("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	raw, err := api.ReadFrame(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r api.Response
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

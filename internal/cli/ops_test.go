@@ -20,7 +20,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpAccessClasses: true, api.OpSystemDaemonSettings: true,
 	// the CTL service's cert module reads the link CA's record, and its
 	// remote CLI entry checks every client certificate
-	api.OpSystemRemoteCerts: true, api.OpSystemRemoteVerify: true,
+	api.OpSystemLinkCerts: true, api.OpSystemRemoteVerify: true,
 	// the CTL service's ACME order asks the daemon for a key and its CSR
 	api.OpSystemCertKeygen: true,
 	api.OpSystemCertPlace:  true,

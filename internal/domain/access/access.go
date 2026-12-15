@@ -11,14 +11,22 @@ type Peer struct {
 	UID uint32
 	GID uint32
 	PID int32
-	// Link is the admission that vouched for a TCP connection ("" for a
-	// unix connection, whose kernel uid is the identity; RemoteCLI for
-	// the remote CLI listener).
-	Link string
-	// TCP marks a connection that arrived over TCP (the shared-secret
-	// link): requests carrying plaintext are refused on it.
-	TCP bool
+	// Cert is the client certificate a mutual TLS link connection was
+	// admitted with (zero for a unix connection, whose kernel uid is the
+	// identity); the daemon checks it is still valid at every frame.
+	Cert Cert
 }
+
+// Cert names a link client certificate: its link (api.LinkCTL) and its
+// serial (lower-case hexadecimal).
+type Cert struct {
+	Link   string
+	Serial string
+}
+
+// TCP reports a connection that arrived over the TCP link (mutual TLS):
+// requests carrying plaintext are refused on it.
+func (p Peer) TCP() bool { return p.Cert.Serial != "" }
 
 // Subject is the caller of one request: root on a local connection, the
 // CTL service's own connection (acting for an account it has resolved,

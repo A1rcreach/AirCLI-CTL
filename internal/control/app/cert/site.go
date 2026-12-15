@@ -24,6 +24,7 @@ type Repo interface {
 	port.CertRepo
 	port.ACMERepo
 	port.PendingRepo
+	port.EventRepo
 	ListSites() ([]gateway.Site, error)
 }
 

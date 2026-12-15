@@ -25,6 +25,14 @@ type Files struct {
 	M  map[string]*entry
 	// Sealed lists paths AssertSealedChain accepts (default: everything).
 	Unsealed map[string]bool
+	ino      uint64 // the last file identity handed out (each write is a new version)
+}
+
+// version gives a written file a new identity, as an atomic replace does;
+// the caller holds mu.
+func (f *Files) version(i *spi.FileInfo) {
+	f.ino++
+	i.Ino, i.MtimeNs = f.ino, int64(f.ino)
 }
 
 // NewFiles creates a filesystem with "/" and the given directories.
@@ -81,7 +89,9 @@ func (f *Files) WriteFile(abs string, data []byte, mode uint32, uid, gid int) er
 	if err := f.parentOK(abs); err != nil {
 		return err
 	}
-	f.M[abs] = &entry{data: append([]byte(nil), data...), info: spi.FileInfo{Mode: mode, UID: uint32(uid), GID: uint32(gid), Size: int64(len(data))}}
+	e := &entry{data: append([]byte(nil), data...), info: spi.FileInfo{Mode: mode, UID: uint32(uid), GID: uint32(gid), Size: int64(len(data))}}
+	f.version(&e.info)
+	f.M[abs] = e
 	return nil
 }
 
@@ -108,6 +118,8 @@ func (w *writer) Close() error {
 	w.f.mu.Lock()
 	defer w.f.mu.Unlock()
 	w.e.data = w.buf.Bytes()
+	w.e.info.Size = int64(len(w.e.data))
+	w.f.version(&w.e.info)
 	return nil
 }
 

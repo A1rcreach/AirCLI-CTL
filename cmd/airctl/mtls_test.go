@@ -50,7 +50,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := bundleConfig(t, fs, ctl.File)
-	if _, err := ctl.Rotate(); err != nil {
+	if err := ctl.Rotate(ca.CurrentSerial("ctl"), nil); err != nil {
 		t.Fatal(err)
 	}
 	cur := bundleConfig(t, fs, ctl.File)
@@ -60,7 +60,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 	}
 	otherLink := bundleConfig(t, fs, remote.File)
 	other := newCA(t, fs, "/state/other")
-	if _, err := (&linkca.Link{CA: other, Name: "ctl", File: "/etc/airctl/foreign.pem", GID: 900}).Rotate(); err != nil {
+	if err := (&linkca.Link{CA: other, Name: "ctl", File: "/etc/airctl/foreign.pem", GID: 900}).Rotate("", nil); err != nil {
 		t.Fatal(err)
 	}
 	foreign := bundleConfig(t, fs, "/etc/airctl/foreign.pem")
@@ -70,7 +70,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 
 	// reopened from its files: the same CA, the same revocations
 	again := newCA(t, fs, "/state/linkca")
-	adm := daemon.MutualTLSAdmission{Config: again.ServerConfig("ctl"), Peer: access.Peer{UID: 900, GID: 900}, Clock: clock.System{}, Timeout: time.Second}
+	adm := daemon.MutualTLSAdmission{Config: again.ServerConfig("ctl"), Link: "ctl", Peer: access.Peer{UID: 900, GID: 900}, Clock: clock.System{}, Timeout: time.Second}
 	for _, c := range []struct {
 		name string
 		cfg  *tls.Config
@@ -86,7 +86,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 			if c.ok != (err == nil) {
 				t.Fatalf("err=%v", err)
 			}
-			if c.ok && (p.UID != 900 || !p.TCP || conn == nil) {
+			if c.ok && (p.UID != 900 || !p.TCP() || p.Cert.Link != "ctl" || !again.Valid("ctl", p.Cert.Serial) || conn == nil) {
 				t.Errorf("peer %+v", p)
 			}
 		})

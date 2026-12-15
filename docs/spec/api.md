@@ -79,7 +79,7 @@
 | `system.ctl.restart` | admin-only | 写（journal） | `{}` |
 | `system.daemon.settings` | admin-only |  | `{}` |
 | `system.health` | public-read |  | `{}` |
-| `system.remote.certs` | link-only |  | `{}` |
+| `system.link.certs` | link-only |  | `{}` |
 | `system.remote.verify` | link-only |  | `{serial, common_name}` |
 <!-- ops:end -->
 
@@ -97,10 +97,12 @@
 | `cert.acme` | admin-only | 写 | `{name, domains}` |
 | `cert.delete` | admin-only | 写 | `{name}` |
 | `cert.import` | admin-only | 写 敏感 | `{name, chain, key}` |
+| `cert.link.list` | admin-only |  | `{}` |
+| `cert.link.revoke` | admin-only | 写 | `{link, serial, reason}` |
 | `cert.list` | public-read |  | `{}` |
 | `cert.remote.issue` | admin-only | 写 | `{name, csr}` |
 | `cert.remote.list` | admin-only |  | `{}` |
-| `cert.remote.revoke` | admin-only | 写 | `{name}` |
+| `cert.remote.revoke` | admin-only | 写 | `{name, reason}` |
 | `cert.renew` | link-only | 写 | `{name}` |
 | `cert.show` | public-read |  | `{name}` |
 | `gateway.apply` | admin-only | 写 | `{}` |
@@ -232,6 +234,15 @@
 
 守护进程不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。
 
+
+## 链路证书：`cert.link.*` / `cert.remote.*` / `system.link.certs`
+
+- `LinkCert`：`{link, generation, serial, not_after, revoked_at?, fingerprint, certificate}`。link 为 `ctl`、`remote`（远程入口的服务端证书）或 `remote/<名字>`；serial 是小写十六进制；fingerprint 是证书 DER 的 SHA-256；certificate 是证书加 CA 证书（PEM），从不含私钥。
+- `system.link.certs`（守护进程，仅链路）返回链路 CA 的全部记录 `{certs:[LinkCert]}`；CTL 的 `cert.link.list` 只留 ctl，`cert.remote.list` 只留 `remote/<名字>`。
+- `cert.link.revoke` `{link, serial, reason}` → `{op_id, revoked: LinkCert, current: LinkCert}`：按住确认；link 只接受 `ctl`（`remote` 为 AIR-INVALID 并说明原因：客户端不查服务端证书吊销，入口证书只活 24 小时），ctl 链路未配置为 AIR-NOTFOUND，serial 不是当前那张为 AIR-CONFLICT，reason 1..200 字符且无控制字符。吊销与换发是同一计划步骤（意图 `linkca.issue`，目标 `ctl`）。
+- `cert.remote.revoke` `{name, reason}`：按住确认，提交后写 `cert.remote_revoked`。
+- 事件 `cert.link_revoked` / `cert.link_revoke_failed` / `cert.remote_revoked` 的 data 都是 `{request_id, op_id?, by, via?, link, serial, fingerprint, generation, new_serial?, new_fingerprint?, new_generation?, reason, code?}`；new_* 只在 `cert.link_revoked`，code 只在 `cert.link_revoke_failed`。成功吊销 ctl 证书还会通知所有管理员（topic `cert.link_revoked`）。
+- 吊销立即生效：守护进程对用该证书建立的链路连接在下一个请求帧（或流式中间帧）前复查，回 AIR-DENIED（certificate revoked）并断开；远程 CLI 入口每个请求前复查 `system.remote.verify`。
 
 ## 证书落位：`system.cert.place` / `system.cert.prune`
 

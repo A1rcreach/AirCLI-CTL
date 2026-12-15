@@ -20,7 +20,9 @@ const ViaRemote = "cli-remote"
 
 // Remote serves the remote CLI entry: a TCP listener remote airctl
 // instances connect to. A connection is admitted once, by the entry's
-// mutual TLS (RemoteAdmission). Every request then names the channel
+// mutual TLS (RemoteAdmission), and its client certificate is checked
+// again before every request (Recheck), so a revocation holds from the
+// next request on. Every request then names the channel
 // cli-remote and carries the session token of the account signed in with
 // "identity login --remote" (none for login itself), resolved like a web
 // session.
@@ -33,9 +35,17 @@ type Remote struct {
 }
 
 // RemoteAdmission admits a remote CLI connection and returns the
-// connection to serve (the TLS session).
+// connection to serve (the TLS session) and the client certificate it
+// presented; Recheck asks again whether that certificate is current.
 type RemoteAdmission interface {
-	Admit(ctx context.Context, c net.Conn) (net.Conn, error)
+	Admit(ctx context.Context, c net.Conn) (net.Conn, RemotePeer, error)
+	Recheck(ctx context.Context, p RemotePeer) error
+}
+
+// RemotePeer is the client certificate a remote CLI connection presented.
+type RemotePeer struct {
+	Serial     string
+	CommonName string
 }
 
 // timeout bounds the admission of a connection (0 = 5s).
@@ -50,8 +60,8 @@ func timeout(t time.Duration) time.Duration {
 // certificate of its bundle (read again for every connection, so the
 // daemon's renewal and rotation take effect at once) and requires a client
 // certificate the bundle's CA signed; the daemon then checks it is a
-// current remote CLI certificate (Verify: system.remote.verify), so a
-// revocation holds from the next connection on.
+// current remote CLI certificate (Verify: system.remote.verify); Recheck
+// asks the same before every request.
 type TLSAdmission struct {
 	Bundle  string
 	Verify  func(ctx context.Context, serial, commonName string) (string, error)
@@ -60,15 +70,15 @@ type TLSAdmission struct {
 }
 
 // Admit runs the handshake under the timeout.
-func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, error) {
+func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, RemotePeer, error) {
 	b, err := os.ReadFile(t.Bundle)
 	if err != nil {
-		return nil, err
+		return nil, RemotePeer{}, err
 	}
 	cfg, err := tlsbundle.ServerConfig(b)
 	clear(b)
 	if err != nil {
-		return nil, err
+		return nil, RemotePeer{}, err
 	}
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 {
@@ -81,10 +91,18 @@ func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, error) {
 	tc := tls.Server(c, cfg)
 	_ = c.SetDeadline(t.Now().Add(timeout(t.Timeout)))
 	if err := tc.HandshakeContext(ctx); err != nil {
-		return nil, err
+		return nil, RemotePeer{}, err
 	}
 	_ = c.SetDeadline(time.Time{})
-	return tc, nil
+	leaf := tc.ConnectionState().PeerCertificates[0]
+	return tc, RemotePeer{Serial: leaf.SerialNumber.Text(16), CommonName: leaf.Subject.CommonName}, nil
+}
+
+// Recheck asks the daemon again whether p is a current remote CLI
+// certificate.
+func (t TLSAdmission) Recheck(ctx context.Context, p RemotePeer) error {
+	_, err := t.Verify(ctx, p.Serial, p.CommonName)
+	return err
 }
 
 // Serve accepts connections until l is closed.
@@ -103,7 +121,7 @@ func (s *Remote) Serve(ctx context.Context, l net.Listener) error {
 
 func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 	defer raw.Close()
-	c, err := s.Admission.Admit(ctx, raw)
+	c, peer, err := s.Admission.Admit(ctx, raw)
 	if err != nil {
 		s.Log.Warn("remote cli: connection not admitted", "remote", raw.RemoteAddr().String(), "err", err)
 		_ = api.WriteFrame(raw, api.Response{Error: api.Errorf(api.CodeDenied, "connection not admitted")})
@@ -118,6 +136,11 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 		var req api.Request
 		if derr := api.DecodeStrict(frame, &req); derr != nil {
 			_ = api.WriteFrame(c, api.Response{Error: api.AsError(derr)})
+			return
+		}
+		if err := s.Admission.Recheck(ctx, peer); err != nil {
+			s.Log.Warn("remote cli: certificate no longer valid", "remote", raw.RemoteAddr().String(), "serial", peer.Serial, "err", err)
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "certificate revoked")})
 			return
 		}
 		if req.Via != ViaRemote || req.Confirm != "" || req.Acting != nil {
